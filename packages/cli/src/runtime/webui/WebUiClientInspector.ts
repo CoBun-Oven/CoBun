@@ -47,45 +47,51 @@ function createInspectorController(runtime: InspectorRuntime) {
     ),
   );
 
-  function syncSettingsSection(): void {
-    if (elements.settingsPanel.hidden) return;
-    const content = elements.inspectorContent;
-    const index = elements.settingsPanel.querySelector<HTMLElement>(".settings-index");
-    const threshold = content.getBoundingClientRect().top + (index?.offsetHeight ?? 0) + 16;
-    let current = sectionButtons[0];
-    for (const button of sectionButtons) {
-      const target = document.getElementById(
-        button.dataset.settingsTarget ?? "",
-      );
-      if (target && target.getBoundingClientRect().top <= threshold)
-        current = button;
-    }
-    // The final section can be too short to reach the sticky index.
-    if (
-      content.scrollTop > 0
-      && content.scrollHeight - content.clientHeight - content.scrollTop <= 2
-    ) {
-      current = sectionButtons[sectionButtons.length - 1];
-    }
-    for (const button of sectionButtons) {
-      if (button === current) button.setAttribute("aria-current", "location");
-      else button.removeAttribute("aria-current");
-    }
-  }
+  const settingsTitle = elements.settingsPanel.querySelector<HTMLElement>("#settingsTitle")!;
+  const sectionScrollPositions = new Map<string, number>();
+  let activeSection = "settingsGeneral";
 
-  function navigateSettingsSection(id: string): void {
+  function navigateSettingsSection(id: string, focusContent = true): void {
+    const selected = sectionButtons.find((button) => button.dataset.settingsTarget === id);
     const target = document.getElementById(id);
-    if (!target || !elements.settingsPanel.contains(target)) return;
-    target.tabIndex = -1;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: "start" });
-    syncSettingsSection();
+    if (!selected || !target || !elements.settingsPanel.contains(target)) return;
+
+    if (activeSection !== id) {
+      sectionScrollPositions.set(activeSection, elements.inspectorContent.scrollTop);
+      activeSection = id;
+      for (const button of sectionButtons) {
+        const isActive = button === selected;
+        button.setAttribute("aria-selected", String(isActive));
+        button.tabIndex = isActive ? 0 : -1;
+        const panel = document.getElementById(button.dataset.settingsTarget ?? "");
+        if (panel) panel.hidden = !isActive;
+      }
+      settingsTitle.textContent = selected.textContent?.trim() || "";
+      elements.inspectorContent.scrollTop = sectionScrollPositions.get(id) ?? 0;
+      document.dispatchEvent(new Event("cobun:surface-change"));
+      syncScrollAffordance(elements.inspectorContent);
+    }
+    if (focusContent) target.focus({ preventScroll: true });
+    else selected.focus({ preventScroll: true });
   }
 
-  elements.inspectorContent.addEventListener("scroll", syncSettingsSection, {
-    passive: true,
-  });
-  window.addEventListener("resize", syncSettingsSection, { passive: true });
+  function handleSettingsTabKeydown(event: KeyboardEvent): void {
+    const visible = sectionButtons.filter((button) => button.getClientRects().length > 0);
+    const current = visible.indexOf(event.target as HTMLButtonElement);
+    if (current < 0) return;
+    let index: number;
+    if (event.key === "Home") index = 0;
+    else if (event.key === "End") index = visible.length - 1;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp")
+      index = (current + visible.length - 1) % visible.length;
+    else if (event.key === "ArrowRight" || event.key === "ArrowDown")
+      index = (current + 1) % visible.length;
+    else return;
+    event.preventDefault();
+    const next = visible[index];
+    navigateSettingsSection(next.dataset.settingsTarget ?? "", false);
+    next.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
 
   function setInspector(open: boolean, tab?: InspectorTab): void {
     if (open && tab && tab !== "settings") {
@@ -120,7 +126,6 @@ function createInspectorController(runtime: InspectorRuntime) {
       open ? "true" : "false",
     );
     syncSidebarInteractivity();
-    if (open) syncSettingsSection();
     if (open && !wasOpen) {
       elements.inspectorClose.focus();
     } else if (!open && wasOpen) {
@@ -147,7 +152,8 @@ function createInspectorController(runtime: InspectorRuntime) {
       ),
     ).filter(
       (node) =>
-        !node.hidden
+        node.tabIndex >= 0
+        && !node.hidden
         && node.getClientRects().length > 0
         && getComputedStyle(node).visibility !== "hidden",
     );
@@ -229,9 +235,10 @@ function createInspectorController(runtime: InspectorRuntime) {
     selectInspectorTab,
     handleInspectorTabKeydown,
     navigateSettingsSection,
+    handleSettingsTabKeydown,
   };
 }
 
 export const WEB_UI_CLIENT_INSPECTOR_SCRIPT =
-  `  const { setInspector, trapInspectorFocus, selectInspectorTab, handleInspectorTabKeydown, navigateSettingsSection } = `
+  `  const { setInspector, trapInspectorFocus, selectInspectorTab, handleInspectorTabKeydown, navigateSettingsSection, handleSettingsTabKeydown } = `
   + `(${createInspectorController.toString()})({ elements, state, syncSidebarInteractivity, syncScrollAffordance, setWorkbench });\n\n`;

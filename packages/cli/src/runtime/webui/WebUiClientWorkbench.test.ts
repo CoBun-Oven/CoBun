@@ -105,6 +105,10 @@ describe("nonmodal workbench", () => {
     ui.controller.setWorkbench("changes");
     expect(browser.hidden).toBe(true);
     expect(ui.get("changesPanel").hidden).toBe(false);
+    ui.controller.setWorkbench("verification");
+    expect(ui.get("changesPanel").hidden).toBe(true);
+    expect(ui.get("verificationPanel").hidden).toBe(false);
+    expect(ui.get("verificationTab").attributes.get("aria-selected")).toBe("true");
     ui.controller.setWorkbench("browser", false);
     expect(ui.get("browserPreviewPanel")).toBe(browser);
     expect(ui.get("browserTab").attributes.get("aria-selected")).toBe("true");

@@ -1,4 +1,4 @@
-import { WEB_UI_MODE_STYLES } from "./styles/WebUiModeStyles.js";
+import { readFileSync } from "node:fs";
 import { WEB_UI_COMPOSER_STYLES } from "./styles/WebUiComposerStyles.js";
 import { WEB_UI_APPROVAL_STYLES } from "./styles/WebUiApprovalStyles.js";
 import { WEB_UI_CONTEXT_STYLES } from "./styles/WebUiContextStyles.js";
@@ -29,7 +29,7 @@ const WEB_UI_STYLE_SECTIONS = [
   WEB_UI_BROWSER_PREVIEW_STYLES,
   WEB_UI_WORKBENCH_STYLES,
   WEB_UI_RESPONSIVE_STYLES,
-  WEB_UI_MODE_STYLES,
+  readFileSync(new URL("./layout/desktop.css", import.meta.url), "utf8"),
 ] as const;
 
 /**

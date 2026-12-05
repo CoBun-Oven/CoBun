@@ -69,30 +69,23 @@ export const WEB_UI_SHELL_STYLES = String.raw`
   box-shadow: none;
 }
 
-.cobun-cat-head,
-.cobun-cat-face {
+.cobun-bun-dome,
+.cobun-bun-score {
   vector-effect: non-scaling-stroke;
-  stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.cobun-cat-head {
-  fill: none;
+.cobun-bun-dome {
+  fill: color-mix(in srgb, var(--accent) 8%, transparent);
+  stroke: var(--accent-strong);
   stroke-width: 1.9;
 }
 
-.cobun-cat-face {
-  stroke-width: 1.45;
-}
-
-.cobun-cat-eye {
-  fill: currentColor;
-}
-
-.cobun-cat-satellite {
-  fill: var(--brand-coral);
-  filter: none;
+.cobun-bun-score {
+  fill: none;
+  stroke: var(--brand-crust, #b87638);
+  stroke-width: 1.75;
 }
 
 .brand-name {

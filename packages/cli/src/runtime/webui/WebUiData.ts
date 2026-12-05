@@ -231,6 +231,7 @@ export function collectWebUiStatus(
     modelRouting: modelOverride ? "locked" : "auto",
     modelOptions: buildModelOptions(options, activeModel),
     permissions: {
+      shellSandbox: fullAccess ? "off" : config.tools.bash.sandbox,
       mode: config.permissions.mode,
       fullAccess,
       writeApproval: config.permissions.requireApprovalForWrite,
@@ -245,7 +246,13 @@ export function collectWebUiStatus(
         provider: resolveWebSearchProvider(config, options.workspaceMode ?? "task"),
         maxResults: config.tools.webSearch.maxResults,
       },
-      mcp: { enabled: config.tools.mcp.enabled },
+      mcp: {
+        enabled: config.tools.mcp.enabled,
+        servers: Object.entries(config.mcpServers).map(([name, server]) => ({
+          name: redactSecrets(name).slice(0, 120),
+          transport: server.transport,
+        })),
+      },
     },
     skills: {
       enabled: config.skills.enabled,

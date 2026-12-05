@@ -1,0 +1,54 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+
+const [app, version] = process.argv.slice(2);
+if (!app || !version)
+  throw new Error("Usage: node scripts/smoke-cobun-desktop.mjs <CoBun.app> <version>");
+const resources = resolve(app, "Contents/Resources");
+const runtime = JSON.parse(readFileSync(join(resources, "runtime.json"), "utf8"));
+const workspace = mkdtempSync(join(tmpdir(), "cobun-desktop-smoke-"));
+const launcher = spawn(resolve(resources, runtime.node), [
+  join(resources, "launch.mjs"),
+  resolve(resources, runtime.cli),
+], { cwd: workspace, stdio: ["ignore", "pipe", "ignore"] });
+const output = createInterface({ input: launcher.stdout });
+const signal = AbortSignal.timeout(12_000);
+
+try {
+  const [line] = await Promise.race([
+    once(output, "line", { signal }),
+    once(launcher, "exit", { signal }).then(([code]) => {
+      throw new Error(`Desktop runtime exited before startup (code ${code}).`);
+    }),
+  ]);
+  const url = new URL(JSON.parse(line));
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.hash.startsWith("#token=")) {
+    throw new Error("Desktop runtime did not report an authenticated loopback URL.");
+  }
+  const [html, css] = await Promise.all([
+    fetch(url, { headers: { "user-agent": "CoBunDesktop/1" }, signal }),
+    fetch(new URL("/assets/cobun.css", url), { signal }),
+  ]);
+  if (!html.ok || !css.ok) throw new Error("Desktop runtime could not serve its installed assets.");
+  const page = await html.text();
+  if (
+    !page.includes(`name="application-version" content="${version}"`)
+    || !page.includes('data-desktop="true"') || !page.includes('id="settingsModels"')
+    || !(await css.text()).includes(".settings-sheet")
+  ) {
+    throw new Error("Desktop runtime served unexpected layout or version information.");
+  }
+  console.log(`Verified CoBun ${version} desktop runtime, layout, and CSS.`);
+} finally {
+  output.close();
+  if (launcher.exitCode === null && launcher.signalCode === null) {
+    const exited = once(launcher, "exit");
+    launcher.kill("SIGTERM");
+    await exited;
+  }
+  rmSync(workspace, { force: true, recursive: true });
+}

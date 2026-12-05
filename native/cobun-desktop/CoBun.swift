@@ -27,6 +27,8 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         window.title = "CoBun"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.toolbar = NSToolbar(identifier: "CoBunDesktopToolbar")
+        window.toolbarStyle = .unified
         window.minSize = NSSize(width: 480, height: 400)
         window.contentView = web
         window.center()
@@ -58,8 +60,9 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                                                    attributes: [.posixPermissions: 0o700])
             let output = Pipe()
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: runtime.node)
-            process.arguments = [resources.appendingPathComponent("launch.mjs").path, runtime.cli]
+            process.executableURL = URL(fileURLWithPath: runtime.node, relativeTo: resources).standardizedFileURL
+            let cli = URL(fileURLWithPath: runtime.cli, relativeTo: resources).standardizedFileURL
+            process.arguments = [resources.appendingPathComponent("launch.mjs").path, cli.path]
             process.currentDirectoryURL = directory
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
@@ -74,7 +77,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         } catch {}
         let alert = NSAlert()
         alert.messageText = "无法启动本地 CoBun WebUI"
-        alert.informativeText = "请检查本机的 CoBun CLI 和 Node 安装，然后重新打开。"
+        alert.informativeText = "请检查 CoBun 安装，再重新打开。"
         alert.runModal()
         NSApp.terminate(nil)
     }

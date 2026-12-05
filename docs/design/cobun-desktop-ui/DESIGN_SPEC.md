@@ -1,30 +1,18 @@
-# CoBun Desktop UI 设计方案（v1）
+# CoBun 桌面与浏览器界面
 
-本目录包含面向独立打包桌面软件的初版高保真交互原型（[`index.html`](index.html)），以 **macOS 原生质感为主**，同时兼顾 **Windows 桌面端适配**，并完整延续 CoBun 既有的莫兰迪灰绿品牌色系与猫标资产。
+[桌面 HTML 布局](../../../packages/cli/src/runtime/webui/layout/desktop.html) 和
+[桌面样式](../../../packages/cli/src/runtime/webui/layout/desktop.css) 是桌面端和 WebUI 的共同入口。
+生产组件填充模板中的区域，状态和操作连接现有本地接口。设计预览和回归使用固定数据。
 
-## 1. 窗口骨架与跨平台适配
+- Chat 和 Task 共用导航、标题栏与输入框。Chat 独立运行，Task 通过项目目录进入工作台。
+- 设置页包含通用与外观、模型与推理、沙箱与安全、Skills 与 MCP、快捷键与关于。
+  主题可以跟随系统，标本盒动效可以独立关闭。
+- 标本盒的绘制与输入事件由类型化的
+  [标本盒控制器](../../../packages/cli/src/runtime/webui/WebUiClientSpecimens.ts) 管理。
+  [运行状态视图](../../../packages/cli/src/runtime/webui/WebUiClientRuntimeStatus.ts) 渲染上下文占用与实际沙箱、MCP 信息。
+- [macOS 原生外壳](../../../native/cobun-desktop/CoBun.swift) 提供原生窗口控件并运行本地服务。
+  [安装包构建](../../../scripts/build-cobun-installer.mjs) 将应用与命令行入口装到同一台 Mac，
+  两个入口使用应用内同一份 CoBun 和 Node.js。升级会替换应用包，项目和用户数据保存在原位置。
 
-| 维度             | macOS（主）                                                                                        | Windows（兼顾）                                                 |
-| :--------------- | :------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------- |
-| **窗口控制区**   | 左侧原生红黄绿三点嵌入侧栏顶部（预留 `78px` 安全区），侧栏折叠时平滑转移至主标题栏左侧             | 右上角标准最小化/最大化/关闭三键，左侧保留品牌图标与标题        |
-| **标题栏与材质** | `fullSizeContentView` + `titlebarAppearsTransparent` + `44px` 统一拖拽栏，侧栏采用半透明毛玻璃层次 | `40px` 扁平紧凑标题栏，窗口圆角收敛为 `8px`                     |
-| **快捷键体系**   | `⌘N` 新建、`⌘K` 命令面板、`⌘B` 折叠侧栏、`⌘\` 切换工作台、`⌘,` 设置                                | 自动映射为 `Ctrl+N` / `Ctrl+K` / `Ctrl+B` / `Ctrl+\` / `Ctrl+,` |
-| **状态栏反馈**   | 显示 `macOS Seatbelt` 沙箱状态                                                                     | 显示 `Windows AppContainer` 沙箱状态                            |
-
-## 2. 相比原 WebUI 的核心升级
-
-1. **双模式统一骨架**：顶部 `Chat | Task` 分段切换。`Chat` 模式聚焦轻量化独立对话与快捷卡片；`Task` 模式自动展开左侧「项目 → 会话」树（带 `待审 / 运行中 / 已完成` 状态点）与右侧多视图工作台。
-2. **对话内审查 + 右侧可拖拽工作台**：延续 `workspace-review` 的核心交互——写入后在对话内给出明确的琥珀色审查卡（保留改动 / 回退本次改动 / 查看差异），右侧用可拖拽宽度的统一工作台承接 **改动 Diff、验证契约、多 Agent 编排、CoBun Browser 协同视图** 四个高频面板。
-3. **悬浮 Composer 与安全外显**：把上下文文件胶囊、模型/推理档位、权限模式（切到 `Full Access` 时明确呈现红底警示态）和可折叠跟进队列收拢在底部悬浮卡片中。
-4. **常驻极简状态栏**：将沙箱状态、MCP 连接数、当前检查点编号与上下文窗口占用百分比外显到窗口底边 `28px` 状态条，消除“黑盒感”。
-
-## 3. 落地到现有代码的改造路径
-
-1. **原生外壳层（`native/cobun-desktop/CoBun.swift`）**：
-   - 将窗口最小尺寸提升至 `680 × 480`，开启 `toolbarStyle = .unifiedCompact`，并通过自定义 User-Agent 或注入 `data-os="mac"` 让 WebUI 自动启用桌面模式样式。
-   - 补全 macOS 原生菜单栏（新建、命令面板、切换侧栏、设置），将快捷键事件桥接到前端。
-2. **样式与布局层（`packages/cli/src/runtime/webui/styles/`）**：
-   - 在 `WebUiShellStyles.ts` 中新增 `[data-desktop="mac"]` / `[data-desktop="win"]` 标题栏安全区、底部状态栏和右侧拖拽分隔条样式。
-   - 在 `WebUiFoundationStyles.ts` 中复用现有莫兰迪灰绿与深色岩灰 Token，保持 CLI WebUI 与桌面端视觉同源。
-3. **交互组件层（`packages/cli/src/runtime/webui/`）**：
-   - 将 `WebUiClientWorkbench.ts` 的面板切换器收拢到顶部统一标题栏右侧，并持久化用户的侧栏开合与右侧工作台宽度偏好。
+运行 `pnpm verify:webui` 检查源代码和打包，再用后台 WebKit 验证交互。
+发布候选版在 GitHub 的 Mac 上检查原生 Safari 和 macOS 安装器。

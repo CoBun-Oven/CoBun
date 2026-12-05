@@ -1,10 +1,11 @@
+import { renderDesktopLayout } from "./WebUiDesktopLayout.js";
 import { renderComposer } from "./WebUiComposer.js";
 import { projectArchiveMarkup } from "./WebUiProjectArchive.js";
 import { renderUiIcon, type UiIcon } from "./WebUiIcon.js";
 import { readCliVersion } from "../CliVersion.js";
 import { renderCommandPaletteMarkup } from "./WebUiClientPalette.js";
 import { renderCoBunMark } from "./WebUiBrand.js";
-import { renderWorkflowForm } from "./WebUiWorkflowForm.js";
+import { renderWebUiSettings } from "./WebUiSettings.js";
 import { renderBrowserPreview } from "./WebUiBrowserPreview.js";
 
 export type WebUiLanguage = "en" | "zh" | "zh-TW";
@@ -780,7 +781,7 @@ export function renderWebUiPage(
   const copy = generalChat
     ? {
       ...COPY[language],
-      emptyTitle: t("Let’s talk.", "今天想聊点什么？", "今天想聊點什麼？"),
+      emptyTitle: t("Let’s talk.", "今天想先聊什么？", "今天想先聊什麼？"),
       inputPlaceholder: t("Message CoBun…", "给 CoBun 发消息…", "給 CoBun 發訊息…"),
     }
     : COPY[language];
@@ -792,48 +793,22 @@ export function renderWebUiPage(
     ["improve", copy.suggestionImprove, copy.suggestionImproveBody],
   ];
 
-  return `<!doctype html>
-<html lang="${language === "zh" ? "zh-CN" : language}">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#fdfcfe" />
-  <title>${copy.documentTitle}</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/cobun-mark.svg" />
-  <link rel="stylesheet" href="/assets/cobun.css" />
-  <script src="/assets/cobun.js" defer></script>
-</head>
-<body data-mode="${generalChat ? "chat" : "task"}" data-chat-path="${
-  encodeURIComponent(chatPath)
-}" data-desktop="${desktop}" data-chat-only="${standaloneChat}">
-  <template id="cobunAvatarTemplate">${renderCoBunMark("message-mark")}</template>
-  <div class="app-shell" id="appShell" data-testid="cobun-app">
-    <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="${copy.close}" tabindex="-1"></button>
-    <aside class="sidebar" id="sidebar" aria-label="CoBun">
-      <div class="brand-row">
-        ${renderCoBunMark("brand-mark")}
-        <span class="brand-name">CoBun</span>
-        <span class="brand-version">${version}</span>
+  const sidebar = `      <div class="brand-row">
+        <button class="new-task-button" aria-keyshortcuts="Control+n Meta+n" id="newTaskButton" data-testid="new-chat" type="button">
+          <span class="new-task-icon">${renderUiIcon("add")}</span>
+          <span class="sr-only chat-label">${copy.newTask}</span><span class="sr-only task-label">${
+            t("New task", "新任务", "新任務")
+          }</span>
+        </button>
         <button class="sidebar-collapse-button" id="sidebarCollapseButton" type="button" aria-label="${copy.collapseNavigation}" aria-controls="sidebar" aria-expanded="true" title="${copy.collapseNavigation}"><span class="sidebar-panel-icon">${
           renderUiIcon("panel")
         }</span><span class="sidebar-close-icon">${renderUiIcon("close")}</span></button>
       </div>
 
       <nav class="mode-switch" aria-label="${t("Mode", "模式", "模式")}">
-        <button type="button" id="chatMode" aria-pressed="${generalChat}">${
-          renderUiIcon("chat")
-        } Chat</button>
-        <button type="button" id="taskMode" aria-pressed="${!generalChat}">${
-          renderUiIcon("tasks")
-        } Task</button>
+        <button type="button" id="chatMode" aria-pressed="${generalChat}">Chat</button>
+        <button type="button" id="taskMode" aria-pressed="${!generalChat}">Task</button>
       </nav>
-      <button class="new-task-button" aria-keyshortcuts="Control+n" id="newTaskButton" data-testid="new-chat" type="button">
-        <span class="new-task-icon">${renderUiIcon("add")}</span>
-        <span class="chat-label">${copy.newTask}</span><span class="task-label">${
-          t("New task", "新任务", "新任務")
-        }</span>
-        <kbd data-control-key="N">Ctrl N</kbd>
-      </button>
 
       <div class="project-heading">
         <span class="task-label">${copy.projects}</span><span class="chat-label">${
@@ -884,37 +859,48 @@ export function renderWebUiPage(
       ${projectArchive.list}
       <div class="sidebar-spacer"></div>
       <footer class="sidebar-footer">
-        <button class="nav-button" aria-keyshortcuts="Control+k" id="commandsButton" type="button" aria-label="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">${
+        <button class="nav-button" aria-keyshortcuts="Control+k Meta+k" id="commandsButton" type="button" aria-label="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">${
           renderUiIcon("commands")
-        }<span>${copy.commands}</span><kbd data-control-key="K">Ctrl K</kbd></button>
+        }<span>${
+          t("Commands & Skills", "命令与 Skills", "命令與 Skills")
+        }</span><kbd data-primary-key="K">Ctrl K</kbd></button>
         <button class="nav-button" id="inspectorButton" type="button" aria-label="${copy.settings}" aria-controls="inspector" aria-expanded="false">${
-          renderUiIcon("diagnostics")
-        }<span>${copy.settings}</span></button>
-      </footer>
-    </aside>
+          renderUiIcon("settings")
+        }<span>${copy.settings}</span><kbd data-primary-key=",">Ctrl ,</kbd></button>
+      </footer>`;
 
-    <section class="workspace-view">
-      <header class="topbar">
-        <div class="topbar-start">
+  const titlebar = `        <div class="topbar-start">
           <button class="icon-button mobile-menu" id="menuButton" type="button" aria-label="${copy.openNavigation}" aria-controls="sidebar" aria-expanded="false">${
             renderUiIcon("menu")
           }</button>
           <div class="workspace-heading">
+            <span class="chat-brand chat-label">${
+              renderCoBunMark("workspace-mark")
+            }<strong>CoBun</strong></span>
             <details class="workspace-location" id="workspaceLocation">
               <summary title="${copy.projectPath}"><span id="workspacePath">CoBun</span>${
                 renderUiIcon("down")
               }</summary>
               <div class="workspace-location-detail"><strong>${copy.projectPath}</strong><code id="workspaceFolder" dir="auto"></code></div>
             </details>
-            <strong id="workspaceName">CoBun</strong>
+            <span class="task-label crumb-separator" aria-hidden="true">/</span>
+            <strong class="task-label" id="workspaceName">CoBun</strong>
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="chatActions" class="icon-button chat-label" type="button" title="${copy.commands}" aria-label="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">···</button>
-          <button class="context-meter" id="contextMeter" type="button" aria-label="${copy.context}" aria-controls="activityPanel">
-            <span class="context-ring" aria-hidden="true"><i></i></span>
-            <span class="context-meter-copy"><small>${copy.context}</small><strong id="contextPercent">0%</strong></span>
-          </button>
+          <details class="runtime-status" id="runtimeStatus">
+            <summary class="context-meter" id="contextMeter">
+              <span class="runtime-ready-dot" aria-hidden="true"></span>
+              <span>${t("Local ready", "本地就绪", "本機就緒")}</span>
+              <span class="runtime-context">· <strong id="contextPercent">0%</strong></span>
+            </summary>
+            <div class="runtime-popover">
+              <p><span>${copy.model}</span><strong id="runtimeModel">—</strong></p>
+              <p class="task-label"><span>${copy.permission}</span><strong id="runtimePermission">—</strong></p>
+              <p><span>${copy.context}</span><strong id="runtimeContextUsage">—</strong></p>
+              <button class="text-button task-label" id="openRuntimeActivity" type="button">${copy.activity}</button>
+            </div>
+          </details>
           <button class="connection-state" id="connectionState" type="button" aria-label="${copy.connected}. ${copy.retry}" title="${copy.retry}">
             <span class="connection-dot"></span>
             <span id="connectionLabel" role="status" aria-live="polite">${copy.connected}</span>
@@ -927,10 +913,9 @@ export function renderWebUiPage(
               renderUiIcon("tasks")
             }<span>${copy.inspectorTitle}</span></button>
           </nav>
-        </div>
-      </header>
+        </div>`;
 
-      <div class="connection-help" id="connectionHelp" role="alert">
+  const workspaceNotices = `      <div class="connection-help" id="connectionHelp" role="alert">
         <span class="connection-help-icon">!</span>
         <span><strong>${copy.connectionTitle}</strong><small>${copy.connectionBody}</small></span>
         <button type="button" id="retryConnection">${copy.retry}</button>
@@ -952,9 +937,9 @@ export function renderWebUiPage(
         <button class="primary-button" type="button" id="openTaskFolder">${
           renderUiIcon("folder")
         }${copy.browseProject}</button>
-      </section>
-      <main class="conversation" id="conversation">
-        <div class="message-scroll" id="messageScroll">
+      </section>`;
+
+  const conversation = `        <div class="message-scroll" id="messageScroll">
           <div class="message-column" id="messages" role="log" aria-live="off" aria-relevant="additions" aria-label="${copy.messages}"></div>
     <section class="approval-panel" id="approvalPanel" tabindex="-1" role="region" aria-labelledby="approvalTitle" hidden>
       <div class="approval-panel-head">
@@ -980,10 +965,14 @@ export function renderWebUiPage(
           </div>
           <section class="empty-state" id="emptyState">
             <div class="empty-heading">${
-              renderCoBunMark("welcome-mark")
+              generalChat
+                ? `<svg id="specimen-scene" class="welcome-specimens" viewBox="-118 -121 228 238" role="group" aria-label="${
+                  t("CoBun interactive specimen boxes", "CoBun 标本盒", "CoBun 標本盒")
+                }"></svg>`
+                : renderCoBunMark("welcome-mark")
             }<h1>${copy.emptyTitle}</h1></div>
             <div class="empty-composer-slot" id="emptyComposerSlot">
-              ${renderComposer(copy, autofocusComposer, t)}
+              ${renderComposer(copy, autofocusComposer, t, generalChat)}
             </div>
             <div class="suggestion-grid">
               ${
@@ -1011,18 +1000,23 @@ export function renderWebUiPage(
             renderUiIcon("down")
           }</button>
         </div>
-        <div class="composer-anchor" id="composerAnchor"></div>
-      </main>
-      <aside class="workbench" id="workbench" aria-label="${copy.details}" hidden>
-        <div class="browser-preview-divider" id="browserPreviewDivider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${
-          t("Resize workspace", "调整工作区宽度", "調整工作區寬度")
-        }" aria-controls="workbench" aria-valuemin="0" aria-valuemax="100" aria-valuenow="54"></div>
+        <div class="composer-anchor" id="composerAnchor"></div>`;
+
+  const workbench =
+    `        <div class="browser-preview-divider" id="browserPreviewDivider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${
+      t("Resize workspace", "调整工作区宽度", "調整工作區寬度")
+    }" aria-controls="workbench" aria-valuemin="0" aria-valuemax="100" aria-valuenow="54"></div>
         <header class="workbench-header">
           <div class="workbench-tabs" role="tablist" aria-label="${copy.details}">
-            <button class="inspector-tab" id="browserTab" type="button" role="tab" aria-selected="false" aria-controls="browserPreviewPanel" tabindex="-1">Safari</button>
-            <button class="inspector-tab" id="changesTab" type="button" role="tab" aria-selected="false" aria-controls="changesPanel" tabindex="-1">${copy.changes}</button>
+            <button class="inspector-tab" id="changesTab" type="button" role="tab" aria-selected="false" aria-controls="changesPanel" tabindex="-1">${copy.changes}<span class="workbench-tab-count" id="changesTabCount" hidden>0</span></button>
+            <button class="inspector-tab" id="verificationTab" type="button" role="tab" aria-selected="false" aria-controls="verificationPanel" tabindex="-1">${
+              t("Verify", "验证", "驗證")
+            }</button>
             <button class="inspector-tab" id="runTab" type="button" role="tab" aria-selected="false" aria-controls="runPanel" tabindex="-1">${
               t("Run", "运行", "執行")
+            }</button>
+            <button class="inspector-tab" id="browserTab" type="button" role="tab" aria-selected="false" aria-controls="browserPreviewPanel" tabindex="-1">${
+              t("Browser", "浏览器", "瀏覽器")
             }</button>
           </div>
           <button type="button" class="icon-button workbench-focus-button" id="browserPreviewFocus" aria-pressed="false" data-focus-label="${
@@ -1145,180 +1139,20 @@ export function renderWebUiPage(
             <div class="changes-list" id="changesList" data-testid="changes-list"><p class="review-empty">${copy.noChanges}</p></div>
           </section>
           <section class="detail-section">
-            <div class="section-heading"><h3>${copy.verification}</h3><span id="verificationCount">0</span></div>
-            <div class="verification-list" id="verificationList"><p class="review-empty">—</p></div>
-          </section>
-          <section class="detail-section">
             <div class="section-heading"><h3>${copy.checkpoints}</h3><span id="checkpointCount">0</span></div>
             <div class="checkpoint-list" id="checkpointList"><p class="review-empty">—</p></div>
           </section>
           <button class="secondary-button export-trace-button" id="exportTraceButton" type="button">${copy.exportTrace}</button>
         </section>
 
-      </aside>
-    </section>
+        <section class="tab-panel inspector-content" id="verificationPanel" role="tabpanel" aria-labelledby="verificationTab" hidden>
+          <section class="detail-section">
+            <div class="section-heading"><h3>${copy.verification}</h3><span id="verificationCount">0</span></div>
+            <div class="verification-list" id="verificationList"><p class="review-empty">—</p></div>
+          </section>
+        </section>`;
 
-    <button class="inspector-backdrop" id="inspectorBackdrop" type="button" aria-label="${copy.close}" tabindex="-1" hidden></button>
-    <aside class="inspector" id="inspector" role="dialog" aria-modal="true" aria-label="${copy.settings}" aria-hidden="true" tabindex="-1" inert>
-      <div class="inspector-header">
-        <div><span class="inspector-kicker">CoBun</span><h2>${copy.settings}</h2></div>
-        <button class="icon-button" id="inspectorClose" type="button" aria-label="${copy.close}">${
-          renderUiIcon("close")
-        }</button>
-      </div>
-      <div class="inspector-content" id="inspectorContent">
-        <section class="tab-panel" id="settingsPanel" aria-label="${copy.settings}">
-          <nav class="settings-index" aria-label="${copy.settingsSections}">
-            <button type="button" data-settings-target="settingsGeneral">${copy.settingsGeneral}</button>
-            <button type="button" data-settings-target="settingsCapabilities">${copy.settingsCapabilities}</button>
-            <button type="button" data-settings-target="settingsAppearance">${copy.settingsAppearance}</button>
-          </nav>
-          <section class="settings-group" id="settingsGeneral">
-            <div class="setting-row setting-row-stacked">
-              <div><h3>${copy.language}</h3><p>${copy.languageDescription}</p></div>
-              <div class="segmented language-options" id="languageOptions">
-                <button type="button" data-language-value="en" aria-pressed="false">${copy.languageEnglish}</button>
-                <button type="button" data-language-value="zh" aria-pressed="false">${copy.languageSimplified}</button>
-                <button type="button" data-language-value="zh-TW" aria-pressed="false">${copy.languageTraditional}</button>
-              </div>
-            </div>
-          </section>
-          <section class="settings-group">
-            <h3>${copy.model}</h3>
-            <label class="field-label" for="settingsModelSelect">${copy.model}</label>
-            <select class="field-control" id="settingsModelSelect" aria-label="${copy.model}"></select>
-            <label class="field-label" for="customModel">${copy.customModel}</label>
-            <div class="inline-field">
-              <input id="customModel" type="text" maxlength="200" placeholder="deepseek-v4-pro" />
-              <button class="secondary-button" id="applyModel" type="button" disabled>${copy.apply}</button>
-            </div>
-          </section>
-          <section class="settings-group">
-            <div class="setting-row setting-row-stacked">
-              <div><h3>${copy.agentProfile}</h3><p>${copy.agentProfileDescription}</p></div>
-              <label class="field-label" for="settingsAgentProfileSelect">${copy.agentProfile}</label>
-              <select class="field-control" id="settingsAgentProfileSelect" aria-label="${copy.agentProfile}">
-                <option value="">${copy.agentProfileAutomatic}</option>
-              </select>
-            </div>
-          </section>
-          <section class="settings-group">
-            <div class="setting-row setting-row-stacked">
-              <div><h3>${copy.permission}</h3><p>${copy.permissionDescription}</p></div>
-            </div>
-            <div class="segmented" id="permissionSegments">
-              <button type="button" data-mode="strict" aria-pressed="false">${copy.modeStrict}</button>
-              <button type="button" data-mode="normal" aria-pressed="false">${copy.modeNormal}</button>
-              <button type="button" data-mode="auto" aria-pressed="false">${copy.modeAuto}</button>
-              <button type="button" data-mode="plan" aria-pressed="false">${copy.modePlan}</button>
-            </div>
-            <p class="permission-summary" id="permissionSummary" role="status" aria-live="polite">${copy.permissionGuardLabel}</p>
-            <div class="setting-row setting-row-stacked long-task-setting">
-              <div><label for="agentMaxIterations"><h3>${copy.agentMaxIterations}</h3></label><p id="agentMaxIterationsDescription">${copy.agentMaxIterationsDescription}</p></div>
-              <input class="field-control" id="agentMaxIterations" type="number" min="1" max="1000" step="20" value="200" inputmode="numeric" aria-describedby="agentMaxIterationsDescription" />
-            </div>
-          </section>
-          <section class="settings-group">
-            <div class="setting-row">
-              <div><h3>${copy.webSearch}</h3><p>${copy.webSearchDescription}</p></div>
-              <label class="switch"><input id="searchEnabled" type="checkbox" aria-label="${copy.webSearch}" /><span class="switch-track" aria-hidden="true"></span></label>
-            </div>
-            <div class="search-dependencies" id="searchDependencies">
-              <span class="field-label" id="searchProviderLabel">${copy.searchProvider}</span>
-              <div class="select-control field-select-control" data-select-control>
-                <select class="native-select-proxy" id="searchProvider" aria-labelledby="searchProviderLabel" tabindex="-1" aria-hidden="true" hidden>
-                  <option value="auto">Auto</option>
-                  <option value="searxng">SearXNG</option>
-                  <option value="tavily">Tavily</option>
-                  <option value="deepseek">DeepSeek ($0.00075/search)</option>
-                  <option value="bing">Bing</option>
-                  <option value="duckduckgo">DuckDuckGo</option>
-                </select>
-                <button class="select-trigger field-select-trigger" id="searchProviderTrigger" type="button" aria-labelledby="searchProviderLabel" aria-haspopup="listbox" aria-controls="searchProviderMenu" aria-expanded="false">
-                  <span class="select-value">Auto</span>${renderUiIcon("down")}
-                </button>
-                <div class="select-menu" id="searchProviderMenu" role="listbox" aria-labelledby="searchProviderLabel" hidden></div>
-              </div>
-              <label class="field-label" for="searchMax">${copy.searchResults}</label>
-              <input class="field-control" id="searchMax" type="number" min="1" max="20" />
-            </div>
-          </section>
-          <section class="settings-group skill-settings" id="settingsCapabilities">
-            <div class="setting-row">
-              <div><h3>${copy.skills}</h3><p>${copy.skillsDescription}</p></div>
-              <label class="switch"><input id="skillsEnabled" type="checkbox" aria-label="${copy.skills}" /><span class="switch-track" aria-hidden="true"></span></label>
-            </div>
-            <div class="skill-controls" id="skillControls">
-              <div class="capability-toolbar">
-                <div>
-                  <strong>${copy.capabilities}</strong>
-                  <span>${copy.capabilitiesDescription}</span>
-                </div>
-                <button class="secondary-button capability-add-button" id="addCapabilityButton" type="button" aria-expanded="false" aria-controls="capabilityCreator">${copy.addCapability}</button>
-              </div>
-              <form class="capability-creator" id="capabilityCreator" novalidate hidden>
-                <div class="segmented capability-kind" id="capabilityKind">
-                  <button type="button" data-capability-kind="skill" aria-pressed="true">${copy.addSkill}</button>
-                  <button type="button" data-capability-kind="workflow" aria-pressed="false">${copy.addWorkflow}</button>
-                </div>
-                <label class="field-label" for="capabilityTemplate">${copy.capabilityTemplate}</label>
-                <select class="field-control capability-template" id="capabilityTemplate">
-                  <option value="blank">${copy.templateBlank}</option>
-                  <option value="review">${copy.templateReview}</option>
-                  <option value="research">${copy.templateResearch}</option>
-                  <option value="mcm">${copy.templateMcm}</option>
-                </select>
-                <div class="capability-skill-fields" id="capabilitySkillFields">
-                  <label class="field-label" for="capabilityScope">${copy.capabilityScope}</label>
-                  <select class="field-control" id="capabilityScope">
-                    <option value="local">${copy.scopeLocal}</option>
-                    <option value="versioned">${copy.scopeVersioned}</option>
-                  </select>
-                </div>
-                <label class="field-label" for="capabilityName">${copy.capabilityName}</label>
-                <input class="field-control" id="capabilityName" type="text" maxlength="48" pattern="[a-z0-9][a-z0-9-]*" placeholder="data-review" autocomplete="off" required />
-                <label class="field-label" for="capabilityDescription">${copy.capabilityDescription}</label>
-                <input class="field-control" id="capabilityDescription" type="text" maxlength="2000" autocomplete="off" required />
-                <label class="field-label" for="capabilityInstructions">${copy.capabilityInstructions}</label>
-                <textarea class="field-control capability-instructions" id="capabilityInstructions" maxlength="24000" required></textarea>
-                ${renderWorkflowForm(copy, language)}
-                <p class="capability-form-error" id="capabilityFormError" role="alert" hidden></p>
-                <div class="capability-creator-actions">
-                  <button class="text-button" id="cancelCapabilityButton" type="button">${copy.cancel}</button>
-                  <button class="secondary-button" id="createCapabilityButton" type="submit">${copy.create}</button>
-                </div>
-              </form>
-              <div class="segmented" id="skillActivationSegments">
-                <button type="button" data-skill-activation="auto" aria-pressed="false">${copy.skillAuto}</button>
-                <button type="button" data-skill-activation="explicit" aria-pressed="false">${copy.skillExplicit}</button>
-              </div>
-              <div class="skill-limit-row">
-                <label class="field-label" for="skillsMaxActive">${copy.skillMaxActive}</label>
-                <input class="field-control" id="skillsMaxActive" type="number" min="0" max="8" />
-                <button class="secondary-button" id="refreshSkills" type="button">${copy.refresh}</button>
-              </div>
-              <div class="skill-summary" id="skillSummary" role="status"></div>
-              <div class="skill-list" id="skillList"><p class="review-empty">${copy.noSkills}</p></div>
-              <div class="capability-subheading"><strong>${copy.workflows}</strong><span><button class="text-button" id="exportCapabilityCatalog" type="button">${copy.exportCatalog}</button> · <b id="workflowCount">0</b></span></div>
-              <div class="workflow-list" id="workflowList"><p class="review-empty">${copy.noWorkflows}</p></div>
-              <div class="skill-diagnostics" id="skillDiagnostics"></div>
-            </div>
-          </section>
-          <section class="settings-group" id="settingsAppearance">
-            <h3>${copy.theme}</h3>
-            <div class="theme-options" id="themeOptions">
-              <button type="button" data-theme-value="system" aria-pressed="false">${copy.system}</button>
-              <button type="button" data-theme-value="light" aria-pressed="false">${copy.light}</button>
-              <button type="button" data-theme-value="dark" aria-pressed="false">${copy.dark}</button>
-            </div>
-          </section>
-        </section>
-      </div>
-    </aside>
-
-  </div>
-  ${renderCommandPaletteMarkup(copy)}
-  ${projectArchive.dialog}
+  const dialogs = `  ${projectArchive.dialog}
   <div class="session-delete-dialog" id="sessionDeleteDialog" aria-hidden="true" hidden>
     <button class="session-delete-backdrop" id="sessionDeleteBackdrop" type="button" aria-label="${copy.cancel}" tabindex="-1"></button>
     <section class="session-delete-card" role="dialog" aria-modal="true" aria-labelledby="sessionDeleteTitle" aria-describedby="sessionDeleteBody">
@@ -1382,8 +1216,26 @@ export function renderWebUiPage(
         <button class="project-dialog-create" id="projectDialogCreate" type="button">${copy.createProject}</button>
       </div>
     </section>
-  </div>
-  <div class="toast-region" id="toasts" aria-live="polite" aria-relevant="additions"></div>
-</body>
-</html>`;
+  </div>`;
+
+  return renderDesktopLayout({
+    documentLanguage: language === "zh" ? "zh-CN" : language,
+    documentTitle: copy.documentTitle,
+    version,
+    mode: generalChat ? "chat" : "task",
+    chatPath: encodeURIComponent(chatPath),
+    desktop: String(desktop),
+    standaloneChat: String(standaloneChat),
+    closeLabel: copy.close,
+    detailsLabel: copy.details,
+    avatar: renderCoBunMark("message-mark"),
+    sidebar,
+    titlebar,
+    workspaceNotices,
+    conversation,
+    workbench,
+    settings: renderWebUiSettings(copy, language, desktop, version, t),
+    palette: renderCommandPaletteMarkup(copy),
+    dialogs,
+  });
 }

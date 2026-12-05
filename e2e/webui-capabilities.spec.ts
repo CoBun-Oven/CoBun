@@ -32,6 +32,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         /is-connected/,
       );
       await page.keyboard.press("Control+,");
+      await page.locator("#settingsCapabilitiesTab").click();
       await page.locator("#addCapabilityButton").click();
       await page
         .locator("#capabilityDescription")
@@ -152,6 +153,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         /is-connected/,
       );
       await page.keyboard.press("Control+,");
+      await page.locator("#settingsCapabilitiesTab").click();
       const dependent = page
         .locator(".workflow-row")
         .filter({ hasText: "/needs-review" });
@@ -219,6 +221,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       await expect(page.locator("#prompt")).toHaveValue("/needs-review ");
       await expect(page.locator("#prompt")).toBeFocused();
       await page.keyboard.press("Control+,");
+      await page.locator("#settingsCapabilitiesTab").click();
       const skillRow = page
         .locator(".skill-row")
         .filter({ hasText: "$review" });
@@ -228,6 +231,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       );
       await expect(page.locator("#prompt")).toBeFocused();
       await page.keyboard.press("Control+,");
+      await page.locator("#settingsCapabilitiesTab").click();
       await skillRow.locator("label.switch").click();
       await expect(
         dependent.locator(".workflow-dependency-note"),
@@ -298,6 +302,7 @@ for (const saved of [false, true]) {
         /is-connected/,
       );
       await page.keyboard.press("Control+,");
+      await page.locator("#settingsCapabilitiesTab").click();
       const row = page.locator(".skill-row").filter({ hasText: "$review" });
       await expect(row.locator("input")).toBeChecked();
       await page.route(
@@ -359,6 +364,7 @@ test("keeps Skill settings locked across a delayed save and busy transition", as
     await page.goto(handle.url);
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsCapabilitiesTab").click();
     const first = page.locator(".skill-row").filter({ hasText: "$first" });
     const second = page.locator(".skill-row").filter({ hasText: "$second" });
     await first.locator("label.switch").click();
@@ -417,6 +423,7 @@ test("locks capability submission and distinguishes creation from catalog refres
     await page.goto(handle.url);
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsCapabilitiesTab").click();
     await page.locator("#addCapabilityButton").click();
     await page.locator("#capabilityName").fill("review-");
     await page.locator("#capabilityDescription").fill("Review code");

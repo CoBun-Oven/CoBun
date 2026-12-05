@@ -23,6 +23,7 @@ test("selects and restores the paid DeepSeek search backend across viewport size
     await page.goto(handle.url);
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsModelsTab").click();
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       // Resize closes portalled menus; let that layout event settle before opening one.

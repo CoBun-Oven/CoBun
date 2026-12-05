@@ -5,7 +5,9 @@ the section links as needed; exhaustive option lists stay in `cobun --help`.
 
 ## First five minutes
 
-Install CoBun with Node.js 24 or newer. The standard installers from
+On macOS, the installer previews in the [GitHub release](https://github.com/CoBun-Oven/CoBun/releases/latest) install CoBun.app and `cobun` together. Pick the Apple silicon or Intel package. These previews include Node.js and are not notarized.
+
+For a CLI-only installation, use Node.js 24 or newer. The standard installers from
 [nodejs.org](https://nodejs.org/) include npm on Windows, macOS, and Linux. If
 neither command exists, install a current Node.js LTS release, open a new
 terminal, and verify the runtime before installing CoBun:
@@ -13,7 +15,7 @@ terminal, and verify the runtime before installing CoBun:
 ```bash
 node --version
 npm --version
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.0/cobun-4.0.0.tgz
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.1/cobun-4.0.1.tgz
 cobun --version
 cobun login
 ```

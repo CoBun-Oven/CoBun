@@ -217,11 +217,25 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     else elements.changeFilter.focus();
   });
   byId('verificationResultButton').addEventListener('click', () => {
-    setWorkbench('changes', false);
+    setWorkbench('verification', false);
     const result = elements.verificationList.querySelector('.is-error') || elements.verificationList.firstElementChild;
     if (result) { result.tabIndex = -1; result.focus(); }
   });
-  elements.contextMeter.addEventListener('click', () => setInspector(true, 'activity'));
+  const runtimeStatus = byId('runtimeStatus');
+  byId('openRuntimeActivity').addEventListener('click', () => {
+    runtimeStatus.open = false;
+    setInspector(true, 'activity');
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!runtimeStatus.contains(event.target)) runtimeStatus.open = false;
+  });
+  runtimeStatus.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && runtimeStatus.open) {
+      event.stopPropagation();
+      runtimeStatus.open = false;
+      elements.contextMeter.focus();
+    }
+  });
   elements.inspectorClose.addEventListener('click', () => setInspector(false));
   elements.inspectorBackdrop.addEventListener('click', () => setInspector(false));
   elements.inspector.addEventListener('keydown', trapInspectorFocus);
@@ -518,6 +532,21 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   };
   const chatMode = byId('chatMode');
   const taskMode = byId('taskMode');
+  function showWorkspaceMode(mode, landing, moveFocus = true) {
+    document.body.dataset.mode = mode;
+    byId('taskLanding').hidden = !landing;
+    document.body.classList.toggle('choosing-project', landing);
+    chatMode.setAttribute('aria-pressed', String(mode === 'chat'));
+    taskMode.setAttribute('aria-pressed', String(mode === 'task'));
+    setWorkbench(null, false);
+    if (!moveFocus) {
+      if (landing && elements.prompt === document.activeElement) byId('openTaskFolder').focus();
+      return;
+    }
+    if (mobileSidebarQuery.matches) closeSidebar();
+    if (landing) byId('openTaskFolder').focus();
+    else elements.prompt.focus();
+  }
   function selectDesktopMode(mode) {
     if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
     if (document.body.dataset.mode === mode) return;
@@ -527,17 +556,9 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       return;
     }
     const landing = mode === 'task' && state.status.workspace === home;
-    document.body.dataset.mode = mode;
-    byId('taskLanding').hidden = !landing;
-    document.body.classList.toggle('choosing-project', landing);
-    chatMode.setAttribute('aria-pressed', String(mode === 'chat'));
-    taskMode.setAttribute('aria-pressed', String(mode === 'task'));
-    setWorkbench(null, false);
-    if (mobileSidebarQuery.matches) closeSidebar();
-    if (landing) byId('openTaskFolder').focus();
-    else elements.prompt.focus();
+    showWorkspaceMode(mode, landing);
   }
-  byId('chatActions').addEventListener('click', () => elements.commandsButton.click());
+  byId('composerCommands').addEventListener('click', () => elements.commandsButton.click());
   chatMode.addEventListener('click', () => selectDesktopMode('chat'));
   taskMode.addEventListener('click', () => selectDesktopMode('task'));
   byId('openTaskFolder').addEventListener('click', openProjectDialog);
@@ -807,6 +828,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   elements.applyModel.addEventListener('click', () => void submitCustomModel());
   syncCustomModelAction();
 
+  elements.settingsPanel.addEventListener('keydown', handleSettingsTabKeydown);
   elements.settingsPanel.addEventListener('click', (event) => {
     const button = event.target.closest('[data-settings-target]');
     if (!button) return;
@@ -1086,6 +1108,26 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     button.addEventListener('click', () => applyTheme(button.dataset.themeValue));
   });
 
+  function syncStartupView(view) {
+    document.querySelectorAll('[data-startup-view]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.startupView === view));
+    });
+  }
+  syncStartupView(readLocalStorage('cobun.webui.startupView', 'chat'));
+  document.querySelectorAll('[data-startup-view]').forEach(button => {
+    button.addEventListener('click', () => {
+      const view = button.dataset.startupView;
+      writeLocalStorage('cobun.webui.startupView', view);
+      syncStartupView(view);
+    });
+  });
+  const specimenMotion = byId('settingsSpecimenMotion');
+  specimenMotion.checked = readLocalStorage('cobun.webui.specimenMotion', 'on') !== 'off';
+  specimenMotion.addEventListener('change', () => {
+    writeLocalStorage('cobun.webui.specimenMotion', specimenMotion.checked ? 'on' : 'off');
+    document.dispatchEvent(new Event('cobun:specimen-motion'));
+  });
+
   onShortcutKeydown(document, (event) => {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       if (!elements.fullAccessDialog.hidden) {
@@ -1121,13 +1163,17 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       if (elements.commandPalette.hidden) openCommandPalette();
       else closeCommandPalette();
     }
-    if (event.ctrlKey && event.key.toLowerCase() === 'n') {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
       event.preventDefault();
       if (!state.busy) void updateSession({ action: 'new' });
     }
     if ((event.ctrlKey || event.metaKey) && event.key === ',') {
       event.preventDefault();
       setInspector(true, 'settings');
+    }
+    if ((event.ctrlKey || event.metaKey) && event.code === 'Backslash' && document.body.dataset.mode === 'task') {
+      event.preventDefault();
+      toggleTaskDetails();
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
       event.preventDefault();
@@ -1145,6 +1191,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
   });
 
+  let appliedStartupView = false;
   async function initialize() {
     if (state.initializing) return;
     state.initializing = true;
@@ -1162,6 +1209,13 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     try {
       await bootstrapSession();
       await Promise.all([renderMessages({ forceBottom: true }), loadStatus(), loadSlashCommands()]);
+      if (!appliedStartupView
+        && document.body.dataset.mode === 'chat'
+        && document.body.dataset.chatOnly !== 'true'
+        && readLocalStorage('cobun.webui.startupView', 'chat') === 'task') {
+        showWorkspaceMode('task', true, false);
+      }
+      appliedStartupView = true;
       connectEvents();
       // Do not steal focus from an interaction that started while the initial
       // bootstrap was still settling (for example, editing a queued prompt).

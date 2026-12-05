@@ -1,3 +1,4 @@
+import { renderRuntimeStatus } from "./WebUiClientRuntimeStatus.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import { renderReviewResults, verificationSummary } from "./WebUiClientReview.js";
 import { BUILTIN_SLASH_COMMANDS } from "../SlashCommandCatalog.js";
@@ -13,6 +14,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   .raw`  const controlCommands = ${WEB_UI_CONTROL_COMMANDS};
   const renderReviewResults = ${renderReviewResults.toString()};
   const verificationSummary = ${verificationSummary.toString()};
+  const renderRuntimeStatus = ${renderRuntimeStatus.toString()};
   const fillModelSelectOptions = ${renderModelSelectOptions.toString()};
   const fillProviderSelectOptions = ${renderProviderSelectOptions.toString()};
 
@@ -71,18 +73,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       wrapper.append(dt, dd);
       elements.runtime.append(wrapper);
     }
-    const compactAt = Number(context.compactAtTokens || 0);
-    const estimated = Number(context.estimatedHistoryTokens || 0);
-    const meterLimit = compactAt || Number(context.maxContextTokens || 0);
-    const usagePercent = meterLimit > 0 ? Math.max(0, (estimated / meterLimit) * 100) : 0;
-    const ringPercent = Math.min(100, usagePercent);
-    elements.contextMeter.style.setProperty('--context-pct', ringPercent + '%');
-    elements.contextPercent.textContent = meterLimit ? Math.round(usagePercent) + '%' : '—';
-    elements.contextMeter.classList.toggle('is-warm', usagePercent >= 72 && usagePercent < 90);
-    elements.contextMeter.classList.toggle('is-hot', usagePercent >= 90);
-    const meterDetail = meterLimit ? estimated.toLocaleString() + ' / ' + meterLimit.toLocaleString() + ' tokens' : stageCopy('Limit unavailable', '暂无上限数据', '暫無上限資料');
-    elements.contextMeter.title = meterDetail;
-    elements.contextMeter.setAttribute('aria-label', copy.contextWindow + ': ' + meterDetail);
+    renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy);
     renderWorkspaceState(data);
     renderTaskOverview(data);
     renderAgentRuns(data.agentRuns);
@@ -176,6 +167,9 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       if (change && change.path && !latestByPath.has(change.path)) latestByPath.set(change.path, change);
     }
     const allChanges = Array.from(latestByPath.values());
+    const changesTabCount = byId('changesTabCount');
+    changesTabCount.textContent = String(allChanges.length);
+    changesTabCount.hidden = !allChanges.length;
     const query = state.changeQuery.trim().toLowerCase();
     const changes = query
       ? allChanges.filter((change) => String(change.path || '').toLowerCase().includes(query))

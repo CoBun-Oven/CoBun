@@ -168,8 +168,8 @@ describe("WebUiServer", () => {
     expect(traditionalPage).toContain("接下來想做什麼？");
     expect(traditionalPage).toContain("授予完整 Full Access？");
     expect(traditionalPage).toContain('data-language-value="zh-TW"');
-    expect(localizedPage).toContain('class="cobun-mark brand-mark"');
-    expect(localizedPage).toContain('class="cobun-cat-head"');
+    expect(localizedPage).toContain('class="cobun-mark workspace-mark"');
+    expect(localizedPage).toContain('class="cobun-bun-dome"');
     expect(localizedPage).toContain('id="cobunAvatarTemplate"');
     expect(localizedPage).toContain('class="cobun-mark message-mark"');
     expect(localizedPage).toContain(
@@ -259,16 +259,17 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain(
       'data-theme-value="system" aria-pressed="false"',
     );
-    expect(localizedPage).toContain('id="settingsPanel" aria-label="设置"');
-    expect(localizedPage).toContain('class="inspector-kicker">CoBun</span>');
-    expect(localizedPage).not.toContain('class="inspector-kicker">ORBIT</span>');
+    expect(localizedPage).toContain('role="dialog" aria-modal="true" aria-label="设置"');
+    expect(localizedPage).toContain('class="settings-about-brand"');
     expect(localizedPage).toContain('aria-label="设置分区"');
     expect(localizedPage).toContain(
       'data-settings-target="settingsCapabilities"',
     );
     expect(localizedPage).toContain('id="settingsGeneral"');
     expect(localizedPage).toContain('id="settingsCapabilities"');
-    expect(localizedPage).toContain('id="settingsAppearance"');
+    expect(localizedPage).toContain('id="settingsModels"');
+    expect(localizedPage).toContain('id="settingsSecurity"');
+    expect(localizedPage).toContain('id="settingsAbout"');
     expect(localizedPage).toContain('id="applyModel" type="button" disabled');
     expect(localizedPage).toContain(
       'id="clearActivity" type="button" disabled',
@@ -808,7 +809,10 @@ describe("WebUiServer", () => {
       body: JSON.stringify({ action: "archive", sessionId: "sess-test" }),
     }).then((response) => response.json());
 
-    expect(html).toContain('class="app-shell"');
+    expect(html).toContain('class="app-workspace app-shell"');
+    expect(html).toContain('class="titlebar topbar"');
+    expect(html).toContain('class="main-surface conversation"');
+    expect(html).not.toMatch(/{{[a-zA-Z]+}}/);
     expect(html).toContain('id="emptyState"');
     expect(html).toContain('id="projectList"');
     expect(html).toContain('id="recentProjectsShell"');
@@ -825,7 +829,7 @@ describe("WebUiServer", () => {
     expect(html).toContain('id="capabilityPreview"');
     expect(html).toContain('id="capabilityFormError" role="alert" hidden');
     expect(html).toContain('id="messages" role="log" aria-live="off"');
-    expect(html).toContain('class="inspector-content" id="inspectorContent"');
+    expect(html).toContain('class="inspector-content settings-body" id="inspectorContent"');
     expect(html).toContain(
       'class="toast-region" id="toasts" aria-live="polite"',
     );
@@ -846,7 +850,7 @@ describe("WebUiServer", () => {
       "image/svg+xml",
     );
     expect(favicon).toContain("<svg");
-    expect(favicon).toContain("#d97972");
+    expect(favicon).toContain("#b87638");
     expect(script).toContain("/api/approval");
     expect(html).toContain('id="approvalPanel"');
     expect(script).toContain("history.replaceState");
@@ -865,6 +869,7 @@ describe("WebUiServer", () => {
     expect(status.provider.id).toBe("deepseek-openai");
     expect(status.provider.baseUrl).toBe("https://api.deepseek.com/v1");
     expect(status.permissions).toEqual({
+      shellSandbox: "auto",
       mode: "normal",
       fullAccess: false,
       writeApproval: true,

@@ -1,6 +1,6 @@
 {
   "name": "cobun-monorepo",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "private": true,
   "description": "CoBun - Local AI Coding Agent Runtime",
   "repository": {

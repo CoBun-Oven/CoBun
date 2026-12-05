@@ -1,6 +1,6 @@
 import { createPreviewGeometry } from "./WebUiBrowserPreviewLayout.js";
 
-type WorkbenchTab = "browser" | "changes" | "run";
+type WorkbenchTab = "browser" | "changes" | "run" | "verification";
 
 interface WorkbenchRuntime {
   geometry: ReturnType<typeof createPreviewGeometry>;
@@ -21,17 +21,19 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   const focusLabel = get("browserPreviewFocusLabel");
   const hide = get("browserPreviewHide");
   const divider = get("browserPreviewDivider");
-  const tabs: WorkbenchTab[] = ["browser", "changes", "run"];
+  const tabs: WorkbenchTab[] = ["changes", "verification", "run", "browser"];
   const panels = [
-    get("browserPreviewPanel"),
     get("changesPanel"),
+    get("verificationPanel"),
     get("runPanel"),
+    get("browserPreviewPanel"),
   ];
-  const buttons = [get("browserTab"), get("changesTab"), get("runTab")];
+  const buttons = [get("changesTab"), get("verificationTab"), get("runTab"), get("browserTab")];
   const launchers = [
-    get("browserPreviewButton"),
     get("changesButton"),
+    get("verificationResultButton"),
     get("tasksButton"),
+    get("browserPreviewButton"),
   ];
   let active: WorkbenchTab = "run";
   let preferred = runtime.readWidth();
@@ -48,8 +50,12 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     runtime.syncSidebarInteractivity();
     layout = runtime.geometry.dock(
       workspace.clientWidth,
-      preferred,
-      active === "browser" ? 740 : 440,
+      Number.isFinite(preferred)
+        ? preferred
+        : active === "browser"
+        ? 54
+        : (410 / workspace.clientWidth) * 100,
+      active === "browser" ? 740 : 320,
     );
     const solo = !workbench.hidden && (focused || layout.narrow);
     workspace.style.setProperty("--preview-width", layout.percent + "%");
@@ -89,6 +95,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
         ? document.activeElement
         : null;
     if (tab) active = tab;
+    workbench.dataset.tab = active;
     workbench.hidden = !tab;
     workspace.classList.toggle("is-preview-open", Boolean(tab));
     for (let index = 0; index < tabs.length; index++) {
@@ -209,4 +216,4 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 }
 
 export const WEB_UI_CLIENT_WORKBENCH_SCRIPT =
-  `const { setWorkbench, toggleTaskDetails, showConversation } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => Number(readLocalStorage('cobun.webui.previewWidth', '54')), saveWidth: (width) => writeLocalStorage('cobun.webui.previewWidth', String(width)), syncSidebarInteractivity, closeSidebar });\n`;
+  `const { setWorkbench, toggleTaskDetails, showConversation } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')), saveWidth: (width) => writeLocalStorage('cobun.webui.previewWidth', String(width)), syncSidebarInteractivity, closeSidebar });\n`;

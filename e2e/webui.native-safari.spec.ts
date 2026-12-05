@@ -95,6 +95,37 @@ test("system Safari captures the Web UI and handles real keyboard input", async 
       await expect.poll(() => readSafari(safari, "return document.activeElement.id")).toBe(
         "commandsButton",
       );
+      await clickSafari(safari, "#inspectorButton");
+      await expect.poll(() =>
+        readSafari(
+          safari,
+          "return document.querySelector('#inspector').classList.contains('is-open')",
+        )
+      ).toBe(true);
+      await clickSafari(safari, '[data-theme-value="dark"]');
+      expect(await readSafari(safari, "return document.documentElement.dataset.theme")).toBe(
+        "dark",
+      );
+      await clickSafari(safari, "#settingsModelsTab");
+      expect(
+        await readSafari(
+          safari,
+          "return [document.querySelector('#settingsGeneral').hidden, document.querySelector('#settingsModels').hidden]",
+        ),
+      ).toEqual([true, false]);
+      await clickSafari(safari, "#settingsGeneralTab");
+      await clickSafari(safari, '[data-theme-value="system"]');
+      await expect.poll(() =>
+        readSafari(
+          safari,
+          "return document.documentElement.dataset.theme === (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')",
+        )
+      ).toBe(true);
+      writeFileSync(
+        test.info().outputPath("system-safari-settings.png"),
+        Buffer.from((await captureViewport(safari)).image, "base64"),
+      );
+      await clickSafari(safari, "#inspectorClose");
       // Simulate the two observable keydown shapes while choosing an IME candidate.
       // Physical key input is exercised immediately afterwards.
       expect(

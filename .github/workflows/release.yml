@@ -238,3 +238,54 @@ jobs:
             --prefer-online \
             "cobun@${version}"
           node "${install_root}/node_modules/cobun/dist/index.js" --version
+
+  desktop-installer:
+    name: Build and install macOS package · ${{ matrix.arch }}
+    needs: publish
+    if: inputs.prepare_only
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-latest }
+          - { arch: x64, runner: macos-15-intel }
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Download the verified CLI archive from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name "cobun-cli-${RELEASE_TAG}" --dir output/cli-release
+      - name: Build the installer from the verified archive
+        run: |
+          version="${RELEASE_TAG#v}"
+          (cd output/cli-release && shasum -a 256 -c "cobun-${version}.tgz.sha256")
+          node scripts/build-cobun-installer.mjs "output/cli-release/cobun-${version}.tgz"
+      - name: Install the app and exercise both entry points
+        run: |
+          version="${RELEASE_TAG#v}"
+          pkg="CoBun-${version}-macOS-${{ matrix.arch }}-preview.pkg"
+          sudo installer -pkg "output/desktop/${pkg}" -target /
+          test "$(/usr/local/bin/cobun --version)" = "${version}"
+          codesign --verify --deep --strict /Applications/CoBun.app
+          node scripts/smoke-cobun-desktop.mjs /Applications/CoBun.app "${version}"
+          sudo installer -pkg "output/desktop/${pkg}" -target /
+          test "$(/usr/local/bin/cobun --version)" = "${version}"
+          (cd output/desktop && shasum -a 256 "${pkg}" > "${pkg}.sha256")
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cobun-macos-installer-${{ matrix.arch }}
+          path: output/desktop/*.pkg*
+          if-no-files-found: error

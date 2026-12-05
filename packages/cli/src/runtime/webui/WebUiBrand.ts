@@ -1,25 +1,18 @@
-const CAT_HEAD_PATH =
-  "M13 19 11.5 10.5l8.1 4.4a15.6 15.6 0 0 1 8.8 0l8.1-4.4L35 19c2.6 2.5 4 5.8 4 9.5 0 7.6-6.2 12.2-15 12.2S9 36.1 9 28.5c0-3.7 1.4-7 4-9.5Z";
-const CAT_FACE_PATH = "M23.9 28.8v2.3m-2.5.8c1.5 1.4 3.7 1.4 5.2 0";
-const CAT_EYE_RADIUS = 1.35;
+const BUN_DOME_PATH =
+  "M3.5 15.2C3.5 9.6 7.3 6.2 12 6.2s8.5 3.4 8.5 9c0 1.8-1.4 3-3.5 3H7c-2.1 0-3.5-1.2-3.5-3Z";
+const BUN_SCORE_PATH = "M8.6 9.8l2.2 2.4m2.8-2.6l2.2 2.4";
 
-/** Render the reusable, CSS-themed CoBun cat mark. */
+/** Render the reusable, CSS-themed minimalist CoBun artisan bun mark. */
 export function renderCoBunMark(className: string): string {
-  return `<svg class="cobun-mark ${className}" viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
-    <path class="cobun-cat-head" d="${CAT_HEAD_PATH}" />
-    <circle class="cobun-cat-eye" cx="18.5" cy="26.6" r="${CAT_EYE_RADIUS}" />
-    <circle class="cobun-cat-eye" cx="29.5" cy="26.6" r="${CAT_EYE_RADIUS}" />
-    <path class="cobun-cat-face" d="${CAT_FACE_PATH}" />
-    <circle class="cobun-cat-satellite" cx="37" cy="12" r="2.2" />
+  return `<svg class="cobun-mark ${className}" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+    <path class="cobun-bun-dome" d="${BUN_DOME_PATH}" />
+    <path class="cobun-bun-score" d="${BUN_SCORE_PATH}" />
   </svg>`;
 }
 
-/** Standalone favicon asset using the same cat geometry and brand colors. */
+/** Standalone favicon asset using the same artisan bun geometry and warm crust accent. */
 export const WEB_UI_FAVICON_SVG =
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-  <path d="${CAT_HEAD_PATH}" stroke="#587481" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="18.5" cy="26.6" r="${CAT_EYE_RADIUS}" fill="#587481" />
-  <circle cx="29.5" cy="26.6" r="${CAT_EYE_RADIUS}" fill="#587481" />
-  <path d="${CAT_FACE_PATH}" stroke="#587481" stroke-width="1.35" stroke-linecap="round" />
-  <circle cx="37" cy="12" r="2.2" fill="#d97972" />
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="${BUN_DOME_PATH}" fill="#edf4f2" stroke="#1f4f46" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="${BUN_SCORE_PATH}" stroke="#b87638" stroke-width="1.75" stroke-linecap="round" />
 </svg>`;

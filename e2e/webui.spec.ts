@@ -230,6 +230,7 @@ for (const width of [1280, 390]) {
     if (width < 560) {
       // The compact header intentionally uses the settings picker instead.
       await page.keyboard.press("Control+,");
+      await page.locator("#settingsModelsTab").click();
       const select = page.locator("#settingsModelSelect");
       await expect(select).toHaveAccessibleName(/model/i);
       await expect(select.locator("option")).toHaveText([
@@ -770,6 +771,7 @@ test("keeps floating selects inside modal boundaries and preserves the next keyb
   await page.keyboard.press("Control+,");
   await expect(page.locator("#modelSelectMenu")).toBeHidden();
   await expect(page.locator("#inspectorClose")).toBeFocused();
+  await page.locator("#settingsModelsTab").click();
   await page.locator("#searchProviderTrigger").focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.locator("#searchProviderMenu")).toBeVisible();
@@ -1993,10 +1995,13 @@ test("keeps the task center keyboard reachable on desktop and mobile", async ({
     "aria-hidden",
     "false",
   );
+  await page.locator("#settingsModelsTab").click();
   const settingsContent = page.locator("#inspectorContent");
-  await settingsContent.evaluate((element) => {
+  const settingsScrollPosition = await settingsContent.evaluate(element => {
     element.scrollTop = 180;
+    return element.scrollTop;
   });
+  expect(settingsScrollPosition).toBeGreaterThan(0);
   await page.keyboard.press("Escape");
   await expect(page.locator("#runPanel")).toBeVisible();
   await expect(page.locator("#prompt")).toHaveValue(
@@ -2005,7 +2010,7 @@ test("keeps the task center keyboard reachable on desktop and mobile", async ({
   await page.keyboard.press("Control+,");
   await expect
     .poll(() => settingsContent.evaluate((element) => element.scrollTop))
-    .toBe(180);
+    .toBe(settingsScrollPosition);
   await page.keyboard.press("Escape");
   await expect
     .poll(() => runContent.evaluate((element) => element.scrollTop))
@@ -2018,7 +2023,7 @@ test("keeps the task center keyboard reachable on desktop and mobile", async ({
   await expect(page.locator("#inspectorClose")).toBeFocused();
   await navigateTab(page);
   await expect(
-    page.locator('[data-settings-target="settingsGeneral"]'),
+    page.locator('[data-settings-target][aria-selected="true"]'),
   ).toBeFocused();
   await navigateTab(page, true);
   await expect(page.locator("#inspectorClose")).toBeFocused();
@@ -2091,46 +2096,39 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
 
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.locator('[data-settings-target="settingsGeneral"]').click();
-    await expect(page.locator("#inspector")).toHaveCSS(
-      "width",
-      `${width > 560 ? 480 : width}px`,
-    );
-    await expect(page.locator(".setting-row p").first()).toHaveCSS(
+    await page.locator("#settingsGeneralTab").click();
+    await expect(page.locator("#inspector")).toHaveCSS("width", `${width > 560 ? 740 : width}px`);
+    await expect(page.locator("#settingsGeneral .settings-row-desc").first()).toHaveCSS(
       "font-size",
-      "12px",
+      "11.5px",
     );
-    await expect(page.locator("#customModel")).toHaveCSS("font-size", "13px");
-    const language = await page.locator("#languageOptions").boundingBox();
-    const general = await page.locator("#settingsGeneral").boundingBox();
-    expect(language!.width).toBeCloseTo(general!.width, 0);
-    await page.locator("#customModel").focus();
+    await expect(page.locator("#languageOptions")).toBeVisible();
+    await page.locator("#settingsModelsTab").click();
+    const model = page.locator("#customModel");
+    await expect(model).toHaveCSS("font-size", "13px");
+    await model.focus();
     await navigateTab(page);
     await navigateTab(page, true);
-    await expect(page.locator("#customModel")).toBeFocused();
-    await expect(page.locator("#customModel")).toHaveCSS(
-      "outline-style",
-      "solid",
-    );
-    await expect(page.locator("#customModel")).toHaveCSS(
-      "outline-width",
-      "2px",
-    );
-    await page.locator('[data-settings-target="settingsCapabilities"]').click();
+    await expect(model).toBeFocused();
+    await expect(model).toHaveCSS("outline-style", "solid");
+    await expect(model).toHaveCSS("outline-width", "2px");
+    await page.locator("#settingsCapabilitiesTab").click();
     const index = await page.locator(".settings-index").boundingBox();
     const section = await page.locator("#settingsCapabilities").boundingBox();
-    expect(section!.y).toBeGreaterThanOrEqual(index!.y + index!.height);
+    if (width > 560) {
+      expect(section!.x).toBeGreaterThanOrEqual(index!.x + index!.width);
+    } else {
+      expect(section!.y).toBeGreaterThanOrEqual(index!.y + index!.height);
+    }
     expect(
-      await page
-        .locator("#inspectorContent")
-        .evaluate((element) => element.scrollWidth <= element.clientWidth),
-    ).toBe(true);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
+      await page.locator("#inspectorContent").evaluate(element =>
+        element.scrollWidth <= element.clientWidth
       ),
     ).toBe(true);
-    await page.locator('[data-settings-target="settingsGeneral"]').click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.locator("#settingsGeneralTab").click();
     await page.screenshot({
       path: testInfo.outputPath(`settings-polish-${width}.png`),
       animations: "disabled",
@@ -2140,7 +2138,7 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator(".inspector-header h2")).toHaveCSS(
     "color",
-    "rgb(241, 245, 246)",
+    "rgb(245, 242, 237)",
   );
   await page.screenshot({
     path: testInfo.outputPath("settings-polish-dark.png"),
@@ -2207,50 +2205,40 @@ test("keeps timeline navigation above an expanding composer and skips hidden but
   expect(browserErrors).toEqual([]);
 });
 
-test("tracks the settings section and moves keyboard focus to its content", async ({ page }) => {
+test("switches between the five settings panes and restores their scroll positions", async ({ page }) => {
   const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
+  page.on("pageerror", error => browserErrors.push(error.message));
   await page.goto(handle.url);
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
   await page.keyboard.press("Control+,");
-  const general = page.locator('[data-settings-target="settingsGeneral"]');
-  const capabilities = page.locator(
-    '[data-settings-target="settingsCapabilities"]',
-  );
-  const appearance = page.locator(
-    '[data-settings-target="settingsAppearance"]',
-  );
-  await expect(general).toHaveAttribute("aria-current", "location");
+  const general = page.locator("#settingsGeneralTab");
+  const capabilities = page.locator("#settingsCapabilitiesTab");
+  const about = page.locator("#settingsAboutTab");
+  const content = page.locator("#inspectorContent");
+  await expect(general).toHaveAttribute("aria-selected", "true");
   await capabilities.focus();
-  await page.keyboard.press("Enter");
+  await capabilities.press("Enter");
   await expect(page.locator("#settingsCapabilities")).toBeFocused();
-  await expect(capabilities).toHaveAttribute("aria-current", "location");
+  await expect(capabilities).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#settingsGeneral")).toBeHidden();
   await navigateTab(page);
   await expect(page.locator("#skillsEnabled")).toBeFocused();
-  await page.locator("#inspectorContent").evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
+  const scrollTop = await content.evaluate(el => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollTop;
   });
-  await expect(appearance).toHaveAttribute("aria-current", "location");
-  await expect(capabilities).not.toHaveAttribute("aria-current", "location");
+  expect(scrollTop).toBeGreaterThan(0);
+  await capabilities.focus();
+  await capabilities.press("End");
+  await expect(about).toBeFocused();
+  await expect(about).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#settingsAbout")).toBeVisible();
+  await capabilities.click();
+  await expect.poll(() => content.evaluate(el => el.scrollTop)).toBe(scrollTop);
   await general.click();
   await expect(page.locator("#settingsGeneral")).toBeFocused();
   await navigateTab(page);
-  await expect(page.locator('[data-language-value="en"]')).toBeFocused();
-  eventBus.emitEvent("ui_turn_started", {
-    turnId: "settings-navigation-busy",
-    source: "terminal",
-    prompt: "Inspect settings",
-  });
-  await expect(page.locator("#customModel")).toBeDisabled();
-  await expect(appearance).toBeEnabled();
-  await appearance.click();
-  await expect(page.locator("#settingsAppearance")).toBeFocused();
-  eventBus.emitEvent("ui_turn_completed", {
-    turnId: "settings-navigation-busy",
-    source: "terminal",
-    status: "completed",
-  });
-  await expect(page.locator("#customModel")).toBeEnabled();
+  await expect(page.locator('[data-theme-value="system"]')).toBeFocused();
   expect(browserErrors).toEqual([]);
 });
 
@@ -2272,6 +2260,7 @@ test("creates a workflow from settings and exposes it as a slash command", async
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
 
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsCapabilitiesTab").click();
     await page.locator("#addCapabilityButton").click();
     await page.locator("#capabilityTemplate").selectOption("mcm");
     await expect(page.locator("#capabilityScope")).toBeHidden();
@@ -2422,6 +2411,7 @@ for (const language of ["zh", "zh-TW"] as const) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(handle.url);
       await page.keyboard.press("Control+,");
+      await page.locator("#settingsCapabilitiesTab").click();
       await page.locator("#addCapabilityButton").click();
       await page.locator("#capabilityTemplate").selectOption("mcm");
       await page.locator("#capabilityStagesDetails summary").click();
@@ -2495,6 +2485,7 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
 
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsSecurityTab").click();
     const fullAccessButton = page.locator('[data-mode="auto"]');
     await fullAccessButton.focus();
     await expect(fullAccessButton).toBeFocused();
@@ -2613,6 +2604,7 @@ test("creates a complete versioned Skill from settings", async ({
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
 
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsCapabilitiesTab").click();
     await page.locator("#addCapabilityButton").click();
     await expect(page.locator("#capabilityScope")).toBeVisible();
     await page.locator("#capabilityScope").selectOption("versioned");
@@ -2691,6 +2683,7 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     await page.setViewportSize({ width: 1280, height: 720 });
 
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsModelsTab").click();
     const customModel = page.locator("#customModel");
     const applyModel = page.locator("#applyModel");
     await expect(applyModel).toBeDisabled();
@@ -2701,8 +2694,8 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     await expect(applyModel).toBeDisabled();
     await page.locator('[data-settings-target="settingsCapabilities"]').click();
     await expect(page.locator("#settingsCapabilities")).toBeInViewport();
-    await page.locator('[data-settings-target="settingsAppearance"]').click();
-    await expect(page.locator("#settingsAppearance")).toBeInViewport();
+    await page.locator('[data-settings-target="settingsGeneral"]').click();
+    await expect(page.locator("#settingsGeneral")).toBeInViewport();
     await page.locator('[data-theme-value="dark"]').click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.locator("#inspectorClose").click();
@@ -2720,22 +2713,14 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     await page.getByTestId("composer-input").focus();
     await expect(page.getByTestId("composer-input")).toBeFocused();
     await page.keyboard.press("Control+,");
-    await expect
-      .poll(() =>
-        page
-          .locator("#languageOptions")
-          .evaluate(
-            (element) => getComputedStyle(element).gridTemplateColumns.split(" ").length,
-          )
-      )
-      .toBe(3);
+    await expect(page.locator("#languageOptions").getByRole("button")).toHaveCount(3);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
     });
     await expect(heading).toBeVisible();
-    await expect(page.locator("#settingsAppearance")).toBeVisible();
+    await expect(page.locator("#settingsGeneral")).toBeVisible();
     await expect
       .poll(() =>
         page.evaluate(
@@ -2745,7 +2730,7 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
         )
       )
       .toBe(true);
-    await page.locator("#settingsAppearance").scrollIntoViewIfNeeded();
+    await page.locator("#settingsGeneral").scrollIntoViewIfNeeded();
     await expect(page.locator('[data-theme-value="dark"]')).toBeVisible();
 
     await page.emulateMedia({
@@ -2800,7 +2785,7 @@ test("restores a Skill toggle after a failed save and rejects missing workflow S
     // on an incidental scheduling window and can lose the first event.
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
     await page.keyboard.press("Control+,");
-
+    await page.locator("#settingsCapabilitiesTab").click();
     const skillRow = page
       .locator(".skill-row")
       .filter({ hasText: "audit-skill" });
@@ -2867,6 +2852,7 @@ test("shows draft review gates and activation explanations at desktop and narrow
     });
     await page.goto(handle.url);
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsCapabilitiesTab").click();
     const row = page.locator(".skill-row").filter({ hasText: "draft-review" });
     await expect(row.locator(".skill-review-badge")).toHaveText(
       "Review required",
@@ -2979,7 +2965,7 @@ test("preserves rapid consecutive Skill toggles without losing an update", async
     });
     await page.goto(handle.url);
     await page.keyboard.press("Control+,");
-
+    await page.locator("#settingsCapabilitiesTab").click();
     const first = page
       .locator(".skill-row")
       .filter({ hasText: "audit-one" })

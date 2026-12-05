@@ -24,7 +24,7 @@ Git is recommended for richer rollback and isolated agent work, but CoBun keeps
 a filesystem-checkpoint fallback when Git is unavailable.
 
 ```bash
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.0/cobun-4.0.0.tgz
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.1/cobun-4.0.1.tgz
 cobun login
 cd path/to/project
 cobun init

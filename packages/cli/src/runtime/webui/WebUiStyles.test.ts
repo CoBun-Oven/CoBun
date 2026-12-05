@@ -122,8 +122,8 @@ describe("WEB_UI_STYLES", () => {
     const closingBraces = WEB_UI_STYLES.match(/}/g)?.length ?? 0;
 
     expect(WEB_UI_STYLES).not.toContain("undefined");
-    expect(WEB_UI_STYLES).toContain(".cobun-cat-head");
-    expect(WEB_UI_STYLES).toContain(".cobun-cat-satellite");
+    expect(WEB_UI_STYLES).toContain(".cobun-bun-dome");
+    expect(WEB_UI_STYLES).toContain(".cobun-bun-score");
     expect(WEB_UI_STYLES).toContain(".project-heading");
     expect(WEB_UI_STYLES).toContain(".project-section");
     expect(WEB_UI_STYLES).toContain(".project-path-control");
@@ -308,15 +308,15 @@ describe("WEB_UI_STYLES", () => {
   });
 
   it("preserves the CoBun palette, cat accent, and responsive interaction contract", () => {
-    expect(WEB_UI_STYLES).toContain("--brand-coral: #dd7069");
+    expect(WEB_UI_STYLES).toContain("--brand-coral: #b87638");
     expect(WEB_UI_STYLES).toContain(':root[data-theme="dark"]');
-    expect(WEB_UI_STYLES).toContain("--sidebar: #eef0ed");
-    expect(WEB_UI_STYLES).toContain("--sidebar-ink: #202824");
+    expect(WEB_UI_STYLES).toContain("--sidebar: #f4f1ec");
+    expect(WEB_UI_STYLES).toContain("--sidebar-ink: #1c1917");
     expect(WEB_UI_STYLES).toContain("--sidebar-active:");
     expect(WEB_UI_STYLES).toContain("--accent-glow:");
-    expect(WEB_UI_STYLES).toContain("--sidebar-faint: #64706a");
-    expect(WEB_UI_STYLES).toContain("--faint: #64716c");
-    expect(WEB_UI_STYLES).toContain("--faint: #81919b");
+    expect(WEB_UI_STYLES).toContain("--sidebar-faint: #6c645c");
+    expect(WEB_UI_STYLES).toContain("--faint: #6f675f");
+    expect(WEB_UI_STYLES).toContain("--faint: #847c73");
     expect(WEB_UI_STYLES).toContain(".send-button:disabled");
     expect(WEB_UI_STYLES).toContain("@media (max-width: 900px)");
     expect(WEB_UI_STYLES).toContain("@media (min-width: 901px)");

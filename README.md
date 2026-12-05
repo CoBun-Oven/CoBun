@@ -27,13 +27,17 @@ Windows · macOS · Linux · English · 简体中文 · 繁體中文
 
 Install from [the CoBun GitHub release](https://github.com/CoBun-Oven/CoBun/releases/latest) while npm reviews the package name. To install a development build, [build from source](#develop) and run `node scripts/install-global.mjs`.
 
-You need Node.js 24 or newer and an account or local endpoint for your chosen
+The macOS installer preview installs the CoBun app and `cobun` command together.
+It includes Node.js and is a separate download for Apple silicon or Intel.
+The preview packages are not notarized.
+
+For the CLI archive below, you need Node.js 24 or newer and an account or local endpoint for your chosen
 model provider. Git is recommended for richer checkpoints, rollback, and
 isolated agent work; CoBun degrades to filesystem recovery and the main
 workspace when Git is unavailable. Then:
 
 ```bash
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.0/cobun-4.0.0.tgz
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.1/cobun-4.0.1.tgz
 cobun login
 cd path/to/your/project
 cobun init

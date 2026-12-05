@@ -872,12 +872,10 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
 
 ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
   function applyTheme(theme) {
-    if (theme === 'dark' || theme === 'light') {
-      document.documentElement.dataset.theme = theme;
-    } else {
-      delete document.documentElement.dataset.theme;
-      theme = 'system';
-    }
+    if (theme !== 'dark' && theme !== 'light') theme = 'system';
+    const isDark = theme === 'dark' || (theme === 'system' && systemThemeQuery.matches);
+    // Set the effective appearance so Safari updates nested styles on a system change.
+    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
     writeLocalStorage('cobun.webui.theme', theme);
     document.querySelectorAll('[data-theme-value]').forEach((button) => {
       const active = button.dataset.themeValue === theme;
@@ -885,7 +883,6 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
       button.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     const meta = document.querySelector('meta[name="theme-color"]');
-    const isDark = theme === 'dark' || (theme === 'system' && systemThemeQuery.matches);
     if (meta) meta.content = isDark ? '#151b21' : '#edf1f0';
   }
 
@@ -1020,6 +1017,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
   const appleKeyboard = /Mac|iPhone|iPad/i.test(navigator.platform);
   function controlShortcut(key) { return (appleKeyboard ? '⌃ ' : 'Ctrl ') + key; }
   document.querySelectorAll('[data-control-key]').forEach(key => { key.textContent = controlShortcut(key.dataset.controlKey); });
+  document.querySelectorAll('[data-primary-key]').forEach(key => { key.textContent = (appleKeyboard ? '⌘' : 'Ctrl ') + key.dataset.primaryKey; });
 
   function setBusy(busy, label) {
     state.busy = busy;
@@ -1035,7 +1033,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.contextFileList.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
     if (busy) closeContextPicker({ skipRestore: true });
     document.querySelectorAll(
-      '#providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input, #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-settings-target])',
+      '#providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input:not(#settingsSpecimenMotion), #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-startup-view]):not([data-settings-target]):not(#inspectorClose)',
     ).forEach((control) => { control.disabled = busy; });
     [elements.providerSelect, elements.modelSelect, elements.permissionSelect].forEach(syncSelectControl);
     syncSearchSettings(Boolean(state.status && state.status.tools && state.status.tools.webSearch && state.status.tools.webSearch.enabled));

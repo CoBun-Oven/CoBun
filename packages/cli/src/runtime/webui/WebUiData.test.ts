@@ -21,6 +21,7 @@ describe("WebUiData", () => {
       collectWebUiStatus({ cwd: "D:/repo", config }, undefined).permissions,
     ).toEqual({
       mode: "auto",
+      shellSandbox: "off",
       fullAccess: true,
       writeApproval: false,
       commandApproval: false,

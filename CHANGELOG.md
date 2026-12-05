@@ -3,6 +3,12 @@
 All notable user-facing changes are recorded here. CoBun follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
+## 4.0.1 - 2026-12-06
+
+- Share the desktop HTML layout and theme across the local browser and macOS app. Settings has five keyboard-accessible categories for appearance, models, security, Skills and MCP, and shortcuts.
+- Save the startup view and specimen animation preferences. Follow the system theme and show translated labels for all six specimen buttons.
+- Improve offline terminal input, session recovery, project backup and rollback, and search routing in Chat and Task.
+
 ## 4.0.0 - 2026-12-05
 
 - Use CoBun names for CLI diagnostics, local settings, browser storage, extensions, and bundled integration protocols.

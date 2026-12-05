@@ -399,7 +399,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
       "button.setAttribute('aria-pressed', active ? 'true' : 'false')",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "elements.contextPercent.textContent",
+      "renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy)",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toMatch(/initialize\(\);\s*\}\)\(\);\s*$/);
   });

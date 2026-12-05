@@ -2,6 +2,7 @@ export type UiIcon =
   | "add"
   | "tasks"
   | "diagnostics"
+  | "settings"
   | "changes"
   | "context"
   | "image"
@@ -32,6 +33,8 @@ export function renderUiIcon(name: UiIcon): string {
     tasks:
       '<rect x="5" y="4.5" width="14" height="15" rx="2" /><path d="m8 9 1.5 1.5L12 8M13.5 10h2.5M8 14h8M8 17h5" />',
     diagnostics: '<path d="M4.5 12h3l1.7-4 3.1 8 1.7-4h5.5" /><path d="M6 5.5h12v13H6z" />',
+    settings:
+      '<circle cx="12" cy="12" r="3" /><path d="M9.6 3h4.8l.6 2.5 1.5.9 2.5-.7 2.4 4.2-1.9 1.8v1.7l1.9 1.8-2.4 4.2-2.5-.7-1.5.9-.6 2.5H9.6L9 19.6l-1.5-.9-2.5.7-2.4-4.2 1.9-1.8v-1.7L2.6 9.9 5 5.7l2.5.7L9 5.5 9.6 3Z" />',
     changes: '<path d="M5 7h14M5 12h14M5 17h14" /><path d="M8 5v4M15 10v4M11 15v4" />',
     context: '<path d="M7 4.5h7l3 3v12H7z" /><path d="M14 4.5v3h3M9.5 12h5M12 9.5v5" />',
     image:

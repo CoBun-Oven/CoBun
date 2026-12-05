@@ -6,15 +6,24 @@ export function renderComposer(
   copy: WebUiCopy,
   autofocus: boolean,
   t: (en: string, zh: string, tw: string) => string,
+  generalChat: boolean,
 ): string {
   return `<div class="composer-dock" id="composerDock">
     <div class="turn-status" id="turnStatus" role="status" aria-live="polite"></div>
+
+    <details class="prompt-queue" id="promptQueue" aria-label="${copy.queuedMessages}" hidden>
+      <summary>${copy.queuedMessages} · <span id="queueCount">0</span></summary>
+      <div class="prompt-queue-header"><button id="clearQueueButton" type="button">${copy.clearQueue}</button></div>
+      <div class="prompt-queue-list" id="promptQueueList"></div>
+    </details>
 
     <form class="composer" id="composer">
       <label class="sr-only" for="prompt">${copy.inputLabel}</label>
       <textarea id="prompt" data-testid="composer-input" rows="1" maxlength="100000" autocomplete="off"${
         autofocus ? " autofocus" : ""
-      } placeholder="${copy.inputPlaceholder}" aria-autocomplete="list" aria-controls="slashCommandResults" aria-expanded="false"></textarea>
+      } placeholder="${
+        generalChat ? t("Message…", "输入消息…", "輸入訊息…") : copy.inputPlaceholder
+      }" aria-autocomplete="list" aria-controls="slashCommandResults" aria-expanded="false"></textarea>
       <section class="slash-command-menu" id="slashCommandMenu" aria-label="${copy.slashCommands}" aria-hidden="true" hidden>
         <div class="slash-command-heading"><strong>${copy.slashCommands}</strong><span>/</span></div>
         <div class="slash-command-results" id="slashCommandResults" role="listbox"></div>
@@ -24,11 +33,6 @@ export function renderComposer(
       <section class="attachment-shelf" id="attachmentShelf" aria-label="${copy.attachments}" hidden>
         <div class="attachment-list" id="attachmentList"></div>
       </section>
-      <details class="prompt-queue" id="promptQueue" aria-label="${copy.queuedMessages}" hidden>
-        <summary>${copy.queuedMessages} · <span id="queueCount">0</span></summary>
-        <div class="prompt-queue-header"><button id="clearQueueButton" type="button">${copy.clearQueue}</button></div>
-        <div class="prompt-queue-list" id="promptQueueList"></div>
-      </details>
       <div class="composer-toolbar">
         <div class="composer-models" role="group" aria-label="${copy.model}">
           <div class="select-control provider-control" data-select-control data-select-placement="top" title="${copy.provider}">
@@ -63,8 +67,9 @@ export function renderComposer(
             renderUiIcon("context")
           }<span>${copy.context}</span><span class="context-chip-count" id="contextChipCount" aria-label="0" hidden>0</span></button>
           <button class="composer-chip" id="attachmentButton" title="${copy.attachImage}" type="button" aria-label="${copy.attachImage}">${
-            renderUiIcon("image")
+            renderUiIcon("add")
           }<span>${copy.attachments}</span><span class="context-chip-count" id="attachmentCount" aria-label="0" hidden>0</span></button>
+          <button class="composer-chip" id="composerCommands" type="button" aria-label="${copy.commands}" title="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">/</button>
           <input id="attachmentInput" data-testid="attachment-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden />
           <button class="composer-chip" id="searchToggle" type="button" aria-label="${copy.webSearch}" aria-pressed="false"><span class="web-status-dot" aria-hidden="true"></span><span>${copy.webSearch}</span></button>
         </div>

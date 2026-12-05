@@ -26,7 +26,7 @@ existing bootstrap path, preserving the saved draft.
 | Browser-safe data     | `WebUiData.ts`                                                                                                                                 | Status, settings, and message serialization.                                                                              |
 | HTTP boundary         | `WebUiHttp.ts`                                                                                                                                 | Response headers, bootstrap cookie, and bounded JSON bodies.                                                              |
 | Security boundary     | `WebUiSecurity.ts`                                                                                                                             | Authentication, event allowlisting, and redaction.                                                                        |
-| HTML shell            | `WebUiPage.ts`                                                                                                                                 | Localized semantic markup and copy.                                                                                       |
+| Desktop layout        | `layout/desktop.html`, `layout/desktop.css`, `WebUiPage.ts`                                                                                    | Shared browser and desktop template, layout rules, and localized slots.                                                   |
 | Client assembly       | `WebUiClient.ts`                                                                                                                               | Ordered composition of the browser script fragments.                                                                      |
 | Client implementation | `WebUiClientFoundation.ts`, `WebUiClientInspector.ts`, `WebUiClientMessages.ts`, `WebUiClientMissionControl.ts`, `WebUiClientSlashCommands.ts` | Shared state, inspector lifecycle, message/stream rendering, task and child-agent controls, and composer slash discovery. |
 | Client orchestration  | `WebUiClientSession.ts`, `WebUiClientBindings.ts`                                                                                              | API/SSE lifecycle, events, shortcuts, and initialization.                                                                 |
@@ -36,6 +36,11 @@ existing bootstrap path, preserving the saved draft.
 
 ## Change boundaries
 
+- Start layout changes in `layout/desktop.html` and `layout/desktop.css` for both
+  the native window and browser. Keep Chat, Task, the composer, workbench,
+  settings, and command palette bound to the existing Web UI routes. Use the
+  WebKit fixtures to design against representative results without calling a
+  model or search provider.
 - Browser-facing inputs belong behind strict Zod schemas in `WebUiRequestSchemas.ts`,
   consumed by `WebUiRuntime.ts`.
 - `WebUiClientEventRouting.ts` owns the typed, pure session/turn event filter.

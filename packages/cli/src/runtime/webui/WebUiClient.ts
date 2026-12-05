@@ -32,6 +32,7 @@ import { WEB_UI_CLIENT_SELECT_SCRIPT } from "./WebUiClientSelect.js";
 import { WEB_UI_CLIENT_SESSION_SCRIPT } from "./WebUiClientSession.js";
 import { WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT } from "./WebUiClientSlashCommands.js";
 import { WEB_UI_CLIENT_AUTHENTICATION_SCRIPT } from "./WebUiClientAuthentication.js";
+import { WEB_UI_CLIENT_SPECIMENS_SCRIPT } from "./WebUiClientSpecimens.js";
 
 const WEB_UI_CLIENT_PREAMBLE = String.raw`(() => {
   'use strict';
@@ -78,6 +79,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_AUTHENTICATION_SCRIPT,
   `(${bindWorkspaceLocation.toString()})(byId('workspaceLocation'));`,
   WEB_UI_CLIENT_BROWSER_SCRIPT,
+  WEB_UI_CLIENT_SPECIMENS_SCRIPT,
   WEB_UI_CLIENT_BINDINGS_SCRIPT,
   WEB_UI_CLIENT_EPILOGUE,
 ].join("");
