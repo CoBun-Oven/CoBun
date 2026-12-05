@@ -16,14 +16,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Hephaestus-DevKit/Orbit.git",
+    "url": "git+https://github.com/CoBun-Oven/CoBun.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/Hephaestus-DevKit/Orbit#readme",
+  "homepage": "https://github.com/CoBun-Oven/CoBun#readme",
   "bugs": {
-    "url": "https://github.com/Hephaestus-DevKit/Orbit/issues"
+    "url": "https://github.com/CoBun-Oven/CoBun/issues"
   },
   "bin": {
+    "cobun": "dist/index.js",
     "orbit": "dist/index.js"
   },
   "main": "./dist/index.js",

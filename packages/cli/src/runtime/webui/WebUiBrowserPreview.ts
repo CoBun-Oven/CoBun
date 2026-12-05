@@ -45,17 +45,17 @@ export function renderBrowserPreview(language: WebUiLanguage): string {
     </div>
     <div id="orbitBrowserLaunchRow" class="browser-launch" data-local="${supportsOrbitBrowser()}" hidden><button class="secondary-button" id="orbitBrowserLaunch" type="button" data-error="${
       t(
-        "Orbit Browser could not open. Check that the macOS browser is included in your Orbit installation.",
-        "无法打开 Orbit 浏览器，请检查安装包是否包含 macOS 浏览器。",
-        "無法開啟 Orbit 瀏覽器，請檢查安裝套件是否包含 macOS 瀏覽器。",
+        "CoBun Browser could not open. Check that the macOS browser is included in your CoBun installation.",
+        "无法打开 CoBun 浏览器，请检查安装包是否包含 macOS 浏览器。",
+        "無法開啟 CoBun 瀏覽器，請檢查安裝套件是否包含 macOS 瀏覽器。",
       )
     }">${renderUiIcon("compass")} ${
-      t("Open Orbit Browser", "打开 Orbit 浏览器", "開啟 Orbit 瀏覽器")
+      t("Open CoBun Browser", "打开 CoBun 浏览器", "開啟 CoBun 瀏覽器")
     }</button><small>${
       t(
         "Let this chat click buttons and links with your permission.",
-        "授权后，可在当前对话里让 Orbit 点击网页按钮和链接。",
-        "授權後，可在目前對話中讓 Orbit 點選網頁按鈕和連結。",
+        "授权后，可在当前对话里让 CoBun 点击网页按钮和链接。",
+        "授權後，可在目前對話中讓 CoBun 點選網頁按鈕和連結。",
       )
     }</small></div>
     <p id="browserAddressError" class="browser-error" role="alert" hidden data-invalid="${
@@ -66,15 +66,15 @@ export function renderBrowserPreview(language: WebUiLanguage): string {
       )
     }" data-private="${
       t(
-        "Choose a website without sign-in credentials or an Orbit access link.",
-        "请选择普通网页地址，并移除登录凭据或 Orbit 访问链接。",
-        "請選擇一般網頁位址，並移除登入憑證或 Orbit 存取連結。",
+        "Choose a website without sign-in credentials or an CoBun access link.",
+        "请选择普通网页地址，并移除登录凭据或 CoBun 访问链接。",
+        "請選擇一般網頁位址，並移除登入憑證或 CoBun 存取連結。",
       )
     }" data-local="${
       t(
-        "For a local preview, open Orbit using its 127.0.0.1 link and choose a different port.",
-        "预览本地网页时，请用 127.0.0.1 链接打开 Orbit，并为网页选择其他端口。",
-        "預覽本機網頁時，請用 127.0.0.1 連結開啟 Orbit，並為網頁選擇其他連接埠。",
+        "For a local preview, open CoBun using its 127.0.0.1 link and choose a different port.",
+        "预览本地网页时，请用 127.0.0.1 链接打开 CoBun，并为网页选择其他端口。",
+        "預覽本機網頁時，請用 127.0.0.1 連結開啟 CoBun，並為網頁選擇其他連接埠。",
       )
     }" data-chat="${
       t(
@@ -99,9 +99,9 @@ export function renderBrowserPreview(language: WebUiLanguage): string {
         }</summary>
           <p>${
             t(
-              "Orbit for Safari lets you share selected text and review form drafts on the original website. Find the extension with this command, add it in Safari Settings → Developer, then connect this workspace from the toolbar.",
-              "Orbit for Safari 可以分享选中文字和核对表单草稿。运行下方命令找到扩展，在 Safari 设置 → 开发者中添加临时扩展，再从工具栏连接这个工作区。",
-              "Orbit for Safari 可分享選取文字並核對表單草稿。執行下方指令找到延伸功能，在 Safari 設定 → 開發者中加入暫用延伸功能，再從工具列連接此工作區。",
+              "CoBun for Safari lets you share selected text and review form drafts on the original website. Find the extension with this command, add it in Safari Settings → Developer, then connect this workspace from the toolbar.",
+              "CoBun for Safari 可以分享选中文字和核对表单草稿。运行下方命令找到扩展，在 Safari 设置 → 开发者中添加临时扩展，再从工具栏连接这个工作区。",
+              "CoBun for Safari 可分享選取文字並核對表單草稿。執行下方指令找到延伸功能，在 Safari 設定 → 開發者中加入暫用延伸功能，再從工具列連接此工作區。",
             )
           }</p>
           <code>orbit webui --safari-extension-path</code>

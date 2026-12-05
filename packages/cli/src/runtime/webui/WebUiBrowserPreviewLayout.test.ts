@@ -63,7 +63,7 @@ describe("desktop browser preview", () => {
       expect(html).toContain('role="tabpanel" aria-labelledby="browserTab"');
       expect(html).toContain('id="browserPreviewPanel"');
       expect(html).toContain("orbit webui --safari-extension-path");
-      expect(html).toContain("Orbit for Safari");
+      expect(html).toContain("CoBun for Safari");
     },
   );
 });

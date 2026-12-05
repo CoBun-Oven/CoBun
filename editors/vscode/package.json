@@ -1,7 +1,7 @@
 {
   "name": "orbit-autocomplete",
-  "displayName": "Orbit Autocomplete",
-  "description": "VS Code inline completions provider powered by local Orbit Autocomplete server",
+  "displayName": "CoBun Autocomplete",
+  "description": "VS Code inline completions provider powered by local CoBun Autocomplete server",
   "version": "3.4.0",
   "license": "Apache-2.0",
   "publisher": "orbit-ai",

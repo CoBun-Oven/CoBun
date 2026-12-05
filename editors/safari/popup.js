@@ -10,8 +10,8 @@ const store = browser.storage.session;
 const reasons = {
   chooseForm: t(
     "Click a text field in the form you want, then reopen Orbit.",
-    "请点一下目标表单里的文本框，再打开 Orbit。",
-    "請先點選目標表單的文字欄位，再開啟 Orbit。",
+    "请点一下目标表单里的文本框，再打开 CoBun。",
+    "請先點選目標表單的文字欄位，再開啟 CoBun。",
   ),
   emptyDraft: t(
     "Enter at least one value in the draft.",
@@ -24,9 +24,9 @@ const reasons = {
     "請檢查欄位長度並移除單行欄位的換行，再試一次。",
   ),
   draft: t(
-    "Your Orbit draft has text. Send or save it first.",
-    "Orbit 输入框里有草稿。请先发送或保存。",
-    "Orbit 輸入框裡有草稿。請先傳送或儲存。",
+    "Your CoBun draft has text. Send or save it first.",
+    "CoBun 输入框里有草稿。请先发送或保存。",
+    "CoBun 輸入框裡有草稿。請先傳送或儲存。",
   ),
   empty: t(
     "No empty, visible text fields are available.",
@@ -39,9 +39,9 @@ const reasons = {
     "請選擇 HTTPS 網頁或本機測試頁。",
   ),
   workspace: t(
-    "Connect your signed-in Orbit workspace first.",
-    "请先在已连接的 Orbit 工作区打开扩展并连接。",
-    "請先在 Orbit 工作區開啟延伸功能並連線。",
+    "Connect your signed-in CoBun workspace first.",
+    "请先在已连接的 CoBun 工作区打开扩展并连接。",
+    "請先在 CoBun 工作區開啟延伸功能並連線。",
   ),
   reply: t(
     "Open the chat where you prepared this form, send the draft, and wait for the JSON reply.",
@@ -50,13 +50,13 @@ const reasons = {
   ),
   stale: t(
     "The tab or form changed. Start a new handoff.",
-    "标签页或表单已变化，请重新交给 Orbit。",
-    "分頁或表單已變更，請重新交給 Orbit。",
+    "标签页或表单已变化，请重新交给 CoBun。",
+    "分頁或表單已變更，請重新交給 CoBun。",
   ),
   chatChanged: t(
-    "The Orbit chat changed. Reopen Orbit here to choose the current draft.",
-    "Orbit 对话已切换。请重新打开此扩展，核对草稿去向。",
-    "Orbit 對話已切換。請重新開啟延伸功能，核對草稿去向。",
+    "The CoBun chat changed. Reopen CoBun here to choose the current draft.",
+    "CoBun 对话已切换。请重新打开此扩展，核对草稿去向。",
+    "CoBun 對話已切換。請重新開啟延伸功能，核對草稿去向。",
   ),
   access: t(
     "Safari could not access this tab. Check the extension permission and reopen it.",
@@ -124,7 +124,7 @@ async function main() {
     if (!target.workspace || target.documentId !== workspace.documentId) throw Error("stale");
   }
   const targetName = target.workspaceName || workspace?.name
-    || t("Orbit workspace", "Orbit 工作区", "Orbit 工作區");
+    || t("CoBun workspace", "CoBun 工作区", "CoBun 工作區");
   const destination = [targetName, target.chatName].filter(Boolean).join(" / ");
   route.hidden = !info.workspace && !workspace;
   route.textContent = info.workspace ? destination : url.host + " → " + destination;
@@ -133,7 +133,7 @@ async function main() {
   if (info.workspace) {
     if (workspace?.documentId !== here.documentId || workspace.tabId !== tab.id) {
       status.textContent = t(
-        "Use this Orbit workspace for Safari drafts?",
+        "Use this CoBun workspace for Safari drafts?",
         "将 Safari 选文和表单草稿送到这个工作区？",
         "將 Safari 選文和表單草稿送到這個工作區？",
       );
@@ -144,9 +144,9 @@ async function main() {
       });
     } else {
       status.textContent = t(
-        "Connected. Open Orbit in the Safari toolbar on the website you want to share.",
-        "已连接。在要分享的网页上点 Safari 工具栏里的 Orbit。",
-        "已連線。在要分享的網頁上點選 Safari 工具列裡的 Orbit。",
+        "Connected. Open CoBun in the Safari toolbar on the website you want to share.",
+        "已连接。在要分享的网页上点 Safari 工具栏里的 CoBun。",
+        "已連線。在要分享的網頁上點選 Safari 工具列裡的 CoBun。",
       );
       if (live)
         button(t("Return to the form", "返回表单", "返回表單"), () => focusTab(task.source.tabId));
@@ -164,17 +164,17 @@ async function main() {
     actions.replaceChildren();
     status.textContent = t(
       "Draft ready in Orbit.",
-      "草稿已在 Orbit 中准备好。",
-      "草稿已在 Orbit 中準備好。",
+      "草稿已在 CoBun 中准备好。",
+      "草稿已在 CoBun 中準備好。",
     );
-    button(t("Return to Orbit", "返回 Orbit"), () => focusTab(workspace.tabId));
+    button(t("Return to CoBun", "返回 CoBun"), () => focusTab(workspace.tabId));
     await focusTab(workspace.tabId);
   }
   button(
     t(
       "Ask about this page or selection",
-      "把网页或选中文字交给 Orbit",
-      "將網頁或選取文字交給 Orbit",
+      "把网页或选中文字交给 CoBun",
+      "將網頁或選取文字交給 CoBun",
     ),
     async () => {
       const excerpt = await message(here, "pageExcerpt");
@@ -185,8 +185,8 @@ async function main() {
         actions.replaceChildren();
         status.textContent = t(
           "There is already a draft in Orbit. Add this page at the end?",
-          "Orbit 里已有草稿。要把网页内容追加到末尾吗？",
-          "Orbit 裡已有草稿。要把網頁內容附加到結尾嗎？",
+          "CoBun 里已有草稿。要把网页内容追加到末尾吗？",
+          "CoBun 裡已有草稿。要把網頁內容附加到結尾嗎？",
         );
         button(t("Add to existing draft", "追加到现有草稿", "附加至現有草稿"), async () => {
           await message(workspace, "draftQuestion", {
@@ -209,7 +209,7 @@ async function main() {
       "在这里核对建议值。最后由你在网页上提交。",
       "在這裡核對建議值，最後由你在網頁上送出。",
     );
-    button(t("Review Orbit’s draft", "查看 Orbit 草稿", "檢視 Orbit 草稿"), async () => {
+    button(t("Review CoBun’s draft", "查看 CoBun 草稿", "檢視 CoBun 草稿"), async () => {
       const values = await message(workspace, "proposal", {
         key: task.key,
         length: task.labels.length,
@@ -246,7 +246,7 @@ async function main() {
       button(t("Cancel", "取消"), main);
       inputs[0]?.focus();
     });
-    button(t("Return to Orbit", "返回 Orbit"), () => focusTab(workspace.tabId));
+    button(t("Return to CoBun", "返回 CoBun"), () => focusTab(workspace.tabId));
     button(t("End this handoff", "结束这次协作", "結束這次交接"), async () => {
       await store.remove("task");
       await main();
@@ -254,9 +254,9 @@ async function main() {
     return;
   }
   status.textContent = t(
-    "Share this page and any selected text, or prepare a form. Review the draft in Orbit before sending.",
-    "分享当前网页和选中文字，或起草表单。在 Orbit 里核对草稿后再发送。",
-    "分享目前網頁與選取文字，或起草表單。在 Orbit 核對草稿後再傳送。",
+    "Share this page and any selected text, or prepare a form. Review the draft in CoBun before sending.",
+    "分享当前网页和选中文字，或起草表单。在 CoBun 里核对草稿后再发送。",
+    "分享目前網頁與選取文字，或起草表單。在 CoBun 核對草稿後再傳送。",
   );
   if (live)
     status.textContent += t(
@@ -264,7 +264,7 @@ async function main() {
       " 开始新表单会替换上一次表单协作。",
       " 開始新表單會取代上一次表單交接。",
     );
-  button(t("Hand to Orbit", "交给 Orbit", "交給 Orbit"), async () => {
+  button(t("Hand to CoBun", "交给 CoBun", "交給 CoBun"), async () => {
     const key = crypto.randomUUID();
     const { site, labels } = await message(here, "start", { key });
     await message(workspace, "prepare", { key, site, labels, draftTarget: target.draftTarget });

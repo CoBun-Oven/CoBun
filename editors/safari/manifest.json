@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Orbit for Safari",
+  "name": "CoBun for Safari",
   "version": "0.3.0",
-  "description": "Share a page or selection with Orbit, or review and fill a form in Safari.",
+  "description": "Share a page or selection with CoBun, or review and fill a form in Safari.",
   "permissions": ["activeTab", "scripting", "storage"],
-  "action": { "default_popup": "popup.html", "default_title": "Orbit" }
+  "action": { "default_popup": "popup.html", "default_title": "CoBun" }
 }

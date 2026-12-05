@@ -2,10 +2,10 @@
   "name": "orbit-monorepo",
   "version": "3.4.0",
   "private": true,
-  "description": "Orbit - Local AI Coding Agent Runtime",
+  "description": "CoBun - Local AI Coding Agent Runtime",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Hephaestus-DevKit/Orbit.git"
+    "url": "git+https://github.com/CoBun-Oven/CoBun.git"
   },
   "license": "Apache-2.0",
   "type": "module",

@@ -122,7 +122,7 @@ export class WebFetchTool implements OrbitTool<WebFetchInput, string> {
             headers: {
               Accept:
                 "text/html, text/plain, application/json, application/xml;q=0.9, text/xml;q=0.9",
-              "User-Agent": "Orbit/0.1 (+https://github.com/Hephaestus-DevKit/Orbit)",
+              "User-Agent": "Orbit/0.1 (+https://github.com/CoBun-Oven/CoBun)",
             },
           };
           const response = await this.fetchImplementation(

@@ -331,7 +331,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   function workspaceName(path) {
     const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean);
-    return parts[parts.length - 1] || 'Orbit';
+    return parts[parts.length - 1] || 'CoBun';
   }
 
   function syncProviderOptions(data) {
@@ -460,7 +460,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       button.type = 'button';
       button.className = 'registered-project-open';
       button.dataset.projectPath = project.path || '';
-      button.setAttribute('aria-label', (language !== 'en' ? chinese('打开项目：', '開啟專案：') : 'Open project: ') + (project.name || 'Orbit'));
+      button.setAttribute('aria-label', (language !== 'en' ? chinese('打开项目：', '開啟專案：') : 'Open project: ') + (project.name || 'CoBun'));
       const icon = document.createElement('span');
       icon.className = 'registered-project-icon project-folder-icon';
       icon.innerHTML = '${renderUiIcon("folder")}';
@@ -482,7 +482,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       remove.dataset.projectAction = 'archive';
       remove.dataset.projectId = project.id || '';
       remove.title = copy.archiveProject;
-      remove.setAttribute('aria-label', copy.archiveProject + ': ' + (project.name || 'Orbit'));
+      remove.setAttribute('aria-label', copy.archiveProject + ': ' + (project.name || 'CoBun'));
       remove.innerHTML = '${renderUiIcon("archive")}';
       row.append(button, remove);
       return row;

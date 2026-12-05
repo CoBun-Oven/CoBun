@@ -269,7 +269,7 @@ function buildSarifReport(
         tool: {
           driver: {
             name: "Orbit Review",
-            informationUri: "https://github.com/Hephaestus-DevKit/Orbit",
+            informationUri: "https://github.com/CoBun-Oven/CoBun",
             rules: [...rules.values()],
           },
         },

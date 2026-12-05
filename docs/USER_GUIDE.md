@@ -1,14 +1,14 @@
-# Orbit user guide
+# CoBun user guide
 
 This guide is organized around tasks. Start with the first workflow, then use
 the section links as needed; exhaustive option lists stay in `orbit --help`.
 
 ## First five minutes
 
-Install Orbit with Node.js 24 or newer. The standard installers from
+Install CoBun with Node.js 24 or newer. The standard installers from
 [nodejs.org](https://nodejs.org/) include npm on Windows, macOS, and Linux. If
 neither command exists, install a current Node.js LTS release, open a new
-terminal, and verify the runtime before installing Orbit:
+terminal, and verify the runtime before installing CoBun:
 
 ```bash
 node --version
@@ -37,7 +37,7 @@ Set `{"tui":{"keymap":"vim"}}` to opt into INSERT/NORMAL editing for the main
 task composer. `Esc` or `Ctrl+[` enters NORMAL mode; `i`/`a` returns to INSERT;
 `h`/`l`, `b`/`w`, `0`/`^`/`$`, `x`, `dw`, `cw`, `D`, `C`, `I`, `A`, and `u`
 provide bounded navigation/editing and one-step undo while
-Orbit's existing Ctrl shortcuts continue to work. Approval and selection
+CoBun's existing Ctrl shortcuts continue to work. Approval and selection
 dialogs intentionally retain their fixed keys.
 Set `{"tui":{"accessibility":"screen-reader"}}` for the line-oriented
 assistive mode. It avoids the alternate screen, mouse tracking, dynamic
@@ -56,7 +56,7 @@ existing file and normally creates:
 Run `orbit init --json` for a machine-readable list of created/existing files
 and detected checks. `orbit init --minimal` creates only `ORBIT.md`. Generated
 commands are candidates, not implicit trust: review them, then explicitly set
-`security.trustProjectExecutables: true` before Orbit may run a project-owned
+`security.trustProjectExecutables: true` before CoBun may run a project-owned
 verification contract.
 
 For ACP registry distribution, place Ed25519 public keys under
@@ -70,7 +70,7 @@ execution decision. To pin a hosted registry, use
 registry metadata and are written atomically; a rollback to an older local
 revision requires explicit `--force`.
 
-Describe the outcome you want. Orbit can inspect the workspace, propose and
+Describe the outcome you want. CoBun can inspect the workspace, propose and
 apply edits, run commands and tests, and report verification. Use `Ctrl+C` to
 cancel an active operation; use it again from an idle prompt to exit cleanly.
 
@@ -81,7 +81,7 @@ errors.
 
 ## Projects, chats, and the Web UI
 
-Orbit treats one folder as one project. Each project can contain multiple
+CoBun treats one folder as one project. Each project can contain multiple
 persistent chats, and every chat retains its own history, active model, goal,
 plan, metrics, and checkpoints.
 
@@ -100,12 +100,12 @@ plan, metrics, and checkpoints.
   active chat, durable goal, recoverable plan progress, delegated agents,
   model, and current cost. Running agents can be steered or stopped
   individually without interrupting unrelated work. Agent steering enters the
-  selected child at its next safe model/tool boundary. If the owning Orbit
+  selected child at its next safe model/tool boundary. If the owning CoBun
   process exits, Mission Control marks the interrupted child recoverable and
   can resume its persisted session after confirming the original provider is
   active; live runs and successfully completed children cannot be taken over.
   When parallel agents
-  request permission at the same time, Orbit presents the requests in order
+  request permission at the same time, CoBun presents the requests in order
   and labels each approval with its requesting role. **Build a plan** creates
   recoverable steps with the regular agent; **Parallel improve** runs the
   planner/coder/reviewer flow, uses Git worktree isolation when available, and
@@ -114,7 +114,7 @@ plan, metrics, and checkpoints.
 - The composer accepts up to four PNG, JPEG, GIF, or WebP images for models
   whose catalog capability declares vision support. Paste or drag an image, or
   use the attachment button. If a provider profile declares per-model
-  `maxImages` or `maxImageBytes`, Orbit enforces those ceilings before the
+  `maxImages` or `maxImageBytes`, CoBun enforces those ceilings before the
   request is sent. Text-only DeepSeek models reject images clearly.
 - While a turn runs, Enter queues a follow-up in both the TUI and the Web UI.
   To steer a single-agent turn in the TUI, use `/queue steer <n>`. In the Web UI,
@@ -135,7 +135,7 @@ plan, metrics, and checkpoints.
   workspace to pick up the draft. Staged images follow their chat while the
   page is open; after reloading, add the images again.
 - On macOS 14 or later, `orbit webui --browser` (or `/webui --browser` in a chat) opens the
-  bundled **Orbit Browser**. You can also choose **Add context → Safari → Open Orbit Browser**.
+  bundled **CoBun Browser**. You can also choose **Add context → Safari → Open CoBun Browser**.
   The native window places the workspace beside a full WebKit page. Use the address bar
   for HTTPS or localhost, including sites that disallow embedded previews. Drag the divider to resize
   the chat and page. A narrow window offers **Chat** and **Web** in the title bar.
@@ -145,14 +145,14 @@ plan, metrics, and checkpoints.
   Use **⌘L** to edit the address, **Esc** to discard the edit, or **⌥⌘S** to toggle the chat. The draft button adds the current page's address
   without the query or fragment. The window uses temporary website data stores.
 - To let the current chat interact with a page, open the page, choose **Allow agent** at the bottom of the page, and
-  tell Orbit which visible button or link to click. The footer shows how many controls Orbit found,
+  tell CoBun which visible button or link to click. The footer shows how many controls CoBun found,
   then the name of the last control it clicked on this page. **Take over** stops access even during loading.
   `browser_observe` returns the site's origin, page title and visible control labels.
   `browser_click` accepts a one-use control ID from that observation. A different site
-  or chat requires a fresh grant. Orbit’s tool permission settings also apply to clicks.
+  or chat requires a fresh grant. CoBun’s tool permission settings also apply to clicks.
   Enter logins and other form values yourself.
 - Open **Add context → Safari** and enter a website address to browse alongside the chat.
-  Use an HTTPS site or a local development server, such as `localhost:5173`. With Orbit
+  Use an HTTPS site or a local development server, such as `localhost:5173`. With CoBun
   open at its usual `127.0.0.1` address, local previews use `localhost` on a different port.
   Back, Forward, Reload and Open in Safari use the addresses you entered in the panel.
   Collapsing the panel keeps the page open. Close page clears the panel's history, as does reloading Orbit.
@@ -166,7 +166,7 @@ plan, metrics, and checkpoints.
 - The Activity view keeps a bounded tool timeline with risk, approval decision,
   completion state, start time, and duration; tool inputs and raw output stay
   out of this browser summary.
-- Accepted prompts are persisted before provider work starts. If Orbit or the
+- Accepted prompts are persisted before provider work starts. If CoBun or the
   machine stops unexpectedly, resuming the chat seals any unfinished tool
   protocol without replaying side effects, returns in-progress plan items to
   pending, and reports the repair once in both the terminal and Web UI.
@@ -181,7 +181,7 @@ plan, metrics, and checkpoints.
   Each project runs in its own local instance. Returning to the same browser
   address restores that project's chat drafts. Draft text stays in the browser.
 - The current page stays visible while the next workspace starts. If opening
-  fails, the dialog keeps the entered path for correction. Orbit asks before
+  fails, the dialog keeps the entered path for correction. CoBun asks before
   switching away from unsent images, including images staged in another chat.
   The previous browser-only process exits after a successful handoff.
 
@@ -208,18 +208,18 @@ profiles, or `orbit login --delete <provider>` to remove one. Credentials are
 redacted from output and encrypted through native OS storage when available.
 
 When configuring an OpenAI-compatible provider, enter its exact base URL. If it
-requires `/v1`, include `/v1`; Orbit intentionally does not append or probe
-alternative suffixes. After login, Orbit requests the provider's model catalog
+requires `/v1`, include `/v1`; CoBun intentionally does not append or probe
+alternative suffixes. After login, CoBun requests the provider's model catalog
 and exposes returned models in `/model` and the Web UI selector.
 
 The Ollama profile scans the local Ollama API for installed models. If the
 service is stopped, start Ollama and refresh the selection rather than expecting
-Orbit to invent a catalog.
+CoBun to invent a catalog.
 
 The official DeepSeek profile refreshes `/models` after login and presents
 three stable choices: `Auto`, `deepseek-flash` (including image input), and
 `deepseek-v4-pro`.
-Orbit 1.9.4 no longer executes retired Flash aliases on the official API.
+CoBun 1.9.4 no longer executes retired Flash aliases on the official API.
 Select `/model deepseek-flash` for the active chat and replace retired IDs in
 any explicitly configured model roles; defaults already use the current ID.
 Configuration files and historical chat metadata are preserved, not rewritten.
@@ -239,18 +239,18 @@ expired references receive at most one inline retry before output begins.
 For DeepSeek web search, choose **DeepSeek ($0.00075/search)** in WebUI settings
 or set `tools.webSearch.provider: deepseek`. To also fetch Markdown through
 DeepSeek, set `tools.webSearch.fetchProvider: deepseek` (the default remains
-direct fetching). Both reuse `DEEPSEEK_API_KEY` from the environment or Orbit's
+direct fetching). Both reuse `DEEPSEEK_API_KEY` from the environment or CoBun's
 credential store; `tools.webSearch.deepseekApiKeyEnv` can select another stored
 key name. Successful non-empty search/fetch requests have an estimated charge
 of $0.00075 each, separately recorded in the session budget. See
 [DeepSeek verification and configuration](DEEPSEEK_OPTIMIZATION_2026-11-16.md).
 
 Both official lanes expose a 1,000,000-token advertised context window,
-384,000-token maximum output, JSON, tools, and low/high/max reasoning. Orbit's
+384,000-token maximum output, JSON, tools, and low/high/max reasoning. CoBun's
 Auto policy uses low for simple Flash turns, high for complex work, and max for
 repair turns; an explicit `--thinking` value wins within the native range.
 
-Orbit recalculates context from the selected model's discovered or configured
+CoBun recalculates context from the selected model's discovered or configured
 capabilities on every switch. This also applies within TokenDance: a 64K model
 and a 256K model receive different budgets. A model with no trustworthy limit
 uses a conservative 128K fallback rather than borrowing another model's value.
@@ -266,7 +266,7 @@ providers:
 
 Use `/model` to inspect or switch the active provider/model. A switch applies to
 the next turn, preserves the current chat, and recalculates its context budget.
-If the new model has a smaller window, Orbit compacts older dialogue while
+If the new model has a smaller window, CoBun compacts older dialogue while
 keeping recent instructions and a stable summary.
 
 Useful provider checks:
@@ -300,7 +300,7 @@ useful in longer tasks:
 | `/rewind <id\|number>`      | restore a selected checkpoint                              |
 | `/rollback`                 | restore the latest file modification checkpoint            |
 | `/run <command>` or `!cmd`  | run a native command after permission checks               |
-| `/update`                   | check/update Orbit itself through npm                      |
+| `/update`                   | check/update CoBun itself through npm                      |
 
 `/clear` resets dialogue history; it is not the same as deleting or archiving a
 chat. Project memory is opt-in, secret-redacted, and never populated
@@ -308,7 +308,7 @@ automatically from chat or web content.
 
 ## Context, tools, and safety
 
-Orbit builds a bounded context pack from selected files, symbols, references,
+CoBun builds a bounded context pack from selected files, symbols, references,
 repository maps, retrieval, project instructions, recent dialogue, and explicit
 memory. The context indicator is measured against the active model's automatic
 compaction threshold, not just a fixed global token count.
@@ -329,7 +329,7 @@ it re-enters model context.
 
 The compatibility tool name `bash` means the native command surface for the
 current host: non-interactive PowerShell on Windows and non-interactive Bash
-(or POSIX sh fallback) on macOS/Linux. Orbit tells the model which dialect is
+(or POSIX sh fallback) on macOS/Linux. CoBun tells the model which dialect is
 active, starts every command in the project root, and directs file-only reads,
 searches, and edits to structured tools instead of shell pipelines. Windows
 commands should therefore use PowerShell cmdlets and `-LiteralPath`; macOS and
@@ -344,14 +344,14 @@ Permission modes balance interruption and control:
   prompt, including dangerous operations, protected files, opaque interpreters,
   paths outside the workspace, and local or private network targets. Filesystem
   tools and commands can act anywhere permitted by your operating-system
-  account. Child commands inherit the Orbit process environment, including
+  account. Child commands inherit the CoBun process environment, including
   credential variables, while credential values remain redacted from logs and
   model-visible output. A child process that is already running retains its
   inherited environment and operating-system authority until it is stopped,
   even if the session later leaves Full Access. Full Access also skips
   post-write acceptance, dependency-install, auto-repair, and failed
   pre-commit permission prompts. Outside-workspace changes are not covered by
-  Orbit checkpoints or rollback. Input validation, bounded output,
+  CoBun checkpoints or rollback. Input validation, bounded output,
   cancellation, timeouts, project hooks, verification contracts, budget limits,
   stalled-loop detection, and the configured final iteration ceiling remain
   active because they are workflow/runtime controls rather than permission
@@ -438,7 +438,7 @@ before any child starts.
 
 For an actually independent change, the planner may assign two to four writers
 to disjoint scopes. Each writer receives a separate Git worktree and its real
-changed-file set is checked against ownership before integration. Orbit then
+changed-file set is checked against ownership before integration. CoBun then
 combines the deltas in another isolated worktree, runs the configured reviewers
 against the combined result, and only then applies the accepted change to the
 main workspace. Coupled work, malformed plans, and overlapping scopes safely use
@@ -447,12 +447,12 @@ workspace.
 
 ## Background commands
 
-Orbit can keep long builds, development servers, and file watchers running
+CoBun can keep long builds, development servers, and file watchers running
 without blocking the agent turn. The model starts these through the normal
 `bash` approval boundary, receives a task ID immediately, and can wait for
 bounded output, list recent tasks, or terminate the complete process tree.
 Completion is reported to the TUI, WebUI, JSONL stream, and the next model
-iteration. Orbit never relies on shell `&` syntax or unbounded output capture.
+iteration. CoBun never relies on shell `&` syntax or unbounded output capture.
 Background waits longer than 30 seconds are capped to 30 seconds so a model can
 wait efficiently without an avoidable schema failure. In the conversation,
 credential-redacted command summaries remain inspectable, while runs of three
@@ -473,15 +473,15 @@ tools:
     completionWaitMs: 30000
 ```
 
-With `awaitOnCompletion` enabled, Orbit does not announce completion while
+With `awaitOnCompletion` enabled, CoBun does not announce completion while
 background verification or builds remain unaccounted for. The bounded wait is
 interruptible from the UI; set it to `false` only for intentional fire-and-
 forget tasks.
 
-The runtime is scoped to the active Orbit process. Switching chats keeps
+The runtime is scoped to the active CoBun process. Switching chats keeps
 background tasks alive and Mission Control shows metadata across the workspace,
 while model tools can still access only tasks owned by their Session. Deleting
-the owning chat or exiting Orbit reaps its process trees. Completed task
+the owning chat or exiting CoBun reaps its process trees. Completed task
 metadata is recorded in the original session trace; command output stays
 bounded in memory and is not written to durable logs.
 
@@ -517,23 +517,23 @@ for one server, so long MCP operations such as builds or migrations are not
 cut off at the 30-second default.
 
 Stdio servers also have a bounded automatic recovery budget. When a server is
-disconnected, Orbit waits with exponential backoff, re-handshakes, refreshes
+disconnected, CoBun waits with exponential backoff, re-handshakes, refreshes
 the tool catalog, and pauses recovery after `maxAttempts` inside `windowMs`.
 Set `recovery.enabled: false` or `maxAttempts: 0` for a server that must be
 restarted manually. A call that may have reached the server is never replayed
 automatically; recovery only prepares the next explicit attempt.
 
-Orbit negotiates the stateless MCP `2026-07-28` protocol while retaining a
+CoBun negotiates the stateless MCP `2026-07-28` protocol while retaining a
 dual-era fallback for supported session-oriented 2024/2025 servers. Modern
 requests carry the required per-request client metadata and mirrored HTTP
 method/name headers; legacy servers continue through `initialize`, session
 recovery, pagination restart, and explicit session termination. Tool, resource,
 resource-template, and prompt catalogs follow every opaque cursor page with
 cycle and total-size bounds. Modern tool schemas may also declare safe mirrored
-parameter headers and structured output schemas, both of which Orbit validates
+parameter headers and structured output schemas, both of which CoBun validates
 at the trust boundary.
 
-Beyond tools, Orbit consumes two more MCP surfaces when a server advertises
+Beyond tools, CoBun consumes two more MCP surfaces when a server advertises
 them:
 
 - **Resources** become one read-only `mcp__<server>__read_resource` tool that
@@ -593,7 +593,7 @@ monotonic `revision`, `issuedAt`, optional `expiresAt`), and an Ed25519
 `ConfigLoader.loadSync(..., { managedPolicyTrustRoots })`, or set
 `ORBIT_MANAGED_POLICY_TRUST_ROOTS_FILE` to a private JSON map. Set
 `ORBIT_MANAGED_POLICY_REQUIRE_SIGNATURE=true` to reject legacy unsigned policy
-files. Orbit verifies the canonical policy bytes, key id, future clock skew,
+files. CoBun verifies the canonical policy bytes, key id, future clock skew,
 and expiry before applying the policy; the bundle does not itself create an
 organization identity or central distribution service.
 
@@ -710,7 +710,7 @@ Skill's default prompt into the composer with **Use skill**. The same surface
 can create a local or versioned project Skill, including its `agents/`,
 `references/`, `scripts/`, and `assets/` directories, or a thin Workflow
 command without editing frontmatter by hand; newly created workflows appear in
-`/` completion immediately. These controls apply to the running Orbit process; use
+`/` completion immediately. These controls apply to the running CoBun process; use
 `orbit.config.yaml` for durable project defaults:
 
 ```yaml
@@ -734,7 +734,7 @@ orbit workflow-export <session-id> --name verified-repair --scope versioned
 ```
 
 Inside the active chat use `/workflow export verified-repair [local|versioned]`.
-Orbit derives the objective, plan, tool families, verification evidence, and
+CoBun derives the objective, plan, tool families, verification evidence, and
 failure signals from the already-redacted session trace. It deliberately omits
 raw conversation text, historical commands, tool arguments, outputs, diffs,
 and absolute paths. The generated Skill must reconstruct current operations
@@ -743,7 +743,7 @@ through normal permissions instead of replaying side effects.
 A deterministic workflow may return trusted terminal-completion metadata from
 its verification tool. The bundled CUMCM finalizer uses this contract only when
 the active Skill's `scripts/finalize_project.py` exits successfully and emits
-its exact terminal marker. Orbit then withholds tools for one final-report turn so the
+its exact terminal marker. CoBun then withholds tools for one final-report turn so the
 Agent cannot accidentally mutate already packaged artifacts. A new user turn
 or steering instruction explicitly reopens tools and requires the workflow to
 re-finalize any changed delivery.
@@ -801,14 +801,14 @@ attempts, crash/abort rate, and unintended-file findings. Suite-level
 dashboard-only statistics.
 
 Use `--baseline .orbit/evaluations/<run-id>.json` to compare a run with prior
-same-suite evidence. Orbit rejects a different suite version, fixture hash, or
+same-suite evidence. CoBun rejects a different suite version, fixture hash, or
 task set and fails on newly failing tasks or aggregate reliability regressions;
 `--max-duration-regression-percent` controls the permitted median-duration
 increase. Baselines must be bounded regular files inside the active workspace.
 
 ## Updates, backup, cleanup, and uninstall
 
-Orbit checks for a newer npm release once per interactive process without
+CoBun checks for a newer npm release once per interactive process without
 blocking startup or installing anything. A blinking cat heart indicates an
 available update.
 
@@ -826,7 +826,7 @@ and Web UI deliberately keep showing their immutable running version; exit and
 relaunch `orbit`, then run `/webui` again. A green blinking heart means the
 package is installed but this process still needs that restart.
 
-Back up durable project state before moving a codebase or clearing Orbit data:
+Back up durable project state before moving a codebase or clearing CoBun data:
 
 ```bash
 orbit backup create
@@ -861,23 +861,23 @@ orbit uninstall
 ```
 
 Press Enter at the cleanup prompt to keep your data. Choose **yes** for a full local cleanup.
-Orbit lists the affected paths and asks for final confirmation. This includes:
+CoBun lists the affected paths and asks for final confirmation. This includes:
 
 - The entire user `~/.orbit` directory and the `.orbit` directories of all accessible registered
   projects, including archived ones. Chats, subagent runs, input history, settings, caches, backups,
   extensions and custom skills inside these directories are permanently removed.
-- Orbit's encrypted credentials and its key in the macOS Keychain or other configured system key store.
-- Verified Orbit chats in custom session locations inside registered projects. Other files in these
+- CoBun's encrypted credentials and its key in the macOS Keychain or other configured system key store.
+- Verified CoBun chats in custom session locations inside registered projects. Other files in these
   shared locations are preserved.
-- On macOS, Orbit opens Safari to erase its stored drafts, preferences and sign-in cookie at recorded
-  Web UI addresses. Close other Orbit tabs and stop their Web UI servers first. An occupied port or an
+- On macOS, CoBun opens Safari to erase its stored drafts, preferences and sign-in cookie at recorded
+  Web UI addresses. Close other CoBun tabs and stop their Web UI servers first. An occupied port or an
   unconfirmed Safari cleanup is reported before removing the program.
 
 Project source, `ORBIT.md`, `orbit.config.yaml`, unregistered project directories and backups
 exported elsewhere stay in place. Reconnect offline project volumes before uninstalling to include
-their files. Orbit lists any unavailable paths. Other Safari profiles, other browsers, and older
-addresses that Orbit never recorded may contain browser data. For those origins, remove the
-`orbit.webui.`-prefixed keys in Web Inspector's Storage tab and close the old Orbit tabs.
+their files. CoBun lists any unavailable paths. Other Safari profiles, other browsers, and older
+addresses that CoBun never recorded may contain browser data. For those origins, remove the
+`orbit.webui.`-prefixed keys in Web Inspector's Storage tab and close the old CoBun tabs.
 Temporary Safari extensions unload when Safari quits.
 
 For unattended removal of just the program, use:
@@ -895,7 +895,7 @@ orbit uninstall --yes
 | provider is unavailable            | run `orbit doctor --probe` and verify the saved login              |
 | expected models are missing        | verify the exact base URL or start Ollama, then refresh            |
 | Web UI is disconnected             | return to the owning terminal and run `/webui` again               |
-| context is close to its limit      | use `/compact`; Orbit also compacts automatically                  |
+| context is close to its limit      | use `/compact`; CoBun also compacts automatically                  |
 | a file edit should be reverted     | inspect `/timeline`, then use `/rewind` or `/rollback`             |
 | configuration appears inconsistent | run `orbit config`, then `orbit doctor --json`                     |
 

@@ -469,7 +469,7 @@ test("opens the bundled Mac browser with the selected address and recovers from 
   await page.locator("#contextPickerButton").click();
   await page.locator("#browserPreviewButton").click();
   const address = page.locator("#browserAddress");
-  const launch = page.getByRole("button", { name: "Open Orbit Browser" });
+  const launch = page.getByRole("button", { name: "Open CoBun Browser" });
   if (await page.locator("#orbitBrowserLaunchRow").getAttribute("data-local") !== "true") {
     await expect(launch).toBeHidden();
     return;

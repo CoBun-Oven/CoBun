@@ -1,15 +1,15 @@
 <div align="center">
 
-# Orbit
+# CoBun
 
 ### Local-first AI coding, with the work left visible.
 
-Orbit is one agent runtime for your terminal, browser, and editor. It can inspect
+CoBun is one agent runtime for your terminal, browser, and editor. It can inspect
 a repository, make changes, run verification, recover checkpoints, and keep the
 entire task understandable while it works.
 
 [![npm](https://img.shields.io/npm/v/@orbit-build/cli?label=npm&color=276a5f)](https://www.npmjs.com/package/@orbit-build/cli)
-[![CI](https://github.com/Hephaestus-DevKit/Orbit/actions/workflows/ci.yml/badge.svg)](https://github.com/Hephaestus-DevKit/Orbit/actions/workflows/ci.yml)
+[![CI](https://github.com/CoBun-Oven/CoBun/actions/workflows/ci.yml/badge.svg)](https://github.com/CoBun-Oven/CoBun/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-43853d)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
 
@@ -21,13 +21,16 @@ Windows · macOS · Linux · English · 简体中文 · 繁體中文
 
 </div>
 
-![Orbit WebUI showing a code review, approval diff, project navigation, and prompt composer](docs/assets/orbit-webui.png)
+![CoBun WebUI showing a code review, approval diff, project navigation, and prompt composer](docs/assets/orbit-webui.png)
 
 ## Quick start
 
+The CLI now exposes `cobun`. The existing `orbit` command remains available
+for existing installations and scripts.
+
 You need Node.js 24 or newer and an account or local endpoint for your chosen
 model provider. Git is recommended for richer checkpoints, rollback, and
-isolated agent work; Orbit degrades to filesystem recovery and the main
+isolated agent work; CoBun degrades to filesystem recovery and the main
 workspace when Git is unavailable. Then:
 
 ```bash
@@ -86,13 +89,13 @@ terminal open while you use it.
 `/webui --no-open` to only start the service, or `orbit webui --open` to open
 the browser workspace directly from a shell.
 
-On macOS, [Orbit for Safari](editors/safari/README.md) can draft a form from the tab you choose and let you review the values before filling it.
+On macOS, [CoBun for Safari](editors/safari/README.md) can draft a form from the tab you choose and let you review the values before filling it.
 
-## Why Orbit feels different
+## Why CoBun feels different
 
 ### Context stays deliberate
 
-Orbit combines repository maps, symbols, references, BM25 and vector retrieval,
+CoBun combines repository maps, symbols, references, BM25 and vector retrieval,
 selected files, project instructions, and opt-in memory into a bounded context
 pack. It does not solve relevance by dumping the repository into every prompt.
 
@@ -107,7 +110,7 @@ recoverable.
 
 Background builds, tests, watchers, and development servers run in one
 workspace-owned process runtime with session-isolated access, bounded output,
-and process-tree cleanup. They remain observable when you switch chats. Orbit
+and process-tree cleanup. They remain observable when you switch chats. CoBun
 accounts for their terminal result before declaring the owning task complete,
 while cancellation remains responsive during bounded waits.
 
@@ -137,12 +140,12 @@ lifecycle event, so integrations do not need to scrape styled terminal output.
 
 ### Provider choice does not reset the conversation
 
-Switch provider or model mid-chat. Orbit recalculates available context while
+Switch provider or model mid-chat. CoBun recalculates available context while
 preserving the project conversation and task state.
 
 ## Projects, Skills, and workflows
 
-One Orbit project maps to one codebase folder and can contain multiple
+One CoBun project maps to one codebase folder and can contain multiple
 independent chats. The Web UI can switch projects, resume or archive
 conversations, and launch an isolated local runtime without flashing an extra
 terminal window on Windows.
@@ -187,22 +190,22 @@ and continue through normal permission and verification controls.
 ## Providers
 
 For an OpenAI-compatible service, enter its exact base URL, including `/v1`
-when required. Orbit does not guess URL suffixes. Authenticated provider
+when required. CoBun does not guess URL suffixes. Authenticated provider
 catalogs and the local Ollama API populate the model selector with models that
 are actually available.
 
-Orbit includes first-class DeepSeek V4 profiles. The official profile refreshes
+CoBun includes first-class DeepSeek V4 profiles. The official profile refreshes
 the live model catalog and exposes stable `Auto`, `deepseek-flash`, and
 `deepseek-v4-pro` choices;
 provider builds (`DeepSeek-V4.1-Flash` and `Pro-0813`) stay in diagnostics. Both
 have a 1,000,000-token advertised context window, a 384,000-token maximum
-output, and native low/high/max reasoning. Orbit uses low for simple Flash
+output, and native low/high/max reasoning. CoBun uses low for simple Flash
 turns, high for complex work, and max for repairs.
 
 One DeepSeek provider supports three isolated official transports: OpenAI Chat
 Completions, Responses, and Anthropic. `auto` keeps Chat as the continuity
 default and selects Responses for schema-constrained output; choose
-`anthropic` explicitly when that ecosystem contract is required. Orbit
+`anthropic` explicitly when that ecosystem contract is required. CoBun
 preserves protocol-native reasoning and tool history, validates semantic SSE
 termination, and never treats `[DONE]` as a valid Responses terminal event.
 
@@ -210,12 +213,12 @@ Model semantics and wire protocols are resolved independently. A DeepSeek
 model selected through TokenDance, an OpenAI-compatible gateway, or an
 Anthropic-compatible gateway automatically receives the same DeepSeek family
 policy for reasoning, tool replay, canonical schemas, caching, and context.
-Orbit still preserves the gateway's configured protocol and exact namespaced
+CoBun still preserves the gateway's configured protocol and exact namespaced
 model ID. Context budgets are resolved per concrete discovered model, so models
 with different limits do not inherit one another's window and unknown models
 fall back to a safe 128K budget.
 
-| What Orbit detects       | What it controls                                         |
+| What CoBun detects       | What it controls                                         |
 | ------------------------ | -------------------------------------------------------- |
 | Provider configuration   | URL, authentication, headers, and wire protocol          |
 | Model identity           | capabilities, thinking, context, tools, and cache policy |
@@ -240,7 +243,7 @@ The model versions and limits above follow DeepSeek's
 
 ## Connected tools with MCP
 
-Orbit supports validated MCP tools, resources, prompts, and URI templates over
+CoBun supports validated MCP tools, resources, prompts, and URI templates over
 stdio and Streamable HTTP. Connections are scoped to an Agent loop so one chat
 cannot inherit another chat's dynamic tools. HTTP endpoints require HTTPS
 unless they are loopback, responses are size-bounded, and OAuth authorization
@@ -250,7 +253,7 @@ Configure MCP servers in `orbit.config.yaml`, then run `orbit doctor` to catch
 invalid endpoints or missing environment variables before starting a task. See
 the [user guide](docs/USER_GUIDE.md) for the current schema and examples.
 
-Running stdio servers can notify Orbit when tools, resources, or prompts
+Running stdio servers can notify CoBun when tools, resources, or prompts
 change; compatible catalogs refresh transactionally. Use `/mcp status` for a
 redacted health/recovery summary and `/mcp refresh [server]` for an explicit
 live refresh without restarting healthy servers.
@@ -267,8 +270,8 @@ permission, cancellation, redaction, and audit path. Legacy `preEdit` and
 
 ## Security and data boundaries
 
-“Local-first” describes Orbit's runtime and state ownership; it does not mean
-configured external services receive no data. Orbit keeps chats, checkpoints,
+“Local-first” describes CoBun's runtime and state ownership; it does not mean
+configured external services receive no data. CoBun keeps chats, checkpoints,
 indexes, plans, and project state locally, while sending the prompt and selected
 context needed for a request to the model provider you configured. Web search,
 fetch, MCP, and extension tools may send their explicit inputs to their own
@@ -282,7 +285,7 @@ services.
   configuration, diagnostics, browser events, sessions, and support traces.
 - The Web UI binds to loopback and requires a per-run capability token. Treat
   its URL as a secret and keep the owning terminal open.
-- Orbit has no default telemetry pipeline. Your configured providers and tools
+- CoBun has no default telemetry pipeline. Your configured providers and tools
   remain subject to their own privacy and retention terms.
 
 See [SECURITY.md](SECURITY.md) for the supported-version policy and private
@@ -294,12 +297,12 @@ vulnerability-reporting channel.
 orbit doctor                 # local configuration and runtime checks
 orbit update --check         # check npm without installing
 orbit update                 # confirm before installing an update
-orbit uninstall              # choose whether to erase all local Orbit data for registered projects
+orbit uninstall              # choose whether to erase all local CoBun data for registered projects
 orbit backup create          # portable chats, memory, commands, and skills
 orbit backup inspect <file>  # validate paths, sizes, and SHA-256 integrity
 orbit workflow-export <session-id> --name reusable-flow
-orbit clean --project        # preview project-owned Orbit data cleanup
-orbit clean --user           # preview user-owned Orbit data cleanup
+orbit clean --project        # preview project-owned CoBun data cleanup
+orbit clean --user           # preview user-owned CoBun data cleanup
 ```
 
 Cleanup never removes project source, `ORBIT.md`, or `orbit.config.yaml`.
@@ -313,7 +316,7 @@ Upgrading from 1.x? Start with [the 2.0 migration guide](docs/UPGRADING_2.0.md).
 
 | I want to…                               | Go to                                                                                  |
 | ---------------------------------------- | -------------------------------------------------------------------------------------- |
-| configure and use Orbit                  | [User guide](docs/USER_GUIDE.md)                                                       |
+| configure and use CoBun                  | [User guide](docs/USER_GUIDE.md)                                                       |
 | find an exact CLI option                 | `orbit --help` or `orbit <command> --help`                                             |
 | understand security or report an issue   | [Security policy](SECURITY.md)                                                         |
 | review user-visible changes              | [Changelog](CHANGELOG.md)                                                              |
@@ -324,7 +327,7 @@ Upgrading from 1.x? Start with [the 2.0 migration guide](docs/UPGRADING_2.0.md).
 
 ## Architecture
 
-Orbit keeps interfaces, runtime policy, state, and provider protocols separate:
+CoBun keeps interfaces, runtime policy, state, and provider protocols separate:
 
 | Layer            | Packages                                      | Owns                                                             |
 | ---------------- | --------------------------------------------- | ---------------------------------------------------------------- |
@@ -342,11 +345,11 @@ locations and verification commands.
 
 ## Develop
 
-Orbit is a strict TypeScript/ESM pnpm monorepo:
+CoBun is a strict TypeScript/ESM pnpm monorepo:
 
 ```bash
-git clone https://github.com/Hephaestus-DevKit/Orbit.git
-cd Orbit
+git clone https://github.com/CoBun-Oven/CoBun.git
+cd CoBun
 corepack enable
 corepack pnpm install --frozen-lockfile
 corepack pnpm verify
@@ -363,7 +366,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a change.
 
 ## License
 
-Orbit is licensed under the [Apache License 2.0](LICENSE). You may use, modify,
+CoBun is licensed under the [Apache License 2.0](LICENSE). You may use, modify,
 and distribute the project, including commercially, subject to the license's
 conditions. Third-party components retain their own terms; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

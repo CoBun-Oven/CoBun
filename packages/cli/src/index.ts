@@ -69,10 +69,10 @@ function applyOutcomeExitCode(
 }
 
 program
-  .name("orbit")
-  .description("Orbit - Local AI Coding Agent Runtime")
+  .name("cobun")
+  .description("CoBun - Local AI Coding Agent Runtime")
   .version(readCliVersion())
-  .argument("[task]", "task description for Orbit to execute")
+  .argument("[task]", "task description for CoBun to execute")
   .option("--provider <provider>", "specify model provider")
   .option("--model <model>", "specify model name")
   .option(
@@ -1275,7 +1275,7 @@ try {
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   console.error(
-    picocolors.red(`✖ Orbit command failed: ${redactSecrets(message)}`),
+    picocolors.red(`✖ CoBun command failed: ${redactSecrets(message)}`),
   );
   process.exitCode = 1;
 }

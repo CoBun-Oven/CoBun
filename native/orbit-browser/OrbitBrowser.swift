@@ -84,7 +84,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
   func start(_ url: URL, language: String) {
     workspace = url
     chinese = language.hasPrefix("zh")
-    window.title = "Orbit Browser"
+    window.title = "CoBun Browser"
     window.minSize = NSSize(width: 420, height: 360)
     window.delegate = self
     guest.navigationDelegate = self
@@ -147,7 +147,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     authorityIcon.contentTintColor = shared ? browserAccent : .secondaryLabelColor
     let ownership =
       shared
-      ? t("Agent can click · ", "Orbit 可操作 · ") + (reading?.host ?? "")
+      ? t("Agent can click · ", "CoBun 可操作 · ") + (reading?.host ?? "")
       : t("You control this page", "由你控制网页")
     status.stringValue = ownership
     status.textColor = shared ? browserAccent : .labelColor
@@ -429,7 +429,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
       return
     }
     let alert = NSAlert()
-    alert.messageText = webView === chat ? "Orbit" : (frame.request.url?.host ?? "Website")
+    alert.messageText = webView === chat ? "CoBun" : (frame.request.url?.host ?? "Website")
     alert.informativeText = String(message.prefix(1500))
     alert.addButton(withTitle: t("Continue", "继续"))
     alert.addButton(withTitle: t("Cancel", "取消"))

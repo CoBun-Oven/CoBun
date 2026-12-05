@@ -10,7 +10,7 @@
 
 </div>
 
-Orbit is a local-first AI coding workspace optimized for DeepSeek V4, with
+CoBun is a local-first AI coding workspace optimized for DeepSeek V4, with
 OpenAI-compatible, Anthropic, and local Ollama support. Its full-screen TUI and
 authenticated local Web UI share the same project chats, model, task,
 permissions, checkpoints, and cancellation state.
@@ -20,7 +20,7 @@ On macOS, run `orbit webui --safari-extension-path` to locate the bundled extens
 ## Install
 
 Requires Node.js 24 or newer on Windows, macOS, or Linux.
-Git is recommended for richer rollback and isolated agent work, but Orbit keeps
+Git is recommended for richer rollback and isolated agent work, but CoBun keeps
 a filesystem-checkpoint fallback when Git is unavailable.
 
 ```bash
@@ -66,9 +66,9 @@ For automation, `orbit exec - --max-turns 8 --jsonl < task.md` reads a multiline
 
 ### Safari workspace
 
-On macOS 14+, run `orbit webui --browser` to open the bundled Orbit Browser with chat and a native WebKit page in one window. Choose **Allow agent** on the desired site for the current chat to inspect and click visible links and buttons. Choose **Take over** to return to manual control.
+On macOS 14+, run `orbit webui --browser` to open the bundled CoBun Browser with chat and a native WebKit page in one window. Choose **Allow agent** on the desired site for the current chat to inspect and click visible links and buttons. Choose **Take over** to return to manual control.
 
-In the workspace, open **Add context → Safari** to browse an HTTPS site or a localhost preview beside your chat. For sharing selected text or reviewing form drafts on the original site, connect the workspace from the Safari extension. On a website, use the toolbar to bring its title, address and selected text into an editable Orbit draft. The address omits its query and fragment. You decide when to send. For a form, select the relevant field, request a draft, review the proposed values and submit on the website. Use `orbit webui --safari-extension-path` to locate the extension.
+In the workspace, open **Add context → Safari** to browse an HTTPS site or a localhost preview beside your chat. For sharing selected text or reviewing form drafts on the original site, connect the workspace from the Safari extension. On a website, use the toolbar to bring its title, address and selected text into an editable CoBun draft. The address omits its query and fragment. You decide when to send. For a form, select the relevant field, request a draft, review the proposed values and submit on the website. Use `orbit webui --safari-extension-path` to locate the extension.
 
 ## Reusable prompt workflows
 
@@ -85,7 +85,7 @@ skills: [code-review, verify-findings]
 Inspect $ARGUMENTS and report evidence-backed findings.
 ```
 
-Orbit explicitly invokes declared Skills and checks their availability on each
+CoBun explicitly invokes declared Skills and checks their availability on each
 launch, in both terminal and WebUI sessions. Missing or disabled dependencies
 block execution with recovery guidance. Existing creator-generated `Use $name.`
 prefixes remain supported; other legacy commands can add `skills` explicitly.
@@ -200,7 +200,7 @@ orbit review verify --json                    # CI gate for open P0/P1 findings
 orbit update --check                         # check without installing
 ```
 
-Orbit exits automation with `0` for completion, `2` for task or verification
+CoBun exits automation with `0` for completion, `2` for task or verification
 failure, `4` for provider startup failure, and `130` for abort.
 Every initialized run also returns a structured receipt with changed files,
 verification state, plan progress, usage, and cost availability through the
@@ -248,7 +248,7 @@ final `agent_completed` event.
   explicit close, permission requests, cancellation, timeout recovery, and
   redacted logs.
 - `orbit acp import <agent> <session>` performs an explicit bounded
-  `session/load` replay into a native Orbit session. Imported tool/plan updates
+  `session/load` replay into a native CoBun session. Imported tool/plan updates
   are inert provenance text, binary content is omitted, oversized history is
   rejected unless `--allow-truncated` is explicit, and identical snapshots are
   digest-deduplicated.
@@ -268,7 +268,7 @@ final `agent_completed` event.
   for loopback, and remote execution still uses the typed `DaemonClient`
   protocol with the same bounds and cancellation semantics.
   Remote `submit` requires an explicit `--cwd` visible to the daemon host;
-  Orbit never guesses a cross-machine path mapping.
+  CoBun never guesses a cross-machine path mapping.
   Hosts can provide daemon-local `read`/`submit`/`control`/`admin` principals;
   the token-file compatibility principal is intentionally full local-admin,
   not an SSO identity. Optional RS256/JWKS verification maps an existing IdP's
@@ -297,7 +297,7 @@ final `agent_completed` event.
   `--pr <number>` verifies the PR head SHA before the Check Run is created.
 - `orbit review github-comment <pr> <artifact> --repo owner/repo --sha <commit>`
   provides an idempotent inline-comment adapter. It is dry-run by default;
-  `--apply` first pages through existing Orbit markers (up to 1,000), skips
+  `--apply` first pages through existing CoBun markers (up to 1,000), skips
   duplicates, and only posts bounded line comments for open findings with safe
   repository-relative paths. A bounded `orbit review github-dispatch <workflow>
   [ref] --repo owner/repo` command can trigger a configured GitHub Actions
@@ -315,12 +315,12 @@ final `agent_completed` event.
   credentials in project sessions or support data.
 
 Accepted prompts are persisted before provider work begins. After an unexpected
-shutdown, Orbit repairs the conversation conservatively and never silently
+shutdown, CoBun repairs the conversation conservatively and never silently
 replays an unfinished side-effecting tool.
 
 ## Security and data boundaries
 
-Orbit stores chats, checkpoints, indexes, and project state locally. Requests
+CoBun stores chats, checkpoints, indexes, and project state locally. Requests
 to an external model provider include the prompt and selected context required
 for that request; web, MCP, and extension tools may contact their configured
 services. The local Web UI binds to loopback and uses a per-run capability
@@ -329,14 +329,14 @@ sessions, and exported traces.
 
 Review provider privacy terms before sending sensitive code, and treat the Web
 UI URL as a secret. See the repository [security
-policy](https://github.com/Hephaestus-DevKit/Orbit/blob/main/SECURITY.md) for
+policy](https://github.com/CoBun-Oven/CoBun/blob/main/SECURITY.md) for
 supported versions and private vulnerability reporting.
 
 ## Providers
 
 `orbit login` manages DeepSeek, TokenDance, OpenAI, Anthropic,
 OpenAI-compatible, and Ollama profiles. Enter the provider's exact base URL,
-including `/v1` when required; Orbit does not guess URL suffixes. Switching
+including `/v1` when required; CoBun does not guess URL suffixes. Switching
 providers or models preserves the current chat and recalculates its available
 context.
 
@@ -371,7 +371,7 @@ orbit backup restore <file>  # refuses existing files without --force
 orbit clean --project        # preview project-owned cleanup
 orbit clean --user           # preview user-owned cleanup
 orbit sessions retention --older-than 30 --max-bytes 1073741824 # preview session retention
-orbit uninstall              # optionally erase credentials, user data and all registered projects’ Orbit data
+orbit uninstall              # optionally erase credentials, user data and all registered projects’ CoBun data
 orbit uninstall --yes        # remove the program and keep all data
 ```
 
@@ -388,16 +388,16 @@ run has been deliberately stopped and reviewed.
 
 ## Learn more
 
-- [Product overview](https://github.com/Hephaestus-DevKit/Orbit#readme)
-- [Task-oriented user guide](https://github.com/Hephaestus-DevKit/Orbit/blob/main/docs/USER_GUIDE.md)
-- [Security policy](https://github.com/Hephaestus-DevKit/Orbit/blob/main/SECURITY.md)
-- [Changelog](https://github.com/Hephaestus-DevKit/Orbit/blob/main/CHANGELOG.md)
+- [Product overview](https://github.com/CoBun-Oven/CoBun#readme)
+- [Task-oriented user guide](https://github.com/CoBun-Oven/CoBun/blob/main/docs/USER_GUIDE.md)
+- [Security policy](https://github.com/CoBun-Oven/CoBun/blob/main/SECURITY.md)
+- [Changelog](https://github.com/CoBun-Oven/CoBun/blob/main/CHANGELOG.md)
 
 Use `orbit --help` or `orbit <command> --help` for the exact options installed
 on your machine.
 
 ## License
 
-Orbit is available under the [Apache License 2.0](LICENSE). Third-party
+CoBun is available under the [Apache License 2.0](LICENSE). Third-party
 components retain their own terms; see the [third-party
 notices](THIRD_PARTY_NOTICES.md).
