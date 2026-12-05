@@ -23,7 +23,7 @@ const receipt: ToolResult = {
 };
 function policy() {
   const config = structuredClone(DEFAULT_CONFIG);
-  config.tools.webSearch.provider = "deepseek";
+  config.tools.webSearch.taskProvider = "deepseek";
   config.budgetLimit = 0.001;
   return {
     config,

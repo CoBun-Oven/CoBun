@@ -16,6 +16,7 @@ import type { RegisteredSkill, SkillCatalog, SkillDiagnostic } from "./types.js"
 export async function discoverSkills(
   cwd: string,
   config: CoBunConfig["skills"],
+  options: { requireDirectories?: boolean; includeShadowed?: boolean } = {},
 ): Promise<SkillCatalog> {
   const directories = resolveSkillDirectories(cwd, config.directories);
   const diagnostics: SkillDiagnostic[] = [];
@@ -25,7 +26,7 @@ export async function discoverSkills(
   );
 
   for (const directory of directories) {
-    const search = await findSkillFiles(directory);
+    const search = await findSkillFiles(directory, options.requireDirectories);
     diagnostics.push(...search.diagnostics);
     for (const filePath of search.files) {
       try {
@@ -93,7 +94,8 @@ export async function discoverSkills(
   }
 
   return {
-    skills: [...unique.values()].sort((left, right) => left.name.localeCompare(right.name)),
+    skills: (options.includeShadowed ? loaded : [...unique.values()])
+      .sort((left, right) => left.name.localeCompare(right.name)),
     diagnostics,
     directories: directories.map(normalizePath),
   };

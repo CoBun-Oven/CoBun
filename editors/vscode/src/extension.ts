@@ -20,7 +20,8 @@ export function activate(context: vscode.ExtensionContext): void {
       if (cancellation.isCancellationRequested) return [];
 
       const endpoint = await readAutocompleteEndpoint(document.uri);
-      if (!endpoint) return [];
+      if (!endpoint || cancellation.isCancellationRequested) return [];
+      const documentVersion = document.version;
       const offset = document.offsetAt(position);
       const text = document.getText();
       const prefix = text.substring(Math.max(0, offset - 3000), offset);
@@ -36,7 +37,10 @@ export function activate(context: vscode.ExtensionContext): void {
         endpoint,
         cancellation,
       );
-      if (!completionText || cancellation.isCancellationRequested) return [];
+      if (
+        !completionText || cancellation.isCancellationRequested
+        || document.isClosed || document.version !== documentVersion
+      ) return [];
 
       return [
         new vscode.InlineCompletionItem(
@@ -108,11 +112,16 @@ function fetchAutocomplete(
         timeout: 1500,
       },
       (res) => {
+        res.once("error", () => complete(""));
+        res.once("aborted", () => complete(""));
         let body = "";
         res.setEncoding("utf8");
         res.on("data", (chunk: string) => {
           body += chunk;
-          if (body.length > 1_000_000) req.destroy();
+          if (body.length > 1_000_000) {
+            req.destroy();
+            complete("");
+          }
         });
         res.on("end", () => {
           if (res.statusCode !== 200) return complete("");
@@ -136,8 +145,12 @@ function fetchAutocomplete(
       req.destroy();
       complete("");
     });
-    req.write(postData);
-    req.end();
+    if (cancellation.isCancellationRequested) {
+      req.destroy();
+      complete("");
+      return;
+    }
+    req.end(postData);
   });
 }
 

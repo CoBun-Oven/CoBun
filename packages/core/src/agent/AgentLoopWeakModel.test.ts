@@ -271,6 +271,32 @@ describe("AgentLoop weak-model harness regressions", () => {
     ]);
   });
 
+  it("keeps a locked DeepSeek model when its provider is unavailable", async () => {
+    const modelsSeen: string[] = [];
+    const provider: ModelProvider = {
+      id: "test-provider",
+      type: "openai-compatible",
+      capabilities,
+      async *chat(input) {
+        modelsSeen.push(input.model);
+        yield { type: "error", error: new Error("HTTP 503 upstream temporarily unavailable") };
+      },
+    };
+    const loop = AgentLoop.initialize(
+      cwd,
+      createConfig(),
+      provider,
+      "summarize the data",
+      interaction,
+      { disableStatusBar: true, modelOverride: "deepseek-v4-pro" },
+    );
+
+    const outcome = await loop.run();
+
+    expect(outcome.status).toBe("failed");
+    expect(modelsSeen).toEqual(["deepseek-v4-pro"]);
+  });
+
   it("ignores a late tool call from a provider that does not honor cancellation", async () => {
     let releaseProvider: (() => void) | undefined;
     let markStarted: (() => void) | undefined;

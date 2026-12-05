@@ -66,19 +66,20 @@ export interface SkillFileSearch {
  * subdirectories and a hit of the discovery cap are reported instead of
  * silently swallowed; a missing root is normal and stays quiet.
  */
-export async function findSkillFiles(root: string): Promise<SkillFileSearch> {
+export async function findSkillFiles(root: string, required = false): Promise<SkillFileSearch> {
   const files: string[] = [];
   const diagnostics: SkillDiagnostic[] = [];
   const queue = [{ path: root, depth: 0 }];
   let discoveredDirectories = 1;
   let directoryLimitReported = false;
   let fileLimitReported = false;
+  const severity = required ? "error" : "warning";
   while (queue.length > 0) {
     if (files.length >= MAX_SKILL_FILES) {
       if (!fileLimitReported) {
         diagnostics.push({
           path: normalizePath(root),
-          severity: "warning",
+          severity,
           code: "discovery-limit",
           message:
             `Skill discovery stopped after ${MAX_SKILL_FILES} SKILL.md files; remaining directories were not scanned.`,
@@ -92,10 +93,10 @@ export async function findSkillFiles(root: string): Promise<SkillFileSearch> {
     try {
       entries = await fs.readdir(directory, { withFileTypes: true });
     } catch (error: unknown) {
-      if (directory !== root || !isMissing(error)) {
+      if (required || directory !== root || !isMissing(error)) {
         diagnostics.push({
           path: normalizePath(directory),
-          severity: "warning",
+          severity,
           code: "unreadable-directory",
           message: `Skill directory could not be read: ${message(error)}`,
         });
@@ -112,7 +113,7 @@ export async function findSkillFiles(root: string): Promise<SkillFileSearch> {
           if (!directoryLimitReported) {
             diagnostics.push({
               path: normalizePath(root),
-              severity: "warning",
+              severity,
               code: "discovery-limit",
               message: current.depth >= MAX_SKILL_DIRECTORY_DEPTH
                 ? `Skill discovery does not descend beyond ${MAX_SKILL_DIRECTORY_DEPTH} directory levels.`
@@ -133,7 +134,7 @@ export async function findSkillFiles(root: string): Promise<SkillFileSearch> {
         } else if (!fileLimitReported) {
           diagnostics.push({
             path: normalizePath(root),
-            severity: "warning",
+            severity,
             code: "discovery-limit",
             message:
               `Skill discovery stopped after ${MAX_SKILL_FILES} SKILL.md files; additional files were skipped.`,
@@ -143,6 +144,14 @@ export async function findSkillFiles(root: string): Promise<SkillFileSearch> {
       }
     }
   }
+  if (required && files.length === 0 && diagnostics.length === 0) {
+    diagnostics.push({
+      path: normalizePath(root),
+      severity: "error",
+      code: "empty-skill-directory",
+      message: "No SKILL.md files were found in the specified directory.",
+    });
+  }
   return { files, diagnostics };
 }
 
@@ -151,7 +160,7 @@ function isMissing(error: unknown): boolean {
     typeof error === "object"
     && error !== null
     && "code" in error
-    && (error.code === "ENOENT" || error.code === "ENOTDIR")
+    && error.code === "ENOENT"
   );
 }
 

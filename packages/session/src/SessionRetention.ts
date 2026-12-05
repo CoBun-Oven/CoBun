@@ -5,6 +5,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { resolveSafePath } from "@cobun-oven/shared";
 import { SessionStore } from "./SessionStore.js";
+import { SessionOwnershipError } from "./SessionOwnership.js";
 import { SessionIdSchema, type Session } from "./types.js";
 
 const MAX_SCAN_ENTRIES = 100_000;
@@ -73,22 +74,31 @@ interface ScannedSession {
   scanError?: string;
 }
 
+interface SessionRetentionStorage {
+  sessionPath?: string;
+}
+
 /** Build a bounded, deterministic retention plan without deleting anything. */
 export function planSessionRetention(
   cwd: string,
   rawPolicy: SessionRetentionPolicy,
   now = new Date(),
+  storage: SessionRetentionStorage = {},
 ): SessionRetentionPlan {
   const policy = SessionRetentionPolicySchema.parse(rawPolicy);
   const workspace = resolve(cwd);
-  const store = new SessionStore(workspace);
+  const sessionRoot = resolveSafePath(
+    workspace,
+    storage.sessionPath ?? join(DATA_DIRECTORY_NAME, "sessions"),
+  );
+  const store = new SessionStore(workspace, sessionRoot);
   const sessions = store.listSessions();
   const warnings: string[] = [];
   const scanned = sessions.map((session) => {
     try {
       return {
         session,
-        bytes: measureSessionDirectory(workspace, session.id),
+        bytes: measureSessionDirectory(sessionRoot, session.id),
       } satisfies ScannedSession;
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -124,16 +134,28 @@ export function planSessionRetention(
     }
   }
 
-  if (policy.maxSessions !== undefined && scanned.length > policy.maxSessions) {
-    for (const item of scanned.slice(policy.maxSessions))
+  const oldestFirst = [...scanned].reverse();
+  if (policy.maxSessions !== undefined) {
+    let remaining = scanned.length - candidates.size;
+    for (const item of oldestFirst) {
+      if (remaining <= policy.maxSessions) break;
+      if (!canDelete(item) || candidates.has(item.session.id)) continue;
       addCandidate(item, "count");
+      remaining--;
+    }
+    if (remaining > policy.maxSessions) {
+      warnings.push(
+        `Retention limit remains above maxSessions because ${remaining} protected or unreadable sessions remain.`,
+      );
+    }
   }
 
   if (policy.maxBytes !== undefined && totalBytes > policy.maxBytes) {
-    let remaining = totalBytes;
-    for (const item of [...scanned].reverse()) {
+    let remaining = totalBytes
+      - [...candidates.values()].reduce((sum, { item }) => sum + item.bytes, 0);
+    for (const item of oldestFirst) {
       if (remaining <= policy.maxBytes) break;
-      if (!canDelete(item)) continue;
+      if (!canDelete(item) || candidates.has(item.session.id)) continue;
       addCandidate(item, "size");
       remaining -= item.bytes;
     }
@@ -164,6 +186,8 @@ export function planSessionRetention(
     schemaVersion: 1,
     workspaceId: createHash("sha256")
       .update(workspace)
+      .update("\0")
+      .update(sessionRoot)
       .digest("hex")
       .slice(0, 16),
     generatedAt: now.toISOString(),
@@ -184,48 +208,49 @@ export function planSessionRetention(
 export function applySessionRetention(
   cwd: string,
   plan: SessionRetentionPlan,
+  storage: SessionRetentionStorage = {},
 ): SessionRetentionApplyResult {
   const workspace = resolve(cwd);
   const currentPlan = planSessionRetention(
     workspace,
     plan.policy,
     new Date(plan.generatedAt),
+    storage,
   );
   if (currentPlan.workspaceId !== plan.workspaceId) {
     throw new Error("Retention plan belongs to a different workspace.");
   }
-  const currentById = new Map(
-    currentPlan.candidates.map((candidate) => [candidate.id, candidate]),
-  );
-  const currentSessions = new Map(
-    new SessionStore(workspace)
-      .listSessions()
-      .map((session) => [session.id, session]),
-  );
+  const currentlyEligible = new Set(currentPlan.candidates.map(({ id }) => id));
   const deleted: string[] = [];
   const skipped: SessionRetentionApplyResult["skipped"] = [];
-  const store = new SessionStore(workspace);
+  const sessionRoot = resolveSafePath(
+    workspace,
+    storage.sessionPath ?? join(DATA_DIRECTORY_NAME, "sessions"),
+  );
+  const store = new SessionStore(workspace, sessionRoot);
   for (const candidate of plan.candidates) {
-    const session = currentSessions.get(candidate.id);
-    if (!session) {
-      skipped.push({ id: candidate.id, reason: "missing" });
-      continue;
+    const { id } = candidate;
+    try {
+      const reason = store.ownership.withSessionOwnership(
+        id,
+        (): "changed" | "active" | "missing" | undefined => {
+          const session = store.getSession(id);
+          if (!session) return "missing";
+          if (plan.policy.keepActive && session.status === "active") return "active";
+          if (
+            !currentlyEligible.has(id) || session.updatedAt !== candidate.updatedAt
+            || session.status !== candidate.status
+            || measureSessionDirectory(sessionRoot, id) !== candidate.bytes
+          ) return "changed";
+          store.deleteSession(id);
+        },
+      );
+      if (reason) skipped.push({ id, reason });
+      else deleted.push(id);
+    } catch (error: unknown) {
+      if (!(error instanceof SessionOwnershipError)) throw error;
+      skipped.push({ id, reason: "active" });
     }
-    if (plan.policy.keepActive && session.status === "active") {
-      skipped.push({ id: candidate.id, reason: "active" });
-      continue;
-    }
-    const current = currentById.get(candidate.id);
-    if (
-      !current
-      || current.updatedAt !== candidate.updatedAt
-      || current.bytes !== candidate.bytes
-    ) {
-      skipped.push({ id: candidate.id, reason: "changed" });
-      continue;
-    }
-    store.deleteSession(candidate.id);
-    deleted.push(candidate.id);
   }
   return {
     schemaVersion: 1,
@@ -236,9 +261,9 @@ export function applySessionRetention(
   };
 }
 
-function measureSessionDirectory(cwd: string, sessionId: string): number {
+function measureSessionDirectory(sessionRoot: string, sessionId: string): number {
   const validId = SessionIdSchema.parse(sessionId);
-  const root = resolveSafePath(cwd, join(DATA_DIRECTORY_NAME, "sessions", validId));
+  const root = resolveSafePath(sessionRoot, validId);
   if (!existsSync(root)) return 0;
   const stats = lstatSync(root);
   if (stats.isSymbolicLink() || !stats.isDirectory()) {

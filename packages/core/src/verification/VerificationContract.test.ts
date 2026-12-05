@@ -18,8 +18,7 @@ describe("VerificationContractManager Tests", () => {
   let cpManager: CheckpointManager;
 
   beforeEach(() => {
-    cwd = path.join(tmpdir(), `cobun-verify-test-${Date.now()}`);
-    fs.mkdirSync(cwd, { recursive: true });
+    cwd = fs.mkdtempSync(path.join(tmpdir(), "cobun-verify-test-"));
     fs.mkdirSync(path.join(cwd, ".cobun"), { recursive: true });
 
     cpManager = new CheckpointManager(cwd, "test-session");
@@ -119,7 +118,7 @@ describe("VerificationContractManager Tests", () => {
     expect(manager.getMaxRepairAttempts()).toBe(5);
   });
 
-  it("rejects oversized verification contracts", () => {
+  it("fails verification when the contract is oversized", async () => {
     fs.writeFileSync(
       path.join(cwd, ".cobun", "verification.json"),
       "x".repeat(1_048_577),
@@ -134,7 +133,30 @@ describe("VerificationContractManager Tests", () => {
 
     manager.initialize();
 
+    expect(manager.hasContract()).toBe(true);
+    const outcome = await manager.runVerification();
+    expect(outcome.success).toBe(false);
+    expect(outcome.error).toContain("could not be loaded");
+  });
+
+  it("discards the previous contract when a replacement is invalid or removed", async () => {
+    const contractPath = path.join(cwd, ".cobun", "verification.json");
+    fs.writeFileSync(contractPath, JSON.stringify({ suites: { check: "npm test" } }));
+    const manager = new VerificationContractManager(cwd, "test-session", cpManager, true);
+    const execute = vi.fn(async () => ({ stdout: "", stderr: "" }));
+    manager.initialize();
+    expect(manager.hasContract()).toBe(true);
+
+    fs.writeFileSync(contractPath, "{");
+    manager.initialize();
+    expect((await manager.runVerification(execute)).success).toBe(false);
+    expect(execute).not.toHaveBeenCalled();
+
+    fs.unlinkSync(contractPath);
+    manager.initialize();
     expect(manager.hasContract()).toBe(false);
+    expect((await manager.runVerification(execute)).success).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("should verify required files presence", async () => {
@@ -159,8 +181,10 @@ describe("VerificationContractManager Tests", () => {
     expect(res1.success).toBe(false);
     expect(res1.error).toContain("dist/bundle.js");
 
-    // Create file
-    fs.mkdirSync(path.join(cwd, "dist"), { recursive: true });
+    const artifact = path.join(cwd, "dist", "bundle.js");
+    fs.mkdirSync(artifact, { recursive: true });
+    expect((await manager.runVerification()).success).toBe(false);
+    fs.rmdirSync(artifact);
     fs.writeFileSync(path.join(cwd, "dist", "bundle.js"), "content", "utf8");
 
     // Second run (file exists -> succeeds)
@@ -235,6 +259,39 @@ describe("VerificationContractManager Tests", () => {
     await expect(manager.runVerification()).resolves.toEqual({
       success: true,
     });
+  });
+
+  it("preserves the initial modified-file scope after a restart", async () => {
+    execSync("git init", { cwd, stdio: "ignore" });
+    const project = path.join(cwd, "nested-project");
+    const git = (command: string) => execSync(command, { cwd: project, stdio: "ignore" });
+    const config = path.join(project, ".cobun", "verification.json");
+    const notes = path.join(project, "notes.txt");
+    fs.mkdirSync(path.dirname(config), { recursive: true });
+    fs.writeFileSync(config, JSON.stringify({ allowedModifiedFiles: ["src/**/*.ts"] }));
+    fs.writeFileSync(notes, "original");
+    git("git add notes.txt");
+    git("git -c user.name=Test -c user.email=test@example.com commit -m initial");
+    fs.writeFileSync(notes, "user edits before the task");
+    git("git add notes.txt");
+    const createManager = () =>
+      new VerificationContractManager(project, "sess_verify-scope-123", cpManager, true);
+    const manager = createManager();
+    manager.initialize();
+    await manager.captureRunBaseline(undefined, "current-instruction");
+    fs.mkdirSync(path.join(project, "src"));
+    fs.writeFileSync(path.join(project, "src", "main.ts"), "export {}");
+    expect((await manager.runVerification()).success).toBe(true);
+
+    const resumed = createManager();
+    resumed.initialize();
+    await resumed.captureRunBaseline(undefined, "current-instruction", true);
+    expect((await resumed.runVerification()).success).toBe(true);
+    fs.appendFileSync(notes, "\ntask edits outside its scope");
+    expect((await resumed.runVerification()).error).toContain("notes.txt");
+    git("git restore notes.txt");
+    git("git mv notes.txt src/notes.ts");
+    expect((await resumed.runVerification()).error).toContain("notes.txt");
   });
 
   it("redacts credentials from failed suite output", async () => {

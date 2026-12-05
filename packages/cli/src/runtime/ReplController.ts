@@ -25,6 +25,7 @@ import {
 } from "@cobun-oven/config";
 import type { ModelProvider } from "@cobun-oven/model-providers";
 import { FullscreenTui, pageText } from "../tui/FullscreenTui.js";
+import { sanitizeTerminalText } from "../tui/TerminalText.js";
 import { CommandRouter, getAutocompleteCandidates } from "./CommandRouter.js";
 import type { AutocompleteCandidates } from "./AutocompleteCandidates.js";
 import { buildMcpPromptCommandCandidates } from "./McpPromptCommands.js";
@@ -71,6 +72,47 @@ function getRunOutcomeMessage(
 ): string | undefined {
   if (!outcome || outcome.status === "completed") return undefined;
   return outcome.status === "failed" ? outcome.error.message : outcome.message;
+}
+
+/** Keep terminal outcome labels tied to runtime evidence. File counts are per session. */
+export function formatTerminalRunSummary(
+  outcome: AgentLoopRunOutcome,
+  language: CoBunConfig["language"],
+): string {
+  const status = outcome.status === "completed"
+    ? localizeCoBun(language, "✔ Completed", "✔ 已完成", "✔ 已完成")
+    : outcome.status === "failed"
+    ? localizeCoBun(language, "✖ Failed", "✖ 失败", "✖ 失敗")
+    : outcome.reason === "iteration_limit"
+    ? localizeCoBun(language, "● Paused", "● 已暂停", "● 已暫停")
+    : localizeCoBun(language, "● Interrupted", "● 已中断", "● 已中斷");
+  const detail = getRunOutcomeMessage(outcome);
+  const parts = [status];
+  if (outcome.receipt) {
+    const { modifiedFiles, verification } = outcome.receipt;
+    if (modifiedFiles.length > 0) {
+      const count = modifiedFiles.length;
+      parts.push(localizeCoBun(
+        language,
+        `${count} modified ${count === 1 ? "file" : "files"} in session`,
+        `会话改动 ${count} 个文件`,
+        `工作階段變更 ${count} 個檔案`,
+      ));
+    }
+    parts.push(
+      verification === "passed"
+        ? localizeCoBun(language, "Verification passed", "验证通过", "驗證通過")
+        : verification === "failed"
+        ? localizeCoBun(language, "Verification failed", "验证失败", "驗證失敗")
+        : localizeCoBun(language, "Verification not run", "未运行验证", "未執行驗證"),
+    );
+  }
+  if (detail) {
+    parts.push(
+      sanitizeTerminalText(redactSecrets(detail)).replace(/\s+/g, " ").trim().slice(0, 200),
+    );
+  }
+  return parts.join(" · ");
 }
 
 export interface FullscreenTuiDecision {
@@ -132,6 +174,7 @@ export class ReplController {
       open?: boolean;
     },
     private agentProfile?: RegisteredAgentProfile,
+    private modelOverride?: string,
   ) {}
 
   private handleTerminalAttachmentCommand(
@@ -231,7 +274,7 @@ export class ReplController {
   }
 
   private startAutocompleteServer() {
-    const engine = new AutocompleteEngine();
+    const engine = new AutocompleteEngine(this.cwd);
     const token = randomBytes(32).toString("base64url");
     const endpointPath = resolveSafePath(
       this.cwd,
@@ -274,6 +317,9 @@ export class ReplController {
       }
 
       activeRequests++;
+      const controller = new AbortController();
+      const onClose = () => controller.abort();
+      res.once("close", onClose);
       try {
         const body = await readLimitedBody(req, AUTOCOMPLETE_BODY_LIMIT_BYTES);
         const parsed = AutocompleteRequestSchema.parse(JSON.parse(body));
@@ -282,10 +328,13 @@ export class ReplController {
           parsed.suffix,
           this.config,
           parsed.windowId,
+          controller.signal,
         );
+        if (controller.signal.aborted) return;
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ completion }));
       } catch (error: unknown) {
+        if (controller.signal.aborted) return;
         const message = error instanceof Error ? error.message : String(error);
         res.writeHead(message === "Request body too large." ? 413 : 400, {
           "Content-Type": "application/json",
@@ -298,6 +347,7 @@ export class ReplController {
           }),
         );
       } finally {
+        res.off("close", onClose);
         activeRequests--;
       }
     });
@@ -334,6 +384,7 @@ export class ReplController {
       }
     });
     server.once("close", () => {
+      engine.dispose();
       try {
         const raw = readBoundedRegularFile(endpointPath, 1_024);
         if (raw === undefined) return;
@@ -518,7 +569,7 @@ export class ReplController {
         forcedSkills: this.agentProfile?.skills,
         memoryMode: this.agentProfile?.memory,
         systemPromptOverride: this.agentProfile?.systemPrompt,
-        modelOverride: this.agentProfile?.model,
+        modelOverride: this.modelOverride ?? this.agentProfile?.model,
         profileHooks: this.agentProfile?.hooks,
         mcpServers: this.agentProfile?.mcpServers,
       },
@@ -614,8 +665,25 @@ export class ReplController {
     }
 
     tui.setModelNameGetter(
-      () => loop.getModelOverride() || this.config.models.default,
+      () => loop.getModelOverride() || loop.getConfig().models.default,
     );
+
+    const showTerminalOutcome = (turnId: string, outcome: AgentLoopRunOutcome | undefined) => {
+      const message = getRunOutcomeMessage(outcome);
+      eventBus.emitEvent("ui_turn_completed", {
+        turnId,
+        source: "terminal",
+        status: outcome?.status ?? "failed",
+        message,
+      });
+      if (!outcome) return;
+      const summary = formatTerminalRunSummary(outcome, loop.getConfig().language);
+      if (useFullscreenTui) {
+        tui.addSystemMessage(summary);
+      } else if (screenReaderMode) {
+        console.log(`\n${summary}`);
+      }
+    };
 
     // Discover long-lived MCP prompts before the first interactive input.
     await loop.initializeMcp();
@@ -632,7 +700,7 @@ export class ReplController {
       if (useFullscreenTui) {
         tui.handleModelDelta(payload.text);
       } else {
-        process.stdout.write(payload.text);
+        process.stdout.write(sanitizeTerminalText(payload.text));
       }
     };
     const onLoopStart = (payload: EventPayload<"loop_start">) => {
@@ -665,7 +733,7 @@ export class ReplController {
       if (useFullscreenTui) {
         tui.handleThinkingDelta(payload.text);
       } else {
-        process.stdout.write(terminalColors.gray(payload.text));
+        process.stdout.write(terminalColors.gray(sanitizeTerminalText(payload.text)));
       }
     };
     const onBackgroundTaskStarted = (
@@ -958,25 +1026,20 @@ export class ReplController {
               attempts: 0,
               error: {
                 code: "execution_error",
-                message: error instanceof Error ? error.message : String(error),
+                message: redactSecrets(error instanceof Error ? error.message : String(error)),
               },
             };
             // Fallback
           } finally {
             tui.stopThinkingInput();
             tui.setActiveRunnable(null);
-            eventBus.emitEvent("ui_turn_completed", {
-              turnId: terminalTurnId,
-              source: "terminal",
-              status: terminalOutcome?.status || "failed",
-              message: getRunOutcomeMessage(terminalOutcome),
-            });
+            showTerminalOutcome(terminalTurnId, terminalOutcome);
           }
 
           // Inputs that could not be consumed as safe in-turn steering become
           // ordered outer turns. This also drains follow-ups queued by Web UI.
-          for (;;) {
-            const queuedInput = loop.takeNextQueuedInput();
+          while (terminalOutcome?.status === "completed") {
+            const queuedInput = loop.prepareNextQueuedUserTurn();
             if (!queuedInput) break;
             const guidedTask = queuedInput.text;
 
@@ -987,7 +1050,6 @@ export class ReplController {
                 : `\n● Guided instruction received. Replanning execution...`,
             );
 
-            loop.prepareQueuedUserTurn(queuedInput);
             const guidedTurnId = randomUUID();
             eventBus.emitEvent("ui_turn_started", {
               turnId: guidedTurnId,
@@ -1027,20 +1089,16 @@ export class ReplController {
                 attempts: 0,
                 error: {
                   code: "execution_error",
-                  message: error instanceof Error ? error.message : String(error),
+                  message: redactSecrets(error instanceof Error ? error.message : String(error)),
                 },
               };
               // Fallback
             } finally {
               tui.stopThinkingInput();
               tui.setActiveRunnable(null);
-              eventBus.emitEvent("ui_turn_completed", {
-                turnId: guidedTurnId,
-                source: "terminal",
-                status: guidedOutcome?.status || "failed",
-                message: getRunOutcomeMessage(guidedOutcome),
-              });
+              showTerminalOutcome(guidedTurnId, guidedOutcome);
             }
+            terminalOutcome = guidedOutcome;
           }
           tui.syncFromLoop(loop);
           tui.finishAttempt();

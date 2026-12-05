@@ -127,6 +127,42 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
     ).toEqual([]);
   });
 
+  it("reopens guarded checkpoints and preserves user edits before an all-or-nothing rewind", async () => {
+    const manager = new CheckpointManager(tempDir, "guarded");
+    const files = ["first.txt", "second.txt"];
+    for (const file of files) {
+      writeFileSync(join(tempDir, file), "before", "utf8");
+      const checkpoint = await manager.captureBeforeState(file, file, true);
+      writeFileSync(join(tempDir, file), "after", "utf8");
+      manager.recordAfterContent(checkpoint, "after");
+    }
+    const reloaded = new CheckpointManager(tempDir, "guarded").getCheckpoints();
+    writeFileSync(join(tempDir, files[1]), "user edit", "utf8");
+
+    const rollback = new RollbackManager(tempDir);
+    expect(rollback.rollbackMany(reloaded)).toMatchObject({
+      success: false,
+      restored: [],
+      error: expect.stringContaining("Newer changes in second.txt"),
+    });
+    expect(readFileSync(join(tempDir, files[0]), "utf8")).toBe("after");
+    expect(readFileSync(join(tempDir, files[1]), "utf8")).toBe("user edit");
+    writeFileSync(join(tempDir, files[1]), "after", "utf8");
+    expect(rollback.rollbackMany(reloaded).success).toBe(true);
+    expect(readFileSync(join(tempDir, files[1]), "utf8")).toBe("before");
+  });
+
+  it("leaves an interrupted edit intact while its final state is unverified", async () => {
+    const filePath = join(tempDir, "pending.txt");
+    const manager = new CheckpointManager(tempDir, "pending");
+    const checkpoint = await manager.captureBeforeState("pending", "pending.txt", true);
+    writeFileSync(filePath, "unverified", "utf8");
+
+    const result = new RollbackManager(tempDir).rollback(checkpoint);
+    expect(result.error).toContain("Cannot verify the edit completed");
+    expect(readFileSync(filePath, "utf8")).toBe("unverified");
+  });
+
   it("publishes restored content without leaving rollback temporary files", () => {
     const filePath = join(tempDir, "atomic.txt");
     writeFileSync(filePath, "after", "utf8");

@@ -1,7 +1,9 @@
 import {
   getStringWidth,
+  truncateFromEndToWidth,
   stripAnsiCodes,
   truncatePlainToWidth,
+  truncateToWidth,
   wrapAnsiLine,
 } from "./TerminalText.js";
 import { getPromptOptionIndices, type TuiPromptState } from "./TuiPromptSession.js";
@@ -24,35 +26,29 @@ function appendPromptMessage(
   lines: string[],
   state: TuiPromptState,
   columns: number,
-  isZh: boolean,
+  maxLines: number,
   theme: TuiTheme,
 ): void {
   const messageLines = state.message
     .split("\n")
     .flatMap((line) => wrapAnsiLine(stripAnsiCodes(line), columns - 8));
-  for (let index = 0; index < Math.min(messageLines.length, 5); index++) {
+  for (let index = 0; index < Math.min(messageLines.length, maxLines); index++) {
     const prefix = index === 0 ? "? " : "  ";
+    const line = messageLines[index];
+    const text = index === maxLines - 1 && messageLines.length > maxLines
+      ? truncatePlainToWidth(line + " …", columns - 5)
+      : line;
     lines.push(
-      "  " + theme.cyan(prefix) + theme.white(messageLines[index] ?? ""),
+      "  " + theme.cyan(prefix) + theme.white(text),
     );
   }
-  if (messageLines.length > 5) {
-    lines.push(
-      "  "
-        + theme.dim(
-          isZh
-            ? `... 还有 ${messageLines.length - 5} 行`
-            : `... ${messageLines.length - 5} more line(s)`,
-        ),
-    );
-  }
-  lines.push("");
 }
 
 function appendFilter(
   lines: string[],
   state: TuiPromptState,
   visibleCount: number,
+  columns: number,
   isZh: boolean,
   theme: TuiTheme,
 ): void {
@@ -60,29 +56,34 @@ function appendFilter(
   if (!searchable || (!state.filterActive && !state.filterQuery)) return;
   const searchLabel = isZh ? "过滤" : "filter";
   const placeholder = isZh ? "输入关键字" : "type keywords";
-  const query = state.filterQuery || theme.dim(placeholder);
-  const cursor = state.filterActive ? theme.accent("▌") : "";
+  const cursor = state.filterActive ? "▌" : "";
+  const count = `  ${visibleCount}/${state.options.length}`;
+  const queryWidth = columns - getStringWidth(`  ${searchLabel}: ${cursor}${count}`) - 1;
+  const query = truncateFromEndToWidth(
+    stripAnsiCodes(state.filterQuery || placeholder),
+    queryWidth,
+  );
   lines.push(
     "  "
       + theme.dim(`${searchLabel}: `)
-      + theme.white(stripAnsiCodes(query))
-      + cursor
-      + theme.dim(`  ${visibleCount}/${state.options.length}`),
+      + theme.white(query)
+      + theme.accent(cursor)
+      + theme.dim(count),
   );
-  lines.push("");
 }
 
 function appendListOptions(
   lines: string[],
   state: TuiPromptState,
   viewport: PromptViewport,
+  footerRows: number,
   theme: TuiTheme,
 ): void {
   const { columns, rows, isZh } = viewport;
   const filteredIndices = getPromptOptionIndices(state);
-  appendFilter(lines, state, filteredIndices.length, isZh, theme);
+  appendFilter(lines, state, filteredIndices.length, columns, isZh, theme);
 
-  const maxVisible = Math.max(5, Math.min(12, rows - lines.length - 6));
+  const maxVisible = Math.min(12, rows - lines.length - footerRows);
   const selectedPosition = filteredIndices.indexOf(state.selectedIndex);
   let startIndex = selectedPosition >= maxVisible ? selectedPosition - maxVisible + 1 : 0;
   if (startIndex + maxVisible > filteredIndices.length) {
@@ -94,11 +95,6 @@ function appendListOptions(
     startIndex + maxVisible,
   );
 
-  if (startIndex > 0) {
-    lines.push(
-      theme.gray(isZh ? "    ▲ 上方还有更多选项" : "    ▲ more options above"),
-    );
-  }
   if (visibleIndices.length === 0) {
     lines.push(
       "    "
@@ -141,15 +137,12 @@ function appendListOptions(
       lines.push(marker + theme.gray(clipped));
     }
   }
-
-  if (startIndex + maxVisible < filteredIndices.length) {
-    lines.push(
-      theme.gray(isZh ? "    ▼ 下方还有更多选项" : "    ▼ more options below"),
-    );
-  }
 }
 
 function getFooterHelp(state: TuiPromptState, isZh: boolean): string {
+  if (state.pendingDeleteValue !== null) {
+    return isZh ? "再按 Del 删除 · Esc 取消" : "Del again to delete · Esc cancel";
+  }
   if (
     (state.type === "select" || state.type === "multiselect")
     && state.filterActive
@@ -190,13 +183,21 @@ export function renderPromptScreen(
   theme: TuiTheme = MORANDI,
 ): string {
   const { columns, rows, isZh } = viewport;
+  const rule = theme.gray("  " + "─".repeat(columns - 4));
+  const compact = rows < 16 || columns < 30;
+  const footerRows = compact ? 2 : 4;
   const lines = [
-    "",
     theme.userBold("  CoBun " + getPromptTitle(state, isZh)),
-    theme.gray("  " + "─".repeat(columns - 4)),
-    "",
+    rule,
   ];
-  appendPromptMessage(lines, state, columns, isZh, theme);
+  if (!compact) lines.push("");
+  appendPromptMessage(
+    lines,
+    state,
+    columns,
+    Math.min(5, rows - lines.length - footerRows - 2),
+    theme,
+  );
 
   let inputLineRow = 0;
   let cursorColumn = 0;
@@ -205,32 +206,37 @@ export function renderPromptScreen(
     || state.type === "confirm"
     || state.type === "multiselect"
   ) {
-    appendListOptions(lines, state, viewport, theme);
+    appendListOptions(lines, state, viewport, footerRows, theme);
   } else {
     inputLineRow = lines.length + 1;
     const displayValue = state.type === "password"
       ? "*".repeat(state.inputValue.length)
       : state.inputValue;
-    const beforeCursor = state.type === "password"
-      ? "*".repeat(state.cursorPosition)
-      : state.inputValue.slice(0, state.cursorPosition);
-    cursorColumn = 3 + getStringWidth(beforeCursor);
-    lines.push("  " + displayValue);
-    lines.push(
-      "  " + theme.gray("─".repeat(Math.max(20, displayValue.length + 4))),
+    const beforeCursor = truncateFromEndToWidth(
+      displayValue.slice(0, state.cursorPosition),
+      columns - 5,
     );
+    const leftWidth = getStringWidth(beforeCursor);
+    const afterCursor = truncateToWidth(
+      displayValue.slice(state.cursorPosition),
+      columns - 4 - leftWidth,
+    );
+    cursorColumn = 3 + leftWidth;
+    lines.push("  " + beforeCursor + afterCursor, rule);
   }
 
-  for (let index = 0; index < rows - lines.length - 5; index++) {
+  for (let index = 0; index < rows - lines.length - footerRows; index++) {
     lines.push("");
   }
   const catLines = [theme.gray(" /\\ /\\ "), theme.gray("/ °_° \\")];
-  for (const row of catLines) {
-    lines.push(
-      " ".repeat(Math.max(0, columns - getStringWidth(row) - 2)) + row,
-    );
+  if (!compact) {
+    for (const row of catLines) {
+      lines.push(
+        " ".repeat(Math.max(0, columns - getStringWidth(row) - 2)) + row,
+      );
+    }
   }
-  lines.push(theme.gray("  " + "─".repeat(columns - 4)));
+  lines.push(rule);
   lines.push(
     "  "
       + theme.dim(
@@ -246,7 +252,9 @@ export function renderPromptScreen(
     : "\x1b[?25l";
   return (
     "\x1b[?25l\x1b[H"
-    + lines.map((line) => line + "\x1b[K").join("\n")
+    + lines.map((line) =>
+      (getStringWidth(line) < columns ? line : truncatePlainToWidth(line, columns - 1)) + "\x1b[K"
+    ).join("\n")
     + "\x1b[J"
     + cursorSequence
   );

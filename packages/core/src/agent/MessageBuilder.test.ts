@@ -191,7 +191,7 @@ describe("MessageBuilder prompt caching", () => {
 
     const lastMsgText = textAt(build.messages[1]);
     expect(lastMsgText).toBe("杭州今天天气");
-    expect(build.contextMessageAdded).toBe(true);
+    expect(build.contextChanged).toBe(true);
   });
 
   it("keeps non-time-sensitive volatile context date-only for cache reuse", () => {
@@ -224,6 +224,49 @@ describe("MessageBuilder prompt caching", () => {
     expect(contextText).toContain("Current local date: 2026-06-29");
     expect(contextText).not.toContain("Current local time:");
     expect(contextText).not.toContain("Current ISO time:");
+  });
+
+  it("refreshes the current task state without rebuilding compacted excerpts", () => {
+    const state = createInitialState("session-123", "Deliver original task");
+    const user = MessageBuilder.userTurn(state.task, []);
+    const context: ContextPack = {
+      projectIndex: createProjectIndex(),
+      projectInstructions: "",
+      relevantFiles: [],
+      recentChanges: "",
+      currentDiff: "",
+      previousErrors: "",
+      codebaseContext: "Full repository excerpts",
+      tokenBudget: { max: 2000, usedEstimate: 100 },
+    };
+    state.history = [user];
+    const first = MessageBuilder.build("System", state, context, {
+      sessionGoal: "Old goal",
+      taskPlan: ["[pending] Verify CLI"],
+    });
+    const compacted = {
+      ...first.messages[0],
+      content: [{ type: "text" as const, text: "Bounded excerpts" }, first.messages[0].content[1]],
+    };
+    const notice: CoBunMessage = {
+      ...MessageBuilder.userTurn("Background task finished", []),
+      metadata: { kind: "background_task_notification" },
+    };
+    state.history = [compacted, user, notice];
+
+    const second = MessageBuilder.build("System", state, context, {
+      sessionGoal: "Updated goal",
+      taskPlan: ["[completed] Verify CLI"],
+    });
+
+    expect(second.contextChanged).toBe(true);
+    expect(second.messages).toHaveLength(3);
+    expect(textAt(second.messages[0])).toBe("Bounded excerpts");
+    expect(textAt(second.messages[0], 1)).toContain("Updated goal");
+    expect(textAt(second.messages[0], 1)).toContain("[completed] Verify CLI");
+    expect(textAt(second.messages[0], 1)).not.toContain("[pending]");
+    expect(second.messages[1]).toEqual(user);
+    expect(second.messages[2]).toEqual(notice);
   });
 
   it("should keep messages stable across multiple turns and steps", () => {
@@ -275,7 +318,7 @@ describe("MessageBuilder prompt caching", () => {
     state.history = build.messages;
     const repeated = MessageBuilder.build("System Prompt Base", state, context);
     expect(repeated.messages).toHaveLength(4);
-    expect(repeated.contextMessageAdded).toBe(false);
+    expect(repeated.contextChanged).toBe(false);
     expect(repeated.messages).toEqual(build.messages);
   });
 });

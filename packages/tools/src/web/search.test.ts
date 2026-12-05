@@ -1,10 +1,13 @@
 import {
   afterEach,
+  beforeEach,
   describe,
   it,
   expect,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
+import { ConfigSchema, type CoBunConfig } from "@cobun-oven/config";
+import { createDefaultToolRegistry } from "../defaultRegistry.js";
 import { WebSearchTool } from "./search.js";
 
 describe("WebSearchTool", () => {
@@ -13,6 +16,7 @@ describe("WebSearchTool", () => {
   afterEach(() => {
     global.fetch = originalFetch;
     vi.useRealTimers();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -653,5 +657,285 @@ describe("WebSearchTool", () => {
     expect(result.ok).toBe(true);
     expect(result.data).toContain("api-docs.deepseek.com");
     expect(cancelledPeers).toBeGreaterThan(0);
+  });
+
+  describe("Task search", () => {
+    const query = { query: "Node.js AbortSignal timeout documentation" };
+    const bingResult =
+      '<li class="b_algo"><h2><a href="https://nodejs.org/api/globals.html">Node.js AbortSignal timeout documentation</a></h2><p>Node.js AbortSignal timeout documentation and examples.</p></li>';
+
+    function taskContext(
+      settings: Partial<CoBunConfig["tools"]["webSearch"]>,
+      abortSignal?: AbortSignal,
+    ) {
+      return {
+        cwd: process.cwd(),
+        sessionId: "task",
+        config: ConfigSchema.parse({ tools: { webSearch: settings } }),
+        abortSignal,
+      };
+    }
+
+    beforeEach(() => {
+      for (const name of [
+        "COBUN_WEB_SEARCH_PROVIDER",
+        "COBUN_SEARXNG_URL",
+        "SEARXNG_URL",
+        "COBUN_TAVILY_API_KEY",
+        "TAVILY_API_KEY",
+        "COBUN_BING_SEARCH_URL",
+        "COBUN_WEB_SEARCH_TIMEOUT_MS",
+      ]) vi.stubEnv(name, undefined);
+    });
+
+    it("uses the configured SearXNG first and preserves fresh dates in the Task registry", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-05T12:00:00Z"));
+      const search = createDefaultToolRegistry().get("web_search");
+      if (!search) throw new Error("Missing Task search tool");
+      const fetchMock = vi.fn(async () => Response.json({
+        results: [{
+          title: "Node.js latest release news",
+          url: "https://nodejs.org/en/blog/release",
+          content: "Node.js latest release news and documentation.",
+          publishedDate: "2026-12-05T11:00:00Z",
+        }],
+      }));
+      global.fetch = fetchMock;
+
+      const result = await search.execute(
+        { query: "latest Node.js release news" },
+        taskContext({ provider: "auto", searxngUrls: ["https://search.example.test"] }),
+      );
+
+      expect(result.ok).toBe(true);
+      expect(result.data).toContain("Published: 2026-12-05T11:00:00.000Z");
+      expect(result.display).toContain("SearXNG (search.example.test)");
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a fixed backend even for weather and news queries", async () => {
+      const fetchMock = vi.fn(async () => new Response(null, { status: 403 }));
+      global.fetch = fetchMock;
+      const result = await new WebSearchTool("task").execute(
+        { query: "today Shanghai weather news" },
+        taskContext({ provider: "bing" }),
+      );
+
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("Bing HTML returned HTTP 403");
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("https://www.bing.com/search?"),
+        expect.anything(),
+      );
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("tries an explicitly configured fallback after the first backend rejects the request", async () => {
+      const requested: string[] = [];
+      global.fetch = async url => {
+        requested.push(new URL(String(url)).hostname);
+        return requested.length === 1
+          ? new Response(null, { status: 403 })
+          : new Response(bingResult);
+      };
+      const result = await new WebSearchTool("task").execute(
+        query,
+        taskContext({
+          provider: "searxng",
+          searxngUrls: ["https://search.example.test"],
+          fallbackProviders: ["bing"],
+        }),
+      );
+
+      expect(result.ok).toBe(true);
+      expect(requested).toEqual(["search.example.test", "www.bing.com"]);
+      expect(result.display).toContain("Used a fallback");
+      expect(result.display).toContain("SearXNG (search.example.test) returned HTTP 403");
+    });
+
+    it("selects a dedicated DeepSeek backend for the Task registry", async () => {
+      vi.stubEnv("DEEPSEEK_API_KEY", "fixture-only");
+      const search = createDefaultToolRegistry().get("web_search");
+      if (!search) throw new Error("Missing Task search tool");
+      const fetchMock = vi.fn(async () => Response.json({
+        results: [{
+          title: query.query,
+          url: "https://nodejs.org/api/globals.html",
+          snippet: "See Node.js documentation for details.",
+        }],
+      }));
+      global.fetch = fetchMock;
+
+      const result = await search.execute(
+        query,
+        taskContext({ provider: "searxng", taskProvider: "deepseek" }),
+      );
+
+      expect(result.ok).toBe(true);
+      expect(result.display).toContain("DeepSeek search completed");
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://api.deepseek.com/v1/tools/search",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+
+    it("falls back from a DeepSeek rejection only to configured Task backends", async () => {
+      vi.stubEnv("DEEPSEEK_API_KEY", "fixture-only");
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(new Response(null, { status: 429 }))
+        .mockResolvedValueOnce(new Response(bingResult));
+      global.fetch = fetchMock;
+
+      const result = await new WebSearchTool("task").execute(
+        query,
+        taskContext({ taskProvider: "deepseek", fallbackProviders: ["bing"] }),
+      );
+
+      expect(result.ok).toBe(true);
+      expect(result.display).toContain("Bing HTML");
+      expect(result.display).toContain("HTTP 429");
+      expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).hostname)).toEqual([
+        "api.deepseek.com",
+        "www.bing.com",
+      ]);
+      const [, options] = fetchMock.mock.calls[1];
+      expect(new Headers(options.headers).has("Authorization")).toBe(false);
+    });
+
+    it("retains uncertain DeepSeek billing when a fallback returns results", async () => {
+      vi.stubEnv("DEEPSEEK_API_KEY", "fixture-only");
+      const fetchMock = vi.fn()
+        .mockRejectedValueOnce(new Error("connection lost"))
+        .mockResolvedValueOnce(new Response(bingResult));
+      global.fetch = fetchMock;
+
+      const result = await new WebSearchTool("task").execute(
+        query,
+        taskContext({ taskProvider: "deepseek", fallbackProviders: ["bing"] }),
+      );
+
+      expect(result.ok).toBe(true);
+      expect(result.metadata?.externalUsageUnknown).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps a zero-charge receipt when an empty DeepSeek search falls back", async () => {
+      vi.stubEnv("DEEPSEEK_API_KEY", "fixture-only");
+      global.fetch = vi.fn()
+        .mockResolvedValueOnce(Response.json({ results: [] }))
+        .mockResolvedValueOnce(new Response(bingResult));
+
+      const result = await new WebSearchTool("task").execute(
+        query,
+        taskContext({ taskProvider: "deepseek", fallbackProviders: ["bing"] }),
+      );
+
+      expect(result.ok).toBe(true);
+      expect(result.display).toContain("DeepSeek returned no results");
+      expect(result.metadata?.externalUsage).toMatchObject({ successfulRequests: 0 });
+    });
+
+    it("leaves the standalone Chat tool's existing backend selection in place", async () => {
+      vi.stubEnv("COBUN_DISABLE_LOCAL_SEARXNG", "1");
+      const fetchMock = vi.fn(async () => new Response(null, { status: 503 }));
+      global.fetch = fetchMock;
+      const result = await new WebSearchTool().execute(
+        query,
+        taskContext({
+          provider: "searxng",
+          taskProvider: "deepseek",
+          searxngUrls: ["https://search.example.test"],
+          fallbackProviders: ["bing"],
+        }),
+      );
+
+      expect(result.ok).toBe(false);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("https://search.example.test/search?"),
+        expect.anything(),
+      );
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("falls back when the first backend only returns results with unusable links", async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(Response.json({
+          results: [{
+            title: query.query,
+            url: "javascript:alert(1)",
+            content: query.query,
+          }],
+        }))
+        .mockResolvedValueOnce(new Response(bingResult));
+      global.fetch = fetchMock;
+      const result = await new WebSearchTool("task").execute(
+        query,
+        taskContext({
+          provider: "searxng",
+          searxngUrls: ["https://search.example.test"],
+          fallbackProviders: ["bing"],
+        }),
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(result.ok).toBe(true);
+      expect(result.data).toContain("https://nodejs.org/api/globals.html");
+      expect(result.display).toContain("returned 0 results");
+    });
+
+    it("leaves enough time for the fallback and ends the entire search within its budget", async () => {
+      vi.useFakeTimers();
+      const starts: number[] = [];
+      global.fetch = async (_url, init) => {
+        starts.push(performance.now());
+        return new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(new Response(null, { status: 503 })), 5_000);
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(init.signal?.reason);
+          }, { once: true });
+        });
+      };
+      const result = new WebSearchTool("task").execute(
+        query,
+        taskContext({
+          provider: "searxng",
+          searxngUrls: ["https://search.example.test"],
+          fallbackProviders: ["bing"],
+          timeoutMs: 1000,
+        }),
+      );
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(starts).toEqual([0, 500]);
+      expect((await result).error).toContain("1s total timeout");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("stops after cancellation without sending the query to the next backend", async () => {
+      const controller = new AbortController();
+      const fetchMock = vi.fn(async (_url, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+            once: true,
+          });
+        })
+      );
+      global.fetch = fetchMock;
+      const result = new WebSearchTool("task").execute(
+        query,
+        taskContext({
+          provider: "searxng",
+          searxngUrls: ["https://search.example.test"],
+          fallbackProviders: ["bing"],
+        }, controller.signal),
+      );
+      controller.abort();
+
+      expect(await result).toMatchObject({ ok: false, failure: { code: "cancelled" } });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
   });
 });

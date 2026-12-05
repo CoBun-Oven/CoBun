@@ -12,6 +12,7 @@ interface SearchResultBlock {
   index: string;
   title: string;
   link: string;
+  publishedAt?: string;
   summary: string;
 }
 
@@ -80,11 +81,9 @@ function compactSearchResult(content: string, display: string): string {
     `Results kept for reasoning: ${keep.length}/${parsedResults.length}. Use another live lookup only if these results are insufficient or stale.`,
   ];
   for (const result of keep) {
-    lines.push(
-      `[${result.index}] ${result.title}`,
-      `Link: ${result.link}`,
-      `Summary: ${truncateToolText(result.summary, NETWORK_SUMMARY_CHARS)}`,
-    );
+    lines.push(`[${result.index}] ${result.title}`, `Link: ${result.link}`);
+    if (result.publishedAt) lines.push(`Published: ${result.publishedAt}`);
+    lines.push(`Summary: ${truncateToolText(result.summary, NETWORK_SUMMARY_CHARS)}`);
   }
   return truncateToolText(lines.join("\n"), NETWORK_RESULT_CHARS);
 }
@@ -92,14 +91,15 @@ function compactSearchResult(content: string, display: string): string {
 function parseSearchResultBlocks(content: string): SearchResultBlock[] {
   const results: SearchResultBlock[] = [];
   const regex =
-    /\[(\d+)\]\s+Title:\s*([\s\S]*?)\n\s*Link:\s*([^\n]+)\n\s*Summary:\s*([\s\S]*?)(?=\n\n\[\d+\]\s+Title:|\s*$)/g;
+    /\[(\d+)\]\s+Title:\s*([\s\S]*?)\n\s*Link:\s*([^\n]+)(?:\n[ \t]*Published:[ \t]*([^\n]+))?\n\s*Summary:\s*([\s\S]*?)(?=\n\n\[\d+\]\s+Title:|\s*$)/g;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(content)) !== null) {
     results.push({
       index: match[1],
       title: truncateToolText(match[2], 180),
       link: match[3].trim(),
-      summary: match[4].replace(/\s+/g, " ").trim(),
+      publishedAt: match[4]?.trim().slice(0, 80),
+      summary: match[5].replace(/\s+/g, " ").trim(),
     });
   }
   return results;

@@ -197,7 +197,7 @@ describe("DeepSeekProvider", () => {
     ]);
   });
 
-  it("falls back to Chat when Responses is unavailable and opens a short circuit", async () => {
+  it("falls back to Chat on a compatible gateway when Responses is unavailable", async () => {
     global.fetch = vi
       .fn()
       .mockResolvedValueOnce(
@@ -219,7 +219,7 @@ describe("DeepSeekProvider", () => {
           usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
         }),
       );
-    const provider = new DeepSeekProvider("test-key", undefined, {
+    const provider = new DeepSeekProvider("test-key", "https://gateway.example.test", {
       disablePreheat: true,
       maxRetries: 0,
     });
@@ -239,11 +239,93 @@ describe("DeepSeekProvider", () => {
     expect(firstAttempt.some((event) => event.type === "error")).toBe(false);
     expect(secondAttempt.some((event) => event.type === "error")).toBe(false);
     expect(vi.mocked(global.fetch).mock.calls.map(([url]) => url)).toEqual([
-      "https://api.deepseek.com/v1/responses",
-      "https://api.deepseek.com/v1/chat/completions",
-      "https://api.deepseek.com/v1/chat/completions",
+      "https://gateway.example.test/v1/responses",
+      "https://gateway.example.test/v1/chat/completions",
+      "https://gateway.example.test/v1/chat/completions",
     ]);
   });
+
+  it.each(
+    [
+      { baseUrl: "https://api.deepseek.com", format: "auto" },
+      { baseUrl: "https://gateway.example.test", format: "responses" },
+    ] as const,
+  )("keeps schema requests on Responses for $baseUrl ($format)", async ({ baseUrl, format }) => {
+    global.fetch = vi.fn().mockImplementation(async () =>
+      new Response("Responses endpoint unavailable", { status: 404 })
+    );
+    const provider = new DeepSeekProvider("test-key", baseUrl, {
+      deepSeekApiFormat: format,
+      disablePreheat: true,
+      maxRetries: 0,
+    });
+
+    const events = await collect(provider.chat(input({
+      responseFormat: "json",
+      responseJsonSchema: { type: "object", properties: { ok: { type: "boolean" } } },
+    })));
+
+    expect(events.at(-1)).toMatchObject({
+      type: "error",
+      error: { message: expect.stringContaining("Responses API is unavailable") },
+    });
+    expect(vi.mocked(global.fetch).mock.calls.map(([url]) => url)).toEqual([
+      `${baseUrl}/v1/responses`,
+    ]);
+  });
+
+  it("rejects the unsupported schema option on official Chat Completions before making a request", async () => {
+    global.fetch = vi.fn();
+    const provider = new DeepSeekProvider("test-key", undefined, {
+      deepSeekApiFormat: "chat-completions",
+      disablePreheat: true,
+    });
+    const events = await collect(provider.chat(input({
+      responseFormat: "json",
+      responseJsonSchema: { type: "object" },
+    })));
+
+    expect(events.at(-1)).toMatchObject({
+      type: "error",
+      error: { code: "INVALID_REQUEST", message: expect.stringContaining("Use Responses") },
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "reports blank JSON as a failure and retains usage (stream=%s)",
+    async (stream) => {
+      const usage = { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 };
+      const response = stream
+        ? new Response(
+          [
+            { choices: [{ delta: { content: "  " } }] },
+            { choices: [{ delta: {}, finish_reason: "stop" }], usage },
+          ].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        )
+        : Response.json({
+          choices: [{ message: { content: "  " }, finish_reason: "stop" }],
+          usage,
+        });
+      global.fetch = vi.fn().mockResolvedValue(response);
+      const provider = new DeepSeekProvider("test-key", undefined, { disablePreheat: true });
+
+      const events = await collect(provider.chat(input({ responseFormat: "json", stream })));
+
+      expect(events.at(-1)).toMatchObject({
+        type: "error",
+        error: { message: expect.stringContaining("blank JSON response") },
+      });
+      expect(events).toContainEqual(expect.objectContaining({
+        type: "usage",
+        usage: expect.objectContaining({ inputTokens: 20, outputTokens: 4 }),
+      }));
+      expect(events.some((event) => event.type === "done" || event.type === "text_delta")).toBe(
+        false,
+      );
+    },
+  );
 
   it("uses the isolated Anthropic dialect only when explicitly selected", async () => {
     global.fetch = vi.fn().mockResolvedValue(

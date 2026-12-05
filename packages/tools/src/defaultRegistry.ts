@@ -63,7 +63,7 @@ export function registerDefaultTools(registry: ToolRegistry): ToolRegistry {
     new DetectProjectTool(),
     new InspectProjectTool(),
     new SearchSymbolsTool(),
-    new WebSearchTool(),
+    new WebSearchTool("task"),
     new WebFetchTool(),
     new FindSymbolReferencesTool(),
     new UpdatePlanTool(),

@@ -4,6 +4,7 @@ import { createPromptState, reducePromptKeypress, TuiPromptSession } from "./Tui
 
 class FakeStdin extends EventEmitter {
   public isRaw = false;
+  public readableFlowing = false;
   public readonly resume = vi.fn();
   public readonly pause = vi.fn();
   public readonly setRawMode = vi.fn((enabled: boolean) => {
@@ -45,7 +46,7 @@ describe("TuiPromptSession", () => {
     });
   });
 
-  it("edits Unicode text by code point", () => {
+  it("edits Unicode text at grapheme boundaries", () => {
     const state = createPromptState({
       type: "text",
       message: "Input",
@@ -55,6 +56,22 @@ describe("TuiPromptSession", () => {
     reducePromptKeypress(state, "", { name: "backspace" });
     expect(state.inputValue).toBe("AB");
     expect(state.cursorPosition).toBe(1);
+  });
+
+  it("does not pause an already flowing composer when a modal is dismissed", async () => {
+    const stdin = new FakeStdin();
+    stdin.readableFlowing = true;
+    stdin.isRaw = true;
+    const session = new TuiPromptSession(vi.fn(), stdin as unknown as NodeJS.ReadStream);
+    const result = session.show({ type: "confirm", message: "Continue?" });
+    stdin.emit("keypress", "", { name: "paste-start" });
+    stdin.emit("keypress", "\n", { name: "enter" });
+    stdin.emit("keypress", "", { name: "paste-end" });
+    expect(session.state?.type).toBe("confirm");
+    stdin.emit("keypress", "", { name: "escape" });
+    await expect(result).resolves.toBe(false);
+    expect(stdin.pause).not.toHaveBeenCalled();
+    expect(stdin.isRaw).toBe(true);
   });
 
   it("owns and restores its key listener and raw mode", async () => {

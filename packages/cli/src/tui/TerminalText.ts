@@ -1,7 +1,10 @@
+import { stripVTControlCharacters } from "node:util";
+
 const TERMINAL_CONTROL_PATTERN =
   /(?:[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]|\u001b\]8;;[^\u0007]*(?:\u0007|\u001b\\))/g;
 
 const HYPERLINK_CLOSE = "\u001b]8;;\u0007";
+const TAB_DISPLAY = "    ";
 const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, {
   granularity: "grapheme",
 });
@@ -29,6 +32,7 @@ function graphemes(value: string): string[] {
 }
 
 function graphemeWidth(grapheme: string): number {
+  if (grapheme === "\t") return TAB_DISPLAY.length;
   if (
     !grapheme
     || [...grapheme].every(
@@ -43,6 +47,8 @@ function graphemeWidth(grapheme: string): number {
     .map((character) => character.codePointAt(0))
     .filter((codePoint): codePoint is number => codePoint !== undefined);
   return grapheme.includes("\u200d")
+      || grapheme.includes("\ufe0f")
+      || /^[\u{1f1e6}-\u{1f1ff}]{2}$/u.test(grapheme)
       || codePoints.some((codePoint) => isFullWidth(codePoint))
     ? 2
     : 1;
@@ -56,6 +62,11 @@ export interface WrappedInputLine {
 
 export function stripAnsiCodes(str: string): string {
   return str.replace(TERMINAL_CONTROL_PATTERN, "");
+}
+
+/** Keep external text from changing terminal state, while preserving tabs and newlines. */
+export function sanitizeTerminalText(text: string): string {
+  return stripVTControlCharacters(text).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
 }
 
 export function isFullWidth(codePoint: number): boolean {
@@ -106,7 +117,7 @@ export function truncateToWidth(str: string, maxWidth: number): string {
   return result;
 }
 
-function truncateFromEndToWidth(str: string, maxWidth: number): string {
+export function truncateFromEndToWidth(str: string, maxWidth: number): string {
   if (maxWidth <= 0) return "";
   let width = 0;
   const result: string[] = [];
@@ -169,6 +180,7 @@ export function truncatePlainToWidth(text: string, maxWidth: number): string {
 
 /** Wraps an ANSI-decorated line while preserving the active color. */
 export function wrapAnsiLine(line: string, maxWidth: number): string[] {
+  line = expandTerminalTabs(line);
   if (getStringWidth(line) <= maxWidth) return [line];
 
   const lines: string[] = [];
@@ -278,20 +290,19 @@ export function getCursorPositionInWrappedInput(
   return { lineIndex, xOffset: getStringWidth(lastLine.text) };
 }
 
-export function formatWrappedLines(
-  wrappedLines: string[],
-  inputLength: number,
-): string[] {
-  let charIndex = 0;
-  return wrappedLines.map((line) => {
-    let formattedLine = "";
-    for (const char of graphemes(line)) {
-      const color = charIndex < inputLength
-        ? "\x1b[1;38;2;245;242;232m"
-        : "\x1b[38;2;148;146;138m";
-      formattedLine += `${color}${char}\x1b[0m`;
-      charIndex += char.length;
-    }
-    return formattedLine;
-  });
+/** Give tabs a stable display width while preserving their original input offsets. */
+export function expandTerminalTabs(text: string): string {
+  return text.replaceAll("\t", TAB_DISPLAY);
+}
+
+/** Return the start of the grapheme immediately before the caret. */
+export function previousGraphemeIndex(text: string, index: number): number {
+  const previous = Math.min(index, text.length) - 1;
+  return GRAPHEME_SEGMENTER.segment(text).containing(previous)?.index ?? 0;
+}
+
+/** Return the end of the grapheme at the caret. */
+export function nextGraphemeIndex(text: string, index: number): number {
+  const entry = GRAPHEME_SEGMENTER.segment(text).containing(Math.max(0, index));
+  return entry ? entry.index + entry.segment.length : text.length;
 }

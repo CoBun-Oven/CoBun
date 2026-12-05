@@ -6,6 +6,16 @@ import { exchangeOAuthGrant, type McpOAuthConfig } from "./StreamableHttpMCPClie
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1_000;
 
+function finishOAuthResponse(response: http.ServerResponse, status: number, message: string): void {
+  response.writeHead(status, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+  }).end(
+    `<!doctype html><meta charset="utf-8"><title>CoBun</title><p style="font-family:sans-serif">${message}</p>`,
+  );
+}
+
 async function closeLoopbackServer(server: http.Server): Promise<void> {
   if (!server.listening) return;
   await new Promise<void>((resolve) => {
@@ -84,93 +94,104 @@ export async function runMcpPkceLogin(
       authorizationUrl.searchParams.set("audience", oauth.audience);
     }
 
-    const code = await new Promise<string>((resolve, reject) => {
-      let settled = false;
-      const cleanup = (): boolean => {
-        if (settled) return false;
-        settled = true;
-        clearTimeout(timeout);
-        server.off("request", handleRequest);
-        return true;
-      };
-      const succeed = (value: string): void => {
-        if (cleanup()) resolve(value);
-      };
-      const fail = (error: Error): void => {
-        if (cleanup()) reject(error);
-      };
-      const timeout = setTimeout(() => {
-        fail(
-          new Error(
-            "MCP OAuth login timed out waiting for the browser redirect.",
-          ),
-        );
-      }, options.timeoutMs ?? LOGIN_TIMEOUT_MS);
-      timeout.unref();
-      const handleRequest = (
-        request: http.IncomingMessage,
-        response: http.ServerResponse,
-      ): void => {
-        const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
-        if (url.pathname !== "/callback") {
-          response.writeHead(404).end();
-          return;
-        }
-        const finish = (status: number, message: string): void => {
-          response
-            .writeHead(status, { "Content-Type": "text/html; charset=utf-8" })
-            .end(
-              `<!doctype html><meta charset="utf-8"><title>CoBun</title>`
-                + `<p style="font-family:sans-serif">${message}</p>`,
-            );
+    const callback = await new Promise<{ code: string; response: http.ServerResponse }>(
+      (resolve, reject) => {
+        let settled = false;
+        const cleanup = (): boolean => {
+          if (settled) return false;
+          settled = true;
+          clearTimeout(timeout);
+          return true;
         };
-        if (url.searchParams.get("state") !== state) {
-          finish(400, "State mismatch. Close this window and retry.");
-          return;
-        }
-        const oauthError = url.searchParams.get("error");
-        if (oauthError) {
-          finish(400, "Authorization failed. Close this window and retry.");
+        const fail = (error: Error): void => {
+          if (cleanup()) reject(error);
+        };
+        const timeout = setTimeout(() => {
           fail(
             new Error(
-              `MCP OAuth authorization failed: ${
-                sanitizeExternalErrorMessage(oauthError, { maxLength: 200, singleLine: true })
-              }`,
+              "MCP OAuth login timed out waiting for the browser redirect.",
             ),
           );
-          return;
+        }, options.timeoutMs ?? LOGIN_TIMEOUT_MS);
+        timeout.unref();
+        const handleRequest = (
+          request: http.IncomingMessage,
+          response: http.ServerResponse,
+        ): void => {
+          if (settled) {
+            response.writeHead(409).end();
+            return;
+          }
+          const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
+          if (request.method !== "GET" || url.pathname !== "/callback") {
+            response.writeHead(404).end();
+            return;
+          }
+          if (url.searchParams.get("state") !== state) {
+            finishOAuthResponse(response, 400, "State mismatch. Close this window and retry.");
+            return;
+          }
+          const oauthError = url.searchParams.get("error");
+          if (oauthError) {
+            finishOAuthResponse(
+              response,
+              400,
+              "Authorization failed. Close this window and retry.",
+            );
+            fail(
+              new Error(
+                `MCP OAuth authorization failed: ${
+                  sanitizeExternalErrorMessage(oauthError, { maxLength: 200, singleLine: true })
+                }`,
+              ),
+            );
+            return;
+          }
+          const receivedCode = url.searchParams.get("code");
+          if (!receivedCode) {
+            finishOAuthResponse(response, 400, "Missing authorization code.");
+            return;
+          }
+          if (cleanup()) resolve({ code: receivedCode, response });
+        };
+        server.on("request", handleRequest);
+        try {
+          options.onAuthorizationUrl(authorizationUrl.toString());
+        } catch (error) {
+          fail(
+            error instanceof Error
+              ? error
+              : new Error("MCP OAuth authorization callback failed."),
+          );
         }
-        const receivedCode = url.searchParams.get("code");
-        if (!receivedCode) {
-          finish(400, "Missing authorization code.");
-          return;
-        }
-        finish(200, "Login complete. You can close this window.");
-        succeed(receivedCode);
-      };
-      server.on("request", handleRequest);
-      try {
-        options.onAuthorizationUrl(authorizationUrl.toString());
-      } catch (error) {
-        fail(
-          error instanceof Error
-            ? error
-            : new Error("MCP OAuth authorization callback failed."),
-        );
-      }
-    });
+      },
+    );
 
-    const grant = await exchangeOAuthGrant(oauth, {
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-    });
-    return {
-      accessToken: grant.token.accessToken,
-      expiresAt: grant.token.expiresAt,
-      refreshToken: grant.refreshToken,
-    };
+    try {
+      const grant = await exchangeOAuthGrant(oauth, {
+        grant_type: "authorization_code",
+        code: callback.code,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      });
+      finishOAuthResponse(
+        callback.response,
+        200,
+        "Authorization accepted. Return to CoBun to finish sign-in.",
+      );
+      return {
+        accessToken: grant.token.accessToken,
+        expiresAt: grant.token.expiresAt,
+        refreshToken: grant.refreshToken,
+      };
+    } catch (error: unknown) {
+      finishOAuthResponse(
+        callback.response,
+        502,
+        "CoBun could not finish authorization. Check your terminal and try again.",
+      );
+      throw error;
+    }
   } finally {
     await closeLoopbackServer(server);
   }

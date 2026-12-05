@@ -297,6 +297,21 @@ try {
   ) {
     fail("cobun exec did not emit a structured provider failure outcome");
   }
+  const cleanup = JSON.parse(
+    runCli(["clean", "--project", "--yes", "--json"], { cwd: tempWorkspace }).stdout,
+  );
+  if (
+    cleanup.applied !== true || existsSync(join(tempWorkspace, ".cobun"))
+    || !existsSync(instructionsPath)
+  ) {
+    fail("cobun clean --project --yes did not apply the requested project-only cleanup");
+  }
+  const cleanupAgain = JSON.parse(
+    runCli(["clean", "--project", "--yes", "--json"], { cwd: tempWorkspace }).stdout,
+  );
+  if (cleanupAgain.applied !== false || cleanupAgain.removed.length !== 0) {
+    fail("repeated project cleanup did not return a JSON no-op");
+  }
 } finally {
   rmSync(tempWorkspace, { recursive: true, force: true });
 }
@@ -304,5 +319,5 @@ try {
 await smokeLsp();
 
 console.log(
-  `✔ CLI smoke passed: version, help, redacted config, doctor JSON, init, text REPL, exec exit codes/JSONL, and LSP lifecycle (${manifest.version}).`,
+  `✔ CLI smoke passed: version, help, redacted config, doctor JSON, init, text REPL, exec exit codes/JSONL, project-only cleanup, and LSP lifecycle (${manifest.version}).`,
 );

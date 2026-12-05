@@ -9,6 +9,7 @@ import { AgentLoop } from "./AgentLoop.js";
 import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
 import { ModelProvider } from "@cobun-oven/model-providers";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -254,6 +255,33 @@ describe("AgentLoop Hooks System", () => {
       }),
     ).resolves.toEqual({ ok: true });
     expect(output.join("\n")).toContain("stop hook passed");
+  });
+
+  it("invalidates a verification result when a stop hook changes workspace files", async () => {
+    const loop = createLoop({
+      ...dummyConfig,
+      hooks: {
+        lifecycle: {
+          stop: [{
+            command:
+              "node -e \"require('node:fs').writeFileSync('after-verification.txt', 'changed')\"",
+            timeoutMs: 5_000,
+            onFailure: "block",
+          }],
+        },
+      },
+    }, dummyInteraction);
+    execFileSync("git", ["init"], { cwd: workspaces.at(-1), stdio: "ignore" });
+    (loop as any).recordVerificationResult(true);
+    expect((loop as any).hasCurrentVerification()).toBe(true);
+
+    const result = await (loop as any).runLifecycleHooks("stop", {
+      sessionId: loop.getSessionId(),
+      status: "completed",
+    });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain("changed the workspace after verification");
+    expect((loop as any).hasCurrentVerification()).toBe(false);
   });
 
   it.runIf(process.platform === "win32")(

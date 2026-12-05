@@ -1,7 +1,15 @@
 import readline from "readline";
+import { createHash } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
 import picocolors from "picocolors";
-import { CredentialsManager, ProviderProfileStore, type ProviderProfile } from "@cobun-oven/config";
-import { discoverProviderModels } from "../runtime/ModelDiscovery.js";
+import {
+  CredentialsManager,
+  ProviderProfileSchema,
+  ProviderProfileStore,
+  type ProviderProfile,
+} from "@cobun-oven/config";
+import { redactSecrets } from "@cobun-oven/shared";
+import { discoverProviderModels, normalizeProviderBaseUrl } from "../runtime/ModelDiscovery.js";
 
 interface ProviderTemplate {
   id: string;
@@ -81,9 +89,10 @@ function askQuestion(query: string, defaultValue = ""): Promise<string> {
     output: process.stdout,
   });
   return new Promise((resolve) => {
+    rl.once("close", () => resolve(""));
     rl.question(query, (answer) => {
-      rl.close();
       resolve(answer.trim() || defaultValue);
+      rl.close();
     });
   });
 }
@@ -99,7 +108,7 @@ function askSecret(query: string): Promise<string> {
     ) {
       reject(
         new Error(
-          "Secure API-key input requires an interactive terminal. Open Command Prompt or PowerShell and run cobun login again.",
+          "Secure API-key input requires an interactive terminal. Run cobun login in your terminal.",
         ),
       );
       return;
@@ -110,6 +119,7 @@ function askSecret(query: string): Promise<string> {
     stdin.setRawMode(true);
     stdin.resume();
     let input = "";
+    const decoder = new StringDecoder("utf8");
 
     const cleanup = () => {
       stdin.removeListener("data", onData);
@@ -121,35 +131,36 @@ function askSecret(query: string): Promise<string> {
       cleanup();
       reject(new Error("Secure API-key input ended before a value was read."));
     };
-    const onData = (char: Buffer) => {
-      const charStr = char.toString("utf8");
-      switch (charStr) {
-        case "\n":
-        case "\r":
-        case "\u0004":
-          cleanup();
-          stdout.write("\n");
-          resolve(input.trim());
-          break;
-        case "\u0003":
-          cleanup();
-          stdout.write("\n");
-          process.exitCode = 130;
-          resolve("");
-          break;
-        case "\u0008":
-        case "\x7f":
-          if (input.length > 0) {
-            input = input.slice(0, -1);
-            stdout.write(`\r${query}${"*".repeat(input.length)} `);
-            stdout.write(`\r${query}${"*".repeat(input.length)}`);
-          }
-          break;
-        default:
-          if (charStr.charCodeAt(0) >= 32) {
-            input += charStr;
-            stdout.write("*");
-          }
+    const onData = (chunk: Buffer) => {
+      for (const char of decoder.write(chunk)) {
+        switch (char) {
+          case "\n":
+          case "\r":
+          case "\u0004":
+            cleanup();
+            stdout.write("\n");
+            resolve(input.trim());
+            return;
+          case "\u0003":
+            cleanup();
+            stdout.write("\n");
+            process.exitCode = 130;
+            resolve("");
+            return;
+          case "\u0008":
+          case "\x7f":
+            if (input.length > 0) {
+              input = input.slice(0, -(Array.from(input).at(-1)?.length ?? 1));
+              stdout.write(`\r${query}${"*".repeat(input.length)} `);
+              stdout.write(`\r${query}${"*".repeat(input.length)}`);
+            }
+            break;
+          default:
+            if (char.charCodeAt(0) >= 32 && input.length < 16_384) {
+              input += char;
+              stdout.write("*");
+            }
+        }
       }
     };
 
@@ -159,7 +170,8 @@ function askSecret(query: string): Promise<string> {
 }
 
 function profileEnvVar(id: string): string {
-  return `COBUN_PROVIDER_${id.replace(/[^a-z0-9]/gi, "_").toUpperCase()}_API_KEY`;
+  const digest = createHash("sha256").update(id).digest("hex").toUpperCase();
+  return `COBUN_PROFILE_${digest}_API_KEY`;
 }
 
 function slugifyProviderId(value: string): string {
@@ -223,6 +235,8 @@ async function configureProvider(
       }]: `,
       existing?.config.baseUrl || template.baseUrl,
     ));
+  const base = normalizeProviderBaseUrl(requestedBaseUrl);
+  const baseUrl = base.toString().replace(/\/$/, "");
   const requiresApiKey = template.requiresApiKey !== false;
   const apiKey = requiresApiKey
     ? await askSecret("API key (input hidden): ")
@@ -232,13 +246,13 @@ async function configureProvider(
     return;
   }
 
-  const baseUrl = requestedBaseUrl.replace(/\/$/, "");
-  let models = existing?.config.models;
-  let modelCapabilities = existing?.config.modelCapabilities;
+  const sameEndpoint = existing?.config.baseUrl === baseUrl;
+  let models = sameEndpoint ? existing?.config.models : undefined;
+  let modelCapabilities = sameEndpoint ? existing?.config.modelCapabilities : undefined;
   if (template.discoverModels || template.type.includes("openai")) {
     console.log(picocolors.cyan("● Scanning the provider model catalog…"));
     const discovered = await discoverProviderModels({
-      baseUrl: requestedBaseUrl,
+      baseUrl,
       apiKey,
       ...(template.type === "ollama" ? { providerType: "ollama" } : {}),
     });
@@ -251,23 +265,39 @@ async function configureProvider(
     );
   }
 
-  if (requiresApiKey && apiKey)
-    credentials.storeSecret(template.envVar, apiKey);
-  store.upsert({
+  const candidateKey = existing?.config.apiKeyEnv || template.envVar;
+  const sharedKey = store.list().some((profile) =>
+    profile.id !== template.id && profile.config.apiKeyEnv === candidateKey
+  );
+  const credentialKey = sharedKey ? profileEnvVar(template.id) : candidateKey;
+  const now = new Date().toISOString();
+  const previousConfig = existing?.config.type === template.type ? existing.config : undefined;
+  const profile = ProviderProfileSchema.parse({
     id: template.id,
     name: requestedName,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
     config: {
+      ...previousConfig,
       type: template.type,
       baseUrl,
-      ...(requiresApiKey ? { apiKeyEnv: template.envVar } : {}),
-      ...(template.deepSeekApiFormat
-        ? { deepSeekApiFormat: template.deepSeekApiFormat }
-        : {}),
-      ...(models ? { models } : {}),
-      ...(modelCapabilities ? { modelCapabilities } : {}),
+      apiKeyEnv: requiresApiKey ? credentialKey : undefined,
+      deepSeekApiFormat: template.deepSeekApiFormat ?? previousConfig?.deepSeekApiFormat,
+      models,
+      modelCapabilities,
     },
   });
-  if (options.activate !== false) store.setActive(template.id);
+  const previousSecret = apiKey ? credentials.getSecret(credentialKey) : null;
+  if (apiKey) credentials.storeSecret(credentialKey, apiKey);
+  try {
+    store.upsert(profile, { activate: options.activate !== false });
+  } catch (error: unknown) {
+    if (apiKey && credentials.getSecret(credentialKey) === apiKey) {
+      if (previousSecret) credentials.storeSecret(credentialKey, previousSecret);
+      else credentials.deleteSecret(credentialKey);
+    }
+    throw error;
+  }
   console.log(
     picocolors.green(
       `✔ ${requestedName} ${requiresApiKey ? "saved securely" : "saved"}${
@@ -315,7 +345,9 @@ function deleteProviderLogin(
     (candidate) => candidate.id === providerId,
   );
   const envVar = profile?.config.apiKeyEnv || template?.envVar;
-  const secretDeleted = envVar ? credentials.deleteSecret(envVar) : false;
+  const stillUsed = envVar
+    && store.list().some((candidate) => candidate.config.apiKeyEnv === envVar);
+  const secretDeleted = envVar && !stillUsed ? credentials.deleteSecret(envVar) : false;
   return Boolean(profile || secretDeleted);
 }
 
@@ -428,7 +460,8 @@ export async function runLogin(options: LoginOptions = {}): Promise<void> {
       }
     }
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.log(picocolors.red(`\n✖ Provider login failed: ${message}`));
+    const message = redactSecrets(error instanceof Error ? error.message : String(error));
+    console.error(picocolors.red(`\n✖ Provider login failed: ${message}`));
+    process.exitCode = 1;
   }
 }

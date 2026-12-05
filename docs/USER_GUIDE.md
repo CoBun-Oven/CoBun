@@ -13,7 +13,7 @@ terminal, and verify the runtime before installing CoBun:
 ```bash
 node --version
 npm --version
-npm install --global cobun
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.0/cobun-4.0.0.tgz
 cobun --version
 cobun login
 ```
@@ -25,6 +25,10 @@ cd path/to/project
 cobun init
 cobun
 ```
+
+Press Enter to send and Ctrl+J to insert a line break. Multiline pastes stay in
+the composer until you send them. While a run is active, Ctrl+C interrupts it
+and opens the interrupt menu. Returning to the prompt keeps your unsent draft.
 
 The full-screen TUI uses the Morandi palette by default. Set
 `{"tui":{"color":"never"}}` in the project or user config for plain output
@@ -230,6 +234,9 @@ default `deepSeekApiFormat: auto` setting keeps Chat Completions as the
 continuity path and selects Responses for schema-constrained output. Set
 `responses`, `chat-completions`, or `anthropic` to pin one official wire format;
 the Anthropic selection is a protocol choice, not a separate DeepSeek product.
+The official Chat Completions endpoint supports JSON objects. Use Responses
+for a strict JSON Schema. If the official Responses endpoint is unavailable,
+CoBun reports that failure so you can retry or choose a compatible endpoint.
 
 Flash image input works in all three official formats. Optional
 `providers.deepseek.deepSeekFiles: true` uploads images with a one-hour expiry
@@ -266,8 +273,11 @@ providers:
 
 Use `/model` to inspect or switch the active provider/model. A switch applies to
 the next turn, preserves the current chat, and recalculates its context budget.
-If the new model has a smaller window, CoBun compacts older dialogue while
-keeping recent instructions and a stable summary.
+If the new model has a smaller window, CoBun estimates the complete request,
+including tool definitions and visual tokens. It compacts older dialogue while
+keeping the current instruction verbatim, preserving retained tool-call/result
+pairs, and refreshing the session goal and task plan for each request. When
+the request is still too large, CoBun reports the limit before sending it.
 
 Useful provider checks:
 
@@ -302,6 +312,12 @@ useful in longer tasks:
 | `/run <command>` or `!cmd`  | run a native command after permission checks               |
 | `/update`                   | check/update CoBun itself through npm                      |
 
+Start an interactive session with `cobun --model deepseek-flash` to lock that
+model until you switch it or return to automatic routing. The footer shows the
+selected model when idle and the request model while a task is running. The
+terminal displays the run outcome, available verification evidence, and the
+session's modified-file count after each task.
+
 `/clear` resets dialogue history; it is not the same as deleting or archiving a
 chat. Project memory is opt-in, secret-redacted, and never populated
 automatically from chat or web content.
@@ -326,6 +342,36 @@ shell commands, tests, Git, project inspection, live web search, source fetches,
 and task plans. Connected MCP tools retain the server's JSON Schema. Inputs are
 validated before approval or execution; output is bounded and redacted before
 it re-enters model context.
+
+For Task search, the `auto` backend tries configured SearXNG,
+Tavily when a key is configured, local SearXNG, and public search backends in
+that order. Automatic weather queries can use Open-Meteo first. Google News
+RSS is tried ahead of general HTML search for news. Empty, unreachable,
+rate-limited, or low-confidence backends are skipped within one shared
+`timeoutMs` budget.
+
+To choose a backend only for Task, set `tools.webSearch.taskProvider` in
+`~/.cobun/config.yaml` or in a trusted project's `cobun.config.yaml`.
+Without this setting, Task uses `tools.webSearch.provider`, which also
+provides the default for standalone Chat.
+
+```yaml
+tools:
+  webSearch:
+    taskProvider: searxng
+    searxngUrls: ["https://search.example.com"]
+    fallbackProviders: [bing, duckduckgo]
+    timeoutMs: 8000
+```
+
+Omit `fallbackProviders` to keep a pinned provider as the only backend. The
+list names the fallback providers in order. Set `taskProvider: deepseek` to use
+DeepSeek Search with `DEEPSEEK_API_KEY` from the CoBun credential store or shell
+environment. Task shares `timeoutMs` between DeepSeek and any configured
+fallbacks. A failed or empty DeepSeek response can continue to one of those
+backends. If DeepSeek may have billed a timed-out request, CoBun keeps that
+charge marked as unknown even when a fallback succeeds. Use
+`COBUN_WEB_SEARCH_PROVIDER` to override the selected backend from the shell.
 
 The compatibility tool name `bash` means the native command surface for the
 current host: non-interactive PowerShell on Windows and non-interactive Bash
@@ -365,6 +411,10 @@ Permission modes balance interruption and control:
 Strict, Normal, and Plan continue to confine built-in filesystem tools to the
 workspace or explicitly activated read-only Skill roots. Full Access removes
 that permission boundary and resolves filesystem paths against the host.
+Before rewinding a structured file edit, CoBun checks that the file still
+matches the edit it recorded. If a file changed afterward or its edit was
+interrupted before that state was recorded, review the file before restoring.
+
 Context indexing, checkpoints, rollback, project memory, and Git operations
 remain workspace-scoped by their function; use filesystem or shell tools when
 Full Access work intentionally targets host paths outside the active project.
@@ -403,6 +453,15 @@ and credentials are excluded. `matcher` is a safe glob against the tool, role,
 file, status, or event subject. Every Hook still passes through the shared
 permission and audit path; untrusted project configuration cannot activate
 Hooks. Legacy `preEdit` and `postEdit` remain supported.
+
+In Git workspaces, changes made by `verificationEnd`, `subagentStop`, or `stop`
+invalidate a passing verification result. Put hooks that prepare deliverables
+before the verification checks.
+
+In `.cobun/verification.json`, `allowedModifiedFiles` checks Git-visible
+changes against the start of the task and keeps that baseline across a resume.
+New edits to previously dirty files are checked too. `requiredFiles` checks for
+files at the specified paths. A malformed contract fails verification.
 
 ## Multi-agent teams
 
@@ -678,17 +737,17 @@ uses a compact independent budget for matches, references, and landmarks. Add
 When an active Skill needs a bundled file, use its collision-free resource
 address: `skill://<skill-name>/<relative-path>`. The read, list, glob, and grep
 tools all understand these addresses while preserving the Skill directory
-boundary. Run `cobun skills validate --deep` to validate linked resources,
-presentation icons, bundle limits, and symlink/junction safety in addition to
-the normal `SKILL.md` checks. When a personal installation shadows the source
-Skill currently being edited, target that bundle directly:
+boundary. Run `cobun skills validate --deep` to check linked resources,
+presentation icons, bundle limits, and symlink/junction safety for every
+discovered bundle, including copies shadowed by discovery precedence. To check
+one source directory:
 
 ```powershell
 cobun skills validate --directory .agents/skills/my-skill --deep
 ```
 
-The directory override is validation-only authoring scope; it does not change
-normal runtime discovery precedence or the user's enabled Skill catalog.
+An explicit directory must exist and contain a `SKILL.md`. The directory
+override applies only during validation.
 
 Add optional `agents/openai.yaml` metadata to provide a polished display name,
 short description, default prompt, and explicit-only policy:
@@ -775,11 +834,18 @@ Use `cobun exec` for scripts and CI:
 
 ```bash
 cobun exec "Run the verification contract and fix the failure" --jsonl
-cobun exec "Continue the saved task" --resume <session-id> --jsonl
+cobun exec --resume <session-id> --jsonl
+cobun exec "Revise the saved task with this instruction" --resume <session-id> --jsonl
 cobun exec - --max-turns 8 --jsonl < task.md
 ```
 
-When you omit the task or pass `-`, `exec` reads up to 1 MiB of UTF-8 from a pipe. An explicit task leaves stdin unread. `--max-turns` (1–1000) only lowers the effective loop limit for this invocation. A run paused at the limit can be resumed by session ID.
+When you omit the task or pass `-`, `exec` reads up to 1 MiB of UTF-8 from a pipe.
+An explicit task leaves stdin unread. `--resume` with neither a prompt nor piped
+text continues an interrupted or paused task from its saved conversation and
+model selection. Pass a new instruction to reopen a completed task. Each Task
+session has one writable owner. If the session is already open, keep working
+in its existing terminal or Web UI, or close it before resuming elsewhere.
+`--max-turns` (1–1000) only lowers the effective loop limit for this invocation.
 
 JSONL mode never opens an interactive approval menu. Policy-approved operations
 continue; operations that still require approval fail safely. The final event
@@ -839,7 +905,13 @@ The bundle contains project chats, explicit memory, custom commands and skills,
 task plans, and verification configuration. It excludes credentials,
 regenerable search indexes, caches, temporary runtime state, evaluations, and
 old exports. Every file is size-bounded and SHA-256 verified before restore.
-Restore refuses existing files by default; use `--force` only after inspection.
+Restore requires `--force` to replace existing files. Close any session in the
+backup before restoring it, including when using `--force`. Restoring older
+bundles skips credential-store and temporary runtime files.
+
+Use `cobun sessions retention --max-sessions 50 --json` to preview cleanup in
+the configured session directory. Sessions with a live writer are skipped even
+with `--include-active`.
 
 Preview CoBun-owned data before deletion:
 

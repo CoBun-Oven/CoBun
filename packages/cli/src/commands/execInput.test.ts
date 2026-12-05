@@ -31,3 +31,13 @@ test("validates the single-run turn cap", () => {
   for (const value of ["0", "-1", "1001", "NaN", "1.5", ""])
     assert.throws(() => parseExecMaxTurns(value));
 });
+
+test("continues saved tasks on omitted input without treating an explicit empty pipe as a resume", async () => {
+  assert.equal(await readExecPrompt(undefined, Readable.from([]), true), undefined);
+  assert.equal(
+    await readExecPrompt(undefined, Object.assign(Readable.from([]), { isTTY: true }), true),
+    undefined,
+  );
+  assert.equal(await readExecPrompt(undefined, Readable.from(["follow-up"]), true), "follow-up");
+  await assert.rejects(readExecPrompt("-", Readable.from([]), true));
+});

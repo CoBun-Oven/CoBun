@@ -1,8 +1,11 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import {
-  formatWrappedLines,
+  expandTerminalTabs,
   getCursorPositionInWrappedInput,
   getStringWidth,
+  nextGraphemeIndex,
+  previousGraphemeIndex,
+  sanitizeTerminalText,
   stripAnsiCodes,
   truncatePathToWidth,
   truncatePlainToWidth,
@@ -18,6 +21,12 @@ describe("TerminalText", () => {
     expect(truncateToWidth("A界B", 3)).toBe("A界");
     expect(getStringWidth("e\u0301👨‍👩‍👧‍👦")).toBe(3);
     expect(truncateToWidth("e\u0301👨‍👩‍👧‍👦Z", 3)).toBe("e\u0301👨‍👩‍👧‍👦");
+  });
+
+  it("keeps tabs and newlines while removing terminal controls from external text", () => {
+    expect(sanitizeTerminalText("\x1b[31m甲\x1b[0m\x07\t乙\r\n🙂")).toBe("甲\t乙\n🙂");
+    expect(sanitizeTerminalText("partial\x1b[") + sanitizeTerminalText("another chunk")).not
+      .toContain("\x1b");
   });
 
   it("wraps colored lines without losing their visible content", () => {
@@ -75,10 +84,19 @@ describe("TerminalText", () => {
     expect(getStringWidth(truncatePathToWidth("a/123456789", 10))).toBe(10);
   });
 
-  it("formats submitted and predicted input with separate colors", () => {
-    const [line] = formatWrappedLines(["A🙂B"], 3);
-    expect(stripAnsiCodes(line)).toBe("A🙂B");
-    expect(line).toContain("\x1b[1;38;2;245;242;232m🙂");
-    expect(line).toContain("\x1b[38;2;148;146;138mB");
+  it("keeps literal tab offsets while measuring their rendered width", () => {
+    const wrapped = wrapInputText("x\t界", 6);
+    expect(wrapped.map((line) => expandTerminalTabs(line.text))).toEqual(["x    ", "界"]);
+    expect(getCursorPositionInWrappedInput(wrapped, 2)).toEqual({ lineIndex: 0, xOffset: 5 });
+    expect(wrapAnsiLine("x\t界", 6)).toEqual(["x    ", "界"]);
+  });
+
+  it("moves the cursor over complete combining, flag and joined emoji clusters", () => {
+    const text = "e\u0301🇨🇳👨‍👩‍👧‍👦";
+    expect(nextGraphemeIndex(text, 0)).toBe(2);
+    expect(nextGraphemeIndex(text, 2)).toBe(6);
+    expect(previousGraphemeIndex(text, text.length)).toBe(6);
+    expect(previousGraphemeIndex(text, 0)).toBe(0);
+    expect(getStringWidth("🇨🇳♥️")).toBe(4);
   });
 });

@@ -92,7 +92,10 @@ export async function runSkillsCommand(
       directories: directoryOverride!.data,
     }
     : config.skills;
-  const catalog = await discoverSkills(cwd, skillConfig);
+  const catalog = await discoverSkills(cwd, skillConfig, {
+    requireDirectories: targeted,
+    includeShadowed: action === "validate" && options.deep === true,
+  });
   if (options.deep) {
     catalog.diagnostics.push(
       ...(await validateSkillCatalogBundles(catalog.skills)),

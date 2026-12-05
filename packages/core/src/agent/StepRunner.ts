@@ -14,6 +14,7 @@ import type { CoBunConfig } from "@cobun-oven/config";
 
 export class StepRunner {
   private readRoots: ToolReadRoot[] = [];
+  private readonly idleWaiters = new Set<() => void>();
   private readonly executions = new Map<
     symbol,
     { name: string; parallel: boolean }
@@ -45,6 +46,12 @@ export class StepRunner {
 
   public hasPendingExecutions(): boolean {
     return this.executions.size > 0;
+  }
+
+  /** Settle only when even timed-out in-process tools have finished. */
+  public whenIdle(): Promise<void> {
+    if (!this.hasPendingExecutions()) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.add(resolve));
   }
 
   public async run(
@@ -171,6 +178,10 @@ export class StepRunner {
           // actual promise settles so late writes cannot overlap the next tool.
           executionSettled = true;
           this.executions.delete(lease);
+          if (!this.hasPendingExecutions()) {
+            for (const resolve of this.idleWaiters) resolve();
+            this.idleWaiters.clear();
+          }
         });
       const settled = await Promise.race([execution, cancellation]);
 

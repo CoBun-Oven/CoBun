@@ -37,6 +37,7 @@ import {
   ModelProvider,
   type ModelChatInput,
   modelImageTokenEstimator,
+  projectModelInputTokens,
   ModelApiFormat,
   CoBunMessage,
   CoBunContentBlock,
@@ -70,7 +71,7 @@ import { AgentState, createInitialState } from "./AgentState.js";
 import { LoopProgressGuard } from "./LoopProgressGuard.js";
 import { countRepairAttemptsForCurrentTask } from "./RepairBudget.js";
 import { z } from "zod";
-import { MessageBuilder, isVolatileContextMessage } from "./MessageBuilder.js";
+import { MessageBuilder, isTaskInstructionMessage } from "./MessageBuilder.js";
 import { PromptCacheSlab, PromptCacheSlabBuilder } from "./PromptCacheSlab.js";
 import { StepRunner } from "./StepRunner.js";
 import { Planner } from "./Planner.js";
@@ -89,9 +90,9 @@ import { exec } from "child_process";
 import { promisify } from "util";
 const execPromise = promisify(exec);
 import {
-  estimateTokenCount,
   HIDDEN_CHILD_PROCESS_OPTIONS,
   readBoundedRegularFile,
+  readBoundedRegularFileBuffer,
   redactSecrets,
   redactSensitiveValue,
   buildInheritedChildEnvironment,
@@ -102,6 +103,7 @@ import { VerificationContractManager } from "../verification/VerificationContrac
 import {
   buildSemanticCompactionSummary,
   compactHistoryMessages,
+  estimateHistoryTokens,
   isContextWindowError,
   isOutputTokenLimitError,
   resolveContextWindowStatus,
@@ -488,14 +490,13 @@ export class AgentLoop {
     interaction: UserInteraction,
     options: AgentLoopOptions = {},
   ): AgentLoop {
-    return new AgentLoop(
-      cwd,
-      config,
-      provider,
-      interaction,
-      options,
-      initializeAgentSession(cwd, config, provider, task, options),
-    );
+    const bootstrap = initializeAgentSession(cwd, config, provider, task, options);
+    try {
+      return new AgentLoop(cwd, config, provider, interaction, options, bootstrap);
+    } catch (error) {
+      bootstrap.sessionManager.releaseOwnership();
+      throw error;
+    }
   }
 
   private constructor(
@@ -734,7 +735,7 @@ export class AgentLoop {
       });
       if (!subagentStopHooks.ok && outcome.status === "completed") {
         outcome = this.createFailedOutcome(
-          "execution_error",
+          this.verificationSummary() === "failed" ? "verification_failed" : "execution_error",
           subagentStopHooks.output || "A blocking subagent-stop hook failed.",
         );
       }
@@ -746,7 +747,7 @@ export class AgentLoop {
     });
     if (!stopHooks.ok && outcome.status === "completed") {
       outcome = this.createFailedOutcome(
-        "execution_error",
+        this.verificationSummary() === "failed" ? "verification_failed" : "execution_error",
         stopHooks.output || "A blocking stop hook failed.",
       );
     }
@@ -757,6 +758,9 @@ export class AgentLoop {
 
   private async executeRun(): Promise<AgentLoopRunOutcome> {
     const runStartedAt = new Date();
+    const previousCheckpointIds = new Set(
+      this.checkpointManager.getCheckpoints().map((checkpoint) => checkpoint.id),
+    );
     const isNewSession = this.state.history.length === 0;
     let iterationLimitReached = false;
     eventBus.emitEvent("agent_start", {
@@ -782,8 +786,14 @@ export class AgentLoop {
     this.sessionManager.setRunState("running", "initializing", {
       attempt: this.state.attemptCount,
     });
-    this.verificationManager.initialize();
+    if (isNewSession) this.state.history.push(MessageBuilder.userTurn(this.state.task, []));
     this.sessionManager.saveHistory(this.state.history);
+    this.verificationManager.initialize();
+    await this.verificationManager.captureRunBaseline(
+      this.runLifecycle.signalFor(),
+      [...this.state.history].reverse().find(isTaskInstructionMessage)?.id,
+      this.options.continueSavedTask,
+    );
     try {
       await this.provider.initialize?.();
     } catch (error: unknown) {
@@ -861,20 +871,13 @@ export class AgentLoop {
     process.on("exit", exitListener);
 
     try {
-      if (this.state.history.length === 0) {
+      if (isNewSession) {
         const initPack = await this.contextBuilder.build([]);
         this.interaction.showText(
           `● Workspace profiles: ${
             initPack.projectIndex.detectedLanguages.join(", ")
           } project detected.`,
         );
-        this.state.history.push({
-          id: `msg_user_init_${Date.now()}`,
-          role: "user",
-          createdAt: new Date().toISOString(),
-          content: [{ type: "text", text: this.state.task }],
-        });
-        this.sessionManager.saveHistory(this.state.history);
       }
 
       while (
@@ -909,17 +912,6 @@ export class AgentLoop {
             this.state.done = true;
             break;
           }
-        }
-
-        // Compact only near the model's real context limit. V4 supports 1M
-        // tokens, so message-count thresholds would destroy useful cache
-        // prefixes long before compaction is necessary.
-        if (this.config.context.autoCompact && this.shouldCompactHistory()) {
-          this.interaction.showText(
-            "● Dialogue history is too long. Auto-compacting older history to save tokens...",
-          );
-          const result = await this.compactHistory("automatic");
-          this.showAutomaticCompactionResult(result);
         }
 
         this.state.attemptCount++;
@@ -1030,12 +1022,7 @@ export class AgentLoop {
         // permanently force later simple turns onto the slower thinking lane.
         const currentUserMessage = [...this.state.history]
           .reverse()
-          .find(
-            (message) =>
-              message.role === "user"
-              && !isVolatileContextMessage(message)
-              && message.metadata?.kind !== "history_compaction_summary",
-          );
+          .find(isTaskInstructionMessage);
         const userQueryText = (
           currentUserMessage?.content
             .filter((block) => block.type === "text")
@@ -1107,11 +1094,7 @@ export class AgentLoop {
           let latestUserQuery = this.state.task;
           for (let i = this.state.history.length - 1; i >= 0; i--) {
             const message = this.state.history[i];
-            if (
-              message.role === "user"
-              && !isVolatileContextMessage(message)
-              && message.metadata?.kind !== "history_compaction_summary"
-            ) {
+            if (isTaskInstructionMessage(message)) {
               const text = message.content
                 .filter((b) => b.type === "text")
                 .map((b) => b.text)
@@ -1191,7 +1174,9 @@ export class AgentLoop {
           repoMapText,
           contextPack,
         });
-        let builtMessages = MessageBuilder.build(
+        const taskNotifications = this.backgroundTasks.drainNotifications(this.state.sessionId);
+        if (taskNotifications.length > 0) this.appendBackgroundTaskNotification(taskNotifications);
+        const builtMessages = MessageBuilder.build(
           cacheSlab.text,
           this.state,
           contextPack,
@@ -1208,49 +1193,19 @@ export class AgentLoop {
           },
         );
         const system = builtMessages.system;
-        if (builtMessages.contextMessageAdded) {
+        if (builtMessages.contextChanged) {
+          this.sessionManager.saveHistory(builtMessages.messages);
           this.state.history = builtMessages.messages;
-          this.sessionManager.saveHistory(this.state.history);
         }
-        if (this.config.context.autoCompact) {
-          const requestCompaction = await this.compactOversizedRequest(
-            activeModel,
-            builtMessages.system,
-            builtMessages.messages,
-          );
-          if (requestCompaction?.changed) {
-            this.showAutomaticCompactionResult(requestCompaction);
-            builtMessages = MessageBuilder.build(
-              cacheSlab.text,
-              this.state,
-              contextPack,
-              {
-                now: runStartedAt,
-                repoMapText,
-                sessionGoal: this.sessionManager.getActiveSession()?.goal,
-                projectMemory: projectMemory?.enabled
-                  ? projectMemory.entries.map((entry) => entry.text)
-                  : [],
-                taskPlan: taskPlan?.items.map(
-                  (item) => `[${item.status}] ${item.text}`,
-                ),
-              },
-            );
-            this.state.history = builtMessages.messages;
-            this.sessionManager.saveHistory(this.state.history);
-          }
-        }
-        // Keep the provider request array immutable while history grows with the
-        // assistant response and tool results.
-        const messages = [...builtMessages.messages];
-        const taskNotifications = this.backgroundTasks.drainNotifications(
-          this.state.sessionId,
+        const requestCompaction = await this.compactOversizedRequest(
+          activeModel,
+          system,
+          this.state.history,
+          toolDefs,
         );
-        if (taskNotifications.length > 0) {
-          messages.push(
-            this.appendBackgroundTaskNotification(taskNotifications),
-          );
-        }
+        if (requestCompaction?.changed) this.showAutomaticCompactionResult(requestCompaction);
+        // Keep the request stable while the loop persists new assistant/tool results.
+        const messages = [...this.state.history];
         const supportsThinking = capabilities.thinking;
         const thinkingPolicy = resolveModelThinkingPolicy(activeModel, {
           isComplexTask,
@@ -1471,6 +1426,7 @@ export class AgentLoop {
                     ),
                   ),
                 ),
+                activeModel,
               );
               if (compacted.changed) {
                 this.interaction.showText(
@@ -1483,6 +1439,7 @@ export class AgentLoop {
               }
             }
             const canFallbackToFlash = !this.fallbackModelForRun
+              && !this.options?.modelOverride
               && activeModel !== this.config.models.fast
               && Boolean(this.config.models.fast)
               && !requestHasPartialOutput
@@ -1647,11 +1604,13 @@ export class AgentLoop {
               thinkingText,
               thinkingSignature,
             );
-            await this.rollbackLastCheckpoint();
+            const restored = await this.rollbackLastCheckpoint(previousCheckpointIds);
             this.state.done = true;
             return this.createAbortedOutcome(
               "rollback",
-              "Execution was interrupted and the last checkpoint was rolled back.",
+              restored
+                ? "Execution was interrupted and the latest edit was rolled back."
+                : "Execution was interrupted. Review the workspace before continuing.",
             );
           } else {
             this.persistAbortedAssistantMessage(
@@ -1793,10 +1752,10 @@ export class AgentLoop {
                 ) {
                   this.interaction.showText(
                     picocolors.red(
-                      `\n✖ Verification Failed: Workspace violates contract. Rolling back all changes for safety...`,
+                      `\n✖ Verification Failed: Workspace violates contract. Checking the latest checkpoint from this turn...`,
                     ),
                   );
-                  await this.rollbackLastCheckpoint();
+                  await this.rollbackLastCheckpoint(previousCheckpointIds);
                   this.terminalFailure = {
                     code: "verification_failed",
                     message: safeAgentLoopErrorMessage(
@@ -1880,10 +1839,10 @@ export class AgentLoop {
                   if (repairAttempts >= maxRepairAttempts) {
                     this.interaction.showText(
                       picocolors.red(
-                        `\n✖ Auto-Repair: Max attempts (${maxRepairAttempts}) reached. Codebase is unstable. Rolling back all changes for safety...`,
+                        `\n✖ Auto-Repair: Max attempts (${maxRepairAttempts}) reached. Codebase is unstable. Checking the latest checkpoint from this turn...`,
                       ),
                     );
-                    await this.rollbackLastCheckpoint();
+                    await this.rollbackLastCheckpoint(previousCheckpointIds);
                     this.terminalFailure = {
                       code: "verification_failed",
                       message: safeAgentLoopErrorMessage(
@@ -2092,11 +2051,13 @@ ${errLog}`;
                 this.interaction.showText("● Resuming execution...");
                 this.abortController = null;
               } else if (action === "rollback_exit") {
-                await this.rollbackLastCheckpoint();
+                const restored = await this.rollbackLastCheckpoint(previousCheckpointIds);
                 this.state.done = true;
                 return this.createAbortedOutcome(
                   "rollback",
-                  "Execution was interrupted and the last checkpoint was rolled back.",
+                  restored
+                    ? "Execution was interrupted and the latest edit was rolled back."
+                    : "Execution was interrupted. Review the workspace before continuing.",
                 );
               } else {
                 this.interaction.showText(
@@ -2653,6 +2614,7 @@ ${errLog}`;
                 const checkpoint = await this.checkpointManager.captureBeforeState(
                   tc.id,
                   targetPath,
+                  true,
                 );
                 editCheckpoint = checkpoint;
                 beforeContent = checkpoint.backups[0].originalContent;
@@ -2723,6 +2685,21 @@ ${errLog}`;
               this.stepRunner.assertIdle();
             }
 
+            if (result.ok && editCheckpoint && absoluteTargetPath) {
+              try {
+                const edited = readBoundedRegularFileBuffer(
+                  absoluteTargetPath,
+                  EDIT_FILE_MAX_BYTES,
+                );
+                if (edited !== undefined)
+                  this.checkpointManager.recordAfterContent(editCheckpoint, edited);
+              } catch (error: unknown) {
+                this.interaction.showText(
+                  `⚠ Could not verify the rollback state: ${safeAgentLoopErrorMessage(error)}`,
+                );
+              }
+            }
+
             if (this.abortController?.signal.aborted) {
               toolTurn.record({
                 type: "tool_result",
@@ -2753,11 +2730,13 @@ ${errLog}`;
                 });
                 continue;
               } else if (action === "rollback_exit") {
-                await this.rollbackLastCheckpoint();
+                const restored = await this.rollbackLastCheckpoint(previousCheckpointIds);
                 this.state.done = true;
                 return this.createAbortedOutcome(
                   "rollback",
-                  "Execution was interrupted and the last checkpoint was rolled back.",
+                  restored
+                    ? "Execution was interrupted and the latest edit was rolled back."
+                    : "Execution was interrupted. Review the workspace before continuing.",
                 );
               } else {
                 this.interaction.showText(
@@ -3336,7 +3315,13 @@ ${errLog}`;
       return { ok: false, output: safeAgentLoopErrorMessage(error) };
     }
     const hooks = this.lifecycleHookConfig();
-    return executeLifecycleHooks({
+    const verifyHooks = this.hasCurrentVerification()
+      && (event === "verificationEnd" || event === "stop" || event === "subagentStop")
+      && Boolean(hooks.lifecycle?.[event]?.length);
+    const verificationBefore = verifyHooks
+      ? await captureWorkspaceMutationSnapshot(this.cwd, { ignoreCoBunState: true })
+      : undefined;
+    const result = await executeLifecycleHooks({
       hooks,
       event,
       context,
@@ -3352,6 +3337,17 @@ ${errLog}`;
           ),
       report: (message) => this.interaction.showText(message),
     });
+    if (!verificationBefore) return result;
+    const after = await captureWorkspaceMutationSnapshot(this.cwd, { ignoreCoBunState: true });
+    const delta = compareWorkspaceMutationSnapshots(verificationBefore, after);
+    if (after && !delta) return result;
+    if (delta) this.registerWorkspaceMutation(delta.paths, event, delta);
+    this.recordVerificationResult(false);
+    const output = delta
+      ? `The ${event} hook changed the workspace after verification. Verify the hook's changes before treating this task as complete.`
+      : `CoBun could not confirm the workspace was unchanged after the ${event} hook.`;
+    eventBus.emitEvent("verification_ended", { success: false, results: { error: output } });
+    return { ok: false, output };
   }
 
   private executeProjectCommand(request: ProjectCommand) {
@@ -3546,23 +3542,25 @@ ${errLog}`;
     return this.inputQueue.takeNext();
   }
 
-  /** Prepare a dequeued item while retaining its queue provenance in history. */
+  /** Commit the next instruction to history before removing it from the queue. */
+  public prepareNextQueuedUserTurn(): QueuedAgentInput | undefined {
+    const input = this.inputQueue.list()[0];
+    if (input) this.prepareQueuedUserTurn(input);
+    return input;
+  }
+
+  /** Prepare a queued item while retaining its queue provenance in history. */
   public prepareQueuedUserTurn(input: QueuedAgentInput): void {
     if (input.sessionId !== this.state.sessionId) {
       throw new Error("Queued input belongs to a different CoBun session.");
     }
-    this.prepareUserTurn(input.text, input.attachments);
-    const message = this.state.history.at(-1);
-    if (message?.role === "user") {
-      message.metadata = {
-        ...message.metadata,
-        kind: "queued_follow_up",
-        queueId: input.id,
-        queuedMode: input.mode,
-        source: input.source,
-      };
-      this.sessionManager.saveHistory(this.state.history);
-    }
+    this.prepareUserTurn(input.text, input.attachments, {
+      kind: "queued_follow_up",
+      queueId: input.id,
+      queuedMode: input.mode,
+      source: input.source,
+    });
+    this.inputQueue.acknowledge(input);
   }
 
   public getToolTimeline() {
@@ -3590,18 +3588,16 @@ ${errLog}`;
     attachments: Extract<CoBunContentBlock, { type: "image" }>[] = [],
     metadata?: Record<string, unknown>,
   ): void {
+    const history = [...this.state.history, MessageBuilder.userTurn(task, attachments, metadata)];
+    // Persist the accepted user turn before any provider or tool work starts.
+    this.sessionManager.saveHistory(history);
+    this.state.history = history;
     this.state.task = task;
     this.state.done = false;
     this.state.attemptCount = 0;
     this.state.maxAttempts = resolveAgentMaxLoopAttempts(this.config);
     this.finalResponseOnlyReason = null;
     this.progressGuard.reset();
-    this.state.history.push(
-      MessageBuilder.userTurn(task, attachments, metadata),
-    );
-    // Persist the accepted user turn before any provider or tool work starts.
-    // A crash in the narrow gap before run() can then resume the exact prompt.
-    this.sessionManager.saveHistory(this.state.history);
   }
 
   private pendingTerminalCompletionReason(): string | null {
@@ -3615,30 +3611,31 @@ ${errLog}`;
 
   /** Apply all pending steering inputs at a provider-safe conversation boundary. */
   private applyPendingSteeringInputs(): boolean {
-    const inputs = this.inputQueue.drainSteering();
+    const inputs = this.inputQueue.list().filter((input) => input.mode === "steer");
     if (inputs.length === 0) return false;
 
     // A fresh user instruction outranks an earlier workflow terminal marker.
     // The Skill must re-finalize if the newly requested work changes artifacts.
     this.finalResponseOnlyReason = null;
 
-    for (const input of inputs) {
-      this.state.history.push({
-        id: `msg_user_steer_${randomUUID().replace(/-/g, "")}`,
-        role: "user",
-        createdAt: new Date().toISOString(),
-        content: [{ type: "text", text: input.text }, ...input.attachments],
-        metadata: {
-          kind: "mid_turn_interjection",
-          queueId: input.id,
-          source: input.source,
-        },
-      });
-    }
+    const steering = inputs.map((input): CoBunMessage => ({
+      id: `msg_user_steer_${randomUUID().replace(/-/g, "")}`,
+      role: "user",
+      createdAt: new Date().toISOString(),
+      content: [{ type: "text", text: input.text }, ...input.attachments],
+      metadata: {
+        kind: "mid_turn_interjection",
+        queueId: input.id,
+        source: input.source,
+      },
+    }));
+    const history = [...this.state.history, ...steering];
+    this.sessionManager.saveHistory(history);
+    this.state.history = history;
+    for (const input of inputs) this.inputQueue.acknowledge(input);
     this.state.task = inputs.at(-1)?.text || this.state.task;
     this.state.done = false;
     this.cachedContextPack = null;
-    this.sessionManager.saveHistory(this.state.history);
     this.interaction.showText(
       inputs.length === 1
         ? "● Steering instruction accepted; applying it at the next safe step."
@@ -3676,6 +3673,7 @@ ${errLog}`;
   }
 
   public resumeSession(sessionId: string): boolean {
+    this.runLifecycle.assertIdle();
     this.stepRunner.assertIdle();
     const session = this.sessionManager.resumeSession(sessionId);
     if (!session) return false;
@@ -3690,12 +3688,7 @@ ${errLog}`;
       this.state.history = savedHistory;
       const lastUser = [...savedHistory]
         .reverse()
-        .find(
-          (message) =>
-            message.role === "user"
-            && !isVolatileContextMessage(message)
-            && message.metadata?.kind !== "history_compaction_summary",
-        );
+        .find(isTaskInstructionMessage);
       if (lastUser) {
         const userText = lastUser.content
           .map((content) => (content.type === "text" ? content.text : ""))
@@ -3711,6 +3704,7 @@ ${errLog}`;
   }
 
   public startNewSession(providerId: string, model: string): string {
+    this.runLifecycle.assertIdle();
     this.stepRunner.assertIdle();
     const session = this.sessionManager.startNewSession(providerId, model);
     this.state = createInitialState(
@@ -3756,12 +3750,18 @@ ${errLog}`;
 
   /** Reap every process owned by this workspace runtime. */
   public async dispose(): Promise<void> {
-    await this.contextBuilder.settleBackgroundWork().catch(() => undefined);
-    await this.backgroundTasks.dispose();
-    await this.mcpInitialization?.catch(() => undefined);
-    await this.mcpRuntimeManager.stop();
-    this.mcpStartResult = null;
-    this.mcpInitialization = null;
+    try {
+      await this.contextBuilder.settleBackgroundWork().catch(() => undefined);
+      await this.backgroundTasks.dispose();
+      await this.mcpInitialization?.catch(() => undefined);
+      await this.mcpRuntimeManager.stop();
+      this.mcpStartResult = null;
+      this.mcpInitialization = null;
+    } finally {
+      const release = () => this.sessionManager.releaseOwnership();
+      if (this.stepRunner.hasPendingExecutions()) void this.stepRunner.whenIdle().then(release);
+      else release();
+    }
   }
 
   public getSessions(): Session[] {
@@ -3769,19 +3769,23 @@ ${errLog}`;
   }
 
   public deleteSession(sessionId: string): void {
+    this.runLifecycle.assertIdle();
     this.backgroundTasks.cancelSession(sessionId);
     this.sessionManager.getSessionStore().deleteSession(sessionId);
   }
 
   public setSessionArchived(sessionId: string, archived: boolean): boolean {
     const store = this.sessionManager.getSessionStore();
-    const session = store.getSession(sessionId);
-    if (!session) return false;
-    store.updateSession({
-      ...session,
-      archivedAt: archived ? new Date().toISOString() : undefined,
+    if (!store.getSession(sessionId)) return false;
+    return store.ownership.withSessionOwnership(sessionId, () => {
+      const session = store.getSession(sessionId);
+      if (!session) return false;
+      store.updateSession({
+        ...session,
+        archivedAt: archived ? new Date().toISOString() : undefined,
+      });
+      return true;
     });
-    return true;
   }
 
   public getSessionCost(): number {
@@ -3928,14 +3932,19 @@ ${errLog}`;
     );
   }
 
-  public async rollbackLastCheckpoint(): Promise<void> {
+  public async rollbackLastCheckpoint(previousIds?: ReadonlySet<string>): Promise<boolean> {
     this.stepRunner.assertIdle();
-    const checkpoints = this.checkpointManager.getCheckpoints();
-    if (checkpoints.length === 0) {
-      this.interaction.showText("No file checkpoints found to rollback.");
-      return;
+    const last = this.checkpointManager.getCheckpoints().reverse().find((checkpoint) =>
+      !previousIds?.has(checkpoint.id)
+    );
+    if (!last) {
+      this.interaction.showText(
+        previousIds
+          ? "This turn has no file checkpoint to roll back."
+          : "No file checkpoints found to roll back.",
+      );
+      return false;
     }
-    const last = checkpoints[checkpoints.length - 1];
     this.interaction.showText(
       `Rolling back last changes for tool call ${last.toolCallId}...`,
     );
@@ -3948,6 +3957,7 @@ ${errLog}`;
     } else {
       this.interaction.showText(`Rollback failed: ${res.error}`);
     }
+    return res.success;
   }
 
   public getCheckpoints(): Array<{
@@ -4163,21 +4173,11 @@ ${errLog}`;
     });
   }
 
-  /**
-   * Cache-aware two-phase history compaction.
-   *
-   * Phase 1 (cache-friendly, triggers near the model input budget):
-   *   Truncates bulky tool_result and tool-role text content in older messages.
-   *   Preserves the message structure so the DeepSeek prompt prefix cache stays valid.
-   *
-   * Phase 2 (aggressive, used near the context limit or by `/compact`):
-   *   Drops the oldest messages entirely to prevent context window overflow.
-   *   This breaks the prefix cache but is necessary as a safety valve.
-   *   Only fires when Phase 1 alone isn't enough to keep history bounded.
-   */
+  /** Commit a bounded history while retaining the latest task instruction and tool exchanges. */
   private async compactHistory(
     mode: "manual" | "automatic",
     targetHistoryTokens?: number,
+    model?: string,
   ): Promise<HistoryCompactionResult> {
     const preCompactHooks = await this.runLifecycleHooks("preCompact", {
       sessionId: this.state.sessionId,
@@ -4189,44 +4189,55 @@ ${errLog}`;
         preCompactHooks.output || "A blocking pre-compaction hook failed.",
       );
     }
-    const status = this.getContextWindowStatus();
+    const status = this.getContextWindowStatus(model);
+    const imageTokens = modelImageTokenEstimator(this.provider, status.model);
     const { history, droppedHistory, summaryMessageId, ...result } = compactHistoryMessages(
       this.state.history,
       {
         mode,
         compactAtTokens: status.compactAtTokens,
         targetHistoryTokens,
-        imageTokens: modelImageTokenEstimator(this.provider, status.model),
+        imageTokens,
       },
     );
     if (result.changed) {
-      // Upgrade the mechanical snippet summary to a fast-model semantic one
-      // when turns were dropped; any failure keeps the mechanical fallback.
-      if (droppedHistory?.length && summaryMessageId) {
-        const semanticSummary = await buildSemanticCompactionSummary(
+      const summary = history.find((message) => message.id === summaryMessageId)
+        ?.content.find((block) => block.type === "text");
+      if (droppedHistory?.length && summary) {
+        const fast = this.config.models.fast;
+        const summaryModel = this.config.providers[this.provider.id]?.models?.includes(fast)
+          ? fast
+          : status.model;
+        const summaryWindow = this.getContextWindowStatus(summaryModel);
+        const maxOutputTokens = Math.min(1024, summaryWindow.reservedOutputTokens);
+        const semantic = await buildSemanticCompactionSummary(
           droppedHistory,
           { chat: (input) => this.chatModel(input) },
-          this.config.models.fast,
+          summaryModel,
           {
             abortSignal: this.abortController?.signal,
+            digestTokenBudget: summaryWindow.maxContextTokens - maxOutputTokens - 512,
+            maxOutputTokens,
           },
         );
-        const summaryBlock = semanticSummary
-          ? history
-            .find((message) => message.id === summaryMessageId)
-            ?.content.find((block) => block.type === "text")
-          : undefined;
-        if (semanticSummary && summaryBlock?.type === "text") {
-          summaryBlock.text = semanticSummary;
+        if (semantic) {
+          const mechanical = summary.text;
+          summary.text = semantic;
+          const afterTokens = estimateHistoryTokens(history, imageTokens);
+          const limit = Math.max(
+            result.afterTokens,
+            targetHistoryTokens ?? Math.floor(result.beforeTokens * 0.6),
+          );
+          if (afterTokens < result.beforeTokens && afterTokens <= limit)
+            result.afterTokens = afterTokens;
+          else summary.text = mechanical;
         }
       }
+      this.runLifecycle.signalFor(this.abortController?.signal)?.throwIfAborted();
+      this.sessionManager.saveHistory(history);
       this.state.history = history;
-      this.sessionManager.saveHistory(this.state.history);
     }
-    const finalResult = {
-      ...this.getContextWindowStatus(),
-      ...result,
-    };
+    const finalResult = { ...this.getContextWindowStatus(status.model), ...result };
     const postCompactHooks = await this.runLifecycleHooks("postCompact", {
       sessionId: this.state.sessionId,
       attempt: this.state.attemptCount,
@@ -4243,6 +4254,7 @@ ${errLog}`;
 
   /** Compacts older dialogue on demand while preserving the active turn. */
   public async compactHistoryPublic(): Promise<HistoryCompactionResult> {
+    this.runLifecycle.assertIdle();
     return this.compactHistory("manual");
   }
 
@@ -4260,26 +4272,36 @@ ${errLog}`;
     });
   }
 
-  private shouldCompactHistory(): boolean {
-    const status = this.getContextWindowStatus();
-    return status.estimatedHistoryTokens >= status.compactAtTokens;
-  }
-
   private async compactOversizedRequest(
     model: string,
     system: string,
     messages: CoBunMessage[],
+    tools?: ModelChatInput["tools"],
   ): Promise<HistoryCompactionResult | null> {
     const status = this.getContextWindowStatus(model);
-    const systemTokens = estimateTokenCount(system);
-    const requestTokens = systemTokens + estimateTokenCount(JSON.stringify(messages));
-    if (requestTokens < status.compactAtTokens) return null;
+    const imageTokens = modelImageTokenEstimator(this.provider, model);
+    const overhead = projectModelInputTokens({ model, system, tools, messages: [] }, this.provider)
+      - estimateHistoryTokens([], imageTokens);
+    const estimate = (history: CoBunMessage[]) =>
+      overhead + estimateHistoryTokens(history, imageTokens);
+    const requestTokens = estimate(messages);
+    if (requestTokens <= status.compactAtTokens) return null;
 
-    this.interaction.showText(
-      `● Context usage reached ${requestTokens.toLocaleString()}/${status.maxContextTokens.toLocaleString()} estimated tokens for ${model}. Auto-compacting...`,
-    );
-    const historyTarget = Math.max(256, status.compactAtTokens - systemTokens);
-    return this.compactHistory("automatic", historyTarget);
+    const result = this.config.context.autoCompact
+      ? await this.compactHistory(
+        "automatic",
+        Math.max(256, status.compactAtTokens - overhead),
+        model,
+      )
+      : null;
+    const inputLimit = status.maxContextTokens - status.reservedOutputTokens;
+    if (estimate(this.state.history) > inputLimit) {
+      throw new AgentLoopExecutionError(
+        "execution_error",
+        `The current task exceeds ${model}'s context budget (${inputLimit.toLocaleString()} input tokens estimated available). Shorten the input, remove attachments, or choose a larger-context model.`,
+      );
+    }
+    return result;
   }
 
   private showAutomaticCompactionResult(result: HistoryCompactionResult): void {

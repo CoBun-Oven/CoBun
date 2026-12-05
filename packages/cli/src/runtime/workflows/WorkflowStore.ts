@@ -1,7 +1,9 @@
-import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from "fs";
-import { randomUUID } from "crypto";
+import { existsSync, unlinkSync } from "fs";
+import { join } from "path";
+import { tryAcquireLocalWriterLock } from "@cobun-oven/session";
 import { z } from "zod";
 import {
+  ensurePrivateDirectory,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
@@ -30,86 +32,60 @@ export class WorkflowStore {
   }
   save(run: WorkflowRun): void {
     const checked = WorkflowRunSchema.parse(run);
-    mkdirSync(this.directory(), { recursive: true });
+    ensurePrivateDirectory(this.directory());
     replacePrivateFileAtomically(
       this.path(run.id),
       JSON.stringify(checked, null, 2),
     );
   }
-  /** Hold one workspace-wide owner across all asynchronous stages. */
+  /** Hold one workspace-wide owner across asynchronous stages and release it on process exit. */
   acquire(recover: boolean): () => void {
-    mkdirSync(this.directory(), { recursive: true });
-    const lock = resolveSafePath(this.cwd, `${this.directory()}/owner.json`);
-    const token = randomUUID();
-    // Serialize acquisition and stale-owner recovery across processes. A crashed
-    // recovery guard is deliberately manual recovery rather than an unsafe steal.
-    const guard = resolveSafePath(
-      this.cwd,
-      `${this.directory()}/recovery.lock`,
-    );
-    let guardFd: number;
+    const directory = this.directory();
+    ensurePrivateDirectory(directory);
+    const release = tryAcquireLocalWriterLock(join(directory, "owner.sqlite"));
+    if (!release) throw new Error("A workflow owner is already active in this workspace.");
     try {
-      guardFd = openSync(guard, "wx", 0o600);
-    } catch {
+      this.recoverLegacyOwner(directory, recover);
+      return release;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  private recoverLegacyOwner(directory: string, recover: boolean): void {
+    // Earlier releases can still be running in another terminal.
+    if (existsSync(join(directory, "recovery.lock"))) {
       throw new Error(
-        "Workflow ownership is being updated. Retry; if its process crashed, inspect recovery.lock before manual recovery.",
+        "A previous workflow recovery left a guard file. Check that its process stopped before removing recovery.lock.",
       );
     }
-    const create = () => {
-      const fd = openSync(lock, "wx", 0o600);
-      try {
-        writeFileSync(fd, JSON.stringify({ pid: process.pid, token }));
-      } finally {
-        closeSync(fd);
-      }
-    };
+    const path = join(directory, "owner.json");
+    const raw = readBoundedRegularFile(path, 4096);
+    if (raw === undefined) return;
+
+    let owner: z.infer<typeof Owner>;
     try {
-      try {
-        create();
-      } catch (error: unknown) {
-        if (
-          !(
-            error
-            && typeof error === "object"
-            && "code" in error
-            && error.code === "EEXIST"
-          )
-        )
-          throw error;
-        const raw = readBoundedRegularFile(lock, 4096);
-        const owner = Owner.safeParse(raw ? JSON.parse(raw) : undefined);
-        if (!owner.success)
-          throw new Error(
-            "Workflow lock is unreadable; inspect .cobun/workflow-runs/owner.json before manual recovery.",
-          );
-        let alive = true;
-        try {
-          process.kill(owner.data.pid, 0);
-        } catch (failure: unknown) {
-          alive = !(
-            failure
-            && typeof failure === "object"
-            && "code" in failure
-            && failure.code === "ESRCH"
-          );
-        }
-        if (alive || !recover)
-          throw new Error(
-            "A workflow owner is active or interrupted. Wait for it, or explicitly resume after its process exits.",
-          );
-        // Synchronous recovery; never steal from a live owner or malformed record.
-        if (readBoundedRegularFile(lock, 4096) !== raw)
-          throw new Error("Workflow owner changed; retry resume.");
-        unlinkSync(lock);
-        create();
-      }
-    } finally {
-      closeSync(guardFd);
-      unlinkSync(guard);
+      owner = Owner.parse(JSON.parse(raw));
+    } catch {
+      throw new Error(
+        "Workflow lock is unreadable; inspect .cobun/workflow-runs/owner.json before manual recovery.",
+      );
     }
-    return () => {
-      const raw = readBoundedRegularFile(lock, 4096);
-      if (raw && Owner.parse(JSON.parse(raw)).token === token) unlinkSync(lock);
-    };
+    let alive = true;
+    try {
+      process.kill(owner.pid, 0);
+    } catch (error: unknown) {
+      alive = typeof error !== "object" || error === null || !("code" in error)
+        || error.code !== "ESRCH";
+    }
+    if (alive || !recover) {
+      throw new Error(
+        "A workflow owner is active or interrupted. Wait for it, or explicitly resume after its process exits.",
+      );
+    }
+    if (readBoundedRegularFile(path, 4096) !== raw)
+      throw new Error("Workflow owner changed; retry resume.");
+    unlinkSync(path);
   }
 }

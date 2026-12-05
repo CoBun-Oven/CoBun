@@ -11,7 +11,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "fs";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { dirname } from "path";
 import { readBoundedRegularFileBuffer, resolveSafePath } from "@cobun-oven/shared";
 import { Checkpoint, FileBackup } from "./types.js";
@@ -45,17 +45,34 @@ export class RollbackManager {
   public rollbackMany(checkpoints: Checkpoint[]): RollbackResult {
     const restored: string[] = [];
     const currentStates = new Map<string, CurrentFileState>();
+    const expectedStates = new Map<string, string | Buffer | null>();
 
     try {
       for (const checkpoint of checkpoints) {
         for (const backup of checkpoint.backups) {
           const safePath = resolveSafePath(this.cwd, backup.path);
           if (!currentStates.has(safePath)) {
-            currentStates.set(safePath, {
-              path: backup.path,
-              content: this.readCurrentContent(safePath, backup.path),
-            });
+            const content = this.readCurrentContent(safePath, backup.path);
+            currentStates.set(safePath, { path: backup.path, content });
+            expectedStates.set(safePath, content);
           }
+          if (backup.expectedHash !== undefined) {
+            if (backup.expectedHash === null) {
+              throw new Error(
+                `Cannot verify the edit completed for ${backup.path}. Review the file before restoring it.`,
+              );
+            }
+            const previous = expectedStates.get(safePath);
+            const actualHash = previous == null
+              ? null
+              : createHash("sha256").update(previous).digest("hex");
+            if (actualHash !== backup.expectedHash) {
+              throw new Error(
+                `Newer changes in ${backup.path} would be overwritten. Review the file before restoring it.`,
+              );
+            }
+          }
+          expectedStates.set(safePath, backup.originalContent);
         }
       }
     } catch (error: unknown) {
@@ -66,21 +83,40 @@ export class RollbackManager {
       };
     }
 
+    const applied = new Map<string, FileBackup>();
     try {
       for (const checkpoint of checkpoints) {
         for (const backup of checkpoint.backups) {
-          this.restoreBackup(backup);
+          const safePath = resolveSafePath(this.cwd, backup.path);
+          if (backup.expectedHash !== undefined) {
+            const content = this.readCurrentContent(safePath, backup.path);
+            if (
+              content === null
+              || createHash("sha256").update(content).digest("hex") !== backup.expectedHash
+            ) {
+              throw new Error(`File changed during rewind: ${backup.path}`);
+            }
+          }
+          this.restoreContent(backup.path, backup.originalContent);
+          applied.set(safePath, backup);
           restored.push(backup.path);
         }
       }
     } catch (error: unknown) {
       const compensationErrors: string[] = [];
-      for (const state of [...currentStates.values()].reverse()) {
+      for (const [safePath, backup] of [...applied].reverse()) {
+        const original = currentStates.get(safePath);
+        if (!original) continue;
         try {
-          this.restoreContent(state.path, state.content);
+          const content = this.readCurrentContent(safePath, backup.path);
+          const matches = backup.originalContent === null
+            ? content === null
+            : content?.equals(Buffer.from(backup.originalContent));
+          if (!matches) throw new Error("File changed after rewind wrote it.");
+          this.restoreContent(original.path, original.content);
         } catch (compensationError: unknown) {
           compensationErrors.push(
-            `${state.path}: ${toErrorMessage(compensationError)}`,
+            `${original.path}: ${toErrorMessage(compensationError)}`,
           );
         }
       }
@@ -123,10 +159,6 @@ export class RollbackManager {
       if (isFileSystemError(error, "ENOENT")) return null;
       throw error;
     }
-  }
-
-  private restoreBackup(backup: FileBackup): void {
-    this.restoreContent(backup.path, backup.originalContent);
   }
 
   private restoreContent(path: string, content: string | Buffer | null): void {

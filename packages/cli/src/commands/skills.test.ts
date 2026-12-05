@@ -51,7 +51,7 @@ describe("skills command", () => {
     ).resolves.toBe(1);
   });
 
-  it("validates a targeted source Skill even when a duplicate wins normal discovery", async () => {
+  it("deeply validates all targeted bundles, including shadowed copies", async () => {
     const preferredRoot = join(cwd, "preferred-skills", "paper-draft");
     mkdirSync(preferredRoot, { recursive: true });
     writeFileSync(
@@ -84,7 +84,7 @@ describe("skills command", () => {
           join(cwd, ".agents", "skills"),
         ],
       }),
-    ).resolves.toBe(0);
+    ).resolves.toBe(1);
     await expect(
       runSkillsCommand("validate", {
         cwd,
@@ -93,5 +93,13 @@ describe("skills command", () => {
         directories: [join(cwd, ".agents", "skills", "paper-draft")],
       }),
     ).resolves.toBe(1);
+  });
+
+  it("fails explicitly requested validation for missing and empty directories", async () => {
+    mkdirSync(join(cwd, "empty"));
+    for (const directory of ["missing", "empty"]) {
+      await expect(runSkillsCommand("validate", { cwd, json: true, directories: [directory] }))
+        .resolves.toBe(1);
+    }
   });
 });

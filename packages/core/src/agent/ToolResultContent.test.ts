@@ -27,12 +27,13 @@ describe("tool result content", () => {
     expect(content).toContain("Exit code: 1");
   });
 
-  it("keeps links while compacting structured search results", () => {
+  it("keeps links and publication dates while compacting structured search results", () => {
     const content = buildToolResultContent("web_search", {
       ok: true,
       data: [
         "[1] Title: CoBun release",
         "Link: https://example.com/release",
+        "Published: 2026-12-05T11:00:00Z",
         "Summary: Verified release evidence.",
       ].join("\n"),
       display: "release query",
@@ -40,6 +41,7 @@ describe("tool result content", () => {
 
     expect(content).toContain("web_search result: release query");
     expect(content).toContain("https://example.com/release");
+    expect(content).toContain("Published: 2026-12-05T11:00:00Z");
     expect(content).toContain("Results kept for reasoning: 1/1");
   });
 });

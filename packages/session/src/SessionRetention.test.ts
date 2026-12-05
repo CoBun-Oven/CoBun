@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "../../../scripts/testing/support.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionStore } from "./SessionStore.js";
@@ -95,5 +95,55 @@ describe("session retention", () => {
     expect(result.deleted).toContain(completed.id);
     expect(new SessionStore(cwd).getSession(completed.id)).toBeUndefined();
     expect(new SessionStore(cwd).getSession(active.id)).toBeDefined();
+  });
+
+  it("skips a session with an open writer and continues cleaning other sessions", () => {
+    const store = new SessionStore(cwd, ".cobun/task-history");
+    const locked = store.createSession("deepseek", "deepseek-flash");
+    const disposable = store.createSession("deepseek", "deepseek-flash");
+    const storage = { sessionPath: ".cobun/task-history" };
+    const now = new Date(Date.now() + 3 * 24 * 60 * 60 * 1_000);
+    const plan = planSessionRetention(cwd, { olderThanDays: 1, keepActive: false }, now, storage);
+    store.ownership.claimSession(locked.id);
+    try {
+      const result = applySessionRetention(cwd, plan, storage);
+      expect(result.deleted).toEqual([disposable.id]);
+      expect(result.skipped).toEqual([{ id: locked.id, reason: "active" }]);
+      expect(store.getSession(locked.id)).toBeDefined();
+    } finally {
+      store.ownership.releaseSession(locked.id);
+    }
+  });
+
+  it("counts files selected by age toward the byte limit before removing other sessions", () => {
+    const store = new SessionStore(cwd);
+    const earlier = store.createSession("deepseek", "deepseek-flash");
+    const later = store.createSession("deepseek", "deepseek-flash");
+    const earlierPath = join(cwd, ".cobun", "sessions", earlier.id, "session.json");
+    const laterPath = join(cwd, ".cobun", "sessions", later.id, "session.json");
+    writeFileSync(
+      earlierPath,
+      JSON.stringify({
+        ...earlier,
+        createdAt: "2025-01-01T00:00:00.000Z",
+        updatedAt: "2025-03-01T00:00:00.000Z",
+      }),
+    );
+    writeFileSync(
+      laterPath,
+      JSON.stringify({
+        ...later,
+        createdAt: "2025-02-01T00:00:00.000Z",
+        updatedAt: "2025-02-01T00:00:00.000Z",
+      }),
+    );
+    const now = new Date("2025-03-02T00:00:00.000Z");
+    const byAge = planSessionRetention(cwd, { olderThanDays: 7, keepActive: false }, now);
+    const combined = planSessionRetention(cwd, {
+      olderThanDays: 7,
+      maxBytes: byAge.totalBytes - byAge.candidates[0].bytes,
+      keepActive: false,
+    }, now);
+    expect(combined.candidates.map(({ id }) => id)).toEqual([later.id]);
   });
 });

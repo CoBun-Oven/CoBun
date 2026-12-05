@@ -54,6 +54,7 @@ type WebRequest = z.infer<typeof RequestSchema>;
 /** Injectable boundaries keep credentials and network behavior independently testable. */
 export interface DeepSeekWebDependencies {
   fetch?: typeof globalThis.fetch;
+  requestTimeoutMs?: number;
   readSecret?: (name: string) => string | null;
   validateUrl?: (url: string, signal: AbortSignal) => Promise<string>;
 }
@@ -76,7 +77,8 @@ export async function executeDeepSeekWeb(
   if (context.abortSignal?.aborted)
     return failure("cancelled", "DeepSeek web request cancelled.");
   context.abortSignal?.addEventListener("abort", abort, { once: true });
-  const timeoutMs = context.config?.tools.webSearch.timeoutMs ?? 8000;
+  const timeoutMs = dependencies.requestTimeoutMs ?? context.config?.tools.webSearch.timeoutMs
+    ?? 8000;
   const timer = setTimeout(abort, timeoutMs);
   let dispatched = false;
   try {
@@ -142,6 +144,7 @@ export async function executeDeepSeekWeb(
     const json: unknown = JSON.parse(text);
     let data: string;
     let billable: boolean;
+    let searchResultCount: number | undefined;
     if (request.operation === "search") {
       const result = SearchResponse.parse(json);
       billable = result.results.length > 0;
@@ -153,6 +156,7 @@ export async function executeDeepSeekWeb(
           return true;
         })
         .slice(0, request.count);
+      searchResultCount = results.length;
       data = results
         .map(
           (item, index) =>
@@ -187,7 +191,7 @@ export async function executeDeepSeekWeb(
       display: `DeepSeek ${request.operation} completed${
         billable ? " (estimated API charge: $0.00075)" : " (no results)"
       }.`,
-      metadata,
+      metadata: { ...metadata, ...(searchResultCount !== undefined ? { searchResultCount } : {}) },
     };
   } catch {
     // Never include a remote body, transport exception, URL query, or credential in diagnostics.

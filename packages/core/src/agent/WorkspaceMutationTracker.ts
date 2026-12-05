@@ -26,24 +26,30 @@ export interface WorkspaceMutationDelta {
  */
 export async function captureWorkspaceMutationSnapshot(
   cwd: string,
+  options: { signal?: AbortSignal; timeoutMs?: number; ignoreCoBunState?: boolean } = {},
 ): Promise<WorkspaceMutationSnapshot | undefined> {
-  const insideWorkTree = await readGitOutput(cwd, [
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? 120_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const workTree = await readGitOutput(cwd, [
     "rev-parse",
     "--is-inside-work-tree",
-  ]);
-  if (insideWorkTree?.toString("utf8").trim() !== "true") return undefined;
+    "--show-prefix",
+  ], signal);
+  const workTreeInfo = workTree?.toString("utf8");
+  if (!workTreeInfo?.startsWith("true\n")) return undefined;
+  const prefix = workTreeInfo.slice("true\n".length, -1);
+  const pathspec = options.ignoreCoBunState ? ["--", ".", ":(exclude).cobun"] : ["--", "."];
 
   const [trackedFingerprint, statusOutput, indexOutput] = await Promise.all([
-    hashCompleteTrackedDiff(cwd),
+    hashCompleteTrackedDiff(cwd, pathspec, signal),
     readGitOutput(cwd, [
       "status",
       "--porcelain=v1",
       "-z",
       "--untracked-files=all",
-      "--",
-      ".",
-    ]),
-    readGitOutput(cwd, ["ls-files", "--stage", "-z", "--", "."]),
+      ...pathspec,
+    ], signal),
+    readGitOutput(cwd, ["ls-files", "--stage", "-z", ...pathspec], signal),
   ]);
   if (
     trackedFingerprint === undefined
@@ -53,7 +59,7 @@ export async function captureWorkspaceMutationSnapshot(
     return undefined;
   }
 
-  const parsedStatus = parsePorcelainStatus(statusOutput);
+  const parsedStatus = parsePorcelainStatus(statusOutput, prefix);
   const paths = parsedStatus.paths;
   const indexEntries = parseIndexEntries(indexOutput);
   const pathFingerprints = await hashDirtyPaths(
@@ -61,7 +67,9 @@ export async function captureWorkspaceMutationSnapshot(
     paths,
     parsedStatus.statusByPath,
     indexEntries,
+    signal,
   );
+  if (signal.aborted) return undefined;
   const fingerprint = createHash("sha256")
     .update(trackedFingerprint)
     .update("\0")
@@ -93,7 +101,7 @@ export function compareWorkspaceMutationSnapshots(
   };
 }
 
-function parsePorcelainStatus(output: Buffer): {
+function parsePorcelainStatus(output: Buffer, prefix: string): {
   paths: string[];
   statusByPath: Map<string, string>;
 } {
@@ -104,13 +112,19 @@ function parsePorcelainStatus(output: Buffer): {
     const entry = entries[index];
     if (entry.length < 4) continue;
     const code = entry.slice(0, 2);
-    const filePath = entry.slice(3).replace(/\\/g, "/");
-    paths.add(filePath);
-    statusByPath.set(filePath, code);
+    const filePath = entry.slice(3);
+    if (filePath.startsWith(prefix)) {
+      const relativePath = filePath.slice(prefix.length);
+      paths.add(relativePath);
+      statusByPath.set(relativePath, code);
+    }
     if (/[RC]/.test(code) && entries[index + 1]) {
-      const relatedPath = entries[index + 1].replace(/\\/g, "/");
-      paths.add(relatedPath);
-      statusByPath.set(relatedPath, code);
+      const relatedPath = entries[index + 1];
+      if (code.includes("R") && relatedPath.startsWith(prefix)) {
+        const relativePath = relatedPath.slice(prefix.length);
+        paths.add(relativePath);
+        statusByPath.set(relativePath, code);
+      }
       index += 1;
     }
   }
@@ -123,7 +137,7 @@ function parseIndexEntries(output: Buffer): Map<string, string> {
     const separator = entry.indexOf("\t");
     if (separator < 0) continue;
     const metadata = entry.slice(0, separator);
-    const filePath = entry.slice(separator + 1).replace(/\\/g, "/");
+    const filePath = entry.slice(separator + 1);
     const existing = entries.get(filePath);
     entries.set(filePath, existing ? `${existing}\0${metadata}` : metadata);
   }
@@ -132,6 +146,8 @@ function parseIndexEntries(output: Buffer): Map<string, string> {
 
 async function hashCompleteTrackedDiff(
   cwd: string,
+  pathspec: string[],
+  signal: AbortSignal,
 ): Promise<string | undefined> {
   const fromHead = await hashGitOutput(cwd, [
     "diff",
@@ -139,9 +155,8 @@ async function hashCompleteTrackedDiff(
     "--binary",
     "--no-ext-diff",
     "--no-textconv",
-    "--",
-    ".",
-  ]);
+    ...pathspec,
+  ], signal);
   if (fromHead !== undefined) return fromHead;
 
   const [unstaged, staged] = await Promise.all([
@@ -150,18 +165,16 @@ async function hashCompleteTrackedDiff(
       "--binary",
       "--no-ext-diff",
       "--no-textconv",
-      "--",
-      ".",
-    ]),
+      ...pathspec,
+    ], signal),
     hashGitOutput(cwd, [
       "diff",
       "--cached",
       "--binary",
       "--no-ext-diff",
       "--no-textconv",
-      "--",
-      ".",
-    ]),
+      ...pathspec,
+    ], signal),
   ]);
   if (unstaged === undefined || staged === undefined) return undefined;
   return createHash("sha256")
@@ -174,11 +187,13 @@ async function hashCompleteTrackedDiff(
 function readGitOutput(
   cwd: string,
   args: string[],
+  signal: AbortSignal,
 ): Promise<Buffer | undefined> {
   return new Promise((resolve) => {
-    const child = spawn("git", args, {
+    const child = spawn("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
       cwd,
+      signal,
       env: buildSanitizedChildEnvironment(),
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -204,12 +219,14 @@ function readGitOutput(
 function hashGitOutput(
   cwd: string,
   args: string[],
+  signal: AbortSignal,
 ): Promise<string | undefined> {
   return new Promise((resolve) => {
     const hash = createHash("sha256");
-    const child = spawn("git", args, {
+    const child = spawn("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
       cwd,
+      signal,
       env: buildSanitizedChildEnvironment(),
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -224,16 +241,18 @@ async function hashDirtyPaths(
   paths: string[],
   statusByPath: Map<string, string>,
   indexEntries: Map<string, string>,
+  signal: AbortSignal,
 ): Promise<Record<string, string>> {
-  const pathFingerprints: Record<string, string> = {};
+  const pathFingerprints: Record<string, string> = Object.create(null);
   for (const relativePath of paths) {
+    if (signal.aborted) break;
     const hash = createHash("sha256")
       .update(statusByPath.get(relativePath) ?? "")
       .update("\0")
       .update(indexEntries.get(relativePath) ?? "")
       .update("\0");
     const absolutePath = path.resolve(cwd, relativePath);
-    await hashPathState(hash, absolutePath);
+    await hashPathState(hash, absolutePath, signal);
     pathFingerprints[relativePath] = hash.digest("hex");
   }
   return pathFingerprints;
@@ -242,6 +261,7 @@ async function hashDirtyPaths(
 async function hashPathState(
   hash: ReturnType<typeof createHash>,
   absolutePath: string,
+  signal: AbortSignal,
 ): Promise<void> {
   try {
     const stats = await lstat(absolutePath);
@@ -255,7 +275,7 @@ async function hashPathState(
     }
     hash.update(`file:${stats.mode}:${stats.size}\0`);
     await new Promise<void>((resolve) => {
-      const stream = createReadStream(absolutePath);
+      const stream = createReadStream(absolutePath, { signal });
       stream.on("data", (chunk) => hash.update(chunk));
       stream.once("error", (error) => {
         hash.update(

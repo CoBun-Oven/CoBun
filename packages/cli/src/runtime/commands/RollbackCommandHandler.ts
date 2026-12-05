@@ -22,7 +22,7 @@ const GitStatusCodeSchema = z
 const GitStatusPathSchema = z.string().min(1).max(32_768);
 
 interface RollbackLoop {
-  rollbackLastCheckpoint(): Promise<void>;
+  rollbackLastCheckpoint(): Promise<boolean | void>;
   rollbackFileToCheckpoint(filePath: string): boolean;
   rollbackFilesToCheckpoints?(filePaths: string[]): {
     success: boolean;
@@ -290,28 +290,34 @@ export async function handleRollbackCommand(
       entries,
       parseGitStatusEntries(git.status(dependencies.cwd)),
     );
-    const indexPaths = collectIndexPaths(selectedEntries);
     const workspaceSnapshot = snapshotWorkspacePaths(
       dependencies.cwd,
       collectWorkspacePaths(selectedEntries),
     );
-    const indexSnapshot = git.snapshotIndex?.(dependencies.cwd, indexPaths);
-    try {
-      if (indexPaths.length > 0) git.reset(dependencies.cwd, indexPaths);
-      const checkpointResult = dependencies.loop.rollbackFilesToCheckpoints
-        ? dependencies.loop.rollbackFilesToCheckpoints(
-          selectedEntries.map((entry) => entry.path),
-        )
-        : rollbackFilesIndividually(selectedEntries, dependencies.loop);
-      if (!checkpointResult.success) {
-        throw new Error(
-          checkpointResult.error || "Checkpoint rollback transaction failed.",
-        );
-      }
-      const checkpointRestored = new Set(checkpointResult.restored);
-      const gitEntries = selectedEntries.filter(
-        (entry) => !checkpointRestored.has(entry.path),
+    const checkpointResult = dependencies.loop.rollbackFilesToCheckpoints
+      ? dependencies.loop.rollbackFilesToCheckpoints(
+        selectedEntries.map((entry) => entry.path),
+      )
+      : rollbackFilesIndividually(selectedEntries, dependencies.loop);
+    if (!checkpointResult.success) {
+      throw new Error(
+        checkpointResult.error || "Checkpoint rollback transaction failed.",
       );
+    }
+    const checkpointRestored = new Set(checkpointResult.restored);
+    const gitEntries = selectedEntries.filter(
+      (entry) => !checkpointRestored.has(entry.path),
+    );
+    // A checkpoint restores the worktree copy. Any earlier staged version is the user's.
+    const indexPaths = collectIndexPaths(gitEntries);
+    let indexSnapshot: Buffer | undefined;
+    let indexResetStarted = false;
+    try {
+      if (indexPaths.length > 0) {
+        indexSnapshot = git.snapshotIndex?.(dependencies.cwd, indexPaths);
+        indexResetStarted = true;
+        git.reset(dependencies.cwd, indexPaths);
+      }
       for (const entry of gitEntries) {
         restoreGitStatusEntry(entry, dependencies, git);
       }
@@ -322,13 +328,13 @@ export async function handleRollbackCommand(
       } catch (compensationError: unknown) {
         compensationErrors.push(toErrorMessage(compensationError));
       }
-      if (indexPaths.length > 0 && indexSnapshot && git.restoreIndex) {
+      if (indexResetStarted && indexSnapshot && git.restoreIndex) {
         try {
           git.restoreIndex(dependencies.cwd, indexPaths, indexSnapshot);
         } catch (compensationError: unknown) {
           compensationErrors.push(toErrorMessage(compensationError));
         }
-      } else if (indexPaths.length > 0) {
+      } else if (indexResetStarted) {
         compensationErrors.push("Git index compensation is unavailable.");
       }
       const detail = compensationErrors.length === 0

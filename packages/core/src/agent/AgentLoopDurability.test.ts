@@ -300,10 +300,10 @@ describe("agent durable tool boundary", () => {
       const loop = setup.loop;
       const outcome = await loop.run();
       expect(outcome.status).toBe("aborted");
-      const saved = new SessionManager(setup.cwd, setup.config.session.path);
-      saved.resumeSession(outcome.sessionId);
+      await loop.dispose();
+      const saved = new SessionManager(setup.cwd, setup.config.session.path).getSessionStore();
       const results = saved
-        .getHistory()
+        .getHistory(outcome.sessionId)
         .flatMap((message) => message.content)
         .filter((block) => block.type === "tool_result");
       expect(results).toHaveLength(3);
@@ -317,8 +317,9 @@ describe("agent durable tool boundary", () => {
       expect(results[1]).toMatchObject({
         toolResult: { toolCallId: "second", isError: true },
       });
-      expect(saved.getRecoveryReport()).toBeUndefined();
-      await loop.dispose();
+      expect(saved.getRunJournal(outcome.sessionId)?.state).toBe("aborted");
+      expect(saved.getEvents(outcome.sessionId).some((event) => event.type === "session_resume"))
+        .toBe(false);
     },
   );
 
@@ -364,12 +365,12 @@ describe("agent durable tool boundary", () => {
       error: { code: "budget_exceeded" },
     });
     expect(chat).toHaveBeenCalledTimes(1);
+    await loop.dispose();
     const saved = new SessionManager(cwd, config.session.path);
     expect(saved.resumeSession(outcome.sessionId)).toMatchObject({
       totalCostEstimate: 0.00075,
       costEstimateKnown: false,
     });
     expect(loop.getSessionCost()).toBe(0.00075);
-    await loop.dispose();
   });
 });

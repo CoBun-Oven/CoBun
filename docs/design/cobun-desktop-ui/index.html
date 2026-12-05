@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-os="mac">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CoBun Desktop — UI 原型 v1</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="stage">
+    <div class="stage-bar">
+      <div class="stage-bar-left">
+        <span class="stage-pill">CoBun Desktop UI 原型 v1</span>
+        <span>延续莫兰迪灰绿品牌体系 · 支持点击交互、拖拽分栏与 <kbd id="stage-kbd">⌘K</kbd> 命令面板</span>
+      </div>
+      <div class="stage-controls">
+        <div class="seg-mini" role="group" aria-label="系统外观">
+          <button id="os-mac" class="active" type="button">macOS（主）</button>
+          <button id="os-win" type="button">Windows</button>
+        </div>
+        <div class="seg-mini" role="group" aria-label="明暗主题">
+          <button id="theme-light" class="active" type="button">浅色</button>
+          <button id="theme-dark" type="button">深色</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="app-window" id="app-window">
+      <div class="app-body">
+        <aside class="sidebar" id="sidebar">
+          <div class="sidebar-chrome">
+            <div class="traffic-lights" aria-hidden="true">
+              <span class="tl close"></span>
+              <span class="tl min"></span>
+              <span class="tl max"></span>
+            </div>
+            <div class="win-brand-mini">
+              <svg class="cobun-mark" width="20" height="20" viewBox="0 0 48 48" fill="none">
+                <path class="cobun-cat-head" d="M13 19 11.5 10.5l8.1 4.4a15.6 15.6 0 0 1 8.8 0l8.1-4.4L35 19c2.6 2.5 4 5.8 4 9.5 0 7.6-6.2 12.2-15 12.2S9 36.1 9 28.5c0-3.7 1.4-7 4-9.5Z"/>
+                <circle class="cobun-cat-eye" cx="18.5" cy="26.6" r="1.45"/>
+                <circle class="cobun-cat-eye" cx="29.5" cy="26.6" r="1.45"/>
+                <path class="cobun-cat-face" d="M23.9 28.8v2.3m-2.5.8c1.5 1.4 3.7 1.4 5.2 0"/>
+                <circle class="cobun-cat-satellite" cx="37" cy="12" r="2.3"/>
+              </svg>
+              <span>CoBun</span>
+            </div>
+            <button class="icon-btn" id="btn-toggle-sidebar" title="折叠侧栏" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+            </button>
+          </div>
+
+          <div class="sidebar-top-controls">
+            <div class="mode-switch" role="tablist">
+              <button id="mode-chat" type="button" role="tab">Chat</button>
+              <button id="mode-task" class="active" type="button" role="tab">Task</button>
+            </div>
+            <button class="primary-new-btn" id="btn-new" type="button">
+              <span class="primary-new-btn-left">
+                <span>+</span>
+                <span id="new-btn-label">新建任务会话</span>
+              </span>
+              <span class="kbd-hint" data-kbd="N">⌘N</span>
+            </button>
+          </div>
+
+          <div class="sidebar-scroll" id="sidebar-task-list">
+            <div class="nav-section-head">
+              <span>工作区项目</span>
+              <button class="icon-btn" style="width:20px;height:20px" title="打开本地文件夹" type="button">+</button>
+            </div>
+            <div class="project-group">
+              <button class="project-row" type="button">
+                <span class="project-row-left"><span class="project-row-name">CoBun</span></span>
+                <span class="project-branch">main</span>
+              </button>
+              <div class="thread-list">
+                <button class="thread-item active" type="button">
+                  <span class="status-dot pending" id="sidebar-pending-dot"></span>
+                  <span class="thread-title">升级桌面端窗口与审查工作台</span>
+                  <span class="status-tag-mini" id="sidebar-pending-tag">待审</span>
+                </button>
+                <button class="thread-item" type="button">
+                  <span class="status-dot running"></span>
+                  <span class="thread-title">排查 DeepSeek SSE 重连边界</span>
+                </button>
+                <button class="thread-item" type="button">
+                  <span class="status-dot done"></span>
+                  <span class="thread-title">校对安装说明与 Node 24 要求</span>
+                </button>
+              </div>
+            </div>
+            <div class="project-group">
+              <button class="project-row" type="button">
+                <span class="project-row-left"><span class="project-row-name">paper-workspace</span></span>
+                <span class="project-branch">draft</span>
+              </button>
+              <div class="thread-list">
+                <button class="thread-item" type="button">
+                  <span class="status-dot done"></span>
+                  <span class="thread-title">运行 cumcm-draft 校验与打包</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sidebar-scroll hidden" id="sidebar-chat-list">
+            <div class="nav-section-head"><span>最近对话</span></div>
+            <div class="thread-list" style="padding-left:0">
+              <button class="thread-item active" type="button"><span class="thread-title">新对话</span></button>
+              <button class="thread-item" type="button"><span class="thread-title">对比 WKWebView 与 Tauri 打包体积</span></button>
+              <button class="thread-item" type="button"><span class="thread-title">整理 v4.0.0 发布说明</span></button>
+            </div>
+          </div>
+
+          <div class="sidebar-footer">
+            <button class="footer-btn" id="btn-open-palette" type="button">
+              <span class="footer-btn-left"><span>命令与 Skills</span></span>
+              <span class="kbd-hint" data-kbd="K">⌘K</span>
+            </button>
+            <button class="footer-btn" type="button">
+              <span class="footer-btn-left"><span>设置与模型</span></span>
+              <span class="kbd-hint" data-kbd=",">⌘,</span>
+            </button>
+          </div>
+        </aside>
+
+        <div class="main-col">
+          <header class="titlebar">
+            <div class="titlebar-left">
+              <div class="traffic-lights mac-collapsed-tl" aria-hidden="true">
+                <span class="tl close"></span>
+                <span class="tl min"></span>
+                <span class="tl max"></span>
+              </div>
+              <button class="icon-btn sidebar-reopen" id="btn-reopen-sidebar" title="展开侧栏" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+              </button>
+              <div class="breadcrumb" id="titlebar-task-crumb">
+                <span class="crumb-project">CoBun</span>
+                <span class="crumb-sep">/</span>
+                <span class="crumb-title">升级桌面端窗口与审查工作台</span>
+              </div>
+              <div class="breadcrumb hidden" id="titlebar-chat-crumb">
+                <span class="crumb-title">CoBun Chat</span>
+              </div>
+            </div>
+
+            <div class="titlebar-right">
+              <div class="workbench-tabs-mini" id="workbench-tabs">
+                <button class="active" data-tab="diff" type="button">改动 <span class="badge-count" id="diff-badge">2</span></button>
+                <button data-tab="verify" type="button">验证</button>
+                <button data-tab="agents" type="button">运行 &amp; Agent</button>
+                <button data-tab="browser" type="button">浏览器</button>
+              </div>
+              <button class="icon-btn active" id="btn-toggle-inspector" title="切换右侧工作台" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+              </button>
+              <div class="win-captions" aria-hidden="true">
+                <button class="win-cap-btn" type="button"><svg viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.2"><line x1="1" y1="6" x2="11" y2="6"/></svg></button>
+                <button class="win-cap-btn" type="button"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="2" width="8" height="8" rx="1"/></svg></button>
+                <button class="win-cap-btn close" type="button"><svg viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.2"><line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/></svg></button>
+              </div>
+            </div>
+          </header>
+
+          <div class="workspace-split">
+            <main class="conv-col">
+              <div class="conv-scroll" id="view-task">
+                <div class="conv-inner">
+                  <div class="msg-user">
+                    把桌面端顶栏适配 macOS 红绿灯安全区，同时把文件改动审查放进对话流里，右侧保留可拖拽的 Diff 和验证面板。
+                  </div>
+                  <div class="msg-assistant">
+                    <div class="msg-header">
+                      <svg class="cobun-mark" width="18" height="18" viewBox="0 0 48 48" fill="none">
+                        <path class="cobun-cat-head" d="M13 19 11.5 10.5l8.1 4.4a15.6 15.6 0 0 1 8.8 0l8.1-4.4L35 19c2.6 2.5 4 5.8 4 9.5 0 7.6-6.2 12.2-15 12.2S9 36.1 9 28.5c0-3.7 1.4-7 4-9.5Z"/>
+                        <circle class="cobun-cat-eye" cx="18.5" cy="26.6" r="1.5"/>
+                        <circle class="cobun-cat-eye" cx="29.5" cy="26.6" r="1.5"/>
+                        <path class="cobun-cat-face" d="M23.9 28.8v2.3m-2.5.8c1.5 1.4 3.7 1.4 5.2 0"/>
+                        <circle class="cobun-cat-satellite" cx="37" cy="12" r="2.4"/>
+                      </svg>
+                      <span class="msg-author">CoBun</span>
+                      <span class="msg-meta">deepseek-v4-pro · high reasoning</span>
+                    </div>
+                    <div class="activity-pill">
+                      <span class="dot-ok"></span>
+                      <span>已检查 4 个文件并编辑 2 个文件 · 检查点 #14 已创建</span>
+                    </div>
+                    <div class="msg-body">
+                      <p>我已经更新了 <code>native/cobun-desktop/CoBun.swift</code> 的标题栏高度与拖拽桥接，并在 <code>WebUiShellStyles.ts</code> 中为 macOS 与 Windows 分别配置了窗口控制安全区。</p>
+                      <p>改动写入前已生成加密检查点；你可以直接在下方决定保留或回退，确认后我再执行 <code>pnpm verify:webui</code>。</p>
+                    </div>
+                    <div class="review-card" id="review-card">
+                      <div class="review-card-top">
+                        <div class="review-card-title" id="review-title">等待审查：保留这 2 个文件的改动吗？</div>
+                        <span class="diff-stat"><span class="add">+28</span><span class="del">-9</span></span>
+                      </div>
+                      <div class="review-card-desc" id="review-desc">
+                        已修改 <code>native/cobun-desktop/CoBun.swift</code> 和 <code>WebUiShellStyles.ts</code>。点击「回退本次改动」会从检查点 #14 原子还原。
+                      </div>
+                      <div class="review-actions" id="review-actions">
+                        <button class="btn-primary" id="btn-keep" type="button">保留改动并验证</button>
+                        <button class="btn-secondary" id="btn-revert" type="button">回退本次改动</button>
+                        <button class="btn-link" id="btn-jump-diff" type="button">在右侧查看差异 →</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="conv-scroll hidden" id="view-chat">
+                <div class="chat-empty">
+                  <svg class="cobun-mark cobun-hero-mark" viewBox="0 0 48 48" fill="none">
+                    <path class="cobun-cat-head" d="M13 19 11.5 10.5l8.1 4.4a15.6 15.6 0 0 1 8.8 0l8.1-4.4L35 19c2.6 2.5 4 5.8 4 9.5 0 7.6-6.2 12.2-15 12.2S9 36.1 9 28.5c0-3.7 1.4-7 4-9.5Z"/>
+                    <circle class="cobun-cat-eye" cx="18.5" cy="26.6" r="1.45"/>
+                    <circle class="cobun-cat-eye" cx="29.5" cy="26.6" r="1.45"/>
+                    <path class="cobun-cat-face" d="M23.9 28.8v2.3m-2.5.8c1.5 1.4 3.7 1.4 5.2 0"/>
+                    <circle class="cobun-cat-satellite" cx="37" cy="12" r="2.3"/>
+                  </svg>
+                  <h1>今天想先聊什么？</h1>
+                  <p>独立 Chat 模式不绑定代码仓库，适合快速讨论方案、润色文档或粘贴截图；随时切换左上角 Task 进入项目工作台。</p>
+                  <div class="quick-cards">
+                    <button class="quick-card" type="button" data-prompt="帮我梳理 CoBun Desktop 打包发版的检查清单">
+                      <div class="quick-card-title">发版与打包清单</div>
+                      <div class="quick-card-desc">整理 macOS 公证签名与 Windows 安装包校验步骤</div>
+                    </button>
+                    <button class="quick-card" type="button" data-prompt="对比一下 DeepSeek V4 Flash 和 Pro 在日常对话与编码上的分工">
+                      <div class="quick-card-title">模型策略建议</div>
+                      <div class="quick-card-desc">根据上下文预算和推理深度配置最佳默认档位</div>
+                    </button>
+                    <button class="quick-card" type="button" data-prompt="帮我把这段技术说明改写得更适合放进 README 首页">
+                      <div class="quick-card-title">产品文案打磨</div>
+                      <div class="quick-card-desc">直接粘贴草稿，输出清晰克制的双语发布文案</div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="composer-dock">
+                <div class="composer-wrap">
+                  <div class="queue-strip" id="queue-strip">
+                    <div class="queue-strip-left">
+                      <span class="queue-badge">已排队 1 条</span>
+                      <span>审查通过后自动跑一次 Safari 窄屏截图检查</span>
+                    </div>
+                    <button class="btn-link" style="height:22px;padding:0 6px;font-size:11.5px" type="button">立即引导</button>
+                  </div>
+                  <div class="composer-box">
+                    <div class="context-chips" id="context-chips">
+                      <span class="chip">CoBun.swift <button type="button" aria-label="移除">×</button></span>
+                      <span class="chip">WebUiShellStyles.ts <button type="button" aria-label="移除">×</button></span>
+                    </div>
+                    <textarea class="composer-input" id="composer-input" rows="2" placeholder="给 CoBun 下达指令，输入 / 调用命令或 Skill，拖拽文件即可加入上下文…"></textarea>
+                    <div class="composer-bar">
+                      <div class="composer-tools">
+                        <button class="pill-select" type="button">+ 添加上下文</button>
+                        <button class="pill-select" id="btn-model" type="button">DeepSeek V4 Pro · High ▾</button>
+                        <button class="pill-select" id="btn-perm" type="button">标准沙箱 ▾</button>
+                      </div>
+                      <button class="send-btn" id="btn-send" type="button">发送 ↵</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </main>
+
+            <div class="resizer" id="resizer" title="拖拽调整工作台宽度"></div>
+
+            <aside class="inspector" id="inspector">
+              <div class="inspector-body" data-panel="diff">
+                <div class="panel-card">
+                  <div class="panel-card-head">
+                    <span class="file-path">native/cobun-desktop/CoBun.swift</span>
+                    <span class="diff-stat"><span class="add">+12</span><span class="del">-3</span></span>
+                  </div>
+                  <div class="diff-lines">
+                    <div class="diff-line ctx">  window.titleVisibility = .hidden</div>
+                    <div class="diff-line ctx">  window.titlebarAppearsTransparent = true</div>
+                    <div class="diff-line del">- window.minSize = NSSize(width: 480, height: 400)</div>
+                    <div class="diff-line add">+ window.toolbarStyle = .unifiedCompact</div>
+                    <div class="diff-line add">+ window.minSize = NSSize(width: 680, height: 480)</div>
+                  </div>
+                </div>
+                <div class="panel-card">
+                  <div class="panel-card-head">
+                    <span class="file-path">packages/cli/src/runtime/webui/styles/WebUiShellStyles.ts</span>
+                    <span class="diff-stat"><span class="add">+16</span><span class="del">-6</span></span>
+                  </div>
+                  <div class="diff-lines">
+                    <div class="diff-line ctx">  .sidebar-chrome {</div>
+                    <div class="diff-line del">-   padding: 12px 14px;</div>
+                    <div class="diff-line add">+   height: var(--titlebar-h);</div>
+                    <div class="diff-line add">+   padding: 0 12px 0 78px; /* macOS traffic lights */</div>
+                    <div class="diff-line ctx">  }</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="inspector-body hidden" data-panel="verify">
+                <div class="panel-card">
+                  <div class="panel-card-head">
+                    <span>Verification Contract</span>
+                    <span style="font-size:11px;color:var(--muted)">.cobun/verification.json</span>
+                  </div>
+                  <div class="verify-row"><div class="verify-left"><span>typecheck:webui-client</span></div><span class="tag-ok">通过 · 1.4s</span></div>
+                  <div class="verify-row"><div class="verify-left"><span>lint &amp; dprint check</span></div><span class="tag-ok">通过 · 0.9s</span></div>
+                  <div class="verify-row"><div class="verify-left"><span>test:webui</span></div><span class="tag-wait" id="verify-status-tag">等待审查后执行</span></div>
+                </div>
+              </div>
+
+              <div class="inspector-body hidden" data-panel="agents">
+                <div class="panel-card">
+                  <div class="panel-card-head">
+                    <span>多 Agent 编排</span>
+                    <span style="font-size:11px;color:var(--accent-strong)">balanced</span>
+                  </div>
+                  <div class="verify-row"><div class="verify-left"><span class="status-dot done"></span><span>Planner · 布局与安全区拆解</span></div><span style="font-size:11px;color:var(--muted)">已完成</span></div>
+                  <div class="verify-row"><div class="verify-left"><span class="status-dot pending"></span><span>Coder · Worktree #2</span></div><span style="font-size:11px;color:var(--warning)">待审</span></div>
+                  <div class="verify-row"><div class="verify-left"><span class="status-dot running"></span><span>Reviewer · 跨平台样式巡检</span></div><span style="font-size:11px;color:var(--accent-strong)">运行中</span></div>
+                </div>
+              </div>
+
+              <div class="inspector-body hidden" data-panel="browser">
+                <div class="panel-card">
+                  <div class="browser-bar">
+                    <span class="browser-url">preview.cobun.local/workbench</span>
+                    <button class="btn-secondary" style="height:24px;padding:0 8px;font-size:11px" type="button">允许 Agent</button>
+                  </div>
+                  <div class="browser-viewport">
+                    <div style="font-size:12.5px;font-weight:600;color:var(--ink-strong)">CoBun Browser 侧边协同视图</div>
+                    <div style="font-size:12px;color:var(--muted);line-height:1.55">
+                      在桌面软件内直接与本地预览或网页并排展示。默认仅由你手动浏览，点击右上角「允许 Agent」后才开放当前标签页的控件检查与点击，随时可点击「接管」收回控制权。
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <div class="status-group">
+          <span class="status-item" id="status-sandbox">● 沙箱：macOS Seatbelt</span>
+          <span class="status-item">MCP：2 已连接</span>
+          <span class="status-item">检查点 #14</span>
+        </div>
+        <div class="status-group">
+          <span class="status-item">上下文 24% <span class="ctx-bar"><span class="ctx-bar-fill"></span></span></span>
+          <span class="status-item">本地运行时已连接</span>
+        </div>
+      </footer>
+
+      <div class="palette-scrim" id="palette-scrim">
+        <div class="palette-box">
+          <input class="palette-input" id="palette-input" type="text" placeholder="搜索命令、Skill、项目或切换外观…" />
+          <div class="palette-list">
+            <button class="palette-item" data-cmd="mode-chat" type="button"><span>切换到独立 Chat 模式</span><span class="kbd-hint">Chat</span></button>
+            <button class="palette-item" data-cmd="mode-task" type="button"><span>切换到项目 Task 工作台</span><span class="kbd-hint">Task</span></button>
+            <button class="palette-item" data-cmd="theme" type="button"><span>切换浅色 / 深色主题</span><span class="kbd-hint">Theme</span></button>
+            <button class="palette-item" data-cmd="os" type="button"><span>切换 macOS / Windows 窗口外壳预览</span><span class="kbd-hint">OS</span></button>
+            <button class="palette-item" data-cmd="inspector" type="button"><span>展开 / 收起右侧工作台</span><span class="kbd-hint" data-kbd="\">⌘\</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

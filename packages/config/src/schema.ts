@@ -14,6 +14,15 @@ export const COBUN_CONFIG_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_AGENT_MAX_ITERATIONS = 200;
 export const MAX_AGENT_MAX_ITERATIONS = 1000;
 
+const WebSearchProviderSchema = z.enum([
+  "auto",
+  "searxng",
+  "tavily",
+  "bing",
+  "duckduckgo",
+  "deepseek",
+]);
+
 const EnvironmentVariableNameSchema = z
   .string()
   .regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/);
@@ -556,16 +565,12 @@ export const ConfigSchema = z.object({
       webSearch: z
         .object({
           enabled: z.boolean().prefault(true),
-          provider: z
-            .enum([
-              "auto",
-              "searxng",
-              "tavily",
-              "bing",
-              "duckduckgo",
-              "deepseek",
-            ])
-            .prefault("auto"),
+          provider: WebSearchProviderSchema.prefault("auto"),
+          taskProvider: WebSearchProviderSchema.optional(),
+          // Task may opt in to sending a query to these backends, in order, after a pinned backend fails.
+          fallbackProviders: z.array(z.enum(["searxng", "tavily", "bing", "duckduckgo"]))
+            .max(4)
+            .optional(),
           // Explicit opt-in: direct fetching and automatic search remain free of DeepSeek tool charges.
           fetchProvider: z.enum(["direct", "deepseek"]).optional(),
           deepseekApiKeyEnv: EnvironmentVariableNameSchema.optional(),
@@ -680,5 +685,16 @@ export const ConfigSchema = z.object({
 });
 
 export type CoBunConfig = z.infer<typeof ConfigSchema>;
+/** Resolve the search backend for the current workspace and shell. */
+export function resolveWebSearchProvider(
+  config: CoBunConfig | undefined,
+  mode: "chat" | "task",
+): z.infer<typeof WebSearchProviderSchema> {
+  const override = WebSearchProviderSchema.safeParse(process.env.COBUN_WEB_SEARCH_PROVIDER);
+  if (override.success) return override.data;
+  const search = config?.tools.webSearch;
+  return (mode === "task" ? search?.taskProvider : undefined) ?? search?.provider ?? "auto";
+}
+
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>;
 export type ProviderType = ProviderConfig["type"];

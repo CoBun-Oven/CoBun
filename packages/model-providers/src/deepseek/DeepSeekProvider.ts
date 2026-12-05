@@ -217,7 +217,10 @@ export class DeepSeekProvider implements ModelProvider {
       return this.anthropicTransport.chat(input);
     }
     if (format === "responses") {
-      return this.chatWithResponsesFallback(input);
+      // The official Chat Completions endpoint cannot enforce JSON Schema.
+      return this.configuredFormat === "auto" && !isOfficialDeepSeekApi(this.baseUrl)
+        ? this.chatWithResponsesFallback(input)
+        : this.responsesTransport.chat(input);
     }
     return this.chatTransport.chat(input);
   }
@@ -274,12 +277,14 @@ export class DeepSeekProvider implements ModelProvider {
         event.type === "text_delta"
         || event.type === "thinking_delta"
         || event.type === "tool_call"
+        || event.type === "usage"
       ) {
         outputObserved = true;
       }
       if (
         event.type === "error"
         && !outputObserved
+        && !input.abortSignal?.aborted
         && isResponsesUnavailableError(event.error)
       ) {
         this.responsesUnavailableUntil = Date.now() + DeepSeekProvider.RESPONSES_UNAVAILABLE_TTL_MS;

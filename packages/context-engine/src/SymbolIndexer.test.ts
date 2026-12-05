@@ -6,7 +6,15 @@ import {
   afterEach,
   mockTools as vi,
 } from "../../../scripts/testing/support.mjs";
-import { writeFileSync, rmSync, mkdirSync, existsSync, readFileSync } from "fs";
+import {
+  writeFileSync,
+  rmSync,
+  mkdirSync,
+  existsSync,
+  readFileSync,
+  mkdtempSync,
+  utimesSync,
+} from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { getEmbeddingProvider, SymbolIndexer, SymbolIndexSchema } from "./SymbolIndexer.js";
@@ -16,8 +24,7 @@ describe("SymbolIndexer tests", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `cobun-symbol-indexer-test-${Date.now()}`);
-    mkdirSync(tempDir, { recursive: true });
+    tempDir = mkdtempSync(join(tmpdir(), "cobun-symbol-indexer-test-"));
 
     // Create a mock cobun config in target dir
     const configContent = `
@@ -419,6 +426,7 @@ export class C {
 
     writeFileSync(trackedFile, "export class Tracked {}", "utf8");
     writeFileSync(ignoredFile, "export class Ignored {}", "utf8");
+    writeFileSync(join(srcDir, " 持久化.ts"), "export class QuotedByGit {}", "utf8");
 
     writeFileSync(join(tempDir, ".gitignore"), "src/ignored.ts\n", "utf8");
 
@@ -433,7 +441,24 @@ export class C {
 
     expect(index.files["src/tracked.ts"]).toBeDefined();
     expect(index.files["src/ignored.ts"]).toBeUndefined();
+    expect(index.files["src/ 持久化.ts"]).toBeDefined();
   }, 20_000);
+
+  it("refreshes same-size edits when a tool restores the source timestamp", async () => {
+    const file = join(tempDir, "sample.ts");
+    const timestamp = new Date("2020-01-01T00:00:00Z");
+    writeFileSync(file, "export class Before {}");
+    utimesSync(file, timestamp, timestamp);
+    const indexer = new SymbolIndexer(tempDir);
+    await indexer.index();
+    expect(await indexer.search("Before")).toHaveLength(1);
+
+    writeFileSync(file, "export class Newest {}");
+    utimesSync(file, timestamp, timestamp);
+    await indexer.index();
+    expect(await indexer.search("Before")).toHaveLength(0);
+    expect(await indexer.search("Newest")).toHaveLength(1);
+  });
 
   it("does not index files above the configured size boundary", async () => {
     writeFileSync(

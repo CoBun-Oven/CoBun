@@ -695,6 +695,7 @@ export class ConfigLoader {
         || provider === "tavily"
         || provider === "bing"
         || provider === "duckduckgo"
+        || provider === "deepseek"
       ) {
         webSearch.provider = provider;
       }

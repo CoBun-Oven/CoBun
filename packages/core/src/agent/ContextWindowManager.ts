@@ -8,7 +8,11 @@ import {
   type ImageTokenEstimator,
 } from "@cobun-oven/model-providers";
 import { estimateTokenCount, truncateTextToTokenBudget } from "@cobun-oven/shared";
-import { isVolatileContextMessage } from "./MessageBuilder.js";
+import {
+  isTaskInstructionMessage,
+  isVolatileContextMessage,
+  isVolatileTaskStateBlock,
+} from "./MessageBuilder.js";
 
 const DEFAULT_MODEL_CONTEXT_TOKENS = 128_000;
 
@@ -200,6 +204,16 @@ export function compactHistoryMessages(
           : options.compactAtTokens * 0.7),
     ),
   );
+  const activePromptIndex = history.map(isTaskInstructionMessage).lastIndexOf(true);
+  const activePrompt = history[activePromptIndex];
+  const preceding = history[activePromptIndex - 1];
+  const activeContext = activePrompt
+    ? history.find((message) =>
+      isVolatileContextMessage(message) && message.metadata?.forMessageId === activePrompt.id
+    )
+      ?? (preceding && isVolatileContextMessage(preceding) ? preceding : undefined)
+    : undefined;
+
   const tokensAfterTruncation = estimate(history);
   const shouldSummarize = history.length > 4
     && (mode === "manual"
@@ -234,9 +248,14 @@ export function compactHistoryMessages(
     }
     cutIndex = moveCutBeforeToolExchange(history, cutIndex);
 
-    if (cutIndex > 0) {
-      droppedMessages = cutIndex;
-      droppedHistory = history.slice(0, cutIndex);
+    const prefix = history.slice(0, cutIndex);
+    const preserve = (message: CoBunMessage) =>
+      message === activePrompt || message === activeContext;
+    const dropped = prefix.filter((message) => !preserve(message));
+    if (dropped.length > 0) {
+      droppedMessages = dropped.length;
+      droppedHistory = dropped;
+      const retained = [...prefix.filter(preserve), ...history.slice(cutIndex)];
       const summaryMessage: CoBunMessage = {
         id: `msg_compaction_summary_${Date.now()}`,
         role: "user",
@@ -244,13 +263,16 @@ export function compactHistoryMessages(
         content: [
           {
             type: "text",
-            text: buildCompactionSummary(droppedHistory),
+            text: truncateTextToTokenBudget(
+              buildCompactionSummary(droppedHistory),
+              Math.max(64, targetTokens - estimate(retained) - 32),
+            ),
           },
         ],
         metadata: { kind: "history_compaction_summary" },
       };
       summaryMessageId = summaryMessage.id;
-      history = [summaryMessage, ...history.slice(cutIndex)];
+      history = [summaryMessage, ...retained];
     }
   }
 
@@ -258,12 +280,15 @@ export function compactHistoryMessages(
     ? truncateVolatileContextToBudget(history, targetTokens, estimate)
     : { history, truncated: 0 };
   history = contextResult.history;
+  if (mode === "automatic" && estimate(history) > targetTokens) {
+    truncatedToolResults += truncateToolResultsToBudget(history, targetTokens, estimate);
+  }
   const afterTokens = estimate(history);
   const changed = truncatedToolResults > 0
     || contextResult.truncated > 0
     || droppedMessages > 0;
 
-  if (mode === "manual" && changed && afterTokens >= beforeTokens) {
+  if (changed && afterTokens >= beforeTokens) {
     return {
       history: sourceHistory,
       mode,
@@ -297,6 +322,8 @@ export interface SemanticCompactionOptions {
   abortSignal?: AbortSignal;
   /** Account usage in the owning run's cost and telemetry ledger. */
   onUsage?: (usage: TokenUsage) => void;
+  digestTokenBudget?: number;
+  maxOutputTokens?: number;
 }
 
 /**
@@ -310,8 +337,14 @@ export async function buildSemanticCompactionSummary(
   fastModel: string,
   options: SemanticCompactionOptions = {},
 ): Promise<string | null> {
-  if (!fastModel || dropped.length === 0) return null;
-  const digest = buildDroppedHistoryDigest(dropped);
+  if (!fastModel || dropped.length === 0 || (options.digestTokenBudget ?? 6000) < 256) return null;
+  const digest = buildDroppedHistoryDigest(
+    dropped,
+    Math.min(
+      options.digestTokenBudget ?? SEMANTIC_SUMMARY_DIGEST_TOKEN_BUDGET,
+      SEMANTIC_SUMMARY_DIGEST_TOKEN_BUDGET,
+    ),
+  );
   if (digest.length < SEMANTIC_SUMMARY_MIN_DIGEST_CHARS) return null;
 
   const prompt = [
@@ -344,7 +377,7 @@ export async function buildSemanticCompactionSummary(
       ],
       tools: [],
       thinking: { enabled: false },
-      maxTokens: 1024,
+      maxTokens: Math.min(options.maxOutputTokens ?? 1024, 1024),
       abortSignal: options.abortSignal,
       retryBudget: 0,
     })) {
@@ -368,7 +401,7 @@ export async function buildSemanticCompactionSummary(
   }
 }
 
-function buildDroppedHistoryDigest(dropped: CoBunMessage[]): string {
+function buildDroppedHistoryDigest(dropped: CoBunMessage[], tokenBudget: number): string {
   const lines: string[] = [];
   for (const message of dropped) {
     const text = message.content
@@ -391,7 +424,7 @@ function buildDroppedHistoryDigest(dropped: CoBunMessage[]): string {
   }
   return truncateTextToTokenBudget(
     lines.join("\n"),
-    SEMANTIC_SUMMARY_DIGEST_TOKEN_BUDGET,
+    tokenBudget,
     "\n... [older turns omitted from digest] ...\n",
   );
 }
@@ -468,11 +501,11 @@ function truncateVolatileContextToBudget(
   const candidates = history
     .flatMap((message) =>
       isVolatileContextMessage(message)
-        ? message.content
-          .filter(
-            (block): block is { type: "text"; text: string } => block.type === "text",
-          )
-          .map((block) => ({ block, tokens: estimateTokenCount(block.text) }))
+        ? message.content.flatMap((block, index) =>
+          block.type === "text" && !isVolatileTaskStateBlock(message, index)
+            ? [{ block, tokens: estimateTokenCount(block.text) }]
+            : []
+        )
         : []
     )
     .sort((left, right) => right.tokens - left.tokens);
@@ -493,4 +526,33 @@ function truncateVolatileContextToBudget(
     currentTokens = estimate(history);
   }
   return { history, truncated };
+}
+
+function truncateToolResultsToBudget(
+  history: CoBunMessage[],
+  targetTokens: number,
+  estimate: (messages: readonly CoBunMessage[]) => number,
+): number {
+  const candidates = history.flatMap((message) => message.content)
+    .flatMap((block) =>
+      block.type === "tool_result"
+        ? [{ result: block.toolResult, tokens: estimateTokenCount(block.toolResult.content) }]
+        : []
+    )
+    .sort((left, right) => right.tokens - left.tokens);
+  let currentTokens = estimate(history);
+  let truncated = 0;
+  for (const { result, tokens } of candidates) {
+    if (currentTokens <= targetTokens) break;
+    const target = Math.max(256, tokens - (currentTokens - targetTokens) - 64);
+    if (target >= tokens) continue;
+    result.content = truncateTextToTokenBudget(
+      result.content,
+      target,
+      "\n... [tool result compacted to fit the model window] ...\n",
+    );
+    currentTokens = estimate(history);
+    truncated++;
+  }
+  return truncated;
 }

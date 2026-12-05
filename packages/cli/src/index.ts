@@ -176,12 +176,12 @@ program
   .option("--all", "include both user and current-project CoBun data")
   .option("--yes", "apply without an interactive DELETE confirmation")
   .option("--json", "print the versioned cleanup plan and result as JSON")
-  .action(async (options) => {
+  .action(async (options, command: Command) => {
     await runClean(process.cwd(), {
       user: !!options.user,
       project: options.project,
       all: !!options.all,
-      yes: !!options.yes,
+      yes: !!command.optsWithGlobals().yes,
       json: !!options.json,
     });
   });
@@ -198,14 +198,14 @@ sessionsCommand
   .option("--include-active", "allow active sessions to be removed")
   .option("--yes", "apply without interactive RETAIN confirmation")
   .option("--json", "print a machine-readable plan or result")
-  .action(async (options) => {
+  .action(async (options, command: Command) => {
     try {
       await runSessionRetention(process.cwd(), {
         olderThanDays: options.olderThan,
         maxSessions: options.maxSessions,
         maxBytes: options.maxBytes,
         includeActive: !!options.includeActive,
-        yes: !!options.yes,
+        yes: !!command.optsWithGlobals().yes,
         json: !!options.json,
       });
     } catch (error: unknown) {
@@ -263,10 +263,10 @@ program
   .option("--channel <channel>", "update channel: stable or beta", "stable")
   .option("--yes", "install an available update without prompting")
   .option("--json", "print a versioned machine-readable result")
-  .action(async (options) => {
+  .action(async (options, command: Command) => {
     await runUpdate(readCliVersion(), {
       check: !!options.check,
-      yes: !!options.yes,
+      yes: !!command.optsWithGlobals().yes,
       json: !!options.json,
       channel: options.channel,
     });
@@ -797,10 +797,10 @@ mcpCommand
   .description("authorize an MCP server via OAuth (PKCE) and save the login")
   .option("--port <port>", "fixed loopback port for the OAuth redirect")
   .action(async (server: string, options: { port?: string }) => {
-    const port = options.port ? Number.parseInt(options.port, 10) : undefined;
+    const port = options.port === undefined ? undefined : Number(options.port);
     if (
-      options.port
-      && (!Number.isInteger(port) || port! < 1 || port! > 65_535)
+      options.port !== undefined
+      && (!/^\d+$/.test(options.port) || !Number.isInteger(port) || port! < 1 || port! > 65_535)
     ) {
       console.error(picocolors.red("✖ --port must be an integer in 1-65535."));
       process.exitCode = 1;
@@ -1262,7 +1262,7 @@ program
     "--agent-profile <name>",
     "select a validated Agent Profile for this task",
   )
-  .option("--resume <session>", "resume a persisted CoBun session")
+  .option("--resume <session>", "continue a paused or interrupted task, or pass a new instruction")
   .option("--jsonl", "output event logs in JSONL format")
   .action(async (prompt, localOptions, command) => {
     // Commander may store options shared with the root command on the parent
@@ -1274,13 +1274,19 @@ program
       model: options.model,
       fullAccess: !!options.yes,
     });
-    const outcome = await runAgent(cwd, await readExecPrompt(prompt), overrides, false, {
-      nonInteractive: true,
-      maxTurns: options.maxTurns,
-      jsonl: !!options.jsonl,
-      resumeSessionId: options.resume,
-      agentProfile: options.agentProfile,
-    });
+    const outcome = await runAgent(
+      cwd,
+      await readExecPrompt(prompt, process.stdin, Boolean(options.resume)),
+      overrides,
+      false,
+      {
+        nonInteractive: true,
+        maxTurns: options.maxTurns,
+        jsonl: !!options.jsonl,
+        resumeSessionId: options.resume,
+        agentProfile: options.agentProfile,
+      },
+    );
     applyOutcomeExitCode(outcome);
   });
 

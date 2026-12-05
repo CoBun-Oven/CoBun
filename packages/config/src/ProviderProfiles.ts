@@ -85,6 +85,7 @@ export class ProviderProfileStore {
       createdAt?: string;
       updatedAt?: string;
     },
+    { activate = false } = {},
   ): ProviderProfile {
     const snapshot = this.read();
     const existing = snapshot.profiles.find(
@@ -100,6 +101,7 @@ export class ProviderProfileStore {
       validated,
       ...snapshot.profiles.filter((candidate) => candidate.id !== validated.id),
     ];
+    if (activate) snapshot.activeProvider = validated.id;
     this.write(snapshot);
     return validated;
   }
@@ -132,6 +134,10 @@ export class ProviderProfileStore {
 
   private write(snapshot: ProviderProfilesSnapshot): void {
     const validated = ProviderProfilesFileSchema.parse(snapshot);
+    const serialized = `${JSON.stringify(validated, null, 2)}\n`;
+    if (Buffer.byteLength(serialized) > MAX_PROVIDER_PROFILES_BYTES) {
+      throw new Error("Provider profiles exceed the 1 MiB storage limit.");
+    }
     ensurePrivateDirectory(this.cobunDir, {
       platform: this.isWindows ? "win32" : "linux",
       windowsAcl: false,
@@ -157,9 +163,6 @@ export class ProviderProfileStore {
         );
       }
     }
-    replacePrivateFileAtomically(
-      this.profilePath,
-      `${JSON.stringify(validated, null, 2)}\n`,
-    );
+    replacePrivateFileAtomically(this.profilePath, serialized);
   }
 }

@@ -1,13 +1,14 @@
 import { dataPath, DATA_DIRECTORY_NAME } from "@cobun-oven/shared";
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
 import { join } from "path";
-import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 import { z } from "zod";
 import {
   ensurePrivateDirectory,
   generateId,
   readBoundedRegularFile,
   readBoundedRegularFileBuffer,
+  replacePrivateFileAtomically,
   resolveSafePath,
   writePrivateFile,
 } from "@cobun-oven/shared";
@@ -150,6 +151,13 @@ export class CheckpointManager {
           ? this.readPersistedBackup(checkpointDir)
           : null;
         if (meta.exists && originalContent === null) continue;
+        const afterState = readBoundedRegularFile(
+          resolveSafePath(checkpointDir, "after.json"),
+          128,
+        );
+        const expectedHash = afterState === undefined
+          ? undefined
+          : this.parseExpectedHash(afterState);
         loaded.push({
           id: meta.id,
           sessionId: this.sessionId,
@@ -159,6 +167,7 @@ export class CheckpointManager {
             {
               path: meta.filePath,
               originalContent,
+              ...(expectedHash !== undefined ? { expectedHash } : {}),
             },
           ],
         });
@@ -203,6 +212,7 @@ export class CheckpointManager {
   public async captureBeforeState(
     toolCallId: string,
     filePath: string,
+    guardRollback = false,
   ): Promise<Checkpoint> {
     const validToolCallId = z.string().min(1).max(256).parse(toolCallId);
     const validFilePath = z.string().min(1).max(4096).parse(filePath);
@@ -222,6 +232,7 @@ export class CheckpointManager {
     const backup: FileBackup = {
       path: validFilePath,
       originalContent,
+      ...(guardRollback ? { expectedHash: null } : {}),
     };
 
     const checkpoint: Checkpoint = {
@@ -241,6 +252,7 @@ export class CheckpointManager {
     );
     mkdirSync(stagingDir, { recursive: false, mode: 0o700 });
     try {
+      if (guardRollback) writePrivateFile(join(stagingDir, "after.json"), "null");
       if (originalContent !== null) {
         const key = this.resolveEncryptionKey();
         if (key) {
@@ -277,6 +289,24 @@ export class CheckpointManager {
     this.checkpoints.push(checkpoint);
 
     return checkpoint;
+  }
+
+  private parseExpectedHash(raw: string): string | null {
+    return /^"[a-f0-9]{64}"$/.test(raw) ? raw.slice(1, -1) : null;
+  }
+
+  /** Record the exact bytes eligible for a guarded restore. */
+  public recordAfterContent(checkpoint: Checkpoint, content: string | Buffer): void {
+    const backup = checkpoint.backups[0];
+    if (!backup || backup.expectedHash === undefined) return;
+    if (!this.checkpoints.includes(checkpoint)) throw new Error("Checkpoint is no longer active.");
+    const hash = createHash("sha256").update(content).digest("hex");
+    const marker = resolveSafePath(
+      this.getSessionCheckpointDir(),
+      join(checkpoint.id, "after.json"),
+    );
+    replacePrivateFileAtomically(marker, JSON.stringify(hash));
+    backup.expectedHash = hash;
   }
 
   public getCheckpoints(): Checkpoint[] {

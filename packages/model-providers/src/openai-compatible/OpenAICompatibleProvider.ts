@@ -676,6 +676,12 @@ export class OpenAICompatibleProvider implements ModelProvider {
     let openaiMessages: OpenAIRequestMessage[];
     let tools: OpenAIFunctionToolDefinition[] | undefined;
     try {
+      if (isOfficialDeepSeek && input.responseJsonSchema) {
+        throw new ProviderError(
+          "INVALID_REQUEST",
+          "DeepSeek Chat Completions supports JSON objects only. Use Responses (or auto) for JSON Schema output.",
+        );
+      }
       if (deepSeekV4Profile)
         validateDeepSeekChatToolChoice(
           input,
@@ -953,7 +959,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
           text: choice.message.reasoning_content,
         };
       }
-      if (choice?.message?.content) {
+      const jsonOutputBlank = isOfficialDeepSeek
+        && input.responseFormat === "json"
+        && choice.finish_reason === "stop"
+        && !choice.message.content?.trim();
+      if (choice?.message?.content && !jsonOutputBlank) {
         yield { type: "text_delta", text: choice.message.content };
       }
       const settledCalls = (choice.message.tool_calls ?? []).map((tc) => ({
@@ -1022,6 +1032,10 @@ export class OpenAICompatibleProvider implements ModelProvider {
       };
       const finishError = isDeepSeekV4 && !choice.finish_reason
         ? new Error("DeepSeek response did not include a finish reason.")
+        : jsonOutputBlank
+        ? new Error(
+          "DeepSeek returned a blank JSON response. Try adding a JSON example to the prompt.",
+        )
         : isDeepSeekV4
             && !choice.message.reasoning_content
             && !choice.message.content
@@ -1068,6 +1082,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
     let finishReason: string | null = null;
     let streamComplete = false;
     let emittedOutput = false;
+    const checkBlankJson = isOfficialDeepSeek && input.responseFormat === "json";
+    let hasNonBlankJson = false;
     let metadataEmitted = false;
     let totalStreamChars = 0;
 
@@ -1177,12 +1193,17 @@ export class OpenAICompatibleProvider implements ModelProvider {
               finishReason = choice.finish_reason;
             }
 
-            if (choice?.delta?.content) {
+            let content = choice?.delta?.content;
+            if (checkBlankJson && content && !hasNonBlankJson) {
+              if (content.trim()) hasNonBlankJson = true;
+              else content = undefined;
+            }
+            if (content) {
               emittedOutput = true;
               if (isDeepSeekV4) {
-                accumulatedText += choice.delta.content;
+                accumulatedText += content;
               } else {
-                const parsedEvents = thinkParser.feed(choice.delta.content);
+                const parsedEvents = thinkParser.feed(content);
                 for (const ev of parsedEvents) {
                   if (ev.type === "text_delta") {
                     accumulatedText += ev.text;
@@ -1291,7 +1312,10 @@ export class OpenAICompatibleProvider implements ModelProvider {
       }
       if (isDeepSeekV4) {
         validateToolFinishReason(finishReason, streamingTools.size);
-        if (!emittedOutput && streamingTools.size === 0) {
+        if (
+          !emittedOutput && streamingTools.size === 0
+          && !(checkBlankJson && finishReason === "stop")
+        ) {
           throw new Error("DeepSeek returned an empty completion.");
         }
       }
@@ -1303,7 +1327,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
         }
       }
 
-      const finishError = modelFinishReasonError(finishReason);
+      const finishError = checkBlankJson && finishReason === "stop" && !hasNonBlankJson
+        ? new Error(
+          "DeepSeek returned a blank JSON response. Try adding a JSON example to the prompt.",
+        )
+        : modelFinishReasonError(finishReason);
       if (!finishError) {
         const calls = [...streamingTools.values()];
         validateCompleteToolCallBatch(calls);

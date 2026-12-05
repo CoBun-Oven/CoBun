@@ -71,7 +71,9 @@ export async function runClean(
   }
 
   if (plan.targets.every((target) => !target.exists)) {
-    return { applied: false, plan, removed: [], skipped: [] };
+    const result = { applied: false, plan, removed: [], skipped: [] };
+    if (options.json) write(JSON.stringify({ schemaVersion: 1, ...result }));
+    return result;
   }
 
   let confirmed = options.yes;

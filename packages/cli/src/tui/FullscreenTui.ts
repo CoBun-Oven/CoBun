@@ -19,17 +19,18 @@ import { type SlashCommandDetail } from "../runtime/SlashCommandCatalog.js";
 import {
   findPreviousHistoryEntry,
   getSlashSuggestionFooterText,
-  nextCodePointIndex,
   nextWordIndex,
   parseMouseWheelDirection,
-  previousCodePointIndex,
   previousWordIndex,
   selectActiveSlashSuggestion,
 } from "./TuiInputHelpers.js";
 import {
-  formatWrappedLines,
+  expandTerminalTabs,
   getCursorPositionInWrappedInput,
   getStringWidth,
+  nextGraphemeIndex,
+  previousGraphemeIndex,
+  sanitizeTerminalText,
   truncatePathToWidth,
   truncatePlainToWidth,
   truncateToWidth,
@@ -59,6 +60,7 @@ import {
 } from "./TuiConversationViewModel.js";
 import { TuiEnvironmentStatus, type TuiCacheTelemetry } from "./TuiEnvironmentStatus.js";
 import { enterFullscreenTerminal, leaveFullscreenTerminal } from "./TuiTerminalLifecycle.js";
+import { TuiBracketedPaste } from "./TuiBracketedPaste.js";
 
 export {
   filterPromptOptionIndices,
@@ -148,6 +150,7 @@ export class FullscreenTui {
 
   private inputBuffer = "";
   private cursorPosition = 0;
+  private readonly composerPaste = new TuiBracketedPaste();
   public isActive = false;
   private readonly environmentStatus = new TuiEnvironmentStatus();
 
@@ -293,7 +296,7 @@ export class FullscreenTui {
   }
 
   public setActiveModelName(model: string) {
-    const cleanModel = model.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+    const cleanModel = sanitizeTerminalText(model);
     this.environmentStatus.setActiveModelName(cleanModel);
     const lastAsst = [...this.history]
       .reverse()
@@ -523,7 +526,7 @@ export class FullscreenTui {
         return "handled";
       case "left":
         if (this.cursorPosition > 0) {
-          this.cursorPosition = previousCodePointIndex(
+          this.cursorPosition = previousGraphemeIndex(
             this.inputBuffer,
             this.cursorPosition,
           );
@@ -532,7 +535,7 @@ export class FullscreenTui {
         return "handled";
       case "right":
         if (this.cursorPosition < this.inputBuffer.length) {
-          this.cursorPosition = nextCodePointIndex(
+          this.cursorPosition = nextGraphemeIndex(
             this.inputBuffer,
             this.cursorPosition,
           );
@@ -542,7 +545,7 @@ export class FullscreenTui {
       case "delete-char":
         if (this.cursorPosition < this.inputBuffer.length) {
           this.saveVimUndoState();
-          const nextIndex = nextCodePointIndex(
+          const nextIndex = nextGraphemeIndex(
             this.inputBuffer,
             this.cursorPosition,
           );
@@ -738,6 +741,7 @@ export class FullscreenTui {
   public stop() {
     if (!this.isActive) return;
     this.isActive = false;
+    this.composerPaste.reset();
     process.stdout.off("resize", this.onResize);
     leaveFullscreenTerminal();
     this.hasWrittenStdoutSinceStop = false;
@@ -944,8 +948,6 @@ export class FullscreenTui {
     if (process.stdin.setRawMode) {
       process.stdin.setRawMode(true);
     }
-    process.stdin.resume();
-
     this.thinkingKeypressListener = (str: string, key: readline.Key) => {
       try {
         if (!this.isActive) {
@@ -953,20 +955,21 @@ export class FullscreenTui {
           return;
         }
 
+        if (this.promptSession.state) return;
+        if (this.composerPaste.handle(str, key?.name, (text) => this.insertLiteralInput(text)))
+          return;
+
         if (this.handleScrollInput(str, key)) {
           return;
         }
 
         if (key && key.ctrl && key.name === "c") {
-          if (this.inputBuffer.length > 0) {
-            this.inputBuffer = "";
-            this.cursorPosition = 0;
-            this.render();
-          } else {
-            if (this.activeRunnable) {
-              this.activeRunnable.abort();
-            }
-          }
+          this.abortActiveRunnable();
+          return;
+        }
+
+        if (str === "\n" || (key?.ctrl && key.name === "j")) {
+          this.insertLiteralInput("\n");
           return;
         }
 
@@ -978,15 +981,6 @@ export class FullscreenTui {
           }
           this.inputBuffer = "";
           this.cursorPosition = 0;
-          this.render();
-          return;
-        }
-
-        if (key && key.ctrl && key.name === "j") {
-          this.inputBuffer = this.inputBuffer.slice(0, this.cursorPosition)
-            + "\n"
-            + this.inputBuffer.slice(this.cursorPosition);
-          this.cursorPosition += 1;
           this.render();
           return;
         }
@@ -1061,7 +1055,7 @@ export class FullscreenTui {
 
         if (key && key.name === "backspace") {
           if (this.cursorPosition > 0) {
-            const previousIndex = previousCodePointIndex(
+            const previousIndex = previousGraphemeIndex(
               this.inputBuffer,
               this.cursorPosition,
             );
@@ -1075,7 +1069,7 @@ export class FullscreenTui {
 
         if (key && key.name === "delete") {
           if (this.cursorPosition < this.inputBuffer.length) {
-            const nextIndex = nextCodePointIndex(
+            const nextIndex = nextGraphemeIndex(
               this.inputBuffer,
               this.cursorPosition,
             );
@@ -1088,7 +1082,7 @@ export class FullscreenTui {
 
         if (key && key.name === "left") {
           if (this.cursorPosition > 0) {
-            this.cursorPosition = previousCodePointIndex(
+            this.cursorPosition = previousGraphemeIndex(
               this.inputBuffer,
               this.cursorPosition,
             );
@@ -1099,7 +1093,7 @@ export class FullscreenTui {
 
         if (key && key.name === "right") {
           if (this.cursorPosition < this.inputBuffer.length) {
-            this.cursorPosition = nextCodePointIndex(
+            this.cursorPosition = nextGraphemeIndex(
               this.inputBuffer,
               this.cursorPosition,
             );
@@ -1124,6 +1118,7 @@ export class FullscreenTui {
     };
 
     process.stdin.on("keypress", this.thinkingKeypressListener);
+    process.stdin.resume();
   }
 
   public stopThinkingInput() {
@@ -1346,6 +1341,25 @@ export class FullscreenTui {
   public showPrompt(config: TuiPromptConfig): Promise<TuiPromptResult> {
     return this.promptSession.show(config);
   }
+
+  private insertLiteralInput(text: string): void {
+    if (this.ctrlCTimeout) clearTimeout(this.ctrlCTimeout);
+    this.ctrlCTimeout = null;
+    this.ctrlCPressedOnce = false;
+    this.activeCommandIndex = 0;
+    this.historySearchQuery = null;
+    this.hideAutocomplete = true;
+    if (this.keymapMode === "vim") {
+      this.vimPendingOperator = null;
+      this.vimMode = "insert";
+    }
+    this.inputBuffer = this.inputBuffer.slice(0, this.cursorPosition)
+      + text
+      + this.inputBuffer.slice(this.cursorPosition);
+    this.cursorPosition += text.length;
+    this.render();
+  }
+
   public async askInput(options: AskInputOptions = {}): Promise<string | null> {
     if (!this.isActive) {
       if (this.hasWrittenStdoutSinceStop) {
@@ -1365,9 +1379,7 @@ export class FullscreenTui {
 
     return new Promise((resolve) => {
       this.resolveInput = resolve;
-      this.inputBuffer = "";
-      this.cursorPosition = 0;
-      this.hideAutocomplete = false;
+      if (!this.inputBuffer) this.hideAutocomplete = false;
       this.historySearchQuery = null;
       this.vimMode = "insert";
       this.render();
@@ -1376,14 +1388,16 @@ export class FullscreenTui {
       if (process.stdin.setRawMode) {
         process.stdin.setRawMode(true);
       }
-      process.stdin.resume();
-
       const onKeypress = (str: string, key: readline.Key) => {
         try {
           if (!this.isActive) {
             cleanup();
             return;
           }
+
+          if (this.promptSession.state) return;
+          if (this.composerPaste.handle(str, key?.name, (text) => this.insertLiteralInput(text)))
+            return;
 
           if (this.handleScrollInput(str, key)) {
             return;
@@ -1425,6 +1439,12 @@ export class FullscreenTui {
             if (this.ctrlCTimeout) clearTimeout(this.ctrlCTimeout);
             this.ctrlCTimeout = null;
             this.ctrlCPressedOnce = false;
+          }
+
+          // Node readline reports a raw Ctrl+J (LF) as an Enter keypress.
+          if (str === "\n" || (key?.ctrl && key.name === "j")) {
+            this.insertLiteralInput("\n");
+            return;
           }
 
           const vimEffect = this.handleVimKeypress(str, key);
@@ -1492,18 +1512,6 @@ export class FullscreenTui {
             this.cursorPosition = 0;
             this.render();
             resolve(submitted);
-            return;
-          }
-
-          if (key && key.ctrl && key.name === "j") {
-            this.activeCommandIndex = 0;
-            this.historySearchQuery = null;
-            this.hideAutocomplete = true;
-            this.inputBuffer = this.inputBuffer.slice(0, this.cursorPosition)
-              + "\n"
-              + this.inputBuffer.slice(this.cursorPosition);
-            this.cursorPosition += 1;
-            this.render();
             return;
           }
 
@@ -1646,7 +1654,7 @@ export class FullscreenTui {
           if (key && key.name === "left") {
             this.historySearchQuery = null;
             if (this.cursorPosition > 0) {
-              this.cursorPosition = previousCodePointIndex(
+              this.cursorPosition = previousGraphemeIndex(
                 this.inputBuffer,
                 this.cursorPosition,
               );
@@ -1658,7 +1666,7 @@ export class FullscreenTui {
           if (key && key.name === "right") {
             this.historySearchQuery = null;
             if (this.cursorPosition < this.inputBuffer.length) {
-              this.cursorPosition = nextCodePointIndex(
+              this.cursorPosition = nextGraphemeIndex(
                 this.inputBuffer,
                 this.cursorPosition,
               );
@@ -1713,7 +1721,7 @@ export class FullscreenTui {
             this.hideAutocomplete = false;
             this.historySearchQuery = null;
             if (this.cursorPosition < this.inputBuffer.length) {
-              const nextIndex = nextCodePointIndex(
+              const nextIndex = nextGraphemeIndex(
                 this.inputBuffer,
                 this.cursorPosition,
               );
@@ -1729,7 +1737,7 @@ export class FullscreenTui {
             this.hideAutocomplete = false;
             this.historySearchQuery = null;
             if (this.cursorPosition > 0) {
-              const previousIndex = previousCodePointIndex(
+              const previousIndex = previousGraphemeIndex(
                 this.inputBuffer,
                 this.cursorPosition,
               );
@@ -1776,11 +1784,13 @@ export class FullscreenTui {
       };
 
       process.stdin.on("keypress", onKeypress);
+      process.stdin.resume();
     });
   }
 
   public startAttempt(attempt: number) {
     this.environmentStatus.setAttempt(attempt);
+    this.environmentStatus.setActiveModelName("");
     this.attemptStartTime = Date.now();
     this.firstDeltaTime = 0;
     this.isThinking = true;
@@ -1798,8 +1808,7 @@ export class FullscreenTui {
       role: "assistant",
       text: "",
       attempt: attempt,
-      model: this.environmentStatus.snapshot().activeModelName
-        || this.modelNameGetter(),
+      model: this.modelNameGetter(),
     });
 
     if (this.thoughtTimer) clearInterval(this.thoughtTimer);
@@ -1905,14 +1914,22 @@ export class FullscreenTui {
     // Never repaint an inactive TUI onto the restored main terminal buffer.
     if (!this.isActive) return;
 
-    const columns = Math.max(40, process.stdout.columns || 80);
-    const rows = Math.max(10, process.stdout.rows || 24);
+    const columns = process.stdout.columns || 80;
+    const rows = process.stdout.rows || 24;
 
     const morandi = this.theme;
     const languageIsZh = this.config?.language !== "en";
 
+    if (columns < 24 || rows < 8) {
+      this.cachedStaticLinesCount = 0;
+      const message = languageIsZh ? "请放大终端窗口" : "Enlarge terminal";
+      process.stdout.write(`\x1b[?25l\x1b[H${truncatePlainToWidth(message, columns - 1)}\x1b[J`);
+      return;
+    }
+
     const promptState = this.promptSession.state;
     if (promptState) {
+      this.cachedStaticLinesCount = 0;
       const output = renderPromptScreen(
         promptState,
         {
@@ -1930,7 +1947,10 @@ export class FullscreenTui {
       return;
     }
     const isWaitingInput = this.resolveInput !== null;
-    const isInputActive = isWaitingInput || this.thinkingKeypressListener !== null;
+    const isRunActive = this.thinkingKeypressListener !== null;
+    const requestModel = isRunActive ? this.environmentStatus.snapshot().activeModelName : "";
+    const displayedModel = sanitizeTerminalText(requestModel || this.modelNameGetter());
+    const isInputActive = isWaitingInput || isRunActive;
     const hasInput = isInputActive && this.inputBuffer.length > 0;
     const placeholder = isWaitingInput
       ? languageIsZh
@@ -1940,30 +1960,30 @@ export class FullscreenTui {
 
     // A.1 构建底部的圆角输入框与状态行以及指令匹配浮窗
     const boxWidth = columns - 4;
-    const wrapWidth = Math.max(8, boxWidth - INPUT_PREFIX_WIDTH - INPUT_BORDER_RIGHT.length);
+    const wrapWidth = boxWidth - INPUT_PREFIX_WIDTH - INPUT_BORDER_RIGHT.length;
     const fullText = hasInput ? this.inputBuffer : placeholder;
 
     const wrappedInputLines = this.wrapInputText(fullText, wrapWidth);
-    const wrappedLines = wrappedInputLines.map((line) => line.text);
-    const formattedLines = hasInput
-      ? this.formatWrappedLines(wrappedLines, this.inputBuffer.length)
-      : wrappedLines.map((line) => morandi.dim(line));
+    const cursor = getCursorPositionInWrappedInput(wrappedInputLines, this.cursorPosition);
+    const maxInputLines = Math.min(6, Math.max(1, Math.floor((rows - 3) / 3)));
+    const firstInputLine = Math.max(0, cursor.lineIndex - maxInputLines + 1);
+    const visibleInput = wrappedInputLines.slice(firstInputLine, firstInputLine + maxInputLines);
 
     const boxContentLines: string[] = [];
     const topBorder = morandi.gray("  ╭" + "─".repeat(boxWidth - 4) + "╮");
     const bottomBorder = morandi.gray("  ╰" + "─".repeat(boxWidth - 4) + "╯");
 
     boxContentLines.push(topBorder);
-    for (let i = 0; i < formattedLines.length; i++) {
+    for (let i = 0; i < visibleInput.length; i++) {
       const prefix = i === 0 ? INPUT_PROMPT : " ".repeat(INPUT_PROMPT.length);
-      const rawLine = wrappedLines[i];
+      const rawLine = expandTerminalTabs(visibleInput[i].text);
       const visualWidth = this.getStringWidth(rawLine);
       const remainingSpaces = wrapWidth - visualWidth;
       const padding = " ".repeat(Math.max(0, remainingSpaces));
 
       const lineContent = morandi.gray(INPUT_BORDER_LEFT)
         + morandi.userBold(prefix)
-        + formattedLines[i]
+        + (hasInput ? morandi.whiteBold(rawLine) : morandi.dim(rawLine))
         + padding
         + morandi.gray(INPUT_BORDER_RIGHT);
       boxContentLines.push(lineContent);
@@ -1979,7 +1999,7 @@ export class FullscreenTui {
       if (matches.length > 0) {
         const isZh = this.config?.language !== "en";
 
-        const maxVisible = 5;
+        const maxVisible = Math.min(5, rows - boxContentLines.length - 4);
         this.activeCommandIndex = Math.min(
           Math.max(0, this.activeCommandIndex),
           matches.length - 1,
@@ -1991,7 +2011,7 @@ export class FullscreenTui {
         }
         const visibleMatches = matches.slice(startIdx, startIdx + maxVisible);
 
-        const maxPopupWidth = Math.min(92, Math.max(34, columns - 8));
+        const maxPopupWidth = Math.min(92, columns - 6);
         const visibleCommands = visibleMatches.map((cmd) => {
           const selectedPrefix = " ❯ ";
           const idlePrefix = "   ";
@@ -2009,7 +2029,7 @@ export class FullscreenTui {
         );
         const commandColumnWidth = Math.min(
           Math.max(18, widestCommand + 2),
-          Math.max(18, Math.floor(maxPopupWidth * 0.45)),
+          Math.max(10, Math.floor(maxPopupWidth * 0.45)),
         );
         const formattedMatches = visibleMatches.map((cmd) => {
           const isSelected = visibleMatches.indexOf(cmd) + startIdx === this.activeCommandIndex;
@@ -2065,7 +2085,10 @@ export class FullscreenTui {
             morandi.gray("  │") + formattedLine + morandi.gray("│"),
           );
         }
-        const footerText = getSlashSuggestionFooterText(isZh, matches.length);
+        const footerText = truncatePlainToWidth(
+          getSlashSuggestionFooterText(isZh, matches.length),
+          popupWidth - 1,
+        );
         const footerW = this.getStringWidth(footerText);
         const footerPadding = " ".repeat(Math.max(0, popupWidth - footerW - 1));
         bottomLines.push(
@@ -2080,7 +2103,7 @@ export class FullscreenTui {
         && this.inputBuffer.trim().length > 1
       ) {
         const isZh = this.config?.language !== "en";
-        const popupWidth = Math.min(72, Math.max(30, columns - 8));
+        const popupWidth = Math.min(72, columns - 6);
         const message = isZh
           ? "没有匹配的命令或候选项"
           : "No matching command or candidate";
@@ -2148,8 +2171,12 @@ export class FullscreenTui {
             ? `历史搜索: ${truncatePlainToWidth(query, 28)}`
             : `history search: ${truncatePlainToWidth(query, 28)}`,
         );
+    } else if (wrappedInputLines.length > visibleInput.length) {
+      const range = `${firstInputLine + 1}–${
+        firstInputLine + visibleInput.length
+      }/${wrappedInputLines.length}`;
+      statusText = morandi.dim(languageIsZh ? `草稿 ${range} 行` : `Draft lines ${range}`);
     } else {
-      const displayedModel = environment.activeModelName || this.modelNameGetter();
       const cleanModel = displayedModel.split("/").pop() || displayedModel;
       const costStr = environment.costKnown
         ? `$${environment.sessionCost.toFixed(4)}`
@@ -2160,11 +2187,12 @@ export class FullscreenTui {
         + morandi.gray("  ·  ")
         + morandi.accent(cleanModel)
         + morandi.gray("  ·  ")
-        + morandi.accent(costStr)
-        + morandi.gray("  ·  ")
-        + morandi.dim(
+        + morandi.accent(costStr);
+      if (isRunActive) {
+        statusText += morandi.gray("  ·  ") + morandi.dim(
           `${languageIsZh ? "尝试" : "attempt"}: ${environment.currentAttempt || 1}`,
         );
+      }
     }
 
     if (this.keymapMode === "vim") {
@@ -2175,64 +2203,53 @@ export class FullscreenTui {
 
     const language = this.config?.language ?? "zh";
     const queueHint = localizeCoBun(language, " Queue", " 加入队列", " 加入佇列");
-    const interruptHint = this.isThinking
-      ? localizeCoBun(language, " Stop run", " 停止执行", " 停止執行")
-      : localizeCoBun(language, " Cancel", " 取消", " 取消");
+    const stopHint = localizeCoBun(language, " Stop run", " 停止执行", " 停止執行");
+    const interruptHint = hasInput
+      ? languageIsZh ? " 清空草稿" : " Clear draft"
+      : languageIsZh
+      ? " 退出"
+      : " Exit";
+    const exitHint = morandi.gray("[^C]") + morandi.dim(interruptHint);
+    const commandsHint = morandi.gray("[^P]") + morandi.dim(languageIsZh ? " 命令" : " Cmds");
+    const compactKeybindings = this.historyScrollOffset > 0
+      ? morandi.gray("[End]")
+      : isRunActive
+      ? morandi.gray("[↵]") + morandi.dim(queueHint) + "  " + morandi.gray("[^C]")
+        + morandi.dim(stopHint)
+      : `${exitHint}  ${commandsHint}`;
     let keybindings = this.historyScrollOffset > 0
       ? morandi.gray("[End]")
         + morandi.dim(languageIsZh ? " 返回底部" : " Bottom")
+      : isRunActive
+      ? morandi.gray("[Enter]") + morandi.dim(queueHint) + "  " + morandi.gray("[^C]")
+        + morandi.dim(stopHint)
       : columns >= 88
       ? [
-        ...(this.isThinking
-          ? [
-            morandi.gray("[Enter]")
-            + morandi.dim(queueHint),
-          ]
-          : []),
-        morandi.gray("[^C]")
-        + morandi.dim(interruptHint),
+        exitHint,
         morandi.gray("[^J]")
         + morandi.dim(languageIsZh ? " 换行" : " Newline"),
         morandi.gray("[^R]")
         + morandi.dim(languageIsZh ? " 历史" : " History"),
         morandi.gray("[^L]")
         + morandi.dim(languageIsZh ? " 清屏" : " Clear"),
-        morandi.gray("[^P]")
-        + morandi.dim(languageIsZh ? " 命令" : " Cmds"),
+        commandsHint,
       ].join("  ")
-      : columns >= 62
-      ? [
-        ...(this.isThinking
-          ? [
-            morandi.gray("[↵]")
-            + morandi.dim(queueHint),
-          ]
-          : []),
-        morandi.gray("[^C]")
-        + morandi.dim(interruptHint),
-        morandi.gray("[^P]")
-        + morandi.dim(languageIsZh ? " 命令" : " Cmds"),
-      ].join("  ")
-      : morandi.gray("[^C]")
-        + morandi.dim(languageIsZh ? " 退出" : " Exit");
+      : compactKeybindings;
 
     let statusTextLength = this.getStringWidth(statusText);
     let keybindingsLength = this.getStringWidth(keybindings);
     if (statusTextLength + keybindingsLength > columns - 8) {
-      keybindings = [
-        morandi.gray("[^C]") + morandi.dim(interruptHint),
-        morandi.gray("[^P]") + morandi.dim(languageIsZh ? " 命令" : " Cmds"),
-      ].join("  ");
+      keybindings = compactKeybindings;
+      keybindingsLength = this.getStringWidth(keybindings);
+    }
+    if (keybindingsLength > columns - 13) {
+      keybindings = morandi.gray(isRunActive ? "[↵] [^C]" : "[^C] [^P]");
       keybindingsLength = this.getStringWidth(keybindings);
     }
     if (statusTextLength + keybindingsLength > columns - 8) {
-      const compactMode = `${mode.slice(0, 6)} · ${environment.currentAttempt || 1}`;
-      statusText = morandi.completed("●") + " " + morandi.white(compactMode);
+      const statusWidth = columns - 7 - keybindingsLength;
+      statusText = morandi.dim(truncatePlainToWidth(statusText, statusWidth));
       statusTextLength = this.getStringWidth(statusText);
-    }
-    if (statusTextLength + keybindingsLength > columns - 8) {
-      keybindings = morandi.gray("[^C]");
-      keybindingsLength = this.getStringWidth(keybindings);
     }
     const spacing = Math.max(
       1,
@@ -2244,9 +2261,7 @@ export class FullscreenTui {
     const bottomHeight = bottomLines.length;
 
     // 全屏渲染逻辑（当无法增量时）
-    // Strip all ANSI escape sequences (e.g. \x1b[1m bold) from the model name
-    const displayedModel = environment.activeModelName || this.modelNameGetter();
-    const cleanModel = displayedModel.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+    const cleanModel = displayedModel;
 
     // 1. 获取 Git 当前分支与状态（短时缓存，避免流式输出期间阻塞重绘）
     const gitSummary = this.getGitSummary();
@@ -2339,7 +2354,9 @@ export class FullscreenTui {
       }k ${languageIsZh ? "命中" : "hit"}/${(cacheMiss / 1000).toFixed(0)}k ${
         languageIsZh ? "未命中" : "miss"
       })${slabLabel}`;
-    if (this.getStringWidth(cacheText) > availableWidth) {
+    if (cacheInput <= 0 && this.getStringWidth(cacheText) > availableWidth) {
+      cacheText = `${cachePrefix} —`;
+    } else if (this.getStringWidth(cacheText) > availableWidth) {
       cacheText = `${cachePrefix} ${hitRate.toFixed(0)}% (${(cacheRead / 1000).toFixed(0)}k/${
         (cacheInput / 1000).toFixed(0)
       }k)${slabLabel}`;
@@ -2401,7 +2418,7 @@ export class FullscreenTui {
         renderedLines.push("    " + morandi.userBold("👤 User"));
         renderedLines.push(uBorder);
 
-        const userLines = turn.user.text.split("\n");
+        const userLines = sanitizeTerminalText(turn.user.text).split("\n");
         const wrappedUserLines: string[] = [];
         for (const line of userLines) {
           wrappedUserLines.push(...this.wrapLine(line, columns - 10));
@@ -2447,7 +2464,7 @@ export class FullscreenTui {
               `${dotChar} ` + morandi.accent(`Thinking... ${timeStr}`),
             );
             if (this.currentThinking) {
-              const lines = this.currentThinking.split("\n").filter(Boolean);
+              const lines = sanitizeTerminalText(this.currentThinking).split("\n").filter(Boolean);
               const lastLines = lines.slice(-4);
               const maxL = columns - 14;
               for (const line of lastLines) {
@@ -2493,7 +2510,7 @@ export class FullscreenTui {
               || !asstObj._formattedCached
             ) {
               asstObj._formattedCached = Renderer.formatMarkdown(
-                turn.assistant.text,
+                sanitizeTerminalText(turn.assistant.text),
               ).split("\n");
               asstObj._textCached = turn.assistant.text;
               asstObj._lastMarkdownRenderTime = nowTime;
@@ -2656,11 +2673,13 @@ export class FullscreenTui {
     }
 
     const headerText = `${headerLines.join("\n")}\n\n` + planText + contextText;
-    const headerHeight = headerText.split("\n").length;
+    const maxHeaderRows = Math.max(0, rows - bottomHeight - 2);
+    const headerRows = headerText.split("\n").slice(0, maxHeaderRows);
+    const headerHeight = headerRows.length;
 
     // 6. 排版与渲染到终端 (带垂直裁剪逻辑，自底向上排布)
     // 留出 1 行用于历史记录与输入框之间的空行间隔
-    const maxContentRows = Math.max(1, rows - bottomHeight - headerHeight - 1);
+    const maxContentRows = Math.max(0, rows - bottomHeight - headerHeight - 1);
 
     const flatLines: string[] = [];
     for (const item of renderedLines) {
@@ -2717,7 +2736,7 @@ export class FullscreenTui {
     const extraPad = Math.max(0, rows - totalHeight);
 
     const allLines: string[] = [];
-    allLines.push(...headerText.split("\n"));
+    allLines.push(...headerRows);
 
     if (extraPad > 0) {
       for (let i = 0; i < extraPad; i++) {
@@ -2732,7 +2751,9 @@ export class FullscreenTui {
     }
 
     allLines.push(...bottomLines);
-    const rawLines = allLines;
+    const fitLine = (line: string) =>
+      this.getStringWidth(line) < columns ? line : truncatePlainToWidth(line, columns - 1);
+    const rawLines = allLines.map(fitLine);
 
     const staticText = rawLines
       .slice(0, rawLines.length - bottomHeight)
@@ -2743,20 +2764,16 @@ export class FullscreenTui {
       && bottomHeight === this.lastRenderedBottomHeight
       && staticText === this.cachedStaticContent;
 
-    if (canIncremental) {
-      // 局部增量重绘
-      const { lineIndex: cursorLineIndex, xOffset } = getCursorPositionInWrappedInput(
-        wrappedInputLines,
-        this.cursorPosition,
-      );
-      // Use pre-calculated constant for the input prefix width instead of recomputing
-      const targetX = INPUT_PREFIX_WIDTH + xOffset;
-      const linesUp = formattedLines.length - cursorLineIndex + 1; // 距离状态行向上数 linesUp 行
-      const cursorSequence = `\x1b[${linesUp}A\x1b[${targetX + 1}G\x1b[?25h`;
+    const targetX = INPUT_PREFIX_WIDTH + cursor.xOffset + 1;
+    const linesUp = visibleInput.length - (cursor.lineIndex - firstInputLine) + 1;
+    const cursorSequence = isInputActive
+      ? `\x1b[${linesUp}A\x1b[${targetX}G\x1b[?25h`
+      : "\x1b[?25l";
 
+    if (canIncremental) {
       const bottomOutput = "\x1b[?25l" // 隐藏光标
         + `\x1b[${this.cachedStaticLinesCount + 1};1H` // 移至底部的首行
-        + bottomLines.map((line) => line + "\x1b[K").join("\n")
+        + rawLines.slice(-bottomHeight).map((line) => line + "\x1b[K").join("\n")
         + "\x1b[J" // 擦拭并重写 bottomLines
         + cursorSequence;
 
@@ -2769,25 +2786,10 @@ export class FullscreenTui {
     this.cachedStaticContent = staticText;
     this.lastRenderedBottomHeight = bottomHeight;
 
-    let finalOutput = "\x1b[?25l\x1b[H"
+    const finalOutput = "\x1b[?25l\x1b[H"
       + rawLines.map((line) => line + "\x1b[K").join("\n")
-      + "\x1b[J";
-
-    // 7. 相对光标精确定位与原子打包输出
-    let cursorSequence: string;
-    if (this.resolveInput || this.thinkingKeypressListener !== null) {
-      const { lineIndex: cursorLineIndex, xOffset } = getCursorPositionInWrappedInput(
-        wrappedInputLines,
-        this.cursorPosition,
-      );
-      const targetX = INPUT_PREFIX_WIDTH + xOffset;
-      const linesUp = formattedLines.length - cursorLineIndex + 1; // 距离状态行向上数 linesUp 行
-      cursorSequence = `\x1b[${linesUp}A\x1b[${targetX + 1}G\x1b[?25h`;
-    } else {
-      cursorSequence = "\x1b[?25l";
-    }
-
-    finalOutput += cursorSequence;
+      + "\x1b[J"
+      + cursorSequence;
     process.stdout.write(finalOutput);
   }
 
@@ -2805,12 +2807,5 @@ export class FullscreenTui {
 
   private wrapInputText(str: string, maxWidth: number): WrappedInputLine[] {
     return wrapInputText(str, maxWidth);
-  }
-
-  private formatWrappedLines(
-    wrappedLines: string[],
-    inputLength: number,
-  ): string[] {
-    return formatWrappedLines(wrappedLines, inputLength);
   }
 }

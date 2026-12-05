@@ -24,8 +24,6 @@ scratch_git_test/
 *.log
 scripts/webui-preview/.shots/
 packages/cli/.webui-preview.bundle.mjs
-# Legacy project state and scratch fixtures are still local.
+# Keep legacy private project state out of source control.
 .orbit/
-.orbit-visual/
-/orbit-runs-*/
 /cobun-runs-*/

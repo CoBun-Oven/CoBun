@@ -91,7 +91,8 @@ export class HybridSearch {
     const limit = options?.limit ?? 5;
     const candidateLimit = options?.candidateLimit ?? 40;
     if (
-      !Number.isInteger(limit)
+      !query.trim()
+      || !Number.isInteger(limit)
       || limit <= 0
       || !Number.isInteger(candidateLimit)
       || candidateLimit <= 0
@@ -107,16 +108,15 @@ export class HybridSearch {
 
     // 2. Get semantic (Vector) search candidates
     let vectorCandidates: Array<Document & { score: number }> = [];
-    try {
-      const vectors = await embedFn([query]);
-      if (vectors && vectors.length > 0) {
-        vectorCandidates = await this.vectorStore.search(
-          vectors[0],
-          candidateLimit,
-        );
+    if (this.vectorStore.getDocuments().some((document) => document.vector?.length)) {
+      try {
+        const vectors = await embedFn([query]);
+        if (vectors.length > 0) {
+          vectorCandidates = await this.vectorStore.search(vectors[0], candidateLimit);
+        }
+      } catch {
+        // A failing embedding endpoint must not hide lexical matches.
       }
-    } catch {
-      // Fallback: If embedding fails, we will rely only on BM25
     }
 
     // 3. Perform Reciprocal Rank Fusion (RRF)

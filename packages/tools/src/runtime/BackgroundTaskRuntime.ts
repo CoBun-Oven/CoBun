@@ -115,6 +115,7 @@ interface ManagedBackgroundTask {
   outputBytes: number;
   droppedOutputBytes: number;
   requestedStop?: "killed" | "timed_out";
+  stopping?: Promise<void>;
   timeout?: ReturnType<typeof setTimeout>;
   completion: Promise<void>;
   resolveCompletion(): void;
@@ -143,6 +144,7 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
   private readonly onEvent?: BackgroundTaskRuntimeOptions["onEvent"];
   private nextTaskSequence = 0;
   private disposed = false;
+  private disposal?: Promise<void>;
 
   public constructor(options: BackgroundTaskRuntimeOptions) {
     this.workspaceRoot = options.workspaceRoot;
@@ -350,14 +352,24 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
     }
   }
 
-  public async dispose(): Promise<void> {
-    if (this.disposed) return;
+  public dispose(): Promise<void> {
     this.disposed = true;
-    await Promise.allSettled(
+    this.disposal ??= this.disposeActiveTasks().finally(() => {
+      this.disposal = undefined;
+    });
+    return this.disposal;
+  }
+
+  private async disposeActiveTasks(): Promise<void> {
+    const results = await Promise.allSettled(
       [...this.tasks.values()]
         .filter((task) => task.status === "running")
         .map((task) => this.terminateTask(task, "killed")),
     );
+    const failures = results.flatMap((result) =>
+      result.status === "rejected" ? [errorMessage(result.reason)] : []
+    );
+    if (failures.length > 0) throw new Error(failures.join("\n"));
   }
 
   private selectTasks(
@@ -480,12 +492,24 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
     this.emitLifecycle({ type: "completed", task: this.snapshot(task) });
   }
 
-  private async terminateTask(
+  private terminateTask(
     task: ManagedBackgroundTask,
     status: "killed" | "timed_out",
   ): Promise<void> {
-    if (task.status !== "running") return;
-    task.requestedStop = status;
+    if (task.status !== "running") return Promise.resolve();
+    if (task.stopping) return task.stopping;
+    task.requestedStop ??= status;
+    if (task.timeout) clearTimeout(task.timeout);
+    task.stopping = this.stopProcessTree(task, task.requestedStop).finally(() => {
+      task.stopping = undefined;
+    });
+    return task.stopping;
+  }
+
+  private async stopProcessTree(
+    task: ManagedBackgroundTask,
+    status: "killed" | "timed_out",
+  ): Promise<void> {
     const gracefulSignalConfirmed = await signalProcessTree(task.child, false);
     if (
       process.platform === "win32"

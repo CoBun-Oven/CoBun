@@ -332,7 +332,7 @@ describe("RollbackCommandHandler", () => {
     expect(rollbackFileToCheckpoint).not.toHaveBeenCalled();
   });
 
-  it("compensates the worktree and staged index when checkpoint rollback fails", async () => {
+  it("keeps the worktree and staged index intact when a checkpoint refuses rollback", async () => {
     const cwd = temporaryWorkspace();
     runGit(cwd, "init", "--quiet");
     runGit(cwd, "config", "user.name", "CoBun Test");
@@ -368,8 +368,43 @@ describe("RollbackCommandHandler", () => {
     );
     expect(runGit(cwd, "status", "--porcelain")).toBe("M  tracked.ts");
     expect(printOutput).toHaveBeenCalledWith(
-      expect.stringContaining("Previous workspace state was restored"),
+      expect.stringContaining("checkpoint disk failure"),
     );
+  });
+
+  it("restores a checkpoint without resetting an earlier staged user edit", async () => {
+    const cwd = temporaryWorkspace();
+    const tracked = join(cwd, "tracked.ts");
+    runGit(cwd, "init", "--quiet");
+    runGit(cwd, "config", "user.name", "CoBun Test");
+    runGit(cwd, "config", "user.email", "cobun@example.test");
+    writeFileSync(tracked, "baseline");
+    runGit(cwd, "add", "tracked.ts");
+    runGit(cwd, "commit", "--quiet", "-m", "baseline");
+    writeFileSync(tracked, "staged user change");
+    runGit(cwd, "add", "tracked.ts");
+    writeFileSync(tracked, "agent worktree edit");
+
+    await handleRollbackCommand("/rollback", "", {
+      cwd,
+      language: "en",
+      loop: {
+        rollbackLastCheckpoint: vi.fn(async () => {}),
+        rollbackFileToCheckpoint: vi.fn(() => false),
+        rollbackFilesToCheckpoints: vi.fn(() => {
+          writeFileSync(tracked, "staged user change");
+          return { success: true, restored: ["tracked.ts"], unresolved: [] };
+        }),
+        getCheckpoints: vi.fn(() => []),
+        rewindToCheckpoint: vi.fn(async () => false),
+      },
+      printOutput: vi.fn(),
+      prompt: { askMultiSelect: vi.fn(async () => ["tracked.ts"]) },
+    });
+
+    expect(readFileSync(tracked, "utf8")).toBe("staged user change");
+    expect(runGit(cwd, "show", ":tracked.ts")).toBe("staged user change");
+    expect(runGit(cwd, "status", "--porcelain")).toBe("M  tracked.ts");
   });
 
   it("compensates earlier checkpoint writes when a later Git restore fails", async () => {

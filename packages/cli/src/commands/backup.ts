@@ -1,6 +1,7 @@
 import { basename, resolve } from "path";
 import picocolors from "picocolors";
 import { z } from "zod";
+import { ConfigLoader } from "@cobun-oven/config";
 import {
   createProjectBackup,
   readProjectBackup,
@@ -85,7 +86,11 @@ export function runBackupRestore(
   options: { force?: boolean; json?: boolean } = {},
 ): void {
   const bundle = readProjectBackup(input);
-  const result = restoreProjectBackup(cwd, bundle, { force: !!options.force });
+  const { session } = ConfigLoader.loadSync(cwd);
+  const result = restoreProjectBackup(cwd, bundle, {
+    force: !!options.force,
+    sessionPath: session.store === "jsonl" ? session.path : undefined,
+  });
   if (options.json) {
     console.log(JSON.stringify({ schemaVersion: 1, ...result }));
   } else {
@@ -98,6 +103,13 @@ export function runBackupRestore(
       console.log(
         picocolors.yellow(
           `  Replaced ${result.conflicts.length} existing file(s) because --force was supplied.`,
+        ),
+      );
+    }
+    if (result.excluded.length > 0) {
+      console.log(
+        picocolors.gray(
+          `  Skipped ${result.excluded.length} credential or runtime file(s) from the backup.`,
         ),
       );
     }

@@ -4,6 +4,7 @@ import type { Checkpoint, CheckpointManager, RollbackManager } from "@cobun-oven
 import type { ToolResult } from "@cobun-oven/tools";
 import type { UserInteraction } from "./AgentInteraction.js";
 import { safeAgentLoopErrorMessage } from "./AgentRunOutcome.js";
+import { sha256 } from "./AgentAudit.js";
 
 export const EDIT_FILE_MAX_BYTES = 16 * 1024 * 1024;
 const HUNK_REVIEW_MAX_CHARS = 256 * 1024;
@@ -14,7 +15,7 @@ interface EditReviewOptions {
   absolutePath: string;
   before: string | null;
   checkpoint?: Checkpoint;
-  checkpoints: Pick<CheckpointManager, "removeCheckpoint">;
+  checkpoints: Pick<CheckpointManager, "removeCheckpoint" | "recordAfterContent">;
   rollback: Pick<RollbackManager, "rollback">;
   interaction: UserInteraction;
   autoAccept: boolean;
@@ -45,6 +46,13 @@ export async function reviewEditTransaction(
     if (content === undefined)
       throw new Error("Edited file disappeared before review.");
     after = content;
+    const expectedHash = checkpoint?.backups[0]?.expectedHash;
+    if (typeof expectedHash === "string" && sha256(after) !== expectedHash) {
+      return {
+        ok: false,
+        error: "File changed after the edit. Review the newer file before continuing.",
+      };
+    }
   } catch (error) {
     return {
       ok: false,
@@ -190,12 +198,14 @@ export async function reviewEditTransaction(
     }
     merged.push(...lines.slice(cursor));
     // Reuse the sandbox's atomic, path-checked replacement and compensation.
+    const accepted = merged.join("\n");
     const result = options.rollback.rollback({
       ...checkpoint,
-      backups: [{ path: filePath, originalContent: merged.join("\n") }],
+      backups: [{ path: filePath, originalContent: accepted, expectedHash: sha256(after) }],
     });
     if (!result.success)
       return reject(`Hunk merge failed: ${result.error ?? "unknown error"}.`);
+    options.checkpoints.recordAfterContent(checkpoint, accepted);
     const count = `${selection.size}/${hunks.length}`;
     interaction.showText(
       local(

@@ -29,7 +29,7 @@ import { ProjectMemoryStore } from "../memory/ProjectMemoryStore.js";
 import { VerificationContractManager } from "../verification/VerificationContractManager.js";
 import { eventBus } from "../events/EventBus.js";
 import { createInitialState, type AgentState } from "./AgentState.js";
-import { isVolatileContextMessage } from "./MessageBuilder.js";
+import { isTaskInstructionMessage, isVolatileContextMessage } from "./MessageBuilder.js";
 import { StepRunner } from "./StepRunner.js";
 
 /** Durable session directory for orchestrated children, separate from chats. */
@@ -38,6 +38,8 @@ export const ORCHESTRATED_AGENT_SESSION_PATH = ".cobun/agent-sessions";
 import type { SharedUsageBudget } from "./SessionUsageLedger.js";
 
 export interface AgentLoopOptions {
+  /** Continue durable task history without adding a synthetic user instruction. */
+  continueSavedTask?: boolean;
   /** Shared admission pool; orchestrated children always create fresh sessions. */
   sharedBudget?: SharedUsageBudget;
   modelOverride?: string;
@@ -127,13 +129,35 @@ export function initializeAgentSession(
   if (sessionWorkspaceRoot !== path.resolve(cwd)) {
     ensurePrivateDirectory(dataPath(sessionWorkspaceRoot));
   }
-  const sessionManager = new SessionManager(
-    sessionWorkspaceRoot,
-    sessionPath,
-  );
+  const sessionManager = new SessionManager(sessionWorkspaceRoot, sessionPath, true);
+  try {
+    return bindAgentSession(
+      cwd,
+      config,
+      provider,
+      task,
+      options,
+      sessionManager,
+      sessionWorkspaceRoot,
+    );
+  } catch (error) {
+    sessionManager.releaseOwnership();
+    throw error;
+  }
+}
+
+function bindAgentSession(
+  cwd: string,
+  config: CoBunConfig,
+  provider: ModelProvider,
+  task: string,
+  options: AgentLoopOptions,
+  sessionManager: SessionManager,
+  sessionWorkspaceRoot: string,
+): AgentSessionBootstrapResult {
   let startedNewSession = false;
   let session = options.sessionId
-    ? sessionManager.resumeSession(options.sessionId)
+    ? sessionManager.resumeSession(options.sessionId, !options.continueSavedTask)
     : undefined;
   if (!session && options.sessionId && options.requireSession) {
     throw new Error(`CoBun session not found: ${options.sessionId}`);
@@ -150,17 +174,18 @@ export function initializeAgentSession(
     if (initialGoal) sessionManager.setGoal(initialGoal);
   }
 
-  const runtimeModel = options.modelOverride || config.models.default;
-  if (session.provider !== provider.id || session.model !== runtimeModel) {
-    sessionManager.setRuntime(provider.id, runtimeModel);
-  }
-
   const state = createInitialState(
     session.id,
     task,
     resolveAgentMaxLoopAttempts(config),
   );
   if (options.sessionId) restoreSessionHistory(sessionManager, state);
+  if (options.continueSavedTask) assertCanContinueSavedTask(sessionManager, state);
+
+  const runtimeModel = options.modelOverride || config.models.default;
+  if (session.provider !== provider.id || session.model !== runtimeModel) {
+    sessionManager.setRuntime(provider.id, runtimeModel);
+  }
 
   const checkpointManager = createSessionCheckpointManager(
     cwd,
@@ -294,16 +319,27 @@ function restoreSessionHistory(
   state.history = savedHistory;
   const lastUser = [...savedHistory]
     .reverse()
-    .find(
-      (message) =>
-        message.role === "user"
-        && !isVolatileContextMessage(message)
-        && message.metadata?.kind !== "history_compaction_summary",
-    );
+    .find(isTaskInstructionMessage);
   if (!lastUser) return;
   state.task = lastUser.content
     .map((content) => (content.type === "text" ? content.text : ""))
     .join("");
+}
+
+function assertCanContinueSavedTask(sessionManager: SessionManager, state: AgentState): void {
+  const journal = sessionManager.getRunJournal();
+  const last = state.history.filter((message) => !isVolatileContextMessage(message)).at(-1);
+  const pendingPrompt = last && isTaskInstructionMessage(last)
+    && (!journal || last.createdAt > journal.updatedAt);
+  const paused = journal?.state === "aborted" && journal.phase === "paused";
+  if (
+    !state.task.trim() || state.history.length === 0
+    || (!pendingPrompt && journal?.state !== "interrupted" && !paused)
+  ) {
+    throw new Error(
+      "This session has no interrupted or paused task to continue. Pass a new instruction to resume it.",
+    );
+  }
 }
 
 export function resolveAgentMaxLoopAttempts(config: CoBunConfig): number {

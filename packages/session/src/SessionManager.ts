@@ -43,37 +43,78 @@ export class SessionManager {
   private currentSession?: Session;
   private recoveryReport?: SessionRecoveryReport;
 
-  constructor(cwd: string, sessionRootPath = ".cobun/sessions") {
+  constructor(
+    cwd: string,
+    sessionRootPath = ".cobun/sessions",
+    private readonly claimOwnership = false,
+  ) {
     this.store = new SessionStore(cwd, sessionRootPath);
   }
 
   public startNewSession(provider: string, model: string): Session {
-    this.recoveryReport = undefined;
-    this.currentSession = this.store.createSession(provider, model);
-    this.logEvent("session_start", { provider, model });
-    return this.currentSession;
+    const session = this.store.createSession(provider, model, this.claimOwnership);
+    return this.switchToSession(session.id, () => {
+      this.currentSession = session;
+      this.recoveryReport = undefined;
+      this.logEvent("session_start", { provider, model });
+      return session;
+    });
   }
 
-  public resumeSession(id: string): Session | undefined {
-    const session = this.store.getSession(id);
-    this.recoveryReport = undefined;
-    if (!session) return undefined;
+  public resumeSession(id: string, activate = true): Session | undefined {
+    if (!this.store.getSession(id)) return undefined;
+    if (this.claimOwnership) {
+      this.store.ownership.claimSession(id);
+      return this.switchToSession(id, () => this.restoreSession(id, activate));
+    }
+    return this.store.ownership.withSessionOwnership(id, () => this.restoreSession(id, activate));
+  }
 
-    this.currentSession = { ...session, status: "active" };
-    this.store.updateSession(this.currentSession);
+  /** Release a writable Task session after its runtime is disposed. */
+  public releaseOwnership(): void {
+    if (this.claimOwnership && this.currentSession)
+      this.store.ownership.releaseSession(this.currentSession.id);
+  }
+
+  private switchToSession<T extends Session | undefined>(id: string, activate: () => T): T {
+    const previous = this.currentSession;
+    const previousReport = this.recoveryReport;
+    let committed = false;
+    try {
+      const current = activate();
+      committed = current !== undefined;
+      return current;
+    } finally {
+      if (!committed) {
+        this.currentSession = previous;
+        this.recoveryReport = previousReport;
+        if (this.claimOwnership && previous?.id !== id) this.store.ownership.releaseSession(id);
+      } else if (this.claimOwnership && previous && previous.id !== id) {
+        this.store.ownership.releaseSession(previous.id);
+      }
+    }
+  }
+
+  private restoreSession(id: string, activate: boolean): Session | undefined {
+    const session = this.store.getSession(id);
+    if (!session) return undefined;
+    this.recoveryReport = undefined;
+    this.currentSession = activate ? { ...session, status: "active" } : session;
+    if (activate) this.store.updateSession(this.currentSession);
     const previousRun = this.store.getRunJournal(id);
     const recoverable = previousRun?.state === "running"
       || previousRun?.state === "awaiting_approval"
       || previousRun?.state === "verifying";
     const recoveredAt = new Date().toISOString();
     const repairedToolCalls = this.repairInterruptedToolCalls(recoveredAt);
+    this.reconcileAcceptedQueuedInputs();
     if ((recoverable || repairedToolCalls > 0) && previousRun) {
       const resetPlanItems = this.resetInterruptedPlanItems(recoveredAt);
       const recoveryCount = previousRun.recoveryCount + 1;
       this.store.saveRunJournal(id, {
         ...previousRun,
         state: "interrupted",
-        phase: `Recovered after interruption during ${previousRun.phase}`,
+        phase: `Recovered after interruption during ${previousRun.phase}`.slice(0, 200),
         activeToolCallId: undefined,
         updatedAt: recoveredAt,
         recoveryCount,
@@ -253,17 +294,18 @@ export class SessionManager {
     return queued;
   }
 
-  /** Remove and return the first queued input matching the requested mode. */
+  /** Remove and return the first input matching the mode and optional input ID. */
   public takeAgentInput(
     mode?: QueuedAgentInput["mode"],
+    inputId?: string,
   ): QueuedAgentInput | undefined {
     if (!this.currentSession) return undefined;
     const sessionId = this.currentSession.id;
     const current = this.store.getAgentInputQueue(sessionId);
     if (!current?.items.length) return undefined;
-    const index = mode
-      ? current.items.findIndex((item) => item.mode === mode)
-      : 0;
+    const index = current.items.findIndex((item) =>
+      (!mode || item.mode === mode) && (!inputId || item.id === inputId)
+    );
     if (index < 0) return undefined;
     const [queued] = current.items.splice(index, 1);
     this.store.saveAgentInputQueue(sessionId, {
@@ -277,6 +319,32 @@ export class SessionManager {
       source: queued.source,
     });
     return queued;
+  }
+
+  /** A crash after history commit can leave an already accepted input in the queue. */
+  private reconcileAcceptedQueuedInputs(): void {
+    const queue = this.getAgentInputQueue();
+    if (!queue?.items.length) return;
+
+    const acceptedIds = new Set(
+      this.getHistory().flatMap((message) => {
+        const kind = message.metadata?.kind;
+        const id = message.metadata?.queueId;
+        return message.role === "user"
+            && (kind === "mid_turn_interjection" || kind === "queued_follow_up")
+            && typeof id === "string"
+          ? [id]
+          : [];
+      }),
+    );
+    const items = queue.items.filter((input) => !acceptedIds.has(input.id));
+    if (items.length < queue.items.length) {
+      this.store.saveAgentInputQueue(queue.sessionId, {
+        ...queue,
+        items,
+        updatedAt: new Date().toISOString(),
+      });
+    }
   }
 
   public removeAgentInput(id: string): boolean {

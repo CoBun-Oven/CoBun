@@ -115,6 +115,33 @@ describe("runMcpPkceLogin", () => {
     await expect(fetch(redirectUri)).rejects.toThrow();
   });
 
+  it("shows failure in the browser when the token endpoint rejects the callback", async () => {
+    process.env[CLIENT_ID_ENV] = "cobun-test-client";
+    tokenServer = createServer((_request, response) => response.writeHead(401).end());
+    const origin = await listen(tokenServer);
+    let callback: Promise<Response> | undefined;
+
+    await expect(runMcpPkceLogin({
+      serverName: "test",
+      oauth: {
+        mode: "authorization_code",
+        authorizationUrl: `${origin}/authorize`,
+        tokenUrl: `${origin}/token`,
+        clientIdEnv: CLIENT_ID_ENV,
+      },
+      onAuthorizationUrl(url) {
+        const authorize = new URL(url);
+        const redirect = new URL(authorize.searchParams.get("redirect_uri")!);
+        redirect.searchParams.set("state", authorize.searchParams.get("state")!);
+        redirect.searchParams.set("code", "fixture-code");
+        callback = fetch(redirect);
+      },
+    })).rejects.toThrow("HTTP 401");
+    const response = await callback!;
+    expect(response.status).toBe(502);
+    expect(await response.text()).toContain("could not finish authorization");
+  });
+
   it("redacts and strips control characters from OAuth callback errors", async () => {
     process.env[CLIENT_ID_ENV] = "cobun-test-client";
     let browserCallback: Promise<void> | undefined;

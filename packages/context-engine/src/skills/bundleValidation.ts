@@ -45,9 +45,9 @@ export async function validateSkillBundle(
 export async function validateSkillCatalogBundles(
   skills: RegisteredSkill[],
 ): Promise<SkillDiagnostic[]> {
-  return (
-    await Promise.all(skills.map((skill) => validateSkillBundle(skill)))
-  ).flat();
+  const diagnostics: SkillDiagnostic[] = [];
+  for (const skill of skills) diagnostics.push(...await validateSkillBundle(skill));
+  return diagnostics;
 }
 
 export function extractBundledResourceReferences(body: string): string[] {
@@ -122,7 +122,17 @@ async function validateBundleTree(
         );
         continue;
       }
-      const stats = await fs.stat(path);
+      const stats = await fs.lstat(path).catch(() => undefined);
+      if (!stats?.isFile()) {
+        diagnostics.push(
+          diagnostic(
+            path,
+            "unsafe-resource",
+            "Skill resource changed or could not be read during validation.",
+          ),
+        );
+        continue;
+      }
       if (stats.size > MAX_SKILL_BUNDLE_FILE_BYTES) {
         diagnostics.push(
           diagnostic(

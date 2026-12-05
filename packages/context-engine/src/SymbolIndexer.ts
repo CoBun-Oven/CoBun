@@ -161,6 +161,7 @@ export const SymbolEntrySchema = z.object({
 
 export const FileIndexSchema = z.object({
   mtime: z.number().finite().nonnegative(),
+  ctime: z.number().finite().nonnegative().optional(),
   size: z.number().int().nonnegative().optional(),
   symbols: z.array(SymbolEntrySchema).max(50_000),
   imports: z.array(z.string().max(4096)).max(20_000).optional(),
@@ -403,7 +404,6 @@ export class SymbolIndexer {
         "**/.gradle/**",
         "**/.rustup/**",
         "**/.cobun/**",
-        "**/.orbit/**",
       ];
       const ignorePatterns = Array.from(
         new Set([...userIgnores, ...defaultSystemIgnores]),
@@ -465,12 +465,7 @@ export class SymbolIndexer {
       let gitFiles: Set<string> | null = null;
       try {
         const stdout = await listGitWorkspaceFiles(this.cwd);
-        gitFiles = new Set(
-          stdout
-            .split(/\r?\n/)
-            .map((f) => f.trim())
-            .filter(Boolean),
-        );
+        gitFiles = new Set(stdout.split("\0").filter(Boolean));
       } catch {
         // Not a git repo or git not installed/available
       }
@@ -506,7 +501,9 @@ export class SymbolIndexer {
           const mtime = stats.mtimeMs;
           const cached = indexData.files[relativePath];
 
-          if (cached && cached.mtime === mtime && cached.size === stats.size) {
+          if (
+            cached?.mtime === mtime && cached.ctime === stats.ctimeMs && cached.size === stats.size
+          ) {
             continue;
           }
 
@@ -570,6 +567,7 @@ export class SymbolIndexer {
 
           indexData.files[relativePath] = {
             mtime,
+            ctime: stats.ctimeMs,
             size: stats.size,
             symbols,
             imports,
@@ -1045,7 +1043,7 @@ function listGitWorkspaceFiles(cwd: string): Promise<string> {
   return new Promise((resolvePromise, reject) => {
     execFile(
       "git",
-      ["ls-files", "--cached", "--others", "--exclude-standard"],
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
       {
         ...HIDDEN_CHILD_PROCESS_OPTIONS,
         cwd,

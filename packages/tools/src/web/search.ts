@@ -1,3 +1,4 @@
+import { resolveWebSearchProvider } from "@cobun-oven/config";
 import { executeDeepSeekWeb } from "./DeepSeekWeb.js";
 import { z } from "zod";
 import { readResponseTextWithinLimit } from "@cobun-oven/shared";
@@ -36,6 +37,7 @@ const SearxngResultSchema = z.object({
   link: z.string().optional(),
   content: z.string().optional(),
   snippet: z.string().optional(),
+  publishedDate: z.string().nullish().catch(undefined),
 });
 
 const TavilyResultSchema = z.object({
@@ -43,6 +45,7 @@ const TavilyResultSchema = z.object({
   url: z.string(),
   content: z.string().optional(),
   snippet: z.string().optional(),
+  published_date: z.string().nullish().catch(undefined),
 });
 
 const WeatherScalarSchema = z.union([z.string(), z.number(), z.null()]);
@@ -78,6 +81,7 @@ interface SearchResult {
 }
 
 interface SearchStrategy {
+  backend: "searxng" | "local-searxng" | "tavily" | "news-rss" | "bing" | "duckduckgo";
   name: string;
   url: string;
   priority: number;
@@ -112,6 +116,8 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
     "Search the live web for current documentation, API usage, technical references, weather, or news. Resolve today/tomorrow/yesterday/latest against the Runtime Context date before forming the query. Weather queries use a direct no-key Open-Meteo data source first, then configured SearXNG/Tavily/Bing/DuckDuckGo backends as fallback.";
   inputSchema = WebSearchInputSchema;
   risk = "network" as const;
+
+  public constructor(private readonly mode: "chat" | "task" = "chat") {}
 
   private normalizeBaseUrl(url: string): string {
     return url.replace(/(?<!\/)\/+$/, "");
@@ -151,9 +157,16 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
     const seen = new Set<string>();
     const deduped: SearchResult[] = [];
     for (const result of results) {
-      if (!result.link || seen.has(result.link)) continue;
-      seen.add(result.link);
-      deduped.push(result);
+      let link = result.link;
+      if (this.mode === "task") {
+        if (!URL.canParse(link)) continue;
+        const url = new URL(link);
+        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
+        link = url.href;
+      }
+      if (!link || seen.has(link)) continue;
+      seen.add(link);
+      deduped.push(link === result.link ? result : { ...result, link });
       if (deduped.length >= maxResults) break;
     }
     return deduped;
@@ -470,6 +483,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
   ): Promise<T> {
     const timeout = this.makeTimeoutSignal(ctx.abortSignal, timeoutMs);
     try {
+      timeout.signal.throwIfAborted();
       const response = await fetch(url.toString(), {
         headers: {
           "User-Agent": "CoBun/0.1 (+https://github.com/CoBun-Oven/CoBun)",
@@ -891,6 +905,9 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
         title: this.cleanText(result.title),
         link: result.url || result.link || "",
         snippet: this.cleanText(result.content || result.snippet || ""),
+        publishedAt: this.mode === "task"
+          ? this.parsePublicationDate(result.publishedDate)
+          : undefined,
       }))
       .filter((result: SearchResult) => result.title && result.link);
   }
@@ -904,8 +921,16 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
         title: this.cleanText(result.title),
         link: result.url,
         snippet: this.cleanText(result.content || result.snippet || ""),
+        publishedAt: this.mode === "task"
+          ? this.parsePublicationDate(result.published_date)
+          : undefined,
       }))
       .filter((result: SearchResult) => result.title && result.link);
+  }
+
+  private parsePublicationDate(value: string | null | undefined): string | undefined {
+    const date = value ? Date.parse(value) : NaN;
+    return Number.isFinite(date) ? new Date(date).toISOString() : undefined;
   }
 
   private makeTimeoutSignal(
@@ -936,22 +961,22 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
   private buildStrategies(
     input: WebSearchInput,
     ctx: ToolContext,
+    provider: string,
   ): SearchStrategy[] {
     const query = input.query;
     const config = ctx.config?.tools?.webSearch;
-    const provider = process.env.COBUN_WEB_SEARCH_PROVIDER || config?.provider || "auto";
     const timeoutMs = this.resolveTimeoutMs(ctx);
     const maxResults = this.resolveMaxResults(input, ctx);
     const strategies: SearchStrategy[] = [];
 
-    const configuredSearxngUrls = [
+    const configuredSearxngUrls = new Set([
       ...(config?.searxngUrls || []),
       ...this.envList("COBUN_SEARXNG_URL", "SEARXNG_URL"),
-    ];
+    ].map(url => this.normalizeBaseUrl(url)));
     const localSearxngUrls = process.env.COBUN_DISABLE_LOCAL_SEARXNG === "1"
       ? []
       : ["http://127.0.0.1:8888", "http://localhost:8888"];
-    const searxngUrls = [...configuredSearxngUrls, ...localSearxngUrls];
+    const searxngUrls = new Set([...configuredSearxngUrls, ...localSearxngUrls]);
 
     if (
       (provider === "auto" || provider === "bing")
@@ -975,6 +1000,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
         hasChinese ? "CN:zh-Hans" : "US:en",
       );
       strategies.push({
+        backend: "news-rss",
         name: isGenericNewsQuery
           ? "Google News Top Stories"
           : "Google News RSS",
@@ -990,15 +1016,19 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
     }
 
     if (provider === "auto" || provider === "searxng") {
-      for (const baseUrl of searxngUrls) {
-        const normalized = this.normalizeBaseUrl(baseUrl);
-        const isLocal = normalized.includes("127.0.0.1") || normalized.includes("localhost");
+      for (const normalized of searxngUrls) {
+        const isConfigured = configuredSearxngUrls.has(normalized);
+        const origin = URL.canParse(normalized) ? new URL(normalized) : undefined;
+        const isLocal = ["127.0.0.1", "localhost", "[::1]"].includes(origin?.hostname ?? "");
         strategies.push({
-          name: `SearXNG (${normalized})`,
+          backend: isConfigured ? "searxng" : "local-searxng",
+          name: `SearXNG (${
+            this.mode === "task" ? origin?.host ?? "configured endpoint" : normalized
+          })`,
           url: `${normalized}/search?q=${
             encodeURIComponent(query)
           }&format=json&language=auto&safesearch=0`,
-          priority: isLocal && configuredSearxngUrls.length === 0 ? 1 : 0,
+          priority: isLocal && configuredSearxngUrls.size === 0 ? 1 : 0,
           userAgent: "CoBun/0.1 (+https://github.com/CoBun-Oven/CoBun)",
           parser: (body) => this.limitResults(this.parseSearxngResults(body), maxResults),
           timeoutMs: isLocal
@@ -1015,6 +1045,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
       || "https://api.tavily.com/search";
     if ((provider === "auto" || provider === "tavily") && tavilyApiKey) {
       strategies.push({
+        backend: "tavily",
         name: "Tavily",
         url: tavilyBaseUrl,
         priority: 0,
@@ -1027,6 +1058,9 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
           query,
           max_results: maxResults,
           search_depth: "basic",
+          ...(this.mode === "task" && this.requiresFreshNews(query)
+            ? { topic: "news", include_published_date: true }
+            : {}),
           include_answer: false,
           include_raw_content: false,
         }),
@@ -1038,6 +1072,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
     if (provider === "auto" || provider === "bing") {
       const bingBase = process.env.COBUN_BING_SEARCH_URL || "https://www.bing.com/search";
       strategies.push({
+        backend: "bing",
         name: "Bing HTML",
         url: `${bingBase}?q=${encodeURIComponent(query)}&setlang=zh-CN`,
         priority: provider === "auto" ? 1 : 0,
@@ -1054,6 +1089,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
         || "https://lite.duckduckgo.com/lite/";
       strategies.push(
         {
+          backend: "duckduckgo",
           name: "DuckDuckGo HTML",
           url: `${duckHtmlBase}?q=${encodeURIComponent(query)}`,
           priority: provider === "auto" ? 1 : 0,
@@ -1063,6 +1099,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
           timeoutMs,
         },
         {
+          backend: "duckduckgo",
           name: "DuckDuckGo Lite",
           url: `${duckLiteBase}?q=${encodeURIComponent(query)}`,
           priority: provider === "auto" ? 1 : 0,
@@ -1076,10 +1113,31 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
     return strategies;
   }
 
+  /** Keep selected backends in order, with public HTML engines racing only in automatic mode. */
+  private taskSearchGroups(
+    strategies: SearchStrategy[],
+    provider: string,
+    fallbacks: readonly string[],
+  ): SearchStrategy[][] {
+    const searxng = strategies.some(strategy => strategy.backend === "searxng")
+      ? "searxng"
+      : "local-searxng";
+    const tiers = provider === "auto"
+      ? [["searxng"], ["tavily"], ["local-searxng"], ["news-rss"], ["bing", "duckduckgo"]]
+      : Array.from(
+        new Set([provider, ...fallbacks]),
+        backend => [backend === "searxng" ? searxng : backend],
+      );
+    return tiers
+      .map(tier => strategies.filter(strategy => tier.includes(strategy.backend)))
+      .filter(group => group.length > 0);
+  }
+
   private async runSearchStrategy(
     strategy: SearchStrategy,
     ctx: ToolContext,
     groupSignal?: AbortSignal,
+    groupTimeoutMs = strategy.timeoutMs,
   ): Promise<
     | { ok: true; strategy: SearchStrategy; results: SearchResult[] }
     | { ok: false; error: string }
@@ -1087,8 +1145,13 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
     const parentSignal = ctx.abortSignal && groupSignal
       ? AbortSignal.any([ctx.abortSignal, groupSignal])
       : (ctx.abortSignal ?? groupSignal);
-    const timeout = this.makeTimeoutSignal(parentSignal, strategy.timeoutMs);
+    const timeout = this.makeTimeoutSignal(
+      parentSignal,
+      Math.min(strategy.timeoutMs, groupTimeoutMs),
+    );
+    let responseReceived = false;
     try {
+      timeout.signal.throwIfAborted();
       const response = await fetch(strategy.url, {
         method: strategy.method || "GET",
         headers: {
@@ -1098,12 +1161,19 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
         body: strategy.body,
         signal: timeout.signal,
       });
+      responseReceived = true;
 
       if (response.status !== 200) {
         await response.body?.cancel().catch(() => undefined);
+        const hint =
+          ["searxng", "local-searxng"].includes(strategy.backend) && response.status === 403
+            ? ". Check access and that the SearXNG JSON format is enabled"
+            : "";
         return {
           ok: false,
-          error: `${strategy.name} status ${response.status}: ${response.statusText}`,
+          error: this.mode === "task"
+            ? `${strategy.name} returned HTTP ${response.status}${hint}`
+            : `${strategy.name} status ${response.status}: ${response.statusText}`,
         };
       }
 
@@ -1112,15 +1182,23 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
         SEARCH_PAGE_RESPONSE_MAX_BYTES,
         `${strategy.name} response`,
       );
+      timeout.signal.throwIfAborted();
       const results = strategy.parser(body);
       if (results.length === 0) {
         return { ok: false, error: `${strategy.name} returned 0 results` };
       }
       return { ok: true, strategy, results };
     } catch (error: unknown) {
+      const reason = this.mode === "task"
+        ? timeout.signal.aborted
+          ? "timed out"
+          : responseReceived
+          ? "returned an unreadable response"
+          : "could not be reached"
+        : `error: ${error instanceof Error ? error.message : String(error)}`;
       return {
         ok: false,
-        error: `${strategy.name} error: ${error instanceof Error ? error.message : String(error)}`,
+        error: `${strategy.name} ${reason}`,
       };
     } finally {
       timeout.cleanup();
@@ -1129,52 +1207,94 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
 
   async execute(
     input: WebSearchInput,
-    _ctx: ToolContext,
+    context: ToolContext,
   ): Promise<ToolResult<string>> {
-    const maxResults = this.resolveMaxResults(input, _ctx);
-    if (
-      (process.env.COBUN_WEB_SEARCH_PROVIDER
-        || _ctx.config?.tools.webSearch.provider) === "deepseek"
+    const config = context.config?.tools.webSearch;
+    const provider = resolveWebSearchProvider(context.config, this.mode);
+    const task = this.mode === "task";
+    const maxResults = this.resolveMaxResults(input, context);
+    const fallbacks = task ? config?.fallbackProviders ?? [] : [];
+    const deepseek = provider === "deepseek";
+    const request = { operation: "search" as const, query: input.query, count: maxResults };
+    if (deepseek && fallbacks.length === 0) return executeDeepSeekWeb(request, context);
+
+    const timeoutMs = this.resolveTimeoutMs(context);
+    const deadline = task ? performance.now() + timeoutMs : Infinity;
+    const cancelled = (): ToolResult<string> => ({
+      ok: false,
+      error: "Web search was cancelled.",
+      failure: { code: "cancelled", message: "Web search was cancelled.", retryable: false },
+    });
+    if (task && context.abortSignal?.aborted) return cancelled();
+    if (!task || (provider === "auto" && this.isWeatherQuery(input.query))) {
+      const weatherTimeout = task
+        ? this.makeTimeoutSignal(context.abortSignal, Math.floor(timeoutMs / 3))
+        : undefined;
+      try {
+        const weatherContext = weatherTimeout
+          ? { ...context, abortSignal: weatherTimeout.signal }
+          : context;
+        const weatherResult = await this.tryOpenMeteoWeather(input, weatherContext, maxResults);
+        if (task && context.abortSignal?.aborted) return cancelled();
+        if (weatherResult) return weatherResult;
+      } finally {
+        weatherTimeout?.cleanup();
+      }
+    }
+
+    const strategies = this.buildStrategies(input, context, task ? "auto" : provider);
+    const groups = task
+      ? this.taskSearchGroups(strategies, provider, fallbacks)
+      : Array.from(new Set(strategies.map(strategy => strategy.priority)))
+        .sort((a, b) => a - b)
+        .map(priority => strategies.filter(strategy => strategy.priority === priority));
+    const errors: string[] = [];
+    let primaryMetadata: ToolResult<string>["metadata"];
+    if (deepseek) {
+      const result = await executeDeepSeekWeb(request, context, {
+        requestTimeoutMs: Math.max(
+          1,
+          Math.floor((deadline - performance.now()) / (groups.length + 1)),
+        ),
+      });
+      if (context.abortSignal?.aborted) return { ...cancelled(), metadata: result.metadata };
+      const { searchResultCount, ...usage } = result.metadata ?? {};
+      if (groups.length === 0 || (result.ok && searchResultCount !== 0)) return result;
+      primaryMetadata = usage;
+      errors.push(result.error ?? "DeepSeek returned no results");
+    } else if (
+      task && provider !== "auto" && this.taskSearchGroups(strategies, provider, []).length === 0
     ) {
-      return executeDeepSeekWeb(
-        { operation: "search", query: input.query, count: maxResults },
-        _ctx,
+      errors.push(
+        provider === "tavily"
+          ? `Tavily needs ${config?.tavilyApiKeyEnv ?? "TAVILY_API_KEY"}.`
+          : "The selected search backend is not configured or supported.",
       );
     }
-    const weatherResult = await this.tryOpenMeteoWeather(
-      input,
-      _ctx,
-      maxResults,
-    );
-    if (weatherResult) return weatherResult;
-
-    const strategies = this.buildStrategies(input, _ctx);
-
-    const errors: string[] = [];
-    if (strategies.length === 0) {
+    if (groups.length === 0) {
       return {
         ok: false,
-        error:
-          "No web search backend is available. Configure tools.webSearch.searxngUrls, COBUN_SEARXNG_URL, TAVILY_API_KEY, or set provider to duckduckgo.",
+        error: task
+          ? errors[0] ?? "No Task search backend is configured."
+          : "No web search backend is available. Configure tools.webSearch.searxngUrls, COBUN_SEARXNG_URL, TAVILY_API_KEY, or set provider to duckduckgo.",
       };
     }
 
-    const priorities = Array.from(
-      new Set(strategies.map((strategy) => strategy.priority)),
-    ).sort((a, b) => a - b);
-
-    for (const priority of priorities) {
-      const group = strategies.filter(
-        (strategy) => strategy.priority === priority,
-      );
+    for (const [index, group] of groups.entries()) {
+      if (task && context.abortSignal?.aborted)
+        return { ...cancelled(), metadata: primaryMetadata };
+      const remainingMs = deadline - performance.now();
+      if (remainingMs <= 0) break;
+      const groupTimeoutMs = Math.max(1, Math.floor(remainingMs / (groups.length - index)));
       const groupController = new AbortController();
       try {
         const candidate = await Promise.any(
           group.map(async (strategy) => {
             const outcome = await this.runSearchStrategy(
               strategy,
-              _ctx,
+              context,
               groupController.signal,
+              groupTimeoutMs,
             );
             if (!outcome.ok) throw new Error(outcome.error);
             const quality = this.scoreSearchQuality(
@@ -1191,7 +1311,8 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
             return { ...outcome, quality };
           }),
         );
-        groupController.abort();
+        if (task && context.abortSignal?.aborted)
+          return { ...cancelled(), metadata: primaryMetadata };
         const { strategy, results, quality } = candidate;
         const formatted = results
           .map(
@@ -1207,13 +1328,17 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
         return {
           ok: true,
           data: formatted,
+          metadata: primaryMetadata,
           display:
             `Web search returned ${results.length} results via ${strategy.name} (quality: ${quality.label}, score=${
               quality.score.toFixed(2)
-            }, matchedTerms=${quality.matchedTerms}/${quality.queryTerms}, snippets=${quality.withSnippets}, freshResults=${quality.freshResults}).`,
+            }, matchedTerms=${quality.matchedTerms}/${quality.queryTerms}, snippets=${quality.withSnippets}, freshResults=${quality.freshResults}).${
+              task && errors.length > 0 ? ` Used a fallback backend after: ${errors[0]}.` : ""
+            }`,
         };
       } catch (error: unknown) {
-        groupController.abort();
+        if (task && context.abortSignal?.aborted)
+          return { ...cancelled(), metadata: primaryMetadata };
         if (error instanceof AggregateError) {
           for (const reason of error.errors) {
             errors.push(
@@ -1223,14 +1348,21 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
         } else {
           errors.push(error instanceof Error ? error.message : String(error));
         }
+      } finally {
+        groupController.abort();
       }
     }
 
+    const timedOut = task && performance.now() >= deadline;
     return {
       ok: false,
-      error:
-        "Web search could not verify sufficiently relevant, current results. Check the configured search backend or retry with a more specific query."
-        + `\nDiagnostics:\n- ${errors.join("\n- ")}`,
+      metadata: primaryMetadata,
+      error: (timedOut
+        ? `Web search reached its ${
+          timeoutMs / 1000
+        }s total timeout. Check the configured backends.`
+        : "Web search could not verify sufficiently relevant, current results. Check the configured search backend or retry with a more specific query.")
+        + (errors.length ? `\nDiagnostics:\n- ${errors.join("\n- ")}` : ""),
     };
   }
 }

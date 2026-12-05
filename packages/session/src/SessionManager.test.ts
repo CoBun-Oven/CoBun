@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -51,6 +52,40 @@ describe("SessionManager audit persistence", () => {
 
     expect(manager.resumeSession("sess_missing-session-123")).toBeUndefined();
     expect(manager.getActiveSession()).toEqual(active);
+  });
+
+  it("serializes writable session ownership and leaves a live run journal intact", () => {
+    const owner = new SessionManager(tempDir, ".cobun/sessions", true);
+    const contender = new SessionManager(tempDir, ".cobun/sessions", true);
+    try {
+      const session = owner.startNewSession("deepseek", "deepseek-flash");
+      owner.setRunState("running", "tool:web_search");
+      const journal = owner.getRunJournal();
+      expect(() => contender.resumeSession(session.id)).toThrow("already open");
+      expect(() => contender.getSessionStore().deleteSession(session.id)).toThrow("already open");
+      expect(owner.getRunJournal()).toEqual(journal);
+      const lockFile = join(tempDir, ".cobun", "sessions", ".ownership", `${session.id}.sqlite`);
+      const external = spawnSync(process.execPath, [
+        "--input-type=module",
+        "-e",
+        `
+        import { DatabaseSync } from "node:sqlite";
+        const db = new DatabaseSync(process.argv[1]);
+        try { db.exec("BEGIN IMMEDIATE"); }
+        catch (error) { process.exitCode = error.errcode === 5 ? 73 : 1; }
+        finally { db.close(); }
+      `,
+        lockFile,
+      ], { timeout: 5_000 });
+      expect(external.status).toBe(73);
+
+      owner.startNewSession("deepseek", "deepseek-flash");
+      expect(contender.resumeSession(session.id)?.id).toBe(session.id);
+      expect(contender.getRunJournal()?.state).toBe("interrupted");
+    } finally {
+      contender.releaseOwnership();
+      owner.releaseOwnership();
+    }
   });
 
   it("marks an unfinished run as interrupted when the session resumes", () => {
@@ -155,6 +190,37 @@ describe("SessionManager audit persistence", () => {
     });
     resumed.resumeSession(session.id);
     expect(resumed.getHistory()).toHaveLength(2);
+  });
+
+  it("removes only queue entries already persisted as user turns after a crash", () => {
+    const manager = new SessionManager(tempDir);
+    const session = manager.startNewSession("deepseek", "deepseek-flash");
+    const createdAt = new Date().toISOString();
+    const enqueue = (id: string) => manager.enqueueAgentInput({
+      id,
+      text: id,
+      mode: "follow_up",
+      source: "terminal",
+      attachments: [],
+      createdAt,
+    });
+    const accepted = enqueue("input_accepted");
+    const waiting = enqueue("input_waiting");
+    manager.saveHistory([{
+      id: "msg-accepted",
+      role: "user",
+      createdAt,
+      content: [{ type: "text", text: accepted.text }],
+      metadata: { kind: "queued_follow_up", queueId: accepted.id },
+    }]);
+    manager.setRunState("running", "x".repeat(200));
+
+    const resumed = new SessionManager(tempDir);
+    resumed.resumeSession(session.id);
+
+    expect(resumed.getAgentInputQueue()?.items.map(item => item.id)).toEqual([waiting.id]);
+    expect(resumed.getHistory()).toHaveLength(1);
+    expect(resumed.getRecoveryReport()?.previousPhase).toBe("x".repeat(200));
   });
 
   it("does not duplicate completed tool results during recovery", () => {

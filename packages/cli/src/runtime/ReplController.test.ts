@@ -12,6 +12,7 @@ import { join } from "path";
 import type http from "http";
 import {
   formatScreenReaderHeader,
+  formatTerminalRunSummary,
   ReplController,
   shouldUseFullscreenTui,
 } from "./ReplController.js";
@@ -91,6 +92,30 @@ describe("ReplController Instantiation and Completer Tests", () => {
     expect(header).toContain("Session: sess_123");
     expect(header).toContain("Model: deepseek-v4-pro");
     expect(header).not.toMatch(/\x1b/);
+  });
+
+  it("shows verification evidence and labels file counts as session totals", () => {
+    expect(formatTerminalRunSummary({
+      status: "completed",
+      sessionId: "session",
+      attempts: 1,
+      receipt: {
+        modifiedFiles: ["src/main.ts"],
+        verification: "not_run",
+        usage: { inputTokens: 20, cacheReadTokens: 0, outputTokens: 10 },
+        cost: { known: false, usd: null },
+      },
+    }, "en")).toBe("✔ Completed · 1 modified file in session · Verification not run");
+  });
+
+  it("distinguishes a paused run from success", () => {
+    expect(formatTerminalRunSummary({
+      status: "aborted",
+      sessionId: "session",
+      attempts: 2,
+      reason: "iteration_limit",
+      message: "Resume the session to continue.",
+    }, "en")).toBe("● Paused · Resume the session to continue.");
   });
 
   it("should instantiate ReplController successfully", () => {

@@ -84,6 +84,80 @@ describe("FullscreenTui prompt interactions", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps multiline paste in the draft until an explicit Enter", async () => {
+    const tui = createTui();
+    const result = tui.askInput();
+    press("", { name: "paste-start" });
+    typeText("第一行");
+    press("\r", { name: "return" });
+    press("\n", { name: "enter" });
+    press("\t", { name: "tab" });
+    typeText("第二行");
+    press("\r", { name: "return" });
+    press("\u0003", { name: "c", ctrl: true });
+    press("", { name: "paste-end" });
+    expect(process.stdin.listenerCount("keypress")).toBe(1);
+    press("", { name: "return" });
+    await expect(result).resolves.toBe("第一行\n\t第二行\n");
+  });
+
+  it("cancels the active run and keeps a partially typed follow-up", async () => {
+    const tui = createTui();
+    const abort = vi.fn();
+    tui.setActiveRunnable({ abort });
+    tui.startThinkingInput();
+    typeText("draft after the run");
+    press("", { name: "c", ctrl: true });
+    expect(abort).toHaveBeenCalledOnce();
+    tui.stopThinkingInput();
+    tui.setActiveRunnable(null);
+
+    const result = tui.askInput();
+    press("", { name: "return" });
+    await expect(result).resolves.toBe("draft after the run");
+  });
+
+  it("gives confirmations exclusive use of Enter during an active run", async () => {
+    const tui = createTui();
+    const submit = vi.fn(() => true);
+    tui.setActiveInputHandler(submit);
+    tui.startThinkingInput();
+    typeText("queued draft");
+    const result = tui.showPrompt({ type: "confirm", message: "Continue?" });
+    press("", { name: "return" });
+    await expect(result).resolves.toBe(true);
+    expect(submit).not.toHaveBeenCalled();
+    press("", { name: "return" });
+    expect(submit).toHaveBeenCalledWith("queued draft");
+    tui.stopThinkingInput();
+  });
+
+  it("finishes collecting a paste after the active run completes", async () => {
+    const tui = createTui();
+    tui.startThinkingInput();
+    press("", { name: "paste-start" });
+    typeText("first line");
+
+    tui.stopThinkingInput();
+    const result = tui.askInput();
+    press("\r", { name: "return" });
+    typeText("second line");
+    press("", { name: "paste-end" });
+    press("\r", { name: "return" });
+
+    await expect(result).resolves.toBe("first line\nsecond line");
+  });
+
+  it("deletes a joined emoji as a single character in the composer", async () => {
+    const tui = createTui();
+    const result = tui.askInput();
+    typeText("e\u0301👨‍👩‍👧‍👦x");
+    press("", { name: "left" });
+    press("", { name: "backspace" });
+    press("", { name: "return" });
+    await expect(result).resolves.toBe("e\u0301x");
+  });
+
   it("filters select options and resolves the visible selection on enter", async () => {
     const tui = createTui();
 
@@ -328,9 +402,11 @@ describe("FullscreenTui prompt interactions", () => {
     typeText("line one");
     press("", { name: "j", ctrl: true });
     typeText("line two");
+    press("\n", { name: "enter" });
+    typeText("line three");
     press("", { name: "return" });
 
-    await expect(result).resolves.toBe("line one\nline two");
+    await expect(result).resolves.toBe("line one\nline two\nline three");
   });
 
   it("keeps the same composer session when Enter is pressed without input", async () => {

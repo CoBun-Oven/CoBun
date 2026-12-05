@@ -52,6 +52,7 @@ import type {
 } from "./types.js";
 import { redactAuditJson, redactAuditText, sanitizeAuditValue } from "./auditSerialization.js";
 import { SessionHistoryCache } from "./SessionHistoryCache.js";
+import { SessionOwnership } from "./SessionOwnership.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
@@ -282,6 +283,7 @@ function cloneSessionEvents(events: readonly SessionEvent[]): SessionEvent[] {
 }
 
 export class SessionStore {
+  public readonly ownership = new SessionOwnership(() => this.resolveSessionRoot());
   private readonly cwd: string;
   private readonly sessionRootPath: string;
   private readonly historyJournalWrites = new Map<string, number>();
@@ -297,7 +299,7 @@ export class SessionStore {
     this.sessionRootPath = sessionRootPath.trim();
   }
 
-  public createSession(provider: string, model: string): Session {
+  public createSession(provider: string, model: string, claimOwnership = false): Session {
     const creationInput = SessionCreationInputSchema.parse({ provider, model });
     const sessionRoot = this.resolveSessionRoot();
     ensurePrivateDirectory(sessionRoot);
@@ -318,12 +320,14 @@ export class SessionStore {
     });
 
     try {
+      if (claimOwnership) this.ownership.claimSession(id);
       writeJsonAtomically(
         join(directory, "session.json"),
         session,
         SessionSchema,
       );
     } catch (error: unknown) {
+      if (claimOwnership) this.ownership.releaseSession(id);
       try {
         rmSync(directory, { recursive: true, force: true });
       } catch {
@@ -879,9 +883,8 @@ export class SessionStore {
   public deleteSession(id: string): void {
     SessionIdSchema.parse(id);
     const dir = this.resolveSessionDirectory(id);
-    if (existsSync(dir)) {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    if (existsSync(dir))
+      this.ownership.withSessionOwnership(id, () => rmSync(dir, { recursive: true, force: true }));
     this.eventCache.delete(id);
     this.historyCache.invalidate(join(dir, "history.json"));
     this.historyJournalWrites.delete(id);

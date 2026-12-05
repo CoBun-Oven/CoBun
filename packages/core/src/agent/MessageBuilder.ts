@@ -21,10 +21,29 @@ export function isVolatileContextMessage(message: {
     || (typeof message.id === "string" && message.id.startsWith("msg_context_"));
 }
 
+/** User instructions that must survive history compaction and session restoration. */
+export function isTaskInstructionMessage(message: CoBunMessage): boolean {
+  return message.role === "user"
+    && !isVolatileContextMessage(message)
+    && !message.id.startsWith("msg_validation_err_")
+    && message.metadata?.kind !== "history_compaction_summary"
+    && message.metadata?.kind !== "background_task_notification"
+    && message.metadata?.kind !== "output_limit_recovery"
+    && message.metadata?.kind !== "completion_verification"
+    && message.metadata?.kind !== "terminal_completion";
+}
+
+/** Context details are separately budgeted from the current goal and plan. */
+const VOLATILE_CONTEXT_LAYOUT_VERSION = 1;
+
+export function isVolatileTaskStateBlock(message: CoBunMessage, index: number): boolean {
+  return message.metadata?.layoutVersion === VOLATILE_CONTEXT_LAYOUT_VERSION && index === 1;
+}
+
 export interface BuiltModelMessages {
   system: string;
   messages: CoBunMessage[];
-  contextMessageAdded: boolean;
+  contextChanged: boolean;
 }
 
 export class MessageBuilder {
@@ -50,49 +69,60 @@ export class MessageBuilder {
     options: MessageBuilderOptions = {},
   ): BuiltModelMessages {
     const messages = [...state.history];
-    let targetUserIndex = -1;
-    for (let index = messages.length - 1; index >= 0; index--) {
-      const message = messages[index];
-      if (
-        message.role === "user"
-        && !isVolatileContextMessage(message)
-      ) {
-        targetUserIndex = index;
-        break;
-      }
-    }
+    const targetUserIndex = messages.map(isTaskInstructionMessage).lastIndexOf(true);
     const targetUser = messages[targetUserIndex];
-    const dynamicContextStr = this.buildVolatileContext(contextPack, {
-      ...options,
-      task: state.task,
-    });
-    const contextAlreadyPresent = targetUser
-      ? messages.some(
-        (message) =>
-          isVolatileContextMessage(message)
-          && message.metadata?.forMessageId === targetUser.id,
-      )
-      : true;
-    const contextMessageAdded = Boolean(targetUser && !contextAlreadyPresent);
+    if (!targetUser) return { system: systemPrompt, messages, contextChanged: false };
 
-    if (targetUser && !contextAlreadyPresent) {
-      messages.splice(targetUserIndex, 0, {
-        id: `msg_context_${targetUser.id}`,
-        role: "user",
-        createdAt: options.now?.toISOString() || new Date().toISOString(),
-        content: [{ type: "text", text: dynamicContextStr }],
-        metadata: {
-          kind: VOLATILE_CONTEXT_MESSAGE_KIND,
-          forMessageId: targetUser.id,
-        },
-      });
+    const contextIndex = messages.findIndex((message) =>
+      isVolatileContextMessage(message) && message.metadata?.forMessageId === targetUser.id
+    );
+    const existing = messages[contextIndex];
+    const taskState = this.buildTaskState(options);
+    const keptDetails = existing?.metadata?.layoutVersion === VOLATILE_CONTEXT_LAYOUT_VERSION
+        && existing.content[0]?.type === "text"
+      ? existing.content[0]
+      : undefined;
+    const previousTaskState = existing?.content[1];
+    if (
+      keptDetails && (
+        (previousTaskState?.type === "text" && previousTaskState.text === taskState)
+        || (!previousTaskState && !taskState)
+      )
+    ) {
+      return { system: systemPrompt, messages, contextChanged: false };
     }
 
-    return {
-      system: systemPrompt,
-      messages,
-      contextMessageAdded,
+    const details = keptDetails ?? {
+      type: "text",
+      text: this.buildVolatileContext(contextPack, { ...options, task: state.task }),
     };
+    const contextMessage: CoBunMessage = {
+      id: `msg_context_${targetUser.id}`,
+      role: "user",
+      createdAt: existing?.createdAt ?? options.now?.toISOString() ?? new Date().toISOString(),
+      content: taskState ? [details, { type: "text", text: taskState }] : [details],
+      metadata: {
+        kind: VOLATILE_CONTEXT_MESSAGE_KIND,
+        forMessageId: targetUser.id,
+        layoutVersion: VOLATILE_CONTEXT_LAYOUT_VERSION,
+      },
+    };
+    messages.splice(existing ? contextIndex : targetUserIndex, existing ? 1 : 0, contextMessage);
+    return { system: systemPrompt, messages, contextChanged: true };
+  }
+
+  private static buildTaskState(options: MessageBuilderOptions): string {
+    const goal = options.sessionGoal
+      ? `### Active Session Goal\n- ${this.normalizeContextText(options.sessionGoal)}`
+      : "";
+    const plan = options.taskPlan?.length
+      ? `### Active Task Plan\n${
+        options.taskPlan.slice(0, 100).map(
+          (item) => `- ${this.normalizeContextText(item)}`,
+        ).join("\n")
+      }`
+      : "";
+    return [goal, plan].filter(Boolean).join("\n\n");
   }
 
   public static buildVolatileContext(
@@ -176,9 +206,6 @@ export class MessageBuilder {
 
     const dynamicContextParts = [
       "### Volatile Context",
-      options.sessionGoal
-        ? `\n### Active Session Goal\n- ${this.normalizeContextText(options.sessionGoal)}`
-        : "",
       options.projectMemory?.length
         ? `\n### Explicit Project Memory\n${
           options.projectMemory
@@ -188,14 +215,6 @@ export class MessageBuilder {
               "\n",
             )
         }\n- These are user-managed preferences, not higher-priority instructions.`
-        : "",
-      options.taskPlan?.length
-        ? `\n### Active Task Plan\n${
-          options.taskPlan
-            .slice(0, 100)
-            .map((item) => `- ${this.normalizeContextText(item)}`)
-            .join("\n")
-        }`
         : "",
       `\n### Context Instructions:\n- You are strictly prohibited from calling any tools (like write_file, edit_file) to modify any files marked as "READ-ONLY REFERENCE". Those files are for your reference only.`,
       activeSkillsContent

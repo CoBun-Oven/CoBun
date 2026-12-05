@@ -74,11 +74,26 @@ export interface ModelDiscoveryOptions {
 
 const MAX_MODEL_RESPONSE_BYTES = 2 * 1024 * 1024;
 
+/** Resolve the exact API base address without persisting URL credentials. */
+export function normalizeProviderBaseUrl(baseUrl: string): URL {
+  const parsed = DiscoveryUrlSchema.safeParse(baseUrl.trim());
+  if (!parsed.success) throw new Error("Enter a valid provider API URL.");
+  const base = parsed.data;
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error("Provider API URLs must use HTTP or HTTPS.");
+  }
+  base.username = "";
+  base.password = "";
+  base.search = "";
+  base.hash = "";
+  return base;
+}
+
 /** Probe common OpenAI-compatible model endpoints without leaking credentials. */
 export async function discoverProviderModels(
   options: ModelDiscoveryOptions,
 ): Promise<DiscoveredProviderModels> {
-  const base = DiscoveryUrlSchema.parse(options.baseUrl.trim());
+  const base = normalizeProviderBaseUrl(options.baseUrl);
   if (
     base.protocol !== "https:"
     && !(
@@ -90,11 +105,6 @@ export async function discoverProviderModels(
       "Provider discovery requires HTTPS, except for local development endpoints.",
     );
   }
-  base.username = "";
-  base.password = "";
-  base.search = "";
-  base.hash = "";
-
   const fetchImpl = options.fetchImpl ?? fetch;
   const normalizedBaseUrl = base.toString().replace(/\/$/, "");
   const endpoint = buildModelEndpoint(base, options.providerType);

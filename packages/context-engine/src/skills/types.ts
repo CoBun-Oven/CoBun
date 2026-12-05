@@ -24,6 +24,7 @@ export type SkillDiagnosticCode =
   | "unknown-keys"
   | "duplicate-skill"
   | "unreadable-directory"
+  | "empty-skill-directory"
   | "discovery-limit"
   | "oversized-file"
   | "missing-resource"

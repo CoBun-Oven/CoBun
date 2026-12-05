@@ -1,21 +1,34 @@
 import { dataPath } from "@cobun-oven/shared";
 import { z } from "zod";
 import fs from "fs";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import { eventBus } from "../events/EventBus.js";
 import { CheckpointManager } from "@cobun-oven/sandbox";
 import {
   LogTruncator,
-  HIDDEN_CHILD_PROCESS_OPTIONS,
   readBoundedRegularFile,
   redactSecrets,
   resolveSafePath,
+  replacePrivateFileAtomically,
 } from "@cobun-oven/shared";
 
+import { SessionIdSchema } from "@cobun-oven/session";
 import type { ProjectCommandRunner } from "../agent/ProjectCommandExecutor.js";
-const execFilePromise = promisify(execFile);
+import {
+  captureWorkspaceMutationSnapshot,
+  compareWorkspaceMutationSnapshots,
+  type WorkspaceMutationSnapshot,
+} from "../agent/WorkspaceMutationTracker.js";
 const VERIFICATION_CONTRACT_MAX_BYTES = 1_048_576;
+const VERIFICATION_BASELINE_MAX_BYTES = 16 * 1024 * 1024;
+const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
+const VerificationBaselineSchema = z.object({
+  instructionId: z.string().min(1).max(500),
+  snapshot: z.object({
+    fingerprint,
+    paths: z.array(z.string()),
+    pathFingerprints: z.record(z.string(), fingerprint),
+  }),
+});
 
 const VerificationSuitesSchema = z
   .record(z.string().min(1).max(200), z.string().max(20_000))
@@ -49,6 +62,8 @@ export type VerificationContract = z.infer<typeof VerificationContractSchema>;
 
 export class VerificationContractManager {
   private contract: VerificationContract | null = null;
+  private loadError: string | undefined;
+  private baseline?: { snapshot: WorkspaceMutationSnapshot | undefined };
 
   constructor(
     private cwd: string,
@@ -59,40 +74,77 @@ export class VerificationContractManager {
   ) {}
 
   public initialize(): void {
-    if (!this.trusted) return;
-    this.loadContract();
+    this.contract = null;
+    this.loadError = undefined;
+    this.baseline = undefined;
+    if (this.trusted) this.loadContract();
   }
 
   private loadContract(): void {
     const contractPath = dataPath(this.cwd, "verification.json");
-    if (fs.existsSync(contractPath)) {
-      try {
-        const content = readBoundedRegularFile(
-          contractPath,
-          VERIFICATION_CONTRACT_MAX_BYTES,
-        );
-        if (content === undefined) return;
-        const parsed = JSON.parse(content);
-        const validated = VerificationContractSchema.safeParse(parsed);
-        if (validated.success) {
-          this.contract = validated.data;
-        } else {
-          eventBus.emitEvent("warning", {
-            message: `Verification contract validation failed: ${
-              validated.error.issues.map((issue) => issue.message).join("; ")
-            }`,
-          });
-        }
-      } catch (error: unknown) {
-        eventBus.emitEvent("warning", {
-          message: `Verification contract could not be loaded: ${safeFailureOutput(error)}`,
-        });
-      }
+    try {
+      const content = readBoundedRegularFile(contractPath, VERIFICATION_CONTRACT_MAX_BYTES);
+      if (content === undefined) return;
+      this.contract = VerificationContractSchema.parse(JSON.parse(content));
+    } catch (error: unknown) {
+      this.loadError = `Verification contract could not be loaded: ${safeFailureOutput(error)}`;
+      eventBus.emitEvent("warning", { message: this.loadError });
     }
   }
 
   public hasContract(): boolean {
-    return this.contract !== null;
+    const contract = this.contract;
+    return this.loadError !== undefined || Boolean(
+      contract && (
+        Object.values(contract.suites).some((command) => command.trim())
+        || contract.allowedModifiedFiles?.length || contract.requiredFiles?.length
+      ),
+    );
+  }
+
+  /** Keep the original boundary across a pause or crash; older sessions use the full diff. */
+  public async captureRunBaseline(
+    signal?: AbortSignal,
+    instructionId?: string,
+    continuing = false,
+  ): Promise<void> {
+    if (!this.contract?.allowedModifiedFiles?.length) return;
+    const baselinePath = instructionId && resolveSafePath(
+      this.cwd,
+      dataPath(
+        this.cwd,
+        "checkpoints",
+        SessionIdSchema.parse(this.sessionId),
+        "verification-baseline.json",
+      ),
+    );
+    if (continuing) {
+      if (baselinePath) {
+        try {
+          const saved = readBoundedRegularFile(baselinePath, VERIFICATION_BASELINE_MAX_BYTES);
+          const parsed = saved && VerificationBaselineSchema.parse(JSON.parse(saved));
+          if (parsed && parsed.instructionId === instructionId)
+            this.baseline = { snapshot: parsed.snapshot };
+        } catch {
+          // A missing or damaged baseline cannot exempt any changed path.
+        }
+      }
+      return;
+    }
+
+    const snapshot = await captureWorkspaceMutationSnapshot(this.cwd, {
+      signal,
+      timeoutMs: this.commandTimeoutMs,
+      ignoreCoBunState: true,
+    });
+    this.baseline = { snapshot };
+    if (baselinePath) {
+      const serialized = snapshot ? JSON.stringify({ instructionId, snapshot }) : "";
+      replacePrivateFileAtomically(
+        baselinePath,
+        Buffer.byteLength(serialized) <= VERIFICATION_BASELINE_MAX_BYTES ? serialized : "",
+      );
+    }
   }
 
   public getMaxRepairAttempts(): number {
@@ -106,7 +158,8 @@ export class VerificationContractManager {
     success: boolean;
     error?: string;
   }> {
-    if (!this.contract) {
+    if (this.loadError) return { success: false, error: this.loadError };
+    if (!this.contract || !this.hasContract()) {
       return { success: true };
     }
 
@@ -117,7 +170,7 @@ export class VerificationContractManager {
       const suites = this.contract.suites;
       for (const [name, command] of Object.entries(suites)) {
         signal?.throwIfAborted();
-        if (command) {
+        if (command.trim()) {
           eventBus.emitEvent("info", {
             message: redactSecrets(
               `Running verification suite: ${name} (${command})...`,
@@ -151,43 +204,24 @@ export class VerificationContractManager {
         eventBus.emitEvent("info", {
           message: "Checking modified files bounds...",
         });
-        const modifiedFiles: string[] = [];
-        try {
-          const { stdout } = await execFilePromise(
-            "git",
-            ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-            {
-              ...HIDDEN_CHILD_PROCESS_OPTIONS,
-              cwd: this.cwd,
-              timeout: this.commandTimeoutMs,
-              maxBuffer: 1024 * 1024,
-              signal,
-            },
-          );
-          const records = stdout.split("\0").filter(Boolean);
-          for (let index = 0; index < records.length; index++) {
-            const record = records[index];
-            if (record.length < 4) continue;
-            const status = record.slice(0, 2);
-            const file = record.slice(3).replace(/\\/g, "/");
-            if (file && !file.startsWith(".cobun/") && file !== ".cobun") {
-              modifiedFiles.push(file);
-            }
-            if (/[RC]/.test(status)) index++;
-          }
-        } catch (error: unknown) {
-          const message = `Unable to verify modified-file bounds because Git status failed: ${
-            safeFailureOutput(error)
-          }`;
-          eventBus.emitEvent("verification_ended", {
-            success: false,
-            results: { error: message },
-          });
+        const after = await captureWorkspaceMutationSnapshot(this.cwd, {
+          signal,
+          timeoutMs: this.commandTimeoutMs,
+          ignoreCoBunState: true,
+        });
+        if (!after || (this.baseline && !this.baseline.snapshot)) {
+          const message =
+            "Unable to verify modified-file bounds because Git workspace state could not be captured.";
+          eventBus.emitEvent("verification_ended", { success: false, results: { error: message } });
           return { success: false, error: message };
         }
+        const modifiedFiles = this.baseline
+          ? compareWorkspaceMutationSnapshots(this.baseline.snapshot, after)?.paths ?? []
+          : after.paths;
 
         const patterns = this.contract.allowedModifiedFiles;
         for (const file of modifiedFiles) {
+          if (file === ".cobun" || file.startsWith(".cobun/")) continue;
           const matched = patterns.some((pattern) => {
             const escaped = pattern
               .replace(/[.+^${}()|[\]\\]/g, "\\$&")
@@ -223,7 +257,7 @@ export class VerificationContractManager {
         });
         for (const requiredFile of this.contract.requiredFiles) {
           const filePath = resolveSafePath(this.cwd, requiredFile);
-          if (!fs.existsSync(filePath)) {
+          if (!fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) {
             eventBus.emitEvent("verification_ended", {
               success: false,
               results: { missingRequiredFile: requiredFile },

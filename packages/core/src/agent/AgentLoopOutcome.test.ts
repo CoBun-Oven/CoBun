@@ -525,10 +525,9 @@ describe("AgentLoop run outcome", () => {
       queued.id,
     ]);
     expect(loop.removeQueuedInput(second.id)).toBe(true);
-    const next = loop.takeNextQueuedInput();
+    const next = loop.prepareNextQueuedUserTurn();
     expect(next?.id).toBe(queued.id);
-    if (!next) throw new Error("Expected queued input.");
-    loop.prepareQueuedUserTurn(next);
+    expect(loop.getQueuedInputs()).toEqual([]);
     expect(loop.getHistory().at(-1)).toMatchObject({
       role: "user",
       metadata: {

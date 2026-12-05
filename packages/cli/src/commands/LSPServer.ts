@@ -6,8 +6,10 @@ import { readCliVersion } from "../runtime/CliVersion.js";
 
 const MAX_LSP_HEADER_BYTES = 8 * 1024;
 const MAX_LSP_BODY_BYTES = 8 * 1024 * 1024;
+const COMPLETION_CONTEXT_CHARACTERS = 3_000;
 
 const JsonRpcIdSchema = z.union([z.string(), z.number(), z.null()]);
+const CancelRequestParamsSchema = z.object({ id: JsonRpcIdSchema });
 const JSONRPCMessageSchema = z
   .object({
     jsonrpc: z.literal("2.0"),
@@ -178,20 +180,19 @@ function getPrefixSuffix(
   line: number,
   character: number,
 ): { prefix: string; suffix: string } {
-  const lines = text.split(/\r?\n/);
-  if (line < 0 || line >= lines.length) {
-    return { prefix: text, suffix: "" };
+  let start = 0;
+  for (let row = 0; row < line; row++) {
+    const newline = text.indexOf("\n", start);
+    if (newline < 0) return { prefix: text.slice(-COMPLETION_CONTEXT_CHARACTERS), suffix: "" };
+    start = newline + 1;
   }
-
-  const beforeLines = lines.slice(0, line);
-  const currentLine = lines[line];
-  const charIdx = Math.min(character, currentLine.length);
-  const prefix = [...beforeLines, currentLine.substring(0, charIdx)].join("\n");
-  const suffix = [
-    currentLine.substring(charIdx),
-    ...lines.slice(line + 1),
-  ].join("\n");
-  return { prefix, suffix };
+  const newline = text.indexOf("\n", start);
+  const end = newline < 0 ? text.length : newline - Number(text[newline - 1] === "\r");
+  const offset = Math.min(start + character, end);
+  return {
+    prefix: text.slice(Math.max(0, offset - COMPLETION_CONTEXT_CHARACTERS), offset),
+    suffix: text.slice(offset, offset + COMPLETION_CONTEXT_CHARACTERS),
+  };
 }
 
 /** Run the stdio LSP bridge until the client exits or closes stdin. */
@@ -202,6 +203,7 @@ export async function runLSPServer(cwd: string): Promise<void> {
   const version = readCliVersion();
   const autocompleteEngine = new AutocompleteEngine(cwd);
   const documentCache = new Map<string, string>();
+  const completions = new Map<z.infer<typeof JsonRpcIdSchema>, AbortController>();
   let shutdownRequested = false;
 
   await new Promise<void>((resolve) => {
@@ -212,6 +214,7 @@ export async function runLSPServer(cwd: string): Promise<void> {
       process.stdin.off("data", onData);
       process.stdin.off("end", onEnd);
       autocompleteEngine.dispose();
+      completions.clear();
       documentCache.clear();
       resolve();
     };
@@ -244,6 +247,7 @@ export async function runLSPServer(cwd: string): Promise<void> {
             break;
           case "textDocument/didOpen": {
             const params = DidOpenParamsSchema.parse(message.params);
+            autocompleteEngine.cancel(params.textDocument.uri);
             documentCache.set(
               params.textDocument.uri,
               params.textDocument.text,
@@ -252,6 +256,7 @@ export async function runLSPServer(cwd: string): Promise<void> {
           }
           case "textDocument/didChange": {
             const params = DidChangeParamsSchema.parse(message.params);
+            autocompleteEngine.cancel(params.textDocument.uri);
             documentCache.set(
               params.textDocument.uri,
               params.contentChanges.at(-1)?.text || "",
@@ -260,10 +265,17 @@ export async function runLSPServer(cwd: string): Promise<void> {
           }
           case "textDocument/didClose": {
             const params = DidCloseParamsSchema.parse(message.params);
+            autocompleteEngine.cancel(params.textDocument.uri);
             documentCache.delete(params.textDocument.uri);
             break;
           }
           case "textDocument/completion": {
+            const id = message.id;
+            if (id === undefined) break;
+            if (completions.has(id)) {
+              sendError(id, -32600, "A request with this id is already running.");
+              break;
+            }
             const params = CompletionParamsSchema.parse(message.params);
             const documentText = documentCache.get(params.textDocument.uri);
             if (!documentText) {
@@ -275,12 +287,20 @@ export async function runLSPServer(cwd: string): Promise<void> {
               params.position.line,
               params.position.character,
             );
+            const controller = new AbortController();
+            completions.set(id, controller);
             const completion = await autocompleteEngine.autocomplete(
               prefix,
               suffix,
               config,
               params.textDocument.uri,
-            );
+              controller.signal,
+            ).finally(() => completions.delete(id));
+            if (settled) break;
+            if (controller.signal.aborted) {
+              sendError(message.id, -32800, "Completion request cancelled.");
+              break;
+            }
             const trimmed = completion.trim();
             sendRPC({
               jsonrpc: "2.0",
@@ -303,8 +323,14 @@ export async function runLSPServer(cwd: string): Promise<void> {
             });
             break;
           }
+          case "$/cancelRequest": {
+            const { id } = CancelRequestParamsSchema.parse(message.params);
+            completions.get(id)?.abort();
+            break;
+          }
           case "shutdown":
             shutdownRequested = true;
+            autocompleteEngine.dispose();
             sendRPC({ jsonrpc: "2.0", id: message.id, result: null });
             break;
           case "exit":

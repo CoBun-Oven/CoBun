@@ -112,4 +112,27 @@ describe("ProviderProfileStore", () => {
       profiles: [expect.objectContaining({ id: "safe" })],
     });
   });
+
+  it("keeps the previous active profile if a catalog would exceed the storage limit", () => {
+    const store = new ProviderProfileStore({ cobunDir, platform: "linux" });
+    store.upsert(
+      { id: "safe", name: "Safe", config: { type: "openai-compatible" } },
+      { activate: true },
+    );
+    expect(() =>
+      store.upsert(
+        {
+          id: "oversized",
+          name: "Oversized",
+          config: {
+            type: "openai-compatible",
+            models: Array.from({ length: 1000 }, (_, index) => `${index}`.padEnd(1024, "模")),
+          },
+        },
+        { activate: true },
+      )
+    ).toThrow("storage limit");
+    expect(store.read()).toMatchObject({ activeProvider: "safe", profiles: [{ id: "safe" }] });
+    expect(store.get("oversized")).toBeUndefined();
+  });
 });

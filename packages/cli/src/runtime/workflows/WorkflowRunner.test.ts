@@ -7,6 +7,8 @@ import {
   mockTools as vi,
 } from "../../../../../scripts/testing/support.mjs";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { tmpdir } from "os";
 import { join } from "path";
 import { ConfigSchema } from "@cobun-oven/config";
@@ -192,6 +194,35 @@ describe("structured workflow gates and recovery", () => {
     expect(() => store.acquire(false)).toThrow("owner");
     store.acquire(true)();
     store.acquire(false)();
+  });
+
+  it("can acquire the workflow lock after its process is killed", async () => {
+    const store = new WorkflowStore(cwd);
+    store.acquire(false)();
+    const lock = join(cwd, ".cobun", "workflow-runs", "owner.sqlite");
+    const child = spawn(process.execPath, [
+      "--input-type=module",
+      "-e",
+      "import { DatabaseSync } from 'node:sqlite'; "
+      + "const owner = new DatabaseSync(process.argv[1]); owner.exec('BEGIN IMMEDIATE'); "
+      + "console.log('ready'); setInterval(() => {}, 1000);",
+      lock,
+    ], { stdio: ["ignore", "pipe", "inherit"] });
+    const exited = once(child, "exit");
+    try {
+      const ready = await Promise.race([
+        once(child.stdout!, "data"),
+        exited.then(() => {
+          throw new Error("Workflow owner exited before taking its lock.");
+        }),
+      ]);
+      expect(String(ready[0])).toContain("ready");
+      expect(() => store.acquire(true)).toThrow("owner");
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+    store.acquire(true)();
   });
   it.each([
     ".git./config",

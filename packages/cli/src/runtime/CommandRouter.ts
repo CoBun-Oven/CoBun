@@ -1593,10 +1593,8 @@ export class CommandRouter {
         throw new Error("CoBun did not produce a run outcome.");
       }
       while (outcome.status === "completed") {
-        if (typeof this.loop.takeNextQueuedInput !== "function") break;
-        const queuedInput = this.loop.takeNextQueuedInput();
+        const queuedInput = this.loop.prepareNextQueuedUserTurn();
         if (!queuedInput) break;
-        this.loop.prepareQueuedUserTurn(queuedInput);
         ensureSessionTitle(this.loop, queuedInput.text);
         if (this.tui.isActive) {
           this.tui.addUserMessage(queuedInput.text);
@@ -2130,7 +2128,7 @@ export class CommandRouter {
       draft.tools.webSearch.enabled = patch.webSearchEnabled;
     }
     if (patch.webSearchProvider) {
-      draft.tools.webSearch.provider = patch.webSearchProvider;
+      draft.tools.webSearch.taskProvider = patch.webSearchProvider;
     }
     if (typeof patch.webSearchMaxResults === "number") {
       draft.tools.webSearch.maxResults = patch.webSearchMaxResults;
@@ -2219,7 +2217,7 @@ export class CommandRouter {
       this.config.tools.webSearch.enabled = patch.webSearchEnabled;
     }
     if (patch.webSearchProvider) {
-      this.config.tools.webSearch.provider = patch.webSearchProvider;
+      this.config.tools.webSearch.taskProvider = patch.webSearchProvider;
     }
     if (typeof patch.webSearchMaxResults === "number") {
       this.config.tools.webSearch.maxResults = patch.webSearchMaxResults;

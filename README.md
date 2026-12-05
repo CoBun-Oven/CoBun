@@ -25,7 +25,7 @@ Windows · macOS · Linux · English · 简体中文 · 繁體中文
 
 ## Quick start
 
-The new package will be available as `cobun` on npm. In the meantime, [build from source](#develop) and run `node scripts/install-global.mjs` to install the CLI locally.
+Install from [the CoBun GitHub release](https://github.com/CoBun-Oven/CoBun/releases/latest) while npm reviews the package name. To install a development build, [build from source](#develop) and run `node scripts/install-global.mjs`.
 
 You need Node.js 24 or newer and an account or local endpoint for your chosen
 model provider. Git is recommended for richer checkpoints, rollback, and
@@ -33,7 +33,7 @@ isolated agent work; CoBun degrades to filesystem recovery and the main
 workspace when Git is unavailable. Then:
 
 ```bash
-npm install --global cobun
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.0/cobun-4.0.0.tgz
 cobun login
 cd path/to/your/project
 cobun init

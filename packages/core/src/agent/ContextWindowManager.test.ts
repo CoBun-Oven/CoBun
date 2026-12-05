@@ -58,6 +58,42 @@ describe("compactHistoryMessages", () => {
     expect(summary?.metadata?.kind).toBe("history_compaction_summary");
   });
 
+  it("keeps a verbatim active prompt and paired tool results through a long single turn", () => {
+    const prompt = message("user", "Keep Git staging, change only the requested files.", 0);
+    const history = [prompt];
+    for (let index = 1; index <= 8; index++) {
+      const id = `call-${index}`;
+      const assistant = message("assistant", "", index * 2);
+      assistant.content = [{
+        type: "tool_call",
+        toolCall: { id, name: "read_file", arguments: "{}" },
+      }];
+      const result = message("tool", "", index * 2 + 1);
+      result.content = [{
+        type: "tool_result",
+        toolResult: {
+          toolCallId: id,
+          name: "read_file",
+          content: `File heading ${index}\n` + "contents ".repeat(250),
+        },
+      }];
+      history.push(assistant, result);
+    }
+
+    const compacted = compactHistoryMessages(history, { mode: "automatic", compactAtTokens: 1800 });
+
+    expect(compacted.changed).toBe(true);
+    expect(compacted.afterTokens).toBeLessThan(compacted.beforeTokens);
+    expect(compacted.history.find((entry) => entry.id === prompt.id)).toEqual(prompt);
+    const blocks = compacted.history.flatMap((entry) => entry.content);
+    const calls = blocks.flatMap((block) => block.type === "tool_call" ? [block.toolCall.id] : []);
+    const results = blocks.flatMap((block) =>
+      block.type === "tool_result" ? [block.toolResult.toolCallId] : []
+    );
+    expect(results).toEqual(calls);
+    expect(results).toContain("call-8");
+  });
+
   it("omits dropped-history fields when nothing is dropped", () => {
     const result = compactHistoryMessages(
       [message("user", "short", 0), message("assistant", "reply", 1)],

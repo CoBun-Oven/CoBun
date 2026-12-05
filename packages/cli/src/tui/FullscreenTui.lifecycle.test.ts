@@ -92,6 +92,8 @@ describe("FullscreenTui lifecycle", () => {
 
     const terminalWrites = output.join("");
     expect(terminalWrites).toContain("\x1b[?1049h\x1b[6 q");
+    expect(terminalWrites).toContain("\x1b[?2004h");
+    expect(terminalWrites).toContain("\x1b[?2004l");
     expect(terminalWrites).toContain("\x1b[0 q\x1b[?1049l\x1b[0m\x1b[?25h");
     expect(terminalWrites).not.toContain("\x1b7");
     expect(terminalWrites).not.toContain("\x1b8");
@@ -117,6 +119,59 @@ describe("FullscreenTui lifecycle", () => {
 
     expect(output.join("")).toBe(outputAfterStop);
     tui.dispose();
+  });
+
+  it("renders a long draft within the actual rows and columns after a resize", () => {
+    const rows = 9;
+    const columns = 32;
+    const originalRows = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    const originalColumns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    Object.defineProperty(process.stdout, "rows", { configurable: true, value: rows });
+    Object.defineProperty(process.stdout, "columns", { configurable: true, value: columns });
+    try {
+      let frame = "";
+      process.stdout.write = vi.fn((chunk: string | Uint8Array) => {
+        frame = String(chunk);
+        return true;
+      }) as typeof process.stdout.write;
+      const tui = new FullscreenTui(
+        "C:/repo",
+        "model",
+        "test-version",
+        ConfigSchema.parse({ language: "en" }),
+      );
+      const state = tui as unknown as {
+        inputBuffer: string;
+        cursorPosition: number;
+        resolveInput: () => void;
+        getGitSummary: () => { branch: string; added: number; modified: number; deleted: number };
+      };
+      vi.spyOn(state, "getGitSummary").mockReturnValue({
+        branch: "main",
+        added: 0,
+        modified: 0,
+        deleted: 0,
+      });
+      tui.setCoBunUpdateAvailable(false);
+      state.inputBuffer = Array.from({ length: 24 }, (_, index) => `draft-${index}`).join("\n");
+      state.cursorPosition = state.inputBuffer.length;
+      state.resolveInput = vi.fn();
+      tui.isActive = true;
+
+      tui.render(true);
+
+      const lines = stripAnsiCodes(frame).split("\n");
+      expect(lines).toHaveLength(rows);
+      expect(lines.every((line) => line.length < columns)).toBe(true);
+      expect(lines.some((line) => line.includes("draft-23"))).toBe(true);
+      expect(lines.some((line) => line.includes("draft-0"))).toBe(false);
+      tui.dispose();
+    } finally {
+      if (originalRows) Object.defineProperty(process.stdout, "rows", originalRows);
+      else Reflect.deleteProperty(process.stdout, "rows");
+      if (originalColumns) Object.defineProperty(process.stdout, "columns", originalColumns);
+      else Reflect.deleteProperty(process.stdout, "columns");
+    }
   });
 
   it("stores an action link beside its system completion message", () => {
@@ -302,6 +357,41 @@ describe("FullscreenTui lifecycle", () => {
     expect(plain).toContain("/\\___/\\");
     expect(plain).toContain("o.o");
     expect(plain).toContain("♥");
+  });
+
+  it("shows the request model during a run and the current selection after it", () => {
+    let frame = "";
+    process.stdout.write = vi.fn((chunk: string | Uint8Array) => {
+      frame = String(chunk);
+      return true;
+    }) as typeof process.stdout.write;
+    vi.spyOn(process.stdin, "resume").mockImplementation(() => process.stdin);
+    const tui = new FullscreenTui(
+      "C:/repo",
+      "previous",
+      "v4.0.0",
+      ConfigSchema.parse({ language: "en" }),
+    );
+    tui.setCoBunUpdateAvailable(false);
+    let selection = "deepseek-v4-pro";
+    tui.setModelNameGetter(() => selection);
+    tui.isActive = true;
+    try {
+      tui.startThinkingInput();
+      tui.setActiveModelName("deepseek-flash");
+      tui.render(true);
+      expect(stripAnsiCodes(frame)).toMatch(/NORMAL MODE.*deepseek-flash/);
+
+      tui.stopThinkingInput();
+      tui.render(true);
+      expect(stripAnsiCodes(frame)).toMatch(/NORMAL MODE.*deepseek-v4-pro/);
+
+      selection = "new-model";
+      tui.render(true);
+      expect(stripAnsiCodes(frame)).toMatch(/NORMAL MODE.*new-model/);
+    } finally {
+      tui.dispose();
+    }
   });
 
   it("checks the CoBun release once and marks the heart for blinking", async () => {

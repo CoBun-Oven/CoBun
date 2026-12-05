@@ -4,13 +4,9 @@ import type {
   TuiPromptResult,
   TuiPromptType,
 } from "@cobun-oven/tui";
-import {
-  filterPromptOptionIndices,
-  nextCodePointIndex,
-  nextWordIndex,
-  previousCodePointIndex,
-  previousWordIndex,
-} from "./TuiInputHelpers.js";
+import { filterPromptOptionIndices, nextWordIndex, previousWordIndex } from "./TuiInputHelpers.js";
+import { nextGraphemeIndex, previousGraphemeIndex } from "./TerminalText.js";
+import { TuiBracketedPaste } from "./TuiBracketedPaste.js";
 
 export type { TuiPromptConfig, TuiPromptResult } from "@cobun-oven/tui";
 
@@ -162,7 +158,7 @@ function reduceFilterKeypress(
   }
   if (key.name === "backspace") {
     clearPendingDelete(state);
-    const previousIndex = previousCodePointIndex(
+    const previousIndex = previousGraphemeIndex(
       state.filterQuery,
       state.filterQuery.length,
     );
@@ -288,7 +284,7 @@ function reduceTextKeypress(
   }
   if (key.name === "backspace") {
     if (state.cursorPosition === 0) return NONE;
-    const previousIndex = previousCodePointIndex(
+    const previousIndex = previousGraphemeIndex(
       state.inputValue,
       state.cursorPosition,
     );
@@ -299,7 +295,7 @@ function reduceTextKeypress(
   }
   if (key.name === "delete") {
     if (state.cursorPosition >= state.inputValue.length) return NONE;
-    const nextIndex = nextCodePointIndex(
+    const nextIndex = nextGraphemeIndex(
       state.inputValue,
       state.cursorPosition,
     );
@@ -309,7 +305,7 @@ function reduceTextKeypress(
   }
   if (key.name === "left") {
     if (state.cursorPosition === 0) return NONE;
-    state.cursorPosition = previousCodePointIndex(
+    state.cursorPosition = previousGraphemeIndex(
       state.inputValue,
       state.cursorPosition,
     );
@@ -317,7 +313,7 @@ function reduceTextKeypress(
   }
   if (key.name === "right") {
     if (state.cursorPosition >= state.inputValue.length) return NONE;
-    state.cursorPosition = nextCodePointIndex(
+    state.cursorPosition = nextGraphemeIndex(
       state.inputValue,
       state.cursorPosition,
     );
@@ -396,6 +392,7 @@ export function reducePromptKeypress(
 interface ActivePrompt {
   readonly resolve: (value: TuiPromptResult) => void;
   readonly wasRaw: boolean;
+  readonly wasFlowing: boolean;
   readonly listener: (str: string, key: TuiKeypress) => void;
 }
 
@@ -419,9 +416,11 @@ export class TuiPromptSession {
     this.requestRender();
 
     const wasRaw = !!this.stdin.isRaw;
+    const wasFlowing = this.stdin.readableFlowing === true;
     if (this.stdin.setRawMode) this.stdin.setRawMode(true);
 
     return new Promise<TuiPromptResult>((resolve) => {
+      const paste = new TuiBracketedPaste();
       const listener = (str: string, key: TuiKeypress = {}) => {
         const state = this.promptState;
         if (!state) {
@@ -429,7 +428,25 @@ export class TuiPromptSession {
           return;
         }
         try {
-          const effect = reducePromptKeypress(state, str, key);
+          if (
+            paste.handle(str, key.name, (text) => {
+              const value = text.replace(/[\n\t]+/g, " ");
+              if (state.type === "text" || state.type === "password") {
+                state.inputValue = state.inputValue.slice(0, state.cursorPosition)
+                  + value
+                  + state.inputValue.slice(state.cursorPosition);
+                state.cursorPosition += value.length;
+              } else if (state.filterActive) {
+                clearPendingDelete(state);
+                state.filterQuery += value;
+                ensureSelectionVisible(state);
+              } else {
+                return;
+              }
+              this.requestRender();
+            })
+          ) return;
+          const effect = reducePromptKeypress(state, str ?? "", key);
           if (effect.kind === "render") {
             this.requestRender();
           } else if (effect.kind === "complete") {
@@ -439,7 +456,7 @@ export class TuiPromptSession {
           this.requestRender();
         }
       };
-      this.active = { resolve, wasRaw, listener };
+      this.active = { resolve, wasRaw, wasFlowing, listener };
       this.stdin.on("keypress", listener);
       // The main input prompt pauses stdin when it submits a command. Arm the
       // replacement listener before resuming so readline never observes a
@@ -493,9 +510,8 @@ export class TuiPromptSession {
     if (!active) return;
     this.stdin.removeListener("keypress", active.listener);
     if (this.stdin.setRawMode) this.stdin.setRawMode(active.wasRaw);
-    // Match the main input lifecycle: commands explicitly resume stdin when
-    // they open the next prompt, so no flowing terminal handle is left behind.
-    this.stdin.pause();
+    // A prompt opened during a run must return stdin to the underlying composer.
+    if (!active.wasFlowing) this.stdin.pause();
     this.active = null;
   }
 }

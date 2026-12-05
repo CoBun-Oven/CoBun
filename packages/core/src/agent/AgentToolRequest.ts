@@ -1,4 +1,4 @@
-import type { CoBunConfig } from "@cobun-oven/config";
+import { type CoBunConfig, resolveWebSearchProvider } from "@cobun-oven/config";
 import type { CoBunToolCall } from "@cobun-oven/model-providers";
 import type { CoBunTool, ToolResult } from "@cobun-oven/tools";
 import { DEEPSEEK_WEB_REQUEST_COST_USD } from "@cobun-oven/tools";
@@ -25,8 +25,7 @@ export async function runAgentToolRequest(
   const { config, ledger, publishCost } = options;
   options.abortSignal?.throwIfAborted();
   const paid = call.name === "web_search"
-    ? (process.env.COBUN_WEB_SEARCH_PROVIDER
-      || config.tools.webSearch.provider) === "deepseek"
+    ? resolveWebSearchProvider(config, "task") === "deepseek"
     : call.name === "web_fetch"
       && config.tools.webSearch.fetchProvider === "deepseek";
   const reserve = paid ? DEEPSEEK_WEB_REQUEST_COST_USD : 0;

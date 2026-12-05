@@ -122,8 +122,6 @@ function getPathCommentHeader(windowId: string, cwd: string): string {
 
 export class AutocompleteEngine {
   private activeRequests = new Map<string, AbortController>();
-  private debounceTimers = new Map<string, NodeJS.Timeout>();
-  private debounceResolvers = new Map<string, (val: string) => void>();
   private providerCache = new WeakMap<
     CoBunConfig,
     Map<string, ModelProvider>
@@ -155,218 +153,132 @@ export class AutocompleteEngine {
     suffix: string,
     config: CoBunConfig,
     windowId = "default",
+    abortSignal?: AbortSignal,
   ): Promise<string> {
-    if (!config.autocomplete?.enabled) {
-      return "";
-    }
+    if (!config.autocomplete?.enabled || abortSignal?.aborted) return "";
 
-    // Debounce: Cancel previous autocomplete timer and resolve its promise
-    const prevTimer = this.debounceTimers.get(windowId);
-    if (prevTimer) {
-      clearTimeout(prevTimer);
-    }
-    const prevResolve = this.debounceResolvers.get(windowId);
-    if (prevResolve) {
-      prevResolve("");
-      this.debounceResolvers.delete(windowId);
-    }
-
-    // Cancel previous autocomplete request for this specific window if it is still running
-    const active = this.activeRequests.get(windowId);
-    if (active) {
-      active.abort();
-    }
-
+    this.cancel(windowId);
     const controller = new AbortController();
     this.activeRequests.set(windowId, controller);
-    const signal = controller.signal;
-
-    const debounceMs = config.autocomplete?.debounceMs !== undefined
-      ? config.autocomplete.debounceMs
-      : 150;
+    const signal = abortSignal
+      ? AbortSignal.any([controller.signal, abortSignal])
+      : controller.signal;
+    const debounceMs = config.autocomplete.debounceMs ?? 150;
 
     return new Promise<string>((resolve) => {
-      this.debounceResolvers.set(windowId, resolve);
-
+      const finish = (completion: string) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        if (this.activeRequests.get(windowId) === controller) this.activeRequests.delete(windowId);
+        resolve(signal.aborted ? "" : completion);
+        controller.abort();
+      };
+      const onAbort = () => finish("");
       const timer = setTimeout(async () => {
-        if (this.debounceTimers.get(windowId) === timer) {
-          this.debounceTimers.delete(windowId);
-        }
-        this.debounceResolvers.delete(windowId);
-        if (signal.aborted) {
-          resolve("");
-          return;
-        }
-
         const providerId = config.autocomplete.provider || "ollama";
         const modelName = config.autocomplete.model || "qwen2.5-coder:1.5b";
 
         try {
-          const provider = this.getCachedProvider(providerId, config);
-          if (typeof provider.complete !== "function") {
-            resolve("");
+          const header = getPathCommentHeader(windowId, this.cwd);
+          const enhancedPrefix = header ? header + prefix : prefix;
+          const complete = async (id: string, model: string, maxTokens: number) => {
+            const provider = this.getCachedProvider(id, config);
+            if (!provider.complete) return "";
+            const officialDeepSeek = id === "deepseek-openai"
+              || isOfficialDeepSeekUrl(config.providers?.[id]?.baseUrl);
+            const { prompt, stop } = formatCompletionPrompt(model, enhancedPrefix, suffix);
+            return provider.complete(officialDeepSeek ? enhancedPrefix : prompt, {
+              model,
+              maxTokens,
+              stop,
+              abortSignal: signal,
+              ...(officialDeepSeek ? { suffix } : {}),
+            });
+          };
+
+          const cloud = complete(providerId, modelName, 64).catch(() => "");
+          const speculative = config.autocomplete.speculative;
+          if (!speculative?.enabled) {
+            finish(await cloud);
             return;
           }
 
-          // Prepend path comment header to prefix for FIM context enhancement
-          const header = getPathCommentHeader(windowId, this.cwd);
-          const enhancedPrefix = header ? header + prefix : prefix;
-
-          // Detect if this is the official DeepSeek API
-          const isOfficialDeepSeek = providerId === "deepseek-openai"
-            || isOfficialDeepSeekUrl(config.providers?.[providerId]?.baseUrl);
-
-          // Detect and format FIM Prompt template based on the model name
-          let fimPrompt = "";
-          let stopWords: string[] = [];
-
-          const lowercaseModel = modelName.toLowerCase();
-          if (lowercaseModel.includes("deepseek")) {
-            fimPrompt = `<｜fim begin｜>${enhancedPrefix}<｜fim hole｜>${suffix}<｜fim end｜>`;
-            stopWords = [
-              "<｜fim begin｜>",
-              "<｜fim hole｜>",
-              "<｜fim end｜>",
-              "\n\n",
-            ];
-          } else if (lowercaseModel.includes("qwen")) {
-            fimPrompt = `<|fim_prefix|>${enhancedPrefix}<|fim_suffix|>${suffix}<|fim_middle|>`;
-            stopWords = [
-              "<|fim_prefix|>",
-              "<|fim_suffix|>",
-              "<|fim_middle|>",
-              "<|fim_pad|>",
-              "<file_sep>",
-              "\n\n",
-            ];
-          } else {
-            fimPrompt = `<fim_prefix>${enhancedPrefix}<fim_suffix>${suffix}<fim_middle>`;
-            stopWords = [
-              "<fim_prefix>",
-              "<fim_suffix>",
-              "<fim_middle>",
-              "<fim_pad>",
-              "<file_sep>",
-              "\n\n",
-            ];
+          const local = complete(
+            speculative.provider || "ollama",
+            speculative.model || "qwen2.5-coder:0.5b",
+            32,
+          ).catch(() => "");
+          const preferred = await waitForPreferredCompletion(
+            cloud,
+            speculative.timeoutMs ?? 150,
+            signal,
+          );
+          if (preferred || signal.aborted) {
+            finish(preferred);
+            return;
           }
-
-          let localPromise: Promise<string> = Promise.resolve("");
-          let cloudPromise: Promise<string> = Promise.resolve("");
-
-          const speculative = config.autocomplete.speculative;
-          const speculativeEnabled = speculative?.enabled === true;
-          if (speculativeEnabled && speculative) {
-            const specProviderId = speculative.provider || "ollama";
-            const specModelName = speculative.model || "qwen2.5-coder:0.5b";
-            const isSpecOfficialDeepSeek = specProviderId === "deepseek-openai"
-              || isOfficialDeepSeekUrl(
-                config.providers?.[specProviderId]?.baseUrl,
-              );
-            try {
-              const specProvider = this.getCachedProvider(
-                specProviderId,
-                config,
-              );
-              if (typeof specProvider.complete === "function") {
-                if (isSpecOfficialDeepSeek) {
-                  localPromise = specProvider
-                    .complete(enhancedPrefix, {
-                      model: specModelName,
-                      maxTokens: 32,
-                      stop: stopWords,
-                      suffix: suffix,
-                      abortSignal: signal,
-                    })
-                    .catch(() => "");
-                } else {
-                  localPromise = specProvider
-                    .complete(fimPrompt, {
-                      model: specModelName,
-                      maxTokens: 32,
-                      stop: stopWords,
-                      abortSignal: signal,
-                    })
-                    .catch(() => "");
-                }
-              }
-            } catch {
-              // Ignore spec provider init issues
-            }
-          }
-
-          if (isOfficialDeepSeek) {
-            cloudPromise = provider.complete(enhancedPrefix, {
-              model: modelName,
-              maxTokens: 64,
-              stop: stopWords,
-              suffix: suffix,
-              abortSignal: signal,
-            });
-          } else {
-            cloudPromise = provider.complete(fimPrompt, {
-              model: modelName,
-              maxTokens: 64,
-              stop: stopWords,
-              abortSignal: signal,
-            });
-          }
-
-          if (speculativeEnabled && speculative) {
-            const specTimeout = speculative.timeoutMs !== undefined ? speculative.timeoutMs : 150;
-            let speculativeTimer: NodeJS.Timeout | undefined;
-            const timeoutPromise = new Promise<string>((resolveTimeout) => {
-              speculativeTimer = setTimeout(
-                () => resolveTimeout("__TIMEOUT__"),
-                specTimeout,
-              );
-              speculativeTimer.unref?.();
-            });
-            let winner: string;
-            try {
-              winner = await Promise.race([
-                cloudPromise.catch(() => ""),
-                timeoutPromise,
-              ]);
-            } finally {
-              if (speculativeTimer) clearTimeout(speculativeTimer);
-            }
-
-            if (winner !== "__TIMEOUT__" && winner.trim() !== "") {
-              resolve(winner);
-            } else {
-              const localResult = await localPromise;
-              if (localResult.trim() !== "") {
-                resolve(localResult);
-              } else {
-                resolve(await cloudPromise.catch(() => ""));
-              }
-            }
-          } else {
-            const completed = await cloudPromise;
-            resolve(completed);
-          }
+          finish(await Promise.any([cloud, local].map(requireCompletion)).catch(() => ""));
         } catch {
-          resolve("");
-        } finally {
-          if (this.activeRequests.get(windowId) === controller) {
-            this.activeRequests.delete(windowId);
-          }
+          finish("");
         }
       }, debounceMs);
-
-      this.debounceTimers.set(windowId, timer);
+      signal.addEventListener("abort", onAbort, { once: true });
     });
+  }
+
+  /** Cancel only the active completion for this document or editor window. */
+  public cancel(windowId: string): void {
+    this.activeRequests.get(windowId)?.abort();
   }
 
   /** Cancel outstanding completions and release timers held by the engine. */
   public dispose(): void {
-    for (const timer of this.debounceTimers.values()) clearTimeout(timer);
-    for (const resolve of this.debounceResolvers.values()) resolve("");
     for (const controller of this.activeRequests.values()) controller.abort();
-    this.debounceTimers.clear();
-    this.debounceResolvers.clear();
     this.activeRequests.clear();
     this.providerCache = new WeakMap();
   }
+}
+
+function formatCompletionPrompt(
+  model: string,
+  prefix: string,
+  suffix: string,
+): { prompt: string; stop: string[] } {
+  const name = model.toLowerCase();
+  if (name.includes("deepseek")) {
+    const [begin, hole, end] = ["<｜fim begin｜>", "<｜fim hole｜>", "<｜fim end｜>"];
+    return { prompt: begin + prefix + hole + suffix + end, stop: [begin, hole, end, "\n\n"] };
+  }
+  const [begin, middle, end, pad] = name.includes("qwen")
+    ? ["<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>", "<|fim_pad|>"]
+    : ["<fim_prefix>", "<fim_suffix>", "<fim_middle>", "<fim_pad>"];
+  return {
+    prompt: begin + prefix + middle + suffix + end,
+    stop: [begin, middle, end, pad, "<file_sep>", "\n\n"],
+  };
+}
+
+async function waitForPreferredCompletion(
+  completion: Promise<string>,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<string> {
+  return new Promise<string>((resolve) => {
+    const finish = (value: string) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      resolve(value);
+    };
+    const onAbort = () => finish("");
+    const timer = setTimeout(onAbort, timeoutMs);
+    signal.addEventListener("abort", onAbort, { once: true });
+    void completion.then((value) => finish(value.trim() ? value : ""));
+    if (signal.aborted) onAbort();
+  });
+}
+
+async function requireCompletion(completion: Promise<string>): Promise<string> {
+  const value = await completion;
+  if (!value.trim()) throw new Error("No completion");
+  return value;
 }

@@ -183,6 +183,22 @@ export function test() {
   });
 
   describe("Hybrid Search (RRF)", () => {
+    it("returns lexical results without calling an embedding API for an index without vectors", async () => {
+      const search = new HybridSearch(createStoreWorkspace("lexical"));
+      await search.addDocuments([{
+        id: "1",
+        text: "workspace synchronization",
+        metadata: { filePath: "state.ts", startLine: 1, endLine: 2 },
+      }]);
+      let embeddingCalls = 0;
+      const matches = await search.search("synchronization", async () => {
+        embeddingCalls++;
+        return [[1, 0]];
+      });
+      expect(matches.map(({ id }) => id)).toEqual(["1"]);
+      expect(embeddingCalls).toBe(0);
+    });
+
     it("should perform Reciprocal Rank Fusion of vector and BM25 results", async () => {
       const hs = new HybridSearch(createStoreWorkspace("hybrid"));
       await hs.clear();

@@ -9,7 +9,13 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
-import type { ModelCapabilities, ModelProvider, CoBunMessage } from "@cobun-oven/model-providers";
+import { z } from "zod";
+import type {
+  ModelCapabilities,
+  ModelProvider,
+  CoBunMessage,
+  CoBunToolDefinition,
+} from "@cobun-oven/model-providers";
 import { AgentLoop } from "./AgentLoop.js";
 import { isContextWindowError, isOutputTokenLimitError } from "./ContextWindowManager.js";
 import { VOLATILE_CONTEXT_MESSAGE_KIND } from "./MessageBuilder.js";
@@ -179,7 +185,7 @@ describe("AgentLoop model-aware context compaction", () => {
     });
   });
 
-  it("synchronizes resumed session metadata with the current runtime", () => {
+  it("synchronizes resumed session metadata with the current runtime", async () => {
     const { loop } = createLoop();
     const sessionId = loop.getSessionId();
     loop.setModelOverride("large-model");
@@ -192,6 +198,7 @@ describe("AgentLoop model-aware context compaction", () => {
       getModelCapabilities: loop.getProvider().getModelCapabilities,
       chat: vi.fn(),
     };
+    await loop.dispose();
     const resumed = AgentLoop.initialize(
       workspace,
       config,
@@ -249,6 +256,33 @@ describe("AgentLoop model-aware context compaction", () => {
     expect(result.changed).toBe(false);
     expect(result.afterTokens).toBe(result.beforeTokens);
     expect(loop.getHistory()).toHaveLength(5);
+  });
+
+  it("accounts for visual tokens and tool schemas at the request boundary", async () => {
+    const { loop } = createLoop();
+    loop.getProvider().estimateImageTokens = () => 150;
+    const user = message(0);
+    user.content.push({ type: "image", mediaType: "image/png", data: "a".repeat(1_000_000) });
+    const guard = loop as unknown as {
+      state: { history: CoBunMessage[] };
+      compactOversizedRequest(
+        model: string,
+        system: string,
+        messages: CoBunMessage[],
+        tools?: CoBunToolDefinition[],
+      ): Promise<unknown>;
+    };
+    guard.state.history = [user];
+
+    expect(await guard.compactOversizedRequest("small-model", "system", [user])).toBeNull();
+    const tools = [{
+      name: "large_schema",
+      description: "Interface",
+      inputSchema: z.string().describe("large ".repeat(2200)),
+    }];
+    await expect(guard.compactOversizedRequest("small-model", "system", [user], tools))
+      .rejects.toThrow("exceeds small-model's context budget");
+    expect(loop.getHistory()).toEqual([user]);
   });
 
   it("includes system and volatile context when guarding a request", async () => {

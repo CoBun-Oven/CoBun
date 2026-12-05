@@ -7,6 +7,7 @@ import {
 } from "../../../../scripts/testing/support.mjs";
 import path from "path";
 import { performance } from "perf_hooks";
+import { setTimeout as delay } from "node:timers/promises";
 import { BackgroundTaskRuntime } from "./BackgroundTaskRuntime.js";
 
 const runtimes: BackgroundTaskRuntime[] = [];
@@ -218,6 +219,45 @@ describe("BackgroundTaskRuntime", () => {
       runtime.killTask("session-a", started.id),
     ).resolves.toMatchObject({ status: "killed" });
   });
+
+  it.runIf(process.platform !== "win32")(
+    "preserves the timeout result when kill and disposal overlap",
+    async () => {
+      const runtime = track(new BackgroundTaskRuntime({
+        workspaceRoot: process.cwd(),
+        terminateGraceMs: 2_000,
+      }));
+      const sessionId = "timeout-race";
+      const started = await runtime.startCommand({
+        command: "timeout and stop test",
+        invocation: {
+          file: process.execPath,
+          args: [
+            "-e",
+            "process.on('SIGTERM', () => console.log('stopping')); setInterval(() => {}, 1000)",
+          ],
+        },
+        cwd: process.cwd(),
+        sessionId,
+        timeoutMs: 1_000,
+      });
+      const expires = performance.now() + 6_000;
+      let timedOut = false;
+      while (!timedOut && performance.now() < expires) {
+        const [task] = await runtime.getTasks(sessionId, { taskIds: [started.id] });
+        timedOut = task.stdout.includes("stopping");
+        if (!timedOut) await delay(20);
+      }
+      expect(timedOut).toBe(true);
+
+      const killed = runtime.killTask(sessionId, started.id);
+      const disposal = runtime.dispose();
+      expect(runtime.dispose()).toBe(disposal);
+      expect((await killed).status).toBe("timed_out");
+      await disposal;
+      expect(runtime.drainNotifications(sessionId)).toHaveLength(1);
+    },
+  );
 
   it("isolates task lookup by session", async () => {
     const runtime = track(

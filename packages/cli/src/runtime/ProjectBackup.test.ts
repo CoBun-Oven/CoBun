@@ -11,6 +11,7 @@ import {
 } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { SessionStore } from "@cobun-oven/session";
 import {
   afterEach,
   beforeEach,
@@ -56,6 +57,11 @@ describe("ProjectBackup", () => {
       join(source, ".cobun", ".restore-interrupted", "previous.json"),
       "recovery-only",
     );
+    for (const file of ["secrets.json", "secrets.json.bak", "master.key", "embedding_cache.json"]) {
+      writeFileSync(join(source, ".cobun", file), "fixture contents");
+    }
+    mkdirSync(join(source, ".cobun", "sessions", ".ownership"));
+    writeFileSync(join(source, ".cobun", "sessions", ".ownership", "session.sqlite"), "lock");
     const bundle = createProjectBackup(source);
     expect(bundle.files.map((file) => file.path)).toEqual([
       "memory.json",
@@ -63,6 +69,17 @@ describe("ProjectBackup", () => {
     ]);
     expect(JSON.stringify(bundle)).not.toContain("generated");
     expect(JSON.stringify(bundle)).not.toContain("recovery-only");
+  });
+
+  it("imports durable files from older bundles while leaving credentials and runtime files out", () => {
+    const bundle = createProjectBackup(source);
+    bundle.files.push({ ...bundle.files[0], path: "secrets.json" });
+    bundle.files.push({ ...bundle.files[0], path: "sessions/.ownership/session.sqlite" });
+
+    const result = restoreProjectBackup(destination, bundle, { force: true });
+    expect(result.restored).toHaveLength(2);
+    expect(result.excluded).toEqual(["secrets.json", "sessions/.ownership/session.sqlite"]);
+    expect(existsSync(join(destination, ".cobun", "secrets.json"))).toBe(false);
   });
 
   it("writes, validates, and restores a portable bundle", () => {
@@ -129,6 +146,24 @@ describe("ProjectBackup", () => {
     expect(existsSync(join(destination, ".cobun", "memory.json"))).toBe(false);
   });
 
+  it("refuses to restore an open session before replacing any files", () => {
+    const store = new SessionStore(destination, ".cobun/history");
+    const session = store.createSession("fixture", "fixture-model");
+    const bundle = createProjectBackup(source);
+    bundle.files.push({ ...bundle.files[0], path: `history/${session.id}/session.json` });
+    store.ownership.claimSession(session.id);
+    try {
+      expect(() => restoreProjectBackup(destination, bundle, {
+        force: true,
+        sessionPath: ".cobun/history",
+      })).toThrow(/already open/);
+      expect(existsSync(join(destination, ".cobun", "memory.json"))).toBe(false);
+      expect(store.getSession(session.id)).toBeDefined();
+    } finally {
+      store.ownership.releaseSession(session.id);
+    }
+  });
+
   it("rejects traversal paths even if the object bypasses TypeScript", () => {
     const bundle = createProjectBackup(source);
     bundle.files[0]!.path = "../outside.json";
@@ -136,6 +171,16 @@ describe("ProjectBackup", () => {
       /unsafe backup path/i,
     );
   });
+
+  it.each(["sessions/CON.txt", "sessions/report:stream", "sessions/name. "])(
+    "rejects a nonportable backup path %s on every platform",
+    (path) => {
+      const bundle = createProjectBackup(source);
+      bundle.files[0]!.path = path;
+      expect(() => restoreProjectBackup(destination, bundle)).toThrow(/unsafe backup path/i);
+      expect(existsSync(join(destination, ".cobun"))).toBe(false);
+    },
+  );
 
   it("rejects oversized source and serialized backup files before loading", () => {
     const sourcePath = join(source, ".cobun", "too-large.bin");
@@ -175,4 +220,9 @@ describe("ProjectBackup", () => {
       }
     },
   );
+
+  it.runIf(process.platform !== "win32")("refuses a linked backup source root", () => {
+    symlinkSync(join(source, ".cobun"), join(destination, ".cobun"), "dir");
+    expect(() => createProjectBackup(destination)).toThrow(/symbolic link/i);
+  });
 });

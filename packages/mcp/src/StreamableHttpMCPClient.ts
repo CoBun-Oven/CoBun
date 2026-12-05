@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { McpOAuthTokenCache } from "./McpOAuthTokenCache.js";
 import {
   readResponseJsonWithinLimit,
   readResponseTextWithinLimit,
@@ -151,7 +152,7 @@ interface HttpMcpRequestOptions {
 export class StreamableHttpMCPClient implements MCPToolClient {
   private requestId = 1;
   private sessionId: string | undefined;
-  private token: OAuthToken | undefined;
+  private readonly oauthTokens = new McpOAuthTokenCache();
   private started = false;
   private negotiatedProtocol: McpNegotiatedProtocol | undefined;
   private reinitializePromise: Promise<void> | undefined;
@@ -633,7 +634,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
       this.mirroredToolParameters.clear();
       this.toolDefinitions.clear();
       this.protocolWarnings.length = 0;
-      this.token = undefined;
+      this.oauthTokens.clear();
     }
   }
 
@@ -951,10 +952,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
       externalSignal?.addEventListener("abort", onAbort, { once: true });
       if (externalSignal?.aborted) onAbort();
       try {
-        const authorization = await this.authorizationHeader(
-          refreshed,
-          controller.signal,
-        );
+        const authorization = await this.authorizationHeader(controller.signal);
         const response = await fetch(this.url, {
           method: "POST",
           headers: {
@@ -976,7 +974,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
         });
         if (response.status === 401 && this.options.oauth && !refreshed) {
           await response.body?.cancel().catch(() => undefined);
-          this.token = undefined;
+          this.oauthTokens.rejectAuthorization(authorization);
           refreshed = true;
           continue;
         }
@@ -1090,10 +1088,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
       this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
     );
     try {
-      const authorization = await this.authorizationHeader(
-        false,
-        controller.signal,
-      );
+      const authorization = await this.authorizationHeader(controller.signal);
       const response = await fetch(this.url, {
         method: "DELETE",
         headers: {
@@ -1120,21 +1115,17 @@ export class StreamableHttpMCPClient implements MCPToolClient {
   }
 
   private async authorizationHeader(
-    forceRefresh: boolean,
     abortSignal: AbortSignal,
   ): Promise<string> {
     const oauth = this.options.oauth;
     if (oauth) {
-      if (
-        forceRefresh
-        || !this.token
-        || this.token.expiresAt - Date.now() < 30_000
-      ) {
-        this.token = oauth.mode === "authorization_code"
-          ? await this.refreshAuthorizationCodeToken(oauth, abortSignal)
-          : await fetchClientCredentialsToken(oauth, abortSignal);
-      }
-      return `Bearer ${this.token.accessToken}`;
+      return this.oauthTokens.authorization(
+        () =>
+          oauth.mode === "authorization_code"
+            ? this.refreshAuthorizationCodeToken(oauth)
+            : fetchClientCredentialsToken(oauth, this.options.requestTimeoutMs),
+        abortSignal,
+      );
     }
     const token = this.options.bearerTokenEnv
       ? process.env[this.options.bearerTokenEnv]
@@ -1144,7 +1135,6 @@ export class StreamableHttpMCPClient implements MCPToolClient {
 
   private async refreshAuthorizationCodeToken(
     oauth: McpOAuthConfig,
-    abortSignal: AbortSignal,
   ): Promise<OAuthToken> {
     const refreshToken = await this.options.tokenStore?.getRefreshToken();
     if (!refreshToken) {
@@ -1159,7 +1149,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
         grant_type: "refresh_token",
         refresh_token: refreshToken,
       },
-      { signal: abortSignal, timeoutMs: this.options.requestTimeoutMs },
+      { timeoutMs: this.options.requestTimeoutMs },
     );
     if (grant.refreshToken && grant.refreshToken !== refreshToken) {
       await this.options.tokenStore
@@ -1338,7 +1328,7 @@ export async function exchangeOAuthGrant(
 
 async function fetchClientCredentialsToken(
   oauth: McpOAuthConfig,
-  abortSignal: AbortSignal,
+  timeoutMs?: number,
 ): Promise<OAuthToken> {
   if (!oauth.clientSecretEnv) {
     throw new Error(
@@ -1355,7 +1345,7 @@ async function fetchClientCredentialsToken(
     {
       grant_type: "client_credentials",
     },
-    { signal: abortSignal },
+    { timeoutMs },
   );
   return grant.token;
 }

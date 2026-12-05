@@ -6,6 +6,7 @@ import {
   discoverAgentProfiles,
   resolveAgentProfile,
   MAX_AGENT_MAX_ITERATIONS,
+  validateManagedRuntimeChange,
   type CoBunConfig,
 } from "@cobun-oven/config";
 import {
@@ -28,7 +29,7 @@ import { ReplController } from "../runtime/ReplController.js";
 import { createProviderFromConfig } from "../runtime/ProviderFactory.js";
 import { redactSecrets } from "@cobun-oven/shared";
 import type { ModelProvider } from "@cobun-oven/model-providers";
-import { ProjectRegistry } from "@cobun-oven/session";
+import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
 import { readLocalRuntimeState, type LocalRuntimeState } from "../runtime/LocalRuntimeState.js";
 
 export { previousCodePointIndex, nextCodePointIndex, parseMouseWheelDirection };
@@ -330,8 +331,26 @@ export async function runAgent(
       config.agent.maxIterations = Math.min(config.agent.maxIterations, options.maxTurns);
     }
 
+    const resumeSessionId = options?.resumeSessionId;
+    const continueSavedTask = !task && Boolean(resumeSessionId);
     let providerInstance: ModelProvider;
     try {
+      if (resumeSessionId && continueSavedTask) {
+        const root = config.session.store === "jsonl" ? config.session.path : undefined;
+        const session = new SessionStore(cwd, root).getSession(resumeSessionId);
+        if (!session) throw new Error(`CoBun session not found: ${resumeSessionId}`);
+        const provider = explicitProviderOverride || selectedProfile?.provider || session.provider;
+        const model = explicitModelOverride || selectedProfile?.model
+          || (provider === session.provider ? session.model : config.models.default);
+        const forbidden = validateManagedRuntimeChange(config, { provider, model });
+        if (forbidden) throw new Error(forbidden);
+        if (!config.providers[provider])
+          throw new Error(
+            `The saved session's provider ${provider} is unavailable. Select a configured provider to continue.`,
+          );
+        config.provider.default = provider;
+        config.models.default = model;
+      }
       providerInstance = createProviderFromConfig(config);
     } catch (error: unknown) {
       const message = redactSecrets(
@@ -410,8 +429,8 @@ export async function runAgent(
         formatMarkdown: Renderer.formatMarkdown,
       };
 
-    const activeTask = task;
-    if (!activeTask) {
+    const activeTask = task ?? "";
+    if (!activeTask && !continueSavedTask) {
       const controller = new ReplController(
         cwd,
         config,
@@ -421,6 +440,7 @@ export async function runAgent(
         isDirectRun(cliOverrides),
         options?.webUi,
         selectedProfile,
+        explicitModelOverride,
       );
       await controller.start();
       return;
@@ -450,6 +470,7 @@ export async function runAgent(
             thinkingEffort: selectedProfile?.effort,
             sessionId: options?.resumeSessionId,
             requireSession: Boolean(options?.resumeSessionId),
+            continueSavedTask,
             disableStatusBar: !!options?.nonInteractive || !!options?.jsonl,
             nonInteractive: !!options?.nonInteractive,
             autoContinueRunaway: shouldAutoContinueRunaway(config, options),
@@ -462,7 +483,7 @@ export async function runAgent(
             mcpServers: selectedProfile?.mcpServers,
           },
         );
-        if (options?.resumeSessionId) loop.prepareUserTurn(activeTask);
+        if (options?.resumeSessionId && activeTask) loop.prepareUserTurn(activeTask);
         return await loop.run();
       } catch (error: unknown) {
         const message = redactSecrets(
@@ -474,6 +495,7 @@ export async function runAgent(
           attempts: 0,
           error: { code: "execution_error", message },
         };
+        if (!options?.jsonl) interaction.showText(message);
         eventBus.emitEvent("agent_completed", {
           taskId: options?.resumeSessionId || "startup",
           success: false,

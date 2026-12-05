@@ -1,6 +1,8 @@
 import { mockModule, describe, it, expect } from "../../../../scripts/testing/support.mjs";
 
 let mockLastPrompt = "";
+const mockPromptsByModel = new Map<string, string>();
+let mockNonCooperativeCompletion: (() => Promise<string>) | undefined;
 
 // Mock model providers complete API
 await mockModule(import.meta.resolve("@cobun-oven/model-providers"), async (importOriginal) => {
@@ -11,6 +13,10 @@ await mockModule(import.meta.resolve("@cobun-oven/model-providers"), async (impo
     async complete(prompt: string, options: any) {
       mockLastPrompt = prompt;
       const lowercaseModel = (options?.model || "").toLowerCase();
+      mockPromptsByModel.set(lowercaseModel, prompt);
+      if (lowercaseModel === "ignores-abort" && mockNonCooperativeCompletion) {
+        return mockNonCooperativeCompletion();
+      }
 
       if (lowercaseModel.includes("slow")) {
         await new Promise((r) => setTimeout(r, 250));
@@ -199,7 +205,7 @@ describe("AutocompleteEngine Tests", () => {
       );
     });
 
-    it("releases completed debounce timers for every window", async () => {
+    it("releases completed requests for every window", async () => {
       const engine = new AutocompleteEngine();
       await Promise.all(
         Array.from(
@@ -208,12 +214,45 @@ describe("AutocompleteEngine Tests", () => {
         ),
       );
       const internals = engine as unknown as {
-        debounceTimers: Map<string, NodeJS.Timeout>;
         activeRequests: Map<string, AbortController>;
       };
 
-      expect(internals.debounceTimers.size).toBe(0);
       expect(internals.activeRequests.size).toBe(0);
+    });
+
+    it("settles a cancelled request even when its provider ignores abort", async () => {
+      const engine = new AutocompleteEngine();
+      const controller = new AbortController();
+      let notifyStarted = () => {};
+      let finishCompletion = (_result: string) => {};
+      const started = new Promise<void>((resolve) => {
+        notifyStarted = resolve;
+      });
+      const delayed = new Promise<string>((resolve) => {
+        finishCompletion = resolve;
+      });
+      mockNonCooperativeCompletion = () => {
+        notifyStarted();
+        return delayed;
+      };
+      try {
+        const stale = engine.autocomplete(
+          "const stale = ",
+          "",
+          { ...config, autocomplete: { ...config.autocomplete, model: "ignores-abort" } },
+          "document",
+          controller.signal,
+        );
+        await started;
+        controller.abort();
+        expect(await stale).toBe("");
+        expect(await engine.autocomplete("const current = ", "", config, "document"))
+          .toBe("Qwen_Completion_Middle");
+      } finally {
+        finishCompletion("late stale result");
+        mockNonCooperativeCompletion = undefined;
+        engine.dispose();
+      }
     });
   });
 
@@ -247,6 +286,7 @@ describe("AutocompleteEngine Tests", () => {
 
       const result = await engine.autocomplete("const x = ", "", specConfig);
       expect(result).toBe("DeepSeek_Completion_Middle");
+      expect(mockPromptsByModel.get("qwen2.5-coder:0.5b")).toContain("<|fim_prefix|>");
     });
 
     it("should fall back to local completion if the cloud completion is slow (times out)", async () => {

@@ -563,6 +563,7 @@ describe("CommandRouter Unit Tests", () => {
     const loop = {
       ...mockLoop,
       prepareUserTurn: vi.fn(),
+      prepareNextQueuedUserTurn: vi.fn(() => undefined),
       getSessionId: () => "session-web",
       run: vi.fn(
         () =>

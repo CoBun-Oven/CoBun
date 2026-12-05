@@ -45,4 +45,23 @@ describe("TuiPromptView", () => {
       expect(getStringWidth(line)).toBeLessThanOrEqual(columns);
     }
   });
+
+  it("keeps a selected option in view on a short terminal", () => {
+    const columns = 32;
+    const rows = 8;
+    const state = createPromptState({
+      type: "select",
+      message: "Please choose a model from the available providers. ".repeat(10),
+      options: Array.from({ length: 20 }, (_, index) => ({
+        label: `Model ${index}`,
+        value: String(index),
+      })),
+      initialSelectedValue: "19",
+    });
+    const frame = stripAnsiCodes(renderPromptScreen(state, { columns, rows, isZh: false }));
+    const lines = frame.split("\n");
+    expect(lines).toHaveLength(rows);
+    expect(lines.some((line) => line.includes("❯") && line.includes("Model 19"))).toBe(true);
+    expect(lines.every((line) => getStringWidth(line) < columns)).toBe(true);
+  });
 });

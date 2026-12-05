@@ -1,6 +1,7 @@
 import readline from "node:readline";
 import picocolors from "picocolors";
 import { z } from "zod";
+import { ConfigLoader } from "@cobun-oven/config";
 import {
   applySessionRetention,
   planSessionRetention,
@@ -58,7 +59,9 @@ export async function runSessionRetention(
     ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
     keepActive: !options.includeActive,
   };
-  const plan = planSessionRetention(cwd, policy);
+  const { session } = ConfigLoader.loadSync(cwd);
+  const storage = { sessionPath: session.store === "jsonl" ? session.path : undefined };
+  const plan = planSessionRetention(cwd, policy, undefined, storage);
   const write = dependencies.write ?? ((text: string) => console.log(text));
   if (options.json && !options.yes) {
     write(JSON.stringify({ schemaVersion: 1, applied: false, plan }));
@@ -86,7 +89,7 @@ export async function runSessionRetention(
     return { applied: false, plan };
   }
 
-  const result = applySessionRetention(cwd, plan);
+  const result = applySessionRetention(cwd, plan, storage);
   if (options.json) {
     write(JSON.stringify(result));
   } else {
@@ -124,7 +127,7 @@ function printPlan(
     write(picocolors.yellow(`  ⚠ ${warning}`));
   write(
     picocolors.gray(
-      "\nOnly CoBun-owned session directories are eligible. Active sessions stay protected unless --include-active is explicit.",
+      "\nOnly CoBun-owned sessions are eligible. A live writer always protects its session. An active session record requires --include-active even after its writer exits.",
     ),
   );
 }
@@ -143,7 +146,10 @@ async function confirmRetention(prompt: string): Promise<boolean> {
     output: process.stdout,
   });
   try {
-    const answer = await new Promise<string>((resolve) => instance.question(prompt, resolve));
+    const answer = await new Promise<string>((resolve) => {
+      instance.once("close", () => resolve(""));
+      instance.question(prompt, resolve);
+    });
     return answer.trim() === "RETAIN";
   } finally {
     instance.close();

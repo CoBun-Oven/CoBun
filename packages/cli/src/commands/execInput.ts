@@ -20,10 +20,14 @@ export function parseExecMaxTurns(value: string): number {
 export async function readExecPrompt(
   argument: string | undefined,
   input: Readable & { isTTY?: boolean } = process.stdin,
-): Promise<string> {
+  allowSavedTask = false,
+): Promise<string | undefined> {
   let prompt = argument;
   if (prompt === undefined || prompt === "-") {
-    if (input.isTTY) throw new Error("Pass a task to cobun exec or pipe a UTF-8 prompt into it.");
+    if (input.isTTY) {
+      if (allowSavedTask && argument === undefined) return undefined;
+      throw new Error("Pass a task to cobun exec or pipe a UTF-8 prompt into it.");
+    }
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of input) {
@@ -32,6 +36,7 @@ export async function readExecPrompt(
       if (size > maxInputBytes) throw new Error("The piped task exceeds 1 MiB.");
       chunks.push(bytes);
     }
+    if (size === 0 && allowSavedTask && argument === undefined) return undefined;
     try {
       prompt = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
     } catch {

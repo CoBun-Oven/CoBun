@@ -50,6 +50,7 @@ describe("initializeAgentSession background-task ownership", () => {
     );
     initial.sessionManager.setGoal("Preserve this durable objective.");
     await initial.backgroundTasks.dispose();
+    initial.sessionManager.releaseOwnership();
 
     const resumed = initializeAgentSession(
       cwd,
@@ -62,6 +63,7 @@ describe("initializeAgentSession background-task ownership", () => {
       "Preserve this durable objective.",
     );
     await resumed.backgroundTasks.dispose();
+    resumed.sessionManager.releaseOwnership();
   });
 
   it("records a late completion against the task's original session", async () => {

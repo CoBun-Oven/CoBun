@@ -103,6 +103,12 @@ export class AgentInputQueueController {
     return queued;
   }
 
+  /** Acknowledge a queued instruction after its history entry is durable. */
+  public acknowledge(input: QueuedAgentInput): void {
+    const consumed = this.sessions.takeAgentInput(input.mode, input.id);
+    if (consumed) this.emitConsumed(consumed);
+  }
+
   public drainSteering(): QueuedAgentInput[] {
     const inputs: QueuedAgentInput[] = [];
     for (;;) {

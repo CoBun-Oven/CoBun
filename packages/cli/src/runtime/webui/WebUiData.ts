@@ -1,7 +1,11 @@
 import { isVolatileContextMessage } from "@cobun-oven/core";
 import { projectSnapshot } from "./WebUiProjectState.js";
 import { redactSecrets } from "@cobun-oven/shared";
-import { discoverAgentProfiles, isFullAccessEnabled } from "@cobun-oven/config";
+import {
+  discoverAgentProfiles,
+  isFullAccessEnabled,
+  resolveWebSearchProvider,
+} from "@cobun-oven/config";
 import {
   discoverSkills,
   hasExplicitMarker,
@@ -238,7 +242,7 @@ export function collectWebUiStatus(
     tools: {
       webSearch: {
         enabled: config.tools.webSearch.enabled,
-        provider: config.tools.webSearch.provider,
+        provider: resolveWebSearchProvider(config, options.workspaceMode ?? "task"),
         maxResults: config.tools.webSearch.maxResults,
       },
       mcp: { enabled: config.tools.mcp.enabled },
@@ -722,7 +726,7 @@ export function collectWebUiSettings(options: WebUiOptions) {
     permissionMode: config.permissions.mode,
     agentMaxIterations: config.agent.maxIterations,
     webSearchEnabled: config.tools.webSearch.enabled,
-    webSearchProvider: config.tools.webSearch.provider,
+    webSearchProvider: resolveWebSearchProvider(config, options.workspaceMode ?? "task"),
     webSearchMaxResults: config.tools.webSearch.maxResults,
     skillsEnabled: config.skills.enabled,
     skillsActivation: config.skills.activation,

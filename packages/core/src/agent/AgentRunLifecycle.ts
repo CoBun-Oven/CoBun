@@ -14,13 +14,16 @@ export class AgentRunLifecycle {
     return run && step ? AbortSignal.any([run, step]) : (run ?? step);
   }
 
+  public assertIdle(): void {
+    if (this.controller) throw new Error("Agent loop already has an active run.");
+  }
+
   public async run<T>(
     sessionId: string,
     execute: () => Promise<T>,
     agent?: { id?: string; role?: string },
   ): Promise<T> {
-    if (this.controller)
-      throw new Error("Agent loop already has an active run.");
+    this.assertIdle();
     this.controller = new AbortController();
     try {
       return await eventBus.runWithRunContext(

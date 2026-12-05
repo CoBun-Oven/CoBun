@@ -1,6 +1,9 @@
 import { dataPath } from "@cobun-oven/shared";
 import {
+  constants,
+  copyFileSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -11,6 +14,7 @@ import {
 import { createHash, randomUUID } from "crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import { z } from "zod";
+import { SessionIdSchema, SessionStore, tryAcquireLocalWriterLock } from "@cobun-oven/session";
 import { readBoundedRegularFile, readBoundedRegularFileBuffer } from "@cobun-oven/shared";
 
 const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
@@ -68,14 +72,21 @@ export const ProjectBackupBundleSchema = z
 export type ProjectBackupBundle = z.infer<typeof ProjectBackupBundleSchema>;
 
 const EXCLUDED_TOP_LEVEL = new Set([
+  ".backup-restore.sqlite",
+  ".backup-restore.sqlite-journal",
   "autocomplete.json",
   "bm25_store.json",
   "branches",
   "cache-slabs",
+  "config.yaml",
+  "embedding_cache.json",
   "evaluations",
   "exports",
+  "master.key",
   "provider-benchmarks.json",
   "provider-capabilities.json",
+  "secrets.json",
+  "secrets.lock",
   "state.json",
   "symbols.json",
   "vector_store.json",
@@ -91,6 +102,7 @@ export function createProjectBackup(
   let totalBytes = 0;
 
   if (existsSync(cobunRoot)) {
+    assertDirectoryChainHasNoSymlink(projectRoot, cobunRoot);
     for (const absolutePath of listBackupFiles(cobunRoot)) {
       if (files.length >= MAX_BACKUP_FILES) {
         throw new Error(`Project backup exceeds ${MAX_BACKUP_FILES} files.`);
@@ -142,13 +154,19 @@ export function writeProjectBackup(
   bundle: ProjectBackupBundle,
 ): string {
   const destination = resolve(outputPath);
+  const serialized = `${JSON.stringify(ProjectBackupBundleSchema.parse(bundle), null, 2)}\n`;
+  if (Buffer.byteLength(serialized) > MAX_SERIALIZED_BACKUP_BYTES) {
+    throw new Error(
+      `Serialized project backup exceeds ${formatBytes(MAX_SERIALIZED_BACKUP_BYTES)}.`,
+    );
+  }
   mkdirSync(dirname(destination), { recursive: true });
   const temporaryPath = `${destination}.${process.pid}.${randomUUID()}.tmp`;
   try {
     writeFileSync(
       temporaryPath,
-      `${JSON.stringify(ProjectBackupBundleSchema.parse(bundle), null, 2)}\n`,
-      { encoding: "utf8", mode: 0o600 },
+      serialized,
+      { encoding: "utf8", mode: 0o600, flag: "wx" },
     );
     renameSync(temporaryPath, destination);
   } finally {
@@ -175,19 +193,33 @@ export function readProjectBackup(inputPath: string): ProjectBackupBundle {
 export interface RestoreProjectBackupResult {
   restored: string[];
   conflicts: string[];
+  excluded: string[];
+}
+
+interface BackupRestoreFile {
+  file: ProjectBackupBundle["files"][number];
+  destination: string;
 }
 
 /** Restore a fully validated bundle without allowing traversal or implicit overwrite. */
 export function restoreProjectBackup(
   projectDirectory: string,
   bundle: ProjectBackupBundle,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; sessionPath?: string } = {},
 ): RestoreProjectBackupResult {
   const validated = ProjectBackupBundleSchema.parse(bundle);
   validateBundleContents(validated);
-  const cobunRoot = dataPath(projectDirectory);
-  assertDirectoryChainHasNoSymlink(resolve(projectDirectory), cobunRoot);
-  const planned = validated.files.map((file) => ({
+  const projectRoot = resolve(projectDirectory);
+  const cobunRoot = dataPath(projectRoot);
+  assertDirectoryChainHasNoSymlink(projectRoot, cobunRoot);
+  const excluded = validated.files.filter((file) => isExcludedBackupPath(file.path)).map((file) =>
+    file.path
+  );
+  const planned: BackupRestoreFile[] = validated.files.filter((file) =>
+    !isExcludedBackupPath(file.path)
+  ).map((
+    file,
+  ) => ({
     file,
     destination: resolveBackupDestination(cobunRoot, file.path),
   }));
@@ -204,6 +236,39 @@ export function restoreProjectBackup(
   }
 
   mkdirSync(cobunRoot, { recursive: true, mode: 0o700 });
+  const releaseRestore = tryAcquireLocalWriterLock(join(cobunRoot, ".backup-restore.sqlite"));
+  if (!releaseRestore) throw new Error("Another CoBun backup restore is active in this project.");
+  const owners: Array<{ store: SessionStore; id: string }> = [];
+  try {
+    const sessionRoots = new Set([join(cobunRoot, "sessions")]);
+    if (options.sessionPath) sessionRoots.add(resolve(projectRoot, options.sessionPath));
+    for (const root of sessionRoots) {
+      const store = new SessionStore(projectRoot, root);
+      const ids = new Set(
+        planned.map(({ destination }) => relative(root, destination).split(sep)[0]),
+      );
+      for (const id of ids) {
+        if (!SessionIdSchema.safeParse(id).success) continue;
+        store.ownership.claimSession(id);
+        owners.push({ store, id });
+      }
+    }
+    return restoreStagedFiles(cobunRoot, planned, excluded, options.force === true);
+  } finally {
+    try {
+      for (const { store, id } of owners) store.ownership.releaseSession(id);
+    } finally {
+      releaseRestore();
+    }
+  }
+}
+
+function restoreStagedFiles(
+  cobunRoot: string,
+  planned: BackupRestoreFile[],
+  excluded: string[],
+  force: boolean,
+): RestoreProjectBackupResult {
   const transactionRoot = join(
     cobunRoot,
     `.restore-${process.pid}-${randomUUID()}`,
@@ -220,6 +285,7 @@ export function restoreProjectBackup(
     destination: string;
     previousPath?: string;
   }> = [];
+  const overwritten: string[] = [];
   let preserveTransaction = false;
   try {
     for (const { file, destination } of planned) {
@@ -234,11 +300,18 @@ export function restoreProjectBackup(
     for (const { file, destination, stagedPath } of staged) {
       assertRestoreDestinationSafe(cobunRoot, destination, file.path);
       mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
+      if (!force) {
+        // Create the name exclusively; a new file may appear after preflight.
+        installNewBackupFile(stagedPath, destination);
+        committed.push({ destination });
+        continue;
+      }
       let previousPath: string | undefined;
       if (existsSync(destination)) {
         previousPath = resolveBackupDestination(previousRoot, file.path);
         mkdirSync(dirname(previousPath), { recursive: true, mode: 0o700 });
         renameSync(destination, previousPath);
+        overwritten.push(file.path);
       }
       const record = { destination, previousPath };
       committed.push(record);
@@ -246,7 +319,8 @@ export function restoreProjectBackup(
     }
     return {
       restored: staged.map(({ file }) => file.path),
-      conflicts,
+      conflicts: overwritten,
+      excluded,
     };
   } catch (error: unknown) {
     const rollbackFailures: string[] = [];
@@ -281,6 +355,22 @@ export function restoreProjectBackup(
   }
 }
 
+function installNewBackupFile(stagedPath: string, destination: string): void {
+  try {
+    linkSync(stagedPath, destination);
+  } catch (error: unknown) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") {
+      throw new Error(
+        `Restore would overwrite a file created during restore: ${destination}. Re-run with --force after reviewing the conflict.`,
+      );
+    }
+    if (code !== "ENOSYS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "EPERM")
+      throw error;
+    copyFileSync(stagedPath, destination, constants.COPYFILE_EXCL);
+  }
+}
+
 function assertRestoreDestinationSafe(
   cobunRoot: string,
   destination: string,
@@ -297,8 +387,8 @@ function assertRestoreDestinationSafe(
       );
     }
   }
-  if (existsSync(destination)) {
-    const status = lstatSync(destination);
+  const status = lstatSync(destination, { throwIfNoEntry: false });
+  if (status) {
     if (status.isSymbolicLink() || !status.isFile()) {
       throw new Error(
         `Backup restore target must be a regular, non-symlink file: ${bundlePath}`,
@@ -325,13 +415,7 @@ function listBackupFiles(root: string): string[] {
       }
       const absolutePath = join(directory, name);
       const relativePath = relative(root, absolutePath).split(sep).join("/");
-      const topLevel = relativePath.split("/")[0]?.toLowerCase() ?? "";
-      if (
-        EXCLUDED_TOP_LEVEL.has(topLevel)
-        || topLevel.startsWith(".restore-")
-      ) {
-        continue;
-      }
+      if (isExcludedBackupPath(relativePath)) continue;
       const status = lstatSync(absolutePath);
       if (status.isSymbolicLink()) continue;
       if (status.isDirectory()) visit(absolutePath, depth + 1);
@@ -345,6 +429,17 @@ function listBackupFiles(root: string): string[] {
   };
   visit(root, 0);
   return output;
+}
+
+function isExcludedBackupPath(filePath: string): boolean {
+  const normalized = filePath.toLowerCase();
+  const segments = normalized.split("/");
+  const topLevel = segments[0].replace(/\.bak$/, "");
+  return EXCLUDED_TOP_LEVEL.has(topLevel) || topLevel.startsWith(".restore-")
+    || segments.includes(".ownership")
+    || /^workflow-runs\/(?:owner\.sqlite(?:-journal)?|owner\.json|recovery\.lock)$/.test(
+      normalized,
+    );
 }
 
 function validateBundleContents(bundle: ProjectBackupBundle): void {
@@ -379,16 +474,18 @@ function assertDirectoryChainHasNoSymlink(root: string, target: string): void {
   const absoluteRoot = resolve(root);
   const absoluteTarget = resolve(target);
   const relativeTarget = relative(absoluteRoot, absoluteTarget);
-  if (relativeTarget.startsWith("..") || isAbsolute(relativeTarget)) {
+  if (
+    relativeTarget === ".." || relativeTarget.startsWith(`..${sep}`) || isAbsolute(relativeTarget)
+  ) {
     throw new Error("Backup restore directory escapes the project.");
   }
   let current = absoluteRoot;
-  if (existsSync(current) && lstatSync(current).isSymbolicLink()) {
+  if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw new Error(`Refusing to restore through symbolic link: ${current}`);
   }
   for (const part of relativeTarget.split(sep).filter(Boolean)) {
     current = join(current, part);
-    if (existsSync(current) && lstatSync(current).isSymbolicLink()) {
+    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw new Error(`Refusing to restore through symbolic link: ${current}`);
     }
   }
@@ -400,7 +497,10 @@ function normalizeBundlePath(filePath: string): string | undefined {
     !normalized
     || normalized.startsWith("/")
     || isAbsolute(normalized)
-    || normalized.split("/").some((part) => !part || part === "." || part === "..")
+    || normalized.split("/").some((part) =>
+      !part || /[<>:"|?*\u0000-\u001f]/u.test(part) || /[. ]$/.test(part)
+      || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(part)
+    )
   ) {
     return undefined;
   }
