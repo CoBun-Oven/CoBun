@@ -63,13 +63,13 @@ function runNpm(args, cwd = repositoryRoot) {
 export function resolvePnpmBuildInvocation(options) {
   return resolvePnpmInvocation({
     ...options,
-    args: ["--filter", "@orbit-build/cli...", "build"],
+    args: ["--filter", "cobun...", "build"],
   });
 }
 
 function buildCliDependencyGraph() {
   const invocation = resolvePinnedPnpmCommand(
-    ["--filter", "@orbit-build/cli...", "build"],
+    ["--filter", "cobun...", "build"],
     repositoryRoot,
   );
   run(invocation.command, invocation.args, repositoryRoot);
@@ -80,8 +80,8 @@ export function resolveGlobalPackageDirectory(
   platform = process.platform,
 ) {
   return platform === "win32"
-    ? join(globalPrefix, "node_modules", "@orbit-build", "cli")
-    : join(globalPrefix, "lib", "node_modules", "@orbit-build", "cli");
+    ? join(globalPrefix, "node_modules", "cobun")
+    : join(globalPrefix, "lib", "node_modules", "cobun");
 }
 
 export function assertStandalonePackageDirectory(
@@ -119,8 +119,8 @@ function packCli(temporaryRoot) {
 function verifyInstalledCli(expectedVersion, globalPrefix) {
   const globalPackageDirectory = resolveGlobalPackageDirectory(globalPrefix);
   const globalBin = process.platform === "win32"
-    ? join(globalPrefix, "orbit.cmd")
-    : join(globalPrefix, "bin", "orbit");
+    ? join(globalPrefix, "cobun.cmd")
+    : join(globalPrefix, "bin", "cobun");
   assertStandalonePackageDirectory(cliDirectory, globalPackageDirectory);
   if (!existsSync(globalBin)) {
     throw new Error(`Global Orbit executable was not created: ${globalBin}.`);

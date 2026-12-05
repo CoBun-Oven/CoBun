@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: orbit-npm-release
+  group: cobun-npm-release
   cancel-in-progress: false
 
 jobs:
@@ -53,7 +53,7 @@ jobs:
       ref: ${{ inputs.tag }}
 
   publish:
-    name: Verify and publish @orbit-build/cli
+    name: Verify and publish cobun
     needs: [native-windows-helper, safari]
     permissions:
       contents: read
@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 30
     environment: npm-production
     env:
-      ORBIT_MAC_BROWSER_BUNDLE: ${{ github.workspace }}/output/mac-browser/Orbit Browser.app
+      ORBIT_MAC_BROWSER_BUNDLE: ${{ github.workspace }}/output/mac-browser/CoBun Browser.app
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -98,7 +98,7 @@ jobs:
         shell: bash
         run: |
           version="$(node -p "require('./packages/cli/package.json').version")"
-          filename="orbit-build-cli-${version}.tgz"
+          filename="cobun-${version}.tgz"
           npm pack ./packages/cli --silent
           test -f "${filename}"
           sha256sum "${filename}" > "${filename}.sha256"
@@ -107,14 +107,14 @@ jobs:
         run: >-
           node scripts/generate-release-sbom.mjs
           --package packages/cli/package.json
-          --output orbit-cli-${{ env.RELEASE_TAG }}.cdx.json
+          --output cobun-cli-${{ env.RELEASE_TAG }}.cdx.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: orbit-cli-${{ env.RELEASE_TAG }}
+          name: cobun-cli-${{ env.RELEASE_TAG }}
           path: |
             ${{ steps.pack.outputs.filename }}
             ${{ steps.pack.outputs.filename }}.sha256
-            orbit-cli-${{ env.RELEASE_TAG }}.cdx.json
+            cobun-cli-${{ env.RELEASE_TAG }}.cdx.json
           if-no-files-found: error
           retention-days: 90
       - name: Publish the exact verified tarball with provenance
@@ -126,7 +126,7 @@ jobs:
           lookup_cache="$(mktemp -d)"
           trap 'rm -rf -- "${lookup_cache}"' EXIT
           published="$(
-            npm view "@orbit-build/cli@${version}" version \
+            npm view "cobun@${version}" version \
               --registry="${registry}" \
               --cache="${lookup_cache}" \
               --prefer-online \
@@ -134,14 +134,14 @@ jobs:
           )"
           if [[ "${published}" == "${version}" ]]; then
             expected_shasum="$(
-              npm view "@orbit-build/cli@${version}" dist.shasum \
+              npm view "cobun@${version}" dist.shasum \
                 --registry="${registry}" \
                 --cache="${lookup_cache}" \
                 --prefer-online
             )"
             actual_shasum="$(sha1sum "${filename}" | cut -d ' ' -f 1)"
             expected_integrity="$(
-              npm view "@orbit-build/cli@${version}" dist.integrity \
+              npm view "cobun@${version}" dist.integrity \
                 --registry="${registry}" \
                 --cache="${lookup_cache}" \
                 --prefer-online
@@ -153,7 +153,7 @@ jobs:
             )"
             test "${actual_shasum}" = "${expected_shasum}"
             test "${actual_integrity}" = "${expected_integrity}"
-            echo "@orbit-build/cli@${version} already exists with the exact verified artifact; skipping republish."
+            echo "cobun@${version} already exists with the exact verified artifact; skipping republish."
           else
             npm publish "${filename}" --access public --provenance
           fi
@@ -168,14 +168,14 @@ jobs:
           published=""
           for attempt in {1..60}; do
             published="$(
-              npm view "@orbit-build/cli@${version}" version \
+              npm view "cobun@${version}" version \
                 --registry="${registry}" \
                 --cache="${verify_cache}" \
                 --prefer-online \
                 2>/dev/null || true
             )"
             if [[ "${published}" == "${version}" ]]; then
-              tarball="$(npm view "@orbit-build/cli@${version}" dist.tarball --registry="${registry}" --cache="${verify_cache}" --prefer-online)"
+              tarball="$(npm view "cobun@${version}" dist.tarball --registry="${registry}" --cache="${verify_cache}" --prefer-online)"
               if curl --fail --silent --show-error --proto '=https' --max-time 30 --output "${verify_cache}/public.tgz" "${tarball}"; then
                 cmp "${verify_cache}/public.tgz" "${{ steps.pack.outputs.filename }}"
                 break
@@ -189,7 +189,7 @@ jobs:
           done
           test "${published}" = "${version}"
           integrity="$(
-            npm view "@orbit-build/cli@${version}" dist.integrity \
+            npm view "cobun@${version}" dist.integrity \
               --registry="${registry}" \
               --cache="${verify_cache}" \
               --prefer-online
@@ -201,5 +201,5 @@ jobs:
             --registry="${registry}" \
             --cache="${verify_cache}" \
             --prefer-online \
-            "@orbit-build/cli@${version}"
-          node "${install_root}/node_modules/@orbit-build/cli/dist/index.js" --version
+            "cobun@${version}"
+          node "${install_root}/node_modules/cobun/dist/index.js" --version

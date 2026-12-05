@@ -103,7 +103,7 @@ function askSecret(query: string): Promise<string> {
     ) {
       reject(
         new Error(
-          "Secure API-key input requires an interactive terminal. Open Command Prompt or PowerShell and run orbit login again.",
+          "Secure API-key input requires an interactive terminal. Open Command Prompt or PowerShell and run cobun login again.",
         ),
       );
       return;

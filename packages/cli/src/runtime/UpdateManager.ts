@@ -98,7 +98,7 @@ export class UpdateManager {
     return [
       ...this.argumentPrefix,
       "view",
-      "@orbit-build/cli",
+      "cobun",
       `dist-tags.${tag}`,
       "--json",
     ];
@@ -124,7 +124,7 @@ export class UpdateManager {
         ...this.argumentPrefix,
         "install",
         "--global",
-        `@orbit-build/cli@${validatedVersion}`,
+        `cobun@${validatedVersion}`,
         "--no-audit",
         "--no-fund",
       ],
@@ -146,8 +146,7 @@ export class UpdateManager {
       prefix,
       process.platform === "win32" ? "" : "lib",
       "node_modules",
-      "@orbit-build",
-      "cli",
+      "cobun",
     );
     const expected = join(directory, "dist", "index.js");
     const verifyEntry = () => {
@@ -156,7 +155,7 @@ export class UpdateManager {
         || relative(realpathSync.native(entryFile), realpathSync.native(expected)) !== ""
       ) {
         throw new Error(
-          "Run the orbit executable from the npm global installation you want to uninstall. For a project dependency, use its package manager.",
+          "Run the cobun executable from the npm global installation you want to uninstall. For a project dependency, use its package manager.",
         );
       }
     };
@@ -172,7 +171,7 @@ export class UpdateManager {
           "--ignore-scripts",
           "--no-audit",
           "--no-fund",
-          "@orbit-build/cli",
+          "cobun",
         ], {
           cwd,
           npmPrefix: prefix,
@@ -193,7 +192,7 @@ export class UpdateManager {
         ...this.argumentPrefix,
         "list",
         "--global",
-        "@orbit-build/cli",
+        "cobun",
         "--depth=0",
         "--json",
       ],
@@ -202,11 +201,11 @@ export class UpdateManager {
     const parsed = z
       .object({
         dependencies: z.object({
-          "@orbit-build/cli": z.object({ version: SemanticVersionSchema }),
+          "cobun": z.object({ version: SemanticVersionSchema }),
         }),
       })
       .parse(JSON.parse(raw) as unknown);
-    return parsed.dependencies["@orbit-build/cli"].version;
+    return parsed.dependencies["cobun"].version;
   }
 }
 

@@ -30,6 +30,7 @@ function resolveBundledSkillsDirectory(): string {
   const candidates = [
     new URL("../../cli/skills/", import.meta.url),
     new URL("../../../cli/skills/", import.meta.url),
+    new URL("../skills/", import.meta.url),
   ].map((candidate) => fileURLToPath(candidate));
   return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0];
 }

@@ -12,8 +12,7 @@ describe("UpdateManager", () => {
         prefix,
         process.platform === "win32" ? "" : "lib",
         "node_modules",
-        "@orbit-build",
-        "cli",
+        "cobun",
         "dist",
         "index.js",
       );
@@ -28,7 +27,7 @@ describe("UpdateManager", () => {
       expect(() => manager.prepareUninstall(entry).remove()).toThrow("left the Orbit installation");
       expect(run.mock.calls.at(-1)).toEqual([
         expect.any(String),
-        expect.arrayContaining(["uninstall", "--global", "--ignore-scripts", "@orbit-build/cli"]),
+        expect.arrayContaining(["uninstall", "--global", "--ignore-scripts", "cobun"]),
         expect.objectContaining({ npmPrefix: prefix }),
       ]);
     } finally {
@@ -58,7 +57,7 @@ describe("UpdateManager", () => {
         "/c",
         "npm.cmd",
         "view",
-        "@orbit-build/cli",
+        "cobun",
         "dist-tags.latest",
         "--json",
       ],
@@ -89,7 +88,7 @@ describe("UpdateManager", () => {
     });
     expect(runAsync).toHaveBeenCalledWith(
       "npm",
-      ["view", "@orbit-build/cli", "dist-tags.latest", "--json"],
+      ["view", "cobun", "dist-tags.latest", "--json"],
       2500,
     );
   });
@@ -104,7 +103,7 @@ describe("UpdateManager", () => {
     });
     expect(run).toHaveBeenCalledWith(
       "npm",
-      ["view", "@orbit-build/cli", "dist-tags.next", "--json"],
+      ["view", "cobun", "dist-tags.next", "--json"],
       { timeoutMs: 15000, inheritOutput: false },
     );
   });
@@ -120,7 +119,7 @@ describe("UpdateManager", () => {
       [
         "install",
         "--global",
-        "@orbit-build/cli@0.2.0",
+        "cobun@0.2.0",
         "--no-audit",
         "--no-fund",
       ],
@@ -137,7 +136,7 @@ describe("UpdateManager", () => {
   it("reads and validates the installed global version", () => {
     const run = vi.fn().mockReturnValue(
       JSON.stringify({
-        dependencies: { "@orbit-build/cli": { version: "0.2.0" } },
+        dependencies: { "cobun": { version: "0.2.0" } },
       }),
     );
     const manager = new UpdateManager({ platform: "linux", run });
@@ -145,7 +144,7 @@ describe("UpdateManager", () => {
     expect(manager.readInstalledVersion()).toBe("0.2.0");
     expect(run).toHaveBeenCalledWith(
       "npm",
-      ["list", "--global", "@orbit-build/cli", "--depth=0", "--json"],
+      ["list", "--global", "cobun", "--depth=0", "--json"],
       { timeoutMs: 15000, inheritOutput: false },
     );
   });

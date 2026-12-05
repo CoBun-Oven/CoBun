@@ -1,6 +1,6 @@
 {
   "name": "orbit-monorepo",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "private": true,
   "description": "CoBun - Local AI Coding Agent Runtime",
   "repository": {
@@ -28,8 +28,8 @@
     "lint": "node scripts/lint.mjs",
     "verify": "pnpm verify:dependencies && pnpm verify:architecture && pnpm verify:docs && pnpm lint && pnpm format:check && pnpm build && pnpm typecheck:source && pnpm verify:skills && pnpm test",
     "verify:architecture": "node scripts/verify-architecture.mjs",
-    "verify:cli": "node scripts/lint.mjs \"packages/cli/src/**/*.ts\" && pnpm exec dprint check \"packages/cli/src/**/*.{ts,md}\" packages/cli/README.md && pnpm test:cli && pnpm --filter @orbit-build/cli build",
-    "verify:webui": "pnpm typecheck:webui-client && node scripts/lint.mjs \"packages/cli/src/runtime/webui/**/*.ts\" packages/cli/src/runtime/RunCoordinator.ts packages/cli/src/runtime/RunCoordinator.test.ts packages/cli/src/runtime/CommandRouter.ts packages/cli/src/runtime/ReplController.ts packages/cli/src/tui/FullscreenTui.ts && pnpm exec dprint check \"packages/cli/src/runtime/webui/**/*.{ts,md}\" packages/cli/src/runtime/RunCoordinator.ts packages/cli/src/runtime/RunCoordinator.test.ts packages/cli/src/runtime/CommandRouter.ts packages/cli/src/runtime/ReplController.ts packages/cli/src/tui/FullscreenTui.ts && pnpm test:webui && pnpm --filter @orbit-build/cli build",
+    "verify:cli": "node scripts/lint.mjs \"packages/cli/src/**/*.ts\" && pnpm exec dprint check \"packages/cli/src/**/*.{ts,md}\" packages/cli/README.md && pnpm test:cli && pnpm --filter cobun build",
+    "verify:webui": "pnpm typecheck:webui-client && node scripts/lint.mjs \"packages/cli/src/runtime/webui/**/*.ts\" packages/cli/src/runtime/RunCoordinator.ts packages/cli/src/runtime/RunCoordinator.test.ts packages/cli/src/runtime/CommandRouter.ts packages/cli/src/runtime/ReplController.ts packages/cli/src/tui/FullscreenTui.ts && pnpm exec dprint check \"packages/cli/src/runtime/webui/**/*.{ts,md}\" packages/cli/src/runtime/RunCoordinator.ts packages/cli/src/runtime/RunCoordinator.test.ts packages/cli/src/runtime/CommandRouter.ts packages/cli/src/runtime/ReplController.ts packages/cli/src/tui/FullscreenTui.ts && pnpm test:webui && pnpm --filter cobun build",
     "audit:prod": "node scripts/audit-production.mjs --level high",
     "verify:dependencies": "node scripts/verify-workspace-dependencies.mjs",
     "verify:docs": "node scripts/verify-documentation.mjs",
@@ -38,7 +38,7 @@
     "verify:skills": "node packages/cli/dist/index.js skills validate --deep --directory @orbit/builtin-skills --json && pnpm test:cumcm-skill:quick",
     "smoke:cli": "node scripts/smoke-cli.mjs",
     "smoke:install": "node scripts/smoke-installed-cli.mjs",
-    "verify:package": "pnpm --filter @orbit-build/cli build && pnpm smoke:cli && node scripts/verify-cli-package.mjs",
+    "verify:package": "pnpm --filter cobun build && pnpm smoke:cli && node scripts/verify-cli-package.mjs",
     "verify:runtime-budgets": "node scripts/verify-runtime-budgets.mjs",
     "verify:release": "pnpm verify:release:core && pnpm test:webui:e2e",
     "verify:release:core": "pnpm verify && pnpm verify:docs && pnpm test:coverage:critical && pnpm smoke:cli && pnpm smoke:install && pnpm verify:runtime-budgets && pnpm audit:prod && pnpm audit:all && pnpm notices:check && node scripts/verify-cli-package.mjs",

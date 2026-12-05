@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 /** Package a universal WebKit host. Linux publishing consumes the verified macOS CI bundle. */
 export function buildOrbitBrowser(destination, prebuilt) {
   const source = fileURLToPath(new URL("../native/orbit-browser/", import.meta.url));
-  const bundle = join(destination, "Orbit Browser.app");
+  const bundle = join(destination, "CoBun Browser.app");
   if (prebuilt) {
     for (const [installed, local] of [
       ["Info.plist", "Info.plist"],

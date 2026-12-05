@@ -97,7 +97,7 @@ pnpm test packages/core/src/agent
 构建受影响包及其工作区依赖：
 
 ```powershell
-pnpm --filter "@orbit-build/cli..." build
+pnpm --filter "cobun..." build
 pnpm --filter "@orbit-build/core..." build
 ```
 
@@ -147,9 +147,9 @@ Node 测试 通过根目录 `vitest.shared.ts` 把所有 `@orbit-build/*` 包直
 真实 DeepSeek 探测会产生网络请求和少量 API 用量，只在凭据已安全配置且确实需要端到端确认时运行：
 
 ```powershell
-orbit doctor --deepseek
-orbit doctor --probe --deepseek
-orbit bench --model deepseek-flash --thinking disabled --cache-profile --repeat 3 --min-cache-hit 75
+cobun doctor --deepseek
+cobun doctor --probe --deepseek
+cobun bench --model deepseek-flash --thinking disabled --cache-profile --repeat 3 --min-cache-hit 75
 ```
 
 ### 全量交付检查
@@ -165,7 +165,7 @@ git status --short
 继续负责测试代码的可执行行为。失败时先修复最早出现的根因，再重跑专项检查，
 最后重新执行全量验证。
 
-商业发布候选还必须执行 `pnpm verify:release`。该命令会增加生产依赖高危漏洞审计，并检查 CLI 构建版本、npm 包必需文件、开发/敏感文件排除规则、制品体积和内置 Skill 的深度资源校验。`orbit doctor --json` 的输出 schema 独立版本化，同一 minor 版本内应保持向后兼容。
+商业发布候选还必须执行 `pnpm verify:release`。该命令会增加生产依赖高危漏洞审计，并检查 CLI 构建版本、npm 包必需文件、开发/敏感文件排除规则、制品体积和内置 Skill 的深度资源校验。`cobun doctor --json` 的输出 schema 独立版本化，同一 minor 版本内应保持向后兼容。
 
 ## Windows 全局命令
 
@@ -175,30 +175,30 @@ git status --short
 pnpm install-global
 ```
 
-该命令会先构建 CLI 及其工作区依赖，再创建临时 npm tarball 并安装独立副本；它不会创建指向 `packages/cli` 的 `npm link`。因此后续清理源码工作区的 `dist` 不会破坏全局 `orbit`。源码更新后需要重新运行 `pnpm install-global` 才会刷新全局副本。
+该命令会先构建 CLI 及其工作区依赖，再创建临时 npm tarball 并安装独立副本；它不会创建指向 `packages/cli` 的 `npm link`。因此后续清理源码工作区的 `dist` 不会破坏全局 `cobun`。源码更新后需要重新运行 `pnpm install-global` 才会刷新全局副本。
 
 PowerShell 检查：
 
 ```powershell
-Get-Command orbit
-orbit --version
+Get-Command cobun
+cobun --version
 ```
 
 CMD 检查：
 
 ```bat
-where orbit
-orbit --version
+where cobun
+cobun --version
 ```
 
 还可以从 PowerShell 同时验证 CMD 解析：
 
 ```powershell
-cmd /d /c "where orbit"
-cmd /d /c "orbit --version"
+cmd /d /c "where cobun"
+cmd /d /c "cobun --version"
 ```
 
-若仍找不到命令，重新运行 `pnpm install-global`，打开新终端，并用 `npm config get prefix` 检查 npm 全局目录是否在 `PATH` 中。`npm list --global @orbit-build/cli --depth=0` 不应显示指向源码工作区的链接箭头。不要把生成的 `orbit.cmd` 手工复制进仓库。
+若仍找不到命令，重新运行 `pnpm install-global`，打开新终端，并用 `npm config get prefix` 检查 npm 全局目录是否在 `PATH` 中。`npm list --global cobun --depth=0` 不应显示指向源码工作区的链接箭头。不要把生成的 `cobun.cmd` 手工复制进仓库。
 
 ## 安全与架构不变量
 
@@ -212,7 +212,7 @@ cmd /d /c "orbit --version"
 8. **会话输出必须可恢复且可公开**：持久化写入应原子化；内部 volatile/system 上下文不应出现在普通历史或 Web API 中；序列化必须脱敏并保持旧数据兼容。
 9. **DeepSeek 缓存只能测量，不能假设**：保持 provider、model、system、规范化工具 schema 与追加式历史前缀稳定，读取服务端 usage 中的 hit/miss；跨 provider 的同名模型不得共用本地 slab 身份。连接预热不得伪造模型请求或缓存命中，不要承诺固定命中率或延迟。
 10. **索引和工作树必须可降级、可清理**：无 Git、向量服务或交互终端时保留安全的功能降级；worktree、临时分支、锁和临时文件在成功、失败、中止时均清理。
-11. **清理范围必须显式且可预览**：`orbit clean` 只能删除用户级或项目级 `.orbit` 运行时目录；不得删除源码、`ORBIT.md`、`orbit.config.yaml` 或未验证的根路径。非交互删除必须显式传入 `--yes`。
+11. **清理范围必须显式且可预览**：`cobun clean` 只能删除用户级或项目级 `.orbit` 运行时目录；不得删除源码、`ORBIT.md`、`orbit.config.yaml` 或未验证的根路径。非交互删除必须显式传入 `--yes`。
 12. **更新不得静默改变安装**：TUI 每个进程只允许一次有超时、非阻塞、失败静默降级的后台版本检查；不得自动替换 CLI。版本必须来自 npm `dist-tags.latest` 并通过 SemVer 校验，安装只能在交互确认或显式 `--yes` 后执行。
 13. **后台进程必须归运行时所有**：长命令只能通过 `BackgroundTaskRuntime` 启动；工具、TUI 和 WebUI 不得各自保存 `ChildProcess`。输出必须有界、模型与工具查询必须按 Session 隔离。切换 Session 不得误杀仍有价值的任务；删除所属 Session 或关闭 Orbit 时必须回收完整进程树。
 14. **运行中输入必须只有一个事实来源**：引导和后续消息持久化到 Session 的 `input-queue.json`；TUI/WebUI 只能调用 AgentLoop 队列接口，不得各自维护 localStorage 或内存队列。编辑、排序、删除和模式提升必须通过 Session 原子写入并发送不含 prompt 的类型化事件。`steer` 只能在模型流或工具调用结束后的安全边界进入历史，不能靠取消请求伪造引导。
@@ -234,11 +234,11 @@ cmd /d /c "orbit --version"
 
 ## 排查顺序
 
-- **源码已改但行为没变**：重新运行 `pnpm install-global` 刷新独立全局副本，再用 `Get-Command orbit` 确认命令来自 npm 全局目录。
+- **源码已改但行为没变**：重新运行 `pnpm install-global` 刷新独立全局副本，再用 `Get-Command cobun` 确认命令来自 npm 全局目录。
 - **模型名或 thinking 模式不对**：按 CLI options → `ModelCatalog` → `ProviderFactory` → DeepSeek provider 的顺序检查，避免只在 provider 末端打补丁。
 - **WebUI 没有收到事件**：先确认 Agent 是否发出了 schema 内事件，再检查 `WebUiSecurity` allowlist、`WebUiEventStream` 实例状态，最后检查 Client 的 SSE 消费。
 - **会话恢复异常**：先验证磁盘数据 schema 与审计序列化，再看 AgentLoop/CommandRouter 的活动会话切换，不要直接编辑用户会话文件。
-- **Windows 凭据异常**：优先运行 `orbit doctor --deepseek`；检查 DPAPI 子进程环境和 PowerShell 版本，但不要打印或手动解密 key。
+- **Windows 凭据异常**：优先运行 `cobun doctor --deepseek`；检查 DPAPI 子进程环境和 PowerShell 版本，但不要打印或手动解密 key。
 - **macOS 凭据异常**：确认 `security` 命令和登录 Keychain 可用；旧 `master.key` 只应在 Keychain 写入成功后删除，清理用户数据时必须同步删除原生密钥。
 
 ## 架构契约与长期维护

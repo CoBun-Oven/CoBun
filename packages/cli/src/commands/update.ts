@@ -169,7 +169,7 @@ export async function runUpdate(
       .slice(0, 2_000);
     const recovery = rollback === "succeeded"
       ? `Orbit ${check.currentVersion} was restored.`
-      : `Automatic rollback failed. Run npm install --global @orbit-build/cli@${check.currentVersion}.`;
+      : `Automatic rollback failed. Run npm install --global cobun@${check.currentVersion}.`;
     throw new Error(`Orbit update did not complete: ${detail} ${recovery}`, {
       cause: error,
     });

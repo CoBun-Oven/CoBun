@@ -8,7 +8,7 @@ CoBun is one agent runtime for your terminal, browser, and editor. It can inspec
 a repository, make changes, run verification, recover checkpoints, and keep the
 entire task understandable while it works.
 
-[![npm](https://img.shields.io/npm/v/@orbit-build/cli?label=npm&color=276a5f)](https://www.npmjs.com/package/@orbit-build/cli)
+[![npm](https://img.shields.io/npm/v/cobun?label=npm&color=276a5f)](https://www.npmjs.com/package/cobun)
 [![CI](https://github.com/CoBun-Oven/CoBun/actions/workflows/ci.yml/badge.svg)](https://github.com/CoBun-Oven/CoBun/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-43853d)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
@@ -25,8 +25,7 @@ Windows · macOS · Linux · English · 简体中文 · 繁體中文
 
 ## Quick start
 
-The CLI now exposes `cobun`. The existing `orbit` command remains available
-for existing installations and scripts.
+The new package will be available as `cobun` on npm. In the meantime, [build from source](#develop) and run `node scripts/install-global.mjs` to install the CLI locally.
 
 You need Node.js 24 or newer and an account or local endpoint for your chosen
 model provider. Git is recommended for richer checkpoints, rollback, and
@@ -34,18 +33,18 @@ isolated agent work; CoBun degrades to filesystem recovery and the main
 workspace when Git is unavailable. Then:
 
 ```bash
-npm install --global @orbit-build/cli
-orbit login
+npm install --global cobun
+cobun login
 cd path/to/your/project
-orbit init
-orbit
+cobun init
+cobun
 ```
 
-`orbit init` establishes a reviewable Agent contract without overwriting
+`cobun init` establishes a reviewable Agent contract without overwriting
 project files. It creates `ORBIT.md`, detects safe verification candidates in
 `.orbit/verification.json`, and adds starter `/implement` and `/review`
 workflows. Review generated commands before enabling
-`security.trustProjectExecutables`; use `orbit init --minimal` when only the
+`security.trustProjectExecutables`; use `cobun init --minimal` when only the
 contract file is wanted, or `--json` from automation.
 
 Describe the outcome you want:
@@ -63,7 +62,7 @@ Or use `/` to discover controls:
 /webui                  Open the synchronized browser workspace
 ```
 
-`orbit login` supports DeepSeek, TokenDance, OpenAI, Anthropic,
+`cobun login` supports DeepSeek, TokenDance, OpenAI, Anthropic,
 OpenAI-compatible services, and local Ollama. Credentials use native OS
 protection when available and are redacted from configuration, diagnostics,
 events, and sessions.
@@ -72,9 +71,9 @@ events, and sessions.
 
 | Surface     | Start with               | Use it for                                                   |
 | ----------- | ------------------------ | ------------------------------------------------------------ |
-| Terminal UI | `orbit`                  | focused, keyboard-first interactive work                     |
+| Terminal UI | `cobun`                  | focused, keyboard-first interactive work                     |
 | Web UI      | `/webui`                 | chats, projects, images, Skills, tasks, approvals, and diffs |
-| Automation  | `orbit exec "…" --jsonl` | CI, scripts, schemas, and deterministic exit codes           |
+| Automation  | `cobun exec "…" --jsonl` | CI, scripts, schemas, and deterministic exit codes           |
 | Editor      | VS Code extension        | diagnostics and editor-adjacent completion                   |
 
 The TUI and authenticated local Web UI share the same model, history, active
@@ -86,7 +85,7 @@ promoted to steering from the Web UI or the terminal `/queue` command.
 refresh, so a slow provider cannot delay local startup. Keep its owning
 terminal open while you use it.
 `/webui` also opens the authenticated page in Safari on macOS. Use
-`/webui --no-open` to only start the service, or `orbit webui --open` to open
+`/webui --no-open` to only start the service, or `cobun webui --open` to open
 the browser workspace directly from a shell.
 
 On macOS, [CoBun for Safari](editors/safari/README.md) can draft a form from the tab you choose and let you review the values before filling it.
@@ -172,7 +171,7 @@ resources use `skill://<skill-name>/<relative-path>` addresses. Validate their
 links, sizes, and filesystem safety with:
 
 ```bash
-orbit skills validate --deep
+cobun skills validate --deep
 ```
 
 Every session already has a credential-redacted audit trace. Turn a successful
@@ -180,7 +179,7 @@ session into reviewable guidance without replaying historical commands or tool
 arguments:
 
 ```bash
-orbit workflow-export <session-id> --name verified-repair --scope versioned
+cobun workflow-export <session-id> --name verified-repair --scope versioned
 ```
 
 The same operation is available inside a chat as
@@ -230,8 +229,8 @@ fall back to a safe 128K budget.
 | `deepseek-v4-pro` | planning, coding, and review        | low/high/max   | 1,000,000 |
 
 ```bash
-orbit doctor --probe --deepseek
-orbit bench --model deepseek-flash --thinking high --repeat 3 --max-tokens 1024
+cobun doctor --probe --deepseek
+cobun bench --model deepseek-flash --thinking high --repeat 3 --max-tokens 1024
 ```
 
 Provider-supplied cache hit and miss usage is reported without synthetic cache
@@ -249,7 +248,7 @@ cannot inherit another chat's dynamic tools. HTTP endpoints require HTTPS
 unless they are loopback, responses are size-bounded, and OAuth authorization
 code flows use PKCE with a loopback callback.
 
-Configure MCP servers in `orbit.config.yaml`, then run `orbit doctor` to catch
+Configure MCP servers in `orbit.config.yaml`, then run `cobun doctor` to catch
 invalid endpoints or missing environment variables before starting a task. See
 the [user guide](docs/USER_GUIDE.md) for the current schema and examples.
 
@@ -294,15 +293,15 @@ vulnerability-reporting channel.
 ## Operate with confidence
 
 ```bash
-orbit doctor                 # local configuration and runtime checks
-orbit update --check         # check npm without installing
-orbit update                 # confirm before installing an update
-orbit uninstall              # choose whether to erase all local CoBun data for registered projects
-orbit backup create          # portable chats, memory, commands, and skills
-orbit backup inspect <file>  # validate paths, sizes, and SHA-256 integrity
-orbit workflow-export <session-id> --name reusable-flow
-orbit clean --project        # preview project-owned CoBun data cleanup
-orbit clean --user           # preview user-owned CoBun data cleanup
+cobun doctor                 # local configuration and runtime checks
+cobun update --check         # check npm without installing
+cobun update                 # confirm before installing an update
+cobun uninstall              # choose whether to erase all local CoBun data for registered projects
+cobun backup create          # portable chats, memory, commands, and skills
+cobun backup inspect <file>  # validate paths, sizes, and SHA-256 integrity
+cobun workflow-export <session-id> --name reusable-flow
+cobun clean --project        # preview project-owned CoBun data cleanup
+cobun clean --user           # preview user-owned CoBun data cleanup
 ```
 
 Cleanup never removes project source, `ORBIT.md`, or `orbit.config.yaml`.
@@ -317,7 +316,7 @@ Upgrading from 1.x? Start with [the 2.0 migration guide](docs/UPGRADING_2.0.md).
 | I want to…                               | Go to                                                                                  |
 | ---------------------------------------- | -------------------------------------------------------------------------------------- |
 | configure and use CoBun                  | [User guide](docs/USER_GUIDE.md)                                                       |
-| find an exact CLI option                 | `orbit --help` or `orbit <command> --help`                                             |
+| find an exact CLI option                 | `cobun --help` or `cobun <command> --help`                                             |
 | understand security or report an issue   | [Security policy](SECURITY.md)                                                         |
 | review user-visible changes              | [Changelog](CHANGELOG.md)                                                              |
 | review the 0.9 harness maturity boundary | [Harness maturity audit](docs/HARNESS_AUDIT_0.9.md)                                    |

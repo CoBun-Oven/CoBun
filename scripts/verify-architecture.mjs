@@ -53,7 +53,7 @@ export const allowedPackageImports = Object.freeze({
   "@orbit-build/acp": ["@orbit-build/shared", "@orbit-build/config"],
   "@orbit-build/daemon": ["@orbit-build/shared"],
   "@orbit-build/tui": [],
-  "@orbit-build/cli": [
+  "cobun": [
     "@orbit-build/shared",
     "@orbit-build/config",
     "@orbit-build/core",

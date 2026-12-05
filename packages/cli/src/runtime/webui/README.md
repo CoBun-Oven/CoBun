@@ -9,7 +9,7 @@ command. Keep browser code here so terminal orchestration in the parent
 `WebUiBrowserLauncher.ts` validates the loopback authentication URL before
 using a bounded native launcher, never invokes a shell, and suppresses native
 errors that could contain the credential. Browser launch failure leaves the
-WebUI server running. `orbit webui --open` provides the same flow from a shell.
+WebUI server running. `cobun webui --open` provides the same flow from a shell.
 `WebUiClientAuthentication.ts` also handles links delivered to an already-open
 unauthenticated tab: a valid token fragment reloads the same page through its
 existing bootstrap path, preserving the saved draft.

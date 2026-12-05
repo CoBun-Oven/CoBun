@@ -3,6 +3,11 @@
 All notable user-facing changes are recorded here. Orbit follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
+## 3.4.1 - 2026-12-05
+
+- Publish the renamed CoBun CLI as `cobun` from `CoBun-Oven/CoBun`.
+- Use `cobun` as the command-line entry point and retain existing workspace data.
+
 ## 3.4.0 - 2026-11-23
 
 - Open chat and a webpage side by side on macOS 14 or later with `orbit webui --browser`. The CLI includes Orbit Browser for Apple silicon and Intel Macs. Choose **Allow agent** to let the current chat inspect and click visible controls on the current site. **Take over** returns control to you.

@@ -1,6 +1,6 @@
 {
   "name": "@orbit-build/daemon",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "license": "Apache-2.0",
   "description": "Authenticated durable Orbit task-control daemon protocol",
   "type": "module",

@@ -11,13 +11,13 @@ const manifestPath = join(cliRoot, "package.json");
 
 const ManifestSchema = z
   .object({
-    name: z.literal("@orbit-build/cli"),
+    name: z.literal("cobun"),
     version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/),
     license: z.literal("Apache-2.0"),
     description: z.string().min(20),
     // npm strips invalid executable paths while publishing. Keep this exact
-    // npm-normalized value so global installs always expose the orbit command.
-    bin: z.object({ orbit: z.literal("dist/index.js") }).strict(),
+    // npm-normalized value so global installs always expose the cobun command.
+    bin: z.object({ cobun: z.literal("dist/index.js") }).strict(),
     files: z.array(z.string()).min(1),
     engines: z.object({ node: z.string().min(1) }),
     repository: z.object({
@@ -37,7 +37,7 @@ const PackFileSchema = z.object({
 const PackResultSchema = z
   .array(
     z.object({
-      name: z.literal("@orbit-build/cli"),
+      name: z.literal("cobun"),
       version: z.string(),
       size: z.number().int().positive(),
       unpackedSize: z.number().int().positive(),
@@ -201,10 +201,10 @@ for (const requiredPath of [
   "dist/index.d.ts",
   ...(process.platform === "darwin" || process.env.ORBIT_MAC_BROWSER_BUNDLE
     ? [
-      "dist/Orbit Browser.app/Contents/MacOS/OrbitBrowser",
-      "dist/Orbit Browser.app/Contents/Resources/Targets.js",
-      "dist/Orbit Browser.app/Contents/Info.plist",
-      "dist/Orbit Browser.app/Contents/_CodeSignature/CodeResources",
+      "dist/CoBun Browser.app/Contents/MacOS/OrbitBrowser",
+      "dist/CoBun Browser.app/Contents/Resources/Targets.js",
+      "dist/CoBun Browser.app/Contents/Info.plist",
+      "dist/CoBun Browser.app/Contents/_CodeSignature/CodeResources",
     ]
     : []),
   "dist/safari-extension/manifest.json",
@@ -230,5 +230,5 @@ if (forbiddenPath)
   fail(`sensitive or development-only path included: ${forbiddenPath}`);
 
 console.log(
-  `✔ Verified @orbit-build/cli ${manifest.version}: ${pack.files.length} files, ${pack.size} packed bytes, ${pack.unpackedSize} unpacked bytes.`,
+  `✔ Verified cobun ${manifest.version}: ${pack.files.length} files, ${pack.size} packed bytes, ${pack.unpackedSize} unpacked bytes.`,
 );

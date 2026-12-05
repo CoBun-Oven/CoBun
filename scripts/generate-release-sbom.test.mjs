@@ -8,12 +8,12 @@ import {
 
 describe("release SBOM", () => {
   const manifest = {
-    name: "@orbit-build/cli",
+    name: "cobun",
     version: "1.7.0",
     license: "Apache-2.0",
   };
   const tree = {
-    name: "@orbit-build/cli",
+    name: "cobun",
     version: "1.7.0",
     dependencies: {
       commander: {

@@ -23,7 +23,7 @@ export async function readExecPrompt(
 ): Promise<string> {
   let prompt = argument;
   if (prompt === undefined || prompt === "-") {
-    if (input.isTTY) throw new Error("Pass a task to orbit exec or pipe a UTF-8 prompt into it.");
+    if (input.isTTY) throw new Error("Pass a task to cobun exec or pipe a UTF-8 prompt into it.");
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of input) {

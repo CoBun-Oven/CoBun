@@ -99,7 +99,7 @@ export class Renderer {
     sessionId: string,
     model: string,
     cwd: string,
-    version = "Orbit",
+    version = "CoBun",
   ): void {
     const sessionShort = sessionId.substring(0, 8);
     const columns = process.stdout.columns || 80;
@@ -107,7 +107,7 @@ export class Renderer {
     const line = morandi.gray("─".repeat(width));
     console.log(
       "\n  "
-        + morandi.asstBold("⚡ Orbit AI Coding Runtime")
+        + morandi.asstBold("⚡ CoBun AI Coding Runtime")
         + morandi.gray(` (${version})`),
     );
     console.log("  " + line);
@@ -140,7 +140,7 @@ export class Renderer {
   /** Formats a thought block without writing directly to the terminal. */
   public static formatThought(thought: string): string {
     if (!thought.trim()) return "";
-    const output = [`\n🧠 ${morandi.asstBold("Orbit Agent Thinking:")}`];
+    const output = [`\n🧠 ${morandi.asstBold("CoBun Agent Thinking:")}`];
     const lines = thought.trim().split("\n");
     for (const line of lines) {
       output.push(`   ${morandi.gray(line)}`);

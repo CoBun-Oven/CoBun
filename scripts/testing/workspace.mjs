@@ -7,7 +7,7 @@ function workspaceSource(relativePath) {
 /** Resolve workspace packages to source so tests never depend on stale dist output. */
 export const workspaceAliases = {
   "@orbit-build/acp": workspaceSource("../../packages/acp/src/index.ts"),
-  "@orbit-build/cli": workspaceSource("../../packages/cli/src/index.ts"),
+  "cobun": workspaceSource("../../packages/cli/src/index.ts"),
   "@orbit-build/config": workspaceSource("../../packages/config/src/index.ts"),
   "@orbit-build/context-engine": workspaceSource(
     "../../packages/context-engine/src/index.ts",

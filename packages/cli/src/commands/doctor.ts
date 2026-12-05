@@ -290,7 +290,7 @@ export function buildDoctorSnapshot(
       severity: "error",
       code: "agent_profiles.invalid",
       message: `${profileErrors.length} Agent Profile manifest(s) failed validation.`,
-      remediation: "Run orbit agents validate --json and repair the reported manifests.",
+      remediation: "Run cobun agents validate --json and repair the reported manifests.",
     });
   }
 
@@ -332,7 +332,7 @@ export function buildDoctorSnapshot(
       message: `No credential is available from ${
         provider.apiKeyEnv || "the configured provider key"
       }.`,
-      remediation: "Run orbit login or set the configured credential environment variable.",
+      remediation: "Run cobun login or set the configured credential environment variable.",
     });
   }
   const deprecatedAliases = configuredModels.filter(isDeprecatedDeepSeekAlias);
@@ -462,7 +462,7 @@ export function buildDoctorSnapshot(
       sandboxNetwork,
       sandboxReason,
       // This reports capability availability, not whether a daemon process is
-      // currently running. `orbit daemon status` is the authoritative liveness
+      // currently running. `cobun daemon status` is the authoritative liveness
       // check and must not be hidden inside a synchronous doctor snapshot.
       localDaemon: true,
       remoteRuntime: false,
@@ -587,7 +587,7 @@ function buildDeepSeekDoctorSection(cwd: string, config: OrbitConfig): string {
         `● Recent ${targetModel} first model delta: ${latestFirstDelta}ms (local observation, not an official SLA).`,
       )
       : picocolors.gray(
-        `● No recent ${targetModel} latency sample. Run orbit bench --model ${targetModel} --repeat 3.`,
+        `● No recent ${targetModel} latency sample. Run cobun bench --model ${targetModel} --repeat 3.`,
       ),
   );
   lines.push(
@@ -598,7 +598,7 @@ function buildDeepSeekDoctorSection(cwd: string, config: OrbitConfig): string {
         }% (${recentCacheHits.length} repeated sample(s)).`,
       )
       : picocolors.gray(
-        `● No comparable repeated-prefix cache samples for ${targetModel}. Run orbit bench --model ${targetModel} --cache-profile --repeat 3.`,
+        `● No comparable repeated-prefix cache samples for ${targetModel}. Run cobun bench --model ${targetModel} --cache-profile --repeat 3.`,
       ),
   );
   lines.push(
@@ -697,7 +697,7 @@ export function buildDoctorReport(
         ? "API key not required for Ollama."
         : hasApiKey
         ? `API key loaded from ${providerKeyName}.`
-        : `API key not found in ${providerKeyName}; run \`orbit login\` or set the environment variable.`,
+        : `API key not found in ${providerKeyName}; run \`cobun login\` or set the environment variable.`,
     ),
   );
   lines.push(
@@ -740,7 +740,7 @@ export function buildDoctorReport(
     } else {
       lines.push(
         picocolors.gray(
-          "● Provider probe: no cached result yet. Run `orbit doctor --probe` to test streaming and usage support.",
+          "● Provider probe: no cached result yet. Run `cobun doctor --probe` to test streaming and usage support.",
         ),
       );
     }
@@ -858,7 +858,7 @@ export function buildDoctorReport(
   );
   lines.push(
     picocolors.gray(
-      "● Authenticated local daemon control is available via orbit daemon start; cloud/off-machine execution is not enabled. ACP external agents are available when configured, and signed extension execution requires configured trust roots. Full Access still means complete host permissions.",
+      "● Authenticated local daemon control is available via cobun daemon start; cloud/off-machine execution is not enabled. ACP external agents are available when configured, and signed extension execution requires configured trust roots. Full Access still means complete host permissions.",
     ),
   );
 

@@ -10,7 +10,7 @@ Run from a clean checkout using the supported pnpm version:
 ```bash
 pnpm install --frozen-lockfile
 pnpm verify:release
-orbit doctor --json --strict
+cobun doctor --json --strict
 ```
 
 The gate must pass without ignored failures. It covers formatting, linting,
@@ -34,7 +34,7 @@ CI must not receive production customer credentials. Before release, use a
 dedicated low-privilege test account and record redacted results for:
 
 ```bash
-orbit doctor --probe --deepseek --strict
+cobun doctor --probe --deepseek --strict
 orbit bench --model deepseek-flash --thinking disabled --repeat 3 --max-tokens 256
 orbit bench --model deepseek-v4-pro --thinking high --repeat 3 --max-tokens 4096
 orbit bench --model deepseek-flash --thinking disabled --cache-profile --repeat 3
@@ -54,8 +54,8 @@ green.
 
 ## Manual product smoke tests
 
-- Install the packed CLI into a clean user profile and verify `orbit --version`,
-  `orbit login`, TUI startup, non-interactive `orbit exec`, and clean Ctrl+C.
+- Install the packed CLI into a clean user profile and verify `cobun --version`,
+  `cobun login`, TUI startup, non-interactive `cobun exec`, and clean Ctrl+C.
 - Open the Web UI, verify bootstrap authentication, chat, cancellation,
   settings, reconnect, narrow viewport layout, and keyboard-only operation.
 - Verify the VS Code autocomplete extension against `orbit lsp`, including
@@ -69,7 +69,7 @@ green.
 
 - Apache License 2.0 and third-party notices are published. Confirm separately
   whether paid services require an EULA or additional commercial terms.
-- Decide whether only `@orbit-build/cli` is distributed or the current internal
+- Decide whether only `cobun` is distributed or the current internal
   workspace packages become supported public SDKs.
 - Publish privacy terms. Orbit currently has no opt-in telemetry pipeline; any
   future telemetry requires explicit consent, schema review, retention limits,

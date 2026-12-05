@@ -4,7 +4,7 @@ import picocolors from "picocolors";
 export function createWebUiLaunchNotice(url: string, isZh: boolean) {
   const displayUrl = new URL(url);
   displayUrl.hash = "";
-  const status = isZh ? "✔ Orbit Web UI 已启动" : "✔ Orbit Web UI started";
+  const status = isZh ? "✔ CoBun Web UI 已启动" : "✔ CoBun Web UI started";
   return {
     status: picocolors.green(status),
     actionLink: { label: displayUrl.href, url },

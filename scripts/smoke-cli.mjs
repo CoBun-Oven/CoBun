@@ -271,7 +271,7 @@ try {
     input: "/exit\n",
     timeout: 30_000,
   });
-  if (!repl.stdout.includes("Exiting Orbit Interactive Shell")) {
+  if (!repl.stdout.includes("Exiting CoBun Interactive Shell")) {
     fail("non-TTY interactive fallback did not exit cleanly");
   }
   const failedExec = runCli(

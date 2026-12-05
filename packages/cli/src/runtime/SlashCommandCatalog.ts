@@ -377,9 +377,9 @@ export const SLASH_COMMAND_DEFINITIONS: readonly SlashCommandDefinition[] = [
     usage: "[key=value]",
     category: "settings",
     description: {
-      en: "View or update Orbit configuration",
-      zh: "查看或更新 Orbit 配置",
-      "zh-TW": "查看或更新 Orbit 設定",
+      en: "View or update CoBun configuration",
+      zh: "查看或更新 CoBun 配置",
+      "zh-TW": "查看或更新 CoBun 設定",
     },
     webSuggested: true,
   },
@@ -741,9 +741,9 @@ export const SLASH_COMMAND_DEFINITIONS: readonly SlashCommandDefinition[] = [
     usage: "",
     category: "session",
     description: {
-      en: "Copy the latest Orbit reply",
-      zh: "复制 Orbit 的最新回复",
-      "zh-TW": "複製 Orbit 的最新回覆",
+      en: "Copy the latest CoBun reply",
+      zh: "复制 CoBun 的最新回复",
+      "zh-TW": "複製 CoBun 的最新回覆",
     },
     webSuggested: true,
   },
@@ -774,15 +774,15 @@ export const SLASH_COMMAND_DEFINITIONS: readonly SlashCommandDefinition[] = [
     usage: "[port] [--no-open]",
     category: "settings",
     description: {
-      en: "Open the Orbit graphical console",
-      zh: "打开 Orbit 图形控制台",
-      "zh-TW": "開啟 Orbit 圖形控制台",
+      en: "Open the CoBun graphical console",
+      zh: "打开 CoBun 图形控制台",
+      "zh-TW": "開啟 CoBun 圖形控制台",
     },
     webSuggested: false,
   },
 ] as const;
 
-/** Slash commands reserved by Orbit and unavailable to custom commands. */
+/** Slash commands reserved by CoBun and unavailable to custom commands. */
 export const BUILTIN_SLASH_COMMANDS = SLASH_COMMAND_DEFINITIONS.map(
   ({ command }) => command,
 );

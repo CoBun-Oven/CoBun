@@ -60,8 +60,7 @@ function runInstalledOrbit(args) {
         join(
           installRoot,
           "node_modules",
-          "@orbit-build",
-          "cli",
+          "cobun",
           "dist",
           "index.js",
         ),
@@ -70,7 +69,7 @@ function runInstalledOrbit(args) {
       temporaryRoot,
     );
   }
-  return run(join(binRoot, "orbit"), args, temporaryRoot);
+  return run(join(binRoot, "cobun"), args, temporaryRoot);
 }
 
 function runNpm(args) {
@@ -157,7 +156,7 @@ try {
   if (process.platform === "darwin") {
     const host = join(
       installRoot,
-      "node_modules/@orbit-build/cli/dist/Orbit Browser.app/Contents/MacOS/OrbitBrowser",
+      "node_modules/cobun/dist/CoBun Browser.app/Contents/MacOS/OrbitBrowser",
     );
     const probe = spawnSync(host, ["--version"], { encoding: "utf8", timeout: 5000 });
     if (probe.status !== 0 || probe.stdout?.trim() !== "Orbit Browser 1")
@@ -166,7 +165,7 @@ try {
   const safariPath = runInstalledOrbit(["webui", "--safari-extension-path"]).trim();
   if (
     realpathSync(safariPath)
-      !== realpathSync(join(installRoot, "node_modules/@orbit-build/cli/dist/safari-extension"))
+      !== realpathSync(join(installRoot, "node_modules/cobun/dist/safari-extension"))
     || !existsSync(join(safariPath, "manifest.json"))
   ) {
     throw new Error("Installed CLI did not locate its bundled Safari extension.");
@@ -205,7 +204,7 @@ try {
     "uninstall",
     "--prefix",
     installRoot,
-    "@orbit-build/cli",
+    "cobun",
     "--ignore-scripts",
     "--no-audit",
     "--no-fund",
@@ -213,14 +212,13 @@ try {
   const installedPackage = join(
     installRoot,
     "node_modules",
-    "@orbit-build",
-    "cli",
+    "cobun",
   );
   const installedExecutable = join(
     installRoot,
     "node_modules",
     ".bin",
-    process.platform === "win32" ? "orbit.cmd" : "orbit",
+    process.platform === "win32" ? "cobun.cmd" : "cobun",
   );
   if (existsSync(installedPackage) || existsSync(installedExecutable)) {
     throw new Error(
@@ -243,10 +241,9 @@ try {
     globalPrefix,
     process.platform === "win32" ? "" : "lib",
     "node_modules",
-    "@orbit-build",
-    "cli",
+    "cobun",
   );
-  const globalBin = join(globalPrefix, process.platform === "win32" ? "orbit.cmd" : "bin/orbit");
+  const globalBin = join(globalPrefix, process.platform === "win32" ? "cobun.cmd" : "bin/cobun");
   if (!existsSync(globalBin)) throw new Error("Global Orbit launcher is missing.");
   run(
     process.execPath,

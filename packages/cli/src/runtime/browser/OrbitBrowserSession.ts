@@ -36,7 +36,7 @@ export class OrbitBrowserSession {
   public async start(workspace: string, language: string, address?: string): Promise<void> {
     if (!supportsOrbitBrowser() || !sanitizeLocalWebUiUrl(workspace))
       throw Error("Orbit Browser requires a local macOS 14 or later desktop session.");
-    const relative = "Orbit Browser.app/Contents/MacOS/OrbitBrowser";
+    const relative = "CoBun Browser.app/Contents/MacOS/OrbitBrowser";
     const base = import.meta.url.endsWith(".ts") ? "../../../dist/" : "./";
     const executable = fileURLToPath(new URL(base + relative, import.meta.url));
     if (!existsSync(executable)) throw Error("Orbit Browser is missing from this installation.");

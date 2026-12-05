@@ -104,7 +104,7 @@ export function renderBrowserPreview(language: WebUiLanguage): string {
               "CoBun for Safari 可分享選取文字並核對表單草稿。執行下方指令找到延伸功能，在 Safari 設定 → 開發者中加入暫用延伸功能，再從工具列連接此工作區。",
             )
           }</p>
-          <code>orbit webui --safari-extension-path</code>
+          <code>cobun webui --safari-extension-path</code>
         </details>
       </div>
     </div>

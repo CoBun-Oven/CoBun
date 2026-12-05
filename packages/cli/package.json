@@ -1,6 +1,6 @@
 {
-  "name": "@orbit-build/cli",
-  "version": "3.4.0",
+  "name": "cobun",
+  "version": "3.4.1",
   "license": "Apache-2.0",
   "description": "Local-first AI coding agent CLI, TUI, Web UI, diagnostics, and LSP runtime",
   "keywords": [
@@ -24,8 +24,7 @@
     "url": "https://github.com/CoBun-Oven/CoBun/issues"
   },
   "bin": {
-    "cobun": "dist/index.js",
-    "orbit": "dist/index.js"
+    "cobun": "dist/index.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -101,7 +101,7 @@ program
 
 program
   .command("init")
-  .description("initialize an Agent-first Orbit project contract and workflows")
+  .description("initialize an Agent-first CoBun project contract and workflows")
   .option("--minimal", "create only ORBIT.md for legacy-compatible setup")
   .option("--json", "print the scaffold result as JSON")
   .action(async (options) => {
@@ -120,7 +120,7 @@ program
 
 program
   .command("extension")
-  .description("validate a versioned Orbit extension manifest")
+  .description("validate a versioned CoBun extension manifest")
   .argument("<manifest>", "YAML or JSON manifest inside the workspace")
   .option("--json", "print the normalized manifest as JSON")
   .action((manifest, options) => {
@@ -129,7 +129,7 @@ program
 
 program
   .command("extension-install")
-  .description("install or update a validated local Orbit extension")
+  .description("install or update a validated local CoBun extension")
   .argument("<manifest>", "YAML or JSON manifest inside the workspace")
   .option(
     "--trust",
@@ -141,14 +141,14 @@ program
 
 program
   .command("extension-list")
-  .description("list installed Orbit extensions")
+  .description("list installed CoBun extensions")
   .option("--json", "print the extension registry as JSON")
   .action((options) => listExtensions({ json: !!options.json }));
 
 program
   .command("extension-remove")
   .description(
-    "remove an installed Orbit extension and its prompt contributions",
+    "remove an installed CoBun extension and its prompt contributions",
   )
   .argument("<id>", "extension ID")
   .action((id) => removeExtension(id));
@@ -156,22 +156,22 @@ program
 program
   .command("uninstall")
   .description(
-    "uninstall the global Orbit CLI and optionally erase credentials and all registered projects’ Orbit data",
+    "uninstall the global CoBun CLI and optionally erase credentials and all registered projects’ CoBun data",
   )
-  .option("--yes", "uninstall without prompting and keep all Orbit data")
+  .option("--yes", "uninstall without prompting and keep all CoBun data")
   .action(async (_options, command: Command) => {
     await runUninstall({ yes: !!command.optsWithGlobals().yes });
   });
 
 program
   .command("clean")
-  .description("preview and remove Orbit-owned user or project data")
+  .description("preview and remove CoBun-owned user or project data")
   .option("--user", "include user data under ~/.orbit")
   .option(
     "--project [path]",
     "include project data under <path>/.orbit (default: current directory)",
   )
-  .option("--all", "include both user and current-project Orbit data")
+  .option("--all", "include both user and current-project CoBun data")
   .option("--yes", "apply without an interactive DELETE confirmation")
   .option("--json", "print the versioned cleanup plan and result as JSON")
   .action(async (options) => {
@@ -186,7 +186,7 @@ program
 
 const sessionsCommand = program
   .command("sessions")
-  .description("inspect and retain local Orbit sessions");
+  .description("inspect and retain local CoBun sessions");
 sessionsCommand
   .command("retention")
   .description("preview or apply bounded session retention")
@@ -236,7 +236,7 @@ backupCommand
 
 backupCommand
   .command("inspect")
-  .description("validate and summarize an Orbit project backup")
+  .description("validate and summarize an CoBun project backup")
   .argument("<file>", "backup file")
   .option("--json", "print a machine-readable summary")
   .action((file, options) => runBackupInspect(file, { json: !!options.json }));
@@ -256,7 +256,7 @@ backupCommand
 
 program
   .command("update")
-  .description("check for and install the latest published Orbit CLI")
+  .description("check for and install the latest published CoBun CLI")
   .option("--check", "check for an update without installing it")
   .option("--channel <channel>", "update channel: stable or beta", "stable")
   .option("--yes", "install an available update without prompting")
@@ -453,8 +453,8 @@ acpCommand
   });
 acpCommand
   .command("import <agent> <session>")
-  .description("import a bounded ACP session replay as inert Orbit history")
-  .option("--title <title>", "title for the imported Orbit session")
+  .description("import a bounded ACP session replay as inert CoBun history")
+  .option("--title <title>", "title for the imported CoBun session")
   .option("--force", "create another snapshot even when the digest is imported")
   .option(
     "--allow-truncated",
@@ -996,7 +996,7 @@ program
 
 program
   .command("webui")
-  .description("start Orbit as a browser-first local coding workspace")
+  .description("start CoBun as a browser-first local coding workspace")
   .option("--port <port>", "preferred loopback port (default: 6047)")
   .option("--cwd <path>", "open a specific project directory")
   .option(
@@ -1004,7 +1004,7 @@ program
     "open the authenticated workspace in Safari on macOS",
     false,
   )
-  .option("--browser", "open this workspace in the bundled macOS Orbit Browser")
+  .option("--browser", "open this workspace in the bundled macOS CoBun Browser")
   .option("--safari-extension-path", "print the bundled Safari extension folder and exit")
   .addOption(new Option("--no-open").hideHelp())
   .action(async (localOptions, command) => {
@@ -1012,7 +1012,7 @@ program
     if (localOptions.safariExtensionPath) {
       const directory = fileURLToPath(new URL("../dist/safari-extension", import.meta.url));
       if (!existsSync(resolve(directory, "manifest.json")))
-        throw new Error("Build or reinstall the Orbit CLI to restore its Safari extension.");
+        throw new Error("Build or reinstall the CoBun CLI to restore its Safari extension.");
       console.log(directory);
       return;
     }
@@ -1248,7 +1248,7 @@ program
     "--agent-profile <name>",
     "select a validated Agent Profile for this task",
   )
-  .option("--resume <session>", "resume a persisted Orbit session")
+  .option("--resume <session>", "resume a persisted CoBun session")
   .option("--jsonl", "output event logs in JSONL format")
   .action(async (prompt, localOptions, command) => {
     // Commander may store options shared with the root command on the parent

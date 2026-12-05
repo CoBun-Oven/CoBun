@@ -393,7 +393,7 @@ export class CommandRouter {
 
       if (command === "/exit" || command === "/quit") {
         this.printOutput(
-          picocolors.yellow("Exiting Orbit Interactive Shell. Goodbye!"),
+          picocolors.yellow("Exiting CoBun Interactive Shell. Goodbye!"),
         );
         return { shouldExit: true, processed: true };
       }
@@ -564,8 +564,8 @@ export class CommandRouter {
           const message = error instanceof Error ? error.message : String(error);
           this.printOutput(
             isZh
-              ? picocolors.red(`✖ 无法启动 Orbit Web UI: ${message}`)
-              : picocolors.red(`✖ Failed to start Orbit Web UI: ${message}`),
+              ? picocolors.red(`✖ 无法启动 CoBun Web UI: ${message}`)
+              : picocolors.red(`✖ Failed to start CoBun Web UI: ${message}`),
           );
         }
         return { shouldExit: false, processed: true };
@@ -734,9 +734,9 @@ export class CommandRouter {
           const choice = await Prompt.askSelect(
             localizeOrbit(
               config.language,
-              "Choose the Orbit interface language:",
-              "选择 Orbit 界面语言：",
-              "選擇 Orbit 介面語言：",
+              "Choose the CoBun interface language:",
+              "选择 CoBun 界面语言：",
+              "選擇 CoBun 介面語言：",
             ),
             [
               { value: "en", label: "English" },

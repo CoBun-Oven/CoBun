@@ -1349,7 +1349,7 @@ export class FullscreenTui {
         if (process.stdin.setRawMode) {
           process.stdin.setRawMode(false);
         }
-        await Prompt.askText("Press Enter to return to Orbit...");
+        await Prompt.askText("Press Enter to return to CoBun...");
         if (process.stdin.setRawMode) {
           process.stdin.setRawMode(wasRaw);
         }
@@ -1931,7 +1931,7 @@ export class FullscreenTui {
     const placeholder = isWaitingInput
       ? languageIsZh
         ? "输入任务或命令…"
-        : "Ask Orbit anything…"
+        : "Ask CoBun anything…"
       : "";
 
     // A.1 构建底部的圆角输入框与状态行以及指令匹配浮窗
@@ -2531,7 +2531,7 @@ export class FullscreenTui {
         }
 
         renderedLines.push(
-          "    " + morandi.asstBold(`🤖 Orbit (${cleanTurnModel})`),
+          "    " + morandi.asstBold(`🤖 CoBun (${cleanTurnModel})`),
         );
         renderedLines.push(aBorder);
         for (const line of wrappedAsstLines) {

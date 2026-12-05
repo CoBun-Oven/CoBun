@@ -22,7 +22,7 @@ describe("architecture contract", () => {
     expect(allowedPackageImports["@orbit-build/shared"]).toEqual([]);
     expect(allowedPackageImports["@orbit-build/tui"]).toEqual([]);
     expect(allowedPackageImports["@orbit-build/core"]).not.toContain(
-      "@orbit-build/cli",
+      "cobun",
     );
   });
 

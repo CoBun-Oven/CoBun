@@ -102,7 +102,7 @@ export function formatScreenReaderHeader(
   version: string,
 ): string {
   return [
-    `Orbit AI Coding Runtime (${version})`,
+    `CoBun AI Coding Runtime (${version})`,
     `Model: ${model}`,
     `Session: ${sessionId.slice(0, 8)}`,
     `Path: ${cwd}`,
@@ -417,7 +417,7 @@ export class ReplController {
       prompt: Prompt,
       progress: new StatusBar(useFullscreenTui || screenReaderMode),
       formatThought: screenReaderMode
-        ? (thought) => thought.trim() ? `\nOrbit Agent Thinking:\n${thought.trim()}\n` : ""
+        ? (thought) => thought.trim() ? `\nCoBun Agent Thinking:\n${thought.trim()}\n` : ""
         : Renderer.formatThought,
       formatMarkdown: screenReaderMode
         ? (text) => text
@@ -821,7 +821,7 @@ export class ReplController {
           .join(" ");
         const result = await commandRouter.route(command);
         if (!result.processed) {
-          throw new Error("Orbit Web UI could not be started.");
+          throw new Error("CoBun Web UI could not be started.");
         }
         let resolveSignal: (() => void) | undefined;
         const signal = new Promise<void>((resolveStop) => {
@@ -853,7 +853,7 @@ export class ReplController {
           input = await Prompt.askTextWithAutocomplete(
             "Type your task or command...",
             this.makeCompleter(),
-            `${terminalColors.bold(terminalColors.magenta("orbit"))}${terminalColors.gray(" ❯ ")}`,
+            `${terminalColors.bold(terminalColors.magenta("cobun"))}${terminalColors.gray(" ❯ ")}`,
           );
         }
 
@@ -863,7 +863,7 @@ export class ReplController {
           } else {
             console.log(
               terminalColors.yellow(
-                "Exiting Orbit Interactive Shell. Goodbye!",
+                "Exiting CoBun Interactive Shell. Goodbye!",
               ),
             );
           }

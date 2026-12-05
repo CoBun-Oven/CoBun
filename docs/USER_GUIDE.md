@@ -1,7 +1,7 @@
 # CoBun user guide
 
 This guide is organized around tasks. Start with the first workflow, then use
-the section links as needed; exhaustive option lists stay in `orbit --help`.
+the section links as needed; exhaustive option lists stay in `cobun --help`.
 
 ## First five minutes
 
@@ -13,17 +13,17 @@ terminal, and verify the runtime before installing CoBun:
 ```bash
 node --version
 npm --version
-npm install --global @orbit-build/cli
-orbit --version
-orbit login
+npm install --global cobun
+cobun --version
+cobun login
 ```
 
 Open a codebase and start the interactive full-screen terminal:
 
 ```bash
 cd path/to/project
-orbit init
-orbit
+cobun init
+cobun
 ```
 
 The full-screen TUI uses the Morandi palette by default. Set
@@ -44,7 +44,7 @@ assistive mode. It avoids the alternate screen, mouse tracking, dynamic
 spinner, cursor-addressed redraws, and ANSI formatting while preserving normal
 commands, approvals, cancellation, streaming text, and diff paging.
 
-`orbit init` is the recommended first project action. It never replaces an
+`cobun init` is the recommended first project action. It never replaces an
 existing file and normally creates:
 
 - `ORBIT.md`, the Agent execution and safety contract;
@@ -53,8 +53,8 @@ existing file and normally creates:
 - `.orbit/commands/implement.md` and `.orbit/commands/review.md`, starter
   outcome and audit workflows.
 
-Run `orbit init --json` for a machine-readable list of created/existing files
-and detected checks. `orbit init --minimal` creates only `ORBIT.md`. Generated
+Run `cobun init --json` for a machine-readable list of created/existing files
+and detected checks. `cobun init --minimal` creates only `ORBIT.md`. Generated
 commands are candidates, not implicit trust: review them, then explicitly set
 `security.trustProjectExecutables: true` before CoBun may run a project-owned
 verification contract.
@@ -62,10 +62,10 @@ verification contract.
 For ACP registry distribution, place Ed25519 public keys under
 `security.acpRegistryTrustRoots` and set `security.requireSignedAcpRegistry: true`
 when every user/project registry must be signed. The CLI also accepts
-`orbit acp registry validate --require-signature` for an explicit one-off gate;
+`cobun acp registry validate --require-signature` for an explicit one-off gate;
 signature verification never replaces the separate per-entry `trust: trusted`
 execution decision. To pin a hosted registry, use
-`orbit acp registry fetch --url https://registry.example/acp.json` with optional
+`cobun acp registry fetch --url https://registry.example/acp.json` with optional
 `--registry-id`, `--owner`, and `--out`. Hosted documents require signed
 registry metadata and are written atomically; a rollback to an older local
 revision requires explicit `--force`.
@@ -74,8 +74,8 @@ Describe the outcome you want. CoBun can inspect the workspace, propose and
 apply edits, run commands and tests, and report verification. Use `Ctrl+C` to
 cancel an active operation; use it again from an idle prompt to exit cleanly.
 
-Run `orbit doctor` if setup does not work. `orbit doctor --probe --deepseek`
-adds a live provider probe, and `orbit doctor --json --strict` produces a
+Run `cobun doctor` if setup does not work. `cobun doctor --probe --deepseek`
+adds a live provider probe, and `cobun doctor --json --strict` produces a
 versioned, secret-safe support snapshot with a non-zero status for warnings or
 errors.
 
@@ -91,7 +91,7 @@ plan, metrics, and checkpoints.
   places a clickable URL beside the terminal `completed` message. Running it
   again reopens the current server and chat, including after browser access
   expires. Use `/webui --no-open` to only start the service. From a shell,
-  use `orbit webui --open` to open the browser workspace directly.
+  use `cobun webui --open` to open the browser workspace directly.
 - The Web UI sidebar creates, resumes, archives, restores, and deletes chats.
 - In the Web UI, choose **Archive project**, review its folder, and confirm to archive the project
   and all its chats together. **Archived projects → Restore project** returns them to the sidebar.
@@ -134,7 +134,7 @@ plan, metrics, and checkpoints.
 - Unsent text stays with its project and chat. Switch chats or reload the same
   workspace to pick up the draft. Staged images follow their chat while the
   page is open; after reloading, add the images again.
-- On macOS 14 or later, `orbit webui --browser` (or `/webui --browser` in a chat) opens the
+- On macOS 14 or later, `cobun webui --browser` (or `/webui --browser` in a chat) opens the
   bundled **CoBun Browser**. You can also choose **Add context → Safari → Open CoBun Browser**.
   The native window places the workspace beside a full WebKit page. Use the address bar
   for HTTPS or localhost, including sites that disallow embedded previews. Drag the divider to resize
@@ -203,8 +203,8 @@ changing conversation history.
 
 ## Providers and models
 
-Run `orbit login` to add a profile, `orbit login --list` to inspect saved
-profiles, or `orbit login --delete <provider>` to remove one. Credentials are
+Run `cobun login` to add a profile, `cobun login --list` to inspect saved
+profiles, or `cobun login --delete <provider>` to remove one. Credentials are
 redacted from output and encrypted through native OS storage when available.
 
 When configuring an OpenAI-compatible provider, enter its exact base URL. If it
@@ -272,10 +272,10 @@ keeping recent instructions and a stable summary.
 Useful provider checks:
 
 ```bash
-orbit config
-orbit doctor --deepseek
-orbit doctor --probe --deepseek
-orbit bench --model deepseek-v4-pro --thinking high --repeat 3 --max-tokens 4096
+cobun config
+cobun doctor --deepseek
+cobun doctor --probe --deepseek
+cobun bench --model deepseek-v4-pro --thinking high --repeat 3 --max-tokens 4096
 ```
 
 ## Daily controls
@@ -371,7 +371,7 @@ Full Access work intentionally targets host paths outside the active project.
 
 Choose **Full access** from the WebUI composer or Settings and confirm the
 elevation summary, run `/mode auto` in the terminal, or start a one-shot task
-with `orbit --yes`. Interactive choices are remembered per workspace in
+with `cobun --yes`. Interactive choices are remembered per workspace in
 `.orbit/state.json`; an administrator-managed policy can still require
 approvals and cannot be bypassed.
 
@@ -421,7 +421,7 @@ agent:
 
 All values are schema-bounded. Reviewer budgets are divided from one fixed
 review pool, so choosing `thorough` does not multiply the configured run budget
-per reviewer. `orbit doctor` reports the effective preset, attempt limit, and
+per reviewer. `cobun doctor` reports the effective preset, attempt limit, and
 concurrency after global, project, CLI, and managed-policy merging.
 
 Each child has a separate durable Session under `.orbit/agent-sessions` and a
@@ -570,7 +570,7 @@ mcpServers:
 ```
 
 ```bash
-orbit mcp login jira
+cobun mcp login jira
 ```
 
 The login runs the PKCE flow against a loopback redirect, prints the URL to
@@ -615,10 +615,10 @@ instead of fabricating success.
 The daemon can be used as an authenticated local or remote task control plane:
 
 ```text
-orbit daemon start --root <workspace> [--cert <pem> --key <pem>]
-orbit daemon start --jwks <jwks.json> --issuer https://id.example --audience orbit
-orbit daemon submit "run the release checks" --cwd <remote-visible-workspace>
-orbit daemon events <task> --follow --jsonl
+cobun daemon start --root <workspace> [--cert <pem> --key <pem>]
+cobun daemon start --jwks <jwks.json> --issuer https://id.example --audience orbit
+cobun daemon submit "run the release checks" --cwd <remote-visible-workspace>
+cobun daemon events <task> --follow --jsonl
 ```
 
 The default token-file principal is local full-admin. An optional offline
@@ -678,13 +678,13 @@ uses a compact independent budget for matches, references, and landmarks. Add
 When an active Skill needs a bundled file, use its collision-free resource
 address: `skill://<skill-name>/<relative-path>`. The read, list, glob, and grep
 tools all understand these addresses while preserving the Skill directory
-boundary. Run `orbit skills validate --deep` to validate linked resources,
+boundary. Run `cobun skills validate --deep` to validate linked resources,
 presentation icons, bundle limits, and symlink/junction safety in addition to
 the normal `SKILL.md` checks. When a personal installation shadows the source
 Skill currently being edited, target that bundle directly:
 
 ```powershell
-orbit skills validate --directory .agents/skills/my-skill --deep
+cobun skills validate --directory .agents/skills/my-skill --deep
 ```
 
 The directory override is validation-only authoring scope; it does not change
@@ -730,7 +730,7 @@ the reusable procedure and references.
 Compile a completed session into a reviewable Skill with:
 
 ```bash
-orbit workflow-export <session-id> --name verified-repair --scope versioned
+cobun workflow-export <session-id> --name verified-repair --scope versioned
 ```
 
 Inside the active chat use `/workflow export verified-repair [local|versioned]`.
@@ -758,8 +758,8 @@ Finalization rejects a question that still contains only `main.py` or TODO
 scaffolding. Result tables and figures use descriptive Chinese filenames and
 Chinese headers by default unless the official problem fixes an exact schema.
 
-`orbit extension <manifest> [--json]` validates a versioned, workspace-bound
-extension contract. `orbit extension-install`, `extension-list`, and
+`cobun extension <manifest> [--json]` validates a versioned, workspace-bound
+extension contract. `cobun extension-install`, `extension-list`, and
 `extension-remove` manage local installations; privileged contributions require
 `--trust`. Manifest lifecycle Hooks also require declared process permission;
 after integrity/trust checks they run from a read-only extension root in a
@@ -771,12 +771,12 @@ rules.
 
 ## Automation
 
-Use `orbit exec` for scripts and CI:
+Use `cobun exec` for scripts and CI:
 
 ```bash
-orbit exec "Run the verification contract and fix the failure" --jsonl
-orbit exec "Continue the saved task" --resume <session-id> --jsonl
-orbit exec - --max-turns 8 --jsonl < task.md
+cobun exec "Run the verification contract and fix the failure" --jsonl
+cobun exec "Continue the saved task" --resume <session-id> --jsonl
+cobun exec - --max-turns 8 --jsonl < task.md
 ```
 
 When you omit the task or pass `-`, `exec` reads up to 1 MiB of UTF-8 from a pipe. An explicit task leaves stdin unread. `--max-turns` (1–1000) only lowers the effective loop limit for this invocation. A run paused at the limit can be resumed by session ID.
@@ -792,9 +792,9 @@ contains the structured outcome.
 |   `4` | provider startup failure     |
 | `130` | aborted                      |
 
-Use `orbit exec --help` for the complete automation contract.
+Use `cobun exec --help` for the complete automation contract.
 
-`orbit eval` reports task completion and verification alongside median time,
+`cobun eval` reports task completion and verification alongside median time,
 tokens/cache use, approval requests, tool failures, denied tools, compactions,
 attempts, crash/abort rate, and unintended-file findings. Suite-level
 `defaultLimits` can make those reliability signals release gates rather than
@@ -813,26 +813,26 @@ blocking startup or installing anything. A blinking cat heart indicates an
 available update.
 
 ```bash
-orbit update --check
-orbit update                 # asks before installation
-orbit update --yes           # explicit non-interactive installation
-orbit update --channel beta --check
+cobun update --check
+cobun update                 # asks before installation
+cobun update --yes           # explicit non-interactive installation
+cobun update --channel beta --check
 ```
 
 The terminal `/update` flow can install after confirmation and verifies the
 version exposed by npm. The Web UI flow is check-only so the running local
 server never replaces itself. After a successful installation, the current TUI
 and Web UI deliberately keep showing their immutable running version; exit and
-relaunch `orbit`, then run `/webui` again. A green blinking heart means the
+relaunch `cobun`, then run `/webui` again. A green blinking heart means the
 package is installed but this process still needs that restart.
 
 Back up durable project state before moving a codebase or clearing CoBun data:
 
 ```bash
-orbit backup create
-orbit backup create --output ../my-project.orbit-backup.json
-orbit backup inspect ../my-project.orbit-backup.json
-orbit backup restore ../my-project.orbit-backup.json
+cobun backup create
+cobun backup create --output ../my-project.orbit-backup.json
+cobun backup inspect ../my-project.orbit-backup.json
+cobun backup restore ../my-project.orbit-backup.json
 ```
 
 The bundle contains project chats, explicit memory, custom commands and skills,
@@ -844,10 +844,10 @@ Restore refuses existing files by default; use `--force` only after inspection.
 Preview Orbit-owned data before deletion:
 
 ```bash
-orbit clean --project
-orbit clean --user
-orbit clean --all
-orbit clean --all --yes --json
+cobun clean --project
+cobun clean --user
+cobun clean --all
+cobun clean --all --yes --json
 ```
 
 Cleanup never removes project source, `ORBIT.md`, or `orbit.config.yaml`.
@@ -857,7 +857,7 @@ cleanup requires `--yes`.
 To uninstall a global npm installation, run:
 
 ```bash
-orbit uninstall
+cobun uninstall
 ```
 
 Press Enter at the cleanup prompt to keep your data. Choose **yes** for a full local cleanup.
@@ -883,7 +883,7 @@ Temporary Safari extensions unload when Safari quits.
 For unattended removal of just the program, use:
 
 ```bash
-orbit uninstall --yes
+cobun uninstall --yes
 ```
 
 ## Troubleshooting
@@ -891,15 +891,15 @@ orbit uninstall --yes
 | Symptom                            | Check                                                              |
 | ---------------------------------- | ------------------------------------------------------------------ |
 | `node` or `npm` is not found       | install current Node.js LTS from nodejs.org, then open a new shell |
-| `orbit` is not found               | verify npm works; confirm npm's global binary path is on `PATH`    |
-| provider is unavailable            | run `orbit doctor --probe` and verify the saved login              |
+| `cobun` is not found               | verify npm works; confirm npm's global binary path is on `PATH`    |
+| provider is unavailable            | run `cobun doctor --probe` and verify the saved login              |
 | expected models are missing        | verify the exact base URL or start Ollama, then refresh            |
 | Web UI is disconnected             | return to the owning terminal and run `/webui` again               |
 | context is close to its limit      | use `/compact`; CoBun also compacts automatically                  |
 | a file edit should be reverted     | inspect `/timeline`, then use `/rewind` or `/rollback`             |
-| configuration appears inconsistent | run `orbit config`, then `orbit doctor --json`                     |
+| configuration appears inconsistent | run `cobun config`, then `cobun doctor --json`                     |
 
-For every command and flag, use `orbit --help` or
-`orbit <command> --help`. Report security issues through the
+For every command and flag, use `cobun --help` or
+`cobun <command> --help`. Report security issues through the
 [security policy](../SECURITY.md); include the redacted doctor snapshot for
 ordinary support issues.

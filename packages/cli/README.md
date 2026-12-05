@@ -1,10 +1,10 @@
 <div align="center">
 
-# @orbit-build/cli
+# cobun
 
 **The terminal, browser, and editor runtime for Orbit.**
 
-[![npm](https://img.shields.io/npm/v/@orbit-build/cli?label=npm&color=426b63)](https://www.npmjs.com/package/@orbit-build/cli)
+[![npm](https://img.shields.io/npm/v/cobun?label=npm&color=426b63)](https://www.npmjs.com/package/cobun)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-43853d)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
 
@@ -15,7 +15,7 @@ OpenAI-compatible, Anthropic, and local Ollama support. Its full-screen TUI and
 authenticated local Web UI share the same project chats, model, task,
 permissions, checkpoints, and cancellation state.
 
-On macOS, run `orbit webui --safari-extension-path` to locate the bundled extension. Choose that folder in Safari’s **Settings → Developer → Add Temporary Extension**. Open your workspace with `orbit webui --open`, then connect it from the Safari toolbar.
+On macOS, run `cobun webui --safari-extension-path` to locate the bundled extension. Choose that folder in Safari’s **Settings → Developer → Add Temporary Extension**. Open your workspace with `cobun webui --open`, then connect it from the Safari toolbar.
 
 ## Install
 
@@ -24,14 +24,14 @@ Git is recommended for richer rollback and isolated agent work, but CoBun keeps
 a filesystem-checkpoint fallback when Git is unavailable.
 
 ```bash
-npm install --global @orbit-build/cli
-orbit login
+npm install --global cobun
+cobun login
 cd path/to/project
-orbit init
-orbit
+cobun init
+cobun
 ```
 
-`orbit init` creates a non-destructive Agent contract, inferred verification
+`cobun init` creates a non-destructive Agent contract, inferred verification
 candidates, and starter `/implement` and `/review` workflows. Inspect inferred
 commands before trusting project executables. Use `--minimal` for only
 `ORBIT.md`, or `--json` when another tool consumes the result.
@@ -60,15 +60,15 @@ Review this codebase, fix the highest-impact problem, and verify it.
 browser with its complete authentication URL. It also presents a clickable
 local URL before any optional remote model refresh, so provider latency cannot
 block local startup. Use `/webui --no-open` to start the service without opening
-a browser. From a shell, `orbit webui --open` starts a browser workspace directly.
+a browser. From a shell, `cobun webui --open` starts a browser workspace directly.
 
-For automation, `orbit exec - --max-turns 8 --jsonl < task.md` reads a multiline UTF-8 task and caps this invocation. Over SSH, forward the printed Web UI port to open the workspace on your local machine.
+For automation, `cobun exec - --max-turns 8 --jsonl < task.md` reads a multiline UTF-8 task and caps this invocation. Over SSH, forward the printed Web UI port to open the workspace on your local machine.
 
 ### Safari workspace
 
-On macOS 14+, run `orbit webui --browser` to open the bundled CoBun Browser with chat and a native WebKit page in one window. Choose **Allow agent** on the desired site for the current chat to inspect and click visible links and buttons. Choose **Take over** to return to manual control.
+On macOS 14+, run `cobun webui --browser` to open the bundled CoBun Browser with chat and a native WebKit page in one window. Choose **Allow agent** on the desired site for the current chat to inspect and click visible links and buttons. Choose **Take over** to return to manual control.
 
-In the workspace, open **Add context → Safari** to browse an HTTPS site or a localhost preview beside your chat. For sharing selected text or reviewing form drafts on the original site, connect the workspace from the Safari extension. On a website, use the toolbar to bring its title, address and selected text into an editable CoBun draft. The address omits its query and fragment. You decide when to send. For a form, select the relevant field, request a draft, review the proposed values and submit on the website. Use `orbit webui --safari-extension-path` to locate the extension.
+In the workspace, open **Add context → Safari** to browse an HTTPS site or a localhost preview beside your chat. For sharing selected text or reviewing form drafts on the original site, connect the workspace from the Safari extension. On a website, use the toolbar to bring its title, address and selected text into an editable CoBun draft. The address omits its query and fragment. You decide when to send. For a form, select the relevant field, request a draft, review the proposed values and submit on the website. Use `cobun webui --safari-extension-path` to locate the extension.
 
 ## Reusable prompt workflows
 
@@ -138,7 +138,7 @@ publishing or installation is implied. See [execution contract](../../docs/workf
 
 ### Skill visibility and exported drafts
 
-Use `orbit skills explain "<request>"` or `/skills explain <request>` to inspect
+Use `cobun skills explain "<request>"` or `/skills explain <request>` to inspect
 selection and non-selection reasons without invoking a model. Explicit opt-outs,
 fenced examples and quoted lines do not activate Skills. These are conservative
 lexical rules, not a semantic intent classifier; test your descriptions against
@@ -168,36 +168,36 @@ plan items only; verification counts do not imply that verification succeeded.
 ## Other entry points
 
 ```bash
-orbit "Fix the failing tests"               # immediate interactive task
-orbit exec "Review src" --jsonl             # automation-friendly JSONL
-orbit doctor --probe --deepseek              # configuration + live probe
-orbit bench --model deepseek-flash --thinking high
-orbit agents validate --json                 # validate project/user Agent Profiles
-orbit --agent-profile reviewer "Review src"  # run one task with a named profile
-orbit                                         # then /agent reviewer in TUI/REPL
-orbit runs list --json                        # inspect durable Agent runs
-orbit runs inspect run_...                    # inspect child-agent state and lease
-orbit runs recover                            # recover expired process leases
-orbit daemon start --root .                  # start a durable local task daemon
-orbit daemon start --jwks idp-jwks.json --issuer https://id.example --audience orbit
-orbit daemon status --json                    # inspect daemon health
-orbit daemon submit "Fix tests" --json        # enqueue a durable task
-orbit daemon inspect task_... --json           # inspect state, lease, and outcome
-orbit daemon events task_... --follow --jsonl  # replay then follow bounded events
-orbit daemon cancel task_...                   # stop a queued/running task
-orbit daemon resume task_...                   # retry with durable session context
-orbit daemon remove task_...                   # remove one terminal task + journal
-orbit daemon tasks --limit 20 --json           # list cross-process task records
-orbit daemon stop                             # authenticated shutdown
-orbit daemon audit --limit 100 --json         # verify/read redacted audit chain
-orbit acp list                                # list ACP external Agents
-orbit acp probe <agent>                       # negotiate an external Agent
-orbit acp sessions <agent>                    # inspect its durable sessions
-orbit acp run <agent> <prompt> --session <id> # continue a durable session
-orbit acp close <agent> <session>             # release an active session
-orbit review list                             # inspect persisted review findings
-orbit review verify --json                    # CI gate for open P0/P1 findings
-orbit update --check                         # check without installing
+cobun "Fix the failing tests"               # immediate interactive task
+cobun exec "Review src" --jsonl             # automation-friendly JSONL
+cobun doctor --probe --deepseek              # configuration + live probe
+cobun bench --model deepseek-flash --thinking high
+cobun agents validate --json                 # validate project/user Agent Profiles
+cobun --agent-profile reviewer "Review src"  # run one task with a named profile
+cobun                                         # then /agent reviewer in TUI/REPL
+cobun runs list --json                        # inspect durable Agent runs
+cobun runs inspect run_...                    # inspect child-agent state and lease
+cobun runs recover                            # recover expired process leases
+cobun daemon start --root .                  # start a durable local task daemon
+cobun daemon start --jwks idp-jwks.json --issuer https://id.example --audience orbit
+cobun daemon status --json                    # inspect daemon health
+cobun daemon submit "Fix tests" --json        # enqueue a durable task
+cobun daemon inspect task_... --json           # inspect state, lease, and outcome
+cobun daemon events task_... --follow --jsonl  # replay then follow bounded events
+cobun daemon cancel task_...                   # stop a queued/running task
+cobun daemon resume task_...                   # retry with durable session context
+cobun daemon remove task_...                   # remove one terminal task + journal
+cobun daemon tasks --limit 20 --json           # list cross-process task records
+cobun daemon stop                             # authenticated shutdown
+cobun daemon audit --limit 100 --json         # verify/read redacted audit chain
+cobun acp list                                # list ACP external Agents
+cobun acp probe <agent>                       # negotiate an external Agent
+cobun acp sessions <agent>                    # inspect its durable sessions
+cobun acp run <agent> <prompt> --session <id> # continue a durable session
+cobun acp close <agent> <session>             # release an active session
+cobun review list                             # inspect persisted review findings
+cobun review verify --json                    # CI gate for open P0/P1 findings
+cobun update --check                         # check without installing
 ```
 
 CoBun exits automation with `0` for completion, `2` for task or verification
@@ -241,20 +241,20 @@ final `agent_completed` event.
   Extensions may contribute validated YAML/JSON profiles under an isolated
   extension namespace; direct project/user profiles always win duplicate names.
 - A durable Agent control plane that can be inspected from a second terminal:
-  `orbit runs list|inspect|recover` exposes bounded, redacted state without
+  `cobun runs list|inspect|recover` exposes bounded, redacted state without
   attaching to or interrupting the active Web UI/TUI process.
 - Official ACP v1 external-Agent bridge with capability probing, streaming,
   bounded session discovery, capability-driven resume/load continuation,
   explicit close, permission requests, cancellation, timeout recovery, and
   redacted logs.
-- `orbit acp import <agent> <session>` performs an explicit bounded
+- `cobun acp import <agent> <session>` performs an explicit bounded
   `session/load` replay into a native CoBun session. Imported tool/plan updates
   are inert provenance text, binary content is omitted, oversized history is
   rejected unless `--allow-truncated` is explicit, and identical snapshots are
   digest-deduplicated.
 - Local ACP registry discovery with user/project precedence, bounded manifest
   validation, symlink rejection, stable digests, and explicit trust metadata:
-  `orbit acp registry list|validate`. `orbit acp registry fetch --url` adds
+  `cobun acp registry list|validate`. `cobun acp registry fetch --url` adds
   HTTPS-only hosted distribution with signed owner/id/revision/expiry metadata,
   bounded timeout/cancellation, conditional ETag support, and atomic local
   pinning; older local revisions are never overwritten without `--force`.
@@ -281,25 +281,25 @@ final `agent_completed` event.
   are a deployable cloud/offload seam, not an automatic workspace uploader;
   tenancy, storage, patch transfer, and rollback remain deployment-owned.
 - Review findings persisted as structured evidence under `.orbit/reviews/`, with
-  `orbit review list|show|set|verify` disposition and CI-gate controls that
+  `cobun review list|show|set|verify` disposition and CI-gate controls that
   never edit source files; disposition changes retain a bounded audit history.
-  `orbit review export [artifact] --format sarif --out artifacts/review.sarif`
+  `cobun review export [artifact] --format sarif --out artifacts/review.sarif`
   emits standard SARIF 2.1.0 with workspace-relative locations, severity,
   disposition, evidence, and stable finding fingerprints for code-scanning
   uploads. The export is local and provider-neutral; it does not silently call
   GitHub or upload source data.
-- `orbit review github-check [artifact]` turns the same findings into a bounded
+- `cobun review github-check [artifact]` turns the same findings into a bounded
   GitHub Checks API payload. It is dry-run by default; `--apply` is required to
   send an HTTPS request and the token is read only from the selected environment
   variable. Repository/SHA validation, 50-annotation limits, timeout, and
   redacted failures are enforced. Enterprise API hosts require the explicit
   `--allow-custom-api` opt-in so a token is never sent to an accidental host;
   `--pr <number>` verifies the PR head SHA before the Check Run is created.
-- `orbit review github-comment <pr> <artifact> --repo owner/repo --sha <commit>`
+- `cobun review github-comment <pr> <artifact> --repo owner/repo --sha <commit>`
   provides an idempotent inline-comment adapter. It is dry-run by default;
   `--apply` first pages through existing CoBun markers (up to 1,000), skips
   duplicates, and only posts bounded line comments for open findings with safe
-  repository-relative paths. A bounded `orbit review github-dispatch <workflow>
+  repository-relative paths. A bounded `cobun review github-dispatch <workflow>
   [ref] --repo owner/repo` command can trigger a configured GitHub Actions
   workflow; it is also dry-run by default, accepts repeatable `--input name=value`
   values, and requires `--apply` plus an environment token to send the request.
@@ -334,7 +334,7 @@ supported versions and private vulnerability reporting.
 
 ## Providers
 
-`orbit login` manages DeepSeek, TokenDance, OpenAI, Anthropic,
+`cobun login` manages DeepSeek, TokenDance, OpenAI, Anthropic,
 OpenAI-compatible, and Ollama profiles. Enter the provider's exact base URL,
 including `/v1` when required; CoBun does not guess URL suffixes. Switching
 providers or models preserves the current chat and recalculates its available
@@ -365,14 +365,14 @@ path.
 ## Maintain local data
 
 ```bash
-orbit backup create          # chats, memory, commands, skills, and plans
-orbit backup inspect <file>  # validate version, paths, sizes, and checksums
-orbit backup restore <file>  # refuses existing files without --force
-orbit clean --project        # preview project-owned cleanup
-orbit clean --user           # preview user-owned cleanup
-orbit sessions retention --older-than 30 --max-bytes 1073741824 # preview session retention
-orbit uninstall              # optionally erase credentials, user data and all registered projects’ CoBun data
-orbit uninstall --yes        # remove the program and keep all data
+cobun backup create          # chats, memory, commands, skills, and plans
+cobun backup inspect <file>  # validate version, paths, sizes, and checksums
+cobun backup restore <file>  # refuses existing files without --force
+cobun clean --project        # preview project-owned cleanup
+cobun clean --user           # preview user-owned cleanup
+cobun sessions retention --older-than 30 --max-bytes 1073741824 # preview session retention
+cobun uninstall              # optionally erase credentials, user data and all registered projects’ CoBun data
+cobun uninstall --yes        # remove the program and keep all data
 ```
 
 Cleanup never removes source files, `ORBIT.md`, or `orbit.config.yaml`.
@@ -393,7 +393,7 @@ run has been deliberately stopped and reviewed.
 - [Security policy](https://github.com/CoBun-Oven/CoBun/blob/main/SECURITY.md)
 - [Changelog](https://github.com/CoBun-Oven/CoBun/blob/main/CHANGELOG.md)
 
-Use `orbit --help` or `orbit <command> --help` for the exact options installed
+Use `cobun --help` or `cobun <command> --help` for the exact options installed
 on your machine.
 
 ## License

@@ -223,7 +223,7 @@ describe("CommandRouter Unit Tests", () => {
         processed: true,
       });
       expect(tui.addSystemMessage).toHaveBeenCalledWith(
-        expect.stringContaining("Orbit Web UI started"),
+        expect.stringContaining("CoBun Web UI started"),
         false,
         expect.objectContaining({
           label: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/$/),

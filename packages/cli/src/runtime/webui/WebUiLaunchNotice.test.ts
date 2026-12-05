@@ -16,7 +16,7 @@ describe("createWebUiLaunchNotice", () => {
       expect(notice.status).not.toContain(token);
       expect(notice.eventMessage).not.toContain(token);
       expect(notice.eventMessage).toContain(
-        isZh ? "Orbit Web UI 已启动" : "Orbit Web UI started",
+        isZh ? "CoBun Web UI 已启动" : "CoBun Web UI started",
       );
     },
   );
