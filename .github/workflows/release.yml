@@ -7,6 +7,10 @@ on:
         description: Existing release tag to verify and publish
         required: true
         type: string
+      prepare_only:
+        description: Verify and sign the package for a maintainer's first npm publish
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -108,16 +112,46 @@ jobs:
           node scripts/generate-release-sbom.mjs
           --package packages/cli/package.json
           --output cobun-cli-${{ env.RELEASE_TAG }}.cdx.json
+      - name: Sign the verified tarball for interactive npm publishing
+        if: ${{ inputs.prepare_only }}
+        shell: bash
+        env:
+          NPM_TARBALL: ${{ steps.pack.outputs.filename }}
+        run: |
+          # The signing identity describes this run. Ensure its product sources match
+          # the checked-out tag, then sign the digest of the verified archive.
+          git fetch --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git diff --quiet HEAD "${GITHUB_SHA}" -- . ':(exclude).github/workflows/release.yml'
+          export NPM_PROVENANCE_MODULE="$(npm root --global)/npm/node_modules/libnpmpublish/lib/provenance.js"
+          node <<'NODE'
+          const { createHash } = require('node:crypto');
+          const { readFileSync, writeFileSync } = require('node:fs');
+          const { generateProvenance } = require(process.env.NPM_PROVENANCE_MODULE);
+          const { name, version } = require('./packages/cli/package.json');
+          const tarball = process.env.NPM_TARBALL;
+          const subject = {
+            name: `pkg:npm/${name}@${version}`,
+            digest: { sha512: createHash('sha512').update(readFileSync(tarball)).digest('hex') },
+          };
+          generateProvenance([subject], {}).then((bundle) => {
+            writeFileSync(`${tarball}.sigstore`, JSON.stringify(bundle));
+          }).catch((error) => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          NODE
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cobun-cli-${{ env.RELEASE_TAG }}
           path: |
             ${{ steps.pack.outputs.filename }}
             ${{ steps.pack.outputs.filename }}.sha256
+            ${{ steps.pack.outputs.filename }}.sigstore
             cobun-cli-${{ env.RELEASE_TAG }}.cdx.json
           if-no-files-found: error
           retention-days: 90
       - name: Publish the exact verified tarball with provenance
+        if: ${{ !inputs.prepare_only }}
         shell: bash
         run: |
           version="$(node -p "require('./packages/cli/package.json').version")"
@@ -158,6 +192,7 @@ jobs:
             npm publish "${filename}" --access public --provenance
           fi
       - name: Verify the public registry artifact
+        if: ${{ !inputs.prepare_only }}
         shell: bash
         run: |
           version="$(node -p "require('./packages/cli/package.json').version")"
