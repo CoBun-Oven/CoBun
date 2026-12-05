@@ -82,7 +82,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
     vi.restoreAllMocks();
     testCwd = path.join(
       os.tmpdir(),
-      `orbit-orchestrator-test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      `cobun-orchestrator-test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     );
     fs.mkdirSync(testCwd, { recursive: true });
   });
@@ -383,7 +383,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
           fs.mkdirSync(worktreePath, { recursive: true });
           return {
             path: worktreePath,
-            branchName: `orbit-wt-${subagentId}`,
+            branchName: `cobun-wt-${subagentId}`,
             baseCommit: "base",
           };
         },
@@ -471,7 +471,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
         fs.mkdirSync(worktreePath, { recursive: true });
         return {
           path: worktreePath,
-          branchName: `orbit-wt-${subagentId}`,
+          branchName: `cobun-wt-${subagentId}`,
           baseCommit: "base",
         };
       },
@@ -759,7 +759,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
           fs.mkdirSync(worktreePath, { recursive: true });
           return {
             path: worktreePath,
-            branchName: "orbit-wt-review-gate-test",
+            branchName: "cobun-wt-review-gate-test",
           };
         },
       );

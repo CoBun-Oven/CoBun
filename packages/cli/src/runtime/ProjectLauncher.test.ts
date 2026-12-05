@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("launchCoBunProject", () => {
   it("creates a folder and returns an isolated WebUI handoff URL", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-"));
     temporaryPaths.push(root);
     const project = join(root, "new-project");
     const child = Object.assign(new EventEmitter(), {
@@ -35,7 +35,7 @@ describe("launchCoBunProject", () => {
     const launchPromise = launchCoBunProject(
       { action: "create", path: project },
       {
-        entryPoint: "C:/orbit/index.js",
+        entryPoint: "C:/cobun/index.js",
         executable: "node",
         launch: launch as never,
       },
@@ -53,7 +53,7 @@ describe("launchCoBunProject", () => {
     });
     expect(launch).toHaveBeenCalledWith(
       "node",
-      ["C:/orbit/index.js", "webui", "--cwd", canonicalProject],
+      ["C:/cobun/index.js", "webui", "--cwd", canonicalProject],
       expect.objectContaining({
         cwd: canonicalProject,
         detached: true,
@@ -72,7 +72,7 @@ describe("launchCoBunProject", () => {
       code: "absolute_path_required",
     });
 
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-"));
     temporaryPaths.push(root);
     await expect(
       launchCoBunProject({ action: "open", path: join(root, "missing") }),
@@ -80,7 +80,7 @@ describe("launchCoBunProject", () => {
   });
 
   it("opens an existing directory when create is used to add a project", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-"));
     temporaryPaths.push(root);
     const existing = join(root, "existing");
     mkdirSync(existing);
@@ -97,7 +97,7 @@ describe("launchCoBunProject", () => {
     const launchPromise = launchCoBunProject(
       { action: "create", path: existing },
       {
-        entryPoint: "C:/orbit/index.js",
+        entryPoint: "C:/cobun/index.js",
         executable: "node",
         launch: launch as never,
       },
@@ -115,7 +115,7 @@ describe("launchCoBunProject", () => {
   });
 
   it("requires a real parent when creating a new project directory", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-"));
     temporaryPaths.push(root);
     const missingParentProject = join(root, "missing-parent", "project");
     await expect(
@@ -125,7 +125,7 @@ describe("launchCoBunProject", () => {
   });
 
   it("rejects files and filesystem roots as project folders", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-"));
     temporaryPaths.push(root);
     const file = join(root, "not-a-directory.txt");
     writeFileSync(file, "not a project");
@@ -142,7 +142,7 @@ describe("launchCoBunProject", () => {
   });
 
   it("rejects malformed child handoff URLs", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-"));
     temporaryPaths.push(root);
     const project = join(root, "existing");
     mkdirSync(project);
@@ -155,7 +155,7 @@ describe("launchCoBunProject", () => {
     const launchPromise = launchCoBunProject(
       { action: "open", path: project },
       {
-        entryPoint: "C:/orbit/index.js",
+        entryPoint: "C:/cobun/index.js",
         launch: vi.fn(() => child) as never,
       },
     );
@@ -173,7 +173,7 @@ describe("launchCoBunProject", () => {
   });
 
   it("classifies early exits and terminates a stalled startup", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-"));
     temporaryPaths.push(root);
     const project = join(root, "existing");
     mkdirSync(project);
@@ -189,7 +189,7 @@ describe("launchCoBunProject", () => {
     const exiting = launchCoBunProject(
       { action: "open", path: project },
       {
-        entryPoint: "C:/orbit/index.js",
+        entryPoint: "C:/cobun/index.js",
         launch: vi.fn(() => exitingChild) as never,
       },
     );
@@ -205,7 +205,7 @@ describe("launchCoBunProject", () => {
       const stalled = launchCoBunProject(
         { action: "open", path: project },
         {
-          entryPoint: "C:/orbit/index.js",
+          entryPoint: "C:/cobun/index.js",
           startupTimeoutMs: 1_000,
           launch: vi.fn(() => stalledChild) as never,
         },
@@ -222,7 +222,7 @@ describe("launchCoBunProject", () => {
   });
 
   it("classifies synchronous process launch failures without exposing internals", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-"));
     temporaryPaths.push(root);
     const project = join(root, "existing");
     mkdirSync(project);
@@ -231,7 +231,7 @@ describe("launchCoBunProject", () => {
       launchCoBunProject(
         { action: "open", path: project },
         {
-          entryPoint: "C:/orbit/index.js",
+          entryPoint: "C:/cobun/index.js",
           launch: vi.fn(() => {
             throw new Error("private process detail");
           }) as never,

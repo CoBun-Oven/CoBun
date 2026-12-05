@@ -15,7 +15,7 @@ describe("FindSymbolReferencesTool tests", () => {
   let outsideFiles: string[];
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `orbit-find-references-tool-test-${Date.now()}`);
+    tempDir = join(tmpdir(), `cobun-find-references-tool-test-${Date.now()}`);
     outsideFiles = [];
     mkdirSync(tempDir, { recursive: true });
   });

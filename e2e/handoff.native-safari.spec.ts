@@ -22,7 +22,7 @@ async function connect(session: SafariWebDriver) {
     return await session.command("POST", "/execute/async", {
       script:
         "const done = arguments[1]; Promise.resolve(receive(arguments[0], { id: 'fixture' })).then(done, () => done(null));",
-      args: [{ channel: "orbit-safari", action, ...extra }],
+      args: [{ channel: "cobun-safari", action, ...extra }],
     }) as { ok: boolean; reason?: string; data?: unknown };
   }
   const response = await send("identify");
@@ -44,7 +44,7 @@ test("Safari hands a form to a connected CoBun draft and fills the reviewed repl
     if (!address || typeof address === "string") throw Error("Missing test port");
     const url = "http://127.0.0.1:" + address.port;
     const reply = { handoff: key, values: ["Safari test", "Reviewed"] };
-    const orbit = await startCoBunWebUi({
+    const cobun = await startCoBunWebUi({
       cwd: process.cwd(),
       config: structuredClone(DEFAULT_CONFIG),
       port: 0,
@@ -86,33 +86,33 @@ test("Safari hands a form to a connected CoBun draft and fills the reviewed repl
         handle: string;
       };
       await safari.command("POST", "/window", { handle: tab.handle });
-      await safari.command("POST", "/url", { url: orbit.url });
+      await safari.command("POST", "/url", { url: cobun.url });
       await expect.poll(() =>
         readSafari(safari, 'return !!document.querySelector("#connectionState.is-connected")')
       ).toBe(true);
-      const onOrbit = await connect(safari);
-      const identified = await onOrbit("identify");
+      const onCoBun = await connect(safari);
+      const identified = await onCoBun("identify");
       const { draftTarget } = identified.data as { draftTarget: string };
       expect(draftTarget).toBeTruthy();
       for (const action of ["draftQuestion", "prepare", "proposal"]) {
-        expect((await onOrbit(action, { draftTarget: "previous-chat" })).reason).toBe(
+        expect((await onCoBun(action, { draftTarget: "previous-chat" })).reason).toBe(
           "chatChanged",
         );
       }
       expect(await readSafari(safari, 'return document.querySelector("#prompt").value')).toBe("");
-      expect((await onOrbit("draftQuestion", { excerpt: excerpt.data })).ok).toBe(true);
+      expect((await onCoBun("draftQuestion", { excerpt: excerpt.data })).ok).toBe(true);
       const draft = await readSafari(safari, 'return document.querySelector("#prompt").value');
       expect(draft).toContain(url + "/article");
       expect(draft).toContain("Selected paragraph");
       expect(draft).not.toContain("private=yes");
-      expect((await onOrbit("draftQuestion", { excerpt: excerpt.data })).reason).toBe("draft");
+      expect((await onCoBun("draftQuestion", { excerpt: excerpt.data })).reason).toBe("draft");
       await readSafari(safari, 'document.querySelector("#prompt").value = "My own draft";');
-      expect((await onOrbit("draftQuestion", { excerpt: excerpt.data })).reason).toBe("draft");
+      expect((await onCoBun("draftQuestion", { excerpt: excerpt.data })).reason).toBe("draft");
       expect(await readSafari(safari, 'return document.querySelector("#prompt").value')).toBe(
         "My own draft",
       );
       expect(
-        (await onOrbit("draftQuestion", { excerpt: excerpt.data, append: true, draftTarget })).ok,
+        (await onCoBun("draftQuestion", { excerpt: excerpt.data, append: true, draftTarget })).ok,
       ).toBe(
         true,
       );
@@ -120,12 +120,12 @@ test("Safari hands a form to a connected CoBun draft and fills the reviewed repl
         "My own draft\n\n" + draft,
       );
       await readSafari(safari, 'document.querySelector("#prompt").value = "";');
-      expect((await onOrbit("prepare", { key, ...captured.data as object })).ok).toBe(true);
+      expect((await onCoBun("prepare", { key, ...captured.data as object })).ok).toBe(true);
       expect(await readSafari(safari, 'return document.querySelector("#prompt").value')).toContain(
         key,
       );
-      expect((await onOrbit("prepare", { key, ...captured.data as object })).reason).toBe("draft");
-      const proposal = await onOrbit("proposal", { key, length: 2 });
+      expect((await onCoBun("prepare", { key, ...captured.data as object })).reason).toBe("draft");
+      const proposal = await onCoBun("proposal", { key, length: 2 });
       expect(proposal.data).toEqual(reply.values);
       await safari.command("POST", "/window", { handle: original });
       expect((await onForm("apply", { key: "expired-task", values: proposal.data })).reason).toBe(

@@ -17,8 +17,8 @@ from script_runtime import configure_utf8_output
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_ROOT = SKILL_ROOT / "assets" / "project-template"
-QUESTION_BEGIN = "% ORBIT:QUESTIONS:BEGIN"
-QUESTION_END = "% ORBIT:QUESTIONS:END"
+QUESTION_BEGIN = "% COBUN:QUESTIONS:BEGIN"
+QUESTION_END = "% COBUN:QUESTIONS:END"
 LEGACY_CONTROL_FILES = {
     "contest-profile.json": "profile.json",
     "question-count.json": "project.json",

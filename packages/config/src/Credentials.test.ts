@@ -25,7 +25,7 @@ describe("CredentialsManager tests", () => {
   let cobunDir: string;
 
   beforeEach(() => {
-    cobunDir = mkdtempSync(join(tmpdir(), "orbit-credentials-test-"));
+    cobunDir = mkdtempSync(join(tmpdir(), "cobun-credentials-test-"));
     vi.mocked(execFileSync).mockReset();
   });
 

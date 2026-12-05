@@ -45,7 +45,7 @@ describe("structured workflow gates and recovery", () => {
     attempts: 1,
   };
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-stages-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-stages-"));
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -235,7 +235,7 @@ describe("structured workflow gates and recovery", () => {
     expect(execute).not.toHaveBeenCalled();
   });
   it("rejects junction escapes for runtime state and artifacts", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "orbit-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "cobun-outside-"));
     try {
       symlinkSync(outside, join(cwd, ".cobun"), "junction");
       expect(() => new WorkflowStore(cwd).acquire(false)).toThrow();

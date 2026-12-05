@@ -18,9 +18,9 @@ describe("WorkspaceMutationTracker", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-mutation-tracker-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-mutation-tracker-"));
     execFileSync("git", ["init"], { cwd, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "orbit@example.invalid"], {
+    execFileSync("git", ["config", "user.email", "cobun@example.invalid"], {
       cwd,
     });
     execFileSync("git", ["config", "user.name", "CoBun Test"], { cwd });

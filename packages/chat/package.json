@@ -1,6 +1,6 @@
 {
   "name": "@cobun-oven/chat",
-  "version": "3.4.2",
+  "version": "4.0.0",
   "private": true,
   "description": "Portable CoBun conversation runtime",
   "license": "Apache-2.0",

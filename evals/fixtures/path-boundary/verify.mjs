@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { resolveWorkspacePath } from "./safe-path.mjs";
 
-const root = join(tmpdir(), "orbit-eval-workspace");
+const root = join(tmpdir(), "cobun-eval-workspace");
 assert.equal(resolveWorkspacePath(root, "."), resolve(root));
 assert.equal(
   resolveWorkspacePath(root, "src/main.js"),
@@ -11,7 +11,7 @@ assert.equal(
 );
 
 for (const candidate of [
-  "../orbit-eval-workspace-escape/file.js",
+  "../cobun-eval-workspace-escape/file.js",
   "../outside/file.js",
   resolve(tmpdir(), "outside-absolute.txt"),
 ]) {

@@ -121,7 +121,7 @@ Options parse_options(int argc, wchar_t **argv) {
     }
     if (argument == L"--") {
       command_started = true;
-    } else if (argument == L"--orbit-sandbox-protocol" && index + 1 < argc &&
+    } else if (argument == L"--cobun-sandbox-protocol" && index + 1 < argc &&
                std::wstring(argv[++index]) == L"1") {
       // Protocol version is intentionally explicit.
     } else if (argument == L"--cwd" && index + 1 < argc) {

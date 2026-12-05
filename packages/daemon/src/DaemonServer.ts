@@ -258,7 +258,7 @@ export class DaemonServer {
         undefined,
         {
           method: request.method ?? "",
-          path: new URL(request.url || "/", "http://orbit-daemon.invalid")
+          path: new URL(request.url || "/", "http://cobun-daemon.invalid")
             .pathname,
         },
       );
@@ -271,7 +271,7 @@ export class DaemonServer {
         );
         return;
       }
-      const url = new URL(request.url || "/", "http://orbit-daemon.invalid");
+      const url = new URL(request.url || "/", "http://cobun-daemon.invalid");
       const parts = url.pathname.split("/").filter(Boolean);
       if (parts[0] !== "v1") {
         this.sendError(response, 404, "not_found", "Unknown daemon endpoint.");

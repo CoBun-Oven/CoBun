@@ -132,7 +132,7 @@ describe("WorkspaceRetrievalService", () => {
 
   it("bounds the process-wide workspace cache for project switching", () => {
     for (let index = 0; index < MAX_CACHED_WORKSPACE_SERVICES + 3; index += 1) {
-      getWorkspaceRetrievalService(`C:/orbit-cache-test-${index}`);
+      getWorkspaceRetrievalService(`C:/cobun-cache-test-${index}`);
     }
 
     expect(getWorkspaceRetrievalServiceCacheSize()).toBeLessThanOrEqual(

@@ -10,7 +10,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
   test(`rejects reserved scaffold names with accessible feedback in ${language}`, async ({
     page,
   }, testInfo) => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-scaffold-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-scaffold-"));
     const config = structuredClone(DEFAULT_CONFIG);
     config.language = language;
     const errors: string[] = [];
@@ -99,7 +99,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
   test(`reflects current Skill policies and workflow dependencies in ${language}`, async ({
     page,
   }, testInfo) => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-dependencies-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-dependencies-"));
     const config = structuredClone(DEFAULT_CONFIG);
     config.language = language;
     config.skills.directories = [".agents/skills"];
@@ -272,7 +272,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
 
 for (const saved of [false, true]) {
   test(`preserves the correct Skill toggle after catalog failure when saved=${saved}`, async ({ page }) => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-skill-offline-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-skill-offline-"));
     const config = structuredClone(DEFAULT_CONFIG);
     config.skills.directories = [".agents/skills"];
     const dir = join(cwd, ".agents", "skills", "review");
@@ -326,7 +326,7 @@ for (const saved of [false, true]) {
 }
 
 test("keeps Skill settings locked across a delayed save and busy transition", async ({ page }) => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-skill-lock-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-skill-lock-"));
   const config = structuredClone(DEFAULT_CONFIG);
   config.skills.directories = [".agents/skills"];
   config.skills.disabled = ["not-installed"];
@@ -400,7 +400,7 @@ test("keeps Skill settings locked across a delayed save and busy transition", as
 });
 
 test("locks capability submission and distinguishes creation from catalog refresh failure", async ({ page }) => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-submit-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-submit-"));
   let releaseRequest = () => {};
   const pending = new Promise<void>((resolve) => {
     releaseRequest = resolve;

@@ -3,6 +3,11 @@
 All notable user-facing changes are recorded here. CoBun follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
+## 4.0.0 - 2026-12-05
+
+- Use CoBun names for CLI diagnostics, local settings, browser storage, extensions, and bundled integration protocols.
+- Load project instructions from `COBUN.md` and project settings from `cobun.config.yaml`. CoBun reads application state from its own directories and uses its own credential service.
+
 ## 3.4.2 - 2026-12-05
 
 - Use CoBun in the full-screen terminal header, command prompt, WebUI settings, and integration identity.

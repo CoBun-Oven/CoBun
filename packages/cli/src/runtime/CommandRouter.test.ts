@@ -292,7 +292,7 @@ describe("CommandRouter Unit Tests", () => {
   });
 
   it("routes /update to the CoBun CLI updater", async () => {
-    const updateOrbit = vi.fn(
+    const updateCoBun = vi.fn(
       async (
         ...args: Parameters<typeof runUpdate>
       ): Promise<Awaited<ReturnType<typeof runUpdate>>> => {
@@ -331,14 +331,14 @@ describe("CommandRouter Unit Tests", () => {
       vi.fn(),
       mockInteraction as any,
       false,
-      updateOrbit,
+      updateCoBun,
     );
 
     await expect(router.route("/update")).resolves.toMatchObject({
       processed: true,
     });
 
-    expect(updateOrbit).toHaveBeenCalledOnce();
+    expect(updateCoBun).toHaveBeenCalledOnce();
     expect(tui.stop).toHaveBeenCalledOnce();
     expect(tui.start).toHaveBeenCalledOnce();
     expect(tui.setCoBunUpdateAvailable).toHaveBeenCalledWith(false);
@@ -346,7 +346,7 @@ describe("CommandRouter Unit Tests", () => {
   });
 
   it("keeps Web UI /update non-blocking and check-only", async () => {
-    const updateOrbit = vi.fn(
+    const updateCoBun = vi.fn(
       async (
         ...args: Parameters<typeof runUpdate>
       ): Promise<Awaited<ReturnType<typeof runUpdate>>> => ({
@@ -374,7 +374,7 @@ describe("CommandRouter Unit Tests", () => {
       vi.fn(),
       mockInteraction as any,
       false,
-      updateOrbit,
+      updateCoBun,
     );
     const submitWebPrompt = (
       router as unknown as {
@@ -383,7 +383,7 @@ describe("CommandRouter Unit Tests", () => {
     ).submitWebPrompt.bind(router);
 
     await expect(submitWebPrompt("/update")).resolves.toEqual({ ok: true });
-    expect(updateOrbit).toHaveBeenCalledWith(
+    expect(updateCoBun).toHaveBeenCalledWith(
       expect.any(String),
       { check: true },
       expect.any(Object),
@@ -624,7 +624,7 @@ describe("CommandRouter Unit Tests", () => {
   });
 
   it("resumes a persisted child session and closes its durable lifecycle", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-web-resume-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-web-resume-"));
     let finishRun: ((outcome: AgentLoopRunOutcome) => void) | undefined;
     const child = {
       prepareUserTurn: vi.fn(),
@@ -1650,7 +1650,7 @@ describe("CommandRouter Unit Tests", () => {
   });
 
   it("applies a validated Agent Profile to subsequent Web UI turns", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-profile-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-profile-"));
     try {
       const profiles = join(cwd, ".agents", "agents");
       mkdirSync(profiles, { recursive: true });
@@ -1794,10 +1794,10 @@ describe("CommandRouter Unit Tests", () => {
   });
 
   it("creates an explicit /commit without a secondary staging prompt in Full Access", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-full-access-commit-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-full-access-commit-"));
     try {
       execFileSync("git", ["init", "-q"], { cwd });
-      execFileSync("git", ["config", "user.email", "orbit@example.invalid"], {
+      execFileSync("git", ["config", "user.email", "cobun@example.invalid"], {
         cwd,
       });
       execFileSync("git", ["config", "user.name", "CoBun Test"], { cwd });
@@ -1892,7 +1892,7 @@ describe("CommandRouter Unit Tests", () => {
   });
 
   it("returns expanded custom-command text to the agent caller", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-command-router-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-command-router-"));
     try {
       mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
       writeFileSync(
@@ -1931,7 +1931,7 @@ describe("CommandRouter Unit Tests", () => {
   it.each(["missing", "disabled", "global-off", "quote"])(
     "blocks a %s workflow before terminal or WebUI agent execution",
     async (problem) => {
-      const cwd = mkdtempSync(join(tmpdir(), "orbit-router-preflight-"));
+      const cwd = mkdtempSync(join(tmpdir(), "cobun-router-preflight-"));
       try {
         mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
         mkdirSync(join(cwd, ".agents", "skills", "review"), {

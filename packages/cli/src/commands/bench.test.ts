@@ -24,7 +24,7 @@ describe("bench CLI options", () => {
 
     program.parse([
       "node",
-      "orbit",
+      "cobun",
       "bench",
       "--provider",
       "deepseek-openai",

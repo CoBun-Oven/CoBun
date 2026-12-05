@@ -17,7 +17,7 @@ describe("WriteFileTool", () => {
   const tool = new WriteFileTool();
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-write-file-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-write-file-"));
   });
 
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
@@ -83,7 +83,7 @@ describe("WriteFileTool", () => {
   });
 
   it("writes outside the workspace only with unrestricted Full Access", async () => {
-    const hostDirectory = mkdtempSync(join(tmpdir(), "orbit-host-write-"));
+    const hostDirectory = mkdtempSync(join(tmpdir(), "cobun-host-write-"));
     const target = join(hostDirectory, "outside.txt");
     try {
       await expect(

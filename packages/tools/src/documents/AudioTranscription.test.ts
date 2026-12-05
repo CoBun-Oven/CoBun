@@ -19,7 +19,7 @@ describe("AudioTranscriptionTool", () => {
   });
 
   it("reports an explicit local dependency failure", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-transcription-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-transcription-"));
     roots.push(cwd);
     writeFileSync(join(cwd, "voice.wav"), Buffer.from("RIFFfake"));
     vi.stubEnv("COBUN_WHISPER_PATH", "C:/missing/whisper.exe");
@@ -32,7 +32,7 @@ describe("AudioTranscriptionTool", () => {
   });
 
   it("rejects unsupported formats before invoking a backend", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-transcription-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-transcription-"));
     roots.push(cwd);
     writeFileSync(join(cwd, "notes.txt"), "hello");
     const result = await new AudioTranscriptionTool().execute(

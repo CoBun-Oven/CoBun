@@ -42,7 +42,7 @@ test("recovers an unauthenticated page through the complete browser launch URL",
     // authenticated URL delivered by /webui --open.
     await page.context().clearCookies();
     await page.evaluate(() => {
-      sessionStorage.setItem("orbit.webui.bootstrap-token", "x".repeat(43));
+      sessionStorage.setItem("cobun.webui.bootstrap-token", "x".repeat(43));
     });
     await page.goto(root);
     await expect(page.locator("#connectionState")).toHaveClass(

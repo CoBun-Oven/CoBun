@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "orbit-uninstall-"));
+  const root = mkdtempSync(join(tmpdir(), "cobun-uninstall-"));
   roots.push(root);
   const home = join(root, "home");
   const project = join(root, "project");

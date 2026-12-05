@@ -6,7 +6,7 @@ import { DaemonAuditLog } from "./DaemonAudit.js";
 
 describe("DaemonAuditLog", () => {
   it("writes and verifies a bounded hash chain", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-audit-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-audit-"));
     const log = new DaemonAuditLog("audit/events.jsonl", root);
     expect(log.initialize()).toMatchObject({ valid: true, entries: 0 });
     log.append({
@@ -30,7 +30,7 @@ describe("DaemonAuditLog", () => {
   });
 
   it("rejects tampering before accepting more entries", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-audit-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-audit-"));
     const path = join(root, "events.jsonl");
     const log = new DaemonAuditLog("events.jsonl", root);
     log.initialize();

@@ -155,7 +155,7 @@ export function main() {
   const cliPackage = PackageManifestSchema.parse(
     JSON.parse(readFileSync(join(cliDirectory, "package.json"), "utf8")),
   );
-  const temporaryRoot = mkdtempSync(join(tmpdir(), "orbit-global-install-"));
+  const temporaryRoot = mkdtempSync(join(tmpdir(), "cobun-global-install-"));
   try {
     buildCliDependencyGraph();
     const archivePath = packCli(temporaryRoot);

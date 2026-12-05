@@ -1,5 +1,5 @@
 import picocolors from "picocolors";
-import { localizeOrbit, type CoBunLanguage } from "@cobun-oven/config";
+import { localizeCoBun, type CoBunLanguage } from "@cobun-oven/config";
 
 export type SlashCommandCategory = "context" | "session" | "settings" | "git" | "system";
 
@@ -862,7 +862,7 @@ export function buildSlashCommandHelp(language: CoBunLanguage): string {
   }
   sections.push(
     `  ${picocolors.green("!<cmd>")} - ${
-      localizeOrbit(
+      localizeCoBun(
         language,
         "Run a native shell command (same as /run)",
         "直接运行本地 Shell 命令（等同 /run）",

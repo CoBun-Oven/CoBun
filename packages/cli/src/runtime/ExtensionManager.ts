@@ -654,17 +654,17 @@ function verifyCoBunCompatibility(
   manifest: CoBunExtensionManifest,
   currentVersion: string,
 ): void {
-  if (compareVersions(currentVersion, manifest.orbit.minVersion) < 0) {
+  if (compareVersions(currentVersion, manifest.cobun.minVersion) < 0) {
     throw new Error(
-      `Extension requires CoBun ${manifest.orbit.minVersion} or newer.`,
+      `Extension requires CoBun ${manifest.cobun.minVersion} or newer.`,
     );
   }
   if (
-    manifest.orbit.maxVersion
-    && compareVersions(currentVersion, manifest.orbit.maxVersion) > 0
+    manifest.cobun.maxVersion
+    && compareVersions(currentVersion, manifest.cobun.maxVersion) > 0
   ) {
     throw new Error(
-      `Extension supports CoBun up to ${manifest.orbit.maxVersion}.`,
+      `Extension supports CoBun up to ${manifest.cobun.maxVersion}.`,
     );
   }
 }

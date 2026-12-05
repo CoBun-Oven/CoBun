@@ -2,8 +2,8 @@ import { describe, expect, it } from "../../../../../scripts/testing/support.mjs
 import { createConversationDrafts } from "./WebUiClientDrafts.js";
 
 describe("conversation drafts", () => {
-  it("migrates a legacy draft once and isolates both workspace and chat", () => {
-    const items = new Map([["orbit.webui.draft", "Original"]]);
+  it("keeps drafts scoped to their workspace and chat", () => {
+    const items = new Map<string, string>();
     const drafts = createConversationDrafts(() => ({
       getItem: key => items.get(key) ?? null,
       setItem: (key, value) => {
@@ -13,8 +13,7 @@ describe("conversation drafts", () => {
         items.delete(key);
       },
     }));
-    expect(drafts.activate("/a", "chat", "")).toBe("Original");
-    expect(items.has("orbit.webui.draft")).toBe(false);
+    expect(drafts.activate("/a", "chat", "")).toBe("");
     drafts.save("A");
     expect(drafts.activate("/b", "chat", "A")).toBe("");
     drafts.save("B");
@@ -28,7 +27,6 @@ describe("conversation drafts", () => {
       throw Error("Unavailable");
     });
     drafts.write(drafts.key("/work", "chat"), "Previously saved");
-    drafts.write("orbit.webui.draft", "Previously saved");
     expect(drafts.activate("/work", "chat", "Just typed")).toBe("Previously saved\n\nJust typed");
   });
 

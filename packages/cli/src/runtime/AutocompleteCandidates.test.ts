@@ -14,7 +14,7 @@ describe("getAutocompleteCandidates", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-autocomplete-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-autocomplete-"));
     mkdirSync(join(cwd, "src"));
     mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
     mkdirSync(join(cwd, ".cobun", "sessions", "session-1"), {

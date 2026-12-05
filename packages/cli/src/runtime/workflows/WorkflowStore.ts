@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from "fs";
 import { randomUUID } from "crypto";
 import { z } from "zod";
@@ -18,7 +17,7 @@ export class WorkflowStore {
   constructor(private readonly cwd: string) {}
 
   private directory(): string {
-    return resolveSafePath(this.cwd, dataRelativePath(this.cwd, ".cobun/workflow-runs"));
+    return resolveSafePath(this.cwd, ".cobun/workflow-runs");
   }
   private path(id: string): string {
     WorkflowRunSchema.shape.id.parse(id);

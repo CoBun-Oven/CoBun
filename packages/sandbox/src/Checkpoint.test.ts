@@ -24,7 +24,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `orbit-sandbox-test-${Date.now()}`);
+    tempDir = join(tmpdir(), `cobun-sandbox-test-${Date.now()}`);
     mkdirSync(tempDir, { recursive: true });
   });
 

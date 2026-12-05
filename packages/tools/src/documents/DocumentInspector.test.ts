@@ -13,7 +13,7 @@ describe("DocumentInspectorTool", () => {
   });
 
   it("reads bounded text documents without invoking a subprocess", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-document-tool-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-document-tool-"));
     roots.push(cwd);
     writeFileSync(join(cwd, "说明.md"), "# 结果\n\n这是中文证据。\n");
     const result = await new DocumentInspectorTool().execute(
@@ -30,7 +30,7 @@ describe("DocumentInspectorTool", () => {
   });
 
   it("bounds extracted text and reports unsupported binary formats clearly", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-document-bound-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-document-bound-"));
     roots.push(cwd);
     writeFileSync(join(cwd, "notes.txt"), "0123456789".repeat(200));
     const bounded = await new DocumentInspectorTool().execute(
@@ -50,7 +50,7 @@ describe("DocumentInspectorTool", () => {
   });
 
   it("requires explicit OCR and reports a missing OCR dependency", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-document-ocr-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-document-ocr-"));
     roots.push(cwd);
     writeFileSync(join(cwd, "scan.png"), Buffer.from("not-a-real-image"));
     const tool = new DocumentInspectorTool();

@@ -15,7 +15,7 @@ import { runSessionRetention } from "./sessionRetention.js";
 describe("session retention command", () => {
   let cwd: string;
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-retention-command-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-retention-command-"));
   });
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 

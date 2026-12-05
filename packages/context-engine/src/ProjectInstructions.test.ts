@@ -13,7 +13,7 @@ describe("project instruction loading", () => {
   });
 
   it("combines dedicated conventions in deterministic order and labels provenance", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-instructions-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-instructions-"));
     roots.push(root);
     mkdirSync(join(root, ".helix"), { recursive: true });
     writeFileSync(join(root, "AGENTS.md"), "agent rule", "utf8");
@@ -37,7 +37,7 @@ describe("project instruction loading", () => {
   });
 
   it("uses README only when no dedicated instruction file exists", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-instructions-readme-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-instructions-readme-"));
     roots.push(root);
     writeFileSync(join(root, "README.md"), "readme guidance", "utf8");
     expect(loadProjectInstructions(root)).toContain("readme guidance");
@@ -49,7 +49,7 @@ describe("project instruction loading", () => {
   });
 
   it("loads nested instructions only for relevant workspace paths", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-instructions-scoped-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-instructions-scoped-"));
     roots.push(root);
     mkdirSync(join(root, "packages", "billing"), { recursive: true });
     writeFileSync(

@@ -27,7 +27,7 @@ describe("EditFileTool Fuzzy Hunk Merging Cascade", () => {
   const tool = new EditFileTool();
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `orbit-edit-file-test-${Date.now()}`);
+    tempDir = join(tmpdir(), `cobun-edit-file-test-${Date.now()}`);
     mkdirSync(tempDir, { recursive: true });
     filePath = join(tempDir, "sample.txt");
   });
@@ -55,7 +55,7 @@ describe("EditFileTool Fuzzy Hunk Merging Cascade", () => {
   });
 
   it("edits a host file only with unrestricted Full Access", async () => {
-    const hostDirectory = mkdtempSync(join(tmpdir(), "orbit-host-edit-"));
+    const hostDirectory = mkdtempSync(join(tmpdir(), "cobun-host-edit-"));
     const hostFile = join(hostDirectory, "outside.txt");
     writeFileSync(hostFile, "before", "utf8");
     try {

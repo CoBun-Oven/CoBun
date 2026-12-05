@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { existsSync, promises as fs } from "fs";
 import { dirname, join, relative, resolve } from "path";
 import { z } from "zod";
@@ -51,9 +50,7 @@ export async function scaffoldAgentProject(
   const warnings = project.warnings;
   const entries: ScaffoldEntry[] = [
     {
-      path: existsSync(join(workspace, "ORBIT.md")) && !existsSync(join(workspace, "COBUN.md"))
-        ? "ORBIT.md"
-        : "COBUN.md",
+      path: "COBUN.md",
       content: renderAgentContract(project.ecosystems, project.suites),
       purpose: "agent-contract",
     },
@@ -62,7 +59,7 @@ export async function scaffoldAgentProject(
   if (!options.minimal) {
     if (Object.keys(project.suites).length > 0) {
       entries.push({
-        path: dataRelativePath(workspace, ".cobun/verification.json"),
+        path: ".cobun/verification.json",
         content: `${
           JSON.stringify(
             { suites: project.suites, maxRepairAttempts: 3 },
@@ -75,12 +72,12 @@ export async function scaffoldAgentProject(
     }
     entries.push(
       {
-        path: dataRelativePath(workspace, ".cobun/commands/implement.md"),
+        path: ".cobun/commands/implement.md",
         content: IMPLEMENT_WORKFLOW,
         purpose: "workflow",
       },
       {
-        path: dataRelativePath(workspace, ".cobun/commands/review.md"),
+        path: ".cobun/commands/review.md",
         content: REVIEW_WORKFLOW,
         purpose: "workflow",
       },

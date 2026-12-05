@@ -2,12 +2,12 @@ type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /** Keep unsent text with its workspace and chat, including when Safari storage is unavailable. */
 export function createConversationDrafts(storage: () => DraftStorage) {
-  const legacy = "orbit.webui.draft";
+  const prefix = "cobun.webui.draft.";
   const fallback = new Map<string, string>();
   let active: string | null = null;
 
   function key(workspace: string, session: string): string {
-    return legacy + "." + JSON.stringify([workspace, session]);
+    return prefix + JSON.stringify([workspace, session]);
   }
 
   function read(scope: string): string {
@@ -51,12 +51,8 @@ export function createConversationDrafts(storage: () => DraftStorage) {
       const first = active === null;
       active = next;
       const saved = read(next);
-      const old = first ? read(legacy) : "";
-      const value = first ? [...new Set([saved, old, input].filter(Boolean))].join("\n\n") : saved;
-      if (first && (input || old)) {
-        write(next, value);
-        if (!fallback.has(next)) write(legacy, "");
-      }
+      const value = first ? [...new Set([saved, input].filter(Boolean))].join("\n\n") : saved;
+      if (first && input) write(next, value);
       return value;
     },
   };

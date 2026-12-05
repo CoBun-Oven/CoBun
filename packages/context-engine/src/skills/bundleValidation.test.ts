@@ -15,7 +15,7 @@ describe("Skill bundle validation", () => {
   let root: string;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "orbit-skill-bundle-"));
+    root = mkdtempSync(join(tmpdir(), "cobun-skill-bundle-"));
   });
 
   afterEach(() => {
@@ -83,7 +83,7 @@ describe("Skill bundle validation", () => {
   });
 
   it("reports symbolic links inside the bundle", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "orbit-skill-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "cobun-skill-outside-"));
     try {
       writeFileSync(join(outside, "secret.md"), "secret\n");
       symlinkSync(

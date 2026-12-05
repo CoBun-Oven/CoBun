@@ -23,7 +23,7 @@ const HARD_TERMINATION_LIMIT_MS = 5_000;
 
 const ExtensionToolResultSchema = z
   .object({
-    protocol: z.literal("orbit-extension-tool-result-v1"),
+    protocol: z.literal("cobun-extension-tool-result-v1"),
     ok: z.boolean(),
     data: z.unknown().optional(),
     display: z
@@ -110,7 +110,7 @@ export class ExtensionProcessTool implements
     }
 
     const inputText = JSON.stringify({
-      protocol: "orbit-extension-tool-input-v1",
+      protocol: "cobun-extension-tool-input-v1",
       tool: {
         id: this.contribution.extensionId,
         name: this.contribution.contributionName,

@@ -6,7 +6,7 @@ import { UpdateManager } from "./UpdateManager.js";
 
 describe("UpdateManager", () => {
   it("uninstalls only the running npm installation and verifies removal", () => {
-    const prefix = mkdtempSync(join(tmpdir(), "orbit-npm-prefix-"));
+    const prefix = mkdtempSync(join(tmpdir(), "cobun-npm-prefix-"));
     try {
       const entry = join(
         prefix,

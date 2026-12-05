@@ -14,7 +14,7 @@ import { AgentLoop } from "./AgentLoop.js";
 const temporaryDirectories: string[] = [];
 
 function temporaryWorkspace(): string {
-  const directory = mkdtempSync(join(tmpdir(), "orbit-loop-rollback-"));
+  const directory = mkdtempSync(join(tmpdir(), "cobun-loop-rollback-"));
   temporaryDirectories.push(directory);
   return directory;
 }

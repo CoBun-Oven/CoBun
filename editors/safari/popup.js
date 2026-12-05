@@ -87,7 +87,7 @@ async function message(target, action, extra = {}) {
   try {
     response = await browser.tabs.sendMessage(
       target.tabId,
-      { channel: "orbit-safari", action, documentId: target.documentId, ...extra },
+      { channel: "cobun-safari", action, documentId: target.documentId, ...extra },
       { frameId: 0 },
     );
   } catch {

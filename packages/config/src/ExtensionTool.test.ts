@@ -84,7 +84,7 @@ describe("extension tool contracts", () => {
   });
 
   it("loads only bounded in-tree definitions and creates stable tool names", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-extension-tool-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-extension-tool-"));
     roots.push(root);
     mkdirSync(join(root, "tools"));
     writeFileSync(

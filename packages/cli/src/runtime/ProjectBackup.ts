@@ -30,7 +30,7 @@ const BackupFileSchema = z.object({
 export const ProjectBackupBundleSchema = z
   .object({
     schemaVersion: z.literal(1),
-    kind: z.literal("orbit-project-backup"),
+    kind: z.literal("cobun-project-backup"),
     createdAt: z.string().datetime(),
     sourceName: z.string().min(1).max(512),
     files: z.array(BackupFileSchema).max(MAX_BACKUP_FILES),
@@ -129,7 +129,7 @@ export function createProjectBackup(
 
   return ProjectBackupBundleSchema.parse({
     schemaVersion: 1,
-    kind: "orbit-project-backup",
+    kind: "cobun-project-backup",
     createdAt: new Date().toISOString(),
     sourceName: projectRoot.split(sep).filter(Boolean).at(-1) ?? "project",
     files,

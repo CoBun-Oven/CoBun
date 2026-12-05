@@ -21,7 +21,7 @@ describe("eval command suite boundary", () => {
   });
 
   it("loads a bounded YAML acceptance suite", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-eval-suite-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-eval-suite-"));
     roots.push(cwd);
     writeFileSync(
       join(cwd, "suite.yaml"),
@@ -66,7 +66,7 @@ describe("eval command suite boundary", () => {
   });
 
   it("hashes declared fixture content and rejects sensitive trees", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-eval-fixtures-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-eval-fixtures-"));
     roots.push(cwd);
     mkdirSync(join(cwd, "fixtures"));
     writeFileSync(join(cwd, "fixtures", "SPEC.md"), "first", "utf8");
@@ -83,7 +83,7 @@ describe("eval command suite boundary", () => {
   });
 
   it("materializes reviewed commands as an isolated verification contract", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-eval-contract-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-eval-contract-"));
     roots.push(cwd);
     const suite = loadAcceptanceSuite(process.cwd(), "evals/deepseek-v4.yaml");
     const task = suite.tasks[0];
@@ -102,7 +102,7 @@ describe("eval command suite boundary", () => {
   });
 
   it("does not create a contract for observation-only acceptance tasks", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-eval-no-contract-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-eval-no-contract-"));
     roots.push(cwd);
     const suite = loadAcceptanceSuite(cwd, createReadOnlySuite(cwd));
 
@@ -112,7 +112,7 @@ describe("eval command suite boundary", () => {
   });
 
   it("rejects traversal and symbolic-link suite files", () => {
-    const parent = mkdtempSync(join(tmpdir(), "orbit-eval-parent-"));
+    const parent = mkdtempSync(join(tmpdir(), "cobun-eval-parent-"));
     const cwd = join(parent, "workspace");
     roots.push(parent);
     mkdirSync(cwd);
@@ -132,7 +132,7 @@ describe("eval command suite boundary", () => {
   });
 
   it("loads a bounded baseline report and rejects links or future schemas", () => {
-    const parent = mkdtempSync(join(tmpdir(), "orbit-eval-report-"));
+    const parent = mkdtempSync(join(tmpdir(), "cobun-eval-report-"));
     const cwd = join(parent, "workspace");
     roots.push(parent);
     mkdirSync(cwd);

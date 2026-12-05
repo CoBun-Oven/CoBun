@@ -12,7 +12,7 @@ describe("TerminalAttachments", () => {
   });
 
   it("loads bounded, signature-checked workspace images", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-terminal-image-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-terminal-image-"));
     roots.push(cwd);
     writeFileSync(
       join(cwd, "截图.png"),
@@ -26,7 +26,7 @@ describe("TerminalAttachments", () => {
   });
 
   it("rejects spoofed, unsupported, and outside-workspace images", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-terminal-image-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-terminal-image-"));
     roots.push(cwd);
     writeFileSync(join(cwd, "fake.png"), "not-png");
     writeFileSync(join(cwd, "fake.txt"), "not-image");

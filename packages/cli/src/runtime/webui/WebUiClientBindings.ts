@@ -197,7 +197,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     mobileSidebarQuery.addListener(syncSidebarInteractivity);
   }
   const syncSystemTheme = () => {
-    if (readLocalStorage('orbit.webui.theme', 'system') === 'system') applyTheme('system');
+    if (readLocalStorage('cobun.webui.theme', 'system') === 'system') applyTheme('system');
   };
   if (typeof systemThemeQuery.addEventListener === 'function') {
     systemThemeQuery.addEventListener('change', syncSystemTheme);
@@ -630,7 +630,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   const setProjectExpanded = (expanded) => {
     elements.projectToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     elements.projectChatBody.hidden = !expanded;
-    writeLocalStorage('orbit.webui.project', expanded ? 'expanded' : 'collapsed');
+    writeLocalStorage('cobun.webui.project', expanded ? 'expanded' : 'collapsed');
     window.requestAnimationFrame(() => syncScrollAffordance(elements.projectChatBody));
   };
   elements.projectToggle.addEventListener('click', () => {
@@ -1152,12 +1152,12 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     state.useBearerTransport = false;
     setConnection('connecting', copy.reconnecting);
     elements.sendButton.disabled = true;
-    applyTheme(readLocalStorage('orbit.webui.theme', 'system'));
+    applyTheme(readLocalStorage('cobun.webui.theme', 'system'));
     elements.appShell.classList.toggle(
       'sidebar-collapsed',
-      readLocalStorage('orbit.webui.sidebar', 'expanded') === 'collapsed',
+      readLocalStorage('cobun.webui.sidebar', 'expanded') === 'collapsed',
     );
-    setProjectExpanded(readLocalStorage('orbit.webui.project', 'expanded') !== 'collapsed');
+    setProjectExpanded(readLocalStorage('cobun.webui.project', 'expanded') !== 'collapsed');
     syncSidebarInteractivity();
     try {
       await bootstrapSession();

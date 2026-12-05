@@ -124,7 +124,7 @@ describe("doctor diagnostics", () => {
       editor: "notepad.exe",
       autoCommit: false,
       language: "en",
-      name: "orbit-project",
+      name: "cobun-project",
     });
 
     const report = buildDoctorReport("D:/repo", config, {

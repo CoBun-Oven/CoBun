@@ -54,7 +54,7 @@ describe("handleShellCommand", () => {
       askApproval: vi.fn(async () => true),
       askText: vi.fn(async () => ""),
     };
-    const result = await handleShellCommand("!echo orbit", {
+    const result = await handleShellCommand("!echo cobun", {
       cwd: process.cwd(),
       config: createConfig("auto"),
       loop: {},
@@ -66,7 +66,7 @@ describe("handleShellCommand", () => {
     });
 
     expect(result?.processed).toBe(true);
-    expect(execute).toHaveBeenCalledWith("echo orbit", process.cwd());
+    expect(execute).toHaveBeenCalledWith("echo cobun", process.cwd());
     expect(prompt.askText).toHaveBeenCalledOnce();
     expect(tui.syncFromLoop).toHaveBeenCalledOnce();
   });

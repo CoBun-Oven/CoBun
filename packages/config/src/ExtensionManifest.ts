@@ -72,7 +72,7 @@ export const CoBunExtensionManifestSchema = z.object({
     })
     .optional(),
   description: z.string().trim().max(2000).optional(),
-  orbit: z.object({
+  cobun: z.object({
     minVersion: SemverSchema,
     maxVersion: SemverSchema.optional(),
   }),

@@ -26,7 +26,7 @@ function fixture(
   registry: ToolRegistry,
   budgetLimit = 10,
 ) {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-durability-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-durability-"));
   workspaces.push(cwd);
   const config = structuredClone(DEFAULT_CONFIG);
   config.tools.mcp.enabled = false;

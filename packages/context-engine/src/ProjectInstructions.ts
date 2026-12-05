@@ -17,7 +17,6 @@ export const PROJECT_INSTRUCTIONS_MAX_BYTES = 1024 * 1024;
  */
 export const PROJECT_INSTRUCTION_CANDIDATES = [
   "COBUN.md",
-  "ORBIT.md",
   ".agents/AGENTS.md",
   "AGENTS.md",
   "CLAUDE.md",
@@ -29,7 +28,6 @@ export const PROJECT_INSTRUCTION_CANDIDATES = [
 
 const SCOPED_INSTRUCTION_CANDIDATES = [
   "COBUN.md",
-  "ORBIT.md",
   ".agents/AGENTS.md",
   "AGENTS.md",
   "CLAUDE.md",
@@ -122,12 +120,6 @@ function readInstructionSources(
     const normalized = relativePath.replace(/\\/g, "/").toLowerCase();
     if (seen.has(normalized)) continue;
     seen.add(normalized);
-    if (
-      normalized.endsWith("orbit.md") && seen.has(normalized.replace(/orbit\.md$/, "cobun.md"))
-      && sources.some((source) =>
-        source.path.toLowerCase() === normalized.replace(/orbit\.md$/, "cobun.md")
-      )
-    ) continue;
     const path = join(cwd, ...relativePath.split("/"));
     try {
       const content = readBoundedRegularFile(

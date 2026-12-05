@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { initializeHttpTransport } from "@cobun-oven/core";
 import { Command, Option } from "commander";
 import picocolors from "picocolors";
-import { migrateUserData, redactSecrets, resolveCobunEnvironment } from "@cobun-oven/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import { parseExecMaxTurns, readExecPrompt } from "./commands/execInput.js";
 import { runLocalChat } from "./runtime/LocalChat.js";
 import { chatDirectory } from "./runtime/ChatWorkspace.js";
@@ -47,10 +47,8 @@ import { existsSync, realpathSync, statSync } from "fs";
 import { resolve } from "path";
 import { createCliRunOverrides } from "./runtime/CliRunOverrides.js";
 
-Object.assign(process.env, resolveCobunEnvironment(process.env));
 initializeHttpTransport();
 const program = new Command();
-program.hook("preAction", () => migrateUserData());
 
 function addDaemonRemoteOptions(command: Command): Command {
   return command

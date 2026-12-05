@@ -30,8 +30,8 @@ describe("ProjectBackup", () => {
   let destination: string;
 
   beforeEach(() => {
-    source = mkdtempSync(join(tmpdir(), "orbit-backup-source-"));
-    destination = mkdtempSync(join(tmpdir(), "orbit-backup-target-"));
+    source = mkdtempSync(join(tmpdir(), "cobun-backup-source-"));
+    destination = mkdtempSync(join(tmpdir(), "cobun-backup-target-"));
     mkdirSync(join(source, ".cobun", "sessions", "session-1"), {
       recursive: true,
     });
@@ -66,7 +66,7 @@ describe("ProjectBackup", () => {
   });
 
   it("writes, validates, and restores a portable bundle", () => {
-    const backupPath = join(source, "project.orbit-backup.json");
+    const backupPath = join(source, "project.cobun-backup.json");
     writeProjectBackup(backupPath, createProjectBackup(source));
     const result = restoreProjectBackup(
       destination,
@@ -143,7 +143,7 @@ describe("ProjectBackup", () => {
     truncateSync(sourcePath, 64 * 1024 * 1024 + 1);
     expect(() => createProjectBackup(source)).toThrow(/exceeds/i);
 
-    const serializedPath = join(source, "oversized.orbit-backup.json");
+    const serializedPath = join(source, "oversized.cobun-backup.json");
     writeFileSync(serializedPath, "");
     truncateSync(serializedPath, 96 * 1024 * 1024 + 1);
     expect(() => readProjectBackup(serializedPath)).toThrow(/limit/i);
@@ -164,7 +164,7 @@ describe("ProjectBackup", () => {
     "refuses restore through an existing symbolic-link directory",
     () => {
       mkdirSync(join(destination, ".cobun"), { recursive: true });
-      const external = mkdtempSync(join(tmpdir(), "orbit-backup-external-"));
+      const external = mkdtempSync(join(tmpdir(), "cobun-backup-external-"));
       try {
         symlinkSync(external, join(destination, ".cobun", "sessions"), "dir");
         expect(() => restoreProjectBackup(destination, createProjectBackup(source))).toThrow(

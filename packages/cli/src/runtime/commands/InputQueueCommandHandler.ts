@@ -1,5 +1,5 @@
 import type { AgentLoop } from "@cobun-oven/core";
-import { localizeOrbit, type CoBunLanguage } from "@cobun-oven/config";
+import { localizeCoBun, type CoBunLanguage } from "@cobun-oven/config";
 import type { QueuedAgentInput } from "@cobun-oven/session";
 
 type CommandResult = { shouldExit: false; processed: true };
@@ -44,7 +44,7 @@ function usage(isZh: boolean): string {
 
 /** Explain steering availability consistently in the terminal and Web UI. */
 export function unavailableSteeringMessage(language: CoBunLanguage): string {
-  return localizeOrbit(
+  return localizeCoBun(
     language,
     "Mid-turn steering requires an active single-agent task. During a multi-agent run, use the follow-up queue.",
     "只有正在运行的单智能体任务可以接收中途引导。多智能体任务请使用「加入队列」。",

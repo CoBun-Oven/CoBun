@@ -26,8 +26,8 @@ test("full uninstall clears Safari drafts at each CoBun origin and preserves unr
         await safari.command("POST", "/url", { url: "http://127.0.0.1:" + ports[i] });
         await readSafari(
           safari,
-          `localStorage.setItem('orbit.webui.draft', 'fixture');
-          localStorage.setItem('other-app', 'keep'); sessionStorage.setItem('orbit.webui.bootstrap-token', 'fixture');`,
+          `localStorage.setItem('cobun.webui.draft', 'fixture');
+          localStorage.setItem('other-app', 'keep'); sessionStorage.setItem('cobun.webui.bootstrap-token', 'fixture');`,
         );
       }
       await safari.command("POST", "/cookie", {
@@ -48,8 +48,8 @@ test("full uninstall clears Safari drafts at each CoBun origin and preserves unr
         expect(
           await readSafari(
             safari,
-            `return [localStorage.getItem('orbit.webui.draft'),
-          localStorage.getItem('other-app'), sessionStorage.getItem('orbit.webui.bootstrap-token')];`,
+            `return [localStorage.getItem('cobun.webui.draft'),
+          localStorage.getItem('other-app'), sessionStorage.getItem('cobun.webui.bootstrap-token')];`,
           ),
         ).toEqual([null, "keep", null]);
         expect(await safari.command("GET", "/cookie")).not.toEqual(

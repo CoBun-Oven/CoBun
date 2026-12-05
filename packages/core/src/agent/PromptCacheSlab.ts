@@ -100,7 +100,7 @@ export class PromptCacheSlabBuilder {
     const hash = createHash("sha256")
       .update(
         [
-          "orbit-cache-prefix-v3",
+          "cobun-cache-prefix-v3",
           input.provider,
           input.model,
           systemHash,

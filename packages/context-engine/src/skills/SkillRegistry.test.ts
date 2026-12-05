@@ -24,7 +24,7 @@ describe("SkillRegistry", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-skills-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-skills-"));
   });
 
   afterEach(() => {

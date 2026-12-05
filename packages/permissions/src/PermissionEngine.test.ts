@@ -263,7 +263,7 @@ describe("bash path-boundary and protected-path enforcement", () => {
 
   it("does not let workspace links bypass shell path boundaries", () => {
     const fixtureRoot = mkdtempSync(
-      path.join(os.tmpdir(), "orbit-permission-link-"),
+      path.join(os.tmpdir(), "cobun-permission-link-"),
     );
     try {
       const workspace = path.join(fixtureRoot, "workspace");
@@ -396,7 +396,7 @@ describe("bash path-boundary and protected-path enforcement", () => {
 
   it("allows Full Access tooling roots and temporary outputs without weakening normal mode", () => {
     const auto = new PermissionEngine(autoConfig(), workspaceRoot);
-    const temporaryOutput = path.join(os.tmpdir(), "orbit-layout-check.log");
+    const temporaryOutput = path.join(os.tmpdir(), "cobun-layout-check.log");
     const executable = process.execPath;
 
     expect(
@@ -416,7 +416,7 @@ describe("bash path-boundary and protected-path enforcement", () => {
   });
 
   it("recognizes a PATH executable symlink without trusting adjacent binaries", () => {
-    const root = path.join(path.parse(process.cwd()).root, "orbit-toolchain");
+    const root = path.join(path.parse(process.cwd()).root, "cobun-toolchain");
     const bin = path.join(root, "bin");
     const runtime = path.join(root, "Cellar", "node", "26", "bin");
     const suffix = process.platform === "win32" ? ".exe" : "";

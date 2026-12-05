@@ -9,7 +9,7 @@ import { z } from "zod";
 import {
   ConfigLoader,
   CredentialsManager,
-  localizeOrbit,
+  localizeCoBun,
   type CoBunLanguage,
   parseCoBunLanguage,
 } from "@cobun-oven/config";
@@ -151,7 +151,7 @@ export async function runUninstall(
   const language = dependencies.language ?? readLocalRuntimeState(process.cwd()).language
     ?? parseCoBunLanguage(process.env.COBUN_LANGUAGE || process.env.COBUN_LANG)
     ?? ConfigLoader.loadSync(process.cwd(), undefined, { homeDir: home }).language;
-  const t = (en: string, zh: string, tw: string) => localizeOrbit(language, en, zh, tw);
+  const t = (en: string, zh: string, tw: string) => localizeCoBun(language, en, zh, tw);
   const write = dependencies.write ?? console.log;
   const confirm = dependencies.confirm ?? askYesNo;
   if (!yes && !(dependencies.interactive ?? Boolean(process.stdin.isTTY))) {

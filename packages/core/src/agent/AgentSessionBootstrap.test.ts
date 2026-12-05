@@ -27,7 +27,7 @@ afterEach(() => {
 
 describe("initializeAgentSession background-task ownership", () => {
   it("persists a new task as the session goal without replacing a resumed goal", async () => {
-    const cwd = mkdtempSync(path.join(tmpdir(), "orbit-session-goal-"));
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-session-goal-"));
     workspaces.push(cwd);
     const config = {
       ...DEFAULT_CONFIG,
@@ -65,7 +65,7 @@ describe("initializeAgentSession background-task ownership", () => {
   });
 
   it("records a late completion against the task's original session", async () => {
-    const cwd = mkdtempSync(path.join(tmpdir(), "orbit-bg-session-"));
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-bg-session-"));
     workspaces.push(cwd);
     const bootstrap = initializeAgentSession(
       cwd,
@@ -112,7 +112,7 @@ describe("initializeAgentSession background-task ownership", () => {
   });
 
   it("keeps workspace background tasks alive across session switches", async () => {
-    const cwd = mkdtempSync(path.join(tmpdir(), "orbit-bg-switch-"));
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-bg-switch-"));
     workspaces.push(cwd);
     const config = {
       ...DEFAULT_CONFIG,
@@ -166,7 +166,7 @@ describe("initializeAgentSession background-task ownership", () => {
   });
 
   it("persists an isolated child thread outside its temporary worktree", async () => {
-    const cwd = mkdtempSync(path.join(tmpdir(), "orbit-agent-thread-root-"));
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-agent-thread-root-"));
     workspaces.push(cwd);
     const worktree = path.join(cwd, ".cobun", "worktrees", "child");
     mkdirSync(worktree, { recursive: true });
@@ -213,7 +213,7 @@ describe("initializeAgentSession background-task ownership", () => {
   });
 
   it("preserves encrypted checkpoint policy across new and resumed sessions", async () => {
-    const cwd = mkdtempSync(path.join(tmpdir(), "orbit-checkpoint-switch-"));
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-checkpoint-switch-"));
     workspaces.push(cwd);
     const key = Buffer.alloc(32, 19);
     const loop = AgentLoop.initialize(
@@ -280,7 +280,7 @@ describe("initializeAgentSession background-task ownership", () => {
   });
 
   it("initializes MCP once for the whole loop lifetime", async () => {
-    const cwd = mkdtempSync(path.join(tmpdir(), "orbit-mcp-lifetime-"));
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-mcp-lifetime-"));
     workspaces.push(cwd);
     const loop = AgentLoop.initialize(
       cwd,

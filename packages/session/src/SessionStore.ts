@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { createHash, randomUUID } from "crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import {
@@ -293,7 +292,7 @@ export class SessionStore {
     { mtimeMs: number; size: number; events: SessionEvent[] }
   >();
 
-  constructor(cwd: string, sessionRootPath = dataRelativePath(cwd, ".cobun/sessions")) {
+  constructor(cwd: string, sessionRootPath = ".cobun/sessions") {
     this.cwd = resolve(cwd);
     this.sessionRootPath = sessionRootPath.trim();
   }

@@ -18,7 +18,7 @@ describe("VerificationContractManager Tests", () => {
   let cpManager: CheckpointManager;
 
   beforeEach(() => {
-    cwd = path.join(tmpdir(), `orbit-verify-test-${Date.now()}`);
+    cwd = path.join(tmpdir(), `cobun-verify-test-${Date.now()}`);
     fs.mkdirSync(cwd, { recursive: true });
     fs.mkdirSync(path.join(cwd, ".cobun"), { recursive: true });
 

@@ -809,7 +809,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
         ? {
           type: "json_schema",
           json_schema: {
-            name: "orbit_response",
+            name: "cobun_response",
             schema: input.responseJsonSchema,
           },
         }

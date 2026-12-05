@@ -20,7 +20,7 @@ describe("resolveLocalPackageBinary", () => {
   });
 
   function createPackage(bin: string, binarySource = "export {};"): string {
-    const root = mkdtempSync(join(tmpdir(), "orbit-local-bin-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-local-bin-"));
     roots.push(root);
     const packageRoot = join(root, "node_modules", "demo-package");
     mkdirSync(join(packageRoot, "bin"), { recursive: true });

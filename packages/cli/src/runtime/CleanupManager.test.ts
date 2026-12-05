@@ -128,7 +128,7 @@ describe("CleanupManager", () => {
 });
 
 function createTemporaryRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "orbit-cleanup-"));
+  const root = mkdtempSync(join(tmpdir(), "cobun-cleanup-"));
   temporaryPaths.push(root);
   return root;
 }

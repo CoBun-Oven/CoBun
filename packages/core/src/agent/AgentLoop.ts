@@ -70,7 +70,7 @@ import { AgentState, createInitialState } from "./AgentState.js";
 import { LoopProgressGuard } from "./LoopProgressGuard.js";
 import { countRepairAttemptsForCurrentTask } from "./RepairBudget.js";
 import { z } from "zod";
-import { MessageBuilder, VOLATILE_CONTEXT_MESSAGE_KIND } from "./MessageBuilder.js";
+import { MessageBuilder, isVolatileContextMessage } from "./MessageBuilder.js";
 import { PromptCacheSlab, PromptCacheSlabBuilder } from "./PromptCacheSlab.js";
 import { StepRunner } from "./StepRunner.js";
 import { Planner } from "./Planner.js";
@@ -1033,7 +1033,7 @@ export class AgentLoop {
           .find(
             (message) =>
               message.role === "user"
-              && message.metadata?.kind !== VOLATILE_CONTEXT_MESSAGE_KIND
+              && !isVolatileContextMessage(message)
               && message.metadata?.kind !== "history_compaction_summary",
           );
         const userQueryText = (
@@ -1109,7 +1109,7 @@ export class AgentLoop {
             const message = this.state.history[i];
             if (
               message.role === "user"
-              && message.metadata?.kind !== VOLATILE_CONTEXT_MESSAGE_KIND
+              && !isVolatileContextMessage(message)
               && message.metadata?.kind !== "history_compaction_summary"
             ) {
               const text = message.content
@@ -3693,7 +3693,7 @@ ${errLog}`;
         .find(
           (message) =>
             message.role === "user"
-            && message.metadata?.kind !== VOLATILE_CONTEXT_MESSAGE_KIND
+            && !isVolatileContextMessage(message)
             && message.metadata?.kind !== "history_compaction_summary",
         );
       if (lastUser) {

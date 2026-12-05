@@ -284,7 +284,7 @@ async function extractPdfWithOcr(
   input: DocumentInspectorInput,
   ctx: ToolContext,
 ): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
-  const directory = mkdtempSync(join(tmpdir(), "orbit-pdf-ocr-"));
+  const directory = mkdtempSync(join(tmpdir(), "cobun-pdf-ocr-"));
   try {
     const prefix = join(directory, "page");
     const rendered = await runExtractor(
@@ -391,7 +391,7 @@ async function extractWithLibreOffice(
   extension: string,
   ctx: ToolContext,
 ): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
-  const directory = mkdtempSync(join(tmpdir(), "orbit-document-"));
+  const directory = mkdtempSync(join(tmpdir(), "cobun-document-"));
   try {
     const target = extension === ".xlsx" || extension === ".xls" || extension === ".ods"
       ? "csv"

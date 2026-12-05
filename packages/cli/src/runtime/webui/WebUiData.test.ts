@@ -219,7 +219,7 @@ describe("WebUiData", () => {
         { role: "system", content: "private system prompt" },
         {
           role: "user",
-          metadata: { kind: "orbit_volatile_context" },
+          metadata: { kind: "cobun_volatile_context" },
           content: "private context",
         },
         {
@@ -265,7 +265,7 @@ describe("WebUiData", () => {
         {
           id: "hidden-browser-context",
           role: "user",
-          metadata: { kind: "orbit_volatile_context" },
+          metadata: { kind: "cobun_volatile_context" },
           content: "Use browser_preview to inspect the attached tab",
         },
         {

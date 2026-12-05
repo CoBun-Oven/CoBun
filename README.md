@@ -67,11 +67,7 @@ OpenAI-compatible services, and local Ollama. Credentials use native OS
 protection when available and are redacted from configuration, diagnostics,
 events, and sessions.
 
-### Existing installations
-
-The first CoBun command moves the original per-user data into `~/.cobun`
-when the new directory is absent. Existing projects can continue using
-their current configuration, instructions, and state directories.
+User and project data live under `~/.cobun` and `.cobun`, respectively.
 
 ### Standalone Chat
 

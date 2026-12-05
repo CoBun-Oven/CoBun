@@ -8,7 +8,7 @@ import {
   type ImageTokenEstimator,
 } from "@cobun-oven/model-providers";
 import { estimateTokenCount, truncateTextToTokenBudget } from "@cobun-oven/shared";
-import { VOLATILE_CONTEXT_MESSAGE_KIND } from "./MessageBuilder.js";
+import { isVolatileContextMessage } from "./MessageBuilder.js";
 
 const DEFAULT_MODEL_CONTEXT_TOKENS = 128_000;
 
@@ -467,7 +467,7 @@ function truncateVolatileContextToBudget(
 
   const candidates = history
     .flatMap((message) =>
-      message.metadata?.kind === VOLATILE_CONTEXT_MESSAGE_KIND
+      isVolatileContextMessage(message)
         ? message.content
           .filter(
             (block): block is { type: "text"; text: string } => block.type === "text",

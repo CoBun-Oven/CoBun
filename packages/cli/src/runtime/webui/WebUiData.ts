@@ -1,3 +1,4 @@
+import { isVolatileContextMessage } from "@cobun-oven/core";
 import { projectSnapshot } from "./WebUiProjectState.js";
 import { redactSecrets } from "@cobun-oven/shared";
 import { discoverAgentProfiles, isFullAccessEnabled } from "@cobun-oven/config";
@@ -1022,7 +1023,7 @@ function isInternalWebMessage(message: unknown): boolean {
   if (message.role === "system") return true;
   const metadata = isRecord(message.metadata) ? message.metadata : {};
   return (
-    metadata.kind === "orbit_volatile_context"
+    isVolatileContextMessage({ id: message.id, metadata })
     || metadata.kind === "history_compaction_summary"
   );
 }

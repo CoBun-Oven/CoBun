@@ -23,15 +23,15 @@ afterEach(() => {
 
 describe("ProcessSandbox", () => {
   it("selects a Windows helper only after digest and Ed25519 verification", () => {
-    const cwd = temporaryDirectory("orbit-sandbox-");
-    const helperPath = join(cwd, "orbit-sandbox-helper.exe");
+    const cwd = temporaryDirectory("cobun-sandbox-");
+    const helperPath = join(cwd, "cobun-sandbox-helper.exe");
     const helperBytes = Buffer.from("signed native helper fixture", "utf8");
     writeFileSync(helperPath, helperBytes);
     const { privateKey, publicKey } = generateKeyPairSync("ed25519");
     const digest = createHash("sha256").update(helperBytes).digest("hex");
     const payload = JSON.stringify({
       schemaVersion: 1,
-      protocol: "orbit-process-sandbox-v1",
+      protocol: "cobun-process-sandbox-v1",
       digest,
     });
     const signature = sign(
@@ -62,8 +62,8 @@ describe("ProcessSandbox", () => {
   });
 
   it("fails closed for an unsigned or tampered Windows helper", () => {
-    const cwd = temporaryDirectory("orbit-sandbox-");
-    const helperPath = join(cwd, "orbit-sandbox-helper.exe");
+    const cwd = temporaryDirectory("cobun-sandbox-");
+    const helperPath = join(cwd, "cobun-sandbox-helper.exe");
     writeFileSync(helperPath, "unsigned helper");
     const capabilities = detectProcessSandbox({
       platform: "win32",
@@ -82,8 +82,8 @@ describe("ProcessSandbox", () => {
   });
 
   it("passes Windows helper boundaries as argv without shell concatenation", () => {
-    const cwd = temporaryDirectory("orbit-sandbox-");
-    const helperPath = join(cwd, "orbit-sandbox-helper.exe");
+    const cwd = temporaryDirectory("cobun-sandbox-");
+    const helperPath = join(cwd, "cobun-sandbox-helper.exe");
     const readOnly = join(cwd, "readonly");
     const writable = join(cwd, "writable");
     mkdirSync(readOnly);
@@ -97,7 +97,7 @@ describe("ProcessSandbox", () => {
       Buffer.from(
         JSON.stringify({
           schemaVersion: 1,
-          protocol: "orbit-process-sandbox-v1",
+          protocol: "cobun-process-sandbox-v1",
           digest,
         }),
         "utf8",
@@ -129,7 +129,7 @@ describe("ProcessSandbox", () => {
     );
     expect(wrapped.file).toBe(helperPath);
     expect(wrapped.args).toEqual([
-      "--orbit-sandbox-protocol",
+      "--cobun-sandbox-protocol",
       "1",
       "--cwd",
       cwd,
@@ -172,8 +172,8 @@ describe("ProcessSandbox", () => {
   });
 
   it("rejects relative Windows executables before invoking the helper", () => {
-    const cwd = temporaryDirectory("orbit-sandbox-");
-    const helperPath = join(cwd, "orbit-sandbox-helper.exe");
+    const cwd = temporaryDirectory("cobun-sandbox-");
+    const helperPath = join(cwd, "cobun-sandbox-helper.exe");
     const helperBytes = Buffer.from("signed native helper fixture", "utf8");
     writeFileSync(helperPath, helperBytes);
     const { privateKey, publicKey } = generateKeyPairSync("ed25519");
@@ -183,7 +183,7 @@ describe("ProcessSandbox", () => {
       Buffer.from(
         JSON.stringify({
           schemaVersion: 1,
-          protocol: "orbit-process-sandbox-v1",
+          protocol: "cobun-process-sandbox-v1",
           digest,
         }),
         "utf8",
@@ -230,7 +230,7 @@ describe("ProcessSandbox", () => {
   });
 
   it("wraps macOS commands with a deny-network profile", () => {
-    const cwd = temporaryDirectory("orbit-sandbox-");
+    const cwd = temporaryDirectory("cobun-sandbox-");
     const wrapped = sandboxInvocation(
       { file: "/bin/bash", args: ["--noprofile", "--norc", "-c", "echo ok"] },
       {
@@ -262,7 +262,7 @@ describe("ProcessSandbox", () => {
   });
 
   it("admits macOS toolchain search paths as read-only runtime roots", () => {
-    const cwd = temporaryDirectory("orbit-sandbox-paths-");
+    const cwd = temporaryDirectory("cobun-sandbox-paths-");
     const wrapped = sandboxInvocation(
       { file: "/bin/bash", args: ["--noprofile", "--norc", "-c", "node -v"] },
       {
@@ -353,8 +353,8 @@ describe("ProcessSandbox", () => {
   });
 
   it("admits disjoint roots only through explicit canonical boundaries", () => {
-    const cwd = temporaryDirectory("orbit-sandbox-workspace-");
-    const extensionRoot = temporaryDirectory("orbit-sandbox-extension-");
+    const cwd = temporaryDirectory("cobun-sandbox-workspace-");
+    const extensionRoot = temporaryDirectory("cobun-sandbox-extension-");
     const wrapped = sandboxInvocation(
       { file: "/usr/bin/node", args: [join(extensionRoot, "tool.mjs")] },
       {
@@ -389,7 +389,7 @@ describe("ProcessSandbox", () => {
   });
 
   it("uses bubblewrap and preserves a bounded writable root", () => {
-    const cwd = temporaryDirectory("orbit-sandbox-");
+    const cwd = temporaryDirectory("cobun-sandbox-");
     const wrapped = sandboxInvocation(
       { file: "/usr/bin/node", args: ["--version"] },
       {

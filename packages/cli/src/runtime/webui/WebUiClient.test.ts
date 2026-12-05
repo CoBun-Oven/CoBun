@@ -154,7 +154,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "Number(value || 0).toLocaleString()",
     );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("orbit.webui.bootstrap-token");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("cobun.webui.bootstrap-token");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "async function recoverAuthenticatedSession()",
     );
@@ -168,8 +168,8 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function readLocalStorage(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function writeLocalStorage(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("systemThemeQuery.matches");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("orbit.webui.sidebar");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("orbit.webui.project");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("cobun.webui.sidebar");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("cobun.webui.project");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "function renderProjectNavigation(projects, currentWorkspace)",
     );
@@ -384,7 +384,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("copy.approvalOwner");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("pendingApproval.agentRole");
-    expect(WEB_UI_CLIENT_SCRIPT).not.toContain("orbit.webui.queue");
+    expect(WEB_UI_CLIENT_SCRIPT).not.toContain("cobun.webui.queue");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("toast.append(body, close)");
     expect(WEB_UI_CLIENT_SCRIPT).not.toContain(
       "toast.append(document.createElement('span'), body, close)",
@@ -415,7 +415,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
         },
         rules: { "no-undef": "error" },
       },
-      { filename: "orbit-webui-client.js" },
+      { filename: "cobun-webui-client.js" },
     );
 
     expect(

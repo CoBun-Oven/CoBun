@@ -53,11 +53,6 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             let files = FileManager.default
             let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             let desktop = support.appendingPathComponent("CoBun Desktop", isDirectory: true)
-            let legacy = support.appendingPathComponent("Orbit Desktop", isDirectory: true)
-            if !files.fileExists(atPath: desktop.path), files.fileExists(atPath: legacy.path) {
-                do { try files.moveItem(at: legacy, to: desktop) }
-                catch { if !files.fileExists(atPath: desktop.path) { throw error } }
-            }
             let directory = desktop.appendingPathComponent("聊天", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                    attributes: [.posixPermissions: 0o700])

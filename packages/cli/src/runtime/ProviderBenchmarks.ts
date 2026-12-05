@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { createHash } from "crypto";
 import picocolors from "picocolors";
 import { z } from "zod";
@@ -65,7 +64,7 @@ const ProviderBenchmarkStoreSchema = z.object({
 });
 
 export function providerBenchmarkPath(cwd: string): string {
-  return resolveSafePath(cwd, dataRelativePath(cwd, ".cobun/provider-benchmarks.json"));
+  return resolveSafePath(cwd, ".cobun/provider-benchmarks.json");
 }
 
 export function benchmarkPromptHash(prompt: string): string {

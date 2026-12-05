@@ -8,16 +8,16 @@ import { clickSafari, readSafari, withSafari } from "./native-safari-driver.js";
 const fixture = `<script>
   const calls = [];
   globalThis.browser = {
-    storage: { session: { get: async () => ({ workspace: { tabId: 2, documentId: "orbit" } }) } },
+    storage: { session: { get: async () => ({ workspace: { tabId: 2, documentId: "cobun" } }) } },
     scripting: { executeScript: async () => [] },
     tabs: {
       query: async () => [{ id: 1, url: "https://example.org/article" }],
       update: async () => { throw Error("window closed"); },
       sendMessage: async (id, msg) => {
-        if (msg.action === "identify" && id === 2) return { ok: true, data: { documentId: "orbit", workspace: true, workspaceName: "CoBun docs", chatName: "Fix sidebar", draftTarget: "first-chat" } };
+        if (msg.action === "identify" && id === 2) return { ok: true, data: { documentId: "cobun", workspace: true, workspaceName: "CoBun docs", chatName: "Fix sidebar", draftTarget: "first-chat" } };
         if (msg.action === "identify") return { ok: true, data: { documentId: "source" } };
         if (msg.action === "pageExcerpt") return { ok: true, data: { title: "Example", address: "https://example.org/article", selection: "selected" } };
-        if (msg.action === "draftQuestion" && id === 2 && msg.documentId === "orbit" && msg.draftTarget === "first-chat") {
+        if (msg.action === "draftQuestion" && id === 2 && msg.documentId === "cobun" && msg.draftTarget === "first-chat") {
           calls.push(msg.append === true);
           return msg.append ? { ok: true } : { ok: false, reason: "draft" };
         }

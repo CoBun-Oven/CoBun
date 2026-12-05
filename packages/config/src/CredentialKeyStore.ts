@@ -8,7 +8,6 @@ const EncodedCredentialKeySchema = z
   .refine((value) => Buffer.from(value, "base64").length === 32);
 
 const KEY_SERVICE = "com.cobun-oven.credentials";
-const LEGACY_KEY_SERVICE = "dev.hephaestus.orbit.credentials";
 
 export interface CredentialKeyStore {
   load(): Buffer | null;
@@ -53,25 +52,6 @@ export class MacOSKeychainKeyStore implements CredentialKeyStore {
   }
 
   public load(): Buffer | null {
-    const key = this.read();
-    if (key || this.service !== KEY_SERVICE) return key;
-
-    const legacy = new MacOSKeychainKeyStore({
-      service: LEGACY_KEY_SERVICE,
-      account: this.account,
-      run: this.run,
-    }).read();
-    if (legacy) {
-      try {
-        this.store(legacy);
-      } catch {
-        // The legacy key remains usable if the native store is read-only.
-      }
-    }
-    return legacy;
-  }
-
-  private read(): Buffer | null {
     try {
       const encoded = EncodedCredentialKeySchema.parse(
         this.run("security", [
@@ -140,25 +120,6 @@ export class LinuxSecretServiceKeyStore implements CredentialKeyStore {
   }
 
   public load(): Buffer | null {
-    const key = this.read();
-    if (key || this.service !== KEY_SERVICE) return key;
-
-    const legacy = new LinuxSecretServiceKeyStore({
-      service: LEGACY_KEY_SERVICE,
-      account: this.account,
-      run: this.run,
-    }).read();
-    if (legacy) {
-      try {
-        this.store(legacy);
-      } catch {
-        // The legacy key remains usable if the native store is read-only.
-      }
-    }
-    return legacy;
-  }
-
-  private read(): Buffer | null {
     let encoded: string;
     try {
       encoded = this.run("secret-tool", [

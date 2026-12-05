@@ -2257,7 +2257,7 @@ test("tracks the settings section and moves keyboard focus to its content", asyn
 test("creates a workflow from settings and exposes it as a slash command", async ({
   page,
 }, testInfo) => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-workflow-e2e-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-workflow-e2e-"));
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
   await stopCoBunWebUi();
@@ -2598,7 +2598,7 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
 test("creates a complete versioned Skill from settings", async ({
   page,
 }, testInfo) => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-skill-e2e-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-skill-e2e-"));
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
   await stopCoBunWebUi();
@@ -2652,7 +2652,7 @@ test("creates a complete versioned Skill from settings", async ({
 });
 
 test("keeps the empty workspace polished in light, dark, and narrow layouts", async ({ page }) => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-empty-e2e-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-empty-e2e-"));
   await stopCoBunWebUi();
   try {
     handle = await startCoBunWebUi({
@@ -2694,7 +2694,7 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     const customModel = page.locator("#customModel");
     const applyModel = page.locator("#applyModel");
     await expect(applyModel).toBeDisabled();
-    await customModel.fill("orbit-e2e-model");
+    await customModel.fill("cobun-e2e-model");
     await expect(applyModel).toBeEnabled();
     await customModel.press("Enter");
     await expect(customModel).toHaveValue("");
@@ -2764,7 +2764,7 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
 });
 
 test("restores a Skill toggle after a failed save and rejects missing workflow Skills", async ({ page }) => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-skill-e2e-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-skill-e2e-"));
   const skillDirectory = join(cwd, ".agents", "skills", "audit-skill");
   mkdirSync(skillDirectory, { recursive: true });
   writeFileSync(
@@ -2836,7 +2836,7 @@ test("restores a Skill toggle after a failed save and rejects missing workflow S
 test("shows draft review gates and activation explanations at desktop and narrow widths", async ({
   page,
 }, testInfo) => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-skill-review-e2e-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-skill-review-e2e-"));
   const dir = join(cwd, ".agents", "skills", "draft-review");
   mkdirSync(join(dir, "agents"), { recursive: true });
   writeFileSync(
@@ -2950,7 +2950,7 @@ test("shows draft review gates and activation explanations at desktop and narrow
 });
 
 test("preserves rapid consecutive Skill toggles without losing an update", async ({ page }) => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-skill-race-e2e-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-skill-race-e2e-"));
   for (const name of ["audit-one", "audit-two"]) {
     const skillDirectory = join(cwd, ".agents", "skills", name);
     mkdirSync(skillDirectory, { recursive: true });

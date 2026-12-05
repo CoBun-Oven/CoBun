@@ -258,7 +258,7 @@ function main() {
   );
   const outputPath = resolve(
     repositoryRoot,
-    argumentValue("--output", "orbit-cli.cdx.json"),
+    argumentValue("--output", "cobun-cli.cdx.json"),
   );
   if (dirname(outputPath) === outputPath) {
     throw new Error("Release SBOM output must be a file path.");
@@ -288,9 +288,9 @@ function main() {
       throw new Error("Release patch must remain inside the repository.");
     const bytes = readFileSync(patchPath);
     component.properties = [
-      { name: "orbit:source-patch", value: patch },
+      { name: "cobun:source-patch", value: patch },
       {
-        name: "orbit:source-patch:sha256",
+        name: "cobun:source-patch:sha256",
         value: createHash("sha256").update(bytes).digest("hex"),
       },
     ];

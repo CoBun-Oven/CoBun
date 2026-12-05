@@ -511,7 +511,7 @@ async function importAcpHistory(
       `ACP history exceeded the import limit after ${history.updateCount} update(s); rerun with --allow-truncated to import the bounded prefix explicitly.`,
     );
   }
-  const messages = mapAcpHistoryToOrbit(
+  const messages = mapAcpHistoryToCoBun(
     agentId,
     externalSessionId,
     history.updates,
@@ -604,7 +604,7 @@ async function importAcpHistory(
 }
 
 /** Convert ACP replay updates to inert, provenance-tagged CoBun history. */
-export function mapAcpHistoryToOrbit(
+export function mapAcpHistoryToCoBun(
   agentId: string,
   externalSessionId: string,
   updates: AcpUpdateSnapshot[],

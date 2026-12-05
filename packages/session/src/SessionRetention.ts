@@ -1,4 +1,4 @@
-import { dataDirectoryName } from "@cobun-oven/shared";
+import { DATA_DIRECTORY_NAME } from "@cobun-oven/shared";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
@@ -238,7 +238,7 @@ export function applySessionRetention(
 
 function measureSessionDirectory(cwd: string, sessionId: string): number {
   const validId = SessionIdSchema.parse(sessionId);
-  const root = resolveSafePath(cwd, join(dataDirectoryName(cwd), "sessions", validId));
+  const root = resolveSafePath(cwd, join(DATA_DIRECTORY_NAME, "sessions", validId));
   if (!existsSync(root)) return 0;
   const stats = lstatSync(root);
   if (stats.isSymbolicLink() || !stats.isDirectory()) {
@@ -274,7 +274,7 @@ export function retentionPath(cwd: string, sessionId: string): string {
   const validId = SessionIdSchema.parse(sessionId);
   const root = resolveSafePath(
     resolve(cwd),
-    join(dataDirectoryName(cwd), "sessions", validId),
+    join(DATA_DIRECTORY_NAME, "sessions", validId),
   );
   return relative(resolve(cwd), root).split(sep).join("/");
 }

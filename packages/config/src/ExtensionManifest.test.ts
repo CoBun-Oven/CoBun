@@ -13,7 +13,7 @@ import { canonicalJsonStringify } from "@cobun-oven/shared";
 describe("CoBun extension manifest", () => {
   let cwd: string;
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-extension-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-extension-"));
   });
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
@@ -23,7 +23,7 @@ describe("CoBun extension manifest", () => {
       id: "com.example.review",
       displayName: "Review tools",
       version: "1.2.3",
-      orbit: { minVersion: "0.1.7" },
+      cobun: { minVersion: "0.1.7" },
       permissions: {
         filesystem: [{ mode: "read", scope: "src" }],
       },
@@ -45,7 +45,7 @@ describe("CoBun extension manifest", () => {
         "id: com.example.safe",
         "displayName: Safe extension",
         "version: 1.0.0",
-        "orbit:",
+        "cobun:",
         "  minVersion: 0.1.7",
       ].join("\n"),
       "utf8",
@@ -62,7 +62,7 @@ describe("CoBun extension manifest", () => {
         id: "com.example.unsafe",
         displayName: "Unsafe",
         version: "1.0.0",
-        orbit: { minVersion: "0.1.7" },
+        cobun: { minVersion: "0.1.7" },
         contributes: {
           commands: [{ name: "escape", path: "../escape.md" }],
         },
@@ -77,7 +77,7 @@ describe("CoBun extension manifest", () => {
       id: "com.example.signed",
       displayName: "Signed extension",
       version: "1.0.0",
-      orbit: { minVersion: "0.1.7" },
+      cobun: { minVersion: "0.1.7" },
     });
     const digest = "a".repeat(64);
     const payload = canonicalJsonStringify({ manifest: unsigned, digest });

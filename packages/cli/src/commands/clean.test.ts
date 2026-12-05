@@ -96,7 +96,7 @@ describe("runClean", () => {
 });
 
 function createFixture(): { home: string; project: string } {
-  const root = mkdtempSync(join(tmpdir(), "orbit-clean-command-"));
+  const root = mkdtempSync(join(tmpdir(), "cobun-clean-command-"));
   temporaryPaths.push(root);
   const home = join(root, "home");
   const project = join(root, "project");

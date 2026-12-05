@@ -31,7 +31,7 @@ describe("privateStorage", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "orbit-private-"));
+    tempDir = mkdtempSync(join(tmpdir(), "cobun-private-"));
     resetPrivateStorageCacheForTests();
   });
 

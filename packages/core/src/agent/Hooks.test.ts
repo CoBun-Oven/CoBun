@@ -260,7 +260,7 @@ describe("AgentLoop Hooks System", () => {
     "fails closed for extension hooks when Windows has no native sandbox",
     async () => {
       const extensionRoot = mkdtempSync(
-        join(tmpdir(), "orbit-hook-extension-"),
+        join(tmpdir(), "cobun-hook-extension-"),
       );
       try {
         const loop = createLoop(dummyConfig, dummyInteraction);

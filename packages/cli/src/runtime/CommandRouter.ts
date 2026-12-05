@@ -13,7 +13,7 @@ import {
   ConfigSchema,
   discoverAgentProfiles,
   isFullAccessEnabled,
-  localizeOrbit,
+  localizeCoBun,
   parseCoBunLanguage,
   resolveAgentProfile,
   type RegisteredAgentProfile,
@@ -117,7 +117,7 @@ export class CommandRouter {
     private saveLocalState: (state: LocalRuntimeState) => void,
     private tuiInteraction: UserInteraction,
     private multi?: boolean,
-    private updateOrbit: typeof runUpdate = runUpdate,
+    private updateCoBun: typeof runUpdate = runUpdate,
     private onProjectHandoff?: () => void,
     private activeAgentProfile?: RegisteredAgentProfile,
   ) {}
@@ -576,7 +576,7 @@ export class CommandRouter {
         const wasActive = useFullscreenTui && tui.isActive;
         const requestedFromWebUi = this.runCoordinator.isActive("web");
         try {
-          const updateResult = await this.updateOrbit(
+          const updateResult = await this.updateCoBun(
             readCliVersion(),
             { check: requestedFromWebUi },
             {
@@ -720,7 +720,7 @@ export class CommandRouter {
         if (argument && !selected) {
           this.printOutput(
             picocolors.red(
-              localizeOrbit(
+              localizeCoBun(
                 config.language,
                 "Unknown language. Use en, zh, or zh-TW.",
                 "未知语言。请使用 en、zh 或 zh-TW。",
@@ -732,7 +732,7 @@ export class CommandRouter {
         }
         if (!selected) {
           const choice = await Prompt.askSelect(
-            localizeOrbit(
+            localizeCoBun(
               config.language,
               "Choose the CoBun interface language:",
               "选择 CoBun 界面语言：",
@@ -744,7 +744,7 @@ export class CommandRouter {
               { value: "zh-TW", label: "繁體中文" },
               {
                 value: "cancel",
-                label: localizeOrbit(config.language, "Cancel", "取消", "取消"),
+                label: localizeCoBun(config.language, "Cancel", "取消", "取消"),
               },
             ],
           );
@@ -758,7 +758,7 @@ export class CommandRouter {
         this.saveLocalState({ language: selected });
         this.printOutput(
           `${picocolors.green("✔")} ${
-            localizeOrbit(
+            localizeCoBun(
               selected,
               "Language changed to English.",
               "语言已切换为简体中文。",
@@ -773,7 +773,7 @@ export class CommandRouter {
         if (config.skills.enabled === false) {
           this.printOutput(
             picocolors.yellow(
-              localizeOrbit(
+              localizeCoBun(
                 config.language,
                 "Skills are disabled (skills.enabled: false).",
                 "Skills 已停用（skills.enabled: false）。",
@@ -784,7 +784,7 @@ export class CommandRouter {
           return { shouldExit: false, processed: true };
         }
         const catalog = await discoverSkills(cwd, config.skills);
-        const heading = localizeOrbit(
+        const heading = localizeCoBun(
           config.language,
           "Available Skills",
           "可用 Skills",
@@ -792,7 +792,7 @@ export class CommandRouter {
         );
         const available = catalog.skills.filter((skill) => !skill.disabled);
         const disabledSkills = catalog.skills.filter((skill) => skill.disabled);
-        const explicitOnly = localizeOrbit(
+        const explicitOnly = localizeCoBun(
           config.language,
           "explicit only",
           "仅显式调用",
@@ -814,7 +814,7 @@ export class CommandRouter {
                 }`,
             )
             : [
-              localizeOrbit(
+              localizeCoBun(
                 config.language,
                 "  No valid Skills were found. Add one in WebUI Settings.",
                 "  未发现有效 Skill，可在 WebUI 设置中添加。",
@@ -825,7 +825,7 @@ export class CommandRouter {
         if (disabledSkills.length) {
           lines.push(
             picocolors.gray(
-              localizeOrbit(
+              localizeCoBun(
                 config.language,
                 `  Disabled: ${disabledSkills.map((skill) => skill.name).join(", ")}`,
                 `  已停用：${disabledSkills.map((skill) => skill.name).join("、")}`,
@@ -838,7 +838,7 @@ export class CommandRouter {
           const shown = catalog.diagnostics.slice(0, 10);
           lines.push(
             picocolors.yellow(
-              localizeOrbit(
+              localizeCoBun(
                 config.language,
                 `${catalog.diagnostics.length} Skill diagnostic(s):`,
                 `${catalog.diagnostics.length} 条 Skill 诊断：`,

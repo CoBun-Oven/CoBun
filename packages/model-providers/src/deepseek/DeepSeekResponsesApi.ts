@@ -422,7 +422,7 @@ export function buildDeepSeekResponsesRequest(
       ? {
         format: {
           type: "json_schema",
-          name: "orbit_response",
+          name: "cobun_response",
           schema: input.responseJsonSchema,
         },
       }

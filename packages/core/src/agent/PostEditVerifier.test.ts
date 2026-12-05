@@ -18,7 +18,7 @@ const { verifyEditedFile } = await import("./PostEditVerifier.js");
 const { executeLocalPackageBinary } = await import("./LocalPackageBinary.js");
 const roots: string[] = [];
 function setup() {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-post-edit-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-post-edit-"));
   roots.push(cwd);
   writeFileSync(join(cwd, "biome.json"), "{}");
   return {

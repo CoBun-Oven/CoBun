@@ -20,7 +20,7 @@ const files = globSync("**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}", { exc
   .filter(file => !filters.length || filters.some(filter => file.includes(filter)))
   .sort();
 if (!files.length) throw new Error("No test files matched the requested paths.");
-const coverage = args.includes("--coverage") ? mkdtempSync(join(tmpdir(), "orbit-v8-")) : undefined;
+const coverage = args.includes("--coverage") ? mkdtempSync(join(tmpdir(), "cobun-v8-")) : undefined;
 try {
   const child = spawnSync(process.execPath, [
     "--experimental-test-module-mocks",

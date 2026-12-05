@@ -14,7 +14,7 @@ describe("ProjectMemoryStore", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-memory-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-memory-"));
   });
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 

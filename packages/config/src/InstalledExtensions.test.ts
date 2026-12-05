@@ -27,7 +27,7 @@ describe("installed extension contributions", () => {
   let extensionRoot: string;
 
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), "orbit-installed-extension-"));
+    home = mkdtempSync(join(tmpdir(), "cobun-installed-extension-"));
     extensionRoot = join(home, ".cobun", "extensions", "com.example.docs");
     mkdirSync(extensionRoot, { recursive: true });
     writeFileSync(
@@ -37,7 +37,7 @@ describe("installed extension contributions", () => {
         "id: com.example.docs",
         "displayName: Docs",
         "version: 1.0.0",
-        "orbit:",
+        "cobun:",
         "  minVersion: 0.1.0",
         "permissions:",
         "  network: [docs.example.com]",
@@ -128,7 +128,7 @@ describe("installed extension contributions", () => {
         "id: com.example.docs",
         "displayName: Docs",
         "version: 1.0.0",
-        "orbit:",
+        "cobun:",
         "  minVersion: 0.1.0",
         "permissions:",
         "  process: true",
@@ -229,7 +229,7 @@ describe("installed extension contributions", () => {
         "id: com.example.docs",
         "displayName: Docs",
         "version: 1.0.0",
-        "orbit:",
+        "cobun:",
         "  minVersion: 0.1.0",
         "permissions:",
         "  process: true",

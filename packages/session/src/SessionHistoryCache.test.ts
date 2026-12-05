@@ -13,7 +13,7 @@ import type { StoredHistoryMessage } from "./types.js";
 
 const roots: string[] = [];
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "orbit-history-cache-"));
+  const root = mkdtempSync(join(tmpdir(), "cobun-history-cache-"));
   roots.push(root);
   const snapshot = join(root, "history.json");
   const journal = join(root, "history.jsonl");

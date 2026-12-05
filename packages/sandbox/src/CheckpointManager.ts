@@ -1,4 +1,4 @@
-import { dataPath, dataDirectoryName } from "@cobun-oven/shared";
+import { dataPath, DATA_DIRECTORY_NAME } from "@cobun-oven/shared";
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
 import { join } from "path";
 import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
@@ -62,7 +62,7 @@ export class CheckpointManager {
     if (this.initialized) return this;
     this.checkpointRoot = resolveSafePath(
       this.cwd,
-      join(dataDirectoryName(this.cwd), "checkpoints", this.sessionId),
+      join(DATA_DIRECTORY_NAME, "checkpoints", this.sessionId),
     );
     this.initialized = true;
     try {

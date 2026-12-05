@@ -304,8 +304,8 @@ describe("ConfigLoader tests", () => {
   let homeDir: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-config-cwd-"));
-    homeDir = mkdtempSync(join(tmpdir(), "orbit-config-home-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-config-cwd-"));
+    homeDir = mkdtempSync(join(tmpdir(), "cobun-config-home-"));
   });
 
   afterEach(() => {
@@ -325,6 +325,29 @@ describe("ConfigLoader tests", () => {
         fallbackKey: Buffer.alloc(32, 1),
       }),
     });
+
+  it("reads only CoBun settings without moving older data", () => {
+    const oldHome = join(homeDir, ".orbit");
+    mkdirSync(oldHome);
+    writeFileSync(join(oldHome, "config.yaml"), "name: older-user-config\n");
+    writeFileSync(join(cwd, "orbit.config.yaml"), "name: older-project-config\n");
+
+    const previous = ConfigLoader.loadSync(cwd, undefined, {
+      homeDir,
+      env: { ORBIT_LANGUAGE: "zh-TW" },
+    });
+    expect(previous.name).toBe("cobun-project");
+    expect(previous.language).not.toBe("zh-TW");
+    expect(existsSync(oldHome)).toBe(true);
+
+    writeFileSync(join(cwd, "cobun.config.yaml"), "name: current-project-config\n");
+    const current = ConfigLoader.loadSync(cwd, undefined, {
+      homeDir,
+      env: { COBUN_LANGUAGE: "zh-TW" },
+    });
+    expect(current.name).toBe("current-project-config");
+    expect(current.language).toBe("zh-TW");
+  });
 
   it("should load default configuration when no local or global files exist", () => {
     const config = loadConfig();
@@ -417,7 +440,7 @@ describe("ConfigLoader tests", () => {
         "id: com.example.policy-order",
         "displayName: Policy order",
         "version: 1.0.0",
-        "orbit:",
+        "cobun:",
         "  minVersion: 1.6.0",
         "permissions:",
         "  network: [policy.example.com]",

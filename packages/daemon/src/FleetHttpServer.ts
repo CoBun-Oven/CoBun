@@ -227,7 +227,7 @@ export class FleetHttpServer {
       if (
         !this.audit(principal, "request", "accepted", {
           method: request.method ?? "",
-          path: new URL(request.url || "/", "http://orbit-fleet.invalid")
+          path: new URL(request.url || "/", "http://cobun-fleet.invalid")
             .pathname,
         })
       ) {
@@ -239,7 +239,7 @@ export class FleetHttpServer {
         );
         return;
       }
-      const url = new URL(request.url || "/", "http://orbit-fleet.invalid");
+      const url = new URL(request.url || "/", "http://cobun-fleet.invalid");
       const parts = url.pathname.split("/").filter(Boolean);
       if (parts[0] !== "v1") {
         this.sendError(response, 404, "not_found", "Unknown Fleet endpoint.");

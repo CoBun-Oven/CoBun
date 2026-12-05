@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { inspectInstalledTools } from "./audit-development-bundles.mjs";
 
 it("detects an embedded module even when both lockfile and package metadata are clean", () => {
-  const root = mkdtempSync(join(tmpdir(), "orbit-bundle-test-"));
+  const root = mkdtempSync(join(tmpdir(), "cobun-bundle-test-"));
   try {
     const dist = join(root, "node_modules", ".pnpm", "driver@1", "node_modules", "driver");
     mkdirSync(dist, { recursive: true });

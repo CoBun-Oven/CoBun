@@ -51,7 +51,7 @@ describe("install-global", () => {
   });
 
   it("accepts an independent package and rejects a source link", () => {
-    const temporaryRoot = mkdtempSync(join(tmpdir(), "orbit-install-test-"));
+    const temporaryRoot = mkdtempSync(join(tmpdir(), "cobun-install-test-"));
     const sourceDirectory = join(temporaryRoot, "source");
     const standaloneDirectory = join(temporaryRoot, "standalone");
     const linkedDirectory = join(temporaryRoot, "linked");

@@ -75,7 +75,7 @@ describe("browser workflow validation", () => {
       "C:/escape",
       "a\\b",
       ".git/config",
-      "x/.ORBIT/state",
+      "x/.COBUN/state",
       ".agents/skill",
       ".codex/config",
       "con.md",

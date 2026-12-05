@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { SessionStore } from "./SessionStore.js";
 import { recoverToolHistory } from "./ToolHistoryRecovery.js";
 import { serializeAuditValue } from "./auditSerialization.js";
@@ -44,7 +43,7 @@ export class SessionManager {
   private currentSession?: Session;
   private recoveryReport?: SessionRecoveryReport;
 
-  constructor(cwd: string, sessionRootPath = dataRelativePath(cwd, ".cobun/sessions")) {
+  constructor(cwd: string, sessionRootPath = ".cobun/sessions") {
     this.store = new SessionStore(cwd, sessionRootPath);
   }
 

@@ -24,7 +24,7 @@ describe("workflow dependency preflight", () => {
   };
   const config = () => ConfigSchema.parse({ skills: { directories: [".agents/skills"] } }).skills;
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-preflight-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-preflight-"));
     mkdirSync(join(cwd, ".agents", "skills", "review"), { recursive: true });
     writeFileSync(
       join(cwd, ".agents", "skills", "review", "SKILL.md"),

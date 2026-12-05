@@ -5,8 +5,8 @@ import { z } from "zod";
 import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 
 export const COBUN_EXTENSION_TOOL_VERSION = 1 as const;
-export const COBUN_EXTENSION_TOOL_INPUT_PROTOCOL = "orbit-extension-tool-input-v1" as const;
-export const COBUN_EXTENSION_TOOL_RESULT_PROTOCOL = "orbit-extension-tool-result-v1" as const;
+export const COBUN_EXTENSION_TOOL_INPUT_PROTOCOL = "cobun-extension-tool-input-v1" as const;
+export const COBUN_EXTENSION_TOOL_RESULT_PROTOCOL = "cobun-extension-tool-result-v1" as const;
 
 const MAX_EXTENSION_TOOL_DEFINITION_BYTES = 512 * 1024;
 const MAX_SCHEMA_DEPTH = 8;

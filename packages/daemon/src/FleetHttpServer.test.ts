@@ -32,7 +32,7 @@ describe("Fleet HTTP transport", () => {
   });
 
   it("submits signed jobs, claims leases, and enforces scopes", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-fleet-http-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-fleet-http-"));
     cleanup.push(root);
     const keys = generateKeyPairSync("ed25519");
     const publicKey = keys.publicKey.export({ format: "pem", type: "spki" });
@@ -168,7 +168,7 @@ describe("Fleet HTTP transport", () => {
   });
 
   it("binds worker principals to declared worker identities", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-fleet-http-binding-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-fleet-http-binding-"));
     cleanup.push(root);
     const keys = generateKeyPairSync("ed25519");
     const publicKey = keys.publicKey.export({ format: "pem", type: "spki" });

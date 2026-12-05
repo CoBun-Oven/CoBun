@@ -4,16 +4,16 @@ CoBun validates extension contracts independently from installation. Validation
 does not execute or install the extension:
 
 ```powershell
-cobun extension .cobun/extensions/review/orbit.extension.yaml
-cobun extension .cobun/extensions/review/orbit.extension.yaml --json
+cobun extension .cobun/extensions/review/cobun.extension.yaml
+cobun extension .cobun/extensions/review/cobun.extension.yaml --json
 ```
 
 Install only a manifest you have reviewed. Contributions requesting process,
 network, credentials, write access, hooks, or MCP require explicit trust:
 
 ```powershell
-cobun extension-install .cobun/extensions/review/orbit.extension.yaml
-cobun extension-install .cobun/extensions/review/orbit.extension.yaml --trust
+cobun extension-install .cobun/extensions/review/cobun.extension.yaml
+cobun extension-install .cobun/extensions/review/cobun.extension.yaml --trust
 cobun extension-list
 cobun extension-remove com.example.review
 ```
@@ -51,7 +51,7 @@ receives exactly one JSON request on stdin:
 
 ```json
 {
-  "protocol": "orbit-extension-tool-input-v1",
+  "protocol": "cobun-extension-tool-input-v1",
   "tool": { "id": "com.example.local", "name": "summarize" },
   "input": {},
   "context": { "cwd": "<workspace>", "sessionId": "<opaque id>" }
@@ -59,7 +59,7 @@ receives exactly one JSON request on stdin:
 ```
 
 It must return one JSON object on stdout with
-`protocol: "orbit-extension-tool-result-v1"`, `ok`, and optional `data`,
+`protocol: "cobun-extension-tool-result-v1"`, `ok`, and optional `data`,
 `display`, or `error`; stdout is never treated as an unstructured shell log.
 CoBun invokes the fixed Node executable with an argv array, a minimal
 sanitized environment, required native process sandbox, read-only extension

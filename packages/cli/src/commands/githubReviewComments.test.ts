@@ -14,7 +14,7 @@ import { runGithubReviewComments } from "./githubReviewComments.js";
 describe("GitHub inline review comments", () => {
   let cwd: string;
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-github-comments-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-github-comments-"));
     mkdirSync(join(cwd, ".cobun", "reviews"), { recursive: true });
     writeFileSync(
       join(cwd, ".cobun", "reviews", "security.json"),
@@ -43,7 +43,7 @@ describe("GitHub inline review comments", () => {
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
   const options = {
-    repo: "octo/orbit",
+    repo: "octo/cobun",
     pullRequest: 42,
     sha: "a".repeat(40),
     json: true,
@@ -66,7 +66,7 @@ describe("GitHub inline review comments", () => {
   });
 
   it("skips an existing CoBun marker and does not duplicate comments", async () => {
-    const marker = "<!-- orbit-finding:security.json:path-1 -->";
+    const marker = "<!-- cobun-finding:security.json:path-1 -->";
     const fetchImplementation = vi.fn(
       async () =>
         new Response(
@@ -119,12 +119,12 @@ describe("GitHub inline review comments", () => {
       },
     );
     expect(result.created).toEqual([
-      "<!-- orbit-finding:security.json:path-1 -->",
+      "<!-- cobun-finding:security.json:path-1 -->",
     ]);
     expect(fetchImplementation).toHaveBeenCalledTimes(2);
     expect(fetchImplementation).toHaveBeenNthCalledWith(
       2,
-      "https://api.github.com/repos/octo/orbit/pulls/42/comments",
+      "https://api.github.com/repos/octo/cobun/pulls/42/comments",
       expect.objectContaining({
         method: "POST",
         body: expect.stringContaining('"commit_id"'),
@@ -177,7 +177,7 @@ describe("GitHub inline review comments", () => {
   });
 
   it("paginates existing comments and stops before publishing when the list is unsafe", async () => {
-    const marker = "<!-- orbit-finding:security.json:path-1 -->";
+    const marker = "<!-- cobun-finding:security.json:path-1 -->";
     const fullPage = Array.from({ length: 100 }, (_, index) => ({
       body: index === 99 ? marker : "ordinary comment",
     }));
@@ -209,7 +209,7 @@ describe("GitHub inline review comments", () => {
     expect(fetchImplementation).toHaveBeenCalledTimes(2);
     expect(fetchImplementation).toHaveBeenNthCalledWith(
       2,
-      "https://api.github.com/repos/octo/orbit/pulls/42/comments?per_page=100&page=2",
+      "https://api.github.com/repos/octo/cobun/pulls/42/comments?per_page=100&page=2",
       expect.anything(),
     );
   });

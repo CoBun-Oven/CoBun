@@ -48,7 +48,7 @@ describe("handleContextCommand workspace boundary", () => {
   let outside: string;
 
   beforeEach(() => {
-    parent = mkdtempSync(join(tmpdir(), "orbit-context-"));
+    parent = mkdtempSync(join(tmpdir(), "cobun-context-"));
     cwd = join(parent, "workspace");
     outside = join(parent, "outside");
     mkdirSync(cwd);

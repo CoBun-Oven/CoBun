@@ -19,7 +19,7 @@ describe("custom slash commands", () => {
   let homeDir: string;
 
   beforeEach(() => {
-    cwd = join(tmpdir(), `orbit-custom-command-${Date.now()}`);
+    cwd = join(tmpdir(), `cobun-custom-command-${Date.now()}`);
     homeDir = join(cwd, "home");
     mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
     mkdirSync(homeDir, { recursive: true });

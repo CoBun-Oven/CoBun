@@ -5,7 +5,7 @@ const mode = process.argv[2] || "normal";
 const sessions = new Set();
 
 const app = acp
-  .agent({ name: "orbit-acp-test-agent" })
+  .agent({ name: "cobun-acp-test-agent" })
   .onRequest(acp.methods.agent.initialize, ({ params }) => ({
     protocolVersion: params.protocolVersion,
     agentCapabilities: {

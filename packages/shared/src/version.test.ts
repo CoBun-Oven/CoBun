@@ -7,7 +7,7 @@ import { readRuntimePackageVersion } from "./version.js";
 
 describe("readRuntimePackageVersion", () => {
   it("reads the manifest beside the runtime module", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-runtime-version-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-runtime-version-"));
     try {
       writeFileSync(join(root, "package.json"), '{"version":"1.2.3-beta.1"}');
 
@@ -22,7 +22,7 @@ describe("readRuntimePackageVersion", () => {
   });
 
   it("rejects an invalid package version", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-runtime-version-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-runtime-version-"));
     try {
       writeFileSync(join(root, "package.json"), '{"version":"latest"}');
 

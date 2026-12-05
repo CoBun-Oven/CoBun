@@ -179,7 +179,7 @@ function assertSafeCoBunDataPath(targetPath: string): void {
   if (absolutePath === parse(absolutePath).root) {
     throw new Error("Refusing to clean a filesystem root.");
   }
-  if (![".cobun", ".orbit"].includes(basename(absolutePath).toLowerCase())) {
+  if (basename(absolutePath).toLowerCase() !== ".cobun") {
     throw new Error("Cleanup targets must be an CoBun data directory.");
   }
   const parentPath = resolve(absolutePath, "..");

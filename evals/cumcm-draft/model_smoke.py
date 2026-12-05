@@ -103,9 +103,9 @@ completed = subprocess.run(
 print(completed.stdout)
 raise SystemExit(completed.returncode)
 '''
-    orbit_dir = root / ".cobun"
-    orbit_dir.mkdir(parents=True, exist_ok=True)
-    (orbit_dir / "verify_delivery.py").write_text(code, encoding="utf-8")
+    cobun_dir = root / ".cobun"
+    cobun_dir.mkdir(parents=True, exist_ok=True)
+    (cobun_dir / "verify_delivery.py").write_text(code, encoding="utf-8")
 
 
 def write_suite(root: Path) -> None:
@@ -151,9 +151,9 @@ def write_suite(root: Path) -> None:
             }
         ],
     }
-    orbit_dir = root / ".cobun"
-    orbit_dir.mkdir(parents=True, exist_ok=True)
-    (orbit_dir / "smoke-suite.json").write_text(json.dumps(suite, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    cobun_dir = root / ".cobun"
+    cobun_dir.mkdir(parents=True, exist_ok=True)
+    (cobun_dir / "smoke-suite.json").write_text(json.dumps(suite, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def run_checked(command: list[str], root: Path) -> None:
@@ -189,8 +189,8 @@ def event_identities(trace: dict[str, Any]) -> tuple[set[str], set[str]]:
 
 def main() -> None:
     node = shutil.which("node.exe") or shutil.which("node")
-    orbit_entry = Path.home() / "AppData" / "Roaming" / "npm" / "node_modules" / "@cobun-oven" / "cli" / "dist" / "index.js"
-    if not node or not orbit_entry.is_file():
+    cobun_entry = Path.home() / "AppData" / "Roaming" / "npm" / "node_modules" / "@cobun-oven" / "cli" / "dist" / "index.js"
+    if not node or not cobun_entry.is_file():
         raise SystemExit("Could not resolve the installed CoBun CLI runtime")
     with tempfile.TemporaryDirectory(prefix="cumcm-draft-model-smoke-") as directory:
         root = Path(directory)
@@ -202,11 +202,11 @@ def main() -> None:
         (root / ".gitignore").write_text(".cobun/\n", encoding="utf-8")
         run_checked(["git", "init", "-q"], root)
         run_checked(["git", "add", "-A"], root)
-        run_checked(["git", "-c", "user.name=CoBun Smoke", "-c", "user.email=smoke@orbit.local", "commit", "-q", "--no-verify", "-m", "smoke fixture"], root)
+        run_checked(["git", "-c", "user.name=CoBun Smoke", "-c", "user.email=smoke@cobun.local", "commit", "-q", "--no-verify", "-m", "smoke fixture"], root)
 
         command = [
             node,
-            str(orbit_entry),
+            str(cobun_entry),
             "eval",
             ".cobun/smoke-suite.json",
             "--allow-commands",

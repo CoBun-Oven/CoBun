@@ -30,7 +30,7 @@ describe("Retrieval cache recovery", () => {
   let workspace: string;
 
   beforeEach(() => {
-    workspace = mkdtempSync(join(tmpdir(), "orbit-retrieval-recovery-"));
+    workspace = mkdtempSync(join(tmpdir(), "cobun-retrieval-recovery-"));
   });
 
   afterEach(() => {

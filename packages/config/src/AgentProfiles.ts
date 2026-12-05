@@ -1,4 +1,4 @@
-import { dataPath, dataRelativePath } from "@cobun-oven/shared";
+import { dataPath } from "@cobun-oven/shared";
 import { homedir } from "os";
 import { existsSync, lstatSync, readdirSync } from "fs";
 import { isAbsolute, join, resolve } from "path";
@@ -129,7 +129,7 @@ export function resolveAgentProfileDirectories(
     const expanded = trimmed === "~"
       ? homedir()
       : trimmed.startsWith("~/") || trimmed.startsWith("~\\")
-      ? join(homedir(), dataRelativePath(homedir(), trimmed.slice(2)))
+      ? join(homedir(), trimmed.slice(2))
       : trimmed;
     const absolute = isAbsolute(expanded)
       ? resolve(expanded)

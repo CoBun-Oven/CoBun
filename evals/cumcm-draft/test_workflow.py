@@ -478,7 +478,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("JuliaMono", main)
         self.assertIn("DejaVu Sans Mono", main)
         self.assertIn(r"\usepackage{listings}", main)
-        self.assertIn("% ORBIT:QUESTIONS:BEGIN", main)
+        self.assertIn("% COBUN:QUESTIONS:BEGIN", main)
         self.assertNotIn(r"\input{sections/", main)
 
     def test_generated_appendix_groups_exact_support_inventory_and_runnable_sources(self) -> None:

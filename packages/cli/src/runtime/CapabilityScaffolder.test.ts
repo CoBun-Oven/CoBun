@@ -28,7 +28,7 @@ describe("createProjectCapability", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-capability-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-capability-"));
   });
 
   afterEach(() => {
@@ -318,7 +318,7 @@ describe("createProjectCapability", () => {
   );
 
   it("rejects capability directories linked outside the workspace before writing", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "orbit-capability-outside-"));
+    const outside = mkdtempSync(join(tmpdir(), "cobun-capability-outside-"));
     try {
       mkdirSync(join(cwd, ".cobun"), { recursive: true });
       symlinkSync(

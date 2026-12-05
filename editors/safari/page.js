@@ -145,7 +145,7 @@
 
   globalThis.cobunSafariHandoff = true;
   browser.runtime.onMessage.addListener((msg, sender) => {
-    if (sender.id !== browser.runtime.id || !msg || msg.channel !== "orbit-safari") return;
+    if (sender.id !== browser.runtime.id || !msg || msg.channel !== "cobun-safari") return;
     return Promise.resolve().then(() => {
       if (msg.action === "identify") {
         const input = workspace();

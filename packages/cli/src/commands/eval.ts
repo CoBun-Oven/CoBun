@@ -1,4 +1,4 @@
-import { dataDirectoryName } from "@cobun-oven/shared";
+import { DATA_DIRECTORY_NAME } from "@cobun-oven/shared";
 import { exec as execCallback, execFileSync } from "child_process";
 import {
   copyFileSync,
@@ -247,7 +247,7 @@ export async function runEval(
           changedFiles: worktree ? readChangedFiles(worktree.path) : [],
           checks: [
             {
-              name: "orbit_eval_runtime",
+              name: "cobun_eval_runtime",
               passed: false,
               durationMs: Date.now() - taskStartedAt,
               summary: safeSummary(error),
@@ -534,7 +534,7 @@ export function writeAcceptanceVerificationContract(
     suites,
     maxRepairAttempts: 3,
   });
-  const filePath = resolveSafePath(cwd, join(dataDirectoryName(cwd), "verification.json"));
+  const filePath = resolveSafePath(cwd, join(DATA_DIRECTORY_NAME, "verification.json"));
   writeJsonAtomically(filePath, contract);
   return filePath;
 }
@@ -669,12 +669,12 @@ function snapshotWorkspaceIntoWorktree(
       "-c",
       "user.name=CoBun Eval",
       "-c",
-      "user.email=eval@orbit.local",
+      "user.email=eval@cobun.local",
       "commit",
       "--no-verify",
       "--no-gpg-sign",
       "-m",
-      "orbit eval workspace snapshot",
+      "cobun eval workspace snapshot",
     ],
     {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
@@ -722,7 +722,7 @@ function writeEvaluationReport(
 ): string {
   const filePath = resolveSafePath(
     cwd,
-    join(dataDirectoryName(cwd), "evaluations", `${runId}.json`),
+    join(DATA_DIRECTORY_NAME, "evaluations", `${runId}.json`),
   );
   writeJsonAtomically(filePath, report);
   return filePath;

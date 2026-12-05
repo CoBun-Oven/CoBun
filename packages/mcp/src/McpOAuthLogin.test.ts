@@ -2,7 +2,7 @@ import { createServer, type Server } from "http";
 import { afterEach, describe, expect, it } from "../../../scripts/testing/support.mjs";
 import { runMcpPkceLogin } from "./McpOAuthLogin.js";
 
-const CLIENT_ID_ENV = "TEST_ORBIT_MCP_LOGIN_CLIENT_ID";
+const CLIENT_ID_ENV = "TEST_COBUN_MCP_LOGIN_CLIENT_ID";
 
 async function listen(server: Server): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -30,7 +30,7 @@ describe("runMcpPkceLogin", () => {
   });
 
   it("validates state, exchanges the code, and closes the loopback server", async () => {
-    process.env[CLIENT_ID_ENV] = "orbit-test-client";
+    process.env[CLIENT_ID_ENV] = "cobun-test-client";
     const tokenRequests: URLSearchParams[] = [];
     tokenServer = createServer((request, response) => {
       let body = "";
@@ -86,13 +86,13 @@ describe("runMcpPkceLogin", () => {
     expect(tokenRequests).toHaveLength(1);
     expect(tokenRequests[0]?.get("grant_type")).toBe("authorization_code");
     expect(tokenRequests[0]?.get("code")).toBe("test-code");
-    expect(tokenRequests[0]?.get("client_id")).toBe("orbit-test-client");
+    expect(tokenRequests[0]?.get("client_id")).toBe("cobun-test-client");
     expect(tokenRequests[0]?.get("code_verifier")).toBeTruthy();
     await expect(fetch(redirectUri)).rejects.toThrow();
   });
 
   it("closes the loopback server after a redirect timeout", async () => {
-    process.env[CLIENT_ID_ENV] = "orbit-test-client";
+    process.env[CLIENT_ID_ENV] = "cobun-test-client";
     let redirectUri = "";
 
     await expect(
@@ -116,7 +116,7 @@ describe("runMcpPkceLogin", () => {
   });
 
   it("redacts and strips control characters from OAuth callback errors", async () => {
-    process.env[CLIENT_ID_ENV] = "orbit-test-client";
+    process.env[CLIENT_ID_ENV] = "cobun-test-client";
     let browserCallback: Promise<void> | undefined;
 
     const login = runMcpPkceLogin({

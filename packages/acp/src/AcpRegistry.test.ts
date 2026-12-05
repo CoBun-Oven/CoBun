@@ -23,8 +23,8 @@ describe("ACP local registry", () => {
   let home: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-acp-registry-cwd-"));
-    home = mkdtempSync(join(tmpdir(), "orbit-acp-registry-home-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-acp-registry-cwd-"));
+    home = mkdtempSync(join(tmpdir(), "cobun-acp-registry-home-"));
   });
 
   afterEach(() => {

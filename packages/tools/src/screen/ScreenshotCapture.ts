@@ -40,7 +40,7 @@ export class ScreenshotCaptureTool implements
     input: ScreenshotCaptureInput,
     ctx: ToolContext,
   ): Promise<ToolResult<ScreenshotCaptureOutput>> {
-    const directory = mkdtempSync(join(tmpdir(), "orbit-screenshot-"));
+    const directory = mkdtempSync(join(tmpdir(), "cobun-screenshot-"));
     const output = join(directory, "capture.png");
     try {
       const result = await captureScreenshot({

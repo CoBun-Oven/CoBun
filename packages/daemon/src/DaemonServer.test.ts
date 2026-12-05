@@ -20,9 +20,9 @@ describe("DaemonServer", () => {
   });
 
   it("requires bearer auth and executes a durable task through the control plane", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-server-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-server-"));
     const workspace = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-server-workspace-"),
+      join(tmpdir(), "cobun-daemon-server-workspace-"),
     );
     roots.push(root, workspace);
     const runner: DaemonTaskRunner = {
@@ -97,9 +97,9 @@ describe("DaemonServer", () => {
     expect(
       () =>
         new DaemonServer({
-          store: new DaemonStore(join(tmpdir(), "orbit-daemon-policy-state")),
+          store: new DaemonStore(join(tmpdir(), "cobun-daemon-policy-state")),
           tokenStore: new DaemonTokenStore(
-            join(tmpdir(), "orbit-daemon-policy-token"),
+            join(tmpdir(), "cobun-daemon-policy-token"),
           ),
           runner: { run: async () => ({ state: "completed" }) },
           allowedRoots: [process.cwd()],
@@ -109,9 +109,9 @@ describe("DaemonServer", () => {
   });
 
   it("enforces scoped principals instead of treating every bearer as admin", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-rbac-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-rbac-"));
     const workspace = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-rbac-workspace-"),
+      join(tmpdir(), "cobun-daemon-rbac-workspace-"),
     );
     roots.push(root, workspace);
     const viewer = "v".repeat(64);
@@ -181,12 +181,12 @@ describe("DaemonServer", () => {
   });
 
   it("enforces workspace, replay, cancellation, and terminal removal boundaries", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-boundaries-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-boundaries-"));
     const workspace = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-boundaries-workspace-"),
+      join(tmpdir(), "cobun-daemon-boundaries-workspace-"),
     );
     const outside = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-boundaries-outside-"),
+      join(tmpdir(), "cobun-daemon-boundaries-outside-"),
     );
     roots.push(root, workspace, outside);
     server = new DaemonServer({
@@ -269,9 +269,9 @@ describe("DaemonServer", () => {
   });
 
   it("does not double-finish a task when daemon shutdown aborts its runner", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-stop-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-stop-"));
     const workspace = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-stop-workspace-"),
+      join(tmpdir(), "cobun-daemon-stop-workspace-"),
     );
     roots.push(root, workspace);
     const store = new DaemonStore(join(root, "state"));

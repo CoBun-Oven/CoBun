@@ -17,8 +17,8 @@ describe("ExtensionManager", () => {
   let home: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-extension-source-"));
-    home = mkdtempSync(join(tmpdir(), "orbit-extension-home-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-extension-source-"));
+    home = mkdtempSync(join(tmpdir(), "cobun-extension-home-"));
     mkdirSync(join(cwd, "commands"), { recursive: true });
     writeFileSync(join(cwd, "commands", "review.md"), "Review this project.\n");
     mkdirSync(join(cwd, "agents"), { recursive: true });
@@ -42,7 +42,7 @@ describe("ExtensionManager", () => {
         "id: com.example.review",
         "displayName: Review extension",
         "version: 1.0.0",
-        "orbit:",
+        "cobun:",
         "  minVersion: 0.1.0",
         "contributes:",
         "  commands:",
@@ -335,7 +335,7 @@ describe("ExtensionManager", () => {
         "id: com.example.unsafe",
         "displayName: Unsafe extension",
         "version: 1.0.0",
-        "orbit:",
+        "cobun:",
         "  minVersion: 0.1.0",
         "contributes:",
         "  mcpServers:",

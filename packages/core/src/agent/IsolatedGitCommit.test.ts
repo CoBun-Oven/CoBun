@@ -15,9 +15,9 @@ describe("prepareIsolatedGitCommit", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-isolated-commit-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-isolated-commit-"));
     execFileSync("git", ["init"], { cwd, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "orbit@example.invalid"], {
+    execFileSync("git", ["config", "user.email", "cobun@example.invalid"], {
       cwd,
     });
     execFileSync("git", ["config", "user.name", "CoBun Test"], { cwd });

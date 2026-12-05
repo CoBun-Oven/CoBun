@@ -23,7 +23,7 @@ describe("runs command", () => {
   it("lists and redacts durable run summaries as JSON", () => {
     const cwd = createWorkspace();
     const store = new AgentRunStore(cwd, {
-      ownerInstanceId: "orbit_test-instance",
+      ownerInstanceId: "cobun_test-instance",
       processStartedAt: "2026-01-01T00:00:00.000Z",
     });
     store.initialize();
@@ -43,7 +43,7 @@ describe("runs command", () => {
   it("inspects child agents without exposing owner process details", () => {
     const cwd = createWorkspace();
     const store = new AgentRunStore(cwd, {
-      ownerInstanceId: "orbit_test-instance",
+      ownerInstanceId: "cobun_test-instance",
       processStartedAt: "2026-01-01T00:00:00.000Z",
     });
     store.initialize();
@@ -87,7 +87,7 @@ describe("runs command", () => {
 });
 
 function createWorkspace(): string {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-runs-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-runs-"));
   workspaces.add(cwd);
   return cwd;
 }

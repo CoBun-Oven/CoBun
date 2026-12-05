@@ -19,7 +19,7 @@ const builtins = new Set(
   builtinModules.flatMap((moduleName) => [moduleName, `node:${moduleName}`]),
 );
 const hostProvidedDependencies = new Map([
-  ["orbit-autocomplete", new Set(["vscode"])],
+  ["cobun-autocomplete", new Set(["vscode"])],
 ]);
 
 /**

@@ -85,7 +85,7 @@ describe("non-interactive cobun exec tests", () => {
   beforeEach(() => {
     preparedTurns.length = 0;
     runLimits.length = 0;
-    cwd = path.join(tmpdir(), `orbit-exec-test-${Date.now()}`);
+    cwd = path.join(tmpdir(), `cobun-exec-test-${Date.now()}`);
     fs.mkdirSync(cwd, { recursive: true });
     vi.spyOn(ProjectRegistry.prototype, "register").mockReturnValue(
       {} as never,

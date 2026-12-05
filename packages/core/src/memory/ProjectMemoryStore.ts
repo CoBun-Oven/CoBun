@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { randomUUID } from "crypto";
 import path from "path";
 import {
@@ -62,7 +61,7 @@ export class ProjectMemoryStore {
 
   constructor(
     private readonly cwd: string,
-    relativePath = dataRelativePath(cwd, ".cobun/memory.json"),
+    relativePath = ".cobun/memory.json",
   ) {
     this.candidateMemoryPath = path.resolve(cwd, relativePath);
   }

@@ -24,7 +24,7 @@ describe("SessionManager audit persistence", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "orbit-session-manager-test-"));
+    tempDir = mkdtempSync(join(tmpdir(), "cobun-session-manager-test-"));
   });
 
   afterEach(() => {

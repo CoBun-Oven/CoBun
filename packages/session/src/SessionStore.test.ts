@@ -18,7 +18,7 @@ describe("SessionStore file logging", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "orbit-session-test-"));
+    tempDir = mkdtempSync(join(tmpdir(), "cobun-session-test-"));
   });
 
   afterEach(() => {
@@ -219,7 +219,7 @@ describe("SessionStore file logging", () => {
         createdAt: "2026-07-13T00:00:00.000Z",
         content: [{ type: "text" as const, text: "context" }],
         metadata: {
-          kind: "orbit_volatile_context",
+          kind: "cobun_volatile_context",
           forMessageId: "msg-user",
         },
       },

@@ -6,7 +6,7 @@ import { FleetFilePersistence } from "./FleetFilePersistence.js";
 
 describe("FleetFilePersistence", () => {
   it("round-trips bounded records atomically", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-fleet-file-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-fleet-file-"));
     try {
       const persistence = new FleetFilePersistence(root);
       expect(persistence.load()).toEqual([]);
@@ -30,7 +30,7 @@ describe("FleetFilePersistence", () => {
   });
 
   it("rejects a symlinked persistence file", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-fleet-file-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-fleet-file-"));
     try {
       const target = join(root, "outside.json");
       const link = join(root, "fleet", "jobs.json");

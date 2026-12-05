@@ -30,7 +30,7 @@ describe("paths boundary and safety checks", () => {
   });
 
   it("should throw on resolveSafePath if outside boundary", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-path-boundary-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-path-boundary-"));
     temporaryDirectories.push(root);
     expect(() => resolveSafePath(root, "../other/file.txt")).toThrow();
     expect(resolveSafePath(root, "src/main.ts")).toBe(
@@ -45,8 +45,8 @@ describe("paths boundary and safety checks", () => {
   });
 
   it("rejects a symbolic link that escapes the workspace", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-path-root-"));
-    const outside = mkdtempSync(join(tmpdir(), "orbit-path-outside-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-path-root-"));
+    const outside = mkdtempSync(join(tmpdir(), "cobun-path-outside-"));
     temporaryDirectories.push(root, outside);
     writeFileSync(join(outside, "secret.txt"), "secret", "utf8");
     const link = join(root, "outside-link");
@@ -67,7 +67,7 @@ describe("paths boundary and safety checks", () => {
   });
 
   it("allows a new file beneath an existing in-workspace directory", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-path-new-file-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-path-new-file-"));
     temporaryDirectories.push(root);
     mkdirSync(join(root, "src"));
 
@@ -77,7 +77,7 @@ describe("paths boundary and safety checks", () => {
   });
 
   it("allows a nested path whose parent directories do not exist yet", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-path-nested-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-path-nested-"));
     temporaryDirectories.push(root);
 
     expect(resolveSafePath(root, ".cobun/branches/main/cache.json")).toBe(

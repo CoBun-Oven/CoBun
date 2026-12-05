@@ -67,7 +67,7 @@ tools:
 - 浏览器设置的选择、保存、恢复、桌面与 390px 窄屏检查全部通过，页面无 JavaScript
   错误；`e2e/deepseek-settings.spec.ts` 的截图已人工检查。
 - 依赖边界、架构、文档链接、ESLint、Prettier、Skills 校验及 CLI 冒烟、包内容检查均通过。
-- 已更新本机 `/opt/homebrew/bin/orbit`，版本仍为本地构建 1.9.4；安装目录与工作区
+- 已更新本机 `/opt/homebrew/bin/cobun`，版本仍为本地构建 1.9.4；安装目录与工作区
   构建产物逐字节一致。旧安装包保存在本机
   `output/local-deployment/rollback-2026-11-16/`。
 - 重启已有 CoBun 进程后加载新代码。兼容性修复默认生效；联网后端和 Files 开关

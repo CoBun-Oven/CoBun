@@ -2,14 +2,14 @@ import { describe, expect, it } from "../../../../../scripts/testing/support.mjs
 import { resolveBrowserAddress } from "./WebUiClientBrowser.js";
 
 describe("addresses entered in the Safari panel", () => {
-  const orbit = "http://127.0.0.1:8199";
+  const cobun = "http://127.0.0.1:8199";
   it.each([
     ["example.com/docs", "https://example.com/docs"],
     ["Example.com:8443/test?q=hello#notes", "https://example.com:8443/test?q=hello#notes"],
     ["localhost:5173", "http://localhost:5173/"],
     ["http://127.0.0.1:5000/view", "http://localhost:5000/view"],
   ])("normalizes %s", (input, address) => {
-    expect(resolveBrowserAddress(input, orbit)).toEqual({ url: new URL(address) });
+    expect(resolveBrowserAddress(input, cobun)).toEqual({ url: new URL(address) });
   });
   it.each([
     "",
@@ -25,14 +25,14 @@ describe("addresses entered in the Safari panel", () => {
     "https://abc@example.com/",
     "https://example.com/#token=foo",
     "https://a\\b.com",
-    orbit,
+    cobun,
     "http://localhost:8199/other",
     "hello",
   ])("rejects unusable or sensitive address %s", input => {
-    expect(resolveBrowserAddress(input, orbit)).toHaveProperty("error");
+    expect(resolveBrowserAddress(input, cobun)).toHaveProperty("error");
   });
   it("rejects addresses exceeding the input limit", () => {
-    expect(resolveBrowserAddress("https://example.com/" + "x".repeat(8193), orbit)).toEqual({
+    expect(resolveBrowserAddress("https://example.com/" + "x".repeat(8193), cobun)).toEqual({
       error: "invalid",
     });
   });

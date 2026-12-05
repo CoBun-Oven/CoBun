@@ -1,4 +1,4 @@
-import { dataPath, dataRelativePath } from "@cobun-oven/shared";
+import { dataPath } from "@cobun-oven/shared";
 import { createHash } from "crypto";
 import path from "path";
 import {
@@ -29,7 +29,7 @@ import { ProjectMemoryStore } from "../memory/ProjectMemoryStore.js";
 import { VerificationContractManager } from "../verification/VerificationContractManager.js";
 import { eventBus } from "../events/EventBus.js";
 import { createInitialState, type AgentState } from "./AgentState.js";
-import { VOLATILE_CONTEXT_MESSAGE_KIND } from "./MessageBuilder.js";
+import { isVolatileContextMessage } from "./MessageBuilder.js";
 import { StepRunner } from "./StepRunner.js";
 
 /** Durable session directory for orchestrated children, separate from chats. */
@@ -129,7 +129,7 @@ export function initializeAgentSession(
   }
   const sessionManager = new SessionManager(
     sessionWorkspaceRoot,
-    dataRelativePath(sessionWorkspaceRoot, sessionPath),
+    sessionPath,
   );
   let startedNewSession = false;
   let session = options.sessionId
@@ -297,7 +297,7 @@ function restoreSessionHistory(
     .find(
       (message) =>
         message.role === "user"
-        && message.metadata?.kind !== VOLATILE_CONTEXT_MESSAGE_KIND
+        && !isVolatileContextMessage(message)
         && message.metadata?.kind !== "history_compaction_summary",
     );
   if (!lastUser) return;

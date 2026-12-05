@@ -15,7 +15,7 @@ describe("skills command", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-skills-command-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-skills-command-"));
     mkdirSync(join(cwd, ".agents", "skills", "paper-draft"), {
       recursive: true,
     });

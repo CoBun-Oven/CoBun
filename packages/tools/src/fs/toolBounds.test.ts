@@ -18,7 +18,7 @@ describe("filesystem tool output bounds", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-tool-bounds-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-tool-bounds-"));
     for (let index = 0; index < 4; index += 1) {
       writeFileSync(join(cwd, `file-${index}.txt`), `file ${index}`, "utf8");
     }
@@ -73,7 +73,7 @@ describe("filesystem tool output bounds", () => {
   });
 
   it("reads and lists host paths only with unrestricted Full Access", async () => {
-    const hostDirectory = mkdtempSync(join(tmpdir(), "orbit-host-read-"));
+    const hostDirectory = mkdtempSync(join(tmpdir(), "cobun-host-read-"));
     const target = join(hostDirectory, "outside.txt");
     writeFileSync(target, "host content", "utf8");
     try {

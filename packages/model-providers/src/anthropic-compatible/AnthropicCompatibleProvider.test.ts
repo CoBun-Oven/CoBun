@@ -62,7 +62,7 @@ describe("AnthropicCompatibleProvider", () => {
         apiKeyEnv: "CIYUAN_ANTHROPIC_KEY",
         apiKeyHeader: "Authorization",
         apiKeyPrefix: "Bearer",
-        headers: { "X-Gateway": "orbit" },
+        headers: { "X-Gateway": "cobun" },
         disablePreheat: true,
         maxRetries: 0,
       },
@@ -94,7 +94,7 @@ describe("AnthropicCompatibleProvider", () => {
       expect(postCall[1].headers.Authorization).toBe(
         "Bearer test-anthropic-key",
       );
-      expect(postCall[1].headers["X-Gateway"]).toBe("orbit");
+      expect(postCall[1].headers["X-Gateway"]).toBe("cobun");
     } finally {
       delete process.env.CIYUAN_ANTHROPIC_KEY;
     }

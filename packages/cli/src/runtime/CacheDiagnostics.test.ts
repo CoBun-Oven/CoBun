@@ -14,7 +14,7 @@ describe("CacheDiagnostics", () => {
   });
 
   it("reports cache slab churn without requiring prompt contents", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-cache-diagnostics-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-cache-diagnostics-"));
     dirs.push(cwd);
     const slabDir = join(cwd, ".cobun", "cache-slabs");
     mkdirSync(slabDir, { recursive: true });
@@ -56,7 +56,7 @@ describe("CacheDiagnostics", () => {
   });
 
   it("ignores oversized cache metadata", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-cache-diagnostics-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-cache-diagnostics-"));
     dirs.push(cwd);
     const slabDir = join(cwd, ".cobun", "cache-slabs");
     mkdirSync(slabDir, { recursive: true });

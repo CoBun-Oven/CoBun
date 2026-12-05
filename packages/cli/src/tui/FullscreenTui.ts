@@ -11,7 +11,7 @@ import {
   redactSecrets,
   replacePrivateFileAtomically,
 } from "@cobun-oven/shared";
-import { localizeOrbit, type CoBunConfig } from "@cobun-oven/config";
+import { localizeCoBun, type CoBunConfig } from "@cobun-oven/config";
 import type { CoBunMessage } from "@cobun-oven/model-providers";
 import readline from "readline";
 import { Prompt, Renderer } from "@cobun-oven/tui";
@@ -2174,10 +2174,10 @@ export class FullscreenTui {
     }
 
     const language = this.config?.language ?? "zh";
-    const queueHint = localizeOrbit(language, " Queue", " 加入队列", " 加入佇列");
+    const queueHint = localizeCoBun(language, " Queue", " 加入队列", " 加入佇列");
     const interruptHint = this.isThinking
-      ? localizeOrbit(language, " Stop run", " 停止执行", " 停止執行")
-      : localizeOrbit(language, " Cancel", " 取消", " 取消");
+      ? localizeCoBun(language, " Stop run", " 停止执行", " 停止執行")
+      : localizeCoBun(language, " Cancel", " 取消", " 取消");
     let keybindings = this.historyScrollOffset > 0
       ? morandi.gray("[End]")
         + morandi.dim(languageIsZh ? " 返回底部" : " Bottom")

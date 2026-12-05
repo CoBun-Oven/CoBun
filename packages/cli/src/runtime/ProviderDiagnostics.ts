@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { z } from "zod";
 import type { CoBunConfig } from "@cobun-oven/config";
 import type { ModelCapabilities, ModelProvider } from "@cobun-oven/model-providers";
@@ -91,7 +90,7 @@ export interface ProviderProbeResult {
 }
 
 export function providerProbeCachePath(cwd: string): string {
-  return resolveSafePath(cwd, dataRelativePath(cwd, ".cobun/provider-capabilities.json"));
+  return resolveSafePath(cwd, ".cobun/provider-capabilities.json");
 }
 
 export function readProviderProbeCache(cwd: string): ProviderProbeResult[] {

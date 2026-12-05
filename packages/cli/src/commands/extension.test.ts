@@ -16,20 +16,20 @@ describe("extension command", () => {
   });
 
   it("prints a machine-readable validated manifest", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-extension-cli-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-extension-cli-"));
     try {
       writeFileSync(
-        join(cwd, "orbit.extension.json"),
+        join(cwd, "cobun.extension.json"),
         JSON.stringify({
           schemaVersion: 1,
           id: "com.example.cli",
           displayName: "CLI example",
           version: "1.0.0",
-          orbit: { minVersion: "0.1.7" },
+          cobun: { minVersion: "0.1.7" },
         }),
       );
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
-      const manifest = validateExtension(cwd, "orbit.extension.json", {
+      const manifest = validateExtension(cwd, "cobun.extension.json", {
         json: true,
       });
 

@@ -27,7 +27,7 @@ describe("GitRestoreTool", () => {
   });
 
   it("uses literal pathspecs after validating workspace paths", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-git-restore-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-git-restore-"));
     tempRoots.push(root);
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "src", "--source=HEAD.ts"), "changed", "utf8");
@@ -46,7 +46,7 @@ describe("GitRestoreTool", () => {
   });
 
   it("rejects paths outside the workspace before invoking git", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-git-restore-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-git-restore-"));
     tempRoots.push(root);
 
     const result = await new GitRestoreTool().execute(

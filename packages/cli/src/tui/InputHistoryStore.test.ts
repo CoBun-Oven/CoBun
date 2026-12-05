@@ -7,7 +7,7 @@ import { InputHistoryStore } from "./InputHistoryStore.js";
 const temporaryDirectories: string[] = [];
 
 function historyPath(): string {
-  const directory = mkdtempSync(join(tmpdir(), "orbit-history-"));
+  const directory = mkdtempSync(join(tmpdir(), "cobun-history-"));
   temporaryDirectories.push(directory);
   return join(directory, "nested", "history.json");
 }

@@ -28,7 +28,7 @@ describe("AgentRunStore", () => {
   });
 
   it("keeps construction side-effect free and persists bounded agent state", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
     roots.push(cwd);
     const store = new AgentRunStore(cwd);
     expect(() => store.createRun({ task: "Review authentication", budgetUsd: 2 })).toThrow(
@@ -71,7 +71,7 @@ describe("AgentRunStore", () => {
   });
 
   it("persists shared budget holds without losing them to child completion", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-budget-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-budget-"));
     roots.push(cwd);
     const store = new AgentRunStore(cwd);
     store.initialize();
@@ -99,7 +99,7 @@ describe("AgentRunStore", () => {
   });
 
   it("rejects stale child-agent transitions and keeps terminal run cleanup idempotent", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
     roots.push(cwd);
     const store = new AgentRunStore(cwd);
     store.initialize();
@@ -122,7 +122,7 @@ describe("AgentRunStore", () => {
   });
 
   it("rejects invalid persisted records", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
     roots.push(cwd);
     const store = new AgentRunStore(cwd);
     store.initialize();
@@ -130,8 +130,8 @@ describe("AgentRunStore", () => {
   });
 
   it("does not create agent-run data through an ancestor directory link", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
-    const outside = mkdtempSync(join(tmpdir(), "orbit-agent-runs-outside-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
+    const outside = mkdtempSync(join(tmpdir(), "cobun-agent-runs-outside-"));
     roots.push(cwd, outside);
     symlinkSync(
       outside,
@@ -146,7 +146,7 @@ describe("AgentRunStore", () => {
   });
 
   it("recovers dead-process agents and explicitly reopens persisted children", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
     roots.push(cwd);
     const store = new AgentRunStore(cwd);
     store.initialize();
@@ -194,7 +194,7 @@ describe("AgentRunStore", () => {
   });
 
   it("recovers interrupted runs older than the public history window", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
     roots.push(cwd);
     const startedAt = new Date("2026-08-09T00:00:00.000Z");
     const store = new AgentRunStore(cwd, {
@@ -237,7 +237,7 @@ describe("AgentRunStore", () => {
   });
 
   it("expires stale instance leases and rejects writes from the previous owner", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
     roots.push(cwd);
     let now = new Date("2026-08-09T00:00:00.000Z");
     const common = {
@@ -249,7 +249,7 @@ describe("AgentRunStore", () => {
     };
     const original = new AgentRunStore(cwd, {
       ...common,
-      ownerInstanceId: "orbit_instance-a",
+      ownerInstanceId: "cobun_instance-a",
     });
     original.initialize();
     const run = original.createRun({ task: "Lease takeover", budgetUsd: 1 });
@@ -267,7 +267,7 @@ describe("AgentRunStore", () => {
 
     const successor = new AgentRunStore(cwd, {
       ...common,
-      ownerInstanceId: "orbit_instance-b",
+      ownerInstanceId: "cobun_instance-b",
     });
     successor.initialize();
     expect(successor.recoverInterruptedRuns()).toBe(0);
@@ -278,7 +278,7 @@ describe("AgentRunStore", () => {
       status: "running",
     });
     expect(successor.getRun(run.id)?.owner?.instanceId).toBe(
-      "orbit_instance-b",
+      "cobun_instance-b",
     );
     expect(() => original.updateAgent(run.id, agent.id, { status: "failed" })).toThrow(
       "another CoBun instance",
@@ -288,7 +288,7 @@ describe("AgentRunStore", () => {
   it("surfaces lease heartbeat loss to the owner instead of failing silently", () => {
     vi.useFakeTimers();
     try {
-      const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
+      const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
       roots.push(cwd);
       const store = new AgentRunStore(cwd, { leaseDurationMs: 5_000 });
       store.initialize();
@@ -313,7 +313,7 @@ describe("AgentRunStore", () => {
   it.skipIf(process.platform === "win32")(
     "rejects a symbolic-link agent-run directory",
     () => {
-      const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-runs-"));
+      const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-runs-"));
       roots.push(cwd);
       const target = join(cwd, "external-runs");
       mkdirSync(target);

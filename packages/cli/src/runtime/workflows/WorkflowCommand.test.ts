@@ -18,7 +18,7 @@ import { WorkflowStagesSchema } from "./WorkflowSchema.js";
 describe("workflow command lifecycle", () => {
   let cwd: string;
   beforeEach(async () => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-workflow-command-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-workflow-command-"));
     await createProjectCapability(cwd, {
       kind: "workflow",
       name: "staged-review",

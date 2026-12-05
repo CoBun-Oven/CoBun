@@ -616,7 +616,7 @@ The daemon can be used as an authenticated local or remote task control plane:
 
 ```text
 cobun daemon start --root <workspace> [--cert <pem> --key <pem>]
-cobun daemon start --jwks <jwks.json> --issuer https://id.example --audience orbit
+cobun daemon start --jwks <jwks.json> --issuer https://id.example --audience cobun
 cobun daemon submit "run the release checks" --cwd <remote-visible-workspace>
 cobun daemon events <task> --follow --jsonl
 ```
@@ -723,7 +723,7 @@ skills:
 ```
 
 Combine a command with a skill for a reliable lightweight workflow. For
-example, a `/release` command can include `Use $orbit-release to process
+example, a `/release` command can include `Use $cobun-release to process
 $ARGUMENTS.` Commands provide the user-facing entry point while the skill owns
 the reusable procedure and references.
 
@@ -830,9 +830,9 @@ Back up durable project state before moving a codebase or clearing CoBun data:
 
 ```bash
 cobun backup create
-cobun backup create --output ../my-project.orbit-backup.json
-cobun backup inspect ../my-project.orbit-backup.json
-cobun backup restore ../my-project.orbit-backup.json
+cobun backup create --output ../my-project.cobun-backup.json
+cobun backup inspect ../my-project.cobun-backup.json
+cobun backup restore ../my-project.cobun-backup.json
 ```
 
 The bundle contains project chats, explicit memory, custom commands and skills,
@@ -877,7 +877,7 @@ Project source, `COBUN.md`, `cobun.config.yaml`, unregistered project directorie
 exported elsewhere stay in place. Reconnect offline project volumes before uninstalling to include
 their files. CoBun lists any unavailable paths. Other Safari profiles, other browsers, and older
 addresses that CoBun never recorded may contain browser data. For those origins, remove the
-`orbit.webui.`-prefixed keys in Web Inspector's Storage tab and close the old CoBun tabs.
+`cobun.webui.`-prefixed keys in Web Inspector's Storage tab and close the old CoBun tabs.
 Temporary Safari extensions unload when Safari quits.
 
 For unattended removal of just the program, use:

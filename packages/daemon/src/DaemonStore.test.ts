@@ -22,9 +22,9 @@ describe("DaemonStore", () => {
   });
 
   it("persists bounded task state and replayable event sequences", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-store-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-store-"));
     roots.push(root);
-    const workspace = mkdtempSync(join(tmpdir(), "orbit-daemon-workspace-"));
+    const workspace = mkdtempSync(join(tmpdir(), "cobun-daemon-workspace-"));
     roots.push(workspace);
     const store = new DaemonStore(root);
     store.initialize();
@@ -59,10 +59,10 @@ describe("DaemonStore", () => {
   });
 
   it("marks a prior daemon owner orphaned instead of claiming success", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-recovery-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-recovery-"));
     roots.push(root);
     const workspace = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-recovery-workspace-"),
+      join(tmpdir(), "cobun-daemon-recovery-workspace-"),
     );
     roots.push(workspace);
     const first = new DaemonStore(root);
@@ -91,10 +91,10 @@ describe("DaemonStore", () => {
   });
 
   it("rejects stale owner completion after explicit cross-process recovery", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-lease-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-lease-"));
     roots.push(root);
     const workspace = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-lease-workspace-"),
+      join(tmpdir(), "cobun-daemon-lease-workspace-"),
     );
     roots.push(workspace);
     const first = new DaemonStore(root);
@@ -135,10 +135,10 @@ describe("DaemonStore", () => {
   });
 
   it("serializes task transitions and reclaims only bounded stale locks", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-lock-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-lock-"));
     roots.push(root);
     const workspace = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-lock-workspace-"),
+      join(tmpdir(), "cobun-daemon-lock-workspace-"),
     );
     roots.push(workspace);
     const store = new DaemonStore(root);
@@ -157,7 +157,7 @@ describe("DaemonStore", () => {
   });
 
   it("creates a persistent constant-time-comparable token", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-token-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-token-"));
     roots.push(root);
     const path = join(root, "token");
     const store = new DaemonTokenStore(path);
@@ -172,10 +172,10 @@ describe("DaemonStore", () => {
   it.skipIf(process.platform === "win32")(
     "never follows a symlinked event journal",
     () => {
-      const root = mkdtempSync(join(tmpdir(), "orbit-daemon-journal-"));
+      const root = mkdtempSync(join(tmpdir(), "cobun-daemon-journal-"));
       roots.push(root);
       const workspace = mkdtempSync(
-        join(tmpdir(), "orbit-daemon-journal-workspace-"),
+        join(tmpdir(), "cobun-daemon-journal-workspace-"),
       );
       roots.push(workspace);
       const store = new DaemonStore(root);

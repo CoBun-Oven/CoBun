@@ -62,7 +62,7 @@ export function prepareIsolatedGitCommit(
   ).trim();
   const temporaryIndexPath = path.join(
     path.dirname(gitIndexPath),
-    `orbit-index-${randomUUID()}`,
+    `cobun-index-${randomUUID()}`,
   );
   const isolatedEnvironment = {
     ...childEnvironment,

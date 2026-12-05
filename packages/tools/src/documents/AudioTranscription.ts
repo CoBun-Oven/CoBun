@@ -74,7 +74,7 @@ export class AudioTranscriptionTool implements
         throw new Error(
           "Unsupported audio format; use WAV, MP3, FLAC, M4A, OGG, or Opus.",
         );
-      const directory = mkdtempSync(join(tmpdir(), "orbit-whisper-"));
+      const directory = mkdtempSync(join(tmpdir(), "cobun-whisper-"));
       try {
         const result = await runWhisper({
           path,

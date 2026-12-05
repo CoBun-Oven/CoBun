@@ -315,7 +315,7 @@ describe("WebUiServer", () => {
   });
 
   it("creates versioned Skills and local workflows through the authenticated API", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-capability-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-capability-"));
     try {
       const handle = await startCoBunWebUi({
         cwd,
@@ -471,7 +471,7 @@ describe("WebUiServer", () => {
   });
 
   it("serves authenticated workspace file completions", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-files-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-files-"));
     mkdirSync(join(cwd, "src", "runtime"), { recursive: true });
     mkdirSync(join(cwd, "node_modules", "private"), { recursive: true });
     mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
@@ -683,7 +683,7 @@ describe("WebUiServer", () => {
           {
             id: "msg-internal",
             role: "user",
-            metadata: { kind: "orbit_volatile_context" },
+            metadata: { kind: "cobun_volatile_context" },
             content: [{ type: "text", text: "private RAG context" }],
           },
           {

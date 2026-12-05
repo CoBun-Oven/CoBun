@@ -325,7 +325,7 @@ function createWindowsHelperArgs(
     }
   }
   const args = [
-    "--orbit-sandbox-protocol",
+    "--cobun-sandbox-protocol",
     "1",
     "--cwd",
     cwd,
@@ -446,7 +446,7 @@ function verifyWindowsSandboxHelper(options: {
   }
   const payload = JSON.stringify({
     schemaVersion: 1,
-    protocol: "orbit-process-sandbox-v1",
+    protocol: "cobun-process-sandbox-v1",
     digest: actualDigest.toLowerCase(),
   });
   try {

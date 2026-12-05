@@ -15,7 +15,7 @@ const script = `(async () => {
   for (const storage of [localStorage, sessionStorage]) {
     for (let i = storage.length - 1; i >= 0; i--) {
       const key = storage.key(i);
-      if (key && key.startsWith('orbit.webui.')) storage.removeItem(key);
+      if (key && key.startsWith('cobun.webui.')) storage.removeItem(key);
     }
   }
   const response = await post('/done');

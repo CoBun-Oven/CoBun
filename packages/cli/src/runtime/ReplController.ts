@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { createBrowserToolRegistry } from "./browser/CoBunBrowserTools.js";
 import {
   AgentLoop,
@@ -20,7 +19,7 @@ import { z } from "zod";
 import { SymbolIndexer } from "@cobun-oven/context-engine";
 import {
   isFullAccessEnabled,
-  localizeOrbit,
+  localizeCoBun,
   type CoBunConfig,
   type RegisteredAgentProfile,
 } from "@cobun-oven/config";
@@ -236,7 +235,7 @@ export class ReplController {
     const token = randomBytes(32).toString("base64url");
     const endpointPath = resolveSafePath(
       this.cwd,
-      dataRelativePath(this.cwd, ".cobun/autocomplete.json"),
+      ".cobun/autocomplete.json",
     );
     let activeRequests = 0;
     const server = http.createServer(async (req, res) => {
@@ -430,7 +429,7 @@ export class ReplController {
         reason: string,
         preview?: string,
       ): Promise<boolean> => {
-        const question = localizeOrbit(
+        const question = localizeCoBun(
           this.config.language,
           "Allow this action?",
           "允许这次操作？",
@@ -550,13 +549,13 @@ export class ReplController {
           source: "terminal",
           attachments: this.takeTerminalAttachments(),
         });
-        const queued = localizeOrbit(
+        const queued = localizeCoBun(
           this.config.language,
           "● Follow-up queued.",
           "● 已加入队列。",
           "● 已加入佇列。",
         );
-        const steerHint = this.multi ? "" : localizeOrbit(
+        const steerHint = this.multi ? "" : localizeCoBun(
           this.config.language,
           " Use /queue steer <n> to steer the current task.",
           " 使用 /queue steer <序号> 引导当前任务。",

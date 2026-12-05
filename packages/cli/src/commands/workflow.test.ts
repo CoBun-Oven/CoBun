@@ -18,7 +18,7 @@ describe("workflow export command", () => {
   });
 
   it("creates a reviewable local Skill from a redacted trace", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-workflow-command-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-workflow-command-"));
     roots.push(cwd);
     const store = new SessionStore(cwd);
     const session = store.createSession("deepseek", "deepseek-v4-pro");
@@ -60,7 +60,7 @@ describe("workflow export command", () => {
   });
 
   it("never overwrites an existing exported workflow", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-workflow-command-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-workflow-command-"));
     roots.push(cwd);
     const session = new SessionStore(cwd).createSession(
       "deepseek",
@@ -75,7 +75,7 @@ describe("workflow export command", () => {
   });
 
   it("validates portable names before accessing the source session", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-workflow-command-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-workflow-command-"));
     roots.push(cwd);
     await expect(
       runWorkflowExport(cwd, "missing-session", { name: "con" }),

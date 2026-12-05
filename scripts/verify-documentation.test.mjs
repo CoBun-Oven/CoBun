@@ -8,7 +8,7 @@ describe("documentation verification", () => {
   let root;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "orbit-docs-"));
+    root = mkdtempSync(join(tmpdir(), "cobun-docs-"));
     mkdirSync(join(root, "docs"));
     writeFileSync(join(root, "docs", "guide.md"), "# Guide\n", "utf8");
   });

@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { z } from "zod";
 import { existsSync } from "fs";
 import { readBoundedRegularFileAsync, resolveSafePath } from "@cobun-oven/shared";
@@ -49,7 +48,7 @@ export class FindSymbolReferencesTool implements
     ctx: ToolContext,
   ): Promise<ToolResult<SymbolReferenceEntry[]>> {
     try {
-      const indexPath = resolveSafePath(ctx.cwd, dataRelativePath(ctx.cwd, ".cobun/symbols.json"));
+      const indexPath = resolveSafePath(ctx.cwd, ".cobun/symbols.json");
       if (!existsSync(indexPath)) {
         return {
           ok: true,

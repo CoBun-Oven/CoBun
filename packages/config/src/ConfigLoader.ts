@@ -1,4 +1,4 @@
-import { dataPath, dataRelativePath, resolveCobunEnvironment } from "@cobun-oven/shared";
+import { dataPath } from "@cobun-oven/shared";
 import { homedir } from "os";
 import { join } from "path";
 import { existsSync } from "fs";
@@ -284,7 +284,7 @@ function warnUnsupportedConfiguration(filePath: string): void {
 
 function migrateLegacySessionPath(sessionPath: string): string {
   const normalized = sessionPath.trim();
-  if (/^\.(?:cobun|orbit)[\\/]sessions\.sqlite$/i.test(normalized)) {
+  if (/^\.cobun[\\/]sessions\.sqlite$/i.test(normalized)) {
     return ".cobun/sessions";
   }
   return normalized.replace(/\.(?:sqlite3?|db)$/i, ".sessions");
@@ -350,7 +350,7 @@ export class ConfigLoader {
   ): CoBunConfig {
     let config = structuredClone(DEFAULT_CONFIG);
     const homeDirectory = options.homeDir ?? homedir();
-    const env = resolveCobunEnvironment(options.env ?? process.env);
+    const env = options.env ?? process.env;
 
     // 1. Load User Global Config (~/.cobun/config.yaml)
     const globalConfigPath = dataPath(homeDirectory, "config.yaml");
@@ -399,10 +399,7 @@ export class ConfigLoader {
       ?? false;
 
     // 2. Load Project Config (cwd/cobun.config.yaml)
-    const currentProjectConfig = join(cwd, "cobun.config.yaml");
-    const projectConfigPath = existsSync(currentProjectConfig)
-      ? currentProjectConfig
-      : join(cwd, "orbit.config.yaml");
+    const projectConfigPath = join(cwd, "cobun.config.yaml");
     try {
       const raw = readBoundedRegularFile(
         projectConfigPath,
@@ -528,7 +525,7 @@ export class ConfigLoader {
     if (finalConfig.session.store === "sqlite") {
       finalConfig.session = {
         store: "jsonl",
-        path: dataRelativePath(cwd, migrateLegacySessionPath(finalConfig.session.path)),
+        path: migrateLegacySessionPath(finalConfig.session.path),
       };
     }
     const credsManager = options.credentialsManager

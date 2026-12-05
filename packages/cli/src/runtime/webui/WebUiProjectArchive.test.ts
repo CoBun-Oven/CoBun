@@ -12,7 +12,7 @@ import { projectArchiveMarkup } from "./WebUiProjectArchive.js";
 
 describe("project and chat archive", () => {
   it("keeps the archive across re-registration, preserves source and restores individual chat states", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-archive-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-archive-"));
     try {
       const cwd = join(root, "fixture");
       mkdirSync(cwd);

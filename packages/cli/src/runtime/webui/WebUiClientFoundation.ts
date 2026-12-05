@@ -770,7 +770,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
   const systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
   let sidebarReturnFocus = null;
 
-  const webSessionTokenKey = 'orbit.webui.bootstrap-token';
+  const webSessionTokenKey = 'cobun.webui.bootstrap-token';
   const tokenFromHash = new URLSearchParams(location.hash.slice(1)).get('token') || '';
   let webSessionToken = tokenFromHash;
   let sessionRecoveryPromise = null;
@@ -878,7 +878,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
       delete document.documentElement.dataset.theme;
       theme = 'system';
     }
-    writeLocalStorage('orbit.webui.theme', theme);
+    writeLocalStorage('cobun.webui.theme', theme);
     document.querySelectorAll('[data-theme-value]').forEach((button) => {
       const active = button.dataset.themeValue === theme;
       button.classList.toggle('is-active', active);
@@ -918,7 +918,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
 
   function setDesktopSidebarCollapsed(collapsed) {
     elements.appShell.classList.toggle('sidebar-collapsed', collapsed);
-    writeLocalStorage('orbit.webui.sidebar', collapsed ? 'collapsed' : 'expanded');
+    writeLocalStorage('cobun.webui.sidebar', collapsed ? 'collapsed' : 'expanded');
     syncSidebarInteractivity();
     (collapsed ? elements.menuButton : elements.sidebarCollapseButton).focus();
   }

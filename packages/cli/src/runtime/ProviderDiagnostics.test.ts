@@ -20,7 +20,7 @@ describe("ProviderDiagnostics", () => {
   });
 
   it("probes streaming and usage support and caches the result", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-probe-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-provider-probe-"));
     dirs.push(cwd);
     const config = {
       models: { default: "vendor/fast" },
@@ -65,7 +65,7 @@ describe("ProviderDiagnostics", () => {
   });
 
   it("records the effective DeepSeek transport, release, and safe fallback", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-protocol-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-provider-protocol-"));
     dirs.push(cwd);
     const config = {
       models: { default: "deepseek-flash" },
@@ -142,7 +142,7 @@ describe("ProviderDiagnostics", () => {
   });
 
   it("consumes through a terminal error after usage and disables thinking", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-probe-error-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-provider-probe-error-"));
     dirs.push(cwd);
     const config = {
       models: { default: "deepseek-v4-pro" },
@@ -199,7 +199,7 @@ describe("ProviderDiagnostics", () => {
   });
 
   it("redacts credentials from probe failures before caching or formatting", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-probe-secret-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-provider-probe-secret-"));
     dirs.push(cwd);
     const secret = `sk-${"a".repeat(40)}`;
     const config = {
@@ -234,7 +234,7 @@ describe("ProviderDiagnostics", () => {
   });
 
   it("filters malformed provider probe cache entries with Zod", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-probe-cache-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-provider-probe-cache-"));
     dirs.push(cwd);
     const cacheDir = join(cwd, ".cobun");
     mkdirSync(cacheDir, { recursive: true });
@@ -284,7 +284,7 @@ describe("ProviderDiagnostics", () => {
   });
 
   it("bounds provider probe cache input", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-probe-cache-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-provider-probe-cache-"));
     dirs.push(cwd);
     const cacheDir = join(cwd, ".cobun");
     mkdirSync(cacheDir);

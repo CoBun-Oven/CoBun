@@ -94,7 +94,7 @@ describe("ReplController Instantiation and Completer Tests", () => {
   });
 
   it("should instantiate ReplController successfully", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-repl-controller-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-repl-controller-"));
     temporaryDirectories.push(cwd);
     const controller = new ReplController(
       cwd,
@@ -109,7 +109,7 @@ describe("ReplController Instantiation and Completer Tests", () => {
   });
 
   it("protects the autocomplete bridge with a discovery token", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-autocomplete-server-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-autocomplete-server-"));
     temporaryDirectories.push(cwd);
     const controller = new ReplController(
       cwd,

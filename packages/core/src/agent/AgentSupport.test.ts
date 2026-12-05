@@ -15,7 +15,7 @@ describe("agent support modules", () => {
   it("builds bounded audit records for file mutations", () => {
     expect(isFileMutationTool("edit_file")).toBe(true);
     expect(isFileMutationTool("read_file")).toBe(false);
-    expect(sha256("orbit")).toHaveLength(64);
+    expect(sha256("cobun")).toHaveLength(64);
     expect(buildAuditDiff("src/app.ts", "old", "new")).toContain(
       "--- a/src/app.ts\n+++ b/src/app.ts",
     );

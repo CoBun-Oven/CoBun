@@ -20,9 +20,9 @@ describe("DaemonClient", () => {
   });
 
   it("shares typed health, task, replay, follow, cancellation, and removal semantics", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-daemon-client-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-client-"));
     const workspace = mkdtempSync(
-      join(tmpdir(), "orbit-daemon-client-workspace-"),
+      join(tmpdir(), "cobun-daemon-client-workspace-"),
     );
     roots.push(root, workspace);
     server = new DaemonServer({

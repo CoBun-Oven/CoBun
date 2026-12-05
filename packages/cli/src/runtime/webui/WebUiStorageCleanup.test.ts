@@ -34,10 +34,10 @@ describe("Safari storage cleanup", () => {
           expect(Number(current.port)).toBe(ports[visited++]);
           const local = storage([
             "other",
-            "orbit.webui.draft",
-            'orbit.webui.draft.["project","chat"]',
+            "cobun.webui.draft",
+            'cobun.webui.draft.["project","chat"]',
           ]);
-          const session = storage(["other", "orbit.webui.bootstrap-token"]);
+          const session = storage(["other", "cobun.webui.bootstrap-token"]);
           const post = {
             method: "POST",
             headers: { Origin: current.origin, Authorization: "Bearer invalid" },

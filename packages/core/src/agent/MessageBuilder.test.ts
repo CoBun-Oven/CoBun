@@ -63,7 +63,7 @@ describe("MessageBuilder prompt caching", () => {
     const built = MessageBuilder.build("System", state, context);
     expect(textAt(built.messages[0])).not.toContain("Attached Browser Page");
     expect(textAt(built.messages[0])).not.toContain("browser_preview");
-    expect(built.messages[0].metadata?.kind).toBe("orbit_volatile_context");
+    expect(built.messages[0].metadata?.kind).toBe("cobun_volatile_context");
     expect(textAt(built.messages[1])).toBe("What is on this page?");
     expect(built.messages[1].metadata?.browserAttached).toBe(true);
     state.history = built.messages;
@@ -159,7 +159,7 @@ describe("MessageBuilder prompt caching", () => {
     const contextMessage = build.messages[0];
     const contextText = textAt(contextMessage);
     expect(contextMessage.metadata).toMatchObject({
-      kind: "orbit_volatile_context",
+      kind: "cobun_volatile_context",
       forMessageId: "msg-1",
     });
     expect(contextText).toContain("### Runtime Context");

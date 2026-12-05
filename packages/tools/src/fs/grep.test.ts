@@ -62,7 +62,7 @@ describe("GrepTool", () => {
   let cwd: string;
 
   beforeEach(() => {
-    tempRoot = mkdtempSync(join(tmpdir(), "orbit-grep-"));
+    tempRoot = mkdtempSync(join(tmpdir(), "cobun-grep-"));
     cwd = join(tempRoot, "workspace");
     mkdirSync(cwd);
     writeFileSync(

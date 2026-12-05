@@ -15,7 +15,7 @@ import { handleRollbackCommand, parseGitStatusPaths } from "./RollbackCommandHan
 const temporaryDirectories: string[] = [];
 
 function temporaryWorkspace(): string {
-  const directory = mkdtempSync(join(tmpdir(), "orbit-rollback-"));
+  const directory = mkdtempSync(join(tmpdir(), "cobun-rollback-"));
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -229,7 +229,7 @@ describe("RollbackCommandHandler", () => {
     const cwd = temporaryWorkspace();
     runGit(cwd, "init", "--quiet");
     runGit(cwd, "config", "user.name", "CoBun Test");
-    runGit(cwd, "config", "user.email", "orbit@example.test");
+    runGit(cwd, "config", "user.email", "cobun@example.test");
     writeFileSync(join(cwd, "modified.ts"), "original modified");
     writeFileSync(join(cwd, "original.ts"), "original renamed");
     runGit(cwd, "add", "modified.ts", "original.ts");
@@ -336,7 +336,7 @@ describe("RollbackCommandHandler", () => {
     const cwd = temporaryWorkspace();
     runGit(cwd, "init", "--quiet");
     runGit(cwd, "config", "user.name", "CoBun Test");
-    runGit(cwd, "config", "user.email", "orbit@example.test");
+    runGit(cwd, "config", "user.email", "cobun@example.test");
     writeFileSync(join(cwd, "tracked.ts"), "baseline");
     runGit(cwd, "add", "tracked.ts");
     runGit(cwd, "commit", "--quiet", "-m", "baseline");

@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { z } from "zod";
 import { MAX_AGENT_MAX_ITERATIONS, CoBunLanguageSchema } from "@cobun-oven/config";
 import {
@@ -50,7 +49,7 @@ export type LocalRuntimeState = z.infer<typeof LocalRuntimeStateSchema>;
 /** Read bounded, validated project-local UI state without following symlinks. */
 export function readLocalRuntimeState(cwd: string): LocalRuntimeState {
   try {
-    const statePath = resolveSafePath(cwd, dataRelativePath(cwd, ".cobun/state.json"));
+    const statePath = resolveSafePath(cwd, ".cobun/state.json");
     const raw = readBoundedRegularFile(
       statePath,
       LOCAL_RUNTIME_STATE_MAX_BYTES,
@@ -71,7 +70,7 @@ export function writeLocalRuntimeState(
   cwd: string,
   patch: LocalRuntimeState,
 ): void {
-  const statePath = resolveSafePath(cwd, dataRelativePath(cwd, ".cobun/state.json"));
+  const statePath = resolveSafePath(cwd, ".cobun/state.json");
   const updated = LocalRuntimeStateSchema.parse({
     ...readLocalRuntimeState(cwd),
     ...patch,

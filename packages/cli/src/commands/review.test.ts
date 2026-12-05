@@ -14,7 +14,7 @@ import { runReviewCommand } from "./review.js";
 describe("review command", () => {
   let cwd: string;
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-review-command-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-review-command-"));
     mkdirSync(join(cwd, ".cobun", "reviews"), { recursive: true });
     writeFileSync(
       join(cwd, ".cobun", "reviews", "security.json"),
@@ -70,7 +70,7 @@ describe("review command", () => {
     expect(updated.findings[0].dispositionHistory[0]).toMatchObject({
       from: "open",
       to: "fixed",
-      actor: "orbit-review-cli",
+      actor: "cobun-review-cli",
       note: "Boundary check added in the follow-up patch.",
     });
     expect(

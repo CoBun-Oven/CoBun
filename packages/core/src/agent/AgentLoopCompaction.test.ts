@@ -24,7 +24,7 @@ describe("AgentLoop model-aware context compaction", () => {
   });
 
   function createLoop() {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-compaction-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-compaction-"));
     workspaces.push(cwd);
     const config: CoBunConfig = {
       ...DEFAULT_CONFIG,

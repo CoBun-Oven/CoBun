@@ -62,7 +62,7 @@ export const DoctorSnapshotSchema = z.object({
   schemaVersion: z.literal(1),
   generatedAt: z.string().datetime(),
   status: z.enum(["ok", "warning", "error"]),
-  orbit: z.object({
+  cobun: z.object({
     version: z.string(),
     configSchemaVersion: z.number().int(),
   }),
@@ -401,7 +401,7 @@ export function buildDoctorSnapshot(
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     status,
-    orbit: {
+    cobun: {
       version: readCliVersion(),
       configSchemaVersion: config.schemaVersion,
     },

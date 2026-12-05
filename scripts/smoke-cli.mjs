@@ -15,7 +15,7 @@ const manifest = z
 const DoctorSmokeSchema = z.object({
   schemaVersion: z.literal(1),
   status: z.enum(["ok", "warning", "error"]),
-  orbit: z.object({ version: z.string(), configSchemaVersion: z.number() }),
+  cobun: z.object({ version: z.string(), configSchemaVersion: z.number() }),
   runtime: z.object({ nodeSupported: z.boolean() }).passthrough(),
   workspace: z.object({ pathRedacted: z.literal(true) }).passthrough(),
   provider: z.object({ apiKeyLoaded: z.boolean() }).passthrough(),
@@ -199,13 +199,13 @@ const doctor = DoctorSmokeSchema.parse(
   JSON.parse(runCli(["doctor", "--json"]).stdout),
 );
 if (
-  doctor.orbit.version !== manifest.version
+  doctor.cobun.version !== manifest.version
   || !doctor.runtime.nodeSupported
 ) {
   fail("doctor reported an unsupported runtime or wrong CoBun version");
 }
 
-const tempWorkspace = mkdtempSync(join(tmpdir(), "orbit-cli-smoke-"));
+const tempWorkspace = mkdtempSync(join(tmpdir(), "cobun-cli-smoke-"));
 try {
   const initResult = JSON.parse(
     runCli(["init", "--json"], { cwd: tempWorkspace }).stdout,
@@ -281,7 +281,7 @@ try {
       "--max-turns",
       "1",
       "--provider",
-      "orbit-missing-provider",
+      "cobun-missing-provider",
       "--jsonl",
     ],
     { cwd: tempWorkspace, input: "provider failure smoke\n", expectedStatus: 4 },

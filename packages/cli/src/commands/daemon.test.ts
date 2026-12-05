@@ -137,12 +137,12 @@ describe("remote daemon CLI controls", () => {
       runDaemonCommand("submit", {
         remoteUrl: "https://daemon.example",
         prompt: "run remotely",
-        taskCwd: "/srv/orbit/project",
+        taskCwd: "/srv/cobun/project",
         json: true,
       }),
     ).resolves.toBe(0);
     expect(client.startTask).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: "/srv/orbit/project" }),
+      expect.objectContaining({ cwd: "/srv/cobun/project" }),
     );
   });
 });

@@ -701,7 +701,7 @@ describe("AgentLoop run outcome", () => {
 
   it("executes outside-workspace writes without checkpoint or review prompts in Full Access", async () => {
     const hostDirectory = mkdtempSync(
-      join(tmpdir(), "orbit-full-access-host-"),
+      join(tmpdir(), "cobun-full-access-host-"),
     );
     const target = join(hostDirectory, "outside.txt");
     let callCount = 0;

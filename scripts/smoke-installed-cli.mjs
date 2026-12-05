@@ -24,7 +24,7 @@ const temporaryBase = process.platform === "win32"
   ? join(repositoryRoot, "rag-test-temp")
   : tmpdir();
 mkdirSync(temporaryBase, { recursive: true });
-const temporaryRoot = mkdtempSync(join(temporaryBase, "orbit-installed-cli-"));
+const temporaryRoot = mkdtempSync(join(temporaryBase, "cobun-installed-cli-"));
 const installRoot = join(temporaryRoot, "install");
 
 const ManifestSchema = z.object({
@@ -51,7 +51,7 @@ function run(command, args, cwd = repositoryRoot, env = process.env) {
   return result.stdout.trim();
 }
 
-function runInstalledOrbit(args) {
+function runInstalledCoBun(args) {
   const binRoot = join(installRoot, "node_modules", ".bin");
   if (process.platform === "win32") {
     return run(
@@ -104,13 +104,13 @@ try {
     "--no-fund",
   ]);
 
-  const version = runInstalledOrbit(["--version"]);
+  const version = runInstalledCoBun(["--version"]);
   if (version !== manifest.version) {
     throw new Error(
       `Installed cobun reports ${JSON.stringify(version)} instead of ${manifest.version}.`,
     );
   }
-  const help = runInstalledOrbit(["--help"]);
+  const help = runInstalledCoBun(["--help"]);
   for (const command of [
     "clean",
     "uninstall",
@@ -125,7 +125,7 @@ try {
       throw new Error(`Installed CLI help is missing ${command}.`);
     }
   }
-  const daemonHelp = runInstalledOrbit(["daemon", "--help"]);
+  const daemonHelp = runInstalledCoBun(["daemon", "--help"]);
   for (const command of [
     "submit",
     "inspect",
@@ -138,13 +138,13 @@ try {
       throw new Error(`Installed CLI daemon help is missing ${command}.`);
     }
   }
-  if (!runInstalledOrbit(["daemon", "status", "--help"]).includes("--url")) {
+  if (!runInstalledCoBun(["daemon", "status", "--help"]).includes("--url")) {
     throw new Error("Installed CLI daemon status help is missing --url.");
   }
-  if (!runInstalledOrbit(["sessions", "--help"]).includes("retention")) {
+  if (!runInstalledCoBun(["sessions", "--help"]).includes("retention")) {
     throw new Error("Installed CLI sessions help is missing retention.");
   }
-  const reviewHelp = runInstalledOrbit(["review", "--help"]);
+  const reviewHelp = runInstalledCoBun(["review", "--help"]);
   for (const command of ["github-check", "github-comment", "github-dispatch"]) {
     if (!reviewHelp.includes(command)) {
       throw new Error(`Installed CLI review help is missing ${command}.`);
@@ -162,7 +162,7 @@ try {
     if (probe.status !== 0 || probe.stdout?.trim() !== "CoBun Browser 1")
       throw new Error("The installed macOS CoBun Browser is missing or cannot execute.");
   }
-  const safariPath = runInstalledOrbit(["webui", "--safari-extension-path"]).trim();
+  const safariPath = runInstalledCoBun(["webui", "--safari-extension-path"]).trim();
   if (
     realpathSync(safariPath)
       !== realpathSync(join(installRoot, "node_modules/cobun/dist/safari-extension"))
@@ -170,18 +170,18 @@ try {
   ) {
     throw new Error("Installed CLI did not locate its bundled Safari extension.");
   }
-  const doctor = JSON.parse(runInstalledOrbit(["doctor", "--json"]));
-  if (doctor.orbit?.version !== manifest.version) {
+  const doctor = JSON.parse(runInstalledCoBun(["doctor", "--json"]));
+  if (doctor.cobun?.version !== manifest.version) {
     throw new Error("Installed CLI doctor output has a stale CoBun version.");
   }
   const acpRegistry = JSON.parse(
-    runInstalledOrbit(["acp", "registry", "validate", "--json"]),
+    runInstalledCoBun(["acp", "registry", "validate", "--json"]),
   );
   if (acpRegistry.schemaVersion !== 1 || acpRegistry.ok !== true) {
     throw new Error("Installed CLI local ACP registry validation failed.");
   }
   if (
-    !runInstalledOrbit(["acp", "registry", "validate", "--help"]).includes(
+    !runInstalledCoBun(["acp", "registry", "validate", "--help"]).includes(
       "--require-signature",
     )
   ) {
@@ -189,10 +189,10 @@ try {
       "Installed CLI ACP registry help is missing signature enforcement.",
     );
   }
-  if (!runInstalledOrbit(["acp", "--help"]).includes("import")) {
+  if (!runInstalledCoBun(["acp", "--help"]).includes("import")) {
     throw new Error("Installed CLI ACP help is missing history import.");
   }
-  const skills = JSON.parse(runInstalledOrbit(["skills", "list", "--json"]));
+  const skills = JSON.parse(runInstalledCoBun(["skills", "list", "--json"]));
   if (
     !Array.isArray(skills.skills)
     || !skills.skills.some((skill) => skill.name === "cumcm-draft")

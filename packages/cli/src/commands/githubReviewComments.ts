@@ -131,7 +131,7 @@ export function buildGithubReviewComments(
         });
         continue;
       }
-      const marker = `<!-- orbit-finding:${artifact.name}:${finding.id} -->`;
+      const marker = `<!-- cobun-finding:${artifact.name}:${finding.id} -->`;
       comments.push({
         marker,
         path,
@@ -267,7 +267,7 @@ function extractCoBunMarkers(value: unknown): Set<string> {
   if (!Array.isArray(value)) return markers;
   for (const item of value) {
     if (!isRecord(item) || typeof item.body !== "string") continue;
-    const match = /<!-- orbit-finding:[^>]+ -->/.exec(item.body);
+    const match = /<!-- cobun-finding:[^>]+ -->/.exec(item.body);
     if (match) markers.add(match[0]);
   }
   return markers;

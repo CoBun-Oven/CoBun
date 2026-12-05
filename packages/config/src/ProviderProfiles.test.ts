@@ -8,7 +8,7 @@ describe("ProviderProfileStore", () => {
   let cobunDir: string;
 
   beforeEach(() => {
-    cobunDir = mkdtempSync(join(tmpdir(), "orbit-providers-test-"));
+    cobunDir = mkdtempSync(join(tmpdir(), "cobun-providers-test-"));
   });
 
   afterEach(() => {

@@ -33,7 +33,7 @@ async function captureViewport(safari: SafariWebDriver): Promise<SafariFrame> {
 }
 
 test("system Safari captures the Web UI and handles real keyboard input", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-native-safari-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-native-safari-"));
   try {
     const handle = await startCoBunWebUi({
       cwd,
@@ -127,7 +127,7 @@ test(
   "system Safari reviews the exact pending edit in a narrow conversation",
   async () => {
     const testInfo = test.info();
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-safari-review-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-safari-review-"));
     const decisions: boolean[] = [];
     let pending: WebUiApprovalSnapshot | undefined = {
       id: "5eaec042-0584-4690-8205-aa739a5350df",
@@ -247,7 +247,7 @@ test(
 );
 
 test("system Safari switches projects and chats in one narrow tab", async () => {
-  const root = mkdtempSync(join(tmpdir(), "orbit-safari-navigation-"));
+  const root = mkdtempSync(join(tmpdir(), "cobun-safari-navigation-"));
   const atlas = join(root, "Atlas"), harbor = join(root, "Harbor");
   let active = "first";
   let home: WebUiHandle;
@@ -331,7 +331,7 @@ test("system Safari switches projects and chats in one narrow tab", async () => 
 });
 
 test("system Safari confirms project archival and restores its chats after reload", async () => {
-  const root = mkdtempSync(join(tmpdir(), "orbit-safari-project-archive-"));
+  const root = mkdtempSync(join(tmpdir(), "cobun-safari-project-archive-"));
   const cwd = join(root, "Sample project");
   mkdirSync(cwd);
   const registry = new ProjectRegistry(join(root, "registry"));

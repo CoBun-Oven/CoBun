@@ -9,7 +9,7 @@ describe("session retention", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-session-retention-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-session-retention-"));
   });
 
   afterEach(() => {

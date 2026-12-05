@@ -22,7 +22,7 @@ async function fixture(
   before: string | null = "a\nb\nc\nd",
   after = "a\nB\nc\nD",
 ) {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-edit-review-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-edit-review-"));
   roots.push(cwd);
   const absolutePath = join(cwd, "file.txt");
   if (before !== null) writeFileSync(absolutePath, before);

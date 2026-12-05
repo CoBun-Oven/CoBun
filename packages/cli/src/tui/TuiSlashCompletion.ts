@@ -1,4 +1,4 @@
-import { localizeOrbit, type CoBunConfig } from "@cobun-oven/config";
+import { localizeCoBun, type CoBunConfig } from "@cobun-oven/config";
 import {
   BUILTIN_SLASH_COMMANDS,
   SLASH_COMMAND_DEFINITIONS,
@@ -141,7 +141,7 @@ export function getSlashMatchHint(
   );
   if (detail) return detail.description;
   if (match.startsWith("/chat delete ") || match.startsWith("/chat rm ")) {
-    return localizeOrbit(
+    return localizeCoBun(
       language,
       "Delete this chat",
       "删除该聊天",
@@ -149,7 +149,7 @@ export function getSlashMatchHint(
     );
   }
   if (match.startsWith("/chat switch ")) {
-    return localizeOrbit(
+    return localizeCoBun(
       language,
       "Switch to this chat",
       "切换到该聊天",

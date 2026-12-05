@@ -1,4 +1,4 @@
-import { dataPath, dataDirectoryName } from "@cobun-oven/shared";
+import { dataPath, DATA_DIRECTORY_NAME } from "@cobun-oven/shared";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, unlinkSync } from "fs";
 import { basename, join, resolve } from "path";
 import { z } from "zod";
@@ -33,7 +33,7 @@ const AgentRunIdSchema = z
 const AgentRunOwnerSchema = z.object({
   instanceId: z
     .string()
-    .regex(/^(?:cobun|orbit)_[a-z0-9-]+$/, "Invalid CoBun instance id."),
+    .regex(/^cobun_[a-z0-9-]+$/, "Invalid CoBun instance id."),
   pid: z.number().int().positive(),
   processStartedAt: z.string().datetime(),
   heartbeatAt: z.string().datetime(),
@@ -454,7 +454,7 @@ export class AgentRunStore {
         try {
           return [
             this.read(
-              resolveSafePath(this.cwd, join(dataDirectoryName(this.cwd), "agent-runs", name)),
+              resolveSafePath(this.cwd, join(DATA_DIRECTORY_NAME, "agent-runs", name)),
             ),
           ];
         } catch {
@@ -501,7 +501,7 @@ export class AgentRunStore {
     AgentRunIdSchema.parse(runId);
     return resolveSafePath(
       this.cwd,
-      join(dataDirectoryName(this.cwd), "agent-runs", `${runId}.json`),
+      join(DATA_DIRECTORY_NAME, "agent-runs", `${runId}.json`),
     );
   }
 
@@ -522,7 +522,7 @@ export class AgentRunStore {
   private assertRunDirectoryWithinWorkspace(): void {
     const safeDirectory = resolveSafePath(
       this.cwd,
-      join(dataDirectoryName(this.cwd), "agent-runs"),
+      join(DATA_DIRECTORY_NAME, "agent-runs"),
     );
     if (resolve(safeDirectory) !== this.directory) {
       throw new Error("CoBun agent-run directory escaped the workspace.");

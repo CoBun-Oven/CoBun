@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe("ProjectRegistry", () => {
   it("keeps construction and read-only listing side-effect free", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const storage = join(root, "missing-storage");
     const registry = new ProjectRegistry(storage);
@@ -36,7 +36,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("registers one stable project identity and tracks its latest session", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const storage = join(root, "storage");
     const project = join(root, "project");
@@ -63,7 +63,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("never registers a filesystem root as a project", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const registry = new ProjectRegistry(join(root, "storage"));
 
@@ -74,7 +74,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("rejects oversized session metadata without changing the registry", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const storage = join(root, "storage");
     const project = join(root, "project");
@@ -95,7 +95,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("recovers a stale mutation lock left by an interrupted process", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const storage = join(root, "storage");
     const project = join(root, "project");
@@ -112,7 +112,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("archives, restores, removes, and reports missing projects", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const project = join(root, "project");
     mkdirSync(project);
@@ -134,7 +134,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("keeps archived project identities when registering beyond the recent project limit", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-archive-capacity-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-archive-capacity-"));
     temporaryPaths.push(root);
     const folder = join(root, "current");
     mkdirSync(folder);
@@ -160,7 +160,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("recovers from a corrupt primary snapshot using its backup", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const storage = join(root, "storage");
     const firstProject = join(root, "first");
@@ -178,7 +178,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("migrates the pre-versioned registry without losing project identity", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const project = join(root, "legacy-project");
     mkdirSync(project);
@@ -189,7 +189,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("fails closed instead of replacing a future-version registry", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const storage = join(root, "storage");
     mkdirSync(storage);
@@ -203,7 +203,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("refuses an unsafe backup without changing the project registry", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const storage = join(root, "storage");
     const firstProject = join(root, "first");
@@ -224,7 +224,7 @@ describe("ProjectRegistry", () => {
   });
 
   it("bounds primary registry input and recovers from its backup", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-project-registry-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-registry-"));
     temporaryPaths.push(root);
     const storage = join(root, "storage");
     const firstProject = join(root, "first");

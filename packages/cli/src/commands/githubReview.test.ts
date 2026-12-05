@@ -49,7 +49,7 @@ const artifact: ReviewArtifact = {
 describe("GitHub review adapter", () => {
   let cwd: string;
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-github-review-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-github-review-"));
     mkdirSync(join(cwd, ".cobun", "reviews"), { recursive: true });
     writeFileSync(
       join(cwd, ".cobun", "reviews", "security.json"),
@@ -79,7 +79,7 @@ describe("GitHub review adapter", () => {
     const result = await runGithubReview(
       cwd,
       {
-        repo: "octo/orbit",
+        repo: "octo/cobun",
         sha: "b".repeat(40),
         json: true,
       },
@@ -105,7 +105,7 @@ describe("GitHub review adapter", () => {
     const result = await runGithubReview(
       cwd,
       {
-        repo: "octo/orbit",
+        repo: "octo/cobun",
         sha: "c".repeat(40),
         apply: true,
         json: true,
@@ -117,7 +117,7 @@ describe("GitHub review adapter", () => {
       response: { id: 42 },
     });
     expect(fetchImplementation).toHaveBeenCalledWith(
-      "https://api.github.com/repos/octo/orbit/check-runs",
+      "https://api.github.com/repos/octo/cobun/check-runs",
       expect.objectContaining({
         method: "POST",
         headers: expect.objectContaining({
@@ -131,7 +131,7 @@ describe("GitHub review adapter", () => {
   it("rejects custom API hosts unless explicitly allowed", async () => {
     await expect(
       runGithubReview(cwd, {
-        repo: "octo/orbit",
+        repo: "octo/cobun",
         sha: "d".repeat(40),
         apiBaseUrl: "https://enterprise.example/api/v3",
       }),
@@ -157,7 +157,7 @@ describe("GitHub review adapter", () => {
     const result = await runGithubReview(
       cwd,
       {
-        repo: "octo/orbit",
+        repo: "octo/cobun",
         sha,
         pullRequest: 42,
         apply: true,
@@ -172,12 +172,12 @@ describe("GitHub review adapter", () => {
     expect(result).toMatchObject({ applied: true, pullRequest: 42 });
     expect(fetchImplementation).toHaveBeenNthCalledWith(
       1,
-      "https://api.github.com/repos/octo/orbit/pulls/42",
+      "https://api.github.com/repos/octo/cobun/pulls/42",
       expect.objectContaining({ method: "GET" }),
     );
     expect(fetchImplementation).toHaveBeenNthCalledWith(
       2,
-      "https://api.github.com/repos/octo/orbit/check-runs",
+      "https://api.github.com/repos/octo/cobun/check-runs",
       expect.objectContaining({ method: "POST" }),
     );
   });

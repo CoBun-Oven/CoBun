@@ -16,7 +16,7 @@ describe("SymbolIndexer tests", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `orbit-symbol-indexer-test-${Date.now()}`);
+    tempDir = join(tmpdir(), `cobun-symbol-indexer-test-${Date.now()}`);
     mkdirSync(tempDir, { recursive: true });
 
     // Create a mock cobun config in target dir

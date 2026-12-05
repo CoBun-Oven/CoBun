@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 it("keeps execution pending past the termination deadline until actual process exit", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), "orbit-extension-termination-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-extension-termination-"));
   writeFileSync(join(cwd, "tool.mjs"), "");
   const child = Object.assign(new EventEmitter(), {
     pid: 12345,

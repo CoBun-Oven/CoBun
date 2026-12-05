@@ -14,7 +14,7 @@ describe("SearchSymbolsTool tests", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `orbit-search-symbols-tool-test-${Date.now()}`);
+    tempDir = join(tmpdir(), `cobun-search-symbols-tool-test-${Date.now()}`);
     mkdirSync(tempDir, { recursive: true });
   });
 

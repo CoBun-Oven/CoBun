@@ -7,12 +7,12 @@ interface Surface {
   cobunClick(id: string): string | false;
 }
 test("browser control IDs follow a visible element and expire on change or reuse", async ({ page }) => {
-  await page.route("https://orbit.example/**", route => route.fulfill({
+  await page.route("https://cobun.example/**", route => route.fulfill({
     contentType: "text/html",
     body:
       '<button id="read" onclick="this.textContent=\'Done\'">Read</button><button hidden>Hidden</button><div style="opacity:0"><button>Invisible</button></div><input value="private"><button disabled>Disabled</button>',
   }));
-  await page.goto("https://orbit.example/notes");
+  await page.goto("https://cobun.example/notes");
   await page.addScriptTag({ content: source });
   const observed = () => page.evaluate(() => (window as unknown as Surface).cobunObserve());
   const click = (id: string) =>
@@ -34,7 +34,7 @@ test("browser control IDs follow a visible element and expire on change or reuse
 
 test("recognizes named icon controls without reading forms or hidden labels", async ({ page }) => {
   await page.route(
-    "https://orbit.example/**",
+    "https://cobun.example/**",
     route => route.fulfill({
       contentType: "text/html",
       body: `
@@ -47,7 +47,7 @@ test("recognizes named icon controls without reading forms or hidden labels", as
   `,
     }),
   );
-  await page.goto("https://orbit.example/notes");
+  await page.goto("https://cobun.example/notes");
   await page.addScriptTag({ content: source });
   const observed = await page.evaluate(() => (window as unknown as Surface).cobunObserve());
   expect(observed.controls.map(control => control.label)).toEqual([

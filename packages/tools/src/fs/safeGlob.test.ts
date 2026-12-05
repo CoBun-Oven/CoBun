@@ -6,7 +6,7 @@ import { findWorkspaceFiles, toRootRelativePath } from "./safeGlob.js";
 
 describe("workspace glob discovery", () => {
   it("preserves alternatives, hidden files, ignore rules and traversal depth", async () => {
-    const root = await mkdtemp(join(tmpdir(), "orbit-safe-glob-"));
+    const root = await mkdtemp(join(tmpdir(), "cobun-safe-glob-"));
     try {
       for (const name of ["src/deep", "node_modules/pkg", "dist"])
         await mkdir(join(root, name), { recursive: true });
@@ -47,8 +47,8 @@ describe("workspace glob discovery", () => {
   });
 
   it("does not discover outside files through directory or file symlinks", async () => {
-    const root = await mkdtemp(join(tmpdir(), "orbit-safe-glob-"));
-    const outside = await mkdtemp(join(tmpdir(), "orbit-safe-glob-outside-"));
+    const root = await mkdtemp(join(tmpdir(), "cobun-safe-glob-"));
+    const outside = await mkdtemp(join(tmpdir(), "cobun-safe-glob-outside-"));
     try {
       await writeFile(join(root, "inside.ts"), "inside");
       await writeFile(join(outside, "private.ts"), "outside");

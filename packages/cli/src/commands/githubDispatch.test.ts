@@ -3,7 +3,7 @@ import { parseGithubDispatchInputs, runGithubDispatch } from "./githubDispatch.j
 
 describe("GitHub workflow dispatch adapter", () => {
   const options = {
-    repo: "octo/orbit",
+    repo: "octo/cobun",
     workflow: "ci.yml",
     ref: "feature/1",
     inputs: { suite: "critical", reason: "review" },
@@ -20,7 +20,7 @@ describe("GitHub workflow dispatch adapter", () => {
     });
     expect(result).toMatchObject({
       applied: false,
-      endpoint: "https://api.github.com/repos/octo/orbit/actions/workflows/ci.yml/dispatches",
+      endpoint: "https://api.github.com/repos/octo/cobun/actions/workflows/ci.yml/dispatches",
       ref: "feature/1",
       inputs: options.inputs,
     });
@@ -42,7 +42,7 @@ describe("GitHub workflow dispatch adapter", () => {
     );
     expect(result).toMatchObject({ applied: true, responseStatus: 204 });
     expect(fetchImplementation).toHaveBeenCalledWith(
-      "https://api.github.com/repos/octo/orbit/actions/workflows/ci.yml/dispatches",
+      "https://api.github.com/repos/octo/cobun/actions/workflows/ci.yml/dispatches",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ ref: "feature/1", inputs: options.inputs }),

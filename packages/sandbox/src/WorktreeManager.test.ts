@@ -9,7 +9,7 @@ describe("WorktreeManager Tests", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = path.join(tmpdir(), `orbit-wt-test-${Date.now()}`);
+    cwd = path.join(tmpdir(), `cobun-wt-test-${Date.now()}`);
     fs.mkdirSync(cwd, { recursive: true });
   });
 

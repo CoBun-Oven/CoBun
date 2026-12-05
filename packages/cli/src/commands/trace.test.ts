@@ -22,7 +22,7 @@ describe("trace export command", () => {
   });
 
   it("writes a redacted trace inside the workspace", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-trace-command-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-trace-command-"));
     roots.push(cwd);
     const store = new SessionStore(cwd);
     const session = store.createSession("deepseek", "deepseek-v4-pro");
@@ -42,7 +42,7 @@ describe("trace export command", () => {
   });
 
   it("prints to stdout and excludes message history by default", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-trace-command-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-trace-command-"));
     roots.push(cwd);
     const store = new SessionStore(cwd);
     const session = store.createSession("deepseek", "deepseek-flash");
@@ -57,7 +57,7 @@ describe("trace export command", () => {
   });
 
   it("rejects trace output outside the workspace", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-trace-command-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-trace-command-"));
     roots.push(cwd);
     const session = new SessionStore(cwd).createSession(
       "deepseek",

@@ -357,8 +357,8 @@ const handle = await startCoBunWebUi({
   getProjects: () => [
     {
       id: "proj_a",
-      path: "C:/work/orbit-demo",
-      name: "orbit-demo",
+      path: "C:/work/cobun-demo",
+      name: "cobun-demo",
       lastOpenedAt: at(0),
       available: true,
     },

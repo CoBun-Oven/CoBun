@@ -384,7 +384,7 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
         apiKeyEnv: "CIYUAN_API_KEY",
         apiKeyHeader: "X-API-Key",
         apiKeyPrefix: "",
-        headers: { "X-Gateway": "orbit" },
+        headers: { "X-Gateway": "cobun" },
         disablePreheat: true,
         maxRetries: 0,
         modelCapabilities: {
@@ -421,7 +421,7 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
       );
       expect(postCall).toBeDefined();
       expect(postCall[1].headers["X-API-Key"]).toBe("test-ciyuan-key");
-      expect(postCall[1].headers["X-Gateway"]).toBe("orbit");
+      expect(postCall[1].headers["X-Gateway"]).toBe("cobun");
       expect(
         provider.getModelCapabilities("vendor/reasoner-fast"),
       ).toMatchObject({

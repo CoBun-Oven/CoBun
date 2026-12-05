@@ -14,7 +14,7 @@ describe("LocalRuntimeState", () => {
   });
 
   function createWorkspace(): string {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-local-state-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-local-state-"));
     temporaryDirectories.push(cwd);
     return cwd;
   }

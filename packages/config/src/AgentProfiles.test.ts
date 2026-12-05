@@ -37,7 +37,7 @@ describe("Agent Profiles", () => {
   });
 
   it("discovers project profiles with first-directory-wins precedence", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-profiles-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-profiles-"));
     const project = join(cwd, ".agents", "agents");
     const fallback = join(cwd, ".cobun", "agents");
     mkdirSync(project, { recursive: true });
@@ -71,7 +71,7 @@ describe("Agent Profiles", () => {
   });
 
   it("discovers extension profiles after direct profiles without nested traversal", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-extension-agents-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-extension-agents-"));
     const profileRoot = join(cwd, ".cobun", "agents");
     const extensionRoot = join(profileRoot, "extensions", "com.example.review");
     mkdirSync(extensionRoot, { recursive: true });

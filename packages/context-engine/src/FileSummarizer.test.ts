@@ -8,7 +8,7 @@ describe("FileSummarizer", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-file-summary-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-file-summary-"));
   });
 
   afterEach(() => {

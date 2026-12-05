@@ -20,7 +20,7 @@ describe("ProviderBenchmarks", () => {
   });
 
   it("records samples without storing prompt text and summarizes latency", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-bench-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-provider-bench-"));
     dirs.push(cwd);
 
     recordProviderBenchmark(cwd, {
@@ -95,7 +95,7 @@ describe("ProviderBenchmarks", () => {
   });
 
   it("bounds cache input and ignores invalid benchmark results", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-bench-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-provider-bench-"));
     dirs.push(cwd);
     const cacheDirectory = join(cwd, ".cobun");
     mkdirSync(cacheDirectory);

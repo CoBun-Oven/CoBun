@@ -10,7 +10,16 @@ export interface MessageBuilderOptions {
   taskPlan?: string[];
 }
 
-export const VOLATILE_CONTEXT_MESSAGE_KIND = "orbit_volatile_context";
+export const VOLATILE_CONTEXT_MESSAGE_KIND = "cobun_volatile_context";
+
+/** Context records have a reserved ID and must stay out of the visible transcript. */
+export function isVolatileContextMessage(message: {
+  id?: unknown;
+  metadata?: Record<string, unknown>;
+}): boolean {
+  return message.metadata?.kind === VOLATILE_CONTEXT_MESSAGE_KIND
+    || (typeof message.id === "string" && message.id.startsWith("msg_context_"));
+}
 
 export interface BuiltModelMessages {
   system: string;
@@ -46,7 +55,7 @@ export class MessageBuilder {
       const message = messages[index];
       if (
         message.role === "user"
-        && message.metadata?.kind !== VOLATILE_CONTEXT_MESSAGE_KIND
+        && !isVolatileContextMessage(message)
       ) {
         targetUserIndex = index;
         break;
@@ -60,7 +69,7 @@ export class MessageBuilder {
     const contextAlreadyPresent = targetUser
       ? messages.some(
         (message) =>
-          message.metadata?.kind === VOLATILE_CONTEXT_MESSAGE_KIND
+          isVolatileContextMessage(message)
           && message.metadata?.forMessageId === targetUser.id,
       )
       : true;

@@ -15,7 +15,7 @@ describe("writeNewScaffoldFile", () => {
   let cwd: string;
   let path: string;
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-scaffold-writer-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-scaffold-writer-"));
     path = join(cwd, "scaffold.md");
   });
   afterEach(() => {

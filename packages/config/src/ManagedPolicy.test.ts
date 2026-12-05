@@ -150,7 +150,7 @@ describe("managed policy", () => {
   });
 
   it("loads bounded policy input and rejects oversized files", () => {
-    const directory = mkdtempSync(join(tmpdir(), "orbit-policy-"));
+    const directory = mkdtempSync(join(tmpdir(), "cobun-policy-"));
     try {
       const policyPath = join(directory, "policy.yaml");
       writeFileSync(policyPath, "schemaVersion: 1\ndisableWebSearch: true\n");
@@ -164,7 +164,7 @@ describe("managed policy", () => {
   });
 
   it("verifies signed policy bundles and rejects tampering or unsigned policy in strict mode", () => {
-    const directory = mkdtempSync(join(tmpdir(), "orbit-signed-policy-"));
+    const directory = mkdtempSync(join(tmpdir(), "cobun-signed-policy-"));
     try {
       const { privateKey, publicKey } = generateKeyPairSync("ed25519");
       const base = ManagedPolicyBundleSchema.parse({

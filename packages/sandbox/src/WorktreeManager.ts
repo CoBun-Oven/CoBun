@@ -5,7 +5,7 @@ import path from "path";
 import { generateId, HIDDEN_CHILD_PROCESS_OPTIONS, resolveSafePath } from "@cobun-oven/shared";
 
 const SUBAGENT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
-const WORKTREE_BRANCH_PATTERN = /^(?:cobun|orbit)-wt-[a-zA-Z0-9_-]+$/;
+const WORKTREE_BRANCH_PATTERN = /^cobun-wt-[a-zA-Z0-9_-]+$/;
 const SENSITIVE_SNAPSHOT_DIRECTORIES = new Set([
   ".aws",
   ".azure",

@@ -4,12 +4,12 @@ import { selectCoBunProjectFolder } from "./ProjectFolderPicker.js";
 describe("selectCoBunProjectFolder", () => {
   it("uses the native Windows folder dialog and returns its path", async () => {
     const run = vi.fn(async (_executable: string, _args: string[]) => ({
-      stdout: "C:\\work\\orbit-project\r\n",
+      stdout: "C:\\work\\cobun-project\r\n",
     }));
 
     await expect(
       selectCoBunProjectFolder({ platform: "win32", run }),
-    ).resolves.toBe("C:\\work\\orbit-project");
+    ).resolves.toBe("C:\\work\\cobun-project");
     expect(run).toHaveBeenCalledWith(
       "powershell.exe",
       expect.arrayContaining(["-STA", "-Command"]),
@@ -59,12 +59,12 @@ describe("selectCoBunProjectFolder", () => {
 
   it("uses the native macOS folder picker without shell interpolation", async () => {
     const run = vi.fn(async (_executable: string, _args: string[]) => ({
-      stdout: "/Users/orbit/Modeling Project/\n",
+      stdout: "/Users/cobun/Modeling Project/\n",
     }));
 
     await expect(
       selectCoBunProjectFolder({ platform: "darwin", run }),
-    ).resolves.toBe("/Users/orbit/Modeling Project/");
+    ).resolves.toBe("/Users/cobun/Modeling Project/");
     expect(run).toHaveBeenCalledWith("osascript", [
       "-e",
       expect.stringContaining("choose folder"),

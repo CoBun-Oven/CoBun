@@ -5,7 +5,7 @@ import { expect, it } from "../../../scripts/testing/support.mjs";
 import { findMatchingPaths } from "./findMatchingPaths.js";
 
 it("matches named paths and directories and prunes ignored subtrees", async () => {
-  const cwd = await mkdtemp(join(tmpdir(), "orbit-discovery-"));
+  const cwd = await mkdtemp(join(tmpdir(), "cobun-discovery-"));
   try {
     await mkdir(join(cwd, "src", "generated"), { recursive: true });
     await writeFile(join(cwd, "src", "app.ts"), "");

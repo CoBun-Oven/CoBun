@@ -36,7 +36,7 @@ export function getCoBunLanguageTag(
 }
 
 /** Select localized copy while keeping Traditional Chinese explicit. */
-export function localizeOrbit(
+export function localizeCoBun(
   language: CoBunLanguage,
   english: string,
   simplifiedChinese: string,

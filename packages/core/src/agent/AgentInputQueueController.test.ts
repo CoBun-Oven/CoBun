@@ -74,7 +74,7 @@ describe("AgentInputQueueController", () => {
 });
 
 function createSessions(): SessionManager {
-  const cwd = mkdtempSync(path.join(tmpdir(), "orbit-input-controller-"));
+  const cwd = mkdtempSync(path.join(tmpdir(), "cobun-input-controller-"));
   workspaces.push(cwd);
   const sessions = new SessionManager(cwd);
   sessions.startNewSession("test-provider", "test-model");

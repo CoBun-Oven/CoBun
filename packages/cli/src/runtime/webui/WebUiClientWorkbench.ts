@@ -209,4 +209,4 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 }
 
 export const WEB_UI_CLIENT_WORKBENCH_SCRIPT =
-  `const { setWorkbench, toggleTaskDetails, showConversation } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => Number(readLocalStorage('orbit.webui.previewWidth', '54')), saveWidth: (width) => writeLocalStorage('orbit.webui.previewWidth', String(width)), syncSidebarInteractivity, closeSidebar });\n`;
+  `const { setWorkbench, toggleTaskDetails, showConversation } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => Number(readLocalStorage('cobun.webui.previewWidth', '54')), saveWidth: (width) => writeLocalStorage('cobun.webui.previewWidth', String(width)), syncSidebarInteractivity, closeSidebar });\n`;

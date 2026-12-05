@@ -861,7 +861,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     expect(request.userId).toMatch(/^[a-f0-9]{64}$/);
     expect(request.system).not.toContain("<!-- VOLATILE_CONTEXT -->");
     expect(request.messages.at(-2)?.metadata).toMatchObject({
-      kind: "orbit_volatile_context",
+      kind: "cobun_volatile_context",
     });
     expect(request.messages.at(-1)?.content[0].text).toBe(
       "what is this project?",

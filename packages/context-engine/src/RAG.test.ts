@@ -10,7 +10,7 @@ import { ReferencesRetriever } from "./ReferencesRetriever.js";
 import { getCoBunCachePath } from "./cachePaths.js";
 
 describe("RAG Core Engine Tests", () => {
-  const tempCwd = mkdtempSync(join(tmpdir(), "orbit-rag-"));
+  const tempCwd = mkdtempSync(join(tmpdir(), "cobun-rag-"));
 
   function createStoreWorkspace(name: string): string {
     const workspace = join(tempCwd, name);

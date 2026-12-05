@@ -26,7 +26,7 @@ The helper accepts only the structured argv emitted by
 `packages/sandbox/src/ProcessSandbox.ts`:
 
 ```text
---orbit-sandbox-protocol 1
+--cobun-sandbox-protocol 1
 --cwd <absolute-directory>
 --network inherit|deny|allow
 --read-only <absolute-directory>  # repeatable

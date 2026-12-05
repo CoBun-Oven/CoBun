@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../scripts/testing/support.mjs";
-import { getCoBunLanguageTag, localizeOrbit, parseCoBunLanguage } from "./language.js";
+import { getCoBunLanguageTag, localizeCoBun, parseCoBunLanguage } from "./language.js";
 
 describe("CoBun language helpers", () => {
   it("normalizes supported language aliases", () => {
@@ -14,6 +14,6 @@ describe("CoBun language helpers", () => {
   it("uses standards-based browser language tags and explicit copy", () => {
     expect(getCoBunLanguageTag("zh")).toBe("zh-CN");
     expect(getCoBunLanguageTag("zh-TW")).toBe("zh-TW");
-    expect(localizeOrbit("zh-TW", "A", "甲", "乙")).toBe("乙");
+    expect(localizeCoBun("zh-TW", "A", "甲", "乙")).toBe("乙");
   });
 });

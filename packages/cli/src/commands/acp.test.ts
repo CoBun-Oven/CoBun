@@ -43,7 +43,7 @@ const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await im
 const { tmpdir } = await import("node:os");
 const { join } = await import("node:path");
 const { SessionStore } = await import("@cobun-oven/session");
-const { mapAcpHistoryToOrbit, runAcpCommand, runAcpRegistryCommand, runAcpRegistryFetchCommand } =
+const { mapAcpHistoryToCoBun, runAcpCommand, runAcpRegistryCommand, runAcpRegistryFetchCommand } =
   await import("./acp.js");
 
 describe("runAcpCommand", () => {
@@ -193,7 +193,7 @@ describe("runAcpCommand", () => {
   });
 
   it("fetches a verified hosted registry and atomically pins it inside the workspace", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-acp-fetch-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-acp-fetch-"));
     const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
     mocks.loadConfig.mockReturnValue({
       externalAgents: {},
@@ -246,7 +246,7 @@ describe("runAcpCommand", () => {
   });
 
   it("refuses a hosted registry rollback without explicit force", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-acp-fetch-rollback-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-acp-fetch-rollback-"));
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.loadConfig.mockReturnValue({
@@ -291,7 +291,7 @@ describe("runAcpCommand", () => {
   });
 
   it("imports an ACP replay as inert native history and deduplicates its digest", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-acp-import-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-acp-import-"));
     const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const replay = (receivedAt: string) => ({
       sessionId: "external-session",
@@ -380,7 +380,7 @@ describe("runAcpCommand", () => {
   });
 
   it("rejects truncated ACP history unless explicitly accepted", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "orbit-acp-import-truncated-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-acp-import-truncated-"));
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     mocks.loadHistory.mockResolvedValue({
       sessionId: "external-session",
@@ -425,7 +425,7 @@ describe("runAcpCommand", () => {
         },
       },
     ];
-    const history = mapAcpHistoryToOrbit("fixture", "external", updates);
+    const history = mapAcpHistoryToCoBun("fixture", "external", updates);
     expect(history).toHaveLength(1);
     expect(history[0].content[0]).toMatchObject({
       type: "text",

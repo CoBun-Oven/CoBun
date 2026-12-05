@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { runChatTurn, type ChatTool } from "@cobun-oven/chat";
 import { ConfigLoader, validateManagedRuntimeChange } from "@cobun-oven/config";
-import { eventBus } from "@cobun-oven/core";
+import { eventBus, isVolatileContextMessage } from "@cobun-oven/core";
 import type { CoBunContentBlock, CoBunMessage } from "@cobun-oven/model-providers";
 import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
 import { ensurePrivateDirectory } from "@cobun-oven/shared";
@@ -126,10 +126,9 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
         const provider = createProviderFromConfig(config);
         store.saveHistory(sessionId, [...history, message]);
         const transcript = history.filter(previous => {
-          return (previous.role === "user" || previous.role === "assistant") && ![
-            "orbit_volatile_context",
-            "history_compaction_summary",
-          ].includes(String(previous.metadata?.kind));
+          return (previous.role === "user" || previous.role === "assistant")
+            && !isVolatileContextMessage(previous)
+            && previous.metadata?.kind !== "history_compaction_summary";
         }).map(previous => ({
           ...previous,
           content: previous.content.filter(block =>

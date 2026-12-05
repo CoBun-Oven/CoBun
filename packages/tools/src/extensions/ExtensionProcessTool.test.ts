@@ -59,7 +59,7 @@ function createContribution(root: string): InstalledExtensionToolContribution {
 
 describe("ExtensionProcessTool", () => {
   it("executes the versioned stdin/stdout protocol with a sanitized result", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-extension-process-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-extension-process-"));
     roots.push(root);
     writeFileSync(
       join(root, "tool.mjs"),
@@ -69,7 +69,7 @@ describe("ExtensionProcessTool", () => {
         "process.stdin.on('data', (chunk) => value += chunk);",
         "process.stdin.on('end', () => {",
         "  const request = JSON.parse(value);",
-        "  console.log(JSON.stringify({ protocol: 'orbit-extension-tool-result-v1', ok: true, data: { echo: request.input.text }, display: request.input.text }));",
+        "  console.log(JSON.stringify({ protocol: 'cobun-extension-tool-result-v1', ok: true, data: { echo: request.input.text }, display: request.input.text }));",
         "});",
       ].join("\n"),
       "utf8",
@@ -89,7 +89,7 @@ describe("ExtensionProcessTool", () => {
   });
 
   it("rejects invalid input before starting an extension process", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-extension-process-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-extension-process-"));
     roots.push(root);
     writeFileSync(
       join(root, "tool.mjs"),
@@ -108,13 +108,13 @@ describe("ExtensionProcessTool", () => {
   });
 
   it("denies extension child processes even when their own code requests one", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-extension-process-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-extension-process-"));
     roots.push(root);
     writeFileSync(
       join(root, "tool.mjs"),
       `import {spawnSync} from 'node:child_process';
       let denied=false;try {spawnSync(process.execPath,['-e','process.exit(0)']);} catch(e) {denied=e.code==='ERR_ACCESS_DENIED';}
-      console.log(JSON.stringify({protocol:'orbit-extension-tool-result-v1',ok:denied,data:{denied}}));`,
+      console.log(JSON.stringify({protocol:'cobun-extension-tool-result-v1',ok:denied,data:{denied}}));`,
     );
     const tool = new ExtensionProcessTool(createContribution(root));
     await expect(
@@ -123,7 +123,7 @@ describe("ExtensionProcessTool", () => {
   });
 
   it("kills a process ignoring graceful cancellation before releasing execution", async () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-extension-process-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-extension-process-"));
     roots.push(root);
     writeFileSync(
       join(root, "tool.mjs"),

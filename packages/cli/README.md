@@ -179,7 +179,7 @@ cobun runs list --json                        # inspect durable Agent runs
 cobun runs inspect run_...                    # inspect child-agent state and lease
 cobun runs recover                            # recover expired process leases
 cobun daemon start --root .                  # start a durable local task daemon
-cobun daemon start --jwks idp-jwks.json --issuer https://id.example --audience orbit
+cobun daemon start --jwks idp-jwks.json --issuer https://id.example --audience cobun
 cobun daemon status --json                    # inspect daemon health
 cobun daemon submit "Fix tests" --json        # enqueue a durable task
 cobun daemon inspect task_... --json           # inspect state, lease, and outcome

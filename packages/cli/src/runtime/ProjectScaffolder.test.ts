@@ -24,7 +24,7 @@ describe("scaffoldAgentProject", () => {
   let cwd: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "orbit-project-scaffold-"));
+    cwd = mkdtempSync(join(tmpdir(), "cobun-project-scaffold-"));
   });
 
   afterEach(() => {
@@ -348,7 +348,7 @@ describe("scaffoldAgentProject", () => {
 
   it("rejects a scaffold directory linked outside the workspace", async () => {
     const outside = mkdtempSync(
-      join(tmpdir(), "orbit-project-scaffold-outside-"),
+      join(tmpdir(), "cobun-project-scaffold-outside-"),
     );
     try {
       mkdirSync(join(cwd, ".cobun"));

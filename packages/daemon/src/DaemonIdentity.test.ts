@@ -25,14 +25,14 @@ describe("JwtDaemonAuthenticator", () => {
   it("verifies issuer, audience, time, signature, and mapped scopes", () => {
     const authenticator = new JwtDaemonAuthenticator({
       issuer: "https://issuer.example.test",
-      audience: "orbit-daemon",
+      audience: "cobun-daemon",
       keys: { "key-1": publicJwk },
       roleScopes: { operator: ["read", "submit", "control"] },
     });
     const now = Math.floor(Date.now() / 1_000);
     const token = createToken(keys.privateKey, {
       iss: "https://issuer.example.test",
-      aud: ["other", "orbit-daemon"],
+      aud: ["other", "cobun-daemon"],
       sub: "alice@example.test",
       exp: now + 60,
       nbf: now - 1,
@@ -52,7 +52,7 @@ describe("JwtDaemonAuthenticator", () => {
   it("fails closed for expired, wrong-audience, unsigned, and insufficient-scope tokens", () => {
     const authenticator = new JwtDaemonAuthenticator({
       issuer: "https://issuer.example.test",
-      audience: "orbit-daemon",
+      audience: "cobun-daemon",
       keys: { "key-1": publicJwk },
       requiredScopes: ["admin"],
     });

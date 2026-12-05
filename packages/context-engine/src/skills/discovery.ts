@@ -1,4 +1,3 @@
-import { dataRelativePath } from "@cobun-oven/shared";
 import { isAbsolute, join, resolve } from "path";
 import { homedir } from "os";
 import { existsSync, promises as fs } from "fs";
@@ -16,16 +15,16 @@ export function normalizePath(path: string): string {
 }
 
 export function resolveSkillDirectory(cwd: string, directory: string): string {
-  if (directory === "@cobun/builtin-skills" || directory === "@orbit/builtin-skills") {
+  if (directory === "@cobun/builtin-skills") {
     return resolveBundledSkillsDirectory();
   }
   if (directory === "~") return homedir();
   if (directory.startsWith("~/") || directory.startsWith("~\\")) {
-    return resolve(homedir(), dataRelativePath(homedir(), directory.slice(2)));
+    return resolve(homedir(), directory.slice(2));
   }
   return isAbsolute(directory)
     ? resolve(directory)
-    : resolve(cwd, dataRelativePath(cwd, directory));
+    : resolve(cwd, directory);
 }
 
 /** Resolve bundled Skills in both source workspaces and packed CLI layouts. */

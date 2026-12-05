@@ -132,8 +132,8 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
   });
 
   it("preserves absolute Unix paths from SEARCH/REPLACE file headers", () => {
-    expect(extractFilePathFromLine("File: /tmp/orbit/test.txt")).toBe(
-      "/tmp/orbit/test.txt",
+    expect(extractFilePathFromLine("File: /tmp/cobun/test.txt")).toBe(
+      "/tmp/cobun/test.txt",
     );
   });
 

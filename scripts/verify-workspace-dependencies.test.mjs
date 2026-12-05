@@ -8,7 +8,7 @@ describe("workspace dependency verification", () => {
   let root;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "orbit-dependencies-"));
+    root = mkdtempSync(join(tmpdir(), "cobun-dependencies-"));
     mkdirSync(join(root, "packages", "example", "src"), { recursive: true });
   });
 

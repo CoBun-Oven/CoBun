@@ -178,7 +178,7 @@ export function runReviewCommand(
       from: previousDisposition,
       to: parsedDisposition.data,
       at: new Date().toISOString(),
-      actor: "orbit-review-cli",
+      actor: "cobun-review-cli",
       ...(options.note ? { note: options.note.slice(0, 2_000) } : {}),
     });
     replacePrivateFileAtomically(

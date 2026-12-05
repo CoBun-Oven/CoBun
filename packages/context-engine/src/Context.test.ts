@@ -8,7 +8,7 @@ describe("ContextPackBuilder tests", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `orbit-context-test-${Date.now()}`);
+    tempDir = join(tmpdir(), `cobun-context-test-${Date.now()}`);
     mkdirSync(tempDir, { recursive: true });
   });
 
