@@ -33,8 +33,8 @@ CoBun keeps the product overview short and reveals detail by audience and task.
 - [Agent Profiles](AGENT_PROFILES.md): schema, discovery precedence, safety
   rules, and one-shot/multi-agent usage.
 
-For the authoritative command surface, run `orbit --help` or
-`orbit <command> --help`; this prevents static reference pages from drifting
+For the authoritative command surface, run `cobun --help` or
+`cobun <command> --help`; this prevents static reference pages from drifting
 from the installed version.
 
 ## Maintain CoBun

@@ -88,10 +88,10 @@ gateways, and other providers.
 Run it with:
 
 ```text
-orbit --agent-profile reviewer "Review the current worktree for security regressions"
+cobun --agent-profile reviewer "Review the current worktree for security regressions"
 cobun agents list --json
 cobun agents validate --json
-orbit                         # then use /agent reviewer in the TUI/REPL
+cobun                         # then use /agent reviewer in the TUI/REPL
 ```
 
 `--agent-profile` applies to one-shot task runs and can also configure the

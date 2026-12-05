@@ -3,6 +3,11 @@
 All notable user-facing changes are recorded here. CoBun follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
+## 3.4.2 - 2026-12-05
+
+- Use CoBun in the full-screen terminal header, command prompt, WebUI settings, and integration identity.
+- Keep private CoBun environment variables out of workspace-owned child processes.
+
 ## 3.4.1 - 2026-12-05
 
 - Publish the renamed CoBun CLI as `cobun` from `CoBun-Oven/CoBun`.

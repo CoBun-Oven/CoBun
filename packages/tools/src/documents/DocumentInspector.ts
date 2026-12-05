@@ -339,7 +339,7 @@ function dependencyResult(
   return {
     ok: false,
     error:
-      `Document extractor dependency_missing: ${dependency} is unavailable or failed. ${detail} Install it or set the corresponding ORBIT_*_PATH environment variable.`,
+      `Document extractor dependency_missing: ${dependency} is unavailable or failed. ${detail} Install it or set the corresponding COBUN_*_PATH environment variable.`,
     metadata: { dependencyMissing: dependency },
   };
 }

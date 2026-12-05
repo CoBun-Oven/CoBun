@@ -1148,7 +1148,7 @@ export class MCPClient {
       protocolVersion: MCP_LATEST_LEGACY_PROTOCOL_VERSION,
       capabilities: this.clientCapabilities(),
       clientInfo: {
-        name: "orbit-client",
+        name: "cobun-client",
         version: this.effectiveClientVersion,
       },
     });

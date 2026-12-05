@@ -1709,7 +1709,7 @@ export class AgentLoop {
             );
           } else {
             this.interaction.showText(
-              `\nOrbit: ${this.interaction.formatMarkdown?.(responseText) || responseText}`,
+              `\nCoBun: ${this.interaction.formatMarkdown?.(responseText) || responseText}`,
             );
           }
         }

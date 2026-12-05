@@ -472,7 +472,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
     try {
       const response = await fetch(url.toString(), {
         headers: {
-          "User-Agent": "CoBun/0.1 (+https://github.com/orbit-build/orbit)",
+          "User-Agent": "CoBun/0.1 (+https://github.com/CoBun-Oven/CoBun)",
         },
         signal: timeout.signal,
       });
@@ -999,7 +999,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
             encodeURIComponent(query)
           }&format=json&language=auto&safesearch=0`,
           priority: isLocal && configuredSearxngUrls.length === 0 ? 1 : 0,
-          userAgent: "CoBun/0.1 (+https://github.com/orbit-build/orbit)",
+          userAgent: "CoBun/0.1 (+https://github.com/CoBun-Oven/CoBun)",
           parser: (body) => this.limitResults(this.parseSearxngResults(body), maxResults),
           timeoutMs: isLocal
             ? Math.min(timeoutMs, 1200)

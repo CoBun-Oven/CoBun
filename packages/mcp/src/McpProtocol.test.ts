@@ -31,7 +31,7 @@ describe("McpProtocol", () => {
         progressToken: "progress-1",
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientInfo": {
-          name: "orbit-client",
+          name: "cobun-client",
           version: "0.5.0",
         },
         "io.modelcontextprotocol/clientCapabilities": {},

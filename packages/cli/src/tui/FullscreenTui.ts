@@ -132,8 +132,11 @@ interface CachedTuiHistoryEntry extends TuiHistoryEntry {
 
 type StdinEmit = (event: string | symbol, ...args: unknown[]) => boolean;
 
-// Width of the fixed input-box left prefix "  │ orbit > " (constant, pre-calculated)
-const INPUT_PREFIX_WIDTH = 12; // "  │ orbit > " visual width
+const INPUT_BORDER_LEFT = "  │ ";
+const INPUT_BORDER_RIGHT = " │";
+const INPUT_PROMPT = "cobun > ";
+const INPUT_PREFIX_WIDTH = INPUT_BORDER_LEFT.length + INPUT_PROMPT.length;
+const TERMINAL_WORDMARK = "C O B U N";
 
 export class FullscreenTui {
   private history: TuiHistoryEntry[] = [];
@@ -1937,7 +1940,7 @@ export class FullscreenTui {
 
     // A.1 构建底部的圆角输入框与状态行以及指令匹配浮窗
     const boxWidth = columns - 4;
-    const wrapWidth = Math.max(8, boxWidth - 14);
+    const wrapWidth = Math.max(8, boxWidth - INPUT_PREFIX_WIDTH - INPUT_BORDER_RIGHT.length);
     const fullText = hasInput ? this.inputBuffer : placeholder;
 
     const wrappedInputLines = this.wrapInputText(fullText, wrapWidth);
@@ -1952,17 +1955,17 @@ export class FullscreenTui {
 
     boxContentLines.push(topBorder);
     for (let i = 0; i < formattedLines.length; i++) {
-      const prefix = i === 0 ? "orbit > " : "        ";
+      const prefix = i === 0 ? INPUT_PROMPT : " ".repeat(INPUT_PROMPT.length);
       const rawLine = wrappedLines[i];
       const visualWidth = this.getStringWidth(rawLine);
       const remainingSpaces = wrapWidth - visualWidth;
       const padding = " ".repeat(Math.max(0, remainingSpaces));
 
-      const lineContent = morandi.gray("  │ ")
+      const lineContent = morandi.gray(INPUT_BORDER_LEFT)
         + morandi.userBold(prefix)
         + formattedLines[i]
         + padding
-        + morandi.gray(" │");
+        + morandi.gray(INPUT_BORDER_RIGHT);
       boxContentLines.push(lineContent);
     }
     boxContentLines.push(bottomBorder);
@@ -2066,7 +2069,7 @@ export class FullscreenTui {
         const footerW = this.getStringWidth(footerText);
         const footerPadding = " ".repeat(Math.max(0, popupWidth - footerW - 1));
         bottomLines.push(
-          morandi.gray("  │ ")
+          morandi.gray(INPUT_BORDER_LEFT)
             + morandi.dim(footerText + footerPadding)
             + morandi.gray("│"),
         );
@@ -2094,7 +2097,7 @@ export class FullscreenTui {
         );
         bottomLines.push(morandi.gray("  ╭" + "─".repeat(popupWidth) + "╮"));
         bottomLines.push(
-          morandi.gray("  │ ")
+          morandi.gray(INPUT_BORDER_LEFT)
             + morandi.warn(messageText)
             + " ".repeat(
               Math.max(0, popupWidth - this.getStringWidth(messageText) - 1),
@@ -2102,7 +2105,7 @@ export class FullscreenTui {
             + morandi.gray("│"),
         );
         bottomLines.push(
-          morandi.gray("  │ ")
+          morandi.gray(INPUT_BORDER_LEFT)
             + morandi.dim(hintText)
             + " ".repeat(
               Math.max(0, popupWidth - this.getStringWidth(hintText) - 1),
@@ -2356,15 +2359,15 @@ export class FullscreenTui {
         ? ""
         : ` · ${gitBranch.length > 12 ? gitBranch.slice(0, 9) + "..." : gitBranch}`;
       headerLines = [
-        `  ${morandi.whiteBold("O R B I T")}`,
+        `  ${morandi.whiteBold(TERMINAL_WORDMARK)}`,
         `  ${morandi.dim("workspace:")} ${morandi.gray(compactPath)}`,
         `  ${morandi.dim(cacheText)}${morandi.dim(compactBranch)}`,
       ];
     } else {
       const headerLine1 = `  ${logoLines[0]}${pad0}`;
-      const headerLine2Prefix = `  ${logoLines[1]}${pad1}  ${morandi.whiteBold("O R B I T")}      ${
-        morandi.dim("workspace:")
-      } `;
+      const headerLine2Prefix = `  ${logoLines[1]}${pad1}  ${
+        morandi.whiteBold(TERMINAL_WORDMARK)
+      }      ${morandi.dim("workspace:")} `;
       const maxPathWidth = Math.max(
         1,
         columns
@@ -2372,7 +2375,7 @@ export class FullscreenTui {
           - this.getStringWidth(branchText),
       );
       const displayPath = truncatePathToWidth(shortCwd, maxPathWidth);
-      const headerLine2 = `  ${logoLines[1]}${pad1}  ${morandi.whiteBold("O R B I T")}      ${
+      const headerLine2 = `  ${logoLines[1]}${pad1}  ${morandi.whiteBold(TERMINAL_WORDMARK)}      ${
         morandi.dim("workspace:")
       } ${morandi.gray(displayPath)}${branchText}`;
       const headerLine3 = `  ${logoLines[2]}${pad2}                 ${morandi.dim(cacheText)}`;
@@ -2747,8 +2750,7 @@ export class FullscreenTui {
         this.cursorPosition,
       );
       // Use pre-calculated constant for the input prefix width instead of recomputing
-      const lineStartX = cursorLineIndex === 0 ? INPUT_PREFIX_WIDTH : 12;
-      const targetX = lineStartX + xOffset;
+      const targetX = INPUT_PREFIX_WIDTH + xOffset;
       const linesUp = formattedLines.length - cursorLineIndex + 1; // 距离状态行向上数 linesUp 行
       const cursorSequence = `\x1b[${linesUp}A\x1b[${targetX + 1}G\x1b[?25h`;
 
@@ -2778,8 +2780,7 @@ export class FullscreenTui {
         wrappedInputLines,
         this.cursorPosition,
       );
-      const lineStartX = cursorLineIndex === 0 ? INPUT_PREFIX_WIDTH : 12;
-      const targetX = lineStartX + xOffset;
+      const targetX = INPUT_PREFIX_WIDTH + xOffset;
       const linesUp = formattedLines.length - cursorLineIndex + 1; // 距离状态行向上数 linesUp 行
       cursorSequence = `\x1b[${linesUp}A\x1b[${targetX + 1}G\x1b[?25h`;
     } else {

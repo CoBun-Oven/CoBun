@@ -99,6 +99,7 @@ export function buildSanitizedChildEnvironment(
     const upperName = name.toUpperCase();
     if (
       value !== undefined
+      && !upperName.startsWith("COBUN_")
       && !upperName.startsWith("ORBIT_")
       && !SENSITIVE_CHILD_ENV_NAME.test(upperName)
       && !SENSITIVE_CHILD_ENV_EXACT.has(upperName)

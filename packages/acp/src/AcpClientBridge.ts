@@ -384,7 +384,7 @@ async function withAcpControlConnection<T>(
   const relayAbort = () => deadline.abort(options.signal?.reason);
   options.signal?.addEventListener("abort", relayAbort, { once: true });
   try {
-    const baseApp = acp.client({ name: "orbit" });
+    const baseApp = acp.client({ name: "cobun" });
     const app = onSessionUpdate
       ? baseApp.onNotification(
         acp.methods.client.session.update,
@@ -469,7 +469,7 @@ async function executeAcpPrompt(
     await options.onUpdate?.(snapshot);
   };
   const baseApp = acp
-    .client({ name: "orbit" })
+    .client({ name: "cobun" })
     .onRequest(
       acp.methods.client.session.requestPermission,
       async ({ params }) => {
@@ -657,7 +657,7 @@ async function initializeAcpAgent(
       protocolVersion: acp.PROTOCOL_VERSION,
       clientCapabilities: {},
       clientInfo: {
-        name: "orbit",
+        name: "cobun",
         title: "CoBun",
         version: clientVersion,
       },

@@ -1,6 +1,6 @@
 {
   "name": "@cobun-oven/acp",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "license": "Apache-2.0",
   "description": "CoBun bridge for stable Agent Client Protocol v1 external agents",
   "type": "module",

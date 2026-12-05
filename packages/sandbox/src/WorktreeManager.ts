@@ -5,7 +5,7 @@ import path from "path";
 import { generateId, HIDDEN_CHILD_PROCESS_OPTIONS, resolveSafePath } from "@cobun-oven/shared";
 
 const SUBAGENT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
-const WORKTREE_BRANCH_PATTERN = /^orbit-wt-[a-zA-Z0-9_-]+$/;
+const WORKTREE_BRANCH_PATTERN = /^(?:cobun|orbit)-wt-[a-zA-Z0-9_-]+$/;
 const SENSITIVE_SNAPSHOT_DIRECTORIES = new Set([
   ".aws",
   ".azure",
@@ -84,7 +84,7 @@ export class WorktreeManager {
       throw new Error(`Invalid subagent id: ${subagentId}`);
     }
 
-    const branchName = `orbit-wt-${subagentId}-${generateId("lbl").slice(0, 8)}`;
+    const branchName = `cobun-wt-${subagentId}-${generateId("lbl").slice(0, 8)}`;
     fs.mkdirSync(this.worktreeRoot, { recursive: true });
     const worktreePath = resolveSafePath(this.worktreeRoot, subagentId);
 
@@ -396,12 +396,12 @@ export class WorktreeManager {
         "-c",
         "user.name=CoBun Agent",
         "-c",
-        "user.email=agent@orbit.local",
+        "user.email=agent@cobun.local",
         "commit",
         "--no-verify",
         "--no-gpg-sign",
         "-m",
-        "orbit workspace snapshot",
+        "cobun workspace snapshot",
       ],
       worktreePath,
     );

@@ -1,6 +1,6 @@
 {
   "name": "@cobun-oven/daemon",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "license": "Apache-2.0",
   "description": "Authenticated durable CoBun task-control daemon protocol",
   "type": "module",

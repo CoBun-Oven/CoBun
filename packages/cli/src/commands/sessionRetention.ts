@@ -103,7 +103,7 @@ function printPlan(
   plan: SessionRetentionPlan,
   write: (text: string) => void,
 ): void {
-  write(picocolors.bold("\nOrbit session retention preview\n"));
+  write(picocolors.bold("\nCoBun session retention preview\n"));
   write(
     `  ● ${plan.totalSessions} session(s) · ${
       formatBytes(plan.totalBytes)

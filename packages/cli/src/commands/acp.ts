@@ -299,7 +299,7 @@ export async function runAcpCommand(
       const result = await closeAcpAgentSession(sessionId, {
         cwd,
         config: agent,
-        clientVersion: "orbit",
+        clientVersion: "cobun",
       });
       if (options.json) {
         console.log(
@@ -322,7 +322,7 @@ export async function runAcpCommand(
       const result = await listAcpAgentSessions({
         cwd,
         config: agent,
-        clientVersion: "orbit",
+        clientVersion: "cobun",
       });
       if (options.json) {
         console.log(
@@ -389,7 +389,7 @@ export async function runAcpCommand(
       const capabilities = await probeAcpAgent({
         cwd,
         config: agent,
-        clientVersion: "orbit",
+        clientVersion: "cobun",
       });
       if (options.json)
         console.log(
@@ -423,7 +423,7 @@ export async function runAcpCommand(
     const result = await runAcpAgentPrompt(trimmedPrompt, {
       cwd,
       config: agent,
-      clientVersion: "orbit",
+      clientVersion: "cobun",
       sessionId: options.sessionId,
       sessionRestore: options.sessionRestore,
       requestPermission: options.jsonl
@@ -504,7 +504,7 @@ async function importAcpHistory(
   const history = await loadAcpAgentSessionHistory(externalSessionId, {
     cwd,
     config,
-    clientVersion: "orbit",
+    clientVersion: "cobun",
   });
   if (history.truncated && !options.allowTruncated) {
     throw new Error(

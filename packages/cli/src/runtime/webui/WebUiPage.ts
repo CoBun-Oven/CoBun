@@ -1161,7 +1161,7 @@ export function renderWebUiPage(
     <button class="inspector-backdrop" id="inspectorBackdrop" type="button" aria-label="${copy.close}" tabindex="-1" hidden></button>
     <aside class="inspector" id="inspector" role="dialog" aria-modal="true" aria-label="${copy.settings}" aria-hidden="true" tabindex="-1" inert>
       <div class="inspector-header">
-        <div><span class="inspector-kicker">ORBIT</span><h2>${copy.settings}</h2></div>
+        <div><span class="inspector-kicker">CoBun</span><h2>${copy.settings}</h2></div>
         <button class="icon-button" id="inspectorClose" type="button" aria-label="${copy.close}">${
           renderUiIcon("close")
         }</button>

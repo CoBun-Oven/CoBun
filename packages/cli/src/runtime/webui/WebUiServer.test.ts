@@ -260,6 +260,8 @@ describe("WebUiServer", () => {
       'data-theme-value="system" aria-pressed="false"',
     );
     expect(localizedPage).toContain('id="settingsPanel" aria-label="设置"');
+    expect(localizedPage).toContain('class="inspector-kicker">CoBun</span>');
+    expect(localizedPage).not.toContain('class="inspector-kicker">ORBIT</span>');
     expect(localizedPage).toContain('aria-label="设置分区"');
     expect(localizedPage).toContain(
       'data-settings-target="settingsCapabilities"',

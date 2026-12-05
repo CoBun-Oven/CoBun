@@ -4,18 +4,18 @@ CoBun validates extension contracts independently from installation. Validation
 does not execute or install the extension:
 
 ```powershell
-orbit extension .cobun/extensions/review/orbit.extension.yaml
-orbit extension .cobun/extensions/review/orbit.extension.yaml --json
+cobun extension .cobun/extensions/review/orbit.extension.yaml
+cobun extension .cobun/extensions/review/orbit.extension.yaml --json
 ```
 
 Install only a manifest you have reviewed. Contributions requesting process,
 network, credentials, write access, hooks, or MCP require explicit trust:
 
 ```powershell
-orbit extension-install .cobun/extensions/review/orbit.extension.yaml
-orbit extension-install .cobun/extensions/review/orbit.extension.yaml --trust
-orbit extension-list
-orbit extension-remove com.example.review
+cobun extension-install .cobun/extensions/review/orbit.extension.yaml
+cobun extension-install .cobun/extensions/review/orbit.extension.yaml --trust
+cobun extension-list
+cobun extension-remove com.example.review
 ```
 
 Installation copies bounded, non-symlinked files into `~/.cobun/extensions`,

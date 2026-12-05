@@ -268,7 +268,7 @@ describe("FullscreenTui lifecycle", () => {
     expect(internals.history[0]?.thoughtTime).toBeUndefined();
   });
 
-  it("preserves the CoBun cat mascot in the full-screen header", () => {
+  it("renders the CoBun name, command prompt, and existing cat mascot", () => {
     const output: string[] = [];
     process.stdout.write = vi.fn((chunk: string | Uint8Array) => {
       output.push(String(chunk));
@@ -296,7 +296,9 @@ describe("FullscreenTui lifecycle", () => {
     tui.render(true);
 
     const plain = stripAnsiCodes(output.join(""));
-    expect(plain).toContain("O R B I T");
+    expect(plain).toContain("C O B U N");
+    expect(plain).toContain("cobun > ");
+    expect(plain).not.toMatch(/O R B I T|orbit >/);
     expect(plain).toContain("/\\___/\\");
     expect(plain).toContain("o.o");
     expect(plain).toContain("♥");

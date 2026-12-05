@@ -373,7 +373,7 @@ export async function runLogin(options: LoginOptions = {}): Promise<void> {
       return;
     }
 
-    console.log(picocolors.bold("\nOrbit provider logins"));
+    console.log(picocolors.bold("\nCoBun provider logins"));
     printProfiles(store, credentials);
     console.log("\n  1) Scan or update local Ollama");
     console.log("  2) Add or update TokenDance");

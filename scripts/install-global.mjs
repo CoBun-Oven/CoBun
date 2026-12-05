@@ -170,7 +170,7 @@ export function main() {
     const globalPrefix = runNpm(["prefix", "--global"]);
     verifyInstalledCli(cliPackage.version, globalPrefix);
     console.log(
-      `✔ Installed standalone global orbit from ${
+      `✔ Installed standalone global cobun from ${
         basename(archivePath)
       } and verified ${cliPackage.version}.`,
     );

@@ -138,7 +138,7 @@ function printCleanupPlan(
   plan: CleanupPlan,
   write: (text: string) => void,
 ): void {
-  write(picocolors.bold("\nOrbit cleanup preview\n"));
+  write(picocolors.bold("\nCoBun cleanup preview\n"));
   for (const target of plan.targets) {
     const scope = target.scopes.join(" + ");
     const status = target.exists

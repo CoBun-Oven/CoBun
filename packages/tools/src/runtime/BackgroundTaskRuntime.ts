@@ -270,7 +270,7 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
           this.appendOutput(
             task,
             "stderr",
-            `\nOrbit could not confirm timeout termination: ${errorMessage(error)}\n`,
+            `\nCoBun could not confirm timeout termination: ${errorMessage(error)}\n`,
           );
         });
       }, timeoutMs);

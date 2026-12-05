@@ -179,7 +179,7 @@ export function createModernRequestParams(
       ...existingMeta,
       "io.modelcontextprotocol/protocolVersion": protocolVersion,
       "io.modelcontextprotocol/clientInfo": {
-        name: "orbit-client".slice(0, MCP_IMPLEMENTATION_NAME_MAX_CHARS),
+        name: "cobun-client".slice(0, MCP_IMPLEMENTATION_NAME_MAX_CHARS),
         version: clientVersion.slice(0, MCP_VERSION_MAX_CHARS),
       },
       "io.modelcontextprotocol/clientCapabilities": clientCapabilities,

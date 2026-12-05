@@ -27,6 +27,8 @@ describe("sanitized child process environment", () => {
         DEEPSEEK_API_KEY: "private-key",
         AWS_SECRET_ACCESS_KEY: "private-aws-key",
         COBUN_PROVIDER_API_KEY: "private-provider-key",
+        COBUN_INTERNAL_CONFIG: "internal",
+        ORBIT_INTERNAL_CONFIG: "legacy",
       },
       extra: { COBUN_FILE: "src/index.ts" },
     });

@@ -12,7 +12,7 @@ Two layers verify agent behavior:
   without a network or credential. Unsafe, duplicate, conflicting, oversized,
   or non-portable fixture paths fail before any file is written. Run the focused
   gate with `pnpm test:harness:offline`; the full suite includes it.
-- **Live acceptance suites** (this directory): `orbit eval` against real
+- **Live acceptance suites** (this directory): `cobun eval` against real
   providers.
 
 Offline cases assert tool-result IDs, tool names, error flags, and content
@@ -20,7 +20,7 @@ directly, so matching words in the user prompt cannot impersonate successful
 execution. Use the provider controller tests for gated cancellation races;
 declarative catalog cases reject wait gates that their runner cannot release.
 
-`orbit eval` measures task completion from repository changes and verification
+`cobun eval` measures task completion from repository changes and verification
 commands, not from the model claiming that it succeeded. Every task runs in a
 disposable Git worktree and is discarded after its redacted trace and report
 are copied to `.cobun/evaluations/`.
@@ -28,14 +28,14 @@ are copied to `.cobun/evaluations/`.
 Review every suite before allowing its verification commands:
 
 ```powershell
-orbit eval evals/deepseek-v4.yaml --provider deepseek --model deepseek-v4-pro --allow-commands
+cobun eval evals/deepseek-v4.yaml --provider deepseek --model deepseek-v4-pro --allow-commands
 ```
 
 Store one reviewed report as a same-suite baseline, then make later runs fail
 closed on task, reliability, verification, or latency regressions:
 
 ```powershell
-orbit eval evals/deepseek-v4.yaml --provider deepseek --model deepseek-v4-pro --allow-commands --baseline .cobun/evaluations/<baseline-run>.json --max-duration-regression-percent 25
+cobun eval evals/deepseek-v4.yaml --provider deepseek --model deepseek-v4-pro --allow-commands --baseline .cobun/evaluations/<baseline-run>.json --max-duration-regression-percent 25
 ```
 
 Baseline comparison requires the same suite version, fixture hash, and task set.

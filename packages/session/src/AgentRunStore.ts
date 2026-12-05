@@ -33,7 +33,7 @@ const AgentRunIdSchema = z
 const AgentRunOwnerSchema = z.object({
   instanceId: z
     .string()
-    .regex(/^orbit_[a-z0-9-]+$/, "Invalid CoBun instance id."),
+    .regex(/^(?:cobun|orbit)_[a-z0-9-]+$/, "Invalid CoBun instance id."),
   pid: z.number().int().positive(),
   processStartedAt: z.string().datetime(),
   heartbeatAt: z.string().datetime(),
@@ -128,7 +128,7 @@ export class AgentRunStore {
     this.directory = dataPath(cwd, "agent-runs");
     this.now = options.now ?? (() => new Date());
     this.ownerPid = options.ownerPid ?? process.pid;
-    this.ownerInstanceId = options.ownerInstanceId ?? generateId("orbit");
+    this.ownerInstanceId = options.ownerInstanceId ?? generateId("cobun");
     this.processStartedAt = options.processStartedAt
       ?? new Date(Date.now() - process.uptime() * 1_000).toISOString();
     this.leaseDurationMs = Math.max(
