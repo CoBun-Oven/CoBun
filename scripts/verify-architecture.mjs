@@ -19,6 +19,7 @@ const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const allowedPackageImports = Object.freeze({
   "@cobun-oven/shared": [],
   "@cobun-oven/config": ["@cobun-oven/shared"],
+  "@cobun-oven/chat": ["@cobun-oven/model-providers"],
   "@cobun-oven/model-providers": ["@cobun-oven/shared"],
   "@cobun-oven/permissions": ["@cobun-oven/shared", "@cobun-oven/config"],
   "@cobun-oven/sandbox": ["@cobun-oven/shared", "@cobun-oven/config"],
@@ -54,6 +55,8 @@ export const allowedPackageImports = Object.freeze({
   "@cobun-oven/daemon": ["@cobun-oven/shared"],
   "@cobun-oven/tui": [],
   "cobun": [
+    "@cobun-oven/chat",
+    "@cobun-oven/tools",
     "@cobun-oven/shared",
     "@cobun-oven/config",
     "@cobun-oven/core",

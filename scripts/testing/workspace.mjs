@@ -7,6 +7,7 @@ function workspaceSource(relativePath) {
 /** Resolve workspace packages to source so tests never depend on stale dist output. */
 export const workspaceAliases = {
   "@cobun-oven/acp": workspaceSource("../../packages/acp/src/index.ts"),
+  "@cobun-oven/chat": workspaceSource("../../packages/chat/src/index.ts"),
   "cobun": workspaceSource("../../packages/cli/src/index.ts"),
   "@cobun-oven/config": workspaceSource("../../packages/config/src/index.ts"),
   "@cobun-oven/context-engine": workspaceSource(

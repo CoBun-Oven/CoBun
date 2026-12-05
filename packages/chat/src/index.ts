@@ -1,0 +1,102 @@
+import type {
+  CoBunContentBlock,
+  CoBunMessage,
+  CoBunToolCall,
+  CoBunToolDefinition,
+  ModelProvider,
+  TokenUsage,
+} from "@cobun-oven/model-providers";
+
+/** A tool granted by the host for the current conversation turn. */
+export interface ChatTool {
+  definition: CoBunToolDefinition;
+  execute(input: unknown, signal: AbortSignal): Promise<string>;
+}
+
+export interface ChatTurn {
+  provider: Pick<ModelProvider, "chat">;
+  model: string;
+  history: readonly CoBunMessage[];
+  system?: string;
+  tools?: readonly ChatTool[];
+  signal: AbortSignal;
+  onText(text: string): void;
+  onUsage?(usage: TokenUsage): void;
+}
+
+const MAX_TOOL_ROUNDS = 8;
+
+function message(role: CoBunMessage["role"], content: CoBunContentBlock[]): CoBunMessage {
+  return { id: crypto.randomUUID(), role, content, createdAt: new Date().toISOString() };
+}
+
+async function runTool(
+  call: CoBunToolCall,
+  tools: ReadonlyMap<string, ChatTool>,
+  signal: AbortSignal,
+): Promise<CoBunContentBlock> {
+  signal.throwIfAborted();
+  const tool = tools.get(call.name);
+  try {
+    if (!tool) throw new Error("This tool is not available in the conversation.");
+    const input = tool.definition.inputSchema.parse(JSON.parse(call.arguments));
+    const content = await tool.execute(input, signal);
+    signal.throwIfAborted();
+    return {
+      type: "tool_result",
+      toolResult: { toolCallId: call.id, name: call.name, content, isError: false },
+    };
+  } catch {
+    signal.throwIfAborted();
+    return {
+      type: "tool_result",
+      toolResult: {
+        toolCallId: call.id,
+        name: call.name,
+        content: "The requested tool could not run.",
+        isError: true,
+      },
+    };
+  }
+}
+
+/** Run a conversation turn using the provider and capabilities supplied by its host. */
+export async function runChatTurn(turn: ChatTurn): Promise<void> {
+  const tools = new Map(turn.tools?.map(tool => [tool.definition.name, tool]));
+  const definitions = Array.from(tools.values(), tool => tool.definition);
+  const messages = [...turn.history];
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    turn.signal.throwIfAborted();
+    const content: CoBunContentBlock[] = [];
+    const calls = new Map<string, CoBunToolCall>();
+    let text = "";
+    let completed = false;
+    for await (const event of turn.provider.chat({
+      model: turn.model,
+      system: turn.system,
+      messages: [...messages],
+      tools: round < MAX_TOOL_ROUNDS ? definitions : [],
+      abortSignal: turn.signal,
+      stream: true,
+    })) {
+      turn.signal.throwIfAborted();
+      if (event.type === "error") throw event.error;
+      if (event.type === "usage") turn.onUsage?.(event.usage);
+      if (event.type === "text_delta") {
+        text += event.text;
+        turn.onText(event.text);
+      }
+      if (event.type === "tool_call") calls.set(event.toolCall.id, event.toolCall);
+      if (event.type === "done") completed = true;
+    }
+    if (!completed) throw new Error("The model stream ended before it completed.");
+    if (!calls.size) return;
+    if (round === MAX_TOOL_ROUNDS) throw new Error("The conversation exceeded its tool budget.");
+    if (text) content.push({ type: "text", text });
+    for (const toolCall of calls.values()) content.push({ type: "tool_call", toolCall });
+    messages.push(message("assistant", content));
+    const results: CoBunContentBlock[] = [];
+    for (const call of calls.values()) results.push(await runTool(call, tools, turn.signal));
+    messages.push(message("tool", results));
+  }
+}

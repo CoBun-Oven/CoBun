@@ -772,6 +772,7 @@ export function renderWebUiPage(
   generalChat = false,
   chatPath = "",
   desktop = false,
+  standaloneChat = false,
 ): string {
   const projectArchive = projectArchiveMarkup(language);
   const t = (en: string, zh: string, tw: string) =>
@@ -804,7 +805,7 @@ export function renderWebUiPage(
 </head>
 <body data-mode="${generalChat ? "chat" : "task"}" data-chat-path="${
   encodeURIComponent(chatPath)
-}" data-desktop="${desktop}">
+}" data-desktop="${desktop}" data-chat-only="${standaloneChat}">
   <template id="cobunAvatarTemplate">${renderCoBunMark("message-mark")}</template>
   <div class="app-shell" id="appShell" data-testid="cobun-app">
     <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="${copy.close}" tabindex="-1"></button>

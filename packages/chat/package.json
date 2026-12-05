@@ -1,0 +1,25 @@
+{
+  "name": "@cobun-oven/chat",
+  "version": "3.4.1",
+  "private": true,
+  "description": "Portable CoBun conversation runtime",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs"
+  },
+  "dependencies": {
+    "@cobun-oven/model-providers": "workspace:*"
+  },
+  "devDependencies": {
+    "zod": "^4.6.7"
+  }
+}

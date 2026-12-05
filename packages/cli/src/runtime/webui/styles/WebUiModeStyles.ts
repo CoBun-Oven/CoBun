@@ -36,7 +36,9 @@ export const WEB_UI_MODE_STYLES = String.raw`
 .session-row.is-active::before { display: none; }
 .recent-session { min-height: 36px; }
 .mode-switch .ui-icon, #openTaskFolder .ui-icon { width: 16px; height: 16px; }
-[data-mode="chat"] :is(.task-label,.current-project-row,#projectArchiveList,#recentProjectsShell,#newProjectButton,.workspace-location,.workspace-tools,#contextMeter,#contextPickerButton,#searchToggle,.composer-select-control,.composer-hint,.suggestion-grid),
+[data-chat-only="true"] .mode-switch,
+[data-mode="chat"] :is(.settings-group:has(#settingsAgentProfileSelect),.settings-group:has(#permissionSegments),#settingsCapabilities,[data-settings-target="settingsCapabilities"]) { display: none; }
+[data-mode="chat"] :is(.task-label,.current-project-row,#projectArchiveList,#recentProjectsShell,#newProjectButton,.workspace-location,.workspace-tools,#contextMeter,#contextPickerButton,.composer-select-control,.composer-hint,.suggestion-grid),
 [data-mode="task"] .chat-label,
 .choosing-project :is(#conversation,#projectSection,#newTaskButton,.workspace-heading,.workspace-tools,#contextMeter) { display: none; }
 [data-mode="chat"] .project-chat-body { margin: 0; padding: 0; border: 0; }

@@ -300,6 +300,8 @@ export interface WebUiApprovalDecision {
 
 export interface WebUiOptions {
   cwd: string;
+  workspaceMode?: "chat" | "task";
+  allowProjects?: boolean;
   config: CoBunConfig;
   loop?: WebUiLoopSnapshot;
   port?: number;

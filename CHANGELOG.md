@@ -7,7 +7,7 @@ versioning, and configuration or API migrations are called out explicitly.
 
 - Publish the renamed CoBun CLI as `cobun` from `CoBun-Oven/CoBun`.
 - Use `cobun` as the command-line entry point, with new local data under `.cobun` and workspace configuration in `cobun.config.yaml`.
-- Separate Chat and Task in the WebUI and local macOS app. Chat can start without opening a folder. Project tools and execution are available in Task.
+- Run Chat independently with `cobun webui --chat`. Chat uses a reusable conversation runtime with host-supplied model and tool adapters. The desktop app can also open a project in Task.
 - Move the original user data directory on first use and keep existing project configuration and sessions readable.
 
 ## 3.4.0 - 2026-11-23

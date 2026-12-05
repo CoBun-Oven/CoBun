@@ -55,10 +55,12 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@cobun-oven/chat": "workspace:*",
     "@cobun-oven/shared": "workspace:*",
     "@cobun-oven/config": "workspace:*",
     "@cobun-oven/core": "workspace:*",
     "@cobun-oven/tui": "workspace:*",
+    "@cobun-oven/tools": "workspace:*",
     "@cobun-oven/model-providers": "workspace:*",
     "@cobun-oven/context-engine": "workspace:*",
     "@cobun-oven/permissions": "workspace:*",

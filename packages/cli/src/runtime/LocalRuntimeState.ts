@@ -25,6 +25,11 @@ export const LocalRuntimeStateSchema = z.object({
   lastProvider: z.string().min(1).max(256).optional(),
   lastModel: z.string().max(512).optional(),
   language: CoBunLanguageSchema.optional(),
+  chatSearch: z.object({
+    enabled: z.boolean().optional(),
+    provider: z.enum(["auto", "searxng", "tavily", "bing", "duckduckgo", "deepseek"]).optional(),
+    maxResults: z.number().int().min(1).max(20).optional(),
+  }).optional(),
   permissionMode: z.enum(["strict", "normal", "auto", "plan"]).optional(),
   agentMaxIterations: z
     .number()

@@ -95,29 +95,6 @@ describe("AgentLoop run outcome", () => {
     });
   });
 
-  it("sends chat without a project catalog even when the workspace contains instructions", async () => {
-    writeFileSync(
-      join(cwd, "COBUN.md"),
-      "fixture project instructions that should stay out of chat",
-    );
-    const chat = vi.fn<ModelProvider["chat"]>(async function*() {
-      yield { type: "text_delta", text: "Hello!" };
-      yield { type: "done", reason: "stop" };
-    });
-    const loop = AgentLoop.initialize(
-      cwd,
-      createConfig(),
-      { id: "test-provider", type: "openai-compatible", capabilities, chat },
-      "hello",
-      interaction,
-      { workspaceMode: "chat", disableMcp: true },
-    );
-    await expect(loop.setAgentProfile(undefined)).rejects.toThrow("Task mode");
-    expect(await loop.run()).toMatchObject({ status: "completed" });
-    expect(chat.mock.calls[0]?.[0].tools ?? []).toEqual([]);
-    expect(JSON.stringify(chat.mock.calls)).not.toContain("fixture project instructions");
-  });
-
   it("returns failed for a provider stream error and redacts its message", async () => {
     const chat = vi.fn<ModelProvider["chat"]>(async function*() {
       yield {

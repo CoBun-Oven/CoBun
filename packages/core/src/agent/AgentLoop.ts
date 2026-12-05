@@ -195,27 +195,6 @@ interface SessionReviewSnapshot {
   }>;
 }
 
-const CHAT_CONTEXT: ContextPack = {
-  projectInstructions: "",
-  projectIndex: {
-    root: "",
-    detectedLanguages: [],
-    frameworks: [],
-    testCommands: [],
-    lintCommands: [],
-    buildCommands: [],
-    entrypoints: [],
-    importantFiles: [],
-    ignoredFiles: [],
-    generatedAt: "",
-  },
-  relevantFiles: [],
-  recentChanges: "",
-  currentDiff: "",
-  previousErrors: "",
-  tokenBudget: { max: 0, usedEstimate: 0 },
-};
-
 export class AgentLoop {
   private state: AgentState;
   public sessionManager: SessionManager;
@@ -858,9 +837,7 @@ export class AgentLoop {
 
     // Prewarm through the workspace-owned retrieval lifecycle so indexing is
     // coalesced with prompt retrieval and drained when this run finishes.
-    if (this.options.workspaceMode !== "chat") {
-      void this.contextBuilder.warmCodebaseRetrieval().catch(() => undefined);
-    }
+    void this.contextBuilder.warmCodebaseRetrieval().catch(() => undefined);
 
     const mcpWasInitialized = Boolean(this.mcpStartResult);
     await this.initializeMcp();
@@ -885,14 +862,12 @@ export class AgentLoop {
 
     try {
       if (this.state.history.length === 0) {
-        if (this.options.workspaceMode !== "chat") {
-          const initPack = await this.contextBuilder.build([]);
-          this.interaction.showText(
-            `● Workspace profiles: ${
-              initPack.projectIndex.detectedLanguages.join(", ")
-            } project detected.`,
-          );
-        }
+        const initPack = await this.contextBuilder.build([]);
+        this.interaction.showText(
+          `● Workspace profiles: ${
+            initPack.projectIndex.detectedLanguages.join(", ")
+          } project detected.`,
+        );
         this.state.history.push({
           id: `msg_user_init_${Date.now()}`,
           role: "user",
@@ -1011,9 +986,7 @@ export class AgentLoop {
 
         // Repository Tree builder (Hierarchical Summary via PageRank Repo Map)
         let repoMapText = "";
-        if (this.options.workspaceMode === "chat") {
-          this.cachedRepoMapTextForRun = "";
-        } else if (this.cachedRepoMapTextForRun !== null) {
+        if (this.cachedRepoMapTextForRun !== null) {
           repoMapText = this.cachedRepoMapTextForRun;
         } else {
           try {
@@ -1129,7 +1102,7 @@ export class AgentLoop {
         this.sessionManager.logEvent("model_routing", routingDecision);
 
         const activeModel = nextModel;
-        if (!this.cachedContextPack && this.options.workspaceMode !== "chat") {
+        if (!this.cachedContextPack) {
           // Find the initiating user message of the current turn (the last user message in history)
           let latestUserQuery = this.state.task;
           for (let i = this.state.history.length - 1; i >= 0; i--) {
@@ -1175,8 +1148,7 @@ export class AgentLoop {
           {
             allowedTools: this.options.allowedTools,
             disallowedTools: this.options.disallowedTools,
-            finalResponseOnly: this.options.workspaceMode === "chat"
-              || Boolean(this.finalResponseOnlyReason),
+            finalResponseOnly: Boolean(this.finalResponseOnlyReason),
           },
         );
         const toolDefs = toolCatalog.definitions;
@@ -1191,10 +1163,9 @@ export class AgentLoop {
         // Turn context (RAG, repo map, file excerpts) is persisted immediately
         // before the current user request so older conversation prefixes remain
         // byte-stable across future turns.
-        const projectMemory =
-          (this.options.workspaceMode === "chat" || this.options?.memoryMode === "none")
-            ? undefined
-            : this.projectMemoryStore.read();
+        const projectMemory = this.options?.memoryMode === "none"
+          ? undefined
+          : this.projectMemoryStore.read();
         const taskPlan = this.sessionManager.getTaskPlan();
         const baseSystemPrompt = this.options?.systemPromptOverride
           || Planner.makeSystemPrompt(
@@ -1209,7 +1180,7 @@ export class AgentLoop {
         const toolsPrompt = capabilities.toolCalls
           ? generateNativeToolsPrompt(toolDefs)
           : generateXMLToolsPrompt(toolDefs);
-        const contextPack = this.cachedContextPack ?? CHAT_CONTEXT;
+        const contextPack = this.cachedContextPack;
         const cacheSlab = PromptCacheSlabBuilder.build({
           cwd: this.cwd,
           provider: this.provider.id,
@@ -1864,7 +1835,7 @@ export class AgentLoop {
                   ),
                 );
               }
-            } else if (this.options.workspaceMode !== "chat" && this.config.context.autoRepair) {
+            } else if (this.config.context.autoRepair) {
               const testTool = this.toolRegistry.get("run_tests");
               if (testTool) {
                 this.interaction.showText(
@@ -3364,7 +3335,6 @@ ${errLog}`;
     } catch (error: unknown) {
       return { ok: false, output: safeAgentLoopErrorMessage(error) };
     }
-    if (this.options.workspaceMode === "chat") return { ok: true, output: "" };
     const hooks = this.lifecycleHookConfig();
     return executeLifecycleHooks({
       hooks,
@@ -3881,9 +3851,6 @@ ${errLog}`;
   ): Promise<void> {
     if (this.abortController) {
       throw new Error("Agent Profile changes require an idle Agent loop.");
-    }
-    if (this.options.workspaceMode === "chat") {
-      throw new Error("Agent profiles require a project in Task mode.");
     }
     const nextOptions = { ...this.options };
     const previousMcpServers = this.options.mcpServers;

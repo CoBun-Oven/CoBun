@@ -13,7 +13,7 @@ export function serveWorkspaceShell(
   res: ServerResponse,
   url: URL,
   host: string,
-  options: Pick<WebUiOptions, "cwd" | "config">,
+  options: Pick<WebUiOptions, "cwd" | "config" | "workspaceMode" | "allowProjects">,
 ): boolean {
   if (req.method !== "GET") return false;
   if (url.pathname === "/") {
@@ -24,9 +24,10 @@ export function serveWorkspaceShell(
       renderWebUiPage(
         options.config.language,
         !nativeBrowser,
-        options.cwd === chatDirectory(),
+        options.workspaceMode === "chat" || options.cwd === chatDirectory(),
         chatDirectory(),
         Boolean(req.headers["user-agent"]?.includes("CoBunDesktop/1")),
+        options.allowProjects === false,
       ),
       host,
     );

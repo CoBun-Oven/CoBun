@@ -5,6 +5,8 @@ import { Command, Option } from "commander";
 import picocolors from "picocolors";
 import { migrateUserData, redactSecrets, resolveCobunEnvironment } from "@cobun-oven/shared";
 import { parseExecMaxTurns, readExecPrompt } from "./commands/execInput.js";
+import { runLocalChat } from "./runtime/LocalChat.js";
+import { chatDirectory } from "./runtime/ChatWorkspace.js";
 import { runInit } from "./commands/init.js";
 import { runConfig } from "./commands/config.js";
 import { runDoctor } from "./commands/doctor.js";
@@ -1001,6 +1003,7 @@ program
   .description("start CoBun as a browser-first local coding workspace")
   .option("--port <port>", "preferred loopback port (default: 6047)")
   .option("--cwd <path>", "open a specific project directory")
+  .option("--chat", "start standalone Chat without a project folder")
   .option(
     "--open",
     "open the authenticated workspace in Safari on macOS",
@@ -1032,7 +1035,18 @@ program
       direct: true,
       fullAccess: !!options.yes,
     });
+    const chatPath = resolve(chatDirectory());
     const requestedCwd = resolve(localOptions.cwd || process.cwd());
+    if (localOptions.chat || requestedCwd === chatPath) {
+      await runLocalChat({
+        port,
+        open: localOptions.open === true,
+        browser: localOptions.browser === true,
+        allowProjects: !localOptions.chat || Boolean(process.env.COBUN_DESKTOP_CHAT_DIRECTORY),
+        overrides,
+      });
+      return;
+    }
     if (!existsSync(requestedCwd) || !statSync(requestedCwd).isDirectory()) {
       throw new Error(
         `Web UI project directory does not exist: ${requestedCwd}`,

@@ -40,8 +40,6 @@ import type { SharedUsageBudget } from "./SessionUsageLedger.js";
 export interface AgentLoopOptions {
   /** Shared admission pool; orchestrated children always create fresh sessions. */
   sharedBudget?: SharedUsageBudget;
-  /** General conversations have no project tools, hooks, or code context. */
-  workspaceMode?: "chat" | "task";
   modelOverride?: string;
   /** Optional profile-level reasoning preference, normalized per model family. */
   thinkingEffort?: ReasoningEffort;

@@ -1,7 +1,7 @@
 import { fork } from "node:child_process";
 
 // Deliver the authenticated URL on a private pipe, independent of terminal output.
-const child = fork(process.argv[2], ["webui", "--no-open", "--port", "0", "--cwd", process.cwd()], {
+const child = fork(process.argv[2], ["webui", "--chat", "--no-open", "--port", "0"], {
   stdio: ["ignore", "ignore", "ignore", "ipc"],
   env: { ...process.env, COBUN_DESKTOP_CHAT_DIRECTORY: process.cwd() },
 });

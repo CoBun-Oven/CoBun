@@ -48,8 +48,8 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   onShortcutKeydown(elements.prompt, (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
-      if (state.busy) void queuePrompt(elements.prompt.value, event.ctrlKey || event.metaKey ? 'steer' : 'follow_up');
-      else elements.composer.requestSubmit();
+      if (!state.busy) elements.composer.requestSubmit();
+      else if (document.body.dataset.mode !== 'chat') void queuePrompt(elements.prompt.value, event.ctrlKey || event.metaKey ? 'steer' : 'follow_up');
     }
   });
   elements.attachmentButton.addEventListener('click', () => elements.attachmentInput.click());

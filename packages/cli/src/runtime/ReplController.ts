@@ -1,5 +1,4 @@
 import { dataRelativePath } from "@cobun-oven/shared";
-import { chatDirectory } from "./ChatWorkspace.js";
 import { createBrowserToolRegistry } from "./browser/CoBunBrowserTools.js";
 import {
   AgentLoop,
@@ -501,7 +500,6 @@ export class ReplController {
       }
     }
 
-    const generalChat = this.webUiOnly !== undefined && chatDirectory() === this.cwd;
     const loop = AgentLoop.initialize(
       this.cwd,
       this.config,
@@ -516,15 +514,11 @@ export class ReplController {
         // Budget, cancellation, progress, and the configured hard ceiling remain.
         autoContinueRunaway: isFullAccessEnabled(this.config),
         thinkingEffort: this.agentProfile?.effort,
-        workspaceMode: generalChat ? "chat" : "task",
-        disableMcp: generalChat,
         allowedTools: this.agentProfile?.allowedTools,
         disallowedTools: this.agentProfile?.disallowedTools,
         forcedSkills: this.agentProfile?.skills,
         memoryMode: this.agentProfile?.memory,
-        systemPromptOverride: generalChat
-          ? "You are CoBun. Chat naturally. For tasks on project files, ask the user to open a project using the sidebar."
-          : this.agentProfile?.systemPrompt,
+        systemPromptOverride: this.agentProfile?.systemPrompt,
         modelOverride: this.agentProfile?.model,
         profileHooks: this.agentProfile?.hooks,
         mcpServers: this.agentProfile?.mcpServers,

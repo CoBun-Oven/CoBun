@@ -1087,9 +1087,9 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.contextPickerButton.disabled = state.busy || !ready;
     elements.buildPlanButton.disabled = state.busy || !ready;
     elements.parallelImproveButton.disabled = state.busy || !ready;
-    elements.queueButton.hidden = !state.busy;
+    elements.queueButton.hidden = !state.busy || document.body.dataset.mode === 'chat';
     elements.queueButton.disabled = !ready || !hasPrompt || state.stopping || state.queueSubmitting || state.promptQueue.length >= 12;
-    elements.steerButton.hidden = !state.busy || !hasPrompt;
+    elements.steerButton.hidden = elements.queueButton.hidden || !hasPrompt;
     elements.steerButton.disabled = elements.queueButton.disabled;
     elements.denyApprovalButton.disabled = elements.approveApprovalButton.disabled = !ready || Boolean(state.approvalSubmitting);
     elements.sendButton.disabled = state.busy

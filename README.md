@@ -73,6 +73,12 @@ The first CoBun command moves the original per-user data into `~/.cobun`
 when the new directory is absent. Existing projects can continue using
 their current configuration, instructions, and state directories.
 
+### Standalone Chat
+
+Run `cobun webui --chat` for a local conversation page that starts without a
+project. The macOS desktop app uses the same Chat runtime and also offers a
+Task workspace for projects. Both use your configured model provider.
+
 ## One runtime, four ways to work
 
 | Surface     | Start with               | Use it for                                                   |

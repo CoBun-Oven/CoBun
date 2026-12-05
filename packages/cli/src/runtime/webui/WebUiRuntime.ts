@@ -305,7 +305,13 @@ export class CoBunWebUiRuntime {
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/skills") {
-      sendJson(res, 200, await collectWebUiSkills(options));
+      sendJson(
+        res,
+        200,
+        options.workspaceMode === "chat"
+          ? { skills: [], diagnostics: [] }
+          : await collectWebUiSkills(options),
+      );
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/trace") {
@@ -335,7 +341,9 @@ export class CoBunWebUiRuntime {
         sendJson(res, 400, { error: "Invalid completion query." });
         return;
       }
-      const candidates = await this.getCompletionCandidates(options);
+      const candidates = options.workspaceMode === "chat"
+        ? { files: [], commands: [], commandDetails: [] }
+        : await this.getCompletionCandidates(options);
       const normalizedQuery = query.data.trim().toLowerCase();
       sendJson(res, 200, {
         files: filterWebUiCompletionFiles(candidates.files, query.data),
@@ -384,6 +392,11 @@ export class CoBunWebUiRuntime {
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/capability") {
+      if (options.workspaceMode === "chat")
+        return sendJson(res, 409, {
+          ok: false,
+          message: "Project capabilities are configured in Task.",
+        });
       await this.handleCapability(req, res, options);
       return;
     }
