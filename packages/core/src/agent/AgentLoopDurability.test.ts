@@ -14,6 +14,7 @@ import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import type { ModelProvider, ModelEvent, CoBunToolCall } from "@cobun-oven/model-providers";
 import { ToolRegistry } from "@cobun-oven/tools";
 import { SessionManager } from "@cobun-oven/session";
+import type { StepRunner } from "./StepRunner.js";
 
 const workspaces: string[] = [];
 const agentLoops = createAgentLoopFixture();
@@ -302,6 +303,9 @@ describe("agent durable tool boundary", () => {
       const setup = fixture(calls, registry);
       const loop = setup.loop;
       const outcome = await loop.run();
+      // Cancellation can return before the other in-process tool settles.
+      // Drain it before disposal so the workspace is safe to remove on Windows.
+      await (loop as unknown as { stepRunner: StepRunner }).stepRunner.whenIdle();
       expect(outcome.status).toBe("aborted");
       await loop.dispose();
       const saved = new SessionManager(setup.cwd, setup.config.session.path).getSessionStore();
