@@ -1,3 +1,4 @@
+import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import {
   mockModule,
   describe,
@@ -31,6 +32,7 @@ const HUNK_FLOW_TIMEOUT_MS = process.env.CI && process.platform === "win32" ? 60
 vi.setConfig({ testTimeout: HUNK_FLOW_TIMEOUT_MS });
 
 describe("AgentLoop Hunk Acceptance Flow", () => {
+  const agentLoops = createAgentLoopFixture();
   const testDir = path.resolve(process.cwd(), "hunk-test-temp");
   const testFile = path.join(testDir, "test.txt");
 
@@ -144,7 +146,8 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
     fs.writeFileSync(testFile, "line1\nline2\nline3\nline4\nline5", "utf8");
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await agentLoops.dispose();
     if (fs.existsSync(testDir)) {
       fs.rmSync(testDir, { recursive: true, force: true });
     }
@@ -154,7 +157,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
   it("should accept all changes when user selects yes", async () => {
     const askSelectSpy = vi.spyOn(Prompt, "askSelect").mockResolvedValue("yes");
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       createMockProvider(),
@@ -172,7 +175,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
   it("should reject and rollback changes when user selects no", async () => {
     const askSelectSpy = vi.spyOn(Prompt, "askSelect").mockResolvedValue("no");
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       createMockProvider(),
@@ -201,7 +204,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
         .spyOn(Prompt, "askMultiSelect")
         .mockResolvedValue(["0"]);
 
-      const loop = AgentLoop.initialize(
+      const loop = agentLoops.initialize(
         testDir,
         { ...dummyConfig, language },
         createMockProvider(),
@@ -258,7 +261,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
       },
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       xmlMockProvider,
@@ -297,7 +300,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
       },
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       srMockProvider,

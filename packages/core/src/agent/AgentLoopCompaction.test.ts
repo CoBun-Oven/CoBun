@@ -1,3 +1,4 @@
+import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import {
   afterEach,
   describe,
@@ -16,14 +17,15 @@ import type {
   CoBunMessage,
   CoBunToolDefinition,
 } from "@cobun-oven/model-providers";
-import { AgentLoop } from "./AgentLoop.js";
 import { isContextWindowError, isOutputTokenLimitError } from "./ContextWindowManager.js";
 import { VOLATILE_CONTEXT_MESSAGE_KIND } from "./MessageBuilder.js";
 
 describe("AgentLoop model-aware context compaction", () => {
+  const agentLoops = createAgentLoopFixture();
   const workspaces: string[] = [];
 
-  afterEach(() => {
+  afterEach(async () => {
+    await agentLoops.dispose();
     for (const workspace of workspaces.splice(0)) {
       rmSync(workspace, { recursive: true, force: true });
     }
@@ -81,7 +83,7 @@ describe("AgentLoop model-aware context compaction", () => {
       showDiff: vi.fn(),
     };
     return {
-      loop: AgentLoop.initialize(cwd, config, provider, "test", interaction, {
+      loop: agentLoops.initialize(cwd, config, provider, "test", interaction, {
         disableStatusBar: true,
       }),
       interaction,
@@ -199,7 +201,7 @@ describe("AgentLoop model-aware context compaction", () => {
       chat: vi.fn(),
     };
     await loop.dispose();
-    const resumed = AgentLoop.initialize(
+    const resumed = agentLoops.initialize(
       workspace,
       config,
       provider,

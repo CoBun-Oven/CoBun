@@ -111,6 +111,7 @@ describe("initializeAgentSession background-task ownership", () => {
         .some((event) => event.type === "background_task_completed"),
     ).toBe(false);
     await bootstrap.backgroundTasks.dispose();
+    bootstrap.sessionManager.releaseOwnership();
   });
 
   it("keeps workspace background tasks alive across session switches", async () => {

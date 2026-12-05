@@ -1,3 +1,4 @@
+import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import {
   existsSync,
   mkdirSync,
@@ -19,7 +20,7 @@ import {
 } from "../../../../scripts/testing/support.mjs";
 import { applyPermissionModePreset, DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
 import type { ModelProvider } from "@cobun-oven/model-providers";
-import { AgentLoop, type UserInteraction } from "./AgentLoop.js";
+import type { AgentLoop, UserInteraction } from "./AgentLoop.js";
 import { Prompt } from "@cobun-oven/tui";
 import { createDefaultToolRegistry, type CoBunTool, type ToolContext } from "@cobun-oven/tools";
 import { z } from "zod";
@@ -71,6 +72,7 @@ function createConfig(): CoBunConfig {
 }
 
 describe("AgentLoop run outcome", () => {
+  const agentLoops = createAgentLoopFixture();
   let cwd: string;
   let output: string[];
   let interaction: UserInteraction;
@@ -86,7 +88,8 @@ describe("AgentLoop run outcome", () => {
     };
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await agentLoops.dispose();
     rmSync(cwd, {
       recursive: true,
       force: true,
@@ -108,7 +111,7 @@ describe("AgentLoop run outcome", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -140,7 +143,7 @@ describe("AgentLoop run outcome", () => {
       }),
       chat: vi.fn<ModelProvider["chat"]>(),
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -186,7 +189,7 @@ describe("AgentLoop run outcome", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -224,7 +227,7 @@ describe("AgentLoop run outcome", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -262,7 +265,7 @@ describe("AgentLoop run outcome", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -315,7 +318,7 @@ describe("AgentLoop run outcome", () => {
     };
     const config = createConfig();
     config.agent.maxIterations = 1;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -367,7 +370,7 @@ describe("AgentLoop run outcome", () => {
     const config = createConfig();
     config.agent.maxIterations = 8;
     const askApproval = vi.fn(async () => false);
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -414,7 +417,7 @@ describe("AgentLoop run outcome", () => {
     config.agent.maxIterations = 8;
     applyPermissionModePreset(config, "auto");
     const askApproval = vi.fn(async () => false);
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -461,7 +464,7 @@ describe("AgentLoop run outcome", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -497,7 +500,7 @@ describe("AgentLoop run outcome", () => {
       capabilities,
       chat: vi.fn<ModelProvider["chat"]>(),
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -577,7 +580,7 @@ describe("AgentLoop run outcome", () => {
       mode: "auto",
       requireApprovalForBash: false,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -667,7 +670,7 @@ describe("AgentLoop run outcome", () => {
     const askApproval = vi
       .spyOn(Prompt, "askApproval")
       .mockRejectedValue(new Error("Terminal prompt must not be opened."));
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -732,7 +735,7 @@ describe("AgentLoop run outcome", () => {
     const askApproval = vi.fn(async () => {
       throw new Error("Full Access must not request tool approval.");
     });
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -807,7 +810,7 @@ describe("AgentLoop run outcome", () => {
     config.tools.bash.enabled = true;
     config.context.autoRepair = false;
     expect(applyPermissionModePreset(config, "auto")).toEqual({ ok: true });
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -871,7 +874,7 @@ describe("AgentLoop run outcome", () => {
     };
     const registry = createDefaultToolRegistry();
     registry.register(verificationTool, { replace: true });
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -969,7 +972,7 @@ describe("AgentLoop run outcome", () => {
     const config = createConfig();
     config.tools.bash.enabled = true;
     expect(applyPermissionModePreset(config, "auto")).toEqual({ ok: true });
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -1015,7 +1018,7 @@ describe("AgentLoop run outcome", () => {
     };
     const config = createConfig();
     config.tools.bash.enabled = true;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -1082,7 +1085,7 @@ describe("AgentLoop run outcome", () => {
       requireApprovalForWrite: false,
       requireApprovalForBash: false,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -1166,7 +1169,7 @@ describe("AgentLoop run outcome", () => {
       requireApprovalForWrite: false,
       requireApprovalForBash: false,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -1208,7 +1211,7 @@ describe("AgentLoop run outcome", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,

@@ -1,3 +1,4 @@
+import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import {
   afterEach,
   describe,
@@ -13,10 +14,12 @@ import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import type { ModelProvider, ModelEvent, CoBunToolCall } from "@cobun-oven/model-providers";
 import { ToolRegistry } from "@cobun-oven/tools";
 import { SessionManager } from "@cobun-oven/session";
-import { AgentLoop } from "./AgentLoop.js";
 
 const workspaces: string[] = [];
-afterEach(() => {
+const agentLoops = createAgentLoopFixture();
+
+afterEach(async () => {
+  await agentLoops.dispose();
   for (const cwd of workspaces.splice(0))
     rmSync(cwd, { recursive: true, force: true });
 });
@@ -63,7 +66,7 @@ function fixture(
     showText: vi.fn(),
     showDiff: vi.fn(),
   };
-  const loop = AgentLoop.initialize(
+  const loop = agentLoops.initialize(
     cwd,
     config,
     provider,

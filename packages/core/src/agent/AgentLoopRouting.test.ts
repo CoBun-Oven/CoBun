@@ -1,3 +1,4 @@
+import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import {
   describe,
   it,
@@ -6,7 +7,6 @@ import {
   beforeEach,
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
-import { AgentLoop } from "./AgentLoop.js";
 import { buildCompactionSummary } from "./ContextWindowManager.js";
 import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
 import { ModelProvider } from "@cobun-oven/model-providers";
@@ -17,6 +17,7 @@ import fs from "fs";
 import path from "path";
 
 describe("AgentLoop Fin Heuristic Routing", () => {
+  const agentLoops = createAgentLoopFixture();
   const testDir = path.resolve(process.cwd(), "routing-test-temp");
 
   const dummyConfig: CoBunConfig = {
@@ -78,8 +79,9 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     }
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers();
+    await agentLoops.dispose();
     if (fs.existsSync(testDir)) {
       fs.rmSync(testDir, {
         recursive: true,
@@ -104,7 +106,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       capabilities: capableProviderDefaults(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,
@@ -139,7 +141,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       capabilities: capableProviderDefaults(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,
@@ -171,7 +173,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       chat: chatMock,
       capabilities: capableProviderDefaults(),
     } as any;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -203,7 +205,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       chat: chatMock,
       capabilities: capableProviderDefaults(),
     } as any;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,
@@ -244,7 +246,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
         promptCaching: true,
       }),
     } as any;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,
@@ -269,7 +271,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       chat: vi.fn(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -290,7 +292,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       chat: vi.fn(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -310,7 +312,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       ...dummyConfig,
       agent: { maxIterations: 200 },
     } as any;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       config,
       { id: "openai", chat: vi.fn() } as any,
@@ -434,7 +436,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       }),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -521,7 +523,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       capabilities: capableProviderDefaults(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,
@@ -566,7 +568,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       capabilities: capableProviderDefaults(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,
@@ -603,7 +605,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       capabilities: capableProviderDefaults(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -653,7 +655,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       capabilities: capableProviderDefaults(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,
@@ -729,7 +731,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       chat: chatMock,
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -785,7 +787,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       capabilities: capableProviderDefaults(),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -841,7 +843,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       }),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -886,7 +888,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       chat: chatMock,
       capabilities: capableProviderDefaults(),
     } as any;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,
@@ -939,7 +941,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
       }),
     } as any;
 
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       {
         ...dummyConfig,
@@ -998,7 +1000,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
         promptCaching: true,
       }),
     } as any;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       testDir,
       dummyConfig,
       mockProvider,

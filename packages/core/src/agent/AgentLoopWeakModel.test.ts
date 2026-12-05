@@ -1,3 +1,4 @@
+import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import {
@@ -10,7 +11,7 @@ import {
 } from "../../../../scripts/testing/support.mjs";
 import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
 import type { ModelChatInput, ModelProvider } from "@cobun-oven/model-providers";
-import { AgentLoop, type UserInteraction } from "./AgentLoop.js";
+import type { UserInteraction } from "./AgentLoop.js";
 
 /**
  * Offline weak-model regression suite.
@@ -74,6 +75,7 @@ function textOf(input: ModelChatInput): string {
 }
 
 describe("AgentLoop weak-model harness regressions", () => {
+  const agentLoops = createAgentLoopFixture();
   let cwd: string;
   let output: string[];
   let interaction: UserInteraction;
@@ -91,7 +93,8 @@ describe("AgentLoop weak-model harness regressions", () => {
     };
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await agentLoops.dispose();
     rmSync(cwd, {
       recursive: true,
       force: true,
@@ -151,7 +154,7 @@ describe("AgentLoop weak-model harness regressions", () => {
     };
     const config = createConfig();
     config.tools.bash.enabled = true;
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       config,
       provider,
@@ -197,7 +200,7 @@ describe("AgentLoop weak-model harness regressions", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -249,7 +252,7 @@ describe("AgentLoop weak-model harness regressions", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -282,7 +285,7 @@ describe("AgentLoop weak-model harness regressions", () => {
         yield { type: "error", error: new Error("HTTP 503 upstream temporarily unavailable") };
       },
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,
@@ -331,7 +334,7 @@ describe("AgentLoop weak-model harness regressions", () => {
       capabilities,
       chat,
     };
-    const loop = AgentLoop.initialize(
+    const loop = agentLoops.initialize(
       cwd,
       createConfig(),
       provider,

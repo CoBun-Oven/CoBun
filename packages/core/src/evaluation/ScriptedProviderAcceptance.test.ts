@@ -27,6 +27,7 @@ describe("offline scripted provider acceptance catalog", () => {
     async (fixture) => {
       mkdirSync(processTestRoot, { recursive: true });
       const cwd = mkdtempSync(join(processTestRoot, "scripted-acceptance-"));
+      let loop: AgentLoop | undefined;
       try {
         materializeWorkspace(cwd, fixture);
         const provider = new ScriptedModelProvider(fixture.providerScenario);
@@ -36,7 +37,7 @@ describe("offline scripted provider acceptance catalog", () => {
           showText: (text) => transcript.push(text),
           showDiff: () => undefined,
         };
-        const loop = AgentLoop.initialize(
+        loop = AgentLoop.initialize(
           cwd,
           config(fixture.providerScenario.provider.id),
           provider,
@@ -75,6 +76,7 @@ describe("offline scripted provider acceptance catalog", () => {
           expect(visibleTranscript).toContain(fragment);
         }
       } finally {
+        await loop?.dispose();
         rmSync(cwd, {
           recursive: true,
           force: true,
