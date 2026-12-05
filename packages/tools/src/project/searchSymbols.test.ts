@@ -23,8 +23,8 @@ describe("SearchSymbolsTool tests", () => {
   });
 
   it("should search matching symbols from the index file", async () => {
-    const orbitDir = join(tempDir, ".orbit");
-    mkdirSync(orbitDir, { recursive: true });
+    const cobunDir = join(tempDir, ".cobun");
+    mkdirSync(cobunDir, { recursive: true });
 
     const indexContent = {
       files: {
@@ -44,7 +44,7 @@ describe("SearchSymbolsTool tests", () => {
     };
 
     writeFileSync(
-      join(orbitDir, "symbols.json"),
+      join(cobunDir, "symbols.json"),
       JSON.stringify(indexContent, null, 2),
       "utf8",
     );
@@ -87,10 +87,10 @@ describe("SearchSymbolsTool tests", () => {
   });
 
   it("validates index entries and skips paths outside the workspace", async () => {
-    const orbitDir = join(tempDir, ".orbit");
-    mkdirSync(orbitDir, { recursive: true });
+    const cobunDir = join(tempDir, ".cobun");
+    mkdirSync(cobunDir, { recursive: true });
     writeFileSync(
-      join(orbitDir, "symbols.json"),
+      join(cobunDir, "symbols.json"),
       JSON.stringify({
         files: {
           "../outside.ts": {
@@ -124,10 +124,10 @@ describe("SearchSymbolsTool tests", () => {
   });
 
   it("rejects malformed symbol index payloads", async () => {
-    const orbitDir = join(tempDir, ".orbit");
-    mkdirSync(orbitDir, { recursive: true });
+    const cobunDir = join(tempDir, ".cobun");
+    mkdirSync(cobunDir, { recursive: true });
     writeFileSync(
-      join(orbitDir, "symbols.json"),
+      join(cobunDir, "symbols.json"),
       JSON.stringify({
         files: {
           "src/invalid.ts": {
@@ -151,9 +151,9 @@ describe("SearchSymbolsTool tests", () => {
   });
 
   it("degrades gracefully when the symbol index is not valid JSON", async () => {
-    const orbitDir = join(tempDir, ".orbit");
-    mkdirSync(orbitDir, { recursive: true });
-    writeFileSync(join(orbitDir, "symbols.json"), "{not-json", "utf8");
+    const cobunDir = join(tempDir, ".cobun");
+    mkdirSync(cobunDir, { recursive: true });
+    writeFileSync(join(cobunDir, "symbols.json"), "{not-json", "utf8");
 
     const result = await new SearchSymbolsTool().execute(
       { query: "Anything" },

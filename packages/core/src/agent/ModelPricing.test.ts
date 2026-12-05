@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG, ModelPriceSchema } from "@orbit-build/config";
+import { DEFAULT_CONFIG, ModelPriceSchema } from "@cobun-oven/config";
 import { resolveScheduledModelPrice } from "./ModelPricing.js";
 
 describe("model pricing schedules", () => {

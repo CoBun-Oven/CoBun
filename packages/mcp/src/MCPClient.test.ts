@@ -291,8 +291,8 @@ rl.on('line', (line) => {
       expect(tools).toHaveLength(1);
       expect(tools[0].name).toBe("hello");
 
-      const res = await client.callTool("hello", { name: "Orbit" });
-      expect(res.content[0].text).toBe("Hello, Orbit!");
+      const res = await client.callTool("hello", { name: "CoBun" });
+      expect(res.content[0].text).toBe("Hello, CoBun!");
 
       const controller = new AbortController();
       const pending = client.callTool(
@@ -537,7 +537,7 @@ rl.on('line', (line) => {
   it("supports the durable MCP task lifecycle over stdio", async () => {
     const taskServerPath = path.join(
       process.cwd(),
-      `.orbit-mcp-task-server-${process.pid}.cjs`,
+      `.cobun-mcp-task-server-${process.pid}.cjs`,
     );
     const taskServerCode = `
 const readline = require('readline');
@@ -601,7 +601,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   it("answers server-initiated elicitation through an explicit host handler", async () => {
     const interactionServerPath = path.join(
       process.cwd(),
-      `.orbit-mcp-interaction-server-${process.pid}.cjs`,
+      `.cobun-mcp-interaction-server-${process.pid}.cjs`,
     );
     const interactionServerCode = `
 const readline = require('readline');

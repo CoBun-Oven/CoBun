@@ -7,7 +7,7 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 import { z } from "zod";
-import type { ModelApiFormat, ModelChatInput, ModelEvent, OrbitToolCall } from "../types.js";
+import type { ModelApiFormat, ModelChatInput, ModelEvent, CoBunToolCall } from "../types.js";
 import { DeepSeekProvider } from "./DeepSeekProvider.js";
 
 const originalFetch = global.fetch;
@@ -20,7 +20,7 @@ const formats: ModelApiFormat[] = [
   "responses",
   "anthropic",
 ];
-const calls: OrbitToolCall[] = [
+const calls: CoBunToolCall[] = [
   { id: "call-first", name: "read_file", arguments: "{}" },
 ];
 const request = (stream: boolean): ModelChatInput => ({
@@ -53,7 +53,7 @@ const sse = (events: unknown[]) =>
 function wireResponse(
   format: ModelApiFormat,
   stream: boolean,
-  batch: OrbitToolCall[],
+  batch: CoBunToolCall[],
   truncated = false,
   omitTerminal = false,
 ): Response {

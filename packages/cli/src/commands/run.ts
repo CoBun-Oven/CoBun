@@ -6,17 +6,17 @@ import {
   discoverAgentProfiles,
   resolveAgentProfile,
   MAX_AGENT_MAX_ITERATIONS,
-  type OrbitConfig,
-} from "@orbit-build/config";
+  type CoBunConfig,
+} from "@cobun-oven/config";
 import {
   AgentLoop,
   UserInteraction,
   Orchestrator,
   eventBus,
-  ORBIT_EVENT_SCHEMA_VERSION,
+  COBUN_EVENT_SCHEMA_VERSION,
   type AgentLoopRunOutcome,
-} from "@orbit-build/core";
-import { Prompt, DiffView, Renderer, StatusBar } from "@orbit-build/tui";
+} from "@cobun-oven/core";
+import { Prompt, DiffView, Renderer, StatusBar } from "@cobun-oven/tui";
 import picocolors from "picocolors";
 import {
   previousCodePointIndex,
@@ -26,9 +26,9 @@ import {
 } from "../tui/FullscreenTui.js";
 import { ReplController } from "../runtime/ReplController.js";
 import { createProviderFromConfig } from "../runtime/ProviderFactory.js";
-import { redactSecrets } from "@orbit-build/shared";
-import type { ModelProvider } from "@orbit-build/model-providers";
-import { ProjectRegistry } from "@orbit-build/session";
+import { redactSecrets } from "@cobun-oven/shared";
+import type { ModelProvider } from "@cobun-oven/model-providers";
+import { ProjectRegistry } from "@cobun-oven/session";
 import { readLocalRuntimeState, type LocalRuntimeState } from "../runtime/LocalRuntimeState.js";
 
 export { previousCodePointIndex, nextCodePointIndex, parseMouseWheelDirection };
@@ -142,7 +142,7 @@ export function getExplicitAgentProfileOverride(
 
 /** Restore a compatible persisted provider/model pair after config loading. */
 export function applyStoredRuntimeSelection(
-  config: OrbitConfig,
+  config: CoBunConfig,
   localState: LocalRuntimeState,
   cliOverrides: unknown,
 ): void {
@@ -205,7 +205,7 @@ export interface RunAgentOptions {
 
 /** Resolve non-blocking loop checkpoints without approving individual tools. */
 export function shouldAutoContinueRunaway(
-  config: OrbitConfig,
+  config: CoBunConfig,
   options?: RunAgentOptions,
 ): boolean {
   return isFullAccessEnabled(config) || options?.autoContinueRunaway === true;
@@ -516,7 +516,7 @@ function configureJsonlOutput(): () => void {
     const sanitized = sanitizeJsonlEvent(event);
     originalLog(
       JSON.stringify({
-        schemaVersion: ORBIT_EVENT_SCHEMA_VERSION,
+        schemaVersion: COBUN_EVENT_SCHEMA_VERSION,
         sequence: ++sequence,
         timestamp: new Date().toISOString(),
         ...(isRecord(sanitized) ? sanitized : { type: "unknown", payload: {} }),

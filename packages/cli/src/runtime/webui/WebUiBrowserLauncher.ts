@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { release } from "node:os";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@orbit-build/shared";
+import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
 import { sanitizeLocalWebUiUrl } from "./WebUiSecurity.js";
 
 const execFileAsync = promisify(execFile);
@@ -21,7 +21,7 @@ export interface WebUiBrowserLauncherOptions {
 }
 
 /** A local Aqua session on macOS 14+ can run the packaged WebKit host. */
-export function supportsOrbitBrowser(
+export function supportsCoBunBrowser(
   platform = process.platform,
   kernel = release(),
   env = process.env,

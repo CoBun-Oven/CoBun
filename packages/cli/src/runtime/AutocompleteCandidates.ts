@@ -1,8 +1,9 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, readdirSync } from "fs";
 import { homedir } from "os";
 import { dirname, join, resolve } from "path";
 import { z } from "zod";
-import type { OrbitLanguage } from "@orbit-build/config";
+import type { CoBunLanguage } from "@cobun-oven/config";
 import { loadCustomCommands } from "../commands/customCommands.js";
 import {
   BUILTIN_SLASH_COMMANDS,
@@ -13,7 +14,7 @@ import {
   findMatchingPaths,
   readBoundedRegularFileAsync,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 const AUTOCOMPLETE_SYMBOL_INDEX_MAX_BYTES = 256 * 1024 * 1024;
 
@@ -35,7 +36,7 @@ const symbolIndexSchema = z.object({
 });
 
 export interface AutocompleteConfig {
-  language?: OrbitLanguage;
+  language?: CoBunLanguage;
   context?: {
     ignore?: string[];
   };
@@ -117,7 +118,7 @@ export async function getAutocompleteCandidates(
   }
 
   try {
-    const indexPath = join(cwd, ".orbit", "symbols.json");
+    const indexPath = dataPath(cwd, "symbols.json");
     if (existsSync(indexPath)) {
       const raw = await readBoundedRegularFileAsync(
         indexPath,
@@ -140,7 +141,7 @@ export async function getAutocompleteCandidates(
   try {
     const sessionDir = resolveSafePath(
       cwd,
-      config.session?.path ?? ".orbit/sessions",
+      config.session?.path ?? ".cobun/sessions",
     );
     if (existsSync(sessionDir)) {
       for (const dir of readdirSync(sessionDir)) {

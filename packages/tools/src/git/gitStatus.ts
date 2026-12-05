@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { execa } from "execa";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@orbit-build/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@cobun-oven/shared";
 import { buildToolChildEnvironment } from "../runtime/toolEnvironment.js";
 
 export const GitStatusInputSchema = z.object({});
 
 export type GitStatusInput = z.infer<typeof GitStatusInputSchema>;
 
-export class GitStatusTool implements OrbitTool<GitStatusInput, string> {
+export class GitStatusTool implements CoBunTool<GitStatusInput, string> {
   name = "git_status";
   description = "Show working tree status of git files (short format).";
   inputSchema = GitStatusInputSchema;

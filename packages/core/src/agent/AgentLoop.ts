@@ -26,9 +26,9 @@ import { describeSkillActivation, skillActivationSignature } from "./SkillActiva
 import {
   isFullAccessEnabled,
   type AgentProfile,
-  type OrbitConfig,
+  type CoBunConfig,
   validateManagedRuntimeChange,
-} from "@orbit-build/config";
+} from "@cobun-oven/config";
 import {
   resolveModelCanonicalName,
   resolveModelThinkingPolicy,
@@ -38,14 +38,14 @@ import {
   type ModelChatInput,
   modelImageTokenEstimator,
   ModelApiFormat,
-  OrbitMessage,
-  OrbitContentBlock,
-  OrbitToolCall,
+  CoBunMessage,
+  CoBunContentBlock,
+  CoBunToolCall,
   TokenUsage,
-} from "@orbit-build/model-providers";
-import { PermissionEngine } from "@orbit-build/permissions";
-import { CheckpointManager, RollbackManager, type Checkpoint } from "@orbit-build/sandbox";
-import { ContextPackBuilder, SymbolIndexer, ContextPack } from "@orbit-build/context-engine";
+} from "@cobun-oven/model-providers";
+import { PermissionEngine } from "@cobun-oven/permissions";
+import { CheckpointManager, RollbackManager, type Checkpoint } from "@cobun-oven/sandbox";
+import { ContextPackBuilder, SymbolIndexer, ContextPack } from "@cobun-oven/context-engine";
 import {
   SessionManager,
   Session,
@@ -54,15 +54,15 @@ import {
   type TaskPlan,
   type TaskPlanItem,
   type QueuedAgentInput,
-} from "@orbit-build/session";
+} from "@cobun-oven/session";
 import {
   type BackgroundTaskRuntime,
   type BackgroundTaskSnapshot,
-  type OrbitTool,
+  type CoBunTool,
   type ToolResult,
   type ToolRuntimeServices,
   type ToolRegistry,
-} from "@orbit-build/tools";
+} from "@cobun-oven/tools";
 import { type UserInteraction } from "./AgentInteraction.js";
 import { AgentInputQueueController } from "./AgentInputQueueController.js";
 import { AgentRunLifecycle } from "./AgentRunLifecycle.js";
@@ -97,7 +97,7 @@ import {
   buildInheritedChildEnvironment,
   buildSanitizedChildEnvironment,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { VerificationContractManager } from "../verification/VerificationContractManager.js";
 import {
   buildSemanticCompactionSummary,
@@ -131,7 +131,7 @@ import { executeProjectCommand, type ProjectCommand } from "./ProjectCommandExec
 import { verifyEditedFile } from "./PostEditVerifier.js";
 import { resolveScheduledModelPrice } from "./ModelPricing.js";
 import { McpRuntimeManager } from "./McpRuntimeManager.js";
-import type { MCPInteractionHandlers } from "@orbit-build/mcp";
+import type { MCPInteractionHandlers } from "@cobun-oven/mcp";
 import {
   initializeAgentSession,
   createSessionCheckpointManager,
@@ -152,7 +152,7 @@ import {
 } from "./LifecycleHooks.js";
 import { executeParallelToolBatch, summarizeToolArguments } from "./ParallelToolBatchExecutor.js";
 const DEEPSEEK_CACHE_DEGRADED_HIT_RATE = 0.85;
-const DEEPSEEK_VERBOSE_CACHE_ENV = "ORBIT_DEEPSEEK_VERBOSE_CACHE";
+const DEEPSEEK_VERBOSE_CACHE_ENV = "COBUN_DEEPSEEK_VERBOSE_CACHE";
 import { reviewEditTransaction, EDIT_FILE_MAX_BYTES } from "./EditReviewTransaction.js";
 
 export interface HistoryCompactionResult extends ContextWindowStatus, HistoryCompactionStats {}
@@ -194,6 +194,27 @@ interface SessionReviewSnapshot {
     detail?: string;
   }>;
 }
+
+const CHAT_CONTEXT: ContextPack = {
+  projectInstructions: "",
+  projectIndex: {
+    root: "",
+    detectedLanguages: [],
+    frameworks: [],
+    testCommands: [],
+    lintCommands: [],
+    buildCommands: [],
+    entrypoints: [],
+    importantFiles: [],
+    ignoredFiles: [],
+    generatedAt: "",
+  },
+  relevantFiles: [],
+  recentChanges: "",
+  currentDiff: "",
+  previousErrors: "",
+  tokenBudget: { max: 0, usedEstimate: 0 },
+};
 
 export class AgentLoop {
   private state: AgentState;
@@ -397,7 +418,7 @@ export class AgentLoop {
 
   private resolvePricing(
     model: string,
-  ): OrbitConfig["pricing"][string] | undefined {
+  ): CoBunConfig["pricing"][string] | undefined {
     const cleanModel = model.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
     const pricingModel = resolveModelCanonicalName(cleanModel);
     const direct = this.config.pricing?.[pricingModel];
@@ -420,7 +441,7 @@ export class AgentLoop {
     });
     this.interaction.showText(
       picocolors.yellow(
-        `⚠ Pricing is not configured for ${cleanModel}; Orbit will report token usage and enforce the budget against known charges; the total bill may be higher. Add an entry to ~/.orbit/pricing.json to enable cost accounting.`,
+        `⚠ Pricing is not configured for ${cleanModel}; CoBun will report token usage and enforce the budget against known charges; the total bill may be higher. Add an entry to ~/.cobun/pricing.json to enable cost accounting.`,
       ),
     );
   }
@@ -448,7 +469,7 @@ export class AgentLoop {
           [
             `--- a/${filePath}`,
             `+++ b/${filePath}`,
-            `@@ Orbit detected a workspace mutation during ${source} @@`,
+            `@@ CoBun detected a workspace mutation during ${source} @@`,
           ].join("\n"),
           delta.beforeFingerprint,
           delta.afterFingerprint,
@@ -482,7 +503,7 @@ export class AgentLoop {
 
   public static initialize(
     cwd: string,
-    config: OrbitConfig,
+    config: CoBunConfig,
     provider: ModelProvider,
     task: string,
     interaction: UserInteraction,
@@ -500,7 +521,7 @@ export class AgentLoop {
 
   private constructor(
     private cwd: string,
-    private config: OrbitConfig,
+    private config: CoBunConfig,
     private provider: ModelProvider,
     private interaction: UserInteraction,
     private options: AgentLoopOptions,
@@ -592,8 +613,8 @@ export class AgentLoop {
   private appendBackgroundTaskNotification(
     tasks: BackgroundTaskSnapshot[],
     remainingRunning = 0,
-  ): OrbitMessage {
-    const message: OrbitMessage = {
+  ): CoBunMessage {
+    const message: CoBunMessage = {
       id: `msg_background_tasks_${randomUUID().replace(/-/g, "")}`,
       role: "user",
       createdAt: new Date().toISOString(),
@@ -837,7 +858,9 @@ export class AgentLoop {
 
     // Prewarm through the workspace-owned retrieval lifecycle so indexing is
     // coalesced with prompt retrieval and drained when this run finishes.
-    void this.contextBuilder.warmCodebaseRetrieval().catch(() => undefined);
+    if (this.options.workspaceMode !== "chat") {
+      void this.contextBuilder.warmCodebaseRetrieval().catch(() => undefined);
+    }
 
     const mcpWasInitialized = Boolean(this.mcpStartResult);
     await this.initializeMcp();
@@ -862,12 +885,14 @@ export class AgentLoop {
 
     try {
       if (this.state.history.length === 0) {
-        const initPack = await this.contextBuilder.build([]);
-        this.interaction.showText(
-          `● Workspace profiles: ${
-            initPack.projectIndex.detectedLanguages.join(", ")
-          } project detected.`,
-        );
+        if (this.options.workspaceMode !== "chat") {
+          const initPack = await this.contextBuilder.build([]);
+          this.interaction.showText(
+            `● Workspace profiles: ${
+              initPack.projectIndex.detectedLanguages.join(", ")
+            } project detected.`,
+          );
+        }
         this.state.history.push({
           id: `msg_user_init_${Date.now()}`,
           role: "user",
@@ -986,7 +1011,9 @@ export class AgentLoop {
 
         // Repository Tree builder (Hierarchical Summary via PageRank Repo Map)
         let repoMapText = "";
-        if (this.cachedRepoMapTextForRun !== null) {
+        if (this.options.workspaceMode === "chat") {
+          this.cachedRepoMapTextForRun = "";
+        } else if (this.cachedRepoMapTextForRun !== null) {
           repoMapText = this.cachedRepoMapTextForRun;
         } else {
           try {
@@ -1102,7 +1129,7 @@ export class AgentLoop {
         this.sessionManager.logEvent("model_routing", routingDecision);
 
         const activeModel = nextModel;
-        if (!this.cachedContextPack) {
+        if (!this.cachedContextPack && this.options.workspaceMode !== "chat") {
           // Find the initiating user message of the current turn (the last user message in history)
           let latestUserQuery = this.state.task;
           for (let i = this.state.history.length - 1; i >= 0; i--) {
@@ -1148,7 +1175,8 @@ export class AgentLoop {
           {
             allowedTools: this.options.allowedTools,
             disallowedTools: this.options.disallowedTools,
-            finalResponseOnly: Boolean(this.finalResponseOnlyReason),
+            finalResponseOnly: this.options.workspaceMode === "chat"
+              || Boolean(this.finalResponseOnlyReason),
           },
         );
         const toolDefs = toolCatalog.definitions;
@@ -1163,9 +1191,10 @@ export class AgentLoop {
         // Turn context (RAG, repo map, file excerpts) is persisted immediately
         // before the current user request so older conversation prefixes remain
         // byte-stable across future turns.
-        const projectMemory = this.options?.memoryMode === "none"
-          ? undefined
-          : this.projectMemoryStore.read();
+        const projectMemory =
+          (this.options.workspaceMode === "chat" || this.options?.memoryMode === "none")
+            ? undefined
+            : this.projectMemoryStore.read();
         const taskPlan = this.sessionManager.getTaskPlan();
         const baseSystemPrompt = this.options?.systemPromptOverride
           || Planner.makeSystemPrompt(
@@ -1180,7 +1209,7 @@ export class AgentLoop {
         const toolsPrompt = capabilities.toolCalls
           ? generateNativeToolsPrompt(toolDefs)
           : generateXMLToolsPrompt(toolDefs);
-        const contextPack = this.cachedContextPack;
+        const contextPack = this.cachedContextPack ?? CHAT_CONTEXT;
         const cacheSlab = PromptCacheSlabBuilder.build({
           cwd: this.cwd,
           provider: this.provider.id,
@@ -1319,7 +1348,7 @@ export class AgentLoop {
         let apiFormat: ModelApiFormat | undefined;
         let modelVersion: string | undefined;
         let apiFormatFallback: { from: ModelApiFormat; status: number } | undefined;
-        const toolCallsToExecute: OrbitToolCall[] = [];
+        const toolCallsToExecute: CoBunToolCall[] = [];
         const toolCallProtocolErrors = new Map<string, string>();
 
         try {
@@ -1437,7 +1466,7 @@ export class AgentLoop {
                   {
                     type: "text",
                     text: [
-                      "Orbit recovery instruction: the previous response exceeded the model's output-token allowance before its actions could be completed.",
+                      "CoBun recovery instruction: the previous response exceeded the model's output-token allowance before its actions could be completed.",
                       "Continue the same task without repeating discovery. Emit at most four tool calls in this response, keep each write bounded, and split remaining work across later turns.",
                       "Do not stop at an outline; execute the next concrete batch now.",
                     ].join(" "),
@@ -1475,7 +1504,7 @@ export class AgentLoop {
               if (compacted.changed) {
                 this.interaction.showText(
                   picocolors.yellow(
-                    `⚠ ${activeModel} rejected the context length; Orbit compacted it and is retrying (${this.contextOverflowRetriesForRun}/2).`,
+                    `⚠ ${activeModel} rejected the context length; CoBun compacted it and is retrying (${this.contextOverflowRetriesForRun}/2).`,
                   ),
                 );
                 this.showAutomaticCompactionResult(compacted);
@@ -1572,7 +1601,7 @@ export class AgentLoop {
 
         if (toolCallsToExecute.length > 1) {
           const seenToolCallIds = new Set<string>();
-          const uniqueToolCalls: OrbitToolCall[] = [];
+          const uniqueToolCalls: CoBunToolCall[] = [];
           for (const toolCall of toolCallsToExecute) {
             if (seenToolCallIds.has(toolCall.id)) {
               const message =
@@ -1669,7 +1698,7 @@ export class AgentLoop {
           }
         }
 
-        const assistantBlocks: OrbitContentBlock[] = [];
+        const assistantBlocks: CoBunContentBlock[] = [];
         if (thinkingText) {
           assistantBlocks.push({
             type: "thinking",
@@ -1684,7 +1713,7 @@ export class AgentLoop {
           assistantBlocks.push({ type: "tool_call", toolCall: tc });
         }
 
-        const assistantMsg: OrbitMessage = {
+        const assistantMsg: CoBunMessage = {
           id: `msg_asst_${Date.now()}`,
           role: "assistant",
           createdAt: new Date().toISOString(),
@@ -1819,7 +1848,7 @@ export class AgentLoop {
                 const feedbackPrompt =
                   `[Verification Failed] The changes made failed the verification contract. Details:\n\n${verifyResult.error}\n\nPlease analyze this failure, fix the codebase, and ensure it passes the verification contract.`;
 
-                const systemMsg: OrbitMessage = {
+                const systemMsg: CoBunMessage = {
                   id: `msg_validation_err_${Date.now()}`,
                   role: "user",
                   createdAt: new Date().toISOString(),
@@ -1835,7 +1864,7 @@ export class AgentLoop {
                   ),
                 );
               }
-            } else if (this.config.context.autoRepair) {
+            } else if (this.options.workspaceMode !== "chat" && this.config.context.autoRepair) {
               const testTool = this.toolRegistry.get("run_tests");
               if (testTool) {
                 this.interaction.showText(
@@ -1961,7 +1990,7 @@ ${errLog}`;
                       preferredCommand || "auto-detected runner"
                     }". Output:\n\n${errLog}\n\nPlease analyze this failure log, locate the files causing assertion or compile errors, and fix the codebase so that the tests pass successfully.`;
 
-                  const systemMsg: OrbitMessage = {
+                  const systemMsg: CoBunMessage = {
                     id: `msg_validation_err_${Date.now()}`,
                     role: "user",
                     createdAt: new Date().toISOString(),
@@ -1995,7 +2024,7 @@ ${errLog}`;
                 {
                   type: "text",
                   text: [
-                    "Orbit completion gate: files were modified, but no verification has run.",
+                    "CoBun completion gate: files were modified, but no verification has run.",
                     "Use run_tests now with the smallest relevant build, test, compile, or syntax check for the changed files.",
                     "If it fails, repair the root cause before claiming completion. Do not repeat discovery.",
                   ].join(" "),
@@ -2006,7 +2035,7 @@ ${errLog}`;
             this.sessionManager.saveHistory(this.state.history);
             this.interaction.showText(
               picocolors.yellow(
-                "\n⚠ Completion gate: modified files require a verification check before Orbit can finish.",
+                "\n⚠ Completion gate: modified files require a verification check before CoBun can finish.",
               ),
             );
             continue;
@@ -2029,7 +2058,7 @@ ${errLog}`;
         );
         try {
           const rejectInvalidToolCall = (
-            toolCall: OrbitToolCall,
+            toolCall: CoBunToolCall,
             message: string,
             risk = "read",
             startedAt = new Date().toISOString(),
@@ -2666,7 +2695,7 @@ ${errLog}`;
                 if (!fullAccess) throw error;
                 this.interaction.showText(
                   picocolors.yellow(
-                    `⚠ Full Access: checkpoint unavailable for ${targetPath}; proceeding without Orbit rollback coverage. ${
+                    `⚠ Full Access: checkpoint unavailable for ${targetPath}; proceeding without CoBun rollback coverage. ${
                       safeAgentLoopErrorMessage(error)
                     }`,
                   ),
@@ -3004,7 +3033,7 @@ ${errLog}`;
                 {
                   type: "text",
                   text: [
-                    "Orbit terminal completion contract: the trusted project finalizer succeeded.",
+                    "CoBun terminal completion contract: the trusted project finalizer succeeded.",
                     "Do not call or describe any further tools, edits, probes, builds, or verification.",
                     "Return only the concise final delivery report required by the active Skill, using the verified artifacts already present.",
                   ].join(" "),
@@ -3122,7 +3151,7 @@ ${errLog}`;
               );
             } else {
               this.interaction.showText(
-                "● No Orbit-owned changes to commit. Skipping auto-commit.",
+                "● No CoBun-owned changes to commit. Skipping auto-commit.",
               );
             }
           } finally {
@@ -3259,7 +3288,7 @@ ${errLog}`;
   ): void {
     if (!responseText && !thinkingText) return;
 
-    const content: OrbitContentBlock[] = [];
+    const content: CoBunContentBlock[] = [];
     if (thinkingText) {
       content.push({
         type: "thinking",
@@ -3303,18 +3332,18 @@ ${errLog}`;
       return {
         ok: false,
         output:
-          'Unsafe hook placeholder "{file}" is no longer supported. Read the ORBIT_FILE environment variable instead.',
+          'Unsafe hook placeholder "{file}" is no longer supported. Read the COBUN_FILE environment variable instead.',
       };
     }
 
     return this.runHookCommand(
       hookCommand,
-      { ORBIT_FILE: relativePath },
+      { COBUN_FILE: relativePath },
       this.config.tools.bash.timeoutMs,
     );
   }
 
-  private lifecycleHookConfig(): OrbitConfig["hooks"] {
+  private lifecycleHookConfig(): CoBunConfig["hooks"] {
     return this.options.profileHooks
       ? {
         ...this.config.hooks,
@@ -3335,6 +3364,7 @@ ${errLog}`;
     } catch (error: unknown) {
       return { ok: false, output: safeAgentLoopErrorMessage(error) };
     }
+    if (this.options.workspaceMode === "chat") return { ok: true, output: "" };
     const hooks = this.lifecycleHookConfig();
     return executeLifecycleHooks({
       hooks,
@@ -3511,7 +3541,7 @@ ${errLog}`;
     options: {
       mode: QueuedAgentInput["mode"];
       source: QueuedAgentInput["source"];
-      attachments?: Extract<OrbitContentBlock, { type: "image" }>[];
+      attachments?: Extract<CoBunContentBlock, { type: "image" }>[];
     },
   ): QueuedAgentInput {
     return this.inputQueue.enqueue(text, options);
@@ -3549,7 +3579,7 @@ ${errLog}`;
   /** Prepare a dequeued item while retaining its queue provenance in history. */
   public prepareQueuedUserTurn(input: QueuedAgentInput): void {
     if (input.sessionId !== this.state.sessionId) {
-      throw new Error("Queued input belongs to a different Orbit session.");
+      throw new Error("Queued input belongs to a different CoBun session.");
     }
     this.prepareUserTurn(input.text, input.attachments);
     const message = this.state.history.at(-1);
@@ -3577,7 +3607,7 @@ ${errLog}`;
     this.sessionManager.setTitle(title);
   }
 
-  public getHistory(): OrbitMessage[] {
+  public getHistory(): CoBunMessage[] {
     return this.state.history;
   }
 
@@ -3587,7 +3617,7 @@ ${errLog}`;
 
   public prepareUserTurn(
     task: string,
-    attachments: Extract<OrbitContentBlock, { type: "image" }>[] = [],
+    attachments: Extract<CoBunContentBlock, { type: "image" }>[] = [],
     metadata?: Record<string, unknown>,
   ): void {
     this.state.task = task;
@@ -3804,7 +3834,7 @@ ${errLog}`;
     return this.usageLedger.outputTokens;
   }
 
-  public getConfig(): OrbitConfig {
+  public getConfig(): CoBunConfig {
     return this.config;
   }
 
@@ -3851,6 +3881,9 @@ ${errLog}`;
   ): Promise<void> {
     if (this.abortController) {
       throw new Error("Agent Profile changes require an idle Agent loop.");
+    }
+    if (this.options.workspaceMode === "chat") {
+      throw new Error("Agent profiles require a project in Task mode.");
     }
     const nextOptions = { ...this.options };
     const previousMcpServers = this.options.mcpServers;
@@ -3916,7 +3949,7 @@ ${errLog}`;
     return this.options?.modelOverride;
   }
 
-  /** Return model selection to Orbit's explainable fast/quality routing. */
+  /** Return model selection to CoBun's explainable fast/quality routing. */
   public clearModelOverride(): void {
     if (this.options) delete this.options.modelOverride;
     this.activeModelForRun = null;
@@ -4126,9 +4159,9 @@ ${errLog}`;
   }
 
   private runTool(
-    call: OrbitToolCall,
+    call: CoBunToolCall,
     abortSignal?: AbortSignal,
-    admittedTool?: OrbitTool,
+    admittedTool?: CoBunTool,
   ): Promise<ToolResult> {
     return runAgentToolRequest(this.stepRunner, call, {
       config: this.config,
@@ -4268,7 +4301,7 @@ ${errLog}`;
   private async compactOversizedRequest(
     model: string,
     system: string,
-    messages: OrbitMessage[],
+    messages: CoBunMessage[],
   ): Promise<HistoryCompactionResult | null> {
     const status = this.getContextWindowStatus(model);
     const systemTokens = estimateTokenCount(system);
@@ -4290,7 +4323,7 @@ ${errLog}`;
   }
 
   private async promptSchemaGuided(
-    registeredTool: OrbitTool,
+    registeredTool: CoBunTool,
     currentArgsStr: string,
   ): Promise<string | null> {
     if (this.options?.nonInteractive) return null;
@@ -4446,9 +4479,9 @@ function buildCommitContextForModel(diff: string): string {
 }
 
 export function selectProfileMcpServers(
-  configured: OrbitConfig["mcpServers"],
+  configured: CoBunConfig["mcpServers"],
   selected: string[] | undefined,
-): OrbitConfig["mcpServers"] {
+): CoBunConfig["mcpServers"] {
   if (!selected) return configured;
   const allowed = new Set(selected);
   return Object.fromEntries(

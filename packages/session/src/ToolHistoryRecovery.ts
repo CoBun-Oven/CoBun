@@ -22,7 +22,7 @@ export function recoverToolHistory(
           toolCallId,
           name,
           content:
-            "Orbit was interrupted before this tool result was durably recorded. The tool was not replayed because it may have had side effects. Inspect the workspace before retrying.",
+            "CoBun was interrupted before this tool result was durably recorded. The tool was not replayed because it may have had side effects. Inspect the workspace before retrying.",
           isError: true,
         },
       })),

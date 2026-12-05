@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import type { WebUiOptions } from "./WebUiContracts.js";
 import { projectPathKey } from "./WebUiNavigationRows.js";
 
@@ -27,7 +27,7 @@ export function projectSnapshot(cwd: string, entries: Entry[]) {
       .map(project => ({
         id: String(project.id || "").slice(0, 64),
         path: redactSecrets(project.path).slice(0, 4096),
-        name: redactSecrets(project.name || "Orbit").slice(0, 200),
+        name: redactSecrets(project.name || "CoBun").slice(0, 200),
         lastOpenedAt: typeof project.lastOpenedAt === "string"
           ? project.lastOpenedAt.slice(0, 64)
           : "",

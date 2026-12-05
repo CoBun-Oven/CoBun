@@ -20,7 +20,7 @@ describe("ScreenshotCapture", () => {
       platform: "linux",
       output: "C:/does-not-exist/capture.png",
       cwd: process.cwd(),
-      env: { ORBIT_GNOME_SCREENSHOT_PATH: "C:/missing/gnome-screenshot" },
+      env: { COBUN_GNOME_SCREENSHOT_PATH: "C:/missing/gnome-screenshot" },
       timeoutMs: 1_000,
     });
     expect(result.ok).toBe(false);

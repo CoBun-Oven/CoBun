@@ -1,6 +1,6 @@
-import { ProjectRegistry } from "@orbit-build/session";
+import { ProjectRegistry } from "@cobun-oven/session";
 import type { RunCoordinator } from "./RunCoordinator.js";
-import { selectOrbitProjectFolder } from "./ProjectFolderPicker.js";
+import { selectCoBunProjectFolder } from "./ProjectFolderPicker.js";
 import { spawn } from "child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "fs";
 import { dirname, isAbsolute, parse, resolve } from "path";
@@ -9,7 +9,7 @@ import type {
   WebUiProjectActionResult,
   WebUiProjectErrorCode,
 } from "./webui/WebUiContracts.js";
-import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@orbit-build/shared";
+import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
 import { sanitizeLocalWebUiUrl } from "./webui/WebUiSecurity.js";
 
 export interface ProjectLaunchOptions {
@@ -19,7 +19,7 @@ export interface ProjectLaunchOptions {
   startupTimeoutMs?: number;
 }
 
-export const PROJECT_WEB_UI_READY_MESSAGE = "orbit-webui-ready";
+export const PROJECT_WEB_UI_READY_MESSAGE = "cobun-webui-ready";
 
 export interface ProjectLaunchResult {
   path: string;
@@ -39,8 +39,8 @@ export class ProjectLaunchError extends Error {
   }
 }
 
-/** Validate a requested project directory and launch an isolated Orbit WebUI. */
-export async function launchOrbitProject(
+/** Validate a requested project directory and launch an isolated CoBun WebUI. */
+export async function launchCoBunProject(
   request: Extract<WebUiProjectAction, { action: "open" | "create" }>,
   options: ProjectLaunchOptions = {},
 ): Promise<ProjectLaunchResult> {
@@ -56,7 +56,7 @@ export async function launchOrbitProject(
   if (!entryPoint) {
     throw new ProjectLaunchError(
       "entrypoint_unavailable",
-      "Orbit CLI entry point is unavailable.",
+      "CoBun CLI entry point is unavailable.",
     );
   }
   if (request.action === "create") {
@@ -83,7 +83,7 @@ export async function launchOrbitProject(
   } catch (error: unknown) {
     throw new ProjectLaunchError(
       "launch_failed",
-      "Orbit project could not be started.",
+      "CoBun project could not be started.",
       { cause: error },
     );
   }
@@ -111,7 +111,7 @@ export async function launchOrbitProject(
         if (result) resolveLaunch(result);
         else
           rejectLaunch(
-            error || new Error("Orbit Web UI could not be started."),
+            error || new Error("CoBun Web UI could not be started."),
           );
       };
       const onMessage = (message: unknown) => {
@@ -123,7 +123,7 @@ export async function launchOrbitProject(
           undefined,
           new ProjectLaunchError(
             "launch_failed",
-            `Orbit project could not be opened: ${error.message}`,
+            `CoBun project could not be opened: ${error.message}`,
             { cause: error },
           ),
         );
@@ -132,7 +132,7 @@ export async function launchOrbitProject(
           undefined,
           new ProjectLaunchError(
             "startup_failed",
-            `Orbit project exited before its Web UI was ready${
+            `CoBun project exited before its Web UI was ready${
               code === null ? "." : ` (code ${code}).`
             }`,
           ),
@@ -144,7 +144,7 @@ export async function launchOrbitProject(
             undefined,
             new ProjectLaunchError(
               "startup_timeout",
-              "Timed out while starting the Orbit project.",
+              "Timed out while starting the CoBun project.",
             ),
           );
         },
@@ -199,7 +199,7 @@ function ensureProjectDirectory(projectPath: string): void {
     }
     throw new ProjectLaunchError(
       "create_failed",
-      "Orbit could not create the project folder.",
+      "CoBun could not create the project folder.",
       { cause: error },
     );
   }
@@ -225,7 +225,7 @@ function rejectFilesystemRoot(projectPath: string): void {
   if (normalized === parse(normalized).root) {
     throw new ProjectLaunchError(
       "filesystem_root",
-      "A filesystem root cannot be opened as an Orbit project.",
+      "A filesystem root cannot be opened as an CoBun project.",
     );
   }
 }
@@ -241,7 +241,7 @@ export async function handleWebUiProjectAction(
   registry = new ProjectRegistry(),
 ): Promise<WebUiProjectActionResult> {
   if (action.action === "pick") {
-    const path = await selectOrbitProjectFolder();
+    const path = await selectCoBunProjectFolder();
     return path
       ? { ok: true, path }
       : { ok: true, cancelled: true };
@@ -259,10 +259,10 @@ export async function handleWebUiProjectAction(
         : registry.archive(action.projectId);
       return ok ? { ok } : { ok, message: "Project is no longer registered." };
     }
-    const launched = await launchOrbitProject(action);
+    const launched = await launchCoBunProject(action);
     return {
       ok: true,
-      message: `Opening Orbit project: ${launched.path}`,
+      message: `Opening CoBun project: ${launched.path}`,
       url: launched.url,
     };
   } catch (error: unknown) {
@@ -273,7 +273,7 @@ export async function handleWebUiProjectAction(
         : {}),
       message: error instanceof Error
         ? error.message
-        : "Orbit could not open the selected project.",
+        : "CoBun could not open the selected project.",
     };
   } finally {
     release();

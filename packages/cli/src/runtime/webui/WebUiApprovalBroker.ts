@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
-import { eventBus } from "@orbit-build/core";
-import { redactSecrets } from "@orbit-build/shared";
+import { eventBus } from "@cobun-oven/core";
+import { redactSecrets } from "@cobun-oven/shared";
 import type { WebUiApprovalDecision, WebUiApprovalSnapshot } from "./WebUiContracts.js";
 
 const WEB_APPROVAL_TIMEOUT_MS = 10 * 60 * 1_000;

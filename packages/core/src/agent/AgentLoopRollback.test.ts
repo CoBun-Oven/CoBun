@@ -8,7 +8,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import type { Checkpoint } from "@orbit-build/sandbox";
+import type { Checkpoint } from "@cobun-oven/sandbox";
 import { AgentLoop } from "./AgentLoop.js";
 
 const temporaryDirectories: string[] = [];

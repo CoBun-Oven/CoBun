@@ -32,12 +32,12 @@ plain text for screen readers, CI logs, and terminals with unreliable color.
 main task composer explicit INSERT/NORMAL state, `Esc`/`Ctrl+[` mode switching,
 `h`/`l`, `b`/`w`, `0`/`^`/`$`, `x`, `d{w|$|d}`, `c{w|$|c}`, `D`, `C`, `u`,
 `I`, `A`, `i`, and `a`; operators are bounded to the single-line composer and
-`u` restores the most recent edit. Orbit's Ctrl/Meta shortcuts remain available
+`u` restores the most recent edit. CoBun's Ctrl/Meta shortcuts remain available
 in either mode. Embedded approval and selection prompts keep their existing
 bounded keys so a mode switch cannot change confirmation semantics.
 
 `config.tui.accessibility: screen-reader` bypasses the alternate screen, mouse
-capture, dynamic spinner, cursor-addressed redraws, and ANSI-rich output. Orbit
+capture, dynamic spinner, cursor-addressed redraws, and ANSI-rich output. CoBun
 uses its existing line-oriented REPL with a stable plain-text header, prompt,
 thinking stream, diff pager, and completion messages. The default remains
 `standard`.

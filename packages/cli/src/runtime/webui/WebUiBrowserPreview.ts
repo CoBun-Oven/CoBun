@@ -1,4 +1,4 @@
-import { supportsOrbitBrowser } from "./WebUiBrowserLauncher.js";
+import { supportsCoBunBrowser } from "./WebUiBrowserLauncher.js";
 import { renderUiIcon, type UiIcon } from "./WebUiIcon.js";
 import type { WebUiLanguage } from "./WebUiPage.js";
 
@@ -43,7 +43,7 @@ export function renderBrowserPreview(language: WebUiLanguage): string {
         <button type="submit">${t("Go", "前往", "前往")}</button>
       </form>
     </div>
-    <div id="orbitBrowserLaunchRow" class="browser-launch" data-local="${supportsOrbitBrowser()}" hidden><button class="secondary-button" id="orbitBrowserLaunch" type="button" data-error="${
+    <div id="cobunBrowserLaunchRow" class="browser-launch" data-local="${supportsCoBunBrowser()}" hidden><button class="secondary-button" id="cobunBrowserLaunch" type="button" data-error="${
       t(
         "CoBun Browser could not open. Check that the macOS browser is included in your CoBun installation.",
         "无法打开 CoBun 浏览器，请检查安装包是否包含 macOS 浏览器。",

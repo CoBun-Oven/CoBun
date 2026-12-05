@@ -14,7 +14,7 @@ import type {
   ModelProvider,
   ProviderApiFormat,
   ProviderRuntimeOptions,
-  OrbitContentBlock,
+  CoBunContentBlock,
 } from "../types.js";
 import { AnthropicCompatibleProvider } from "../anthropic-compatible/AnthropicCompatibleProvider.js";
 import { OpenAICompatibleProvider } from "../openai-compatible/OpenAICompatibleProvider.js";
@@ -94,7 +94,7 @@ export class DeepSeekProvider implements ModelProvider {
   }
 
   public estimateImageTokens(
-    image: Extract<OrbitContentBlock, { type: "image" }>,
+    image: Extract<CoBunContentBlock, { type: "image" }>,
     model: string,
   ): number {
     return getDeepSeekV4ModelProfile(model)?.vision

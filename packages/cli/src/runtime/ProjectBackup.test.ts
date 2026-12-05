@@ -32,17 +32,17 @@ describe("ProjectBackup", () => {
   beforeEach(() => {
     source = mkdtempSync(join(tmpdir(), "orbit-backup-source-"));
     destination = mkdtempSync(join(tmpdir(), "orbit-backup-target-"));
-    mkdirSync(join(source, ".orbit", "sessions", "session-1"), {
+    mkdirSync(join(source, ".cobun", "sessions", "session-1"), {
       recursive: true,
     });
-    mkdirSync(join(source, ".orbit", "cache-slabs"), { recursive: true });
+    mkdirSync(join(source, ".cobun", "cache-slabs"), { recursive: true });
     writeFileSync(
-      join(source, ".orbit", "sessions", "session-1", "session.json"),
+      join(source, ".cobun", "sessions", "session-1", "session.json"),
       '{"id":"session-1"}',
     );
-    writeFileSync(join(source, ".orbit", "memory.json"), '{"facts":[]}');
-    writeFileSync(join(source, ".orbit", "symbols.json"), "generated");
-    writeFileSync(join(source, ".orbit", "cache-slabs", "cache.json"), "x");
+    writeFileSync(join(source, ".cobun", "memory.json"), '{"facts":[]}');
+    writeFileSync(join(source, ".cobun", "symbols.json"), "generated");
+    writeFileSync(join(source, ".cobun", "cache-slabs", "cache.json"), "x");
   });
 
   afterEach(() => {
@@ -51,9 +51,9 @@ describe("ProjectBackup", () => {
   });
 
   it("exports durable project data and excludes regenerable caches", () => {
-    mkdirSync(join(source, ".orbit", ".restore-interrupted"));
+    mkdirSync(join(source, ".cobun", ".restore-interrupted"));
     writeFileSync(
-      join(source, ".orbit", ".restore-interrupted", "previous.json"),
+      join(source, ".cobun", ".restore-interrupted", "previous.json"),
       "recovery-only",
     );
     const bundle = createProjectBackup(source);
@@ -76,11 +76,11 @@ describe("ProjectBackup", () => {
     expect(result.restored).toHaveLength(2);
     expect(
       readFileSync(
-        join(destination, ".orbit", "sessions", "session-1", "session.json"),
+        join(destination, ".cobun", "sessions", "session-1", "session.json"),
         "utf8",
       ),
     ).toContain("session-1");
-    expect(existsSync(join(destination, ".orbit", "symbols.json"))).toBe(false);
+    expect(existsSync(join(destination, ".cobun", "symbols.json"))).toBe(false);
   });
 
   it("rejects tampered content before writing", () => {
@@ -89,26 +89,26 @@ describe("ProjectBackup", () => {
     expect(() => restoreProjectBackup(destination, bundle)).toThrow(
       /integrity check failed/i,
     );
-    expect(existsSync(join(destination, ".orbit"))).toBe(false);
+    expect(existsSync(join(destination, ".cobun"))).toBe(false);
   });
 
   it("refuses existing files unless force is explicit", () => {
     const bundle = createProjectBackup(source);
-    mkdirSync(join(destination, ".orbit"), { recursive: true });
-    writeFileSync(join(destination, ".orbit", "memory.json"), "keep");
+    mkdirSync(join(destination, ".cobun"), { recursive: true });
+    writeFileSync(join(destination, ".cobun", "memory.json"), "keep");
 
     expect(() => restoreProjectBackup(destination, bundle)).toThrow(/--force/);
     expect(
-      readFileSync(join(destination, ".orbit", "memory.json"), "utf8"),
+      readFileSync(join(destination, ".cobun", "memory.json"), "utf8"),
     ).toBe("keep");
 
     const result = restoreProjectBackup(destination, bundle, { force: true });
     expect(result.conflicts).toEqual(["memory.json"]);
     expect(
-      readFileSync(join(destination, ".orbit", "memory.json"), "utf8"),
+      readFileSync(join(destination, ".cobun", "memory.json"), "utf8"),
     ).toBe('{"facts":[]}');
     expect(
-      readdirSync(join(destination, ".orbit")).some((name) => name.startsWith(".restore-")),
+      readdirSync(join(destination, ".cobun")).some((name) => name.startsWith(".restore-")),
     ).toBe(false);
   });
 
@@ -116,7 +116,7 @@ describe("ProjectBackup", () => {
     const bundle = createProjectBackup(source);
     const blockedTarget = join(
       destination,
-      ".orbit",
+      ".cobun",
       "sessions",
       "session-1",
       "session.json",
@@ -126,7 +126,7 @@ describe("ProjectBackup", () => {
     expect(() => restoreProjectBackup(destination, bundle, { force: true })).toThrow(
       /regular, non-symlink file/,
     );
-    expect(existsSync(join(destination, ".orbit", "memory.json"))).toBe(false);
+    expect(existsSync(join(destination, ".cobun", "memory.json"))).toBe(false);
   });
 
   it("rejects traversal paths even if the object bypasses TypeScript", () => {
@@ -138,7 +138,7 @@ describe("ProjectBackup", () => {
   });
 
   it("rejects oversized source and serialized backup files before loading", () => {
-    const sourcePath = join(source, ".orbit", "too-large.bin");
+    const sourcePath = join(source, ".cobun", "too-large.bin");
     writeFileSync(sourcePath, "");
     truncateSync(sourcePath, 64 * 1024 * 1024 + 1);
     expect(() => createProjectBackup(source)).toThrow(/exceeds/i);
@@ -150,7 +150,7 @@ describe("ProjectBackup", () => {
   });
 
   it("bounds pathological backup directory depth", () => {
-    let directory = join(source, ".orbit", "deep");
+    let directory = join(source, ".cobun", "deep");
     mkdirSync(directory);
     for (let depth = 0; depth < 65; depth += 1) {
       directory = join(directory, "nested");
@@ -163,10 +163,10 @@ describe("ProjectBackup", () => {
   it.runIf(process.platform !== "win32")(
     "refuses restore through an existing symbolic-link directory",
     () => {
-      mkdirSync(join(destination, ".orbit"), { recursive: true });
+      mkdirSync(join(destination, ".cobun"), { recursive: true });
       const external = mkdtempSync(join(tmpdir(), "orbit-backup-external-"));
       try {
-        symlinkSync(external, join(destination, ".orbit", "sessions"), "dir");
+        symlinkSync(external, join(destination, ".cobun", "sessions"), "dir");
         expect(() => restoreProjectBackup(destination, createProjectBackup(source))).toThrow(
           /symbolic link/i,
         );

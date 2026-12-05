@@ -18,7 +18,7 @@ const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const cliRoot = join(repositoryRoot, "packages", "cli");
 // On managed Windows runners, child npm processes may receive a different
 // token from the parent and cannot traverse a freshly-created %TEMP% ACL.
-// Keep the install sandbox inside Orbit's ignored workspace test root there;
+// Keep the install sandbox inside CoBun's ignored workspace test root there;
 // it remains isolated while inheriting the same access boundary as the CLI.
 const temporaryBase = process.platform === "win32"
   ? join(repositoryRoot, "rag-test-temp")
@@ -107,7 +107,7 @@ try {
   const version = runInstalledOrbit(["--version"]);
   if (version !== manifest.version) {
     throw new Error(
-      `Installed orbit reports ${JSON.stringify(version)} instead of ${manifest.version}.`,
+      `Installed cobun reports ${JSON.stringify(version)} instead of ${manifest.version}.`,
     );
   }
   const help = runInstalledOrbit(["--help"]);
@@ -156,11 +156,11 @@ try {
   if (process.platform === "darwin") {
     const host = join(
       installRoot,
-      "node_modules/cobun/dist/CoBun Browser.app/Contents/MacOS/OrbitBrowser",
+      "node_modules/cobun/dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser",
     );
     const probe = spawnSync(host, ["--version"], { encoding: "utf8", timeout: 5000 });
-    if (probe.status !== 0 || probe.stdout?.trim() !== "Orbit Browser 1")
-      throw new Error("The installed macOS Orbit Browser is missing or cannot execute.");
+    if (probe.status !== 0 || probe.stdout?.trim() !== "CoBun Browser 1")
+      throw new Error("The installed macOS CoBun Browser is missing or cannot execute.");
   }
   const safariPath = runInstalledOrbit(["webui", "--safari-extension-path"]).trim();
   if (
@@ -172,7 +172,7 @@ try {
   }
   const doctor = JSON.parse(runInstalledOrbit(["doctor", "--json"]));
   if (doctor.orbit?.version !== manifest.version) {
-    throw new Error("Installed CLI doctor output has a stale Orbit version.");
+    throw new Error("Installed CLI doctor output has a stale CoBun version.");
   }
   const acpRegistry = JSON.parse(
     runInstalledOrbit(["acp", "registry", "validate", "--json"]),
@@ -222,7 +222,7 @@ try {
   );
   if (existsSync(installedPackage) || existsSync(installedExecutable)) {
     throw new Error(
-      "npm uninstall left the Orbit package or executable behind.",
+      "npm uninstall left the CoBun package or executable behind.",
     );
   }
 
@@ -244,7 +244,7 @@ try {
     "cobun",
   );
   const globalBin = join(globalPrefix, process.platform === "win32" ? "cobun.cmd" : "bin/cobun");
-  if (!existsSync(globalBin)) throw new Error("Global Orbit launcher is missing.");
+  if (!existsSync(globalBin)) throw new Error("Global CoBun launcher is missing.");
   run(
     process.execPath,
     [join(globalPackage, "dist", "index.js"), "uninstall", "--yes"],
@@ -255,7 +255,7 @@ try {
     },
   );
   if (existsSync(globalPackage) || existsSync(globalBin))
-    throw new Error("Self-uninstall left the global Orbit package or launcher in place.");
+    throw new Error("Self-uninstall left the global CoBun package or launcher in place.");
 
   console.log(
     `✔ Installed CLI install/uninstall smoke passed for ${

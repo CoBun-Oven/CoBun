@@ -1,4 +1,4 @@
-import { MigrationError, readBoundedRegularFile } from "@orbit-build/shared";
+import { MigrationError, readBoundedRegularFile } from "@cobun-oven/shared";
 
 const SESSION_SNAPSHOT_MAX_BYTES = 256 * 1024 * 1024;
 const CURRENT_SESSION_SNAPSHOT_VERSION = 1;
@@ -46,7 +46,7 @@ function rejectFutureSnapshotVersion(value: unknown, filePath: string): void {
   ) {
     throw new MigrationError(
       "future_version",
-      `Session snapshot ${filePath} uses unsupported schema version ${version}. Upgrade Orbit before modifying this project.`,
+      `Session snapshot ${filePath} uses unsupported schema version ${version}. Upgrade CoBun before modifying this project.`,
     );
   }
 }

@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { join } from "node:path";
 import { z } from "zod";
 import {
@@ -5,7 +6,7 @@ import {
   redactSecrets,
   registerSecretForRedaction,
   unregisterSecretForRedaction,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { loadReviewArtifacts, type ReviewArtifact } from "./review.js";
 import { boundGithubText, buildPullRequestEndpoint, githubHeaders } from "./githubReview.js";
 
@@ -153,7 +154,7 @@ export async function runGithubReviewComments(
   dependencies: GithubReviewCommentsDependencies = {},
 ): Promise<GithubReviewCommentsResult> {
   const options = GithubReviewCommentsOptionsSchema.parse(rawOptions);
-  const artifacts = loadReviewArtifacts(join(cwd, ".orbit", "reviews")).filter(
+  const artifacts = loadReviewArtifacts(dataPath(cwd, "reviews")).filter(
     (item) => !options.artifact || item.name === options.artifact,
   );
   if (artifacts.length === 0) {
@@ -184,7 +185,7 @@ export async function runGithubReviewComments(
     write(
       options.json
         ? JSON.stringify(result, null, 2)
-        : `Orbit GitHub inline-comment dry-run: ${built.comments.length} comment(s) · ${endpoint}`,
+        : `CoBun GitHub inline-comment dry-run: ${built.comments.length} comment(s) · ${endpoint}`,
     );
     return result;
   }
@@ -196,7 +197,7 @@ export async function runGithubReviewComments(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30_000);
   try {
-    const existingMarkers = await loadExistingOrbitMarkers(
+    const existingMarkers = await loadExistingCoBunMarkers(
       fetchImplementation,
       endpoint,
       token,
@@ -261,7 +262,7 @@ export async function runGithubReviewComments(
   }
 }
 
-function extractOrbitMarkers(value: unknown): Set<string> {
+function extractCoBunMarkers(value: unknown): Set<string> {
   const markers = new Set<string>();
   if (!Array.isArray(value)) return markers;
   for (const item of value) {
@@ -272,7 +273,7 @@ function extractOrbitMarkers(value: unknown): Set<string> {
   return markers;
 }
 
-async function loadExistingOrbitMarkers(
+async function loadExistingCoBunMarkers(
   fetchImplementation: typeof globalThis.fetch,
   endpoint: string,
   token: string,
@@ -305,7 +306,7 @@ async function loadExistingOrbitMarkers(
         "GitHub review comments lookup returned an invalid list.",
       );
     }
-    for (const marker of extractOrbitMarkers(body)) markers.add(marker);
+    for (const marker of extractCoBunMarkers(body)) markers.add(marker);
     if (body.length < COMMENTS_PER_PAGE) return markers;
   }
   throw new Error(

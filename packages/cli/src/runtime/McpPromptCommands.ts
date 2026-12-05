@@ -1,4 +1,4 @@
-import type { McpPromptDescriptor } from "@orbit-build/core";
+import type { McpPromptDescriptor } from "@cobun-oven/core";
 
 /** Slash-command token for one discovered MCP prompt. */
 export function mcpPromptCommandName(

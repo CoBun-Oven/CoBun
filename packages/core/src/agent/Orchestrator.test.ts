@@ -7,15 +7,15 @@ import {
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
 import { Orchestrator } from "./Orchestrator.js";
-import { DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
-import { ModelProvider } from "@orbit-build/model-providers";
+import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import { ModelProvider } from "@cobun-oven/model-providers";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { WorktreeManager } from "@orbit-build/sandbox";
+import { WorktreeManager } from "@cobun-oven/sandbox";
 import { McpRuntimeManager } from "./McpRuntimeManager.js";
 import { AgentRunTracker } from "./AgentRunTracker.js";
-import { AgentRunStore } from "@orbit-build/session";
+import { AgentRunStore } from "@cobun-oven/session";
 
 // Worktree and process setup can slow down substantially while the full
 // Windows suite is running many filesystem-heavy workers in parallel.
@@ -25,7 +25,7 @@ const REVIEWER_CONCURRENCY_BARRIER_MS = 15_000;
 describe("Orchestrator Multi-Agent Flow", () => {
   let testCwd: string;
 
-  const dummyConfig: OrbitConfig = {
+  const dummyConfig: CoBunConfig = {
     ...DEFAULT_CONFIG,
     name: "test",
     provider: { default: "openai" },
@@ -69,7 +69,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
     },
     mcpServers: {},
     hooks: {},
-    session: { store: "jsonl", path: ".orbit/test-sessions" },
+    session: { store: "jsonl", path: ".cobun/test-sessions" },
   };
 
   const dummyInteraction = {
@@ -230,7 +230,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
         .mockImplementation((subagentId) => {
           const worktreePath = path.join(
             testCwd,
-            ".orbit",
+            ".cobun",
             "worktrees",
             subagentId,
           );
@@ -274,7 +274,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
       expect(mergeAndCleanupSpy).toHaveBeenCalled();
 
       // Verify plan file was written
-      const planPath = path.resolve(testCwd, ".orbit", "task.md");
+      const planPath = path.resolve(testCwd, ".cobun", "task.md");
       expect(fs.existsSync(planPath)).toBe(true);
       expect(fs.readFileSync(planPath, "utf8")).toContain(
         "Plan: Add a new test file.",
@@ -303,7 +303,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
           fs.existsSync(
             path.join(
               testCwd,
-              ".orbit",
+              ".cobun",
               "agent-sessions",
               agent.sessionId!,
               "session.json",
@@ -311,7 +311,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
           ),
         ).toBe(true);
       }
-      expect(fs.existsSync(path.join(testCwd, ".orbit", "sessions"))).toBe(
+      expect(fs.existsSync(path.join(testCwd, ".cobun", "sessions"))).toBe(
         false,
       );
     },
@@ -376,7 +376,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
         (subagentId) => {
           const worktreePath = path.join(
             testCwd,
-            ".orbit",
+            ".cobun",
             "worktrees",
             subagentId,
           );
@@ -429,7 +429,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
         ]),
       );
       expect(
-        fs.readFileSync(path.join(testCwd, ".orbit", "task.md"), "utf8"),
+        fs.readFileSync(path.join(testCwd, ".cobun", "task.md"), "utf8"),
       ).toContain('"runtime"');
     },
     ORCHESTRATOR_TEST_TIMEOUT_MS,
@@ -464,7 +464,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
       (subagentId) => {
         const worktreePath = path.join(
           testCwd,
-          ".orbit",
+          ".cobun",
           "worktrees",
           subagentId,
         );
@@ -566,7 +566,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
       expect(mergeAndCleanupSpy).not.toHaveBeenCalled();
 
       // Verify plan file was written
-      const planPath = path.resolve(testCwd, ".orbit", "task.md");
+      const planPath = path.resolve(testCwd, ".cobun", "task.md");
       expect(fs.existsSync(planPath)).toBe(true);
     },
     ORCHESTRATOR_TEST_TIMEOUT_MS,
@@ -718,7 +718,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
       expect(mergeAndCleanupSpy).not.toHaveBeenCalled();
 
       // Verify plan file was written
-      const planPath = path.resolve(testCwd, ".orbit", "task.md");
+      const planPath = path.resolve(testCwd, ".cobun", "task.md");
       expect(fs.existsSync(planPath)).toBe(true);
     },
     ORCHESTRATOR_TEST_TIMEOUT_MS,
@@ -752,7 +752,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
         () => {
           const worktreePath = path.join(
             testCwd,
-            ".orbit",
+            ".cobun",
             "worktrees",
             "review-gate",
           );

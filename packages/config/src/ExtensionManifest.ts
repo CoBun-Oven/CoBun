@@ -1,12 +1,12 @@
 import { extname } from "path";
 import { createPublicKey, verify as verifySignature } from "crypto";
-import { readBoundedRegularFile, resolveSafePath } from "@orbit-build/shared";
-import { canonicalJsonStringify } from "@orbit-build/shared";
+import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
+import { canonicalJsonStringify } from "@cobun-oven/shared";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { McpServerConfigBaseSchema } from "./schema.js";
 
-export const ORBIT_EXTENSION_MANIFEST_VERSION = 1 as const;
+export const COBUN_EXTENSION_MANIFEST_VERSION = 1 as const;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 
 const SemverSchema = z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
@@ -59,8 +59,8 @@ export const ExtensionPermissionSchema = z.object({
   credentials: z.array(CredentialEnvironmentNameSchema).max(64).prefault([]),
 });
 
-export const OrbitExtensionManifestSchema = z.object({
-  schemaVersion: z.literal(ORBIT_EXTENSION_MANIFEST_VERSION),
+export const CoBunExtensionManifestSchema = z.object({
+  schemaVersion: z.literal(COBUN_EXTENSION_MANIFEST_VERSION),
   id: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,127}$/),
   displayName: z.string().trim().min(1).max(200),
   version: SemverSchema,
@@ -125,13 +125,13 @@ export const OrbitExtensionManifestSchema = z.object({
     .prefault({}),
 });
 
-export type OrbitExtensionManifest = z.infer<
-  typeof OrbitExtensionManifestSchema
+export type CoBunExtensionManifest = z.infer<
+  typeof CoBunExtensionManifestSchema
 >;
 
 /** Verify a signed extension manifest and its immutable tree digest. */
-export function verifyOrbitExtensionSignature(
-  manifest: OrbitExtensionManifest,
+export function verifyCoBunExtensionSignature(
+  manifest: CoBunExtensionManifest,
   digest: string,
   trustRoots: Record<string, string>,
 ): boolean {
@@ -159,16 +159,16 @@ export function verifyOrbitExtensionSignature(
 }
 
 /** Load one non-symlinked manifest from inside the current workspace. */
-export function loadOrbitExtensionManifest(
+export function loadCoBunExtensionManifest(
   cwd: string,
   manifestPath: string,
-): OrbitExtensionManifest {
+): CoBunExtensionManifest {
   const resolved = resolveSafePath(cwd, manifestPath);
   const text = readBoundedRegularFile(resolved, MAX_MANIFEST_BYTES);
   if (text === undefined)
-    throw new Error("Orbit extension manifest not found.");
+    throw new Error("CoBun extension manifest not found.");
   const raw = extname(resolved).toLowerCase() === ".json"
     ? JSON.parse(text)
     : parseYaml(text);
-  return OrbitExtensionManifestSchema.parse(raw);
+  return CoBunExtensionManifestSchema.parse(raw);
 }

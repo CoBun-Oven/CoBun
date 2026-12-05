@@ -1,18 +1,18 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import type {
   MCPInteractionHandlers,
   MCPServerInteractionRequest,
   MCPRootsList,
-} from "@orbit-build/mcp";
+} from "@cobun-oven/mcp";
 import type {
   ModelProvider,
   ModelChatInput,
-  OrbitMessage,
-  OrbitContentBlock,
-} from "@orbit-build/model-providers";
+  CoBunMessage,
+  CoBunContentBlock,
+} from "@cobun-oven/model-providers";
 import type { UserInteraction } from "./AgentInteraction.js";
 
 export interface AgentMcpInteractionPorts {
@@ -322,7 +322,7 @@ function convertElicitationValue(
   return truncateInteractionText(value, 8_192);
 }
 
-function parseMcpSamplingMessages(value: unknown): OrbitMessage[] {
+function parseMcpSamplingMessages(value: unknown): CoBunMessage[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 32).flatMap((rawMessage, messageIndex) => {
     if (
@@ -333,9 +333,9 @@ function parseMcpSamplingMessages(value: unknown): OrbitMessage[] {
     const rawContent = Array.isArray(rawMessage.content)
       ? rawMessage.content
       : [rawMessage.content];
-    const content: OrbitContentBlock[] = rawContent
+    const content: CoBunContentBlock[] = rawContent
       .slice(0, 64)
-      .flatMap<OrbitContentBlock>((rawBlock): OrbitContentBlock[] => {
+      .flatMap<CoBunContentBlock>((rawBlock): CoBunContentBlock[] => {
         if (!isRecord(rawBlock)) return [];
         if (rawBlock.type === "text" && typeof rawBlock.text === "string") {
           return [

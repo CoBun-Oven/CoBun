@@ -28,13 +28,13 @@ import {
   ListBackgroundTasksTool,
 } from "./runtime/backgroundTaskTools.js";
 import { toolRegistry, ToolRegistry } from "./registry.js";
-import { getInstalledExtensionToolContributions, type OrbitConfig } from "@orbit-build/config";
+import { getInstalledExtensionToolContributions, type CoBunConfig } from "@cobun-oven/config";
 import { ExtensionProcessTool } from "./extensions/ExtensionProcessTool.js";
 
 /** Register only the verified, runtime-only extension tool contributions. */
 export function registerInstalledExtensionTools(
   registry: ToolRegistry,
-  config: OrbitConfig,
+  config: CoBunConfig,
 ): ToolRegistry {
   for (const contribution of getInstalledExtensionToolContributions(config)) {
     registry.register(new ExtensionProcessTool(contribution));

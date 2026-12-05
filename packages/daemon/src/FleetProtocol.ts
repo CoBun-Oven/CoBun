@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "crypto";
 import { z } from "zod";
-import { canonicalJsonStringify } from "@orbit-build/shared";
+import { canonicalJsonStringify } from "@cobun-oven/shared";
 
 export const FleetJobIdSchema = z.string().regex(/^job_[a-f0-9]{32}$/);
 export type FleetJobId = z.infer<typeof FleetJobIdSchema>;

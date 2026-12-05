@@ -160,7 +160,7 @@ export class McpInputRequiredError extends Error {
     public readonly inputRequests: readonly Record<string, unknown>[],
   ) {
     super(
-      `Modern MCP ${method} requires additional client input; Orbit paused the operation instead of guessing.`,
+      `Modern MCP ${method} requires additional client input; CoBun paused the operation instead of guessing.`,
     );
   }
 }
@@ -187,7 +187,7 @@ export function createModernRequestParams(
   };
 }
 
-/** Pick Orbit's most recent modern revision also advertised by the server. */
+/** Pick CoBun's most recent modern revision also advertised by the server. */
 export function selectModernProtocolVersion(
   supportedVersions: readonly string[],
 ): string | undefined {
@@ -218,7 +218,7 @@ export function modernVersionsFromUnsupportedError(error: unknown): string[] {
   );
 }
 
-/** Modern results are explicitly typed; Orbit currently consumes completed results. */
+/** Modern results are explicitly typed; CoBun currently consumes completed results. */
 export function assertCompleteModernResult(
   result: unknown,
   method: string,

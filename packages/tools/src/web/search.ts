@@ -1,7 +1,7 @@
 import { executeDeepSeekWeb } from "./DeepSeekWeb.js";
 import { z } from "zod";
-import { readResponseTextWithinLimit } from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { readResponseTextWithinLimit } from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 
 const SEARCH_JSON_RESPONSE_MAX_BYTES = 1024 * 1024;
 const SEARCH_PAGE_RESPONSE_MAX_BYTES = 4 * 1024 * 1024;
@@ -106,7 +106,7 @@ type OpenMeteoForecastResponse = z.infer<
   typeof OpenMeteoForecastResponseSchema
 >;
 
-export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
+export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
   name = "web_search";
   description =
     "Search the live web for current documentation, API usage, technical references, weather, or news. Resolve today/tomorrow/yesterday/latest against the Runtime Context date before forming the query. Weather queries use a direct no-key Open-Meteo data source first, then configured SearXNG/Tavily/Bing/DuckDuckGo backends as fallback.";
@@ -133,7 +133,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
   private resolveMaxResults(input: WebSearchInput, ctx: ToolContext): number {
     const config = ctx.config?.tools?.webSearch;
     const configured = this.readPositiveInteger(input.maxResults)
-      ?? this.readPositiveInteger(process.env.ORBIT_WEB_SEARCH_MAX_RESULTS)
+      ?? this.readPositiveInteger(process.env.COBUN_WEB_SEARCH_MAX_RESULTS)
       ?? this.readPositiveInteger(config?.maxResults)
       ?? 5;
     return Math.max(1, Math.min(20, configured));
@@ -141,7 +141,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
 
   private resolveTimeoutMs(ctx: ToolContext): number {
     const config = ctx.config?.tools?.webSearch;
-    const configured = this.readPositiveInteger(process.env.ORBIT_WEB_SEARCH_TIMEOUT_MS)
+    const configured = this.readPositiveInteger(process.env.COBUN_WEB_SEARCH_TIMEOUT_MS)
       ?? this.readPositiveInteger(config?.timeoutMs)
       ?? 8000;
     return Math.max(1000, Math.min(30000, configured));
@@ -472,7 +472,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
     try {
       const response = await fetch(url.toString(), {
         headers: {
-          "User-Agent": "Orbit/0.1 (+https://github.com/orbit-build/orbit)",
+          "User-Agent": "CoBun/0.1 (+https://github.com/orbit-build/orbit)",
         },
         signal: timeout.signal,
       });
@@ -567,7 +567,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
     maxResults: number,
   ): Promise<ToolResult<string> | null> {
     if (
-      process.env.ORBIT_DISABLE_OPEN_METEO === "1"
+      process.env.COBUN_DISABLE_OPEN_METEO === "1"
       || !this.isWeatherQuery(input.query)
     ) {
       return null;
@@ -939,16 +939,16 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
   ): SearchStrategy[] {
     const query = input.query;
     const config = ctx.config?.tools?.webSearch;
-    const provider = process.env.ORBIT_WEB_SEARCH_PROVIDER || config?.provider || "auto";
+    const provider = process.env.COBUN_WEB_SEARCH_PROVIDER || config?.provider || "auto";
     const timeoutMs = this.resolveTimeoutMs(ctx);
     const maxResults = this.resolveMaxResults(input, ctx);
     const strategies: SearchStrategy[] = [];
 
     const configuredSearxngUrls = [
       ...(config?.searxngUrls || []),
-      ...this.envList("ORBIT_SEARXNG_URL", "SEARXNG_URL"),
+      ...this.envList("COBUN_SEARXNG_URL", "SEARXNG_URL"),
     ];
-    const localSearxngUrls = process.env.ORBIT_DISABLE_LOCAL_SEARXNG === "1"
+    const localSearxngUrls = process.env.COBUN_DISABLE_LOCAL_SEARXNG === "1"
       ? []
       : ["http://127.0.0.1:8888", "http://localhost:8888"];
     const searxngUrls = [...configuredSearxngUrls, ...localSearxngUrls];
@@ -980,7 +980,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
           : "Google News RSS",
         url: googleNewsUrl.toString(),
         priority: 0,
-        userAgent: "Orbit/2.0 (web search)",
+        userAgent: "CoBun/2.0 (web search)",
         headers: {
           Accept: "application/rss+xml, application/xml, text/xml",
         },
@@ -999,7 +999,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
             encodeURIComponent(query)
           }&format=json&language=auto&safesearch=0`,
           priority: isLocal && configuredSearxngUrls.length === 0 ? 1 : 0,
-          userAgent: "Orbit/0.1 (+https://github.com/orbit-build/orbit)",
+          userAgent: "CoBun/0.1 (+https://github.com/orbit-build/orbit)",
           parser: (body) => this.limitResults(this.parseSearxngResults(body), maxResults),
           timeoutMs: isLocal
             ? Math.min(timeoutMs, 1200)
@@ -1009,8 +1009,8 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
     }
 
     const tavilyApiKeyEnv = config?.tavilyApiKeyEnv || "TAVILY_API_KEY";
-    const tavilyApiKey = process.env.ORBIT_TAVILY_API_KEY || process.env[tavilyApiKeyEnv];
-    const tavilyBaseUrl = process.env.ORBIT_TAVILY_API_URL
+    const tavilyApiKey = process.env.COBUN_TAVILY_API_KEY || process.env[tavilyApiKeyEnv];
+    const tavilyBaseUrl = process.env.COBUN_TAVILY_API_URL
       || config?.tavilyBaseUrl
       || "https://api.tavily.com/search";
     if ((provider === "auto" || provider === "tavily") && tavilyApiKey) {
@@ -1036,21 +1036,21 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
     }
 
     if (provider === "auto" || provider === "bing") {
-      const bingBase = process.env.ORBIT_BING_SEARCH_URL || "https://www.bing.com/search";
+      const bingBase = process.env.COBUN_BING_SEARCH_URL || "https://www.bing.com/search";
       strategies.push({
         name: "Bing HTML",
         url: `${bingBase}?q=${encodeURIComponent(query)}&setlang=zh-CN`,
         priority: provider === "auto" ? 1 : 0,
-        userAgent: "Orbit/2.0 (web search)",
+        userAgent: "CoBun/2.0 (web search)",
         parser: (body) => this.limitResults(this.parseBingResults(body), maxResults),
         timeoutMs,
       });
     }
 
     if (provider === "auto" || provider === "duckduckgo") {
-      const duckHtmlBase = process.env.ORBIT_DUCKDUCKGO_HTML_URL
+      const duckHtmlBase = process.env.COBUN_DUCKDUCKGO_HTML_URL
         || "https://html.duckduckgo.com/html/";
-      const duckLiteBase = process.env.ORBIT_DUCKDUCKGO_LITE_URL
+      const duckLiteBase = process.env.COBUN_DUCKDUCKGO_LITE_URL
         || "https://lite.duckduckgo.com/lite/";
       strategies.push(
         {
@@ -1066,7 +1066,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
           name: "DuckDuckGo Lite",
           url: `${duckLiteBase}?q=${encodeURIComponent(query)}`,
           priority: provider === "auto" ? 1 : 0,
-          userAgent: "Orbit/2.0 (web search)",
+          userAgent: "CoBun/2.0 (web search)",
           parser: (body) => this.limitResults(this.parseLiteResults(body), maxResults),
           timeoutMs,
         },
@@ -1133,7 +1133,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
   ): Promise<ToolResult<string>> {
     const maxResults = this.resolveMaxResults(input, _ctx);
     if (
-      (process.env.ORBIT_WEB_SEARCH_PROVIDER
+      (process.env.COBUN_WEB_SEARCH_PROVIDER
         || _ctx.config?.tools.webSearch.provider) === "deepseek"
     ) {
       return executeDeepSeekWeb(
@@ -1155,7 +1155,7 @@ export class WebSearchTool implements OrbitTool<WebSearchInput, string> {
       return {
         ok: false,
         error:
-          "No web search backend is available. Configure tools.webSearch.searxngUrls, ORBIT_SEARXNG_URL, TAVILY_API_KEY, or set provider to duckduckgo.",
+          "No web search backend is available. Configure tools.webSearch.searxngUrls, COBUN_SEARXNG_URL, TAVILY_API_KEY, or set provider to duckduckgo.",
       };
     }
 

@@ -13,7 +13,7 @@ const RuntimePackageManifestSchema = z.object({
  *
  * Bundled consumers intentionally resolve their own package manifest. For
  * example, MCP reports its package version when used independently and the CLI
- * version when bundled into the published Orbit executable.
+ * version when bundled into the published CoBun executable.
  */
 export function readRuntimePackageVersion(moduleUrl: string | URL): string {
   const manifestUrl = new URL("../package.json", moduleUrl);
@@ -24,7 +24,7 @@ export function readRuntimePackageVersion(moduleUrl: string | URL): string {
     return manifest.version;
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`Unable to read the Orbit package version: ${detail}`, {
+    throw new Error(`Unable to read the CoBun package version: ${detail}`, {
       cause: error,
     });
   }

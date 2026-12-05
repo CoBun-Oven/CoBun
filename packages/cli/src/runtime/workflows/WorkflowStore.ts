@@ -1,3 +1,4 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from "fs";
 import { randomUUID } from "crypto";
 import { z } from "zod";
@@ -5,7 +6,7 @@ import {
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { WorkflowRunSchema, type WorkflowRun } from "./WorkflowSchema.js";
 
 const Owner = z.object({
@@ -17,7 +18,7 @@ export class WorkflowStore {
   constructor(private readonly cwd: string) {}
 
   private directory(): string {
-    return resolveSafePath(this.cwd, ".orbit/workflow-runs");
+    return resolveSafePath(this.cwd, dataRelativePath(this.cwd, ".cobun/workflow-runs"));
   }
   private path(id: string): string {
     WorkflowRunSchema.shape.id.parse(id);
@@ -80,7 +81,7 @@ export class WorkflowStore {
         const owner = Owner.safeParse(raw ? JSON.parse(raw) : undefined);
         if (!owner.success)
           throw new Error(
-            "Workflow lock is unreadable; inspect .orbit/workflow-runs/owner.json before manual recovery.",
+            "Workflow lock is unreadable; inspect .cobun/workflow-runs/owner.json before manual recovery.",
           );
         let alive = true;
         try {

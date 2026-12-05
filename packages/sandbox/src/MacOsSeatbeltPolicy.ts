@@ -14,7 +14,7 @@ export interface MacOsSeatbeltProfileOptions {
  * Runtime rules required by current macOS Seatbelt hosts.
  *
  * The baseline follows the same deny-by-default design as the current Codex
- * Seatbelt policy, but Orbit keeps file reads scoped to explicit system,
+ * Seatbelt policy, but CoBun keeps file reads scoped to explicit system,
  * workspace, toolchain, and scratch roots instead of enabling full-disk reads.
  */
 const MACOS_RUNTIME_BASE_POLICY = String.raw`

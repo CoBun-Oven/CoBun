@@ -1,6 +1,6 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@orbit-build/shared";
+import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
 
 const execFileAsync = promisify(execFile);
 
@@ -8,7 +8,7 @@ const WINDOWS_FOLDER_PICKER_SOURCE = String.raw`
 using System;
 using System.Runtime.InteropServices;
 
-public static class OrbitFolderPicker
+public static class CoBunFolderPicker
 {
     private const int CancelledHResult = unchecked((int)0x800704C7);
 
@@ -107,7 +107,7 @@ public static class OrbitFolderPicker
                 FileOpenOptions.ForceFileSystem |
                 FileOpenOptions.PathMustExist |
                 FileOpenOptions.DontAddToRecent);
-            dialog.SetTitle("Open an Orbit project folder");
+            dialog.SetTitle("Open an CoBun project folder");
             dialog.SetOkButtonLabel("Open folder");
 
             int showResult = dialog.Show(owner);
@@ -152,7 +152,7 @@ public static class OrbitFolderPicker
 const WINDOWS_FOLDER_PICKER_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   `Add-Type -TypeDefinition @'\n${WINDOWS_FOLDER_PICKER_SOURCE}\n'@`,
-  "$selectedPath = [OrbitFolderPicker]::Show()",
+  "$selectedPath = [CoBunFolderPicker]::Show()",
   "if (-not [string]::IsNullOrWhiteSpace($selectedPath)) { [Console]::Out.Write($selectedPath) }",
 ].join("\n");
 
@@ -165,7 +165,7 @@ export interface ProjectFolderPickerOptions {
 }
 
 /** Open the operating system's folder picker and return the selected path. */
-export async function selectOrbitProjectFolder(
+export async function selectCoBunProjectFolder(
   options: ProjectFolderPickerOptions = {},
 ): Promise<string | null> {
   const platform = options.platform ?? process.platform;
@@ -212,7 +212,7 @@ function projectPickerCommand(platform: NodeJS.Platform): {
       executable: "osascript",
       args: [
         "-e",
-        'POSIX path of (choose folder with prompt "Select an Orbit project folder")',
+        'POSIX path of (choose folder with prompt "Select an CoBun project folder")',
       ],
     };
   }
@@ -221,7 +221,7 @@ function projectPickerCommand(platform: NodeJS.Platform): {
     args: [
       "--file-selection",
       "--directory",
-      "--title=Select an Orbit project folder",
+      "--title=Select an CoBun project folder",
     ],
   };
 }

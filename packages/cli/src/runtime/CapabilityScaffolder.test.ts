@@ -21,8 +21,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { createProjectCapability } from "./CapabilityScaffolder.js";
 import { loadCustomCommands } from "../commands/customCommands.js";
-import { ConfigSchema } from "@orbit-build/config";
-import { discoverSkills, validateSkillCatalogBundles } from "@orbit-build/context-engine";
+import { ConfigSchema } from "@cobun-oven/config";
+import { discoverSkills, validateSkillCatalogBundles } from "@cobun-oven/context-engine";
 
 describe("createProjectCapability", () => {
   let cwd: string;
@@ -44,19 +44,19 @@ describe("createProjectCapability", () => {
       instructions: "Inspect inputs, validate assumptions, and report evidence.",
     });
 
-    expect(result.path).toBe(".orbit/skills/data-review/SKILL.md");
+    expect(result.path).toBe(".cobun/skills/data-review/SKILL.md");
     expect(readFileSync(join(cwd, result.path), "utf8")).toContain(
       "name: data-review",
     );
     expect(
       readFileSync(
-        join(cwd, ".orbit/skills/data-review/agents/openai.yaml"),
+        join(cwd, ".cobun/skills/data-review/agents/openai.yaml"),
         "utf8",
       ),
     ).toContain("default_prompt");
     for (const directory of ["references", "scripts", "assets"]) {
       expect(
-        existsSync(join(cwd, ".orbit", "skills", "data-review", directory)),
+        existsSync(join(cwd, ".cobun", "skills", "data-review", directory)),
       ).toBe(true);
     }
   });
@@ -134,7 +134,7 @@ describe("createProjectCapability", () => {
         argumentHint: "x".repeat(161),
       }),
     ).rejects.toThrow();
-    expect(existsSync(join(cwd, ".orbit", "commands", "review.md"))).toBe(
+    expect(existsSync(join(cwd, ".cobun", "commands", "review.md"))).toBe(
       false,
     );
   });
@@ -219,7 +219,7 @@ describe("createProjectCapability", () => {
       const config = ConfigSchema.parse({
         skills: {
           directories: [
-            scope === "versioned" ? ".agents/skills" : ".orbit/skills",
+            scope === "versioned" ? ".agents/skills" : ".cobun/skills",
           ],
         },
       }).skills;
@@ -271,12 +271,12 @@ describe("createProjectCapability", () => {
 
       const parent = join(
         cwd,
-        ".orbit",
+        ".cobun",
         kind === "skill" ? "skills" : "commands",
       );
       expect(readdirSync(parent)).toEqual([]);
       expect(
-        readdirSync(join(cwd, ".orbit")).some((name) => name.startsWith(".orbit-stage-")),
+        readdirSync(join(cwd, ".cobun")).some((name) => name.startsWith(".cobun-stage-")),
       ).toBe(false);
       open.mockRestore();
       const result = await createProjectCapability(cwd, request);
@@ -312,7 +312,7 @@ describe("createProjectCapability", () => {
         winner === 0 ? "First" : "Second",
       );
       expect(
-        readdirSync(join(cwd, ".orbit")).some((name) => name.startsWith(".orbit-stage-")),
+        readdirSync(join(cwd, ".cobun")).some((name) => name.startsWith(".cobun-stage-")),
       ).toBe(false);
     },
   );
@@ -320,10 +320,10 @@ describe("createProjectCapability", () => {
   it("rejects capability directories linked outside the workspace before writing", async () => {
     const outside = mkdtempSync(join(tmpdir(), "orbit-capability-outside-"));
     try {
-      mkdirSync(join(cwd, ".orbit"), { recursive: true });
+      mkdirSync(join(cwd, ".cobun"), { recursive: true });
       symlinkSync(
         outside,
-        join(cwd, ".orbit", "skills"),
+        join(cwd, ".cobun", "skills"),
         process.platform === "win32" ? "junction" : "dir",
       );
 
@@ -342,7 +342,7 @@ describe("createProjectCapability", () => {
   });
 
   it("preserves an existing Skill without adding presentation metadata", async () => {
-    const skillDirectory = join(cwd, ".orbit", "skills", "partial");
+    const skillDirectory = join(cwd, ".cobun", "skills", "partial");
     mkdirSync(skillDirectory, { recursive: true });
     writeFileSync(join(skillDirectory, "SKILL.md"), "existing\n");
 
@@ -358,7 +358,7 @@ describe("createProjectCapability", () => {
       false,
     );
     expect(
-      readdirSync(join(cwd, ".orbit")).some((name) => name.startsWith(".orbit-stage-partial-")),
+      readdirSync(join(cwd, ".cobun")).some((name) => name.startsWith(".cobun-stage-partial-")),
     ).toBe(false);
   });
 });

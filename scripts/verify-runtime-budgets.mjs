@@ -11,13 +11,13 @@ const manifest = JSON.parse(
   readFileSync(join(cliRoot, "package.json"), "utf8"),
 );
 const startupBudgetMs = readBudget(
-  "ORBIT_CLI_STARTUP_BUDGET_MS",
+  "COBUN_CLI_STARTUP_BUDGET_MS",
   2_500,
   250,
   30_000,
 );
 const bundleBudgetBytes = readBudget(
-  "ORBIT_CLI_BUNDLE_BUDGET_BYTES",
+  "COBUN_CLI_BUNDLE_BUDGET_BYTES",
   20_000_000,
   1_000_000,
   100_000_000,

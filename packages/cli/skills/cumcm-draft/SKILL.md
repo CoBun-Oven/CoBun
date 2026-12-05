@@ -47,7 +47,7 @@ After one project inventory, begin implementation immediately:
 5. Spend remaining turns only on failed checks and rendered-page defects.
 
 For an end-to-end scope, when the Skill-root finalizer exits with code 0 and prints
-`[ORBIT_TERMINAL_SUCCESS]`, the strict build, audit, page rendering, packaging,
+`[COBUN_TERMINAL_SUCCESS]`, the strict build, audit, page rendering, packaging,
 and validation are already complete. Stop tool use immediately and return the
 required final report. Do not edit code, evidence, figures, or paper sources;
 write scratch verifier scripts; inspect build caches; re-parse the PDFs; or
@@ -111,7 +111,7 @@ before editing and choose one mode automatically:
 
 Also classify submission intent in `.cumcm/profile.json`:
 
-- `training`: Orbit may build an end-to-end rehearsal artifact, but the final
+- `training`: CoBun may build an end-to-end rehearsal artifact, but the final
   report must state that AI-led core modeling cannot be submitted as team-led
   work without an independent team redo and review.
 - `formal`: set this only after the team supplies or approves the core model,

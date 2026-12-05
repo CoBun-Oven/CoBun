@@ -10,7 +10,7 @@ import { timingSafeEqual } from "crypto";
 import { readFileSync } from "fs";
 import { URL } from "url";
 import { z } from "zod";
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import { DaemonAuditLog } from "./DaemonAudit.js";
 import { FleetCoordinator, type FleetCompletion } from "./FleetCoordinator.js";
 import {

@@ -123,7 +123,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
     expect(result.success).toBe(true);
     expect(readFileSync(join(tempDir, "sequence.txt"), "utf8")).toBe("initial");
     expect(
-      readdirSync(tempDir).filter((name) => name.includes(".orbit-rollback-")),
+      readdirSync(tempDir).filter((name) => name.includes(".cobun-rollback-")),
     ).toEqual([]);
   });
 
@@ -142,7 +142,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
     expect(result.success).toBe(true);
     expect(readFileSync(filePath, "utf8")).toBe("before");
     expect(
-      readdirSync(tempDir).filter((name) => name.includes(".orbit-rollback-")),
+      readdirSync(tempDir).filter((name) => name.includes(".cobun-rollback-")),
     ).toEqual([]);
   });
 
@@ -175,7 +175,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
     );
     const checkpointRoot = join(
       tempDir,
-      ".orbit",
+      ".cobun",
       "checkpoints",
       "session-atomic",
     );
@@ -221,14 +221,14 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
 
   it("ignores tampered checkpoint metadata and cannot delete outside its checkpoint root", () => {
     const sessionId = "session-tampered";
-    const checkpointRoot = join(tempDir, ".orbit", "checkpoints", sessionId);
+    const checkpointRoot = join(tempDir, ".cobun", "checkpoints", sessionId);
     const forgedDirectory = join(
       checkpointRoot,
       "cp_00000000000000000000000000000000",
     );
     const protectedDirectory = join(
       tempDir,
-      ".orbit",
+      ".cobun",
       "checkpoints",
       "protected",
     );
@@ -262,7 +262,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
     const checkpointId = "cp_11111111111111111111111111111111";
     const checkpointDirectory = join(
       tempDir,
-      ".orbit",
+      ".cobun",
       "checkpoints",
       sessionId,
       checkpointId,
@@ -297,13 +297,13 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
       keyProvider,
     });
 
-    expect(existsSync(join(tempDir, ".orbit"))).toBe(false);
+    expect(existsSync(join(tempDir, ".cobun"))).toBe(false);
     expect(keyProvider).not.toHaveBeenCalled();
     expect(manager.initialize()).toBe(manager);
     expect(manager.initialize()).toBe(manager);
     expect(manager.getCheckpoints()).toEqual([]);
     expect(keyProvider).not.toHaveBeenCalled();
-    expect(existsSync(join(tempDir, ".orbit"))).toBe(false);
+    expect(existsSync(join(tempDir, ".cobun"))).toBe(false);
   });
 
   describe("encrypted checkpoint backups", () => {
@@ -323,7 +323,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
 
       const checkpointDir = join(
         tempDir,
-        ".orbit",
+        ".cobun",
         "checkpoints",
         "session-enc",
         checkpoint.id,
@@ -357,7 +357,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
       const checkpoint = await manager.captureBeforeState("call-t", filePath);
       const backupPath = join(
         tempDir,
-        ".orbit",
+        ".cobun",
         "checkpoints",
         "session-tamper-enc",
         checkpoint.id,
@@ -387,7 +387,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
         existsSync(
           join(
             tempDir,
-            ".orbit",
+            ".cobun",
             "checkpoints",
             "session-legacy",
             checkpoint.id,
@@ -417,7 +417,7 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
         existsSync(
           join(
             tempDir,
-            ".orbit",
+            ".cobun",
             "checkpoints",
             "session-keyless",
             keylessCheckpoint.id,

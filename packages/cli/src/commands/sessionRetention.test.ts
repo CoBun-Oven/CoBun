@@ -9,7 +9,7 @@ import {
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { SessionStore } from "@orbit-build/session";
+import { SessionStore } from "@cobun-oven/session";
 import { runSessionRetention } from "./sessionRetention.js";
 
 describe("session retention command", () => {

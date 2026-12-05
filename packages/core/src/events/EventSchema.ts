@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { LifecycleHookEventSchema } from "@orbit-build/config";
+import { LifecycleHookEventSchema } from "@cobun-oven/config";
 
 /** Public event-envelope version consumed by the TUI, Web UI and JSONL API. */
-export const ORBIT_EVENT_SCHEMA_VERSION = 1 as const;
+export const COBUN_EVENT_SCHEMA_VERSION = 1 as const;
 
 // --- Model Request & Response Events ---
 export const ModelRequestEventSchema = z.object({
@@ -412,7 +412,7 @@ export const ErrorEventSchema = z.object({
 });
 
 // --- Discriminated Union ---
-export const OrbitEventSchema = z.discriminatedUnion("type", [
+export const CoBunEventSchema = z.discriminatedUnion("type", [
   ModelRequestEventSchema,
   ModelResponseEventSchema,
   AgentStartEventSchema,
@@ -455,28 +455,28 @@ export const OrbitEventSchema = z.discriminatedUnion("type", [
   ErrorEventSchema,
 ]);
 
-export type OrbitEvent = z.infer<typeof OrbitEventSchema>;
+export type CoBunEvent = z.infer<typeof CoBunEventSchema>;
 
 /** Immutable execution ownership; old v1 events remain readable without it. */
-export const OrbitEventContextSchema = z.object({
+export const CoBunEventContextSchema = z.object({
   sessionId: z.string().min(1).max(256),
   runId: z.string().min(1).max(256),
   agentId: z.string().min(1).max(256).optional(),
   agentRole: z.string().min(1).max(256).optional(),
 });
-export type OrbitEventContext = z.infer<typeof OrbitEventContextSchema>;
+export type CoBunEventContext = z.infer<typeof CoBunEventContextSchema>;
 
 /**
  * Stable transport envelope for every wildcard event subscriber. Type-specific
  * EventEmitter listeners intentionally continue receiving only their payload.
  */
-export const OrbitEventEnvelopeSchema = z
+export const CoBunEventEnvelopeSchema = z
   .object({
-    schemaVersion: z.literal(ORBIT_EVENT_SCHEMA_VERSION),
+    schemaVersion: z.literal(COBUN_EVENT_SCHEMA_VERSION),
     eventId: z.string().min(1),
     timestamp: z.string().datetime(),
-    context: OrbitEventContextSchema.optional(),
+    context: CoBunEventContextSchema.optional(),
   })
-  .and(OrbitEventSchema);
+  .and(CoBunEventSchema);
 
-export type OrbitEventEnvelope = z.infer<typeof OrbitEventEnvelopeSchema>;
+export type CoBunEventEnvelope = z.infer<typeof CoBunEventEnvelopeSchema>;

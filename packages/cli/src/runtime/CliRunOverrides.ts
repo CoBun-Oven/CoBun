@@ -1,4 +1,4 @@
-import { createPermissionModeOverride } from "@orbit-build/config";
+import { createPermissionModeOverride } from "@cobun-oven/config";
 
 export interface CliRunOverrideOptions {
   provider?: string;

@@ -17,11 +17,25 @@ describe("MacOSKeychainKeyStore", () => {
       "-a",
       "master-key",
       "-s",
-      "dev.hephaestus.orbit.credentials",
+      "com.cobun-oven.credentials",
       "-w",
     ]);
     expect(run.mock.calls[1]?.[1]).toContain("add-generic-password");
     expect(run.mock.calls[2]?.[1]).toContain("delete-generic-password");
+  });
+
+  it("copies a legacy key only when the CoBun key is missing", () => {
+    const key = Buffer.alloc(32, 8);
+    const run = vi.fn().mockImplementation((_executable, args: string[]) => {
+      if (args.includes("dev.hephaestus.orbit.credentials")) return key.toString("base64");
+      if (args[0] === "find-generic-password")
+        throw Object.assign(new Error("missing"), { status: 44 });
+      return "";
+    });
+    const store = new MacOSKeychainKeyStore({ run });
+    expect(store.load()).toEqual(key);
+    expect(run.mock.calls[2]?.[1]).toContain("com.cobun-oven.credentials");
+    expect(run.mock.calls[2]?.[1]).toContain("add-generic-password");
   });
 
   it("treats a missing item as an idempotent result", () => {
@@ -79,6 +93,7 @@ describe("LinuxSecretServiceKeyStore", () => {
       "store",
       "lookup",
       "clear",
+      "lookup",
       "lookup",
     ]);
   });

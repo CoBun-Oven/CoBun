@@ -1,3 +1,4 @@
+import { WEB_UI_MODE_STYLES } from "./styles/WebUiModeStyles.js";
 import { WEB_UI_COMPOSER_STYLES } from "./styles/WebUiComposerStyles.js";
 import { WEB_UI_APPROVAL_STYLES } from "./styles/WebUiApprovalStyles.js";
 import { WEB_UI_CONTEXT_STYLES } from "./styles/WebUiContextStyles.js";
@@ -28,10 +29,11 @@ const WEB_UI_STYLE_SECTIONS = [
   WEB_UI_BROWSER_PREVIEW_STYLES,
   WEB_UI_WORKBENCH_STYLES,
   WEB_UI_RESPONSIVE_STYLES,
+  WEB_UI_MODE_STYLES,
 ] as const;
 
 /**
- * Complete visual system for the local Orbit web workspace.
+ * Complete visual system for the local CoBun web workspace.
  *
  * Sections are composed in cascade order. Keep responsive overrides last.
  */

@@ -8,10 +8,10 @@ import {
 } from "../../../../scripts/testing/support.mjs";
 import { AgentLoop } from "./AgentLoop.js";
 import { buildCompactionSummary } from "./ContextWindowManager.js";
-import { DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
-import { ModelProvider } from "@orbit-build/model-providers";
-import { createDefaultToolRegistry } from "@orbit-build/tools";
-import { Prompt } from "@orbit-build/tui";
+import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import { ModelProvider } from "@cobun-oven/model-providers";
+import { createDefaultToolRegistry } from "@cobun-oven/tools";
+import { Prompt } from "@cobun-oven/tui";
 import { z } from "zod";
 import fs from "fs";
 import path from "path";
@@ -19,7 +19,7 @@ import path from "path";
 describe("AgentLoop Fin Heuristic Routing", () => {
   const testDir = path.resolve(process.cwd(), "routing-test-temp");
 
-  const dummyConfig: OrbitConfig = {
+  const dummyConfig: CoBunConfig = {
     ...DEFAULT_CONFIG,
     name: "test",
     provider: { default: "openai" },
@@ -63,7 +63,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     },
     mcpServers: {},
     hooks: {},
-    session: { store: "jsonl", path: ".orbit/test-sessions" },
+    session: { store: "jsonl", path: ".cobun/test-sessions" },
   };
 
   const dummyInteraction = {

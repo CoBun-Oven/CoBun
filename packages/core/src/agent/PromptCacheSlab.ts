@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, readdirSync } from "fs";
 import { createHash } from "crypto";
 import { join } from "path";
@@ -5,9 +6,9 @@ import {
   estimateTokenCount,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
-} from "@orbit-build/shared";
-import { ContextPack } from "@orbit-build/context-engine";
-import { toolDefinitionsFingerprint, type OrbitToolDefinition } from "@orbit-build/model-providers";
+} from "@cobun-oven/shared";
+import { ContextPack } from "@cobun-oven/context-engine";
+import { toolDefinitionsFingerprint, type CoBunToolDefinition } from "@cobun-oven/model-providers";
 import { z } from "zod";
 
 export interface PromptCacheSlabInput {
@@ -16,7 +17,7 @@ export interface PromptCacheSlabInput {
   model: string;
   baseSystemPrompt: string;
   toolsPrompt: string;
-  tools?: readonly OrbitToolDefinition[];
+  tools?: readonly CoBunToolDefinition[];
   repoMapText: string;
   contextPack: ContextPack;
 }
@@ -109,7 +110,7 @@ export class PromptCacheSlabBuilder {
       .digest("hex");
     const slabPath = join(
       input.cwd,
-      ".orbit",
+      ".cobun",
       "cache-slabs",
       `${hash.slice(0, 24)}.json`,
     );
@@ -147,7 +148,7 @@ export class PromptCacheSlabBuilder {
   }
 
   public static buildDiagnostics(cwd: string): string {
-    const dir = join(cwd, ".orbit", "cache-slabs");
+    const dir = dataPath(cwd, "cache-slabs");
     if (!existsSync(dir)) {
       return [
         "Cache diagnostics:",
@@ -261,7 +262,7 @@ export class PromptCacheSlabBuilder {
       .join("\n");
 
     const stableWorkspace = [
-      "### Orbit Stable Prompt Profile",
+      "### CoBun Stable Prompt Profile",
       `Model lane: ${input.model}`,
       "Cache policy: Keep this system prefix byte-stable across turns; persist turn context in message history.",
       "",

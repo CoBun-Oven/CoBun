@@ -2,13 +2,13 @@ import { z } from "zod";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
 import { execa } from "execa";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
   LogTruncator,
   redactSecrets,
   readBoundedRegularFile,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import {
   PROCESS_OUTPUT_MAX_BYTES,
   processOutputLimitExceeded,
@@ -20,7 +20,7 @@ import {
   buildToolChildEnvironment,
   buildToolProcessSandboxPolicy,
 } from "../runtime/toolEnvironment.js";
-import { sandboxInvocation } from "@orbit-build/sandbox";
+import { sandboxInvocation } from "@cobun-oven/sandbox";
 
 export const RunTestsInputSchema = z.object({
   command: z.string().trim().min(1).max(100_000).optional(),
@@ -32,11 +32,11 @@ export type VerificationCommandKind = "test" | "build" | "lint" | "typecheck" | 
 
 export type TerminalSuccessKind = "cumcm-finalizer";
 
-const ORBIT_TERMINAL_SUCCESS_MARKER = "[ORBIT_TERMINAL_SUCCESS]";
+const COBUN_TERMINAL_SUCCESS_MARKER = "[COBUN_TERMINAL_SUCCESS]";
 
 /**
  * Classify only standalone, conventional verification commands. Arbitrary
- * successful shell commands remain useful output, but cannot satisfy Orbit's
+ * successful shell commands remain useful output, but cannot satisfy CoBun's
  * completion verification gate.
  */
 export function classifyVerificationCommand(
@@ -130,7 +130,7 @@ export function detectTrustedTerminalSuccess(
   if (
     exitCode !== 0
     || classifyVerificationCommand(command) !== "build"
-    || !output.includes(ORBIT_TERMINAL_SUCCESS_MARKER)
+    || !output.includes(COBUN_TERMINAL_SUCCESS_MARKER)
   ) {
     return undefined;
   }
@@ -143,7 +143,7 @@ export function detectTrustedTerminalSuccess(
   const actual = comparablePath(resolve(cwd, script));
   const expected = [
     resolve(cwd, ".cumcm", "finalize.py"),
-    // Read compatibility for projects scaffolded by Orbit <= 0.8.3.
+    // Read compatibility for projects scaffolded by CoBun <= 0.8.3.
     resolve(cwd, "code", "finalize.py"),
   ].map(comparablePath);
   return expected.includes(actual) ? "cumcm-finalizer" : undefined;
@@ -155,14 +155,14 @@ function comparablePath(value: string): string {
 }
 
 export class RunTestsTool implements
-  OrbitTool<
+  CoBunTool<
     RunTestsInput,
     { stdout: string; stderr: string; exitCode: number }
   >
 {
   name = "run_tests";
   description =
-    "Run one standalone project verification command in the native OS shell. Recognized test, build, lint, typecheck, or syntax commands (including python -m py_compile) count toward the completion gate; arbitrary or piped shell commands do not. If omitted, Orbit auto-detects the project test runner.";
+    "Run one standalone project verification command in the native OS shell. Recognized test, build, lint, typecheck, or syntax commands (including python -m py_compile) count toward the completion gate; arbitrary or piped shell commands do not. If omitted, CoBun auto-detects the project test runner.";
   inputSchema = RunTestsInputSchema;
   risk = "execute" as const;
 

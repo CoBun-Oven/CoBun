@@ -90,12 +90,12 @@ export function assertStandalonePackageDirectory(
 ) {
   if (!existsSync(globalPackageDirectory)) {
     throw new Error(
-      `Global Orbit package was not created: ${globalPackageDirectory}.`,
+      `Global CoBun package was not created: ${globalPackageDirectory}.`,
     );
   }
   if (realpathSync(globalPackageDirectory) === realpathSync(sourceDirectory)) {
     throw new Error(
-      `Global Orbit install still links to the source workspace: ${sourceDirectory}.`,
+      `Global CoBun install still links to the source workspace: ${sourceDirectory}.`,
     );
   }
 }
@@ -123,7 +123,7 @@ function verifyInstalledCli(expectedVersion, globalPrefix) {
     : join(globalPrefix, "bin", "cobun");
   assertStandalonePackageDirectory(cliDirectory, globalPackageDirectory);
   if (!existsSync(globalBin)) {
-    throw new Error(`Global Orbit executable was not created: ${globalBin}.`);
+    throw new Error(`Global CoBun executable was not created: ${globalBin}.`);
   }
 
   const installedPackage = PackageManifestSchema.parse(
@@ -133,7 +133,7 @@ function verifyInstalledCli(expectedVersion, globalPrefix) {
   );
   if (installedPackage.version !== expectedVersion) {
     throw new Error(
-      `Global Orbit version verification failed: expected ${expectedVersion}, received ${installedPackage.version}.`,
+      `Global CoBun version verification failed: expected ${expectedVersion}, received ${installedPackage.version}.`,
     );
   }
 
@@ -144,7 +144,7 @@ function verifyInstalledCli(expectedVersion, globalPrefix) {
   );
   if (installedVersion !== expectedVersion) {
     throw new Error(
-      `Global Orbit executable reported ${
+      `Global CoBun executable reported ${
         JSON.stringify(installedVersion)
       } instead of ${expectedVersion}.`,
     );

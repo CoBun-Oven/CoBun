@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbit 工作区 · 交互样稿</title>
+<title>CoBun 工作区 · 交互样稿</title>
 <style>
 :root {
   color-scheme: light dark;
@@ -113,21 +113,21 @@ dialog::backdrop { background: rgba(17,29,25,.32); }
 <div class="frame">
   <div class="workspace">
     <nav class="rail" aria-label="项目与对话">
-      <div class="brand"><svg class="mark" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M13 19 11.5 10.5l8.1 4.4a15.6 15.6 0 0 1 8.8 0l8.1-4.4L35 19c2.6 2.5 4 5.8 4 9.5 0 7.6-6.2 12.2-15 12.2S9 36.1 9 28.5c0-3.7 1.4-7 4-9.5Z" stroke="currentColor" stroke-width="2"/><circle cx="18.5" cy="26.6" r="1.35" fill="currentColor"/><circle cx="29.5" cy="26.6" r="1.35" fill="currentColor"/><path d="M23.9 28.8v2.3m-2.5.8c1.5 1.4 3.7 1.4 5.2 0" stroke="currentColor" stroke-linecap="round"/><circle cx="37" cy="12" r="2.2" fill="#dd7069"/></svg>Orbit</div>
+      <div class="brand"><svg class="mark" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M13 19 11.5 10.5l8.1 4.4a15.6 15.6 0 0 1 8.8 0l8.1-4.4L35 19c2.6 2.5 4 5.8 4 9.5 0 7.6-6.2 12.2-15 12.2S9 36.1 9 28.5c0-3.7 1.4-7 4-9.5Z" stroke="currentColor" stroke-width="2"/><circle cx="18.5" cy="26.6" r="1.35" fill="currentColor"/><circle cx="29.5" cy="26.6" r="1.35" fill="currentColor"/><path d="M23.9 28.8v2.3m-2.5.8c1.5 1.4 3.7 1.4 5.2 0" stroke="currentColor" stroke-linecap="round"/><circle cx="37" cy="12" r="2.2" fill="#dd7069"/></svg>CoBun</div>
       <button type="button" data-new>＋ 新对话</button>
-      <h2>Orbit 文档 · 对话</h2><button type="button" class="recent" data-session>校对安装说明</button>
+      <h2>CoBun 文档 · 对话</h2><button type="button" class="recent" data-session>校对安装说明</button>
     </nav>
     <main class="main">
       <header class="head">
         <button class="compact" type="button" id="navOpen" aria-label="项目与对话">对话</button>
-        <div><span class="project">Orbit 文档</span><h1 id="title">校对安装说明</h1></div>
+        <div><span class="project">CoBun 文档</span><h1 id="title">校对安装说明</h1></div>
         <div class="head-actions"><button type="button" id="detailOpen" aria-controls="panel" aria-expanded="false">任务详情</button></div>
       </header>
       <div class="network" id="network" hidden>连接中断，草稿已保留。<button type="button" id="retry">重新连接</button></div>
       <div class="body"><div class="chat">
         <section class="scroll" id="scroll" aria-label="对话记录"><div class="column">
-          <div class="empty" id="empty" hidden><small>Orbit 文档</small><h2>这次想完成什么？</h2><p>可以从一句指令或一段 Safari 选文开始。</p></div>
-          <div id="thread"><p class="user" id="request"></p><p class="speaker">Orbit</p><p class="answer" id="answer"></p><p class="event" id="event"></p>
+          <div class="empty" id="empty" hidden><small>CoBun 文档</small><h2>这次想完成什么？</h2><p>可以从一句指令或一段 Safari 选文开始。</p></div>
+          <div id="thread"><p class="user" id="request"></p><p class="speaker">CoBun</p><p class="answer" id="answer"></p><p class="event" id="event"></p>
             <article class="review" id="review" tabindex="-1"><h2>保留这处改动吗？</h2><p>已修改 <code class="file">docs/quickstart.md</code> 中的 Node.js 版本要求。回退会还原这一次编辑。</p>
               <div class="actions"><button type="button" id="keep" class="primary">保留改动</button><button type="button" id="undo">回退本次改动</button><button type="button" id="seeDiff" class="quiet">查看差异</button></div>
             </article>
@@ -137,7 +137,7 @@ dialog::backdrop { background: rgba(17,29,25,.32); }
         <div class="dock"><div class="dock-inner">
           <div class="status"><strong role="status" id="status"></strong><button type="button" class="quiet" id="jump">查看待审改动</button><button type="button" id="stop" hidden>停止执行</button></div>
           <details class="queue" id="queue" hidden><summary id="queueTitle"></summary><ol id="queued"></ol></details>
-          <form class="draft" id="form"><textarea id="draft" rows="1" aria-label="发给 Orbit 的消息" placeholder="给 Orbit 留一条指令…"></textarea>
+          <form class="draft" id="form"><textarea id="draft" rows="1" aria-label="发给 CoBun 的消息" placeholder="给 CoBun 留一条指令…"></textarea>
             <div class="tools"><button type="button" class="quiet" id="capture">＋ 添加上下文</button><small class="mode">标准权限</small><button type="submit" id="send" class="primary">加入队列</button></div></form>
         </div></div>
       </div>
@@ -149,16 +149,16 @@ dialog::backdrop { background: rgba(17,29,25,.32); }
       </dialog></div>
     </main>
   </div>
-  <footer class="demo"><span>Orbit 设计样稿 · 示例数据</span><label>场景 <select id="scene"><option value="new">新对话</option><option value="running">执行中</option><option value="review" selected>等待审查</option><option value="stopped">已停止</option><option value="done">已完成</option><option value="reverted">已回退</option></select></label><label><input type="checkbox" id="offline"> 模拟断线</label></footer>
+  <footer class="demo"><span>CoBun 设计样稿 · 示例数据</span><label>场景 <select id="scene"><option value="new">新对话</option><option value="running">执行中</option><option value="review" selected>等待审查</option><option value="stopped">已停止</option><option value="done">已完成</option><option value="reverted">已回退</option></select></label><label><input type="checkbox" id="offline"> 模拟断线</label></footer>
 </div>
-<dialog id="source" class="sheet" aria-labelledby="sourceTitle"><article><small>Safari 选文 · 示例</small><h2 id="sourceTitle">加入当前草稿</h2><p>项目文档 · 安装要求</p><blockquote>运行 Orbit 需要 Node.js 24 或更高版本。</blockquote><div class="actions"><button type="button" id="append" class="primary">追加到草稿</button><button type="button" data-close="source">取消</button></div></article></dialog>
-<dialog id="nav" class="sheet" aria-labelledby="navTitle"><article><h2 id="navTitle">Orbit 文档 · 对话</h2><div class="actions"><button type="button" data-new>新对话</button><button type="button" data-session>校对安装说明</button><button type="button" data-close="nav">关闭</button></div></article></dialog>
+<dialog id="source" class="sheet" aria-labelledby="sourceTitle"><article><small>Safari 选文 · 示例</small><h2 id="sourceTitle">加入当前草稿</h2><p>项目文档 · 安装要求</p><blockquote>运行 CoBun 需要 Node.js 24 或更高版本。</blockquote><div class="actions"><button type="button" id="append" class="primary">追加到草稿</button><button type="button" data-close="source">取消</button></div></article></dialog>
+<dialog id="nav" class="sheet" aria-labelledby="navTitle"><article><h2 id="navTitle">CoBun 文档 · 对话</h2><div class="actions"><button type="button" data-new>新对话</button><button type="button" data-session>校对安装说明</button><button type="button" data-close="nav">关闭</button></div></article></dialog>
 <script>
 const byId = id => document.getElementById(id);
 const scene = byId("scene"), panel = byId("panel"), source = byId("source"), nav = byId("nav");
 const draft = byId("draft"), offline = byId("offline"), viewport = matchMedia("(max-width: 800px)");
 const example = "对照项目配置，校对快速开始里的运行环境要求。";
-const excerpt = "「运行 Orbit 需要 Node.js 24 或更高版本。」—— 项目文档 · 安装要求";
+const excerpt = "「运行 CoBun 需要 Node.js 24 或更高版本。」—— 项目文档 · 安装要求";
 const notes = {
   running: ["正在读取项目配置和快速开始文档。", "已开始核对版本要求。", "执行中", "尚未生成改动。", "尚未运行。"],
   review: ["安装说明写的是 Node.js 22，项目配置要求 24。我已把文档中的版本更新为 24。", "从 package.json 核对了最低版本，已编辑 1 个文件。", "等待你审查", "1 个文件等待保留或回退。", "等待审查后执行。"],

@@ -22,7 +22,7 @@ describe("AudioCapture", () => {
       format: "wav",
       durationSeconds: 1,
       cwd: process.cwd(),
-      env: { ORBIT_FFMPEG_PATH: "C:/missing/ffmpeg.exe" },
+      env: { COBUN_FFMPEG_PATH: "C:/missing/ffmpeg.exe" },
       timeoutMs: 1_000,
     });
     expect(noDevice.ok).toBe(false);

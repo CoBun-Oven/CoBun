@@ -1,6 +1,6 @@
 import picocolors from "picocolors";
-import { AgentRunStore, type AgentRun } from "@orbit-build/session";
-import { redactSecrets } from "@orbit-build/shared";
+import { AgentRunStore, type AgentRun } from "@cobun-oven/session";
+import { redactSecrets } from "@cobun-oven/shared";
 
 export interface RunsCommandOptions {
   cwd?: string;

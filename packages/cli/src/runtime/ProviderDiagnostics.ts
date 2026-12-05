@@ -1,12 +1,13 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { z } from "zod";
-import type { OrbitConfig } from "@orbit-build/config";
-import type { ModelCapabilities, ModelProvider } from "@orbit-build/model-providers";
+import type { CoBunConfig } from "@cobun-oven/config";
+import type { ModelCapabilities, ModelProvider } from "@cobun-oven/model-providers";
 import {
   readBoundedRegularFile,
   redactSecrets,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 const DEFAULT_PROVIDER_PROBE_TIMEOUT_MS = 15_000;
 const MAX_PROVIDER_PROBE_CACHE_BYTES = 2 * 1024 * 1024;
@@ -90,7 +91,7 @@ export interface ProviderProbeResult {
 }
 
 export function providerProbeCachePath(cwd: string): string {
-  return resolveSafePath(cwd, ".orbit/provider-capabilities.json");
+  return resolveSafePath(cwd, dataRelativePath(cwd, ".cobun/provider-capabilities.json"));
 }
 
 export function readProviderProbeCache(cwd: string): ProviderProbeResult[] {
@@ -135,7 +136,7 @@ export function writeProviderProbeCache(
 
 export async function probeProviderCapabilities(
   cwd: string,
-  config: OrbitConfig,
+  config: CoBunConfig,
   provider: ModelProvider,
   options: { timeoutMs?: number } = {},
 ): Promise<ProviderProbeResult> {

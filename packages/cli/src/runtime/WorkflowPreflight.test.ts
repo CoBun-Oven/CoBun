@@ -8,7 +8,7 @@ import {
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { ConfigSchema } from "@orbit-build/config";
+import { ConfigSchema } from "@cobun-oven/config";
 import { checkWorkflowDependencies } from "./WorkflowPreflight.js";
 import type { CustomCommand } from "../commands/customCommands.js";
 

@@ -1,8 +1,8 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ProjectRegistry, SessionStore } from "@orbit-build/session";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
+import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import { handleWebUiProjectAction } from "../ProjectLauncher.js";
 import { RunCoordinator } from "../RunCoordinator.js";

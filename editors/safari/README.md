@@ -1,6 +1,6 @@
 # CoBun for Safari
 
-Start `orbit webui --open` on macOS to open the workspace in Safari. For a built or installed CLI, `orbit webui --safari-extension-path` prints the extension folder. Load that folder (or this source folder) with **Safari → Settings → Developer → Add Temporary Extension**. If the Developer pane is hidden, enable web developer features in Advanced settings. A temporary extension lasts until Safari quits.
+Start `cobun webui --open` on macOS to open the workspace in Safari. For a built or installed CLI, `cobun webui --safari-extension-path` prints the extension folder. Load that folder (or this source folder) with **Safari → Settings → Developer → Add Temporary Extension**. If the Developer pane is hidden, enable web developer features in Advanced settings. A temporary extension lasts until Safari quits.
 
 1. In the CoBun tab, click the CoBun toolbar button and connect the workspace.
 2. In a regular HTTPS form or a loopback test page, click **Hand to CoBun**. If there are several forms, first click a text field in the intended form. Only the site's origin and up to twelve visible, empty text field labels go into the composer. Add the information you want to use, then send the request.

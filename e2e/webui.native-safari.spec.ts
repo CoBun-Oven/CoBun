@@ -6,10 +6,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
-import { OrbitWebUiRuntime } from "../packages/cli/src/runtime/webui/WebUiRuntime.js";
+import { CoBunWebUiRuntime } from "../packages/cli/src/runtime/webui/WebUiRuntime.js";
 import {
-  startOrbitWebUi,
-  stopOrbitWebUi,
+  startCoBunWebUi,
+  stopCoBunWebUi,
   type WebUiHandle,
 } from "../packages/cli/src/runtime/webui/WebUiServer.js";
 import type { WebUiApprovalSnapshot } from "../packages/cli/src/runtime/webui/WebUiContracts.js";
@@ -35,7 +35,7 @@ async function captureViewport(safari: SafariWebDriver): Promise<SafariFrame> {
 test("system Safari captures the Web UI and handles real keyboard input", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "orbit-native-safari-"));
   try {
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd,
       config: structuredClone(DEFAULT_CONFIG),
       port: 0,
@@ -118,7 +118,7 @@ test("system Safari captures the Web UI and handles real keyboard input", async 
         .toBe("System Safari input");
     });
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });
@@ -138,7 +138,7 @@ test(
       requestedAt: new Date().toISOString(),
     };
     try {
-      const server = await startOrbitWebUi({
+      const server = await startCoBunWebUi({
         cwd,
         config: { ...structuredClone(DEFAULT_CONFIG), language: "zh" },
         port: 0,
@@ -240,7 +240,7 @@ test(
         ).toBe(true);
       });
     } finally {
-      await stopOrbitWebUi();
+      await stopCoBunWebUi();
       rmSync(cwd, { recursive: true, force: true });
     }
   },
@@ -267,7 +267,7 @@ test("system Safari switches projects and chats in one narrow tab", async () => 
   try {
     mkdirSync(atlas);
     mkdirSync(harbor);
-    home = await startOrbitWebUi({
+    home = await startCoBunWebUi({
       ...shared,
       cwd: atlas,
       loop: {
@@ -281,7 +281,7 @@ test("system Safari switches projects and chats in one narrow tab", async () => 
         return { ok: true };
       },
     });
-    away = await new OrbitWebUiRuntime({
+    away = await new CoBunWebUiRuntime({
       ...shared,
       cwd: harbor,
       loop: { getSessionId: () => "harbor-chat" },
@@ -325,7 +325,7 @@ test("system Safari switches projects and chats in one narrow tab", async () => 
     });
   } finally {
     await away?.close();
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -340,7 +340,7 @@ test("system Safari confirms project archival and restores its chats after reloa
   const chat = store.createSession("test", "test");
   const coordinator = new RunCoordinator();
   try {
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd,
       port: 0,
       config: { ...DEFAULT_CONFIG, language: "zh" },
@@ -387,7 +387,7 @@ test("system Safari confirms project archival and restores its chats after reloa
       ).toBe(1);
     });
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(root, { recursive: true, force: true });
   }
 });

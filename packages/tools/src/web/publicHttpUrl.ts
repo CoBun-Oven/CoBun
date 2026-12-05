@@ -2,7 +2,7 @@ import { lookup } from "dns/promises";
 import { isIP } from "net";
 import ipaddr from "ipaddr.js";
 import { z } from "zod";
-import { readResponseJsonWithinLimit } from "@orbit-build/shared";
+import { readResponseJsonWithinLimit } from "@cobun-oven/shared";
 
 export type AddressResolver = (
   hostname: string,

@@ -91,7 +91,7 @@ def main() -> None:
     run("validate_project.py", root, "--strict")
     print(f"[OK] Complete modeling-paper delivery finalized: {root / 'happy' / 'main.pdf'}")
     print(
-        "[ORBIT_TERMINAL_SUCCESS] Final PDF and support archive are current. "
+        "[COBUN_TERMINAL_SUCCESS] Final PDF and support archive are current. "
         "Stop tool use and return the final delivery report."
     )
 

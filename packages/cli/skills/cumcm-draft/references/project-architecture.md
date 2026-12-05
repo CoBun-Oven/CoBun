@@ -5,7 +5,7 @@ and submitted artifacts.
 
 ```text
 project-root/
-├── .cumcm/                     # Orbit-owned workflow state; never modeling code
+├── .cumcm/                     # CoBun-owned workflow state; never modeling code
 │   ├── profile.json
 │   ├── project.json
 │   ├── evidence-map.yaml
@@ -42,7 +42,7 @@ project-root/
 ```
 
 The two TeX sources are the only default authored files under `happy/`.
-External editors may create compiler intermediates there, but Orbit builds into
+External editors may create compiler intermediates there, but CoBun builds into
 `.cumcm/build/` and cleans known intermediates. Do not create `happy/sections/`
 or `happy/build/`.
 
@@ -81,7 +81,7 @@ or `happy/build/`.
   columns, unique entity/date keys, units, coverage, and freshness.
 - Keep model-selection, validation, and test artifacts under the producing
   `results/qN`; these are evidence, not disposable debug output.
-- `.cumcm/` belongs to Orbit's workflow. Never cite it as modeling output or
+- `.cumcm/` belongs to CoBun's workflow. Never cite it as modeling output or
   include audit reports, evidence freezes, environment notes, or build caches in
   the modeling-code appendix or support archive. Never create a project-local
   `finalize.py`; call the active Skill's `scripts/finalize_project.py` directly.

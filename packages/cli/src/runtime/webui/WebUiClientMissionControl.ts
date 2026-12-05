@@ -38,7 +38,7 @@ interface MissionControlRuntime {
 
 /**
  * Strictly typed browser module factory. It is self-contained so its emitted
- * function can be serialized into Orbit's local same-origin client asset.
+ * function can be serialized into CoBun's local same-origin client asset.
  */
 function createMissionControl(runtime: MissionControlRuntime) {
   const { copy, elements, state, language, chinese } = runtime;
@@ -72,10 +72,10 @@ function createMissionControl(runtime: MissionControlRuntime) {
     const titleText = activeSession?.title || copy.untitledTask;
     const goalText = session.goal
       || (language === "en"
-        ? "Add a durable goal with /goal so Orbit can keep long work aligned."
+        ? "Add a durable goal with /goal so CoBun can keep long work aligned."
         : chinese(
-          "使用 /goal 添加持续目标，让 Orbit 在长任务中保持方向。",
-          "使用 /goal 加入持續目標，讓 Orbit 在長任務中保持方向。",
+          "使用 /goal 添加持续目标，让 CoBun 在长任务中保持方向。",
+          "使用 /goal 加入持續目標，讓 CoBun 在長任務中保持方向。",
         ));
     const progress = Number(plan.count) > 0
       ? Math.round((Number(plan.completed) / Number(plan.count)) * 100)

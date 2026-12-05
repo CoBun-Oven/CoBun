@@ -1,15 +1,16 @@
+import { serveWorkspaceShell } from "./WebUiShell.js";
 import { archiveBlocksRequest } from "./WebUiProjectState.js";
 import {
-  closeOrbitBrowser,
-  handoffOrbitBrowser,
-  launchOrbitBrowser,
+  closeCoBunBrowser,
+  handoffCoBunBrowser,
+  launchCoBunBrowser,
   openBrowserFromPanel,
   updateBrowserChat,
-} from "../browser/OrbitBrowserTools.js";
+} from "../browser/CoBunBrowserTools.js";
 import http, { type IncomingMessage, type ServerResponse } from "http";
 import { randomBytes, randomUUID } from "crypto";
 import { isAbsolute, relative, resolve } from "path";
-import { resolveSkillDirectories } from "@orbit-build/context-engine";
+import { resolveSkillDirectories } from "@cobun-oven/context-engine";
 import { missingWorkflowSkills } from "./WebUiWorkflowDependencies.js";
 import {
   getAutocompleteCandidates,
@@ -23,8 +24,6 @@ import {
   type WebUiOptions,
   type WebUiTaskAction,
 } from "./WebUiContracts.js";
-import { WEB_UI_CLIENT_SCRIPT } from "./WebUiClient.js";
-import { WEB_UI_FAVICON_SVG } from "./WebUiBrand.js";
 import {
   safeCall,
   collectWebUiMessagePage,
@@ -40,11 +39,8 @@ import {
   bootstrapWebSession,
   readBinaryBody,
   readJsonBody,
-  sendAsset,
-  sendHtml,
   sendJson,
 } from "./WebUiHttp.js";
-import { renderWebUiPage } from "./WebUiPage.js";
 import {
   isAuthorizedWebRequest,
   isAuthorizedWebEventRequest,
@@ -56,7 +52,6 @@ import {
   sanitizeProjectActionResult,
   webRequestErrorStatus,
 } from "./WebUiSecurity.js";
-import { WEB_UI_STYLES } from "./WebUiStyles.js";
 import { createProjectCapability } from "../CapabilityScaffolder.js";
 
 import {
@@ -88,10 +83,10 @@ const ALLOWED_IMAGE_TYPES = new Set([
 type RuntimeState = "idle" | "starting" | "running" | "stopping" | "stopped";
 
 /**
- * A single-use Orbit Web UI server instance. All mutable request, turn,
+ * A single-use CoBun Web UI server instance. All mutable request, turn,
  * authentication, and event-stream state belongs to this instance.
  */
-export class OrbitWebUiRuntime {
+export class CoBunWebUiRuntime {
   private options: WebUiOptions;
   private readonly events: WebUiEventStream;
   private state: RuntimeState = "idle";
@@ -136,7 +131,7 @@ export class OrbitWebUiRuntime {
   /** Replace request dependencies when an existing port is reused. */
   public updateOptions(options: WebUiOptions): void {
     if (this.state !== "running") {
-      throw new Error("Orbit Web UI is not running.");
+      throw new Error("CoBun Web UI is not running.");
     }
     this.options = options;
     this.completionCandidatesPromise = undefined;
@@ -146,7 +141,7 @@ export class OrbitWebUiRuntime {
   /** Return this instance's live public handle. */
   public getHandle(): WebUiHandle {
     if (this.state !== "running" || !this.handle) {
-      throw new Error("Orbit Web UI is not running.");
+      throw new Error("CoBun Web UI is not running.");
     }
     return this.handle;
   }
@@ -182,7 +177,7 @@ export class OrbitWebUiRuntime {
       try {
         const actualPort = await listenOnLoopback(server, port);
         const token = this.token;
-        if (!token) throw new Error("Orbit Web UI authentication failed.");
+        if (!token) throw new Error("CoBun Web UI authentication failed.");
         this.server = server;
         this.state = "running";
         this.events.start();
@@ -190,7 +185,7 @@ export class OrbitWebUiRuntime {
           port: actualPort,
           url: `http://127.0.0.1:${actualPort}/#token=${encodeURIComponent(token)}`,
           browserOpened: false,
-          openBrowser: () => launchOrbitBrowser(handle.url, this.options),
+          openBrowser: () => launchCoBunBrowser(handle.url, this.options),
           close: () => this.stop(),
         };
         this.handle = handle;
@@ -213,7 +208,7 @@ export class OrbitWebUiRuntime {
     this.state = "stopped";
     throw lastError instanceof Error
       ? lastError
-      : new Error("Unable to start Orbit Web UI.");
+      : new Error("Unable to start CoBun Web UI.");
   }
 
   /**
@@ -228,7 +223,7 @@ export class OrbitWebUiRuntime {
   private async stopInternal(): Promise<void> {
     if (this.state === "stopped") return;
     this.state = "stopping";
-    closeOrbitBrowser(this.handle?.url);
+    closeCoBunBrowser(this.handle?.url);
     this.events.stop();
     this.activeTurn = undefined;
     this.token = undefined;
@@ -252,7 +247,7 @@ export class OrbitWebUiRuntime {
     res: ServerResponse,
   ): Promise<void> {
     if (this.state !== "running") {
-      sendJson(res, 503, { error: "Orbit Web UI is not initialized." });
+      sendJson(res, 503, { error: "CoBun Web UI is not initialized." });
       return;
     }
     const options = this.options;
@@ -264,22 +259,7 @@ export class OrbitWebUiRuntime {
     }
     // Route against a fixed base after Host validation.
     const url = new URL(req.url || "/", "http://127.0.0.1");
-    if (req.method === "GET" && url.pathname === "/") {
-      const nativeBrowser = req.headers["user-agent"]?.includes("OrbitBrowserWorkspace/1");
-      return sendHtml(res, 200, renderWebUiPage(options.config.language, !nativeBrowser), host);
-    }
-    if (req.method === "GET" && url.pathname === "/assets/orbit.css") {
-      sendAsset(res, "text/css", WEB_UI_STYLES);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/assets/orbit.js") {
-      sendAsset(res, "text/javascript", WEB_UI_CLIENT_SCRIPT);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/assets/orbit-mark.svg") {
-      sendAsset(res, "image/svg+xml", WEB_UI_FAVICON_SVG);
-      return;
-    }
+    if (serveWorkspaceShell(req, res, url, host, options)) return;
     if (req.method === "POST" && url.pathname === "/api/bootstrap") {
       if (!isBearerAuthorizedWebRequest(req, token)) {
         sendJson(res, 401, { error: "Unauthorized." });
@@ -618,7 +598,7 @@ export class OrbitWebUiRuntime {
         const result = sanitizeProjectActionResult(
           await options.openProject(action),
         );
-        if (result.ok) await handoffOrbitBrowser(req, res, this.getHandle().url, result.url);
+        if (result.ok) await handoffCoBunBrowser(req, res, this.getHandle().url, result.url);
         if (
           result.ok && result.url && (action.action === "open" || action.action === "create")
           && options.onProjectHandoff
@@ -702,7 +682,7 @@ export class OrbitWebUiRuntime {
       if (this.activeTurn) {
         sendJson(res, 409, {
           ok: false,
-          message: "Orbit is already processing a request.",
+          message: "CoBun is already processing a request.",
           turnId: this.activeTurn.id,
         });
         return;
@@ -818,7 +798,7 @@ export class OrbitWebUiRuntime {
       if (this.activeTurn) {
         sendJson(res, 409, {
           ok: false,
-          message: "Orbit is already processing a request.",
+          message: "CoBun is already processing a request.",
           turnId: this.activeTurn.id,
         });
         return;
@@ -863,7 +843,7 @@ export class OrbitWebUiRuntime {
       } else if (!result?.ok) {
         status = "failed";
         message = safeWebMessage(
-          result?.message || "Orbit could not complete the request.",
+          result?.message || "CoBun could not complete the request.",
         );
       }
     } catch (error: unknown) {
@@ -938,7 +918,7 @@ export class OrbitWebUiRuntime {
           request.scope ?? "local",
         )
       ) {
-        const directory = request.scope === "versioned" ? ".agents/skills" : ".orbit/skills";
+        const directory = request.scope === "versioned" ? ".agents/skills" : ".cobun/skills";
         sendJson(res, 400, {
           ok: false,
           message:
@@ -1066,7 +1046,7 @@ function isSkillScopeDiscoverable(
 ): boolean {
   const target = resolve(
     cwd,
-    scope === "versioned" ? ".agents/skills" : ".orbit/skills",
+    scope === "versioned" ? ".agents/skills" : ".cobun/skills",
   );
   return resolveSkillDirectories(cwd, configuredDirectories).some((root) => {
     const pathFromRoot = relative(root, target);

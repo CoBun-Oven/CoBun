@@ -17,7 +17,7 @@ describe("Renderer", () => {
 
     const output = Renderer.formatThought("first line\nsecond line");
 
-    expect(output).toContain("Orbit Agent Thinking:");
+    expect(output).toContain("CoBun Agent Thinking:");
     expect(output).toContain("🧠");
     expect(output).toContain("first line");
     expect(output).toContain("second line");
@@ -39,7 +39,7 @@ describe("Renderer", () => {
     );
 
     const output = consoleSpy.mock.calls.flat().join("\n");
-    expect(output).toContain("⚡ Orbit AI Coding Runtime");
+    expect(output).toContain("⚡ CoBun AI Coding Runtime");
     expect(output).toContain("🤖");
     expect(output).toContain("📁");
   });

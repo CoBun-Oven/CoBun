@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export type OrbitRole = "system" | "user" | "assistant" | "tool";
+export type CoBunRole = "system" | "user" | "assistant" | "tool";
 
 export type ModelApiFormat = "chat-completions" | "responses" | "anthropic";
 export type ProviderApiFormat = "auto" | ModelApiFormat;
@@ -18,28 +18,28 @@ export type ModelKind =
   | "rerank"
   | "unknown";
 
-export interface OrbitToolCall {
+export interface CoBunToolCall {
   id: string;
   name: string;
   arguments: string; // JSON string
 }
 
-export interface OrbitToolResult {
+export interface CoBunToolResult {
   toolCallId: string;
   name: string;
   content: string;
   isError?: boolean;
 }
 
-export interface OrbitMessage {
+export interface CoBunMessage {
   id: string;
-  role: OrbitRole;
-  content: OrbitContentBlock[];
+  role: CoBunRole;
+  content: CoBunContentBlock[];
   createdAt: string;
   metadata?: Record<string, unknown>;
 }
 
-export type OrbitContentBlock =
+export type CoBunContentBlock =
   | { type: "text"; text: string }
   | {
     type: "image";
@@ -47,8 +47,8 @@ export type OrbitContentBlock =
     data: string;
     name?: string;
   }
-  | { type: "tool_call"; toolCall: OrbitToolCall }
-  | { type: "tool_result"; toolResult: OrbitToolResult }
+  | { type: "tool_call"; toolCall: CoBunToolCall }
+  | { type: "tool_result"; toolResult: CoBunToolResult }
   | { type: "thinking"; text: string; signature?: string };
 
 export interface ModelCapabilities {
@@ -97,7 +97,7 @@ export interface ProviderRuntimeOptions {
   modelCapabilities?: Record<string, Partial<ModelCapabilities>>;
 }
 
-export interface OrbitToolDefinition {
+export interface CoBunToolDefinition {
   name: string;
   description: string;
   inputSchema: z.ZodTypeAny;
@@ -106,9 +106,9 @@ export interface OrbitToolDefinition {
 
 export interface ModelChatInput {
   model: string;
-  messages: OrbitMessage[];
+  messages: CoBunMessage[];
   system?: string;
-  tools?: OrbitToolDefinition[];
+  tools?: CoBunToolDefinition[];
   temperature?: number;
   maxTokens?: number;
   stream?: boolean;
@@ -152,7 +152,7 @@ export type ModelEvent =
   }
   | { type: "text_delta"; text: string }
   | { type: "thinking_delta"; text: string; signature?: string }
-  | { type: "tool_call"; toolCall: OrbitToolCall }
+  | { type: "tool_call"; toolCall: CoBunToolCall }
   | { type: "usage"; usage: TokenUsage }
   | { type: "done" }
   | { type: "error"; error: unknown };
@@ -172,7 +172,7 @@ export interface ModelProvider {
   countTokens?(input: ModelChatInput): Promise<number>;
   /** Local image context projection; provider receipts remain authoritative for billing. */
   estimateImageTokens?(
-    image: Extract<OrbitContentBlock, { type: "image" }>,
+    image: Extract<CoBunContentBlock, { type: "image" }>,
     model: string,
   ): number;
   embed?(texts: string[], options?: { model?: string }): Promise<number[][]>;

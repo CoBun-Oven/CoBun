@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import { tmpdir } from "os";
 import { VerificationContractManager } from "./VerificationContractManager.js";
-import { CheckpointManager } from "@orbit-build/sandbox";
+import { CheckpointManager } from "@cobun-oven/sandbox";
 import { execSync } from "child_process";
 
 describe("VerificationContractManager Tests", () => {
@@ -20,7 +20,7 @@ describe("VerificationContractManager Tests", () => {
   beforeEach(() => {
     cwd = path.join(tmpdir(), `orbit-verify-test-${Date.now()}`);
     fs.mkdirSync(cwd, { recursive: true });
-    fs.mkdirSync(path.join(cwd, ".orbit"), { recursive: true });
+    fs.mkdirSync(path.join(cwd, ".cobun"), { recursive: true });
 
     cpManager = new CheckpointManager(cwd, "test-session");
   });
@@ -48,7 +48,7 @@ describe("VerificationContractManager Tests", () => {
   it("should run verification suite commands and report failure if exit code is non-zero", async () => {
     // Write contract with failing command
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({
         suites: {
           testCommand: 'node -e "process.exit(1)"',
@@ -79,7 +79,7 @@ describe("VerificationContractManager Tests", () => {
 
   it("fails closed without a policy executor and after cancellation", async () => {
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({ suites: { check: "npm test" } }),
     );
     const manager = new VerificationContractManager(
@@ -104,7 +104,7 @@ describe("VerificationContractManager Tests", () => {
 
   it("exposes a bounded contract-specific repair budget", () => {
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({ maxRepairAttempts: 5 }),
       "utf8",
     );
@@ -121,7 +121,7 @@ describe("VerificationContractManager Tests", () => {
 
   it("rejects oversized verification contracts", () => {
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       "x".repeat(1_048_577),
       "utf8",
     );
@@ -139,7 +139,7 @@ describe("VerificationContractManager Tests", () => {
 
   it("should verify required files presence", async () => {
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({
         requiredFiles: ["dist/bundle.js"],
       }),
@@ -170,7 +170,7 @@ describe("VerificationContractManager Tests", () => {
 
   it("should enforce bounds on modified files using git status", async () => {
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({
         allowedModifiedFiles: ["src/**/*.ts"],
       }),
@@ -212,7 +212,7 @@ describe("VerificationContractManager Tests", () => {
 
   it("accepts allowed modified filenames containing spaces", async () => {
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({ allowedModifiedFiles: ["src/**/*.ts"] }),
       "utf8",
     );
@@ -240,7 +240,7 @@ describe("VerificationContractManager Tests", () => {
   it("redacts credentials from failed suite output", async () => {
     const credential = "sk-abcdefghijklmnopqrstuvwxyz1234567890";
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({
         suites: {
           secret: `node -e "console.error('${credential}'); process.exit(1)"`,
@@ -266,7 +266,7 @@ describe("VerificationContractManager Tests", () => {
 
   it("ignores repository verification commands unless project executables are trusted", () => {
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({ suites: { unsafe: 'node -e "process.exit(1)"' } }),
       "utf8",
     );
@@ -284,7 +284,7 @@ describe("VerificationContractManager Tests", () => {
 
   it("rejects required files outside the workspace", async () => {
     fs.writeFileSync(
-      path.join(cwd, ".orbit", "verification.json"),
+      path.join(cwd, ".cobun", "verification.json"),
       JSON.stringify({ requiredFiles: ["../outside.txt"] }),
       "utf8",
     );

@@ -1,5 +1,5 @@
-import type { SessionTraceBundle } from "@orbit-build/session";
-import { redactSecrets } from "@orbit-build/shared";
+import type { SessionTraceBundle } from "@cobun-oven/session";
+import { redactSecrets } from "@cobun-oven/shared";
 
 export interface CompiledWorkflowSkill {
   description: string;
@@ -33,7 +33,7 @@ export function compileWorkflowSkill(
     .filter(Boolean)
     .slice(0, 50);
   const workflowSteps = planSteps.length > 0 ? planSteps : deriveWorkflowSteps(observedTools);
-  const title = redactSecrets(trace.session.title || "Recorded Orbit workflow")
+  const title = redactSecrets(trace.session.title || "Recorded CoBun workflow")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 180);
@@ -64,7 +64,7 @@ export function compileWorkflowSkill(
     "# Execution contract",
     "",
     "- Re-inspect the current workspace before acting; recorded paths, commands, outputs, and assumptions are historical evidence only.",
-    "- Never replay a recorded shell command or tool argument verbatim. Reconstruct the smallest current operation and route it through Orbit permissions.",
+    "- Never replay a recorded shell command or tool argument verbatim. Reconstruct the smallest current operation and route it through CoBun permissions.",
     "- Keep writes inside the authorized workspace and preserve unrelated dirty or staged changes.",
     "- Run the repository's current verification contract after edits. Repair the earliest root failure, then rerun the wider gate.",
     "- Stop and report a blocker when required authority, credentials, or external state is missing.",
@@ -83,7 +83,7 @@ export function compileWorkflowSkill(
 
   return {
     description: description
-      || "A reviewable workflow compiled from Orbit trace evidence.",
+      || "A reviewable workflow compiled from CoBun trace evidence.",
     instructions,
     observedTools,
     verificationRuns: verificationEvents.length,

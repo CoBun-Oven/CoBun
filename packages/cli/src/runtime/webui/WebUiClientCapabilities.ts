@@ -293,7 +293,7 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
   function exportCapabilityCatalog() {
     const data = state.skills || { skills: [], workflows: [], diagnostics: [] };
     const manifest = {
-      format: 'orbit-capability-catalog',
+      format: 'cobun-capability-catalog',
       version: 1,
       exportedAt: new Date().toISOString(),
       settings: { enabled: data.enabled, activation: data.activation, maxActive: data.maxActive },
@@ -311,7 +311,7 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
     const href = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = href;
-    anchor.download = 'orbit-capabilities.json';
+    anchor.download = 'cobun-capabilities.json';
     anchor.click();
     URL.revokeObjectURL(href);
     showToast(copy.catalogExported, 'success');

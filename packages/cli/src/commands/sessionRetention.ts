@@ -6,7 +6,7 @@ import {
   planSessionRetention,
   type SessionRetentionApplyResult,
   type SessionRetentionPlan,
-} from "@orbit-build/session";
+} from "@cobun-oven/session";
 
 const SessionRetentionCommandOptionsSchema = z
   .object({
@@ -78,7 +78,7 @@ export async function runSessionRetention(
       throw new Error("Retention requires interactive confirmation or --yes.");
     }
     confirmed = await (dependencies.confirm ?? confirmRetention)(
-      "Type RETAIN to remove the listed Orbit sessions: ",
+      "Type RETAIN to remove the listed CoBun sessions: ",
     );
   }
   if (!confirmed) {
@@ -124,7 +124,7 @@ function printPlan(
     write(picocolors.yellow(`  ⚠ ${warning}`));
   write(
     picocolors.gray(
-      "\nOnly Orbit-owned session directories are eligible. Active sessions stay protected unless --include-active is explicit.",
+      "\nOnly CoBun-owned session directories are eligible. Active sessions stay protected unless --include-active is explicit.",
     ),
   );
 }

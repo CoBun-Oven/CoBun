@@ -1,4 +1,4 @@
-import type { OrbitConfig } from "@orbit-build/config";
+import type { CoBunConfig } from "@cobun-oven/config";
 import {
   DynamicMCPTool,
   MCPClient,
@@ -11,11 +11,11 @@ import {
   type McpCatalogKind,
   type MCPToolClient,
   type MCPToolDefinition,
-} from "@orbit-build/mcp";
-import type { OrbitTool, ToolRegistry } from "@orbit-build/tools";
-import { redactSecrets } from "@orbit-build/shared";
+} from "@cobun-oven/mcp";
+import type { CoBunTool, ToolRegistry } from "@cobun-oven/tools";
+import { redactSecrets } from "@cobun-oven/shared";
 
-type McpServers = OrbitConfig["mcpServers"];
+type McpServers = CoBunConfig["mcpServers"];
 
 export interface McpRuntimeClient extends MCPToolClient {
   start(): Promise<MCPToolDefinition[]>;
@@ -73,7 +73,7 @@ export class McpRuntimeManager {
   private readonly clients: McpRuntimeClient[] = [];
   private readonly registeredTools = new Map<
     string,
-    OrbitTool<unknown, unknown>
+    CoBunTool<unknown, unknown>
   >();
   private readonly promptsByServer = new Map<
     string,
@@ -249,7 +249,7 @@ export class McpRuntimeManager {
         runtime.unsubscribeRootsListChanged = client.onRootsListChanged?.(
           () => {
             report(
-              `  ● MCP server "${serverName}" requested a roots refresh; Orbit will re-evaluate the permitted workspace root on the next interaction.`,
+              `  ● MCP server "${serverName}" requested a roots refresh; CoBun will re-evaluate the permitted workspace root on the next interaction.`,
             );
           },
         );
@@ -786,7 +786,7 @@ export class McpRuntimeManager {
       this.registeredTools.delete(name);
       runtime.toolNames.delete(name);
     }
-    const registered: Array<OrbitTool<unknown, unknown>> = [];
+    const registered: Array<CoBunTool<unknown, unknown>> = [];
     try {
       for (const tool of replacements) {
         this.registry.register(tool);

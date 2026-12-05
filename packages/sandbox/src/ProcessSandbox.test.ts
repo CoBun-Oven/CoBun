@@ -40,10 +40,10 @@ describe("ProcessSandbox", () => {
       privateKey,
     ).toString("base64");
     const environment = {
-      ORBIT_WINDOWS_SANDBOX_HELPER: helperPath,
-      ORBIT_WINDOWS_SANDBOX_HELPER_SHA256: digest,
-      ORBIT_WINDOWS_SANDBOX_HELPER_KEY_ID: "release",
-      ORBIT_WINDOWS_SANDBOX_HELPER_SIGNATURE: signature,
+      COBUN_WINDOWS_SANDBOX_HELPER: helperPath,
+      COBUN_WINDOWS_SANDBOX_HELPER_SHA256: digest,
+      COBUN_WINDOWS_SANDBOX_HELPER_KEY_ID: "release",
+      COBUN_WINDOWS_SANDBOX_HELPER_SIGNATURE: signature,
     };
     const capabilities = detectProcessSandbox({
       platform: "win32",
@@ -68,10 +68,10 @@ describe("ProcessSandbox", () => {
     const capabilities = detectProcessSandbox({
       platform: "win32",
       environment: {
-        ORBIT_WINDOWS_SANDBOX_HELPER: helperPath,
-        ORBIT_WINDOWS_SANDBOX_HELPER_SHA256: "0".repeat(64),
-        ORBIT_WINDOWS_SANDBOX_HELPER_KEY_ID: "release",
-        ORBIT_WINDOWS_SANDBOX_HELPER_SIGNATURE: "invalid",
+        COBUN_WINDOWS_SANDBOX_HELPER: helperPath,
+        COBUN_WINDOWS_SANDBOX_HELPER_SHA256: "0".repeat(64),
+        COBUN_WINDOWS_SANDBOX_HELPER_KEY_ID: "release",
+        COBUN_WINDOWS_SANDBOX_HELPER_SIGNATURE: "invalid",
       },
       trustRoots: { release: "not-a-public-key" },
     });
@@ -115,10 +115,10 @@ describe("ProcessSandbox", () => {
         network: "deny",
         platform: "win32",
         environment: {
-          ORBIT_WINDOWS_SANDBOX_HELPER: helperPath,
-          ORBIT_WINDOWS_SANDBOX_HELPER_SHA256: digest,
-          ORBIT_WINDOWS_SANDBOX_HELPER_KEY_ID: "release",
-          ORBIT_WINDOWS_SANDBOX_HELPER_SIGNATURE: signature,
+          COBUN_WINDOWS_SANDBOX_HELPER: helperPath,
+          COBUN_WINDOWS_SANDBOX_HELPER_SHA256: digest,
+          COBUN_WINDOWS_SANDBOX_HELPER_KEY_ID: "release",
+          COBUN_WINDOWS_SANDBOX_HELPER_SIGNATURE: signature,
         },
         trustRoots: {
           release: publicKey.export({ type: "spki", format: "pem" }).toString(),
@@ -200,10 +200,10 @@ describe("ProcessSandbox", () => {
           network: "deny",
           platform: "win32",
           environment: {
-            ORBIT_WINDOWS_SANDBOX_HELPER: helperPath,
-            ORBIT_WINDOWS_SANDBOX_HELPER_SHA256: digest,
-            ORBIT_WINDOWS_SANDBOX_HELPER_KEY_ID: "release",
-            ORBIT_WINDOWS_SANDBOX_HELPER_SIGNATURE: signature,
+            COBUN_WINDOWS_SANDBOX_HELPER: helperPath,
+            COBUN_WINDOWS_SANDBOX_HELPER_SHA256: digest,
+            COBUN_WINDOWS_SANDBOX_HELPER_KEY_ID: "release",
+            COBUN_WINDOWS_SANDBOX_HELPER_SIGNATURE: signature,
           },
           trustRoots: {
             release: publicKey
@@ -222,10 +222,10 @@ describe("ProcessSandbox", () => {
     });
 
     expect(capabilities.reason).toContain(
-      "ORBIT_WINDOWS_SANDBOX_HELPER_SHA256",
+      "COBUN_WINDOWS_SANDBOX_HELPER_SHA256",
     );
     expect(capabilities.reason).toContain(
-      "ORBIT_WINDOWS_SANDBOX_HELPER_SIGNATURE",
+      "COBUN_WINDOWS_SANDBOX_HELPER_SIGNATURE",
     );
   });
 
@@ -238,7 +238,7 @@ describe("ProcessSandbox", () => {
         mode: "required",
         network: "deny",
         platform: "darwin",
-        environment: { ORBIT_SANDBOX_EXEC_PATH: "/usr/bin/sandbox-exec" },
+        environment: { COBUN_SANDBOX_EXEC_PATH: "/usr/bin/sandbox-exec" },
         pathExists: (candidate) => candidate === "/usr/bin/sandbox-exec",
       },
     );
@@ -271,7 +271,7 @@ describe("ProcessSandbox", () => {
         network: "deny",
         platform: "darwin",
         environment: {
-          ORBIT_SANDBOX_EXEC_PATH: "/usr/bin/sandbox-exec",
+          COBUN_SANDBOX_EXEC_PATH: "/usr/bin/sandbox-exec",
           PATH: "/opt/homebrew/bin:/Users/runner/hostedtoolcache/node/22/bin",
         },
         pathExists: (candidate) => candidate === "/usr/bin/sandbox-exec",
@@ -362,7 +362,7 @@ describe("ProcessSandbox", () => {
         mode: "required",
         network: "deny",
         platform: "darwin",
-        environment: { ORBIT_SANDBOX_EXEC_PATH: "/usr/bin/sandbox-exec" },
+        environment: { COBUN_SANDBOX_EXEC_PATH: "/usr/bin/sandbox-exec" },
         pathExists: (candidate) => candidate === "/usr/bin/sandbox-exec",
         boundaryRoots: [extensionRoot],
         readOnlyRoots: [extensionRoot],
@@ -379,7 +379,7 @@ describe("ProcessSandbox", () => {
           mode: "required",
           network: "deny",
           platform: "darwin",
-          environment: { ORBIT_SANDBOX_EXEC_PATH: "/usr/bin/sandbox-exec" },
+          environment: { COBUN_SANDBOX_EXEC_PATH: "/usr/bin/sandbox-exec" },
           pathExists: (candidate) => candidate === "/usr/bin/sandbox-exec",
           readOnlyRoots: [extensionRoot],
           writableRoots: [],
@@ -397,7 +397,7 @@ describe("ProcessSandbox", () => {
         mode: "required",
         network: "deny",
         platform: "linux",
-        environment: { ORBIT_BWRAP_PATH: "/usr/bin/bwrap" },
+        environment: { COBUN_BWRAP_PATH: "/usr/bin/bwrap" },
         pathExists: (candidate) => candidate === "/usr/bin/bwrap",
         writableRoots: [cwd],
       },

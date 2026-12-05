@@ -1,4 +1,4 @@
-import { ToolRisk, normalizePath } from "@orbit-build/shared";
+import { ToolRisk, normalizePath } from "@cobun-oven/shared";
 
 const DANGEROUS_COMMAND_REGEXES = [
   /\brm\b[^\r\n;&|]*\s-[a-z]*r[a-z]*(?=\s|$)/i,

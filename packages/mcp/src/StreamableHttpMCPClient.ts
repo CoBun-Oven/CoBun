@@ -5,7 +5,7 @@ import {
   readRuntimePackageVersion,
   redactSecrets,
   sanitizeExternalErrorMessage,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import {
   MCPPromptGetResultSchema,
   MCPPromptsListSchema,
@@ -120,7 +120,7 @@ export interface McpOAuthConfig {
 /** @deprecated Use {@link McpOAuthConfig}. */
 export type McpOAuthClientCredentials = McpOAuthConfig;
 
-/** Persists the OAuth refresh token between Orbit runs (encrypted at rest). */
+/** Persists the OAuth refresh token between CoBun runs (encrypted at rest). */
 export interface McpOAuthTokenStore {
   getRefreshToken(): Promise<string | undefined>;
   setRefreshToken(token: string): Promise<void>;
@@ -259,7 +259,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
     return [...this.protocolWarnings];
   }
 
-  /** Advertise only server-interaction capabilities for which Orbit has an explicit handler. */
+  /** Advertise only server-interaction capabilities for which CoBun has an explicit handler. */
   private clientCapabilities(): Record<string, unknown> {
     return {
       ...(this.options.interactions?.onElicitation
@@ -684,8 +684,8 @@ export class StreamableHttpMCPClient implements MCPToolClient {
         void this.notify("notifications/cancelled", {
           requestId: id,
           reason: abortSignal?.aborted
-            ? "Orbit request cancelled"
-            : "Orbit request timed out",
+            ? "CoBun request cancelled"
+            : "CoBun request timed out",
         }).catch(() => undefined);
       }
       throw error;
@@ -739,7 +739,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
           return;
         }
         throw new Error(
-          `MCP server "${this.serverName}" has no protocol revision supported by Orbit. `
+          `MCP server "${this.serverName}" has no protocol revision supported by CoBun. `
             + `Server versions: ${versions.join(", ") || "unknown"}.`,
         );
       }
@@ -763,7 +763,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
     if (!version) {
       throw new Error(
         `MCP server "${this.serverName}" supports modern versions `
-          + `${discoverResult.supportedVersions.join(", ")}, but Orbit supports `
+          + `${discoverResult.supportedVersions.join(", ")}, but CoBun supports `
           + `${MCP_LATEST_PROTOCOL_VERSION}.`,
       );
     }
@@ -842,7 +842,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
       if (!interaction?.handler) {
         await this.sendServerResponse(request.id, undefined, {
           code: -32601,
-          message: "Orbit has no approved handler for this MCP server interaction.",
+          message: "CoBun has no approved handler for this MCP server interaction.",
         });
         return;
       }
@@ -1150,7 +1150,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
     if (!refreshToken) {
       throw new Error(
         `MCP server "${this.serverName}" requires an OAuth login. `
-          + `Run \`orbit mcp login ${this.serverName}\` first.`,
+          + `Run \`cobun mcp login ${this.serverName}\` first.`,
       );
     }
     const grant = await exchangeOAuthGrant(

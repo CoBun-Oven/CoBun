@@ -634,7 +634,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
     if (role === 'assistant') {
       const avatar = document.createElement('div');
       avatar.className = 'message-avatar';
-      const avatarTemplate = document.getElementById('orbitAvatarTemplate');
+      const avatarTemplate = document.getElementById('cobunAvatarTemplate');
       if (avatarTemplate && avatarTemplate.content) {
         avatar.append(avatarTemplate.content.cloneNode(true));
       }

@@ -27,7 +27,7 @@ boundaries and focused test commands.
 - Add or update Vitest coverage for new behavior and failure paths.
 - Validate external input with Zod and preserve workspace path boundaries.
 - Never commit credentials, real provider responses containing private data,
-  generated `.orbit` state, or customer diagnostic bundles.
+  generated `.cobun` state, or customer diagnostic bundles.
 - Keep constructors side-effect free and route long-running status through the
   centralized event system.
 - Run `pnpm verify` before submitting a change. Release-facing changes must also

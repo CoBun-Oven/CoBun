@@ -1,10 +1,11 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, writeFileSync, mkdirSync, renameSync, rmSync } from "fs";
 import { promises as fsPromises } from "fs";
 import { join, dirname, isAbsolute, resolve } from "path";
 import { createHash, randomUUID } from "crypto";
 import { execFile } from "child_process";
 import { z } from "zod";
-import { ConfigLoader } from "@orbit-build/config";
+import { ConfigLoader } from "@cobun-oven/config";
 import {
   findMatchingPaths,
   HIDDEN_CHILD_PROCESS_OPTIONS,
@@ -12,18 +13,18 @@ import {
   readBoundedRegularFileAsync,
   resolveSafePath,
   truncateTextToTokenBudget,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { ASTChunker } from "./ASTChunker.js";
 import { HybridSearch } from "./HybridSearch.js";
 import { INDEXED_SOURCE_GLOB, parseSourceFile } from "./LanguageParser.js";
-import { getOrbitCachePath } from "./cachePaths.js";
+import { getCoBunCachePath } from "./cachePaths.js";
 import {
   OpenAIProvider,
   isOfficialDeepSeekApi,
   OllamaProvider,
   type ModelProvider,
   type ProviderRuntimeOptions,
-} from "@orbit-build/model-providers";
+} from "@cobun-oven/model-providers";
 
 interface EmbeddingProviderConfig {
   type?: string;
@@ -223,7 +224,7 @@ class EmbeddingCache {
   ) {}
 
   public initialize(): void {
-    this.cachePath = getOrbitCachePath(this.cwd, "embedding_cache.json");
+    this.cachePath = getCoBunCachePath(this.cwd, "embedding_cache.json");
     this.load();
   }
 
@@ -344,7 +345,7 @@ export class SymbolIndexer {
   public indexPath: string;
 
   constructor(private cwd: string) {
-    this.indexPath = resolve(cwd, ".orbit", "symbols.json");
+    this.indexPath = dataPath(cwd, "symbols.json");
   }
 
   /**
@@ -401,6 +402,7 @@ export class SymbolIndexer {
         "**/.cargo/**",
         "**/.gradle/**",
         "**/.rustup/**",
+        "**/.cobun/**",
         "**/.orbit/**",
       ];
       const ignorePatterns = Array.from(
@@ -1035,7 +1037,7 @@ export class SymbolIndexer {
   }
 
   private initializeIndexPath(): void {
-    this.indexPath = getOrbitCachePath(this.cwd, "symbols.json");
+    this.indexPath = getCoBunCachePath(this.cwd, "symbols.json");
   }
 }
 

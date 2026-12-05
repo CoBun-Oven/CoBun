@@ -9,10 +9,10 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
-import type { ModelProvider, ModelEvent, OrbitToolCall } from "@orbit-build/model-providers";
-import { ToolRegistry } from "@orbit-build/tools";
-import { SessionManager } from "@orbit-build/session";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import type { ModelProvider, ModelEvent, CoBunToolCall } from "@cobun-oven/model-providers";
+import { ToolRegistry } from "@cobun-oven/tools";
+import { SessionManager } from "@cobun-oven/session";
 import { AgentLoop } from "./AgentLoop.js";
 
 const workspaces: string[] = [];
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function fixture(
-  calls: OrbitToolCall[],
+  calls: CoBunToolCall[],
   registry: ToolRegistry,
   budgetLimit = 10,
 ) {
@@ -79,7 +79,7 @@ describe("agent durable tool boundary", () => {
     const { loop, config, chat } = fixture([], new ToolRegistry());
     config.budgetLimit = 0;
     const host = loop as unknown as {
-      createMcpInteractionHandlers(): import("@orbit-build/mcp").MCPInteractionHandlers;
+      createMcpInteractionHandlers(): import("@cobun-oven/mcp").MCPInteractionHandlers;
     };
     await expect(
       host.createMcpInteractionHandlers().onSampling!(

@@ -15,7 +15,7 @@ import {
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { FleetJobRecordSchema, type FleetJobRecord } from "./FleetProtocol.js";
 import type { FleetCoordinatorPersistence } from "./FleetCoordinator.js";
 

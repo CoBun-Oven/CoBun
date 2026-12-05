@@ -21,7 +21,7 @@ Windows · macOS · Linux · English · 简体中文 · 繁體中文
 
 </div>
 
-![CoBun WebUI showing a code review, approval diff, project navigation, and prompt composer](docs/assets/orbit-webui.png)
+![CoBun WebUI with Chat, Task, and the conversation composer](docs/assets/cobun-webui.png)
 
 ## Quick start
 
@@ -41,8 +41,8 @@ cobun
 ```
 
 `cobun init` establishes a reviewable Agent contract without overwriting
-project files. It creates `ORBIT.md`, detects safe verification candidates in
-`.orbit/verification.json`, and adds starter `/implement` and `/review`
+project files. It creates `COBUN.md`, detects safe verification candidates in
+`.cobun/verification.json`, and adds starter `/implement` and `/review`
 workflows. Review generated commands before enabling
 `security.trustProjectExecutables`; use `cobun init --minimal` when only the
 contract file is wanted, or `--json` from automation.
@@ -66,6 +66,12 @@ Or use `/` to discover controls:
 OpenAI-compatible services, and local Ollama. Credentials use native OS
 protection when available and are redacted from configuration, diagnostics,
 events, and sessions.
+
+### Existing installations
+
+The first CoBun command moves the original per-user data into `~/.cobun`
+when the new directory is absent. Existing projects can continue using
+their current configuration, instructions, and state directories.
 
 ## One runtime, four ways to work
 
@@ -127,7 +133,7 @@ Running planner, coder, and reviewer agents can be steered individually at the
 next safe boundary without cancelling their siblings. Concurrent approval
 requests are serialized, attributed to the requesting agent, and remain behind
 the same permission policy used by single-agent work. Child histories are kept
-under `.orbit/agent-sessions` instead of temporary worktrees, and the reusable
+under `.cobun/agent-sessions` instead of temporary worktrees, and the reusable
 `fast`, `balanced`, or `thorough` team recipe stays provider-neutral.
 Failed web searches and low-confidence results are never presented as confirmed
 facts.
@@ -154,10 +160,10 @@ belong in a workflow or custom slash command:
 
 ```text
 .agents/skills/<name>/SKILL.md      Versioned project Skill
-.orbit/skills/<name>/SKILL.md       Local project Skill
-~/.orbit/skills/<name>/SKILL.md     User Skill
-.orbit/commands/<name>.md           Project command
-~/.orbit/commands/<name>.md         User command
+.cobun/skills/<name>/SKILL.md       Local project Skill
+~/.cobun/skills/<name>/SKILL.md     User Skill
+.cobun/commands/<name>.md           Project command
+~/.cobun/commands/<name>.md         User command
 ```
 
 The Web UI provides guided templates, inline validation, enable/disable
@@ -248,7 +254,7 @@ cannot inherit another chat's dynamic tools. HTTP endpoints require HTTPS
 unless they are loopback, responses are size-bounded, and OAuth authorization
 code flows use PKCE with a loopback callback.
 
-Configure MCP servers in `orbit.config.yaml`, then run `cobun doctor` to catch
+Configure MCP servers in `cobun.config.yaml`, then run `cobun doctor` to catch
 invalid endpoints or missing environment variables before starting a task. See
 the [user guide](docs/USER_GUIDE.md) for the current schema and examples.
 
@@ -304,7 +310,7 @@ cobun clean --project        # preview project-owned CoBun data cleanup
 cobun clean --user           # preview user-owned CoBun data cleanup
 ```
 
-Cleanup never removes project source, `ORBIT.md`, or `orbit.config.yaml`.
+Cleanup never removes project source, `COBUN.md`, or `cobun.config.yaml`.
 Interactive deletion requires the exact confirmation `DELETE`; automation must
 pass `--yes`. Backups exclude credentials, indexes, caches, temporary state,
 and previous exports.
@@ -337,7 +343,7 @@ CoBun keeps interfaces, runtime policy, state, and provider protocols separate:
 | Foundations      | `shared`                                      | paths, redaction, IDs, tokens, and bounded utilities             |
 
 Generated `dist`, `coverage`, `test-results`, `node_modules`, scratch
-workspaces, and runtime `.orbit` data are not source ownership boundaries. See
+workspaces, and runtime `.cobun` data are not source ownership boundaries. See
 the [architecture map](docs/ARCHITECTURE.md) for trust boundaries and review
 neighborhoods, and the [maintainer guide](docs/MAINTAINER_GUIDE.md) for change
 locations and verification commands.

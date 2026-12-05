@@ -1,4 +1,4 @@
-import { ProjectIndex } from "@orbit-build/tools";
+import { ProjectIndex } from "@cobun-oven/tools";
 import type { ActiveSkill, SkillDiagnostic, SkillSummary } from "./skills/types.js";
 
 export type { ActiveSkill, SkillSummary };

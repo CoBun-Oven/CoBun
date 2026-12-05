@@ -8,8 +8,8 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
-import type { ModelChatInput, ModelProvider } from "@orbit-build/model-providers";
+import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import type { ModelChatInput, ModelProvider } from "@cobun-oven/model-providers";
 import { AgentLoop, type UserInteraction } from "./AgentLoop.js";
 
 /**
@@ -33,7 +33,7 @@ const capabilities = {
 
 const processTestRoot = join(process.cwd(), "rag-test-temp");
 
-function createConfig(): OrbitConfig {
+function createConfig(): CoBunConfig {
   return {
     ...DEFAULT_CONFIG,
     name: "agent-loop-weak-model-test",
@@ -125,7 +125,7 @@ describe("AgentLoop weak-model harness regressions", () => {
         return;
       }
       if (chat.mock.calls.length === 3) {
-        expect(textOf(input)).toContain("Orbit completion gate");
+        expect(textOf(input)).toContain("CoBun completion gate");
         const executable = process.execPath.replace(/[\\"$`]/g, "\\$&");
         yield {
           type: "tool_call",

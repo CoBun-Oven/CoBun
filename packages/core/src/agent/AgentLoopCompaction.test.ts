@@ -8,8 +8,8 @@ import {
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
-import type { ModelCapabilities, ModelProvider, OrbitMessage } from "@orbit-build/model-providers";
+import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import type { ModelCapabilities, ModelProvider, CoBunMessage } from "@cobun-oven/model-providers";
 import { AgentLoop } from "./AgentLoop.js";
 import { isContextWindowError, isOutputTokenLimitError } from "./ContextWindowManager.js";
 import { VOLATILE_CONTEXT_MESSAGE_KIND } from "./MessageBuilder.js";
@@ -26,7 +26,7 @@ describe("AgentLoop model-aware context compaction", () => {
   function createLoop() {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-compaction-"));
     workspaces.push(cwd);
-    const config: OrbitConfig = {
+    const config: CoBunConfig = {
       ...DEFAULT_CONFIG,
       models: {
         ...DEFAULT_CONFIG.models,
@@ -82,7 +82,7 @@ describe("AgentLoop model-aware context compaction", () => {
     };
   }
 
-  function message(index: number): OrbitMessage {
+  function message(index: number): CoBunMessage {
     return {
       id: `message-${index}`,
       role: index % 2 === 0 ? "user" : "assistant",
@@ -139,7 +139,7 @@ describe("AgentLoop model-aware context compaction", () => {
 
   it("preserves conversation history while switching provider and context window", () => {
     const { loop } = createLoop();
-    const state = (loop as unknown as { state: { history: OrbitMessage[] } })
+    const state = (loop as unknown as { state: { history: CoBunMessage[] } })
       .state;
     state.history = [message(1), message(2)];
     const before = structuredClone(state.history);
@@ -220,7 +220,7 @@ describe("AgentLoop model-aware context compaction", () => {
 
   it("supports manual compaction and persists a bounded recent tail", async () => {
     const { loop } = createLoop();
-    const state = (loop as unknown as { state: { history: OrbitMessage[] } })
+    const state = (loop as unknown as { state: { history: CoBunMessage[] } })
       .state;
     state.history = Array.from({ length: 16 }, (_, index) => message(index));
 
@@ -237,7 +237,7 @@ describe("AgentLoop model-aware context compaction", () => {
 
   it("does not replace a short history with a larger summary", async () => {
     const { loop } = createLoop();
-    const state = (loop as unknown as { state: { history: OrbitMessage[] } })
+    const state = (loop as unknown as { state: { history: CoBunMessage[] } })
       .state;
     state.history = Array.from({ length: 5 }, (_, index) => ({
       ...message(index),
@@ -253,7 +253,7 @@ describe("AgentLoop model-aware context compaction", () => {
 
   it("includes system and volatile context when guarding a request", async () => {
     const { loop } = createLoop();
-    const state = (loop as unknown as { state: { history: OrbitMessage[] } })
+    const state = (loop as unknown as { state: { history: CoBunMessage[] } })
       .state;
     state.history = [
       ...Array.from({ length: 10 }, (_, index) => message(index)),
@@ -277,7 +277,7 @@ describe("AgentLoop model-aware context compaction", () => {
         compactOversizedRequest(
           model: string,
           system: string,
-          messages: OrbitMessage[],
+          messages: CoBunMessage[],
         ): Promise<{ changed: boolean; truncatedContextMessages: number }>;
       }
     ).compactOversizedRequest(

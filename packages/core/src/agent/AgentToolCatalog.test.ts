@@ -1,7 +1,7 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { z } from "zod";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
-import { ToolRegistry } from "@orbit-build/tools";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import { ToolRegistry } from "@cobun-oven/tools";
 import { AgentToolCatalog } from "./AgentToolCatalog.js";
 
 describe("request tool admission", () => {

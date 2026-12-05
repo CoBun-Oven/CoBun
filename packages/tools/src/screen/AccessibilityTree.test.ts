@@ -19,7 +19,7 @@ describe("AccessibilityTree", () => {
       platform: "win32",
       maxNodes: 10,
       cwd: process.cwd(),
-      env: { ORBIT_POWERSHELL_PATH: "C:/missing/powershell.exe" },
+      env: { COBUN_POWERSHELL_PATH: "C:/missing/powershell.exe" },
       timeoutMs: 1_000,
     });
     expect(result.ok).toBe(false);

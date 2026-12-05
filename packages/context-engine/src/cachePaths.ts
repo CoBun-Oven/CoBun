@@ -1,18 +1,18 @@
 import { basename, join } from "path";
-import { getGitBranch, resolveSafePath } from "@orbit-build/shared";
+import { getGitBranch, resolveSafePath } from "@cobun-oven/shared";
 
-/** Returns a branch-isolated Orbit cache path for the current workspace. */
-export function getOrbitCachePath(cwd: string, fileName: string): string {
+/** Returns a branch-isolated CoBun cache path for the current workspace. */
+export function getCoBunCachePath(cwd: string, fileName: string): string {
   if (
     basename(fileName) !== fileName
     || fileName === "."
     || fileName === ".."
   ) {
-    throw new Error(`Invalid Orbit cache file name: "${fileName}"`);
+    throw new Error(`Invalid CoBun cache file name: "${fileName}"`);
   }
   const branchName = getGitBranch(cwd);
   const relativePath = branchName
-    ? join(".orbit", "branches", branchName, fileName)
-    : join(".orbit", fileName);
+    ? join(".cobun", "branches", branchName, fileName)
+    : join(".cobun", fileName);
   return resolveSafePath(cwd, relativePath);
 }

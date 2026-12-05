@@ -1,8 +1,8 @@
 import { existsSync } from "fs";
 import { pathToFileURL } from "url";
 import { z } from "zod";
-import { readBoundedRegularFileAsync, resolveSafePath } from "@orbit-build/shared";
-import { getOrbitCachePath } from "./cachePaths.js";
+import { readBoundedRegularFileAsync, resolveSafePath } from "@cobun-oven/shared";
+import { getCoBunCachePath } from "./cachePaths.js";
 
 const ReferenceIndexSchema = z.object({
   files: z.record(z.string(), z.unknown()),
@@ -40,7 +40,7 @@ export class ReferencesRetriever {
     maxReferencesPerSymbol = 3,
     maxTotalReferences = 10,
   ): Promise<string> {
-    const indexPath = getOrbitCachePath(this.cwd, "symbols.json");
+    const indexPath = getCoBunCachePath(this.cwd, "symbols.json");
     if (!existsSync(indexPath)) {
       return "";
     }

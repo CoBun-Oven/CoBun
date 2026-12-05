@@ -9,7 +9,7 @@ import {
   expect,
   it,
 } from "../../../../scripts/testing/support.mjs";
-import { applyPermissionModePreset, ConfigSchema } from "@orbit-build/config";
+import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import { WriteFileTool } from "./writeFile.js";
 
 describe("WriteFileTool", () => {

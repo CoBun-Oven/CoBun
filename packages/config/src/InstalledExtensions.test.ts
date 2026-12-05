@@ -28,7 +28,7 @@ describe("installed extension contributions", () => {
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "orbit-installed-extension-"));
-    extensionRoot = join(home, ".orbit", "extensions", "com.example.docs");
+    extensionRoot = join(home, ".cobun", "extensions", "com.example.docs");
     mkdirSync(extensionRoot, { recursive: true });
     writeFileSync(
       join(extensionRoot, "extension.yaml"),
@@ -53,7 +53,7 @@ describe("installed extension contributions", () => {
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
   it("loads trusted MCP contributions only while their digest matches", () => {
-    const registryPath = join(home, ".orbit", "extensions.json");
+    const registryPath = join(home, ".cobun", "extensions.json");
     writeFileSync(
       registryPath,
       JSON.stringify({
@@ -89,7 +89,7 @@ describe("installed extension contributions", () => {
   });
 
   it("fails closed when managed policy excludes an otherwise trusted extension", () => {
-    const registryPath = join(home, ".orbit", "extensions.json");
+    const registryPath = join(home, ".cobun", "extensions.json");
     writeFileSync(
       registryPath,
       JSON.stringify({
@@ -140,7 +140,7 @@ describe("installed extension contributions", () => {
         "      onFailure: block",
       ].join("\n"),
     );
-    const registryPath = join(home, ".orbit", "extensions.json");
+    const registryPath = join(home, ".cobun", "extensions.json");
     writeFileSync(
       registryPath,
       JSON.stringify({
@@ -242,7 +242,7 @@ describe("installed extension contributions", () => {
       "utf8",
     );
     writeFileSync(
-      join(home, ".orbit", "extensions.json"),
+      join(home, ".cobun", "extensions.json"),
       JSON.stringify({
         schemaVersion: 1,
         extensions: [
@@ -298,7 +298,7 @@ describe("installed extension contributions", () => {
   it.skipIf(process.platform === "win32")(
     "does not follow a symlinked extension registry",
     () => {
-      const registryPath = join(home, ".orbit", "extensions.json");
+      const registryPath = join(home, ".cobun", "extensions.json");
       const externalRegistry = join(home, "external-extensions.json");
       writeFileSync(
         externalRegistry,
@@ -328,7 +328,7 @@ describe("installed extension contributions", () => {
   );
 
   it("ignores an oversized extension registry", () => {
-    const registryPath = join(home, ".orbit", "extensions.json");
+    const registryPath = join(home, ".cobun", "extensions.json");
     writeFileSync(registryPath, " ".repeat(MAX_EXTENSION_REGISTRY_BYTES + 1));
     expect(
       applyInstalledExtensionContributions(
@@ -339,7 +339,7 @@ describe("installed extension contributions", () => {
   });
 
   it("ignores unsafe or unreadable extension trees without breaking config loading", () => {
-    const registryPath = join(home, ".orbit", "extensions.json");
+    const registryPath = join(home, ".cobun", "extensions.json");
     writeFileSync(
       registryPath,
       JSON.stringify({
@@ -385,7 +385,7 @@ describe("installed extension contributions", () => {
       readFileSync(join(extensionRoot, "extension.yaml"), "utf8"),
     );
     writeFileSync(
-      join(home, ".orbit", "extensions.json"),
+      join(home, ".cobun", "extensions.json"),
       JSON.stringify({
         schemaVersion: 1,
         extensions: [

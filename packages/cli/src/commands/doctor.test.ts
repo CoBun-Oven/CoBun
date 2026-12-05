@@ -16,8 +16,8 @@ import {
   ConfigSchema,
   DEFAULT_CONFIG,
   applyPermissionModePreset,
-} from "@orbit-build/config";
-import { DEEPSEEK_FLASH_VERSION } from "@orbit-build/model-providers";
+} from "@cobun-oven/config";
+import { DEEPSEEK_FLASH_VERSION } from "@cobun-oven/model-providers";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -102,7 +102,7 @@ describe("doctor diagnostics", () => {
       },
       skills: {
         enabled: true,
-        directories: [".orbit/skills", ".agents/skills"],
+        directories: [".cobun/skills", ".agents/skills"],
         activation: "auto",
         maxActive: 3,
         disabled: [],
@@ -113,7 +113,7 @@ describe("doctor diagnostics", () => {
       hooks: {},
       pricing: {},
       budgetLimit: 10,
-      session: { store: "sqlite", path: ".orbit/sessions.sqlite" },
+      session: { store: "sqlite", path: ".cobun/sessions.sqlite" },
       autocomplete: {
         enabled: true,
         provider: "ollama",
@@ -140,7 +140,7 @@ describe("doctor diagnostics", () => {
       deepseek: true,
     });
 
-    expect(report).toContain("Orbit Diagnostics");
+    expect(report).toContain("CoBun Diagnostics");
     expect(report).toContain("DeepSeek V4 automatic-cache profile is active");
     expect(report).toContain("review attempts=3 · concurrency=2");
     expect(report).toContain("DeepSeek Official Alignment");
@@ -172,7 +172,7 @@ describe("doctor diagnostics", () => {
     });
 
     expect(report).toContain("API key not found in DEEPSEEK_API_KEY");
-    expect(report).toContain("run `orbit login`");
+    expect(report).toContain("run `cobun login`");
     expect(report).not.toContain("API key loaded from DEEPSEEK_API_KEY");
   });
 

@@ -1,6 +1,6 @@
-import type { OrbitConfig } from "@orbit-build/config";
-import type { ToolRegistry } from "@orbit-build/tools";
-import type { OrbitTool } from "@orbit-build/tools";
+import type { CoBunConfig } from "@cobun-oven/config";
+import type { ToolRegistry } from "@cobun-oven/tools";
+import type { CoBunTool } from "@cobun-oven/tools";
 
 interface ToolPolicy {
   allowedTools?: readonly string[];
@@ -15,7 +15,7 @@ export class AgentToolCatalog {
 
   constructor(
     private readonly registry: ToolRegistry,
-    config: OrbitConfig,
+    config: CoBunConfig,
     policy: ToolPolicy,
   ) {
     const denied = new Set(policy.disallowedTools);
@@ -66,7 +66,7 @@ export class AgentToolCatalog {
   }
 
   /** Bind execution to the admitted implementation across later approval waits. */
-  public get(name: string): OrbitTool | undefined {
+  public get(name: string): CoBunTool | undefined {
     return this.admitted.get(name);
   }
 }

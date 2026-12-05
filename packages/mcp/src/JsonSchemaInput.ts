@@ -11,7 +11,7 @@ const ajv = new Ajv({
 });
 
 /**
- * Compile one server-provided MCP JSON Schema into Orbit's runtime validator.
+ * Compile one server-provided MCP JSON Schema into CoBun's runtime validator.
  *
  * MCP tool schemas cross a trust boundary. The model-facing JSON Schema and
  * the execution-time validator must therefore be the same contract.

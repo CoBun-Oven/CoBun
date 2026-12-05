@@ -1,6 +1,6 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
-import type { ToolResult } from "@orbit-build/tools";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import type { ToolResult } from "@cobun-oven/tools";
 import { runAgentToolRequest } from "./AgentToolRequest.js";
 import { SessionUsageLedger } from "./SessionUsageLedger.js";
 

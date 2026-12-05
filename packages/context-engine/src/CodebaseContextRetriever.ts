@@ -1,6 +1,6 @@
-import type { OrbitConfig } from "@orbit-build/config";
-import type { ModelProvider } from "@orbit-build/model-providers";
-import { redactSecrets, truncateTextToTokenBudget } from "@orbit-build/shared";
+import type { CoBunConfig } from "@cobun-oven/config";
+import type { ModelProvider } from "@cobun-oven/model-providers";
+import { redactSecrets, truncateTextToTokenBudget } from "@cobun-oven/shared";
 import { ReferencesRetriever } from "./ReferencesRetriever.js";
 import { getEmbeddingProvider } from "./SymbolIndexer.js";
 import {
@@ -90,7 +90,7 @@ export class CodebaseContextRetriever {
 
   public async retrieve(
     userQuery: string,
-    config: OrbitConfig,
+    config: CoBunConfig,
     mode: Exclude<CodebaseRetrievalMode, "off">,
   ): Promise<string> {
     const budget = CODEBASE_CONTEXT_BUDGETS[mode];

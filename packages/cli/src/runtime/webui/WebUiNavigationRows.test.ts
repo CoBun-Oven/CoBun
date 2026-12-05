@@ -5,14 +5,14 @@ import { createNavigationRows, projectFolderHints, projectPathKey } from "./WebU
 describe("live navigation rows", () => {
   it("preserves distinct Unix directories and recognizes equivalent Windows paths", () => {
     expect(projectPathKey("/src/Web")).not.toBe(projectPathKey("/src/web"));
-    expect(projectPathKey("C:\\Projects\\ORBIT")).toBe("c:/projects/orbit");
+    expect(projectPathKey("C:\\Projects\\COBUN")).toBe("c:/projects/cobun");
     expect(projectPathKey("\\\\Server\\Repo")).toBe("//server/repo");
   });
 
   it("only shows directory context where equal folder names need it", () => {
-    const paths = ["/Work/current/Orbit", "/Archive/current/Orbit", "/Docs", "C:\\Code\\Orbit"];
+    const paths = ["/Work/current/CoBun", "/Archive/current/CoBun", "/Docs", "C:\\Code\\CoBun"];
     const hints = projectFolderHints(
-      paths.map(path => ({ path, name: path === "/Docs" ? "Docs" : "Orbit" })),
+      paths.map(path => ({ path, name: path === "/Docs" ? "Docs" : "CoBun" })),
     );
     expect([...hints.values()]).toEqual(["Work/current", "Archive/current", "Code"]);
     expect(hints.has("/Docs")).toBe(false);

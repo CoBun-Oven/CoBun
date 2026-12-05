@@ -23,7 +23,7 @@ describe("WorkspaceMutationTracker", () => {
     execFileSync("git", ["config", "user.email", "orbit@example.invalid"], {
       cwd,
     });
-    execFileSync("git", ["config", "user.name", "Orbit Test"], { cwd });
+    execFileSync("git", ["config", "user.name", "CoBun Test"], { cwd });
     writeFileSync(join(cwd, "tracked.txt"), "before\n", "utf8");
     execFileSync("git", ["add", "tracked.txt"], { cwd });
     execFileSync("git", ["commit", "-m", "initial"], { cwd, stdio: "ignore" });

@@ -33,8 +33,8 @@ describe("ACP local registry", () => {
   });
 
   it("merges user and project entries with project precedence", () => {
-    const userPath = join(home, ".orbit", "acp");
-    const projectPath = join(cwd, ".orbit", "acp");
+    const userPath = join(home, ".cobun", "acp");
+    const projectPath = join(cwd, ".cobun", "acp");
     mkdirSync(userPath, { recursive: true });
     mkdirSync(projectPath, { recursive: true });
     writeFileSync(
@@ -82,7 +82,7 @@ describe("ACP local registry", () => {
   });
 
   it("reports malformed and symlinked registries without executing them", () => {
-    const directory = join(home, ".orbit", "acp");
+    const directory = join(home, ".cobun", "acp");
     mkdirSync(directory, { recursive: true });
     const source = join(home, "outside.json");
     writeFileSync(source, "{}");
@@ -99,7 +99,7 @@ describe("ACP local registry", () => {
   });
 
   it("requires explicit trust before converting a discovered entry", () => {
-    const directory = join(cwd, ".orbit", "acp");
+    const directory = join(cwd, ".cobun", "acp");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "registry.json"),
@@ -140,7 +140,7 @@ describe("ACP local registry", () => {
   });
 
   it("verifies a signed registry against an Ed25519 trust root", () => {
-    const directory = join(cwd, ".orbit", "acp");
+    const directory = join(cwd, ".cobun", "acp");
     mkdirSync(directory, { recursive: true });
     const { privateKey, publicKey } = generateKeyPairSync("ed25519");
     const unsigned = AcpRegistryFileSchema.parse({
@@ -193,7 +193,7 @@ describe("ACP local registry", () => {
   });
 
   it("rejects unsigned or tampered registries when signature trust is required", () => {
-    const directory = join(cwd, ".orbit", "acp");
+    const directory = join(cwd, ".cobun", "acp");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "registry.json"),
@@ -251,7 +251,7 @@ describe("ACP local registry", () => {
       schemaVersion: 1,
       metadata: {
         registryId: "official",
-        owner: "Orbit Team",
+        owner: "CoBun Team",
         revision: 7,
         issuedAt: "2026-08-16T10:00:00.000Z",
         expiresAt: "2026-08-17T10:00:00.000Z",
@@ -292,7 +292,7 @@ describe("ACP local registry", () => {
       url: "https://registry.example.test/acp.json",
       trustRoots: { release: root },
       expectedRegistryId: "official",
-      expectedOwner: "Orbit Team",
+      expectedOwner: "CoBun Team",
       now: () => new Date("2026-08-16T12:00:00.000Z"),
       fetchImpl: fetchImpl as unknown as typeof fetch,
     };
@@ -326,7 +326,7 @@ describe("ACP local registry", () => {
       schemaVersion: 1 as const,
       metadata: {
         registryId: "official",
-        owner: "Orbit Team",
+        owner: "CoBun Team",
         revision: 1,
         issuedAt: "2026-08-15T00:00:00.000Z",
         expiresAt: "2026-08-15T01:00:00.000Z",

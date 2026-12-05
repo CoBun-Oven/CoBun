@@ -1,4 +1,4 @@
-import { DetectProjectTool, ProjectIndex } from "@orbit-build/tools";
+import { DetectProjectTool, ProjectIndex } from "@cobun-oven/tools";
 
 export class ProjectIndexer {
   constructor(private cwd: string) {}

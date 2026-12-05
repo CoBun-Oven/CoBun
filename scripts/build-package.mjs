@@ -1,4 +1,4 @@
-import { buildOrbitBrowser } from "./build-orbit-browser.mjs";
+import { buildCoBunBrowser } from "./build-cobun-browser.mjs";
 import { build } from "esbuild";
 import { generateDtsBundle } from "dts-bundle-generator";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,10 +9,10 @@ const cli = manifest.name === "cobun";
 const dependencies = Object.keys(manifest.dependencies ?? {});
 if (
   cli && process.argv.includes("--pack") && process.platform !== "darwin"
-  && !process.env.ORBIT_MAC_BROWSER_BUNDLE
+  && !process.env.COBUN_MAC_BROWSER_BUNDLE
 ) {
   throw new Error(
-    "Packing the CLI requires ORBIT_MAC_BROWSER_BUNDLE from the matching macOS build.",
+    "Packing the CLI requires COBUN_MAC_BROWSER_BUNDLE from the matching macOS build.",
   );
 }
 
@@ -44,8 +44,8 @@ const __dirname = _dirname(__filename);`,
 });
 writeFileSync("dist/index.d.ts", declarations[0]);
 if (cli) {
-  if (process.platform === "darwin" || process.env.ORBIT_MAC_BROWSER_BUNDLE)
-    buildOrbitBrowser("dist", process.env.ORBIT_MAC_BROWSER_BUNDLE);
+  if (process.platform === "darwin" || process.env.COBUN_MAC_BROWSER_BUNDLE)
+    buildCoBunBrowser("dist", process.env.COBUN_MAC_BROWSER_BUNDLE);
   chmodSync("dist/index.js", 0o755);
   mkdirSync("dist/safari-extension", { recursive: true });
   for (const name of ["manifest.json", "page.js", "popup.js", "popup.html", "popup.css"]) {

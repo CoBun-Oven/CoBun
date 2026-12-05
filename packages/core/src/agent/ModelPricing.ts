@@ -1,10 +1,10 @@
-import type { OrbitConfig } from "@orbit-build/config";
+import type { CoBunConfig } from "@cobun-oven/config";
 
 /** Resolves a configured rate in UTC; unspecified weekdays retain daily pricing. */
 export function resolveScheduledModelPrice(
-  price: OrbitConfig["pricing"][string],
+  price: CoBunConfig["pricing"][string],
   now = new Date(),
-): OrbitConfig["pricing"][string] {
+): CoBunConfig["pricing"][string] {
   const scheduled = price.scheduled;
   if (!scheduled || now.getTime() < Date.parse(scheduled.effectiveAt))
     return price;

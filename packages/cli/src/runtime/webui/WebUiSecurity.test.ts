@@ -311,11 +311,11 @@ describe("WebUiSecurity", () => {
     expect(
       summarizeWebToolValue({
         path: "src/index.ts",
-        query: "Orbit",
+        query: "CoBun",
         content: "private file content",
         apiKey: "private-token",
       }),
-    ).toBe("path: src/index.ts\nquery: Orbit");
+    ).toBe("path: src/index.ts\nquery: CoBun");
     expect(
       summarizeWebToolValue("password=hunter2 request failed", {
         allowPlainText: true,

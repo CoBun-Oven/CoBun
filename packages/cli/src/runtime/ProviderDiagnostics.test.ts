@@ -7,8 +7,8 @@ import {
   probeProviderCapabilities,
   readProviderProbeCache,
 } from "./ProviderDiagnostics.js";
-import type { OrbitConfig } from "@orbit-build/config";
-import type { ModelProvider } from "@orbit-build/model-providers";
+import type { CoBunConfig } from "@cobun-oven/config";
+import type { ModelProvider } from "@cobun-oven/model-providers";
 
 describe("ProviderDiagnostics", () => {
   const dirs: string[] = [];
@@ -24,7 +24,7 @@ describe("ProviderDiagnostics", () => {
     dirs.push(cwd);
     const config = {
       models: { default: "vendor/fast" },
-    } as OrbitConfig;
+    } as CoBunConfig;
     const provider: ModelProvider = {
       id: "gateway",
       type: "openai-compatible",
@@ -69,7 +69,7 @@ describe("ProviderDiagnostics", () => {
     dirs.push(cwd);
     const config = {
       models: { default: "deepseek-flash" },
-    } as OrbitConfig;
+    } as CoBunConfig;
     const provider: ModelProvider = {
       id: "future-gateway",
       type: "openai-compatible",
@@ -146,7 +146,7 @@ describe("ProviderDiagnostics", () => {
     dirs.push(cwd);
     const config = {
       models: { default: "deepseek-v4-pro" },
-    } as OrbitConfig;
+    } as CoBunConfig;
     let request: Parameters<ModelProvider["chat"]>[0] | undefined;
     const provider: ModelProvider = {
       id: "deepseek-openai",
@@ -204,7 +204,7 @@ describe("ProviderDiagnostics", () => {
     const secret = `sk-${"a".repeat(40)}`;
     const config = {
       models: { default: "deepseek-flash" },
-    } as OrbitConfig;
+    } as CoBunConfig;
     const provider: ModelProvider = {
       id: "deepseek-openai",
       type: "openai-compatible",
@@ -236,7 +236,7 @@ describe("ProviderDiagnostics", () => {
   it("filters malformed provider probe cache entries with Zod", () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-probe-cache-"));
     dirs.push(cwd);
-    const cacheDir = join(cwd, ".orbit");
+    const cacheDir = join(cwd, ".cobun");
     mkdirSync(cacheDir, { recursive: true });
     writeFileSync(
       join(cacheDir, "provider-capabilities.json"),
@@ -286,7 +286,7 @@ describe("ProviderDiagnostics", () => {
   it("bounds provider probe cache input", () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-probe-cache-"));
     dirs.push(cwd);
-    const cacheDir = join(cwd, ".orbit");
+    const cacheDir = join(cwd, ".cobun");
     mkdirSync(cacheDir);
     writeFileSync(
       join(cacheDir, "provider-capabilities.json"),

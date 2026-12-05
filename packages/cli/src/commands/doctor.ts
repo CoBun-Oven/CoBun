@@ -8,8 +8,8 @@ import {
   DEFAULT_CONFIG,
   discoverAgentProfiles,
   isFullAccessEnabled,
-  type OrbitConfig,
-} from "@orbit-build/config";
+  type CoBunConfig,
+} from "@cobun-oven/config";
 import {
   DEEPSEEK_V4_CONTEXT_TOKENS,
   DEEPSEEK_FLASH_VERSION,
@@ -17,9 +17,9 @@ import {
   DEEPSEEK_V4_PRO_VERSION,
   getDeepSeekV4ModelProfile,
   isOfficialDeepSeekApi,
-} from "@orbit-build/model-providers";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@orbit-build/shared";
-import { ProcessSandboxBackendSchema, detectProcessSandbox } from "@orbit-build/sandbox";
+} from "@cobun-oven/model-providers";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@cobun-oven/shared";
+import { ProcessSandboxBackendSchema, detectProcessSandbox } from "@cobun-oven/sandbox";
 import { buildCacheDiagnostics } from "../runtime/CacheDiagnostics.js";
 import {
   formatProviderBenchmarkSummary,
@@ -178,7 +178,7 @@ function boolText(value: boolean): string {
   return value ? picocolors.green("on") : picocolors.yellow("off");
 }
 
-function providerLooksLikeDeepSeek(providerId: string, config: OrbitConfig) {
+function providerLooksLikeDeepSeek(providerId: string, config: CoBunConfig) {
   const provider = config.providers[providerId];
   const haystack = [
     providerId,
@@ -195,7 +195,7 @@ function providerLooksLikeDeepSeek(providerId: string, config: OrbitConfig) {
   return haystack.includes("deepseek");
 }
 
-function apiKeyLoaded(providerId: string, config: OrbitConfig) {
+function apiKeyLoaded(providerId: string, config: CoBunConfig) {
   const provider = config.providers[providerId];
   if (!provider) return false;
   try {
@@ -205,7 +205,7 @@ function apiKeyLoaded(providerId: string, config: OrbitConfig) {
   }
 }
 
-function allConfiguredModelNames(config: OrbitConfig): string[] {
+function allConfiguredModelNames(config: CoBunConfig): string[] {
   return Array.from(
     new Set(
       Object.values(config.models)
@@ -237,7 +237,7 @@ function sanitizeDiagnosticUrl(value: string | undefined): string | null {
 /** Build a stable, credential-safe snapshot for support automation. */
 export function buildDoctorSnapshot(
   cwd: string,
-  config: OrbitConfig = ConfigLoader.loadSync(cwd),
+  config: CoBunConfig = ConfigLoader.loadSync(cwd),
   options: DoctorReportOptions = {},
 ): DoctorSnapshot {
   const exec = options.exec || defaultExec;
@@ -299,7 +299,7 @@ export function buildDoctorSnapshot(
       severity: "error",
       code: "runtime.node.unsupported",
       message: `Node.js ${process.version} is unsupported.`,
-      remediation: "Install Node.js 24 or newer and restart Orbit.",
+      remediation: "Install Node.js 24 or newer and restart CoBun.",
     });
   }
   if (!gitVersion) {
@@ -323,7 +323,7 @@ export function buildDoctorSnapshot(
       severity: "error",
       code: "provider.missing",
       message: `Default provider ${defaultProvider} is not configured.`,
-      remediation: "Choose a configured provider in Orbit configuration.",
+      remediation: "Choose a configured provider in CoBun configuration.",
     });
   } else if (provider.type !== "ollama" && !hasApiKey) {
     issues.push({
@@ -478,7 +478,7 @@ export function buildDoctorSnapshot(
   });
 }
 
-function buildDeepSeekDoctorSection(cwd: string, config: OrbitConfig): string {
+function buildDeepSeekDoctorSection(cwd: string, config: CoBunConfig): string {
   const providerId = config.provider.default;
   const provider = config.providers[providerId];
   const models = allConfiguredModelNames(config);
@@ -567,7 +567,7 @@ function buildDeepSeekDoctorSection(cwd: string, config: OrbitConfig): string {
   );
   lines.push(
     picocolors.gray(
-      `● Orbit V4 policy: Flash=${
+      `● CoBun V4 policy: Flash=${
         config.agent?.fastMaxOutputTokens ?? 32768
       } output tokens with native high/max task-adaptive thinking; Pro=${
         config.agent?.maxOutputTokens ?? 16384
@@ -611,7 +611,7 @@ function buildDeepSeekDoctorSection(cwd: string, config: OrbitConfig): string {
 
 export function buildDoctorReport(
   cwd: string,
-  config: OrbitConfig = ConfigLoader.loadSync(cwd),
+  config: CoBunConfig = ConfigLoader.loadSync(cwd),
   options: DoctorReportOptions = {},
 ): string {
   const exec = options.exec || defaultExec;
@@ -631,7 +631,7 @@ export function buildDoctorReport(
   const hasApiKey = apiKeyLoaded(defaultProvider, config);
   const tavilyKeyName = webSearch.tavilyApiKeyEnv || "TAVILY_API_KEY";
   const searxngConfigured = webSearch.searxngUrls.length > 0
-    || Boolean(env.ORBIT_SEARXNG_URL || env.SEARXNG_URL);
+    || Boolean(env.COBUN_SEARXNG_URL || env.SEARXNG_URL);
   const isDeepSeekProfile = providerLooksLikeDeepSeek(defaultProvider, config);
   const sandboxCapabilities = detectProcessSandbox({
     platform: options.sandboxPlatform,
@@ -646,7 +646,7 @@ export function buildDoctorReport(
     : (sandboxCapabilities.reason
       ?? "workspace/worktree boundaries remain active");
 
-  lines.push(picocolors.bold("Orbit Diagnostics"));
+  lines.push(picocolors.bold("CoBun Diagnostics"));
   lines.push("");
   lines.push(picocolors.bold("Runtime"));
   lines.push(

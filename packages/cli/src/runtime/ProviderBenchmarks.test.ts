@@ -97,7 +97,7 @@ describe("ProviderBenchmarks", () => {
   it("bounds cache input and ignores invalid benchmark results", () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-provider-bench-"));
     dirs.push(cwd);
-    const cacheDirectory = join(cwd, ".orbit");
+    const cacheDirectory = join(cwd, ".cobun");
     mkdirSync(cacheDirectory);
     writeFileSync(
       join(cacheDirectory, "provider-benchmarks.json"),

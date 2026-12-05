@@ -1,7 +1,7 @@
 import { execa } from "execa";
 import { z } from "zod";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 
 const MAX_TREE_BYTES = 512 * 1024;
 const MAX_NODES = 2_000;
@@ -63,7 +63,7 @@ export interface AccessibilityTreeOutput {
  * accessibility permission is required and missing backends fail clearly.
  */
 export class AccessibilityTreeTool implements
-  OrbitTool<
+  CoBunTool<
     AccessibilityTreeInput,
     AccessibilityTreeOutput
   >
@@ -184,7 +184,7 @@ function resolveAccessibilityCommand(
   request: AccessibilityTreeRequest,
 ): AccessibilityCommand | undefined {
   if (request.platform === "win32") {
-    const powershell = request.env.ORBIT_POWERSHELL_PATH ?? "powershell.exe";
+    const powershell = request.env.COBUN_POWERSHELL_PATH ?? "powershell.exe";
     return {
       backend: "windows-uiautomation",
       file: powershell,
@@ -199,7 +199,7 @@ function resolveAccessibilityCommand(
     };
   }
   if (request.platform === "darwin") {
-    const osascript = request.env.ORBIT_OSASCRIPT_PATH ?? "/usr/bin/osascript";
+    const osascript = request.env.COBUN_OSASCRIPT_PATH ?? "/usr/bin/osascript";
     return {
       backend: "macos-accessibility",
       file: osascript,
@@ -214,7 +214,7 @@ function resolveAccessibilityCommand(
     };
   }
   if (request.platform === "linux") {
-    const python = request.env.ORBIT_PYTHON_PATH ?? "python3";
+    const python = request.env.COBUN_PYTHON_PATH ?? "python3";
     return {
       backend: "linux-atspi",
       file: python,
@@ -272,7 +272,7 @@ function sanitizedAccessibilityEnvironment(
       XDG_RUNTIME_DIR: source.XDG_RUNTIME_DIR,
       LANG: source.LANG,
       LC_ALL: source.LC_ALL,
-      ORBIT_CHILD_PROCESS: "1",
+      COBUN_CHILD_PROCESS: "1",
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
 }

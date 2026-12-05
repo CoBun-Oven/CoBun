@@ -8,7 +8,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { AgentRunStore } from "@orbit-build/session";
+import { AgentRunStore } from "@cobun-oven/session";
 import { runRunsCommand } from "./runs.js";
 
 const workspaces = new Set<string>();
@@ -82,7 +82,7 @@ describe("runs command", () => {
     const cwd = createWorkspace();
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     expect(runRunsCommand("list", undefined, { cwd, json: true })).toBe(0);
-    expect(existsSync(join(cwd, ".orbit"))).toBe(false);
+    expect(existsSync(join(cwd, ".cobun"))).toBe(false);
   });
 });
 

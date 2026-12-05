@@ -19,9 +19,9 @@ describe("architecture contract", () => {
   });
 
   it("does not allow presentation or orchestration layers below shared", () => {
-    expect(allowedPackageImports["@orbit-build/shared"]).toEqual([]);
-    expect(allowedPackageImports["@orbit-build/tui"]).toEqual([]);
-    expect(allowedPackageImports["@orbit-build/core"]).not.toContain(
+    expect(allowedPackageImports["@cobun-oven/shared"]).toEqual([]);
+    expect(allowedPackageImports["@cobun-oven/tui"]).toEqual([]);
+    expect(allowedPackageImports["@cobun-oven/core"]).not.toContain(
       "cobun",
     );
   });
@@ -36,7 +36,7 @@ describe("browser type migration budget", () => {
     expect(findBrowserScriptBudgetFailures(repositoryRoot)).toEqual([]);
   });
   it("rejects a new unchecked browser script", () => {
-    const root = mkdtempSync(join(tmpdir(), "orbit-browser-budget-"));
+    const root = mkdtempSync(join(tmpdir(), "cobun-browser-budget-"));
     try {
       const directory = join(
         root,

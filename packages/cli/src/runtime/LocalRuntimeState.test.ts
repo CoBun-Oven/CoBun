@@ -54,14 +54,14 @@ describe("LocalRuntimeState", () => {
         disabled: ["noisy-skill"],
       },
     });
-    expect(readFileSync(join(cwd, ".orbit", "state.json"), "utf8")).toMatch(
+    expect(readFileSync(join(cwd, ".cobun", "state.json"), "utf8")).toMatch(
       /\n$/,
     );
   });
 
   it("returns an empty state for malformed or oversized external input", () => {
     const cwd = createWorkspace();
-    const stateDirectory = join(cwd, ".orbit");
+    const stateDirectory = join(cwd, ".cobun");
     const statePath = join(stateDirectory, "state.json");
     mkdirSync(stateDirectory);
     writeFileSync(statePath, JSON.stringify({ lastSessionId: "existing", webUiPort: 70000 }));
@@ -75,7 +75,7 @@ describe("LocalRuntimeState", () => {
 
   it("rejects unsafe state paths without replacing them", () => {
     const cwd = createWorkspace();
-    const statePath = join(cwd, ".orbit", "state.json");
+    const statePath = join(cwd, ".cobun", "state.json");
     mkdirSync(statePath, { recursive: true });
 
     expect(() => writeLocalRuntimeState(cwd, { lastModel: "model-b" })).toThrow(

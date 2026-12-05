@@ -1,10 +1,11 @@
+import { dataPath, dataRelativePath } from "@cobun-oven/shared";
 import { homedir } from "os";
 import { existsSync, lstatSync, readdirSync } from "fs";
 import { isAbsolute, join, resolve } from "path";
 import { parse } from "yaml";
 import { z } from "zod";
-import { readBoundedRegularFile, redactSecrets, resolveSafePath } from "@orbit-build/shared";
-import type { OrbitConfig } from "./schema.js";
+import { readBoundedRegularFile, redactSecrets, resolveSafePath } from "@cobun-oven/shared";
+import type { CoBunConfig } from "./schema.js";
 import { LifecycleHooksSchema } from "./LifecycleHooks.js";
 import { validateManagedRuntimeChange } from "./ManagedPolicy.js";
 
@@ -84,9 +85,9 @@ export const AgentProfileSettingsSchema = z
       .max(20)
       .prefault([
         ".agents/agents",
-        ".orbit/agents",
+        ".cobun/agents",
         ".claude/agents",
-        "~/.orbit/agents",
+        "~/.cobun/agents",
         "~/.claude/agents",
       ]),
     defaultProfile: ProfileNameSchema.optional(),
@@ -128,7 +129,7 @@ export function resolveAgentProfileDirectories(
     const expanded = trimmed === "~"
       ? homedir()
       : trimmed.startsWith("~/") || trimmed.startsWith("~\\")
-      ? join(homedir(), trimmed.slice(2))
+      ? join(homedir(), dataRelativePath(homedir(), trimmed.slice(2)))
       : trimmed;
     const absolute = isAbsolute(expanded)
       ? resolve(expanded)
@@ -375,7 +376,7 @@ function collectAgentProfileFiles(
 export function resolveAgentProfile(
   catalog: AgentProfileCatalog,
   name: string,
-  config: OrbitConfig,
+  config: CoBunConfig,
   options: {
     allowPermissionEscalation?: boolean;
     allowWorktreeIsolation?: boolean;
@@ -497,14 +498,14 @@ function resolveInheritedProfile(
   return inherited;
 }
 
-function permissionRank(mode: OrbitConfig["permissions"]["mode"]): number {
+function permissionRank(mode: CoBunConfig["permissions"]["mode"]): number {
   return { auto: 0, normal: 1, strict: 2, plan: 3 }[mode];
 }
 
 function isProjectProfile(cwd: string, directory: string): boolean {
   const projectRoots = [
     resolve(cwd, ".agents", "agents"),
-    resolve(cwd, ".orbit", "agents"),
+    dataPath(cwd, "agents"),
     resolve(cwd, ".claude", "agents"),
   ];
   const normalized = resolve(directory);

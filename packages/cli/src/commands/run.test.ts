@@ -12,7 +12,7 @@ import {
   shouldUseStoredAgentMaxIterations,
   shouldAutoContinueRunaway,
 } from "./run.js";
-import { applyPermissionModePreset, ConfigSchema } from "@orbit-build/config";
+import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import {
   filterPromptOptionIndices,
   findPreviousHistoryEntry,

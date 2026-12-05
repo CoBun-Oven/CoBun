@@ -6,7 +6,7 @@ import {
   Orchestrator,
   type AgentLoopRunOutcome,
   UserInteraction,
-} from "@orbit-build/core";
+} from "@cobun-oven/core";
 import { FullscreenTui } from "../tui/FullscreenTui.js";
 import {
   applyPermissionModePreset,
@@ -14,14 +14,14 @@ import {
   discoverAgentProfiles,
   isFullAccessEnabled,
   localizeOrbit,
-  parseOrbitLanguage,
+  parseCoBunLanguage,
   resolveAgentProfile,
   type RegisteredAgentProfile,
-  type OrbitConfig,
+  type CoBunConfig,
   validateManagedRuntimeChange,
-} from "@orbit-build/config";
-import type { ModelCapabilities, ModelProvider } from "@orbit-build/model-providers";
-import { DiffView, Prompt } from "@orbit-build/tui";
+} from "@cobun-oven/config";
+import type { ModelCapabilities, ModelProvider } from "@cobun-oven/model-providers";
+import { DiffView, Prompt } from "@cobun-oven/tui";
 import picocolors from "picocolors";
 import { expandCustomCommand, loadCustomCommands } from "../commands/customCommands.js";
 import { findMcpPromptCommand, parseMcpPromptArguments } from "./McpPromptCommands.js";
@@ -33,7 +33,7 @@ import {
 import { buildDoctorReport } from "../commands/doctor.js";
 import {
   parseWebUiArgs,
-  startOrbitWebUi,
+  startCoBunWebUi,
   type WebUiSessionAction,
   type WebUiSettingsPatch,
   type WebUiImageAttachment,
@@ -44,12 +44,12 @@ import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import { resolveWebUiPromptMode } from "./webui/WebUiPromptMode.js";
 import { openAuthenticatedWebUi } from "./webui/WebUiBrowserLauncher.js";
 import { createWebUiLaunchNotice } from "./webui/WebUiLaunchNotice.js";
-import { AgentRunStore, ProjectRegistry, SessionManager } from "@orbit-build/session";
+import { AgentRunStore, ProjectRegistry, SessionManager } from "@cobun-oven/session";
 import {
   buildInheritedChildEnvironment,
   buildSanitizedChildEnvironment,
   HIDDEN_CHILD_PROCESS_OPTIONS,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { RunCoordinator } from "./RunCoordinator.js";
 import { BUILTIN_SLASH_COMMANDS, buildSlashCommandHelp } from "./SlashCommandCatalog.js";
 import {
@@ -76,7 +76,7 @@ import { handleWorkflowCommand } from "./workflows/WorkflowCommand.js";
 import { explainSkills } from "../commands/skills.js";
 import { readCliVersion } from "./CliVersion.js";
 import { buildReviewPrompt, parseReviewCommand } from "./review/ReviewCommand.js";
-import { discoverSkills } from "@orbit-build/context-engine";
+import { discoverSkills } from "@cobun-oven/context-engine";
 import type { LocalRuntimeState } from "./LocalRuntimeState.js";
 import { randomUUID } from "crypto";
 import { buildCommitDiffForModel, normalizeCommitMessage } from "./CommitSafety.js";
@@ -105,7 +105,7 @@ export class CommandRouter {
 
   constructor(
     private cwd: string,
-    private config: OrbitConfig,
+    private config: CoBunConfig,
     private providerInstance: ModelProvider,
     private setProviderInstance: (newProvider: ModelProvider) => void,
     private loop: AgentLoop,
@@ -424,7 +424,7 @@ export class CommandRouter {
           const preferredPort = savedPort ?? (process.connected
             ? 16000 + createHash("sha256").update(cwd).digest().readUInt16BE() % 32000
             : undefined);
-          const handle = await startOrbitWebUi({
+          const handle = await startCoBunWebUi({
             cwd,
             config,
             loop,
@@ -452,7 +452,7 @@ export class CommandRouter {
                   ok,
                   message: ok
                     ? "Workspace rewound to the selected checkpoint."
-                    : "Orbit could not rewind to that checkpoint.",
+                    : "CoBun could not rewind to that checkpoint.",
                 };
               }
               const ok = loop.rollbackFileToCheckpoint(action.path);
@@ -592,20 +592,20 @@ export class CommandRouter {
               },
             },
           );
-          tui.setOrbitUpdateAvailable?.(
+          tui.setCoBunUpdateAvailable?.(
             updateResult.restartRequired
               ? false
               : updateResult.check.updateAvailable,
           );
           if (updateResult.restartRequired) {
-            tui.setOrbitRestartRequired?.(true);
+            tui.setCoBunRestartRequired?.(true);
           }
         } catch (error: unknown) {
           const message = error instanceof Error ? error.message : String(error);
           this.printOutput(
             isZh
-              ? picocolors.red(`✖ Orbit 更新失败: ${message}`)
-              : picocolors.red(`✖ Orbit update failed: ${message}`),
+              ? picocolors.red(`✖ CoBun 更新失败: ${message}`)
+              : picocolors.red(`✖ CoBun update failed: ${message}`),
           );
         }
         return { shouldExit: false, processed: true };
@@ -716,7 +716,7 @@ export class CommandRouter {
 
       if (command === "/language") {
         const argument = parts.slice(1).join(" ").trim();
-        let selected = argument ? parseOrbitLanguage(argument) : undefined;
+        let selected = argument ? parseCoBunLanguage(argument) : undefined;
         if (argument && !selected) {
           this.printOutput(
             picocolors.red(
@@ -751,7 +751,7 @@ export class CommandRouter {
           if (!choice || choice === "cancel") {
             return { shouldExit: false, processed: true };
           }
-          selected = parseOrbitLanguage(choice);
+          selected = parseCoBunLanguage(choice);
         }
         if (!selected) return { shouldExit: false, processed: true };
         this.config.language = selected;
@@ -1331,14 +1331,14 @@ export class CommandRouter {
             if (choice) {
               const result = applyPermissionModePreset(
                 loop.getConfig(),
-                choice as OrbitConfig["permissions"]["mode"],
+                choice as CoBunConfig["permissions"]["mode"],
               );
               if (!result.ok) {
                 this.printOutput(picocolors.red(`✖ ${result.message}`));
                 return { shouldExit: false, processed: true };
               }
               this.saveLocalState({
-                permissionMode: choice as OrbitConfig["permissions"]["mode"],
+                permissionMode: choice as CoBunConfig["permissions"]["mode"],
               });
               tui.syncFromLoop(loop);
             }
@@ -1368,14 +1368,14 @@ export class CommandRouter {
 
         const result = applyPermissionModePreset(
           loop.getConfig(),
-          targetMode as OrbitConfig["permissions"]["mode"],
+          targetMode as CoBunConfig["permissions"]["mode"],
         );
         if (!result.ok) {
           this.printOutput(picocolors.red(`✖ ${result.message}`));
           return { shouldExit: false, processed: true };
         }
         this.saveLocalState({
-          permissionMode: targetMode as OrbitConfig["permissions"]["mode"],
+          permissionMode: targetMode as CoBunConfig["permissions"]["mode"],
         });
         tui.syncFromLoop(loop);
         if (useFullscreenTui && tui.isActive) {
@@ -1490,7 +1490,7 @@ export class CommandRouter {
     if (this.tui.hasActiveRunnable()) {
       return {
         ok: false,
-        message: "Orbit is already processing a Web UI request.",
+        message: "CoBun is already processing a Web UI request.",
       };
     }
     if (attachments.length > 0) {
@@ -1514,7 +1514,7 @@ export class CommandRouter {
     if (!releaseRun) {
       return {
         ok: false,
-        message: "Orbit is already processing another request.",
+        message: "CoBun is already processing another request.",
       };
     }
     try {
@@ -1590,7 +1590,7 @@ export class CommandRouter {
         this.tui.finishAttempt();
       }
       if (!outcome) {
-        throw new Error("Orbit did not produce a run outcome.");
+        throw new Error("CoBun did not produce a run outcome.");
       }
       while (outcome.status === "completed") {
         if (typeof this.loop.takeNextQueuedInput !== "function") break;
@@ -1638,7 +1638,7 @@ export class CommandRouter {
           });
         }
         if (!outcome) {
-          throw new Error("Orbit did not produce a queued-turn outcome.");
+          throw new Error("CoBun did not produce a queued-turn outcome.");
         }
       }
       if (outcome.status === "failed") {
@@ -1664,7 +1664,7 @@ export class CommandRouter {
     if (this.tui.hasActiveRunnable()) {
       return {
         ok: false,
-        message: "Orbit is already processing another request.",
+        message: "CoBun is already processing another request.",
       };
     }
 
@@ -1712,7 +1712,7 @@ export class CommandRouter {
       if (!releaseRun) {
         return {
           ok: false,
-          message: "Orbit is already processing another request.",
+          message: "CoBun is already processing another request.",
         };
       }
 
@@ -1752,7 +1752,7 @@ export class CommandRouter {
           {
             modelOverride: agent.model,
             systemPromptOverride:
-              `You are a resumed Orbit ${agent.role} agent. Continue the original delegated task from its persisted session. Your access mode is ${agent.access.mode}; your logical scopes are ${
+              `You are a resumed CoBun ${agent.role} agent. Continue the original delegated task from its persisted session. Your access mode is ${agent.access.mode}; your logical scopes are ${
                 agent.access.scopes.join(", ")
               }. Inspect current state before acting, stay within those boundaries, and do not commit or merge.`,
             allowedTools: agent.access.mode === "write" ? writeTools : readTools,
@@ -1778,7 +1778,7 @@ export class CommandRouter {
       }
       if (!child) {
         releaseRun();
-        return { ok: false, message: "Orbit could not initialize the agent." };
+        return { ok: false, message: "CoBun could not initialize the agent." };
       }
 
       this.tui.setActiveRunnable(child);
@@ -1914,7 +1914,7 @@ export class CommandRouter {
     if (!this.tui.hasActiveRunnable()) {
       return {
         ok: false,
-        message: "Send the message normally because Orbit is currently idle.",
+        message: "Send the message normally because CoBun is currently idle.",
       };
     }
     if (orchestrated && action.attachments.length > 0) {
@@ -2016,8 +2016,8 @@ export class CommandRouter {
         this.webApprovalBroker.request({
           kind: "tool",
           title: isZh
-            ? `允许 Orbit 使用 ${toolName}？`
-            : `Allow Orbit to use ${toolName}?`,
+            ? `允许 CoBun 使用 ${toolName}？`
+            : `Allow CoBun to use ${toolName}?`,
           reason,
           preview,
           toolCallId,
@@ -2407,13 +2407,13 @@ export class CommandRouter {
     action: WebUiSessionAction,
   ): Promise<{ ok: boolean; message?: string }> {
     if (this.tui.hasActiveRunnable()) {
-      return { ok: false, message: "Orbit is already processing a request." };
+      return { ok: false, message: "CoBun is already processing a request." };
     }
     const releaseRun = this.runCoordinator.acquire("web");
     if (!releaseRun) {
       return {
         ok: false,
-        message: "Orbit is already processing another request.",
+        message: "CoBun is already processing another request.",
       };
     }
     try {

@@ -1,12 +1,12 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { SKILL_NAME_MAX_LENGTH, SKILL_NAME_PATTERN } from "@orbit-build/shared";
+import { SKILL_NAME_MAX_LENGTH, SKILL_NAME_PATTERN } from "@cobun-oven/shared";
 import { RECOGNIZED_FOREIGN_KEYS } from "./constants.js";
 import { normalizePath } from "./discovery.js";
 import type { SkillDiagnostic } from "./types.js";
 
 /**
- * Tolerant frontmatter schema. Orbit acts on `name`, `description`, and
+ * Tolerant frontmatter schema. CoBun acts on `name`, `description`, and
  * `disable-model-invocation`; every other key — including the Claude Code
  * ecosystem's `license`/`allowed-tools`/`metadata` — passes through so a
  * `.claude/skills` directory loads unmodified. Rejecting unknown keys here

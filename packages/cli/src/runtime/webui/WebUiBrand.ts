@@ -3,14 +3,14 @@ const CAT_HEAD_PATH =
 const CAT_FACE_PATH = "M23.9 28.8v2.3m-2.5.8c1.5 1.4 3.7 1.4 5.2 0";
 const CAT_EYE_RADIUS = 1.35;
 
-/** Render the reusable, CSS-themed Orbit cat mark. */
-export function renderOrbitMark(className: string): string {
-  return `<svg class="orbit-mark ${className}" viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
-    <path class="orbit-cat-head" d="${CAT_HEAD_PATH}" />
-    <circle class="orbit-cat-eye" cx="18.5" cy="26.6" r="${CAT_EYE_RADIUS}" />
-    <circle class="orbit-cat-eye" cx="29.5" cy="26.6" r="${CAT_EYE_RADIUS}" />
-    <path class="orbit-cat-face" d="${CAT_FACE_PATH}" />
-    <circle class="orbit-cat-satellite" cx="37" cy="12" r="2.2" />
+/** Render the reusable, CSS-themed CoBun cat mark. */
+export function renderCoBunMark(className: string): string {
+  return `<svg class="cobun-mark ${className}" viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
+    <path class="cobun-cat-head" d="${CAT_HEAD_PATH}" />
+    <circle class="cobun-cat-eye" cx="18.5" cy="26.6" r="${CAT_EYE_RADIUS}" />
+    <circle class="cobun-cat-eye" cx="29.5" cy="26.6" r="${CAT_EYE_RADIUS}" />
+    <path class="cobun-cat-face" d="${CAT_FACE_PATH}" />
+    <circle class="cobun-cat-satellite" cx="37" cy="12" r="2.2" />
   </svg>`;
 }
 

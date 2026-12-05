@@ -1,9 +1,9 @@
-import { OrbitMessage } from "@orbit-build/model-providers";
+import { CoBunMessage } from "@cobun-oven/model-providers";
 
 export interface AgentState {
   sessionId: string;
   task: string;
-  history: OrbitMessage[];
+  history: CoBunMessage[];
   relevantFiles: Array<{ path: string; reason: string; readOnly?: boolean }>;
   done: boolean;
   attemptCount: number;

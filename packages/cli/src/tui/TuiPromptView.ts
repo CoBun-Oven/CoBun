@@ -192,7 +192,7 @@ export function renderPromptScreen(
   const { columns, rows, isZh } = viewport;
   const lines = [
     "",
-    theme.userBold("  Orbit " + getPromptTitle(state, isZh)),
+    theme.userBold("  CoBun " + getPromptTitle(state, isZh)),
     theme.gray("  " + "─".repeat(columns - 4)),
     "",
   ];

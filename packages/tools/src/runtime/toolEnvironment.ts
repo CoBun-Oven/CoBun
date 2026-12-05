@@ -1,10 +1,7 @@
-import { isFullAccessEnabled } from "@orbit-build/config";
-import {
-  buildInheritedChildEnvironment,
-  buildSanitizedChildEnvironment,
-} from "@orbit-build/shared";
+import { isFullAccessEnabled } from "@cobun-oven/config";
+import { buildInheritedChildEnvironment, buildSanitizedChildEnvironment } from "@cobun-oven/shared";
 import type { ToolContext } from "../types.js";
-import type { ProcessSandboxMode, ProcessSandboxNetwork } from "@orbit-build/sandbox";
+import type { ProcessSandboxMode, ProcessSandboxNetwork } from "@cobun-oven/sandbox";
 
 /** Build the child environment promised by the active tool permission scope. */
 export function buildToolChildEnvironment(

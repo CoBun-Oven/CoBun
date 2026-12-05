@@ -1,4 +1,6 @@
-import { createBrowserToolRegistry } from "./browser/OrbitBrowserTools.js";
+import { dataRelativePath } from "@cobun-oven/shared";
+import { chatDirectory } from "./ChatWorkspace.js";
+import { createBrowserToolRegistry } from "./browser/CoBunBrowserTools.js";
 import {
   AgentLoop,
   UserInteraction,
@@ -6,9 +8,9 @@ import {
   eventBus,
   AutocompleteEngine,
   type AgentLoopRunOutcome,
-  type OrbitEvent,
-} from "@orbit-build/core";
-import { Prompt, Renderer, DiffView, StatusBar } from "@orbit-build/tui";
+  type CoBunEvent,
+} from "@cobun-oven/core";
+import { Prompt, Renderer, DiffView, StatusBar } from "@cobun-oven/tui";
 import picocolors from "picocolors";
 import { rmSync, watch, type FSWatcher } from "fs";
 import { dirname, resolve } from "path";
@@ -16,25 +18,25 @@ import { homedir } from "os";
 import http from "http";
 import { randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import { z } from "zod";
-import { SymbolIndexer } from "@orbit-build/context-engine";
+import { SymbolIndexer } from "@cobun-oven/context-engine";
 import {
   isFullAccessEnabled,
   localizeOrbit,
-  type OrbitConfig,
+  type CoBunConfig,
   type RegisteredAgentProfile,
-} from "@orbit-build/config";
-import type { ModelProvider } from "@orbit-build/model-providers";
+} from "@cobun-oven/config";
+import type { ModelProvider } from "@cobun-oven/model-providers";
 import { FullscreenTui, pageText } from "../tui/FullscreenTui.js";
 import { CommandRouter, getAutocompleteCandidates } from "./CommandRouter.js";
 import type { AutocompleteCandidates } from "./AutocompleteCandidates.js";
 import { buildMcpPromptCommandCandidates } from "./McpPromptCommands.js";
-import { stopOrbitWebUi } from "./webui/index.js";
+import { stopCoBunWebUi } from "./webui/index.js";
 import {
   redactSecrets,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { readCliVersion } from "./CliVersion.js";
 import { ensureSessionTitle } from "./SessionTitles.js";
 import { handleInputQueueCommand } from "./commands/InputQueueCommandHandler.js";
@@ -44,7 +46,7 @@ import {
   type LocalRuntimeState,
 } from "./LocalRuntimeState.js";
 import { loadTerminalImage } from "./TerminalAttachments.js";
-import type { OrbitContentBlock } from "@orbit-build/model-providers";
+import type { CoBunContentBlock } from "@cobun-oven/model-providers";
 import { ScreenReaderOutputGuard } from "./ScreenReaderOutputGuard.js";
 
 const AutocompleteRequestSchema = z.object({
@@ -61,8 +63,8 @@ const AutocompleteEndpointSchema = z.object({
 });
 
 type LocalState = LocalRuntimeState;
-type EventPayload<T extends OrbitEvent["type"]> = Extract<
-  OrbitEvent,
+type EventPayload<T extends CoBunEvent["type"]> = Extract<
+  CoBunEvent,
   { type: T }
 >["payload"];
 
@@ -116,11 +118,11 @@ export class ReplController {
   private watcher: FSWatcher | null = null;
   private candidates: AutocompleteCandidates | null = null;
   private autocompleteServer: http.Server | null = null;
-  private terminalAttachments: Extract<OrbitContentBlock, { type: "image" }>[] = [];
+  private terminalAttachments: Extract<CoBunContentBlock, { type: "image" }>[] = [];
 
   constructor(
     private cwd: string,
-    private config: OrbitConfig,
+    private config: CoBunConfig,
     private providerInstance: ModelProvider,
     private interaction: UserInteraction,
     private multi?: boolean,
@@ -204,7 +206,7 @@ export class ReplController {
   }
 
   private takeTerminalAttachments(): Extract<
-    OrbitContentBlock,
+    CoBunContentBlock,
     { type: "image" }
   >[] {
     const attachments = this.terminalAttachments;
@@ -222,7 +224,7 @@ export class ReplController {
     } catch (error) {
       eventBus.emitEvent("warning", {
         message: redactSecrets(
-          `Unable to persist Orbit local state: ${
+          `Unable to persist CoBun local state: ${
             error instanceof Error ? error.message : String(error)
           }`,
         ),
@@ -233,7 +235,10 @@ export class ReplController {
   private startAutocompleteServer() {
     const engine = new AutocompleteEngine();
     const token = randomBytes(32).toString("base64url");
-    const endpointPath = resolveSafePath(this.cwd, ".orbit/autocomplete.json");
+    const endpointPath = resolveSafePath(
+      this.cwd,
+      dataRelativePath(this.cwd, ".cobun/autocomplete.json"),
+    );
     let activeRequests = 0;
     const server = http.createServer(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
@@ -496,6 +501,7 @@ export class ReplController {
       }
     }
 
+    const generalChat = this.webUiOnly !== undefined && chatDirectory() === this.cwd;
     const loop = AgentLoop.initialize(
       this.cwd,
       this.config,
@@ -510,11 +516,15 @@ export class ReplController {
         // Budget, cancellation, progress, and the configured hard ceiling remain.
         autoContinueRunaway: isFullAccessEnabled(this.config),
         thinkingEffort: this.agentProfile?.effort,
+        workspaceMode: generalChat ? "chat" : "task",
+        disableMcp: generalChat,
         allowedTools: this.agentProfile?.allowedTools,
         disallowedTools: this.agentProfile?.disallowedTools,
         forcedSkills: this.agentProfile?.skills,
         memoryMode: this.agentProfile?.memory,
-        systemPromptOverride: this.agentProfile?.systemPrompt,
+        systemPromptOverride: generalChat
+          ? "You are CoBun. Chat naturally. For tasks on project files, ask the user to open a project using the sidebar."
+          : this.agentProfile?.systemPrompt,
         modelOverride: this.agentProfile?.model,
         profileHooks: this.agentProfile?.hooks,
         mcpServers: this.agentProfile?.mcpServers,
@@ -740,7 +750,7 @@ export class ReplController {
           if (
             filename
             && /\.(ts|tsx|js|jsx)$/.test(filename)
-            && !filename.includes(".orbit")
+            && !filename.includes(".cobun")
           ) {
             const normalized = filename.replace(/\\/g, "/");
             const isIgnored = ignoreRegexes.some((rx: RegExp) => rx.test(normalized));
@@ -781,7 +791,7 @@ export class ReplController {
     });
     const handleProjectHandoff = () => {
       if (this.webUiOnly) resolveProjectHandoff?.();
-      else void stopOrbitWebUi();
+      else void stopCoBunWebUi();
     };
     const commandRouter = new CommandRouter(
       this.cwd,
@@ -1067,7 +1077,7 @@ export class ReplController {
       }
       Prompt.setAccessibilityMode("standard");
       try {
-        await stopOrbitWebUi();
+        await stopCoBunWebUi();
         await loop.dispose();
         tui.dispose();
         this.autocompleteServer?.close();

@@ -114,7 +114,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("message-progress");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("message-model");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("setStreamingModel(");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("orbitAvatarTemplate");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("cobunAvatarTemplate");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("cloneNode(true)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("code-lines");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("is-addition");
@@ -301,7 +301,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("updateCapabilityPreview");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("payload.scope =");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "format: 'orbit-capability-catalog'",
+      "format: 'cobun-capability-catalog'",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("applyActivityFilter");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("state.changeQuery");

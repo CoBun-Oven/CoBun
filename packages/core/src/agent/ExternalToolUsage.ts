@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { ToolResult } from "@orbit-build/tools";
-import { DEEPSEEK_WEB_REQUEST_COST_USD } from "@orbit-build/tools";
+import type { ToolResult } from "@cobun-oven/tools";
+import { DEEPSEEK_WEB_REQUEST_COST_USD } from "@cobun-oven/tools";
 
 const UsageSchema = z
   .object({

@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import {
   existsSync,
   lstatSync,
@@ -11,7 +12,7 @@ import { randomUUID } from "crypto";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "path";
 import { homedir } from "os";
 import {
-  loadOrbitExtensionManifest,
+  loadCoBunExtensionManifest,
   loadExtensionToolDefinition,
   AgentProfileSchema,
   ExtensionDigestAlgorithmSchema,
@@ -23,15 +24,15 @@ import {
   MAX_EXTENSION_TREE_BYTES,
   MAX_EXTENSION_TREE_DEPTH,
   MAX_EXTENSION_TREE_ENTRIES,
-  type OrbitExtensionManifest,
-} from "@orbit-build/config";
+  type CoBunExtensionManifest,
+} from "@cobun-oven/config";
 import { z } from "zod";
 import { parse as parseYaml } from "yaml";
 import {
   readBoundedRegularFile,
   readBoundedRegularFileBuffer,
   replacePrivateFileAtomically,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { readCliVersion } from "./CliVersion.js";
 
 const InstalledExtensionSchema = z.object({
@@ -52,16 +53,16 @@ const ExtensionRegistrySchema = z.object({
 
 export type InstalledExtension = z.infer<typeof InstalledExtensionSchema>;
 
-/** Install, inventory, update, and remove trusted local Orbit extensions. */
+/** Install, inventory, update, and remove trusted local CoBun extensions. */
 export class ExtensionManager {
-  private readonly orbitDir: string;
+  private readonly cobunDir: string;
   private readonly extensionsDir: string;
   private readonly registryPath: string;
 
   public constructor(homeDirectory = homedir()) {
-    this.orbitDir = join(homeDirectory, ".orbit");
-    this.extensionsDir = join(this.orbitDir, "extensions");
-    this.registryPath = join(this.orbitDir, "extensions.json");
+    this.cobunDir = dataPath(homeDirectory);
+    this.extensionsDir = join(this.cobunDir, "extensions");
+    this.registryPath = join(this.cobunDir, "extensions.json");
   }
 
   public list(): InstalledExtension[] {
@@ -82,8 +83,8 @@ export class ExtensionManager {
     manifestPath: string,
     options: { trust?: boolean } = {},
   ): InstalledExtension {
-    const manifest = loadOrbitExtensionManifest(cwd, manifestPath);
-    verifyOrbitCompatibility(manifest, readCliVersion());
+    const manifest = loadCoBunExtensionManifest(cwd, manifestPath);
+    verifyCoBunCompatibility(manifest, readCliVersion());
     const sourceRoot = dirname(resolve(cwd, manifestPath));
     validateContributionFiles(sourceRoot, manifest);
     validateContributionPermissions(manifest);
@@ -105,17 +106,17 @@ export class ExtensionManager {
       `.rollback-${manifest.id}-${transactionId}`,
     );
     const promptRollbackRoot = join(
-      this.orbitDir,
+      this.cobunDir,
       `.extension-rollback-${manifest.id}-${transactionId}`,
     );
     const declarativeTargets = ["commands", "skills", "agents"].map((kind) => ({
-      target: join(this.orbitDir, kind, "extensions", manifest.id),
+      target: join(this.cobunDir, kind, "extensions", manifest.id),
       backup: join(promptRollbackRoot, kind),
       backedUp: false,
     }));
     assertSafeManagedPath(this.extensionsDir, this.extensionsDir);
     for (const target of declarativeTargets) {
-      assertSafeManagedPath(target.target, this.orbitDir);
+      assertSafeManagedPath(target.target, this.cobunDir);
     }
     let previousRegistry: InstalledExtension[];
     try {
@@ -146,7 +147,7 @@ export class ExtensionManager {
       renameSync(staging, target);
       targetInstalled = true;
       promptMutationStarted = true;
-      materializeDeclarativeContributions(target, manifest, this.orbitDir);
+      materializeDeclarativeContributions(target, manifest, this.cobunDir);
       const installed: InstalledExtension = {
         id: manifest.id,
         displayName: manifest.displayName,
@@ -190,7 +191,7 @@ export class ExtensionManager {
       } catch (rollbackError) {
         throw new AggregateError(
           [error, rollbackError],
-          `Extension installation failed and rollback was incomplete. Recovery files remain under ${this.orbitDir}.`,
+          `Extension installation failed and rollback was incomplete. Recovery files remain under ${this.cobunDir}.`,
         );
       }
       throw error;
@@ -217,26 +218,26 @@ export class ExtensionManager {
     );
     if (!installed) return false;
     const rollbackRoot = join(
-      this.orbitDir,
+      this.cobunDir,
       `.extension-remove-rollback-${id}-${randomUUID()}`,
     );
     const targets = [
       { target: installed.path, backup: join(rollbackRoot, "package") },
       {
-        target: join(this.orbitDir, "commands", "extensions", id),
+        target: join(this.cobunDir, "commands", "extensions", id),
         backup: join(rollbackRoot, "commands"),
       },
       {
-        target: join(this.orbitDir, "skills", "extensions", id),
+        target: join(this.cobunDir, "skills", "extensions", id),
         backup: join(rollbackRoot, "skills"),
       },
       {
-        target: join(this.orbitDir, "agents", "extensions", id),
+        target: join(this.cobunDir, "agents", "extensions", id),
         backup: join(rollbackRoot, "agents"),
       },
     ].map((entry) => ({ ...entry, backedUp: false }));
     for (const entry of targets) {
-      assertSafeManagedPath(entry.target, this.orbitDir);
+      assertSafeManagedPath(entry.target, this.cobunDir);
     }
     try {
       for (const entry of targets) {
@@ -311,7 +312,7 @@ export class ExtensionManager {
 }
 
 function extensionRequiresTrust(
-  manifest: OrbitExtensionManifest,
+  manifest: CoBunExtensionManifest,
   extensionRoot: string,
 ): boolean {
   return (
@@ -336,16 +337,16 @@ function extensionRequiresTrust(
 }
 
 function validateContributionPermissions(
-  manifest: OrbitExtensionManifest,
+  manifest: CoBunExtensionManifest,
 ): void {
   if (manifest.contributes.hooks.length > 0 && !manifest.permissions.process) {
     throw new Error(
-      "Lifecycle hooks require process permission so Orbit can enforce the extension sandbox.",
+      "Lifecycle hooks require process permission so CoBun can enforce the extension sandbox.",
     );
   }
   if (manifest.contributes.tools.length > 0 && !manifest.permissions.process) {
     throw new Error(
-      "Extension tools require process permission so Orbit can enforce the extension sandbox.",
+      "Extension tools require process permission so CoBun can enforce the extension sandbox.",
     );
   }
   const networkTool = manifest.contributes.tools.find(
@@ -418,7 +419,7 @@ function validateContributionPermissions(
 
 function validateContributionFiles(
   root: string,
-  manifest: OrbitExtensionManifest,
+  manifest: CoBunExtensionManifest,
 ): void {
   const contributions = [
     ...manifest.contributes.commands,
@@ -559,8 +560,8 @@ function copyDirectoryEntry(
 
 function materializeDeclarativeContributions(
   extensionRoot: string,
-  manifest: OrbitExtensionManifest,
-  orbitDir: string,
+  manifest: CoBunExtensionManifest,
+  cobunDir: string,
 ): void {
   for (
     const [kind, contributions] of [
@@ -569,7 +570,7 @@ function materializeDeclarativeContributions(
       ["agents", manifest.contributes.agents],
     ] as const
   ) {
-    const destinationRoot = join(orbitDir, kind, "extensions", manifest.id);
+    const destinationRoot = join(cobunDir, kind, "extensions", manifest.id);
     rmSync(destinationRoot, { recursive: true, force: true });
     for (const contribution of contributions) {
       const source = resolve(extensionRoot, contribution.path);
@@ -597,7 +598,7 @@ function removeTransactionArtifact(path: string): boolean {
   }
 }
 
-/** Refuse to mutate an Orbit-managed path through a replaced parent. */
+/** Refuse to mutate an CoBun-managed path through a replaced parent. */
 function assertSafeManagedPath(target: string, managedRoot: string): void {
   const root = resolve(managedRoot);
   const absoluteTarget = resolve(target);
@@ -649,13 +650,13 @@ function assertSafeManagedPath(target: string, managedRoot: string): void {
   }
 }
 
-function verifyOrbitCompatibility(
-  manifest: OrbitExtensionManifest,
+function verifyCoBunCompatibility(
+  manifest: CoBunExtensionManifest,
   currentVersion: string,
 ): void {
   if (compareVersions(currentVersion, manifest.orbit.minVersion) < 0) {
     throw new Error(
-      `Extension requires Orbit ${manifest.orbit.minVersion} or newer.`,
+      `Extension requires CoBun ${manifest.orbit.minVersion} or newer.`,
     );
   }
   if (
@@ -663,7 +664,7 @@ function verifyOrbitCompatibility(
     && compareVersions(currentVersion, manifest.orbit.maxVersion) > 0
   ) {
     throw new Error(
-      `Extension supports Orbit up to ${manifest.orbit.maxVersion}.`,
+      `Extension supports CoBun up to ${manifest.orbit.maxVersion}.`,
     );
   }
 }

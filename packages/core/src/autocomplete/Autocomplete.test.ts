@@ -3,7 +3,7 @@ import { mockModule, describe, it, expect } from "../../../../scripts/testing/su
 let mockLastPrompt = "";
 
 // Mock model providers complete API
-await mockModule(import.meta.resolve("@orbit-build/model-providers"), async (importOriginal) => {
+await mockModule(import.meta.resolve("@cobun-oven/model-providers"), async (importOriginal) => {
   const original: any = await importOriginal();
 
   class MockDeepSeekProvider {
@@ -65,7 +65,7 @@ await mockModule(import.meta.resolve("@orbit-build/model-providers"), async (imp
   };
 });
 
-const { ConfigSchema } = await import("@orbit-build/config");
+const { ConfigSchema } = await import("@cobun-oven/config");
 const { AutocompleteEngine } = await import("./Autocomplete.js");
 
 describe("AutocompleteEngine Tests", () => {

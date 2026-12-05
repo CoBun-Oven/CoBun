@@ -1,11 +1,11 @@
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
-import { shouldHandleOrbitEvent, parseWebUiStreamEvent } from "./WebUiClientEventRouting.js";
+import { shouldHandleCoBunEvent, parseWebUiStreamEvent } from "./WebUiClientEventRouting.js";
 
 describe("browser event ownership", () => {
   const active = { sessionId: "session-a", turnId: "turn-a" };
   it("rejects another session even when it claims the currently displayed turn", () => {
     expect(
-      shouldHandleOrbitEvent(
+      shouldHandleCoBunEvent(
         {
           type: "model_delta",
           sessionId: "session-b",
@@ -18,7 +18,7 @@ describe("browser event ownership", () => {
   });
   it("rejects stale stream chunks and preserves matching streams", () => {
     expect(
-      shouldHandleOrbitEvent(
+      shouldHandleCoBunEvent(
         {
           type: "model_delta",
           sessionId: "session-a",
@@ -29,7 +29,7 @@ describe("browser event ownership", () => {
       ),
     ).toBe(false);
     expect(
-      shouldHandleOrbitEvent(
+      shouldHandleCoBunEvent(
         { type: "model_delta", ...active, payload: { text: "current" } },
         active,
       ),
@@ -37,18 +37,18 @@ describe("browser event ownership", () => {
   });
   it("retains legacy events while validating explicit queue and background ownership", () => {
     expect(
-      shouldHandleOrbitEvent(
+      shouldHandleCoBunEvent(
         { type: "info", payload: { message: "legacy" } },
         active,
       ),
     ).toBe(true);
     expect(
-      shouldHandleOrbitEvent(
+      shouldHandleCoBunEvent(
         { type: "agent_input_queued", payload: { sessionId: "session-b" } },
         active,
       ),
     ).toBe(false);
-    expect(shouldHandleOrbitEvent(null, active)).toBe(false);
+    expect(shouldHandleCoBunEvent(null, active)).toBe(false);
   });
 });
 
@@ -60,7 +60,7 @@ describe("browser SSE boundary", () => {
     '{"kind":{"toString":3}}',
     '{"kind":"turn_started","turnId":7}',
     '{"kind":"turn_done","turnId":"a","status":"running"}',
-    '{"kind":"orbit_event","type":"model_delta","payload":{"text":7}}',
+    '{"kind":"cobun_event","type":"model_delta","payload":{"text":7}}',
   ])("rejects malformed frames without throwing: %s", (frame) => {
     expect(parseWebUiStreamEvent(frame)).toBeNull();
   });
@@ -70,7 +70,7 @@ describe("browser SSE boundary", () => {
       { kind: "replay_gap" },
       { kind: "turn_done", turnId: "a", status: "completed" },
       {
-        kind: "orbit_event",
+        kind: "cobun_event",
         type: "model_delta",
         sessionId: "session-a",
         turnId: "turn-a",

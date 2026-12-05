@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach } from "../../../../scripts/testing/sup
 import fs from "fs";
 import path from "path";
 import { PromptCacheSlabBuilder } from "./PromptCacheSlab.js";
-import type { ContextPack } from "@orbit-build/context-engine";
+import type { ContextPack } from "@cobun-oven/context-engine";
 import { z } from "zod";
 
 function createProjectIndex(
@@ -44,15 +44,15 @@ describe("PromptCacheSlabBuilder", () => {
         {
           name: "api-tuning",
           description: "Optimize provider throughput",
-          path: ".orbit/skills/api-tuning/SKILL.md",
+          path: ".cobun/skills/api-tuning/SKILL.md",
         },
       ],
       activeSkills: [
         {
           name: "api-tuning",
           description: "Optimize provider throughput",
-          path: ".orbit/skills/api-tuning/SKILL.md",
-          rootDir: ".orbit/skills/api-tuning",
+          path: ".cobun/skills/api-tuning/SKILL.md",
+          rootDir: ".cobun/skills/api-tuning",
           content: "Volatile skill body for this turn",
           activation: "auto",
           loadedBytes: 34,
@@ -258,7 +258,7 @@ describe("PromptCacheSlabBuilder", () => {
   });
 
   it("ignores malformed external cache metadata", () => {
-    const cacheDir = path.join(cwd, ".orbit", "cache-slabs");
+    const cacheDir = path.join(cwd, ".cobun", "cache-slabs");
     fs.mkdirSync(cacheDir, { recursive: true });
     fs.writeFileSync(
       path.join(cacheDir, "invalid.json"),

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { existsSync } from "fs";
 import { join } from "path";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
-import { readBoundedRegularFile } from "@orbit-build/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
 
 const PACKAGE_MANIFEST_MAX_BYTES = 1024 * 1024;
 
@@ -33,7 +33,7 @@ export const DetectProjectInputSchema = z.object({});
 export type DetectProjectInput = z.infer<typeof DetectProjectInputSchema>;
 
 export class DetectProjectTool implements
-  OrbitTool<
+  CoBunTool<
     DetectProjectInput,
     ProjectIndex
   >

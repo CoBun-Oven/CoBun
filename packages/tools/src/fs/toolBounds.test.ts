@@ -11,7 +11,7 @@ import { tmpdir } from "os";
 import { GlobInputSchema, GlobTool } from "./glob.js";
 import { ListFilesTool } from "./listFiles.js";
 import { ReadFileTool } from "./readFile.js";
-import { applyPermissionModePreset, ConfigSchema } from "@orbit-build/config";
+import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import { GrepTool } from "./grep.js";
 
 describe("filesystem tool output bounds", () => {

@@ -31,21 +31,21 @@ jobs:
       - run: pnpm build
       - name: Exercise native browser layout and takeover
         run: |
-          swiftc native/orbit-browser/{OrbitBrowser,BrowserCommands,BrowserChrome}.swift \
-            native/orbit-browser/tests/BrowserLayout.swift -o "$RUNNER_TEMP/orbit-browser-layout"
-          "$RUNNER_TEMP/orbit-browser-layout"
+          swiftc native/cobun-browser/{CoBunBrowser,BrowserCommands,BrowserChrome}.swift \
+            native/cobun-browser/tests/BrowserLayout.swift -o "$RUNNER_TEMP/cobun-browser-layout"
+          "$RUNNER_TEMP/cobun-browser-layout"
       - name: Archive the verified universal browser with file modes and signature
         run: |
           codesign --verify --strict "packages/cli/dist/CoBun Browser.app"
           for arch in arm64 x86_64; do
-            lipo "packages/cli/dist/CoBun Browser.app/Contents/MacOS/OrbitBrowser" -verify_arch "$arch"
+            lipo "packages/cli/dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser" -verify_arch "$arch"
           done
-          tar -czf orbit-mac-browser.tar.gz -C packages/cli/dist "CoBun Browser.app"
-      - name: Export the universal Orbit Browser
+          tar -czf cobun-mac-browser.tar.gz -C packages/cli/dist "CoBun Browser.app"
+      - name: Export the universal CoBun Browser
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: orbit-mac-browser
-          path: orbit-mac-browser.tar.gz
+          name: cobun-mac-browser
+          path: cobun-mac-browser.tar.gz
           if-no-files-found: error
           retention-days: 7
       - name: Verify the Web UI in native Safari

@@ -316,7 +316,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'orbit-diagnostics-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+      link.download = 'cobun-diagnostics-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
       document.body.append(link);
       link.click();
       link.remove();
@@ -447,7 +447,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   function renderProjectNavigation(projects, currentWorkspace) {
     const current = projectPathKey(currentWorkspace || '');
     const recentProjects = (Array.isArray(projects) ? projects : [])
-      .filter((item) => item.available === true && !item.archivedAt && item.id !== state.status?.workspaceProjectId && projectPathKey(item.path || '') !== current);
+      .filter((item) => item.available === true && !item.archivedAt && item.id !== state.status?.workspaceProjectId && projectPathKey(item.path || '') !== current && item.path !== decodeURIComponent(document.body.dataset.chatPath || ''));
     const hints = projectFolderHints([
       { name: workspaceName(currentWorkspace), path: currentWorkspace || '' },
       ...recentProjects.map(p => ({name: p.name || workspaceName(p.path), path: p.path})),
@@ -1185,10 +1185,10 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
   }
 
-  function handleOrbitEvent(event) {
+  function handleCoBunEvent(event) {
     const payload = event.payload || {};
     const activeSessionId = state.status && state.status.session && state.status.session.activeId;
-    if (!shouldHandleOrbitEvent(event, { sessionId: activeSessionId, turnId: state.activeTurnId })) return;
+    if (!shouldHandleCoBunEvent(event, { sessionId: activeSessionId, turnId: state.activeTurnId })) return;
 
     if (event.type === 'ui_turn_started' && payload.source === 'terminal') {
       if (state.busy) return;
@@ -1445,8 +1445,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         }
       } else if (event.kind === 'turn_done') {
         finishTurn(event);
-      } else if (event.kind === 'orbit_event') {
-        handleOrbitEvent(event);
+      } else if (event.kind === 'cobun_event') {
+        handleCoBunEvent(event);
       }
     };
   }

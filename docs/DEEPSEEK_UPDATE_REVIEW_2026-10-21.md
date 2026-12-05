@@ -5,7 +5,7 @@
 
 ## 结论与范围
 
-Orbit 使用的 `deepseek-flash` 请求 ID 仍然正确，官方当前将其路由到
+CoBun 使用的 `deepseek-flash` 请求 ID 仍然正确，官方当前将其路由到
 DeepSeek-V4.1-Flash-1017。应优先推进协议兼容、搜索能力和多模态成本控制，
 再通过编码任务实测调整推理档位。本次仅增加评估文档，没有更改运行代码、凭据或本地安装。
 
@@ -65,14 +65,14 @@ DeepSeek-V4.1-Flash-1017。应优先推进协议兼容、搜索能力和多模�
 - **新能力**：[官方 Search/Fetch 指南](https://api-docs.deepseek.com/guides/search/)
   提供独立的 `/v1/tools/search` 与 `/v1/tools/fetch` 接口，分别返回搜索结果和网页内容。
   Harness 对应模块是 `packages/web/web-deepseek-api`，发布说明将其作为可选设置。
-- **建议**：复用 Orbit 的搜索/抓取工具接口和 CredentialsManager，增加明确的提供商配置、
+- **建议**：复用 CoBun 的搜索/抓取工具接口和 CredentialsManager，增加明确的提供商配置、
   响应 schema、取消与超时处理、结果长度限制、公共 URL 校验和按请求计费记录。
   先保持可选，验证后再决定是否进入自动选择。
 - **验收**：成功、无结果、限流、余额不足、取消、非法响应及超长页面；失败回退不得导致
   无界重试或重复费用。实测搜索相关性和正文提取质量。
 - **费用**：官方标价 Search、Fetch 各为每千次成功请求 $0.75。价格页还说明
   Harness/Claude Code/Codex 的服务端工具调用将在北京时间 2026-11-01 零点开始按次计费；
-  不能据此假定 Orbit 直接调用独立 API 也享有相同免费期。
+  不能据此假定 CoBun 直接调用独立 API 也享有相同免费期。
 
 ## 后续性能与成本工作
 

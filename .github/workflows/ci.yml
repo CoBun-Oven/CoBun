@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: orbit-ci-${{ github.workflow }}-${{ github.ref }}
+  group: cobun-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -107,7 +107,7 @@ jobs:
       - name: Verify the expected executable exists
         shell: pwsh
         run: |
-          $binary = Join-Path $PWD "build/windows-appcontainer-helper/Release/orbit-windows-sandbox-helper.exe"
+          $binary = Join-Path $PWD "build/windows-appcontainer-helper/Release/cobun-windows-sandbox-helper.exe"
           if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
             throw "Native helper build did not produce the expected executable."
           }

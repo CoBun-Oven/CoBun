@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import {
   existsSync,
   lstatSync,
@@ -10,7 +11,7 @@ import {
 import { createHash, randomUUID } from "crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import { z } from "zod";
-import { readBoundedRegularFile, readBoundedRegularFileBuffer } from "@orbit-build/shared";
+import { readBoundedRegularFile, readBoundedRegularFileBuffer } from "@cobun-oven/shared";
 
 const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 const MAX_SERIALIZED_BACKUP_BYTES = 96 * 1024 * 1024;
@@ -85,12 +86,12 @@ export function createProjectBackup(
   projectDirectory: string,
 ): ProjectBackupBundle {
   const projectRoot = resolve(projectDirectory);
-  const orbitRoot = join(projectRoot, ".orbit");
+  const cobunRoot = dataPath(projectRoot);
   const files: ProjectBackupBundle["files"] = [];
   let totalBytes = 0;
 
-  if (existsSync(orbitRoot)) {
-    for (const absolutePath of listBackupFiles(orbitRoot)) {
+  if (existsSync(cobunRoot)) {
+    for (const absolutePath of listBackupFiles(cobunRoot)) {
       if (files.length >= MAX_BACKUP_FILES) {
         throw new Error(`Project backup exceeds ${MAX_BACKUP_FILES} files.`);
       }
@@ -115,7 +116,7 @@ export function createProjectBackup(
           }. Remove large generated data and retry.`,
         );
       }
-      const bundlePath = normalizeBundlePath(relative(orbitRoot, absolutePath));
+      const bundlePath = normalizeBundlePath(relative(cobunRoot, absolutePath));
       if (!bundlePath) throw new Error("Unable to create a safe backup path.");
       files.push({
         path: bundlePath,
@@ -184,14 +185,14 @@ export function restoreProjectBackup(
 ): RestoreProjectBackupResult {
   const validated = ProjectBackupBundleSchema.parse(bundle);
   validateBundleContents(validated);
-  const orbitRoot = resolve(projectDirectory, ".orbit");
-  assertDirectoryChainHasNoSymlink(resolve(projectDirectory), orbitRoot);
+  const cobunRoot = dataPath(projectDirectory);
+  assertDirectoryChainHasNoSymlink(resolve(projectDirectory), cobunRoot);
   const planned = validated.files.map((file) => ({
     file,
-    destination: resolveBackupDestination(orbitRoot, file.path),
+    destination: resolveBackupDestination(cobunRoot, file.path),
   }));
   for (const { file, destination } of planned) {
-    assertRestoreDestinationSafe(orbitRoot, destination, file.path);
+    assertRestoreDestinationSafe(cobunRoot, destination, file.path);
   }
   const conflicts = planned
     .filter(({ destination }) => existsSync(destination))
@@ -202,9 +203,9 @@ export function restoreProjectBackup(
     );
   }
 
-  mkdirSync(orbitRoot, { recursive: true, mode: 0o700 });
+  mkdirSync(cobunRoot, { recursive: true, mode: 0o700 });
   const transactionRoot = join(
-    orbitRoot,
+    cobunRoot,
     `.restore-${process.pid}-${randomUUID()}`,
   );
   const stagedRoot = join(transactionRoot, "staged");
@@ -231,7 +232,7 @@ export function restoreProjectBackup(
       staged.push({ file, destination, stagedPath });
     }
     for (const { file, destination, stagedPath } of staged) {
-      assertRestoreDestinationSafe(orbitRoot, destination, file.path);
+      assertRestoreDestinationSafe(cobunRoot, destination, file.path);
       mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
       let previousPath: string | undefined;
       if (existsSync(destination)) {
@@ -281,12 +282,12 @@ export function restoreProjectBackup(
 }
 
 function assertRestoreDestinationSafe(
-  orbitRoot: string,
+  cobunRoot: string,
   destination: string,
   bundlePath: string,
 ): void {
-  assertDirectoryChainHasNoSymlink(orbitRoot, dirname(destination));
-  let current = resolve(orbitRoot);
+  assertDirectoryChainHasNoSymlink(cobunRoot, dirname(destination));
+  let current = resolve(cobunRoot);
   const parent = dirname(destination);
   for (const part of relative(current, parent).split(sep).filter(Boolean)) {
     current = join(current, part);

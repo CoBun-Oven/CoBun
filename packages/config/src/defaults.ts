@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_MAX_ITERATIONS, type OrbitConfig } from "./schema.js";
+import { DEFAULT_AGENT_MAX_ITERATIONS, type CoBunConfig } from "./schema.js";
 
 // 2026 State Council holiday notice: https://www.gov.cn/zhengce/content/202511/content_7047090.htm
 // DeepSeek peak windows occur within the same Beijing/UTC calendar date.
@@ -19,9 +19,9 @@ const deepSeekOffPeakDates = DEEPSEEK_OFF_PEAK_DATES_2026.flatMap(
     ),
 );
 
-export const DEFAULT_CONFIG: OrbitConfig = {
+export const DEFAULT_CONFIG: CoBunConfig = {
   schemaVersion: 1,
-  name: "orbit-project",
+  name: "cobun-project",
   editor: "notepad.exe",
   autoCommit: false,
   language: "en",
@@ -97,6 +97,7 @@ export const DEFAULT_CONFIG: OrbitConfig = {
       ".env",
       ".env.*",
       ".git/**",
+      ".cobun/**",
       ".orbit/**",
       ".npmrc",
       ".pypirc",
@@ -138,6 +139,7 @@ export const DEFAULT_CONFIG: OrbitConfig = {
       "**/.cargo/**",
       "**/.gradle/**",
       "**/.rustup/**",
+      "**/.cobun/**",
       "**/.orbit/**",
     ],
     autoCompact: true,
@@ -162,9 +164,9 @@ export const DEFAULT_CONFIG: OrbitConfig = {
     enabled: true,
     directories: [
       ".agents/agents",
-      ".orbit/agents",
+      ".cobun/agents",
       ".claude/agents",
-      "~/.orbit/agents",
+      "~/.cobun/agents",
       "~/.claude/agents",
     ],
     maxProfiles: 32,
@@ -201,12 +203,12 @@ export const DEFAULT_CONFIG: OrbitConfig = {
   skills: {
     enabled: true,
     directories: [
-      ".orbit/skills",
+      ".cobun/skills",
       ".agents/skills",
       ".claude/skills",
       "~/.claude/skills",
-      "~/.orbit/skills",
-      "@orbit/builtin-skills",
+      "~/.cobun/skills",
+      "@cobun/builtin-skills",
     ],
     activation: "auto",
     maxActive: 3,
@@ -266,7 +268,7 @@ export const DEFAULT_CONFIG: OrbitConfig = {
   budgetLimit: 10.0,
   session: {
     store: "jsonl",
-    path: ".orbit/sessions",
+    path: ".cobun/sessions",
   },
   autocomplete: {
     enabled: true,

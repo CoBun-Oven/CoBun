@@ -1,5 +1,5 @@
-import { DEFAULT_CONFIG } from "@orbit-build/config";
-import type { PromptOption } from "@orbit-build/tui";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import type { PromptOption } from "@cobun-oven/tui";
 import { describe, expect, it, mockTools as vi } from "../../../../../scripts/testing/support.mjs";
 import { handleWorkspaceConfigCommand } from "./WorkspaceConfigCommandHandler.js";
 

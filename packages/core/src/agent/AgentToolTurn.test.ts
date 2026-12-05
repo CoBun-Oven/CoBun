@@ -1,5 +1,5 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
-import type { OrbitContentBlock, OrbitMessage } from "@orbit-build/model-providers";
+import type { CoBunContentBlock, CoBunMessage } from "@cobun-oven/model-providers";
 import { AgentToolTurn } from "./AgentToolTurn.js";
 
 describe("tool turn durability", () => {
@@ -8,14 +8,14 @@ describe("tool turn durability", () => {
     name: "read_file",
     arguments: "{}",
   }));
-  const result = (id: string): OrbitContentBlock => ({
+  const result = (id: string): CoBunContentBlock => ({
     type: "tool_result",
     toolResult: { toolCallId: id, name: "read_file", content: `result ${id}` },
   });
 
   it("persists each completion and fills only missing results on interruption", () => {
-    const history: OrbitMessage[] = [];
-    const snapshots: OrbitMessage[][] = [];
+    const history: CoBunMessage[] = [];
+    const snapshots: CoBunMessage[][] = [];
     const turn = new AgentToolTurn(calls, history, () => snapshots.push(structuredClone(history)));
     turn.record(result("second"));
     expect(snapshots).toHaveLength(1);
@@ -39,7 +39,7 @@ describe("tool turn durability", () => {
   });
 
   it("does not overwrite completed results or invent a result for an unknown call", () => {
-    const history: OrbitMessage[] = [];
+    const history: CoBunMessage[] = [];
     const turn = new AgentToolTurn(calls.slice(0, 1), history, vi.fn());
     turn.record(result("first"));
     turn.record({

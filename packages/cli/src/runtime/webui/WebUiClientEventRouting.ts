@@ -4,7 +4,7 @@ export interface BrowserEventScope {
 }
 
 /** Pure, type-checked browser boundary shared by the assembled controller and its tests. */
-export function shouldHandleOrbitEvent(
+export function shouldHandleCoBunEvent(
   value: unknown,
   active: BrowserEventScope,
 ): boolean {
@@ -36,7 +36,7 @@ export function shouldHandleOrbitEvent(
 }
 
 export const WEB_UI_CLIENT_EVENT_ROUTING_SCRIPT =
-  `  const shouldHandleOrbitEvent = (${shouldHandleOrbitEvent.toString()});\n\n`;
+  `  const shouldHandleCoBunEvent = (${shouldHandleCoBunEvent.toString()});\n\n`;
 
 export interface WebUiStreamEvent extends BrowserEventScope {
   kind:
@@ -46,7 +46,7 @@ export interface WebUiStreamEvent extends BrowserEventScope {
     | "replay_gap"
     | "turn_started"
     | "turn_done"
-    | "orbit_event";
+    | "cobun_event";
   type?: string;
   payload?: Record<string, unknown>;
   [key: string]: unknown;
@@ -72,7 +72,7 @@ export function parseWebUiStreamEvent(raw: unknown): WebUiStreamEvent | null {
       "replay_gap",
       "turn_started",
       "turn_done",
-      "orbit_event",
+      "cobun_event",
     ].includes(event.kind)
   )
     return null;
@@ -96,7 +96,7 @@ export function parseWebUiStreamEvent(raw: unknown): WebUiStreamEvent | null {
       || !["completed", "failed", "aborted"].includes(event.status))
   )
     return null;
-  if (event.kind === "orbit_event") {
+  if (event.kind === "cobun_event") {
     if (
       typeof event.type !== "string"
       || !event.type

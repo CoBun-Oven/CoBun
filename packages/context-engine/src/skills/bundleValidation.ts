@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, promises as fs } from "fs";
 import { dirname, isAbsolute, join, win32 } from "path";
 import { parse as parseYaml } from "yaml";
-import { readBoundedRegularFile, resolveSafePath } from "@orbit-build/shared";
+import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 import {
   MAX_SKILL_BUNDLE_BYTES,
   MAX_SKILL_BUNDLE_ENTRIES,

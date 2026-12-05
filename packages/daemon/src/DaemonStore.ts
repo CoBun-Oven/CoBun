@@ -18,7 +18,7 @@ import {
   redactSecrets,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import {
   daemonTaskIdFromRandomBytes,
   DaemonEventSchema,
@@ -344,7 +344,7 @@ export class DaemonStore {
             state: "orphaned",
             endedAt: new Date().toISOString(),
             error:
-              "The owning Orbit daemon stopped renewing its lease; resume explicitly to retry this task.",
+              "The owning CoBun daemon stopped renewing its lease; resume explicitly to retry this task.",
             failureCode: "lease_expired",
             retryable: true,
             recoveryHint:

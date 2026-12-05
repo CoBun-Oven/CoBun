@@ -14,3 +14,4 @@ export * from "./httpResponse.js";
 export * from "./canonicalJson.js";
 export * from "./migrations.js";
 export * from "./findMatchingPaths.js";
+export * from "./dataPaths.js";

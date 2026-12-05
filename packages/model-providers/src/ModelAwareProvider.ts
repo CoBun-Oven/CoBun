@@ -4,7 +4,7 @@ import type {
   ModelChatInput,
   ModelEvent,
   ModelProvider,
-  OrbitContentBlock,
+  CoBunContentBlock,
 } from "./types.js";
 
 /**
@@ -51,7 +51,7 @@ export class ModelAwareProvider implements ModelProvider {
   }
 
   public estimateImageTokens(
-    image: Extract<OrbitContentBlock, { type: "image" }>,
+    image: Extract<CoBunContentBlock, { type: "image" }>,
     model: string,
   ): number {
     return this.select(model).estimateImageTokens?.(image, model) ?? 4096;

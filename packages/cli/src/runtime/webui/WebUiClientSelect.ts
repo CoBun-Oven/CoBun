@@ -247,7 +247,7 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     }
   });
   window.addEventListener('resize', () => closeOpenSelectControls(false), { passive: true });
-  document.addEventListener('orbit:surface-change', () => closeOpenSelectControls(false));
+  document.addEventListener('cobun:surface-change', () => closeOpenSelectControls(false));
   document.addEventListener('scroll', (event) => {
     const insideMenu = [...selectControls.values()].some((entry) => entry.menu.contains(event.target));
     if (insideMenu) return;

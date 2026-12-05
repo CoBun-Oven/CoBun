@@ -8,13 +8,13 @@ cancellation, timeout, redaction, and audit boundary as project lifecycle hooks.
 
 ## Discovery and precedence
 
-Orbit searches the configured directories in order and keeps the first profile
+CoBun searches the configured directories in order and keeps the first profile
 with a given name:
 
 1. `.agents/agents`
-2. `.orbit/agents`
+2. `.cobun/agents`
 3. `.claude/agents`
-4. `~/.orbit/agents`
+4. `~/.cobun/agents`
 5. `~/.claude/agents`
 
 Project files are intentionally ahead of user files so a repository can ship a
@@ -23,7 +23,7 @@ invalid YAML/JSON are rejected with diagnostics. A duplicate name never
 silently replaces an earlier profile.
 
 Installed extensions may contribute declarative profiles under
-`<profile-directory>/extensions/<extension-id>`. Orbit reads only regular
+`<profile-directory>/extensions/<extension-id>`. CoBun reads only regular
 YAML/JSON files directly inside each extension namespace (never nested
 directories or links), after direct profiles in that directory, so a project
 or user-authored profile always wins a duplicate name. Extension installation
@@ -89,8 +89,8 @@ Run it with:
 
 ```text
 orbit --agent-profile reviewer "Review the current worktree for security regressions"
-orbit agents list --json
-orbit agents validate --json
+cobun agents list --json
+cobun agents validate --json
 orbit                         # then use /agent reviewer in the TUI/REPL
 ```
 
@@ -121,6 +121,6 @@ leak into the new one.
 
 ## Troubleshooting
 
-Use `orbit doctor --json --strict` to make invalid profile manifests visible to
-automation. `orbit agents validate --json` reports the exact file, diagnostic
+Use `cobun doctor --json --strict` to make invalid profile manifests visible to
+automation. `cobun agents validate --json` reports the exact file, diagnostic
 code, and bounded remediation message without echoing secret material.

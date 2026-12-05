@@ -4,8 +4,8 @@ import {
   checkWorkspaceBoundary,
   HIDDEN_CHILD_PROCESS_OPTIONS,
   readBoundedRegularFile,
-} from "@orbit-build/shared";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
+} from "@cobun-oven/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { findWorkspaceFiles, isWorkspaceRelativeGlob } from "./safeGlob.js";
 import { MAX_GREP_FALLBACK_FILE_BYTES } from "./fileLimits.js";
 import { parseSkillUri, resolveSkillResource, skillResourceUri } from "./skillPaths.js";
@@ -80,7 +80,7 @@ function buildLineMatcher(pattern: string): (line: string) => boolean {
   }
 }
 
-export class GrepTool implements OrbitTool<GrepInput, GrepMatch[]> {
+export class GrepTool implements CoBunTool<GrepInput, GrepMatch[]> {
   name = "grep";
   description =
     "Search for string patterns across project files, any host directory when unrestricted Full Access is active, or an active skill:// resource. Uses ripgrep if available, falling back to a Node-based search.";

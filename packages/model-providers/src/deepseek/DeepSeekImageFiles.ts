@@ -1,9 +1,9 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import { readResponseTextWithinLimit } from "@orbit-build/shared";
-import type { ModelChatInput, OrbitContentBlock } from "../types.js";
+import { readResponseTextWithinLimit } from "@cobun-oven/shared";
+import type { ModelChatInput, CoBunContentBlock } from "../types.js";
 
-const ids = new WeakMap<OrbitContentBlock, string>();
+const ids = new WeakMap<CoBunContentBlock, string>();
 const FileResponse = z.object({
   id: z
     .string()
@@ -12,9 +12,9 @@ const FileResponse = z.object({
   expires_at: z.number().finite().positive().optional(),
 });
 
-/** Transient request-only reference; never serialized into durable Orbit history. */
+/** Transient request-only reference; never serialized into durable CoBun history. */
 export function deepSeekImageFileId(
-  block: OrbitContentBlock,
+  block: CoBunContentBlock,
 ): string | undefined {
   return ids.get(block);
 }
@@ -35,7 +35,7 @@ export class DeepSeekImageFiles {
       : AbortSignal.timeout(30_000);
     const messages = [];
     for (const message of input.messages) {
-      const content: OrbitContentBlock[] = [];
+      const content: CoBunContentBlock[] = [];
       for (const block of message.content) {
         if (block.type !== "image") {
           content.push(block);

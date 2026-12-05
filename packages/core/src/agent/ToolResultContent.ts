@@ -1,5 +1,5 @@
-import { redactSecrets } from "@orbit-build/shared";
-import type { ToolResult } from "@orbit-build/tools";
+import { redactSecrets } from "@cobun-oven/shared";
+import type { ToolResult } from "@cobun-oven/tools";
 
 const NETWORK_RESULT_LIMIT = 10;
 const NETWORK_SUMMARY_CHARS = 280;

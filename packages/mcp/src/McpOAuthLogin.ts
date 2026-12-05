@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import http from "http";
 import type { AddressInfo } from "net";
-import { sanitizeExternalErrorMessage } from "@orbit-build/shared";
+import { sanitizeExternalErrorMessage } from "@cobun-oven/shared";
 import { exchangeOAuthGrant, type McpOAuthConfig } from "./StreamableHttpMCPClient.js";
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1_000;
@@ -120,7 +120,7 @@ export async function runMcpPkceLogin(
           response
             .writeHead(status, { "Content-Type": "text/html; charset=utf-8" })
             .end(
-              `<!doctype html><meta charset="utf-8"><title>Orbit</title>`
+              `<!doctype html><meta charset="utf-8"><title>CoBun</title>`
                 + `<p style="font-family:sans-serif">${message}</p>`,
             );
         };

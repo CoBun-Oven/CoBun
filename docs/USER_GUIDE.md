@@ -47,14 +47,14 @@ commands, approvals, cancellation, streaming text, and diff paging.
 `cobun init` is the recommended first project action. It never replaces an
 existing file and normally creates:
 
-- `ORBIT.md`, the Agent execution and safety contract;
-- `.orbit/verification.json`, when known package scripts or Rust, Go, or Python
+- `COBUN.md`, the Agent execution and safety contract;
+- `.cobun/verification.json`, when known package scripts or Rust, Go, or Python
   checks can be inferred;
-- `.orbit/commands/implement.md` and `.orbit/commands/review.md`, starter
+- `.cobun/commands/implement.md` and `.cobun/commands/review.md`, starter
   outcome and audit workflows.
 
 Run `cobun init --json` for a machine-readable list of created/existing files
-and detected checks. `cobun init --minimal` creates only `ORBIT.md`. Generated
+and detected checks. `cobun init --minimal` creates only `COBUN.md`. Generated
 commands are candidates, not implicit trust: review them, then explicitly set
 `security.trustProjectExecutables: true` before CoBun may run a project-owned
 verification contract.
@@ -155,7 +155,7 @@ plan, metrics, and checkpoints.
   Use an HTTPS site or a local development server, such as `localhost:5173`. With CoBun
   open at its usual `127.0.0.1` address, local previews use `localhost` on a different port.
   Back, Forward, Reload and Open in Safari use the addresses you entered in the panel.
-  Collapsing the panel keeps the page open. Close page clears the panel's history, as does reloading Orbit.
+  Collapsing the panel keeps the page open. Close page clears the panel's history, as does reloading CoBun.
   **Add address to draft** appends the entered address without the query or fragment.
   For sites that require sign-in or block embedded viewing, use **Open in Safari**.
 - Open **Use the Safari extension** on the panel's start screen for setup. On a website, the popup
@@ -318,7 +318,7 @@ review, architecture, and source-file questions. The symbol graph covers
 TypeScript, JavaScript, and Python, with Python imports contributing to the
 landmark ranking and reference search. Use `@codebase` to force retrieval for
 an otherwise ambiguous prompt, or `@no-codebase` to disable it for one turn.
-Set `context.autoCodebaseRetrieval: false` in `orbit.config.yaml` when a
+Set `context.autoCodebaseRetrieval: false` in `cobun.config.yaml` when a
 workspace should remain explicit-only.
 
 The model can receive validated tools for workspace files, search, symbols,
@@ -372,7 +372,7 @@ Full Access work intentionally targets host paths outside the active project.
 Choose **Full access** from the WebUI composer or Settings and confirm the
 elevation summary, run `/mode auto` in the terminal, or start a one-shot task
 with `cobun --yes`. Interactive choices are remembered per workspace in
-`.orbit/state.json`; an administrator-managed policy can still require
+`.cobun/state.json`; an administrator-managed policy can still require
 approvals and cannot be bypassed.
 
 ### Typed lifecycle Hooks
@@ -396,9 +396,9 @@ hooks:
 Supported events are `sessionStart`, `promptSubmit`, `permissionRequest`,
 `preToolUse`, `postToolUse`, `postToolFailure`, `preCompact`, `postCompact`,
 `verificationStart`, `verificationEnd`, `subagentStart`, `subagentStop`, and
-`stop`. Commands receive `ORBIT_HOOK_EVENT`, a bounded
-`ORBIT_HOOK_PAYLOAD`, and relevant metadata such as `ORBIT_TOOL_NAME`,
-`ORBIT_FILE`, or `ORBIT_AGENT_ROLE`. Raw prompts, tool arguments, model output,
+`stop`. Commands receive `COBUN_HOOK_EVENT`, a bounded
+`COBUN_HOOK_PAYLOAD`, and relevant metadata such as `COBUN_TOOL_NAME`,
+`COBUN_FILE`, or `COBUN_AGENT_ROLE`. Raw prompts, tool arguments, model output,
 and credentials are excluded. `matcher` is a safe glob against the tool, role,
 file, status, or event subject. Every Hook still passes through the shared
 permission and audit path; untrusted project configuration cannot activate
@@ -409,7 +409,7 @@ Hooks. Legacy `preEdit` and `postEdit` remain supported.
 The isolated planner/coder/reviewer flow uses a reusable provider-neutral team
 recipe. `balanced` is the default correctness + security gate, `fast` uses one
 correctness reviewer, and `thorough` adds dedicated testing and performance
-reviewers. Configure a user default in `~/.orbit/config.yaml`, or use a trusted
+reviewers. Configure a user default in `~/.cobun/config.yaml`, or use a trusted
 project configuration:
 
 ```yaml
@@ -424,8 +424,8 @@ review pool, so choosing `thorough` does not multiply the configured run budget
 per reviewer. `cobun doctor` reports the effective preset, attempt limit, and
 concurrency after global, project, CLI, and managed-policy merging.
 
-Each child has a separate durable Session under `.orbit/agent-sessions` and a
-validated Session ID in its `.orbit/agent-runs` record. Those files stay outside
+Each child has a separate durable Session under `.cobun/agent-sessions` and a
+validated Session ID in its `.cobun/agent-runs` record. Those files stay outside
 temporary Git worktrees, survive cleanup, and are included in project backups.
 They are not mixed into the ordinary chat list. Mission Control currently uses
 them for durable identity and steering telemetry; explicit post-run resume
@@ -459,7 +459,7 @@ credential-redacted command summaries remain inspectable, while runs of three
 or more consecutive read/search/probe steps collapse into a compact tool group;
 verification and failures remain individually visible.
 
-Tune the shared runtime in `orbit.config.yaml` when a larger workspace needs
+Tune the shared runtime in `cobun.config.yaml` when a larger workspace needs
 more parallel services or retained output:
 
 ```yaml
@@ -580,8 +580,8 @@ refreshes access tokens silently; no tokens ever appear in configuration
 files. The `client_credentials` mode (machine-to-machine, `clientSecretEnv`
 required) continues to work unchanged.
 
-Teams can set `ORBIT_MANAGED_POLICY` to an administrator-owned YAML/JSON policy,
-or place it at `~/.orbit/policy.yaml`. Policy is applied after user, project,
+Teams can set `COBUN_MANAGED_POLICY` to an administrator-owned YAML/JSON policy,
+or place it at `~/.cobun/policy.yaml`. Policy is applied after user, project,
 environment, and CLI settings, so lower-precedence configuration cannot weaken
 allowed provider/model lists, minimum permission mode, approvals, network-tool
 disablement, budgets, iteration caps, or protected paths.
@@ -591,8 +591,8 @@ bundle containing `schemaVersion`, `policy`, `metadata` (`policyId`, `owner`,
 monotonic `revision`, `issuedAt`, optional `expiresAt`), and an Ed25519
 `signature`. Pass the administrator-owned public-key map through
 `ConfigLoader.loadSync(..., { managedPolicyTrustRoots })`, or set
-`ORBIT_MANAGED_POLICY_TRUST_ROOTS_FILE` to a private JSON map. Set
-`ORBIT_MANAGED_POLICY_REQUIRE_SIGNATURE=true` to reject legacy unsigned policy
+`COBUN_MANAGED_POLICY_TRUST_ROOTS_FILE` to a private JSON map. Set
+`COBUN_MANAGED_POLICY_REQUIRE_SIGNATURE=true` to reject legacy unsigned policy
 files. CoBun verifies the canonical policy bytes, key id, future clock skew,
 and expiry before applying the policy; the bundle does not itself create an
 organization identity or central distribution service.
@@ -632,16 +632,16 @@ transport, storage, identity, and retention backend.
 
 ## Reusable project instructions
 
-Use `ORBIT.md` for durable, human-reviewed project guidance. Keep it specific:
+Use `COBUN.md` for durable, human-reviewed project guidance. Keep it specific:
 build commands, architecture boundaries, coding standards, and required
 verification are more useful than broad prose.
 
 Create custom slash commands as Markdown:
 
-- Project: `.orbit/commands/*.md`
-- User: `~/.orbit/commands/*.md`
+- Project: `.cobun/commands/*.md`
+- User: `~/.cobun/commands/*.md`
 
-Example `.orbit/commands/review.md`:
+Example `.cobun/commands/review.md`:
 
 ```markdown
 ---
@@ -659,8 +659,8 @@ be shadowed.
 Create reusable skills as focused folders:
 
 - Versioned project: `.agents/skills/<skill-name>/SKILL.md`
-- Local project: `.orbit/skills/<skill-name>/SKILL.md`
-- User: `~/.orbit/skills/<skill-name>/SKILL.md`
+- Local project: `.cobun/skills/<skill-name>/SKILL.md`
+- User: `~/.cobun/skills/<skill-name>/SKILL.md`
 
 Use lowercase hyphenated names and YAML frontmatter with `name` and
 `description`. Keep the main instructions concise; place detailed domain
@@ -711,7 +711,7 @@ can create a local or versioned project Skill, including its `agents/`,
 `references/`, `scripts/`, and `assets/` directories, or a thin Workflow
 command without editing frontmatter by hand; newly created workflows appear in
 `/` completion immediately. These controls apply to the running CoBun process; use
-`orbit.config.yaml` for durable project defaults:
+`cobun.config.yaml` for durable project defaults:
 
 ```yaml
 skills:
@@ -800,7 +800,7 @@ attempts, crash/abort rate, and unintended-file findings. Suite-level
 `defaultLimits` can make those reliability signals release gates rather than
 dashboard-only statistics.
 
-Use `--baseline .orbit/evaluations/<run-id>.json` to compare a run with prior
+Use `--baseline .cobun/evaluations/<run-id>.json` to compare a run with prior
 same-suite evidence. CoBun rejects a different suite version, fixture hash, or
 task set and fails on newly failing tasks or aggregate reliability regressions;
 `--max-duration-regression-percent` controls the permitted median-duration
@@ -841,7 +841,7 @@ regenerable search indexes, caches, temporary runtime state, evaluations, and
 old exports. Every file is size-bounded and SHA-256 verified before restore.
 Restore refuses existing files by default; use `--force` only after inspection.
 
-Preview Orbit-owned data before deletion:
+Preview CoBun-owned data before deletion:
 
 ```bash
 cobun clean --project
@@ -850,7 +850,7 @@ cobun clean --all
 cobun clean --all --yes --json
 ```
 
-Cleanup never removes project source, `ORBIT.md`, or `orbit.config.yaml`.
+Cleanup never removes project source, `COBUN.md`, or `cobun.config.yaml`.
 Interactive cleanup requires the exact confirmation `DELETE`; non-interactive
 cleanup requires `--yes`.
 
@@ -863,7 +863,7 @@ cobun uninstall
 Press Enter at the cleanup prompt to keep your data. Choose **yes** for a full local cleanup.
 CoBun lists the affected paths and asks for final confirmation. This includes:
 
-- The entire user `~/.orbit` directory and the `.orbit` directories of all accessible registered
+- The entire user `~/.cobun` directory and the `.cobun` directories of all accessible registered
   projects, including archived ones. Chats, subagent runs, input history, settings, caches, backups,
   extensions and custom skills inside these directories are permanently removed.
 - CoBun's encrypted credentials and its key in the macOS Keychain or other configured system key store.
@@ -873,7 +873,7 @@ CoBun lists the affected paths and asks for final confirmation. This includes:
   Web UI addresses. Close other CoBun tabs and stop their Web UI servers first. An occupied port or an
   unconfirmed Safari cleanup is reported before removing the program.
 
-Project source, `ORBIT.md`, `orbit.config.yaml`, unregistered project directories and backups
+Project source, `COBUN.md`, `cobun.config.yaml`, unregistered project directories and backups
 exported elsewhere stay in place. Reconnect offline project volumes before uninstalling to include
 their files. CoBun lists any unavailable paths. Other Safari profiles, other browsers, and older
 addresses that CoBun never recorded may contain browser data. For those origins, remove the

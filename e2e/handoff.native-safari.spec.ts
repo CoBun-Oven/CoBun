@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
-import { startOrbitWebUi, stopOrbitWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
+import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
 import type { SafariWebDriver } from "../packages/cli/src/runtime/browser/SafariWebDriver.js";
 import { readSafari, withSafari } from "./native-safari-driver.js";
 
 // SafariDriver opens clean automation windows. Substitute only extension messaging
-// so the actual content script runs against real Safari controls and Orbit's renderer.
+// so the actual content script runs against real Safari controls and CoBun's renderer.
 const content = readFileSync("editors/safari/page.js", "utf8");
 async function connect(session: SafariWebDriver) {
   await readSafari(
@@ -30,7 +30,7 @@ async function connect(session: SafariWebDriver) {
   return (action: string, extra: object = {}) => send(action, { ...extra, documentId });
 }
 
-test("Safari hands a form to a connected Orbit draft and fills the reviewed reply once", async () => {
+test("Safari hands a form to a connected CoBun draft and fills the reviewed reply once", async () => {
   const key = "test-handoff";
   const source = createServer((_req, res) => {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -44,7 +44,7 @@ test("Safari hands a form to a connected Orbit draft and fills the reviewed repl
     if (!address || typeof address === "string") throw Error("Missing test port");
     const url = "http://127.0.0.1:" + address.port;
     const reply = { handoff: key, values: ["Safari test", "Reviewed"] };
-    const orbit = await startOrbitWebUi({
+    const orbit = await startCoBunWebUi({
       cwd: process.cwd(),
       config: structuredClone(DEFAULT_CONFIG),
       port: 0,
@@ -162,6 +162,6 @@ test("Safari hands a form to a connected Orbit draft and fills the reviewed repl
     });
   } finally {
     source.close();
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
   }
 });

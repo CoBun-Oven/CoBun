@@ -1,9 +1,9 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { z } from "zod";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
-import { PermissionEngine } from "@orbit-build/permissions";
-import { ToolRegistry } from "@orbit-build/tools";
-import type { SessionManager } from "@orbit-build/session";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import { PermissionEngine } from "@cobun-oven/permissions";
+import { ToolRegistry } from "@cobun-oven/tools";
+import type { SessionManager } from "@cobun-oven/session";
 import type { UserInteraction } from "./AgentInteraction.js";
 import type { LoopProgressGuard } from "./LoopProgressGuard.js";
 import type { StepRunner } from "./StepRunner.js";

@@ -1,5 +1,5 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
-import { ProviderError, type ModelChatInput, type ModelEvent } from "@orbit-build/model-providers";
+import { ProviderError, type ModelChatInput, type ModelEvent } from "@cobun-oven/model-providers";
 import { SessionUsageLedger } from "./SessionUsageLedger.js";
 import { runAgentModelRequest } from "./AgentModelRequest.js";
 

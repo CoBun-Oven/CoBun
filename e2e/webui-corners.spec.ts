@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
-import { startOrbitWebUi, stopOrbitWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
+import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
 import type { WebUiApprovalSnapshot } from "../packages/cli/src/runtime/webui/WebUiContracts.js";
 
 async function reachable(locator: Locator) {
@@ -55,7 +55,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
     };
     const errors: string[] = [];
     const title = "Long conversation title ".repeat(6);
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: process.cwd(),
       config: { ...structuredClone(DEFAULT_CONFIG), language },
       port: 0,
@@ -253,7 +253,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       expect(errors).toEqual([]);
     } finally {
       await page.close();
-      await stopOrbitWebUi(handle.id);
+      await stopCoBunWebUi(handle.id);
     }
   });
 }

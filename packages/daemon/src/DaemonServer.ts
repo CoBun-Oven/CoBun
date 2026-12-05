@@ -11,7 +11,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "fs";
 import { isAbsolute, relative, resolve } from "path";
 import { URL } from "url";
 import { z } from "zod";
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import { DaemonStore } from "./DaemonStore.js";
 import { DaemonTokenStore } from "./DaemonTokenStore.js";
 import {

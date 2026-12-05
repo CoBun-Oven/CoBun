@@ -1,10 +1,11 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { z } from "zod";
-import { MAX_AGENT_MAX_ITERATIONS, OrbitLanguageSchema } from "@orbit-build/config";
+import { MAX_AGENT_MAX_ITERATIONS, CoBunLanguageSchema } from "@cobun-oven/config";
 import {
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 const LOCAL_RUNTIME_STATE_MAX_BYTES = 1_048_576;
 
@@ -23,7 +24,7 @@ export const LocalRuntimeStateSchema = z.object({
   lastSessionId: z.string().min(1).max(1_000).optional(),
   lastProvider: z.string().min(1).max(256).optional(),
   lastModel: z.string().max(512).optional(),
-  language: OrbitLanguageSchema.optional(),
+  language: CoBunLanguageSchema.optional(),
   permissionMode: z.enum(["strict", "normal", "auto", "plan"]).optional(),
   agentMaxIterations: z
     .number()
@@ -44,7 +45,7 @@ export type LocalRuntimeState = z.infer<typeof LocalRuntimeStateSchema>;
 /** Read bounded, validated project-local UI state without following symlinks. */
 export function readLocalRuntimeState(cwd: string): LocalRuntimeState {
   try {
-    const statePath = resolveSafePath(cwd, ".orbit/state.json");
+    const statePath = resolveSafePath(cwd, dataRelativePath(cwd, ".cobun/state.json"));
     const raw = readBoundedRegularFile(
       statePath,
       LOCAL_RUNTIME_STATE_MAX_BYTES,
@@ -65,7 +66,7 @@ export function writeLocalRuntimeState(
   cwd: string,
   patch: LocalRuntimeState,
 ): void {
-  const statePath = resolveSafePath(cwd, ".orbit/state.json");
+  const statePath = resolveSafePath(cwd, dataRelativePath(cwd, ".cobun/state.json"));
   const updated = LocalRuntimeStateSchema.parse({
     ...readLocalRuntimeState(cwd),
     ...patch,

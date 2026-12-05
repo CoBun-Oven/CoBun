@@ -1,8 +1,8 @@
 {
-  "name": "@orbit-build/daemon",
+  "name": "@cobun-oven/daemon",
   "version": "3.4.1",
   "license": "Apache-2.0",
-  "description": "Authenticated durable Orbit task-control daemon protocol",
+  "description": "Authenticated durable CoBun task-control daemon protocol",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -23,7 +23,7 @@
     "build": "node ../../scripts/build-package.mjs"
   },
   "dependencies": {
-    "@orbit-build/shared": "workspace:*",
+    "@cobun-oven/shared": "workspace:*",
     "zod": "^4.6.6"
   },
   "devDependencies": {

@@ -122,8 +122,8 @@ describe("WEB_UI_STYLES", () => {
     const closingBraces = WEB_UI_STYLES.match(/}/g)?.length ?? 0;
 
     expect(WEB_UI_STYLES).not.toContain("undefined");
-    expect(WEB_UI_STYLES).toContain(".orbit-cat-head");
-    expect(WEB_UI_STYLES).toContain(".orbit-cat-satellite");
+    expect(WEB_UI_STYLES).toContain(".cobun-cat-head");
+    expect(WEB_UI_STYLES).toContain(".cobun-cat-satellite");
     expect(WEB_UI_STYLES).toContain(".project-heading");
     expect(WEB_UI_STYLES).toContain(".project-section");
     expect(WEB_UI_STYLES).toContain(".project-path-control");
@@ -302,12 +302,12 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toMatch(
       /\.thinking-block summary \{[^}]*display: inline-flex;[^}]*border-radius: 8px;/s,
     );
-    expect(WEB_UI_STYLES).not.toContain(".orbit-companion");
+    expect(WEB_UI_STYLES).not.toContain(".cobun-companion");
     expect(openingBraces).toBeGreaterThan(100);
     expect(closingBraces).toBe(openingBraces);
   });
 
-  it("preserves the Orbit brand and responsive interaction contract", () => {
+  it("preserves the CoBun palette, cat accent, and responsive interaction contract", () => {
     expect(WEB_UI_STYLES).toContain("--brand-coral: #dd7069");
     expect(WEB_UI_STYLES).toContain(':root[data-theme="dark"]');
     expect(WEB_UI_STYLES).toContain("--sidebar: #eef0ed");

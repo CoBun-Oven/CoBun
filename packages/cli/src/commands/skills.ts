@@ -1,11 +1,11 @@
 import picocolors from "picocolors";
 import { z } from "zod";
-import { ConfigLoader } from "@orbit-build/config";
+import { ConfigLoader } from "@cobun-oven/config";
 import {
   discoverSkills,
   validateSkillCatalogBundles,
   explainSkillSelection,
-} from "@orbit-build/context-engine";
+} from "@cobun-oven/context-engine";
 
 export interface SkillsCommandOptions {
   cwd?: string;
@@ -35,7 +35,7 @@ const SkillDirectoryOverrideSchema = z
   .max(50);
 
 /**
- * `orbit skills list` / `orbit skills validate` — the authoring feedback
+ * `cobun skills list` / `cobun skills validate` — the authoring feedback
  * loop outside a running session. `validate` exits non-zero on any
  * error-severity diagnostic so CI and pre-commit hooks can gate broken
  * SKILL.md files; `--json` emits a machine-readable report.

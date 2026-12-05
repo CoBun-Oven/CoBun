@@ -3,8 +3,8 @@ import { mkdirSync, rmSync, statSync } from "fs";
 import { randomUUID } from "crypto";
 import { dirname } from "path";
 import { z } from "zod";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets, resolveSafePath } from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets, resolveSafePath } from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 
 const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
 const MAX_DURATION_SECONDS = 120;
@@ -14,7 +14,7 @@ export const AudioCaptureInputSchema = z
   .object({
     durationSeconds: z.number().finite().min(1).max(MAX_DURATION_SECONDS),
     format: z.enum(["wav", "flac", "mp3"]).prefault("wav"),
-    /** Required on Windows unless ORBIT_AUDIO_DEVICE is configured. */
+    /** Required on Windows unless COBUN_AUDIO_DEVICE is configured. */
     device: z.string().trim().min(1).max(256).optional(),
     outputPath: z.string().trim().min(1).max(4_096).optional(),
   })
@@ -32,7 +32,7 @@ export interface AudioCaptureOutput {
 }
 
 export class AudioCaptureTool implements
-  OrbitTool<
+  CoBunTool<
     AudioCaptureInput,
     AudioCaptureOutput
   >
@@ -49,7 +49,7 @@ export class AudioCaptureTool implements
   ): Promise<ToolResult<AudioCaptureOutput>> {
     const format = input.format ?? "wav";
     const relativeOutput = input.outputPath
-      ?? `.orbit/recordings/recording-${randomUUID()}.${format}`;
+      ?? `.cobun/recordings/recording-${randomUUID()}.${format}`;
     let output: string;
     try {
       output = resolveSafePath(ctx.cwd, relativeOutput);
@@ -144,7 +144,7 @@ export async function captureAudio(
     return {
       ok: false,
       error:
-        "Audio capture dependency_missing: install ffmpeg and grant microphone permission, or configure ORBIT_FFMPEG_PATH.",
+        "Audio capture dependency_missing: install ffmpeg and grant microphone permission, or configure COBUN_FFMPEG_PATH.",
     };
   }
   try {
@@ -188,8 +188,8 @@ interface AudioCommand {
 function resolveAudioBackend(
   request: AudioCaptureRequest,
 ): AudioCommand | undefined {
-  const ffmpeg = request.env.ORBIT_FFMPEG_PATH ?? "ffmpeg";
-  const device = request.device ?? request.env.ORBIT_AUDIO_DEVICE;
+  const ffmpeg = request.env.COBUN_FFMPEG_PATH ?? "ffmpeg";
+  const device = request.device ?? request.env.COBUN_AUDIO_DEVICE;
   if (request.platform === "win32") {
     if (!device) return undefined;
     return {
@@ -269,8 +269,8 @@ function sanitizedAudioEnvironment(
       TMPDIR: source.TMPDIR,
       LANG: source.LANG,
       LC_ALL: source.LC_ALL,
-      ORBIT_FFMPEG_PATH: source.ORBIT_FFMPEG_PATH,
-      ORBIT_CHILD_PROCESS: "1",
+      COBUN_FFMPEG_PATH: source.COBUN_FFMPEG_PATH,
+      COBUN_CHILD_PROCESS: "1",
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
 }

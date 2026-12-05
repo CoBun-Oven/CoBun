@@ -1,6 +1,6 @@
-# Orbit Agent Guidelines & Development Specifications
+# CoBun Agent Guidelines & Development Specifications
 
-This document outlines the development guidelines, code standards, user experience (UX) requirements, and efficiency practices for the Orbit project.
+This document outlines the development guidelines, code standards, user experience (UX) requirements, and efficiency practices for the CoBun project.
 
 ---
 

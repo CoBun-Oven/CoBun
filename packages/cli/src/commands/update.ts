@@ -1,7 +1,7 @@
 import readline from "readline";
 import picocolors from "picocolors";
 import { z } from "zod";
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import {
   UpdateChannelSchema,
   UpdateManager,
@@ -65,7 +65,7 @@ export async function runUpdate(
       options.json
         ? JSON.stringify({ schemaVersion: 1, ...result })
         : picocolors.green(
-          `✔ Orbit ${check.currentVersion} is already up to date.`,
+          `✔ CoBun ${check.currentVersion} is already up to date.`,
         ),
     );
     return result;
@@ -92,7 +92,7 @@ export async function runUpdate(
       options.json
         ? JSON.stringify({ schemaVersion: 1, ...result })
         : picocolors.yellow(
-          `● Orbit ${check.latestVersion} is installed, but this process is still ${check.currentVersion}. Exit and relaunch Orbit, then reopen /webui.`,
+          `● CoBun ${check.latestVersion} is installed, but this process is still ${check.currentVersion}. Exit and relaunch CoBun, then reopen /webui.`,
         ),
     );
     return result;
@@ -111,8 +111,8 @@ export async function runUpdate(
         : `${
           picocolors.yellow("● Update available:")
         } ${check.currentVersion} → ${check.latestVersion}\n  Run ${
-          picocolors.cyan("orbit update --yes")
-        } in a terminal, then restart Orbit and reopen ${picocolors.cyan("/webui")}.`,
+          picocolors.cyan("cobun update --yes")
+        } in a terminal, then restart CoBun and reopen ${picocolors.cyan("/webui")}.`,
     );
     return result;
   }
@@ -127,7 +127,7 @@ export async function runUpdate(
     }
     const confirm = dependencies.confirm ?? confirmUpdate;
     confirmed = await confirm(
-      `Update Orbit ${check.currentVersion} → ${check.latestVersion}? [y/N] `,
+      `Update CoBun ${check.currentVersion} → ${check.latestVersion}? [y/N] `,
     );
   }
 
@@ -147,7 +147,7 @@ export async function runUpdate(
     const installedVersion = manager.readInstalledVersion();
     if (installedVersion !== check.latestVersion) {
       throw new Error(
-        `npm reported Orbit ${installedVersion} after installing ${check.latestVersion}.`,
+        `npm reported CoBun ${installedVersion} after installing ${check.latestVersion}.`,
       );
     }
   } catch (error: unknown) {
@@ -168,9 +168,9 @@ export async function runUpdate(
       .trim()
       .slice(0, 2_000);
     const recovery = rollback === "succeeded"
-      ? `Orbit ${check.currentVersion} was restored.`
+      ? `CoBun ${check.currentVersion} was restored.`
       : `Automatic rollback failed. Run npm install --global cobun@${check.currentVersion}.`;
-    throw new Error(`Orbit update did not complete: ${detail} ${recovery}`, {
+    throw new Error(`CoBun update did not complete: ${detail} ${recovery}`, {
       cause: error,
     });
   } finally {
@@ -187,7 +187,7 @@ export async function runUpdate(
     options.json
       ? JSON.stringify({ schemaVersion: 1, ...result })
       : picocolors.green(
-        `✔ Orbit ${check.latestVersion} was installed and verified. This process is still ${check.currentVersion}; exit and relaunch Orbit, then reopen /webui.`,
+        `✔ CoBun ${check.latestVersion} was installed and verified. This process is still ${check.currentVersion}; exit and relaunch CoBun, then reopen /webui.`,
       ),
   );
   return result;

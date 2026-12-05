@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { SessionStore } from "@orbit-build/session";
+import { SessionStore } from "@cobun-oven/session";
 import {
   afterEach,
   describe,
@@ -32,9 +32,9 @@ describe("trace export command", () => {
     });
 
     const result = runTraceExport(cwd, session.id, {
-      out: ".orbit/exports/session.json",
+      out: ".cobun/exports/session.json",
     });
-    expect(result).toBe(join(cwd, ".orbit", "exports", "session.json"));
+    expect(result).toBe(join(cwd, ".cobun", "exports", "session.json"));
     const content = readFileSync(result!, "utf8");
     expect(content).toContain('"path": "<workspace>"');
     expect(content).not.toContain(cwd);

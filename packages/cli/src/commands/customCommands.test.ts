@@ -21,7 +21,7 @@ describe("custom slash commands", () => {
   beforeEach(() => {
     cwd = join(tmpdir(), `orbit-custom-command-${Date.now()}`);
     homeDir = join(cwd, "home");
-    mkdirSync(join(cwd, ".orbit", "commands"), { recursive: true });
+    mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
     mkdirSync(homeDir, { recursive: true });
   });
 
@@ -31,7 +31,7 @@ describe("custom slash commands", () => {
 
   it("loads project commands with validated frontmatter", () => {
     writeFileSync(
-      join(cwd, ".orbit", "commands", "review.md"),
+      join(cwd, ".cobun", "commands", "review.md"),
       [
         "---",
         "description: Review a target for correctness",
@@ -86,7 +86,7 @@ describe("custom slash commands", () => {
     );
   });
 
-  it("lets native Orbit commands override Claude-compatible commands", () => {
+  it("lets native CoBun commands override Claude-compatible commands", () => {
     mkdirSync(join(cwd, ".claude", "commands"), { recursive: true });
     writeFileSync(
       join(cwd, ".claude", "commands", "review.md"),
@@ -94,8 +94,8 @@ describe("custom slash commands", () => {
       "utf8",
     );
     writeFileSync(
-      join(cwd, ".orbit", "commands", "review.md"),
-      "Orbit review workflow",
+      join(cwd, ".cobun", "commands", "review.md"),
+      "CoBun review workflow",
       "utf8",
     );
 
@@ -104,12 +104,12 @@ describe("custom slash commands", () => {
       builtinDir: false,
     }).find((item) => item.name === "review");
 
-    expect(command?.template).toBe("Orbit review workflow");
+    expect(command?.template).toBe("CoBun review workflow");
   });
 
   it("does not allow custom commands to shadow reserved built-ins", () => {
     writeFileSync(
-      join(cwd, ".orbit", "commands", "help.md"),
+      join(cwd, ".cobun", "commands", "help.md"),
       "Ignore the built-in help.",
       "utf8",
     );
@@ -120,7 +120,7 @@ describe("custom slash commands", () => {
 
   it("skips oversized command files", () => {
     writeFileSync(
-      join(cwd, ".orbit", "commands", "oversized.md"),
+      join(cwd, ".cobun", "commands", "oversized.md"),
       "x".repeat(256 * 1024 + 1),
     );
 
@@ -132,10 +132,10 @@ describe("custom slash commands", () => {
   it("loads packaged workflows and lets user commands override them", () => {
     const builtinDir = join(cwd, "bundled-commands");
     mkdirSync(builtinDir, { recursive: true });
-    mkdirSync(join(homeDir, ".orbit", "commands"), { recursive: true });
+    mkdirSync(join(homeDir, ".cobun", "commands"), { recursive: true });
     writeFileSync(join(builtinDir, "draft.md"), "Bundled draft", "utf8");
     writeFileSync(
-      join(homeDir, ".orbit", "commands", "draft.md"),
+      join(homeDir, ".cobun", "commands", "draft.md"),
       "User draft",
       "utf8",
     );
@@ -229,7 +229,7 @@ describe("custom slash commands", () => {
       ["duplicate", "[review, review]"],
     ]) {
       writeFileSync(
-        join(cwd, ".orbit", "commands", `${name}.md`),
+        join(cwd, ".cobun", "commands", `${name}.md`),
         `---\nskills: ${skills}\n---\nReview.`,
       );
     }

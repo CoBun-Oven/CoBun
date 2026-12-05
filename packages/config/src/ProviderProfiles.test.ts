@@ -5,18 +5,18 @@ import { tmpdir } from "os";
 import { ProviderProfileStore } from "./ProviderProfiles.js";
 
 describe("ProviderProfileStore", () => {
-  let orbitDir: string;
+  let cobunDir: string;
 
   beforeEach(() => {
-    orbitDir = mkdtempSync(join(tmpdir(), "orbit-providers-test-"));
+    cobunDir = mkdtempSync(join(tmpdir(), "orbit-providers-test-"));
   });
 
   afterEach(() => {
-    rmSync(orbitDir, { recursive: true, force: true });
+    rmSync(cobunDir, { recursive: true, force: true });
   });
 
   it("stores provider metadata, selects it, and deletes it", () => {
-    const store = new ProviderProfileStore({ orbitDir, platform: "linux" });
+    const store = new ProviderProfileStore({ cobunDir, platform: "linux" });
     store.upsert({
       id: "tokendance",
       name: "TokenDance",
@@ -36,7 +36,7 @@ describe("ProviderProfileStore", () => {
       ],
     });
     expect(
-      readFileSync(join(orbitDir, "providers.json"), "utf8"),
+      readFileSync(join(cobunDir, "providers.json"), "utf8"),
     ).not.toContain("sk-private");
 
     expect(store.delete("tokendance")?.id).toBe("tokendance");
@@ -44,7 +44,7 @@ describe("ProviderProfileStore", () => {
   });
 
   it("rejects unsafe IDs and unknown active providers", () => {
-    const store = new ProviderProfileStore({ orbitDir, platform: "linux" });
+    const store = new ProviderProfileStore({ cobunDir, platform: "linux" });
     expect(() =>
       store.upsert({
         id: "../unsafe",
@@ -58,9 +58,9 @@ describe("ProviderProfileStore", () => {
   });
 
   it("migrates unversioned metadata and recovers the last good snapshot", () => {
-    const profilePath = join(orbitDir, "providers.json");
+    const profilePath = join(cobunDir, "providers.json");
     writeFileSync(profilePath, JSON.stringify({ profiles: [] }), "utf8");
-    const store = new ProviderProfileStore({ orbitDir, platform: "linux" });
+    const store = new ProviderProfileStore({ cobunDir, platform: "linux" });
     expect(store.read()).toEqual({ version: 1, profiles: [] });
 
     store.upsert({
@@ -77,13 +77,13 @@ describe("ProviderProfileStore", () => {
   });
 
   it("refuses an unsafe backup without changing the active profile file", () => {
-    const store = new ProviderProfileStore({ orbitDir, platform: "linux" });
+    const store = new ProviderProfileStore({ cobunDir, platform: "linux" });
     store.upsert({
       id: "first",
       name: "First",
       config: { type: "openai-compatible" },
     });
-    const profilePath = join(orbitDir, "providers.json");
+    const profilePath = join(cobunDir, "providers.json");
     const before = readFileSync(profilePath, "utf8");
     mkdirSync(`${profilePath}.bak`);
 
@@ -98,14 +98,14 @@ describe("ProviderProfileStore", () => {
   });
 
   it("bounds profile snapshots and falls back to a valid backup", () => {
-    const store = new ProviderProfileStore({ orbitDir, platform: "linux" });
+    const store = new ProviderProfileStore({ cobunDir, platform: "linux" });
     store.upsert({
       id: "safe",
       name: "Safe",
       config: { type: "openai-compatible" },
     });
     store.setActive("safe");
-    const profilePath = join(orbitDir, "providers.json");
+    const profilePath = join(cobunDir, "providers.json");
     writeFileSync(profilePath, "x".repeat(1024 * 1024 + 1));
 
     expect(store.read()).toMatchObject({

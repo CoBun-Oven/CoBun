@@ -7,10 +7,10 @@ import {
   type ToolReadRoot,
   type ToolResult,
   type ToolRuntimeServices,
-  type OrbitTool,
-} from "@orbit-build/tools";
-import { OrbitToolCall } from "@orbit-build/model-providers";
-import type { OrbitConfig } from "@orbit-build/config";
+  type CoBunTool,
+} from "@cobun-oven/tools";
+import { CoBunToolCall } from "@cobun-oven/model-providers";
+import type { CoBunConfig } from "@cobun-oven/config";
 
 export class StepRunner {
   private readRoots: ToolReadRoot[] = [];
@@ -22,7 +22,7 @@ export class StepRunner {
   constructor(
     private cwd: string,
     private sessionId: string,
-    private config?: OrbitConfig,
+    private config?: CoBunConfig,
     private services?: ToolRuntimeServices,
     private registry: ToolRegistry = toolRegistry,
   ) {}
@@ -48,9 +48,9 @@ export class StepRunner {
   }
 
   public async run(
-    toolCall: OrbitToolCall,
+    toolCall: CoBunToolCall,
     abortSignal?: AbortSignal,
-    admittedTool?: OrbitTool,
+    admittedTool?: CoBunTool,
   ): Promise<ToolResult<unknown>> {
     if (abortSignal?.aborted) {
       return contractFailure(
@@ -101,7 +101,7 @@ export class StepRunner {
     if (blocking)
       return contractFailure(
         "unavailable",
-        `Tool "${blocking.name}" is still executing or stopping. Orbit cannot start a conflicting tool until that execution settles.`,
+        `Tool "${blocking.name}" is still executing or stopping. CoBun cannot start a conflicting tool until that execution settles.`,
       );
     const lease = Symbol(toolCall.id);
     this.executions.set(lease, { name: toolCall.name, parallel });
@@ -178,7 +178,7 @@ export class StepRunner {
         return preserveUsage(
           contractFailure(
             "timeout",
-            `Tool execution timed out after ${timeoutMs}ms. Orbit requested cancellation and stopped waiting. Inspect current state before retrying a tool with side effects.`,
+            `Tool execution timed out after ${timeoutMs}ms. CoBun requested cancellation and stopped waiting. Inspect current state before retrying a tool with side effects.`,
             !executionStarted || (executionSettled && contract.idempotent),
             { timeoutMs },
           ),

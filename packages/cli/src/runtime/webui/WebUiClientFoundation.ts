@@ -231,7 +231,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
         done: 'Done',
         error: 'Failed',
         noReply: 'CoBun returned no text.',
-        accessExpired: 'Web UI access expired. Run /webui --open in Orbit.',
+        accessExpired: 'Web UI access expired. Run /webui --open in CoBun.',
         settingsSaved: 'Settings updated',
         settingsSaving: 'Applying settings…',
         nothingRunning: 'Nothing is currently running.',
@@ -912,7 +912,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
 
   function syncApplicationModalState() {
     const modalOpen = !elements.commandPalette.hidden || !elements.sessionDeleteDialog.hidden || !elements.fullAccessDialog.hidden || !elements.projectDialog.hidden;
-    if (modalOpen) document.dispatchEvent(new Event('orbit:surface-change'));
+    if (modalOpen) document.dispatchEvent(new Event('cobun:surface-change'));
     elements.appShell.inert = modalOpen;
   }
 

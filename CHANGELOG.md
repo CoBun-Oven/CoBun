@@ -1,12 +1,14 @@
 # Changelog
 
-All notable user-facing changes are recorded here. Orbit follows semantic
+All notable user-facing changes are recorded here. CoBun follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
 ## 3.4.1 - 2026-12-05
 
 - Publish the renamed CoBun CLI as `cobun` from `CoBun-Oven/CoBun`.
-- Use `cobun` as the command-line entry point and retain existing workspace data.
+- Use `cobun` as the command-line entry point, with new local data under `.cobun` and workspace configuration in `cobun.config.yaml`.
+- Separate Chat and Task in the WebUI and local macOS app. Chat can start without opening a folder. Project tools and execution are available in Task.
+- Move the original user data directory on first use and keep existing project configuration and sessions readable.
 
 ## 3.4.0 - 2026-11-23
 

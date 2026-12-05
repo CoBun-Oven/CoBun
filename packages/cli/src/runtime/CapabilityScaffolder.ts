@@ -1,7 +1,7 @@
 import { promises as fs } from "fs";
 import { dirname, join, relative, resolve } from "path";
 import { randomUUID } from "crypto";
-import { resolveSafePath } from "@orbit-build/shared";
+import { resolveSafePath } from "@cobun-oven/shared";
 import { stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import { writeNewScaffoldFile } from "./ScaffoldFileWriter.js";
@@ -10,7 +10,7 @@ import { WorkflowStagesSchema, type WorkflowStage } from "./workflows/WorkflowSc
 
 /**
  * Where a new skill lands: "local" keeps it out of version control under
- * `.orbit/skills` (the default, matching previous behavior); "versioned"
+ * `.cobun/skills` (the default, matching previous behavior); "versioned"
  * writes to `.agents/skills` so the skill ships with the repository.
  */
 export type SkillScope = "local" | "versioned";
@@ -93,7 +93,7 @@ export async function createProjectCapability(
   if (validated.kind === "skill") {
     const rootSegments = validated.scope === "versioned"
       ? [".agents", "skills"]
-      : [".orbit", "skills"];
+      : [".cobun", "skills"];
     const skillsDirectory = await ensureSafeDirectory(
       workspace,
       ...rootSegments,
@@ -107,7 +107,7 @@ export async function createProjectCapability(
       workspace,
       resolve(
         dirname(skillsDirectory),
-        `.orbit-stage-${validated.name}-${randomUUID()}`,
+        `.cobun-stage-${validated.name}-${randomUUID()}`,
       ),
     );
     let staged = false;
@@ -145,7 +145,7 @@ export async function createProjectCapability(
 
   const commandsDirectory = await ensureSafeDirectory(
     workspace,
-    ".orbit",
+    ".cobun",
     "commands",
   );
   const workflowPath = resolveSafePath(

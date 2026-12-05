@@ -60,7 +60,7 @@ export const JsonTextSchema = z.string().superRefine((value, context) => {
 
 export const SessionIdSchema = z
   .string()
-  .regex(/^sess_[a-z]+-[a-z]+-\d{3}$/, "Invalid Orbit session id.");
+  .regex(/^sess_[a-z]+-[a-z]+-\d{3}$/, "Invalid CoBun session id.");
 
 export const SessionUsageSchema = z.object({
   totalInputTokens: z.number().int().nonnegative(),

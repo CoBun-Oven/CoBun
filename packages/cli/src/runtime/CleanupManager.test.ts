@@ -17,10 +17,10 @@ describe("CleanupManager", () => {
     const root = createTemporaryRoot();
     const home = join(root, "home");
     const project = join(root, "project");
-    mkdirSync(join(home, ".orbit"), { recursive: true });
-    mkdirSync(join(project, ".orbit", "sessions"), { recursive: true });
-    writeFileSync(join(home, ".orbit", "providers.json"), "profiles");
-    writeFileSync(join(project, ".orbit", "sessions", "chat.json"), "chat");
+    mkdirSync(join(home, ".cobun"), { recursive: true });
+    mkdirSync(join(project, ".cobun", "sessions"), { recursive: true });
+    writeFileSync(join(home, ".cobun", "providers.json"), "profiles");
+    writeFileSync(join(project, ".cobun", "sessions", "chat.json"), "chat");
     writeFileSync(join(project, "source.ts"), "keep");
 
     const plan = buildCleanupPlan({
@@ -36,14 +36,14 @@ describe("CleanupManager", () => {
     );
   });
 
-  it("removes only .orbit directories and preserves project-owned files", () => {
+  it("removes only .cobun directories and preserves project-owned files", () => {
     const root = createTemporaryRoot();
     const home = join(root, "home");
     const project = join(root, "project");
-    mkdirSync(join(home, ".orbit"), { recursive: true });
-    mkdirSync(join(project, ".orbit"), { recursive: true });
-    writeFileSync(join(project, "ORBIT.md"), "keep");
-    writeFileSync(join(project, "orbit.config.yaml"), "keep: true");
+    mkdirSync(join(home, ".cobun"), { recursive: true });
+    mkdirSync(join(project, ".cobun"), { recursive: true });
+    writeFileSync(join(project, "COBUN.md"), "keep");
+    writeFileSync(join(project, "cobun.config.yaml"), "keep: true");
 
     const result = executeCleanupPlan(
       buildCleanupPlan({
@@ -54,15 +54,15 @@ describe("CleanupManager", () => {
     );
 
     expect(result.removed).toHaveLength(2);
-    expect(existsSync(join(home, ".orbit"))).toBe(false);
-    expect(existsSync(join(project, ".orbit"))).toBe(false);
-    expect(existsSync(join(project, "ORBIT.md"))).toBe(true);
-    expect(existsSync(join(project, "orbit.config.yaml"))).toBe(true);
+    expect(existsSync(join(home, ".cobun"))).toBe(false);
+    expect(existsSync(join(project, ".cobun"))).toBe(false);
+    expect(existsSync(join(project, "COBUN.md"))).toBe(true);
+    expect(existsSync(join(project, "cobun.config.yaml"))).toBe(true);
   });
 
   it("deduplicates coincident user and project data targets", () => {
     const home = createTemporaryRoot();
-    mkdirSync(join(home, ".orbit"), { recursive: true });
+    mkdirSync(join(home, ".cobun"), { recursive: true });
     const plan = buildCleanupPlan({
       cwd: home,
       homeDirectory: home,
@@ -73,7 +73,7 @@ describe("CleanupManager", () => {
     expect(plan.targets[0].scopes).toEqual(["user", "project"]);
   });
 
-  it("removes a linked .orbit entry without touching its target", () => {
+  it("removes a linked .cobun entry without touching its target", () => {
     const root = createTemporaryRoot();
     const project = join(root, "project");
     const outside = join(root, "outside");
@@ -82,7 +82,7 @@ describe("CleanupManager", () => {
     writeFileSync(join(outside, "keep.txt"), "keep");
     symlinkSync(
       outside,
-      join(project, ".orbit"),
+      join(project, ".cobun"),
       process.platform === "win32" ? "junction" : "dir",
     );
 
@@ -90,8 +90,8 @@ describe("CleanupManager", () => {
       buildCleanupPlan({ cwd: project, scopes: ["project"] }),
     );
 
-    expect(result.removed).toEqual([join(project, ".orbit")]);
-    expect(existsSync(join(project, ".orbit"))).toBe(false);
+    expect(result.removed).toEqual([join(project, ".cobun")]);
+    expect(existsSync(join(project, ".cobun"))).toBe(false);
     expect(existsSync(join(outside, "keep.txt"))).toBe(true);
   });
 
@@ -116,13 +116,13 @@ describe("CleanupManager", () => {
   it("skips a target that disappeared after preview", () => {
     const root = createTemporaryRoot();
     const project = join(root, "project");
-    mkdirSync(join(project, ".orbit"), { recursive: true });
+    mkdirSync(join(project, ".cobun"), { recursive: true });
     const plan = buildCleanupPlan({ cwd: project, scopes: ["project"] });
-    rmSync(join(project, ".orbit"), { recursive: true, force: true });
+    rmSync(join(project, ".cobun"), { recursive: true, force: true });
 
     expect(executeCleanupPlan(plan)).toEqual({
       removed: [],
-      skipped: [join(project, ".orbit")],
+      skipped: [join(project, ".cobun")],
     });
   });
 });

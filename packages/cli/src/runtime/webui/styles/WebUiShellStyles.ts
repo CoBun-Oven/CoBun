@@ -51,7 +51,7 @@ export const WEB_UI_SHELL_STYLES = String.raw`
   padding: 0 6px;
 }
 
-.orbit-mark {
+.cobun-mark {
   display: block;
   flex: 0 0 auto;
   color: var(--accent);
@@ -69,28 +69,28 @@ export const WEB_UI_SHELL_STYLES = String.raw`
   box-shadow: none;
 }
 
-.orbit-cat-head,
-.orbit-cat-face {
+.cobun-cat-head,
+.cobun-cat-face {
   vector-effect: non-scaling-stroke;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.orbit-cat-head {
+.cobun-cat-head {
   fill: none;
   stroke-width: 1.9;
 }
 
-.orbit-cat-face {
+.cobun-cat-face {
   stroke-width: 1.45;
 }
 
-.orbit-cat-eye {
+.cobun-cat-eye {
   fill: currentColor;
 }
 
-.orbit-cat-satellite {
+.cobun-cat-satellite {
   fill: var(--brand-coral);
   filter: none;
 }
@@ -320,9 +320,9 @@ export const WEB_UI_SHELL_STYLES = String.raw`
 .recent-session[aria-busy="true"]::after { inset-inline-end: 8px; }
 @media (prefers-reduced-motion: no-preference) {
   .registered-project-open.is-switching::after,
-  .recent-session[aria-busy="true"]::after { animation: orbit-nav-progress .8s linear infinite; }
+  .recent-session[aria-busy="true"]::after { animation: cobun-nav-progress .8s linear infinite; }
 }
-@keyframes orbit-nav-progress { to { transform: rotate(1turn); } }
+@keyframes cobun-nav-progress { to { transform: rotate(1turn); } }
 
 .registered-project-remove {
   position: absolute;

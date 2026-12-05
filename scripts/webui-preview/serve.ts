@@ -1,5 +1,5 @@
 /**
- * Design-review harness: serves the real Orbit WebUI with rich demo data so
+ * Design-review harness: serves the real CoBun WebUI with rich demo data so
  * every surface can be inspected or screenshotted without a provider key.
  *
  * Run with `pnpm webui:preview` (bundles this file via esbuild, then runs
@@ -7,7 +7,7 @@
  * light/dark/mobile screenshots for design review.
  */
 import { DEFAULT_CONFIG } from "../../packages/config/src/defaults.js";
-import { startOrbitWebUi } from "../../packages/cli/src/runtime/webui/WebUiServer.js";
+import { startCoBunWebUi } from "../../packages/cli/src/runtime/webui/WebUiServer.js";
 
 const now = Date.parse("2026-07-26T09:00:00.000Z");
 const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
@@ -233,7 +233,7 @@ let queuedInputs: Array<{
 
 let previewAgentStatus: "failed" | "running" | "aborted" = "failed";
 
-const handle = await startOrbitWebUi({
+const handle = await startCoBunWebUi({
   cwd: process.cwd(),
   config: {
     ...DEFAULT_CONFIG,
@@ -392,7 +392,7 @@ const handle = await startOrbitWebUi({
           steering: { count: 1, lastAt: at(7) },
           error:
             previewAgentStatus === "failed"
-              ? "The previous Orbit process exited before review completed."
+              ? "The previous CoBun process exited before review completed."
               : undefined,
         },
       ],

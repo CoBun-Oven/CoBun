@@ -9,7 +9,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { launchOrbitProject, PROJECT_WEB_UI_READY_MESSAGE } from "./ProjectLauncher.js";
+import { launchCoBunProject, PROJECT_WEB_UI_READY_MESSAGE } from "./ProjectLauncher.js";
 
 const temporaryPaths: string[] = [];
 
@@ -19,7 +19,7 @@ afterEach(() => {
   }
 });
 
-describe("launchOrbitProject", () => {
+describe("launchCoBunProject", () => {
   it("creates a folder and returns an isolated WebUI handoff URL", async () => {
     const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
     temporaryPaths.push(root);
@@ -32,7 +32,7 @@ describe("launchOrbitProject", () => {
     });
     const launch = vi.fn(() => child);
 
-    const launchPromise = launchOrbitProject(
+    const launchPromise = launchCoBunProject(
       { action: "create", path: project },
       {
         entryPoint: "C:/orbit/index.js",
@@ -66,7 +66,7 @@ describe("launchOrbitProject", () => {
 
   it("rejects missing existing projects and relative paths", async () => {
     await expect(
-      launchOrbitProject({ action: "open", path: "relative/project" }),
+      launchCoBunProject({ action: "open", path: "relative/project" }),
     ).rejects.toMatchObject({
       name: "ProjectLaunchError",
       code: "absolute_path_required",
@@ -75,7 +75,7 @@ describe("launchOrbitProject", () => {
     const root = mkdtempSync(join(tmpdir(), "orbit-project-"));
     temporaryPaths.push(root);
     await expect(
-      launchOrbitProject({ action: "open", path: join(root, "missing") }),
+      launchCoBunProject({ action: "open", path: join(root, "missing") }),
     ).rejects.toThrow("does not exist");
   });
 
@@ -94,7 +94,7 @@ describe("launchOrbitProject", () => {
     });
     const launch = vi.fn(() => child);
 
-    const launchPromise = launchOrbitProject(
+    const launchPromise = launchCoBunProject(
       { action: "create", path: existing },
       {
         entryPoint: "C:/orbit/index.js",
@@ -119,7 +119,7 @@ describe("launchOrbitProject", () => {
     temporaryPaths.push(root);
     const missingParentProject = join(root, "missing-parent", "project");
     await expect(
-      launchOrbitProject({ action: "create", path: missingParentProject }),
+      launchCoBunProject({ action: "create", path: missingParentProject }),
     ).rejects.toThrow("parent folder does not exist");
     expect(() => realpathSync(join(root, "missing-parent"))).toThrow();
   });
@@ -131,13 +131,13 @@ describe("launchOrbitProject", () => {
     writeFileSync(file, "not a project");
 
     await expect(
-      launchOrbitProject({ action: "open", path: file }),
+      launchCoBunProject({ action: "open", path: file }),
     ).rejects.toThrow("must point to a directory");
     await expect(
-      launchOrbitProject({ action: "create", path: file }),
+      launchCoBunProject({ action: "create", path: file }),
     ).rejects.toThrow("must point to a directory");
     await expect(
-      launchOrbitProject({ action: "open", path: parse(root).root }),
+      launchCoBunProject({ action: "open", path: parse(root).root }),
     ).rejects.toThrow("filesystem root");
   });
 
@@ -152,7 +152,7 @@ describe("launchOrbitProject", () => {
       kill: vi.fn(),
       unref: vi.fn(),
     });
-    const launchPromise = launchOrbitProject(
+    const launchPromise = launchCoBunProject(
       { action: "open", path: project },
       {
         entryPoint: "C:/orbit/index.js",
@@ -186,7 +186,7 @@ describe("launchOrbitProject", () => {
       });
 
     const exitingChild = makeChild();
-    const exiting = launchOrbitProject(
+    const exiting = launchCoBunProject(
       { action: "open", path: project },
       {
         entryPoint: "C:/orbit/index.js",
@@ -202,7 +202,7 @@ describe("launchOrbitProject", () => {
     vi.useFakeTimers();
     try {
       const stalledChild = makeChild();
-      const stalled = launchOrbitProject(
+      const stalled = launchCoBunProject(
         { action: "open", path: project },
         {
           entryPoint: "C:/orbit/index.js",
@@ -228,7 +228,7 @@ describe("launchOrbitProject", () => {
     mkdirSync(project);
 
     await expect(
-      launchOrbitProject(
+      launchCoBunProject(
         { action: "open", path: project },
         {
           entryPoint: "C:/orbit/index.js",
@@ -240,7 +240,7 @@ describe("launchOrbitProject", () => {
     ).rejects.toMatchObject({
       name: "ProjectLaunchError",
       code: "launch_failed",
-      message: "Orbit project could not be started.",
+      message: "CoBun project could not be started.",
     });
   });
 });

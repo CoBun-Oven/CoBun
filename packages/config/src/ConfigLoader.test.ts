@@ -320,7 +320,7 @@ describe("ConfigLoader tests", () => {
       homeDir,
       env: process.env,
       credentialsManager: new CredentialsManager({
-        orbitDir: join(homeDir, ".orbit"),
+        cobunDir: join(homeDir, ".cobun"),
         platform: "linux",
         fallbackKey: Buffer.alloc(32, 1),
       }),
@@ -329,7 +329,7 @@ describe("ConfigLoader tests", () => {
   it("should load default configuration when no local or global files exist", () => {
     const config = loadConfig();
     expect(config.schemaVersion).toBe(1);
-    expect(config.name).toBe("orbit-project");
+    expect(config.name).toBe("cobun-project");
     expect(config.provider.default).toBe("deepseek");
     expect(config.models.default).toBe("deepseek-flash");
     expect(config.models.coder).toBe("deepseek-v4-pro");
@@ -365,23 +365,23 @@ describe("ConfigLoader tests", () => {
       completionWaitMs: 30_000,
     });
     expect(config.skills.directories).toEqual([
-      ".orbit/skills",
+      ".cobun/skills",
       ".agents/skills",
       ".claude/skills",
       "~/.claude/skills",
-      "~/.orbit/skills",
-      "@orbit/builtin-skills",
+      "~/.cobun/skills",
+      "@cobun/builtin-skills",
     ]);
     expect(config.session).toEqual({
       store: "jsonl",
-      path: ".orbit/sessions",
+      path: ".cobun/sessions",
     });
   });
 
   it("applies managed policy after CLI overrides", () => {
-    mkdirSync(join(homeDir, ".orbit"), { recursive: true });
+    mkdirSync(join(homeDir, ".cobun"), { recursive: true });
     writeFileSync(
-      join(homeDir, ".orbit", "policy.yaml"),
+      join(homeDir, ".cobun", "policy.yaml"),
       [
         "schemaVersion: 1",
         "minimumPermissionMode: strict",
@@ -403,9 +403,9 @@ describe("ConfigLoader tests", () => {
   });
 
   it("applies managed extension trust and allow-list policy before activation", () => {
-    const orbitHome = join(homeDir, ".orbit");
+    const cobunHome = join(homeDir, ".cobun");
     const extensionRoot = join(
-      orbitHome,
+      cobunHome,
       "extensions",
       "com.example.policy-order",
     );
@@ -430,7 +430,7 @@ describe("ConfigLoader tests", () => {
       "utf8",
     );
     writeFileSync(
-      join(orbitHome, "extensions.json"),
+      join(cobunHome, "extensions.json"),
       JSON.stringify({
         schemaVersion: 1,
         extensions: [
@@ -448,14 +448,14 @@ describe("ConfigLoader tests", () => {
     );
 
     writeFileSync(
-      join(orbitHome, "policy.yaml"),
+      join(cobunHome, "policy.yaml"),
       ["schemaVersion: 1", "allowedExtensions: [com.example.other]"].join("\n"),
       "utf8",
     );
     expect(loadConfig().mcpServers).toEqual({});
 
     writeFileSync(
-      join(orbitHome, "policy.yaml"),
+      join(cobunHome, "policy.yaml"),
       [
         "schemaVersion: 1",
         "allowedExtensions: [com.example.policy-order]",
@@ -467,7 +467,7 @@ describe("ConfigLoader tests", () => {
     expect(loadConfig().mcpServers).toEqual({});
 
     writeFileSync(
-      join(orbitHome, "policy.yaml"),
+      join(cobunHome, "policy.yaml"),
       [
         "schemaVersion: 1",
         "allowedExtensions: [com.example.policy-order]",
@@ -497,19 +497,19 @@ describe("ConfigLoader tests", () => {
 
   it("migrates the legacy unimplemented SQLite session setting", () => {
     const config = loadConfig({
-      session: { store: "sqlite", path: ".orbit/sessions.sqlite" },
+      session: { store: "sqlite", path: ".cobun/sessions.sqlite" },
     });
 
     expect(config.session).toEqual({
       store: "jsonl",
-      path: ".orbit/sessions",
+      path: ".cobun/sessions",
     });
   });
 
   it("migrates unversioned configuration to schema version 1", () => {
-    const orbitHome = join(homeDir, ".orbit");
-    mkdirSync(orbitHome, { recursive: true });
-    writeFileSync(join(orbitHome, "config.yaml"), "language: zh\n", "utf8");
+    const cobunHome = join(homeDir, ".cobun");
+    mkdirSync(cobunHome, { recursive: true });
+    writeFileSync(join(cobunHome, "config.yaml"), "language: zh\n", "utf8");
 
     const config = loadConfig();
 
@@ -518,10 +518,10 @@ describe("ConfigLoader tests", () => {
   });
 
   it("safely ignores configuration from a newer unsupported schema", () => {
-    const orbitHome = join(homeDir, ".orbit");
-    mkdirSync(orbitHome, { recursive: true });
+    const cobunHome = join(homeDir, ".cobun");
+    mkdirSync(cobunHome, { recursive: true });
     writeFileSync(
-      join(orbitHome, "config.yaml"),
+      join(cobunHome, "config.yaml"),
       "schemaVersion: 2\nlanguage: zh\n",
       "utf8",
     );
@@ -552,10 +552,10 @@ describe("ConfigLoader tests", () => {
   ])(
     "migrates the official legacy %s profile into the unified DeepSeek provider",
     (legacyId, legacyType, expectedFormat) => {
-      const orbitHome = join(homeDir, ".orbit");
-      mkdirSync(orbitHome, { recursive: true });
+      const cobunHome = join(homeDir, ".cobun");
+      mkdirSync(cobunHome, { recursive: true });
       writeFileSync(
-        join(orbitHome, "config.yaml"),
+        join(cobunHome, "config.yaml"),
         [
           "provider:",
           `  default: ${legacyId}`,
@@ -586,13 +586,13 @@ describe("ConfigLoader tests", () => {
   );
 
   it("loads saved provider profiles and resolves their encrypted credentials", () => {
-    const orbitDir = join(homeDir, ".orbit");
+    const cobunDir = join(homeDir, ".cobun");
     const providerProfileStore = new ProviderProfileStore({
-      orbitDir,
+      cobunDir,
       platform: "linux",
     });
     const credentialsManager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       fallbackKey: Buffer.alloc(32, 1),
     });
@@ -636,34 +636,34 @@ describe("ConfigLoader tests", () => {
   });
 
   it("should allow language override from environment", () => {
-    process.env.ORBIT_LANGUAGE = "zh";
+    process.env.COBUN_LANGUAGE = "zh";
 
     try {
       const config = loadConfig();
       expect(config.language).toBe("zh");
     } finally {
-      delete process.env.ORBIT_LANGUAGE;
+      delete process.env.COBUN_LANGUAGE;
     }
   });
 
   it("should normalize Traditional Chinese language aliases from environment", () => {
-    process.env.ORBIT_LANGUAGE = "zh-Hant";
+    process.env.COBUN_LANGUAGE = "zh-Hant";
 
     try {
       const config = loadConfig();
       expect(config.language).toBe("zh-TW");
     } finally {
-      delete process.env.ORBIT_LANGUAGE;
+      delete process.env.COBUN_LANGUAGE;
     }
   });
 
   it("should read default provider gateway env overrides", () => {
-    process.env.ORBIT_PROVIDER_MODELS = "vendor/fast, vendor/reasoner";
-    process.env.ORBIT_PROVIDER_API_KEY_HEADER = "X-API-Key";
-    process.env.ORBIT_PROVIDER_API_KEY_PREFIX = "";
-    process.env.ORBIT_PROVIDER_REQUEST_TIMEOUT_MS = "12000";
-    process.env.ORBIT_PROVIDER_STREAM_TIMEOUT_MS = "90000";
-    process.env.ORBIT_PROVIDER_MAX_RETRIES = "1";
+    process.env.COBUN_PROVIDER_MODELS = "vendor/fast, vendor/reasoner";
+    process.env.COBUN_PROVIDER_API_KEY_HEADER = "X-API-Key";
+    process.env.COBUN_PROVIDER_API_KEY_PREFIX = "";
+    process.env.COBUN_PROVIDER_REQUEST_TIMEOUT_MS = "12000";
+    process.env.COBUN_PROVIDER_STREAM_TIMEOUT_MS = "90000";
+    process.env.COBUN_PROVIDER_MAX_RETRIES = "1";
 
     try {
       const config = loadConfig();
@@ -675,44 +675,44 @@ describe("ConfigLoader tests", () => {
       expect(provider.streamTimeoutMs).toBe(90000);
       expect(provider.maxRetries).toBe(1);
     } finally {
-      delete process.env.ORBIT_PROVIDER_MODELS;
-      delete process.env.ORBIT_PROVIDER_API_KEY_HEADER;
-      delete process.env.ORBIT_PROVIDER_API_KEY_PREFIX;
-      delete process.env.ORBIT_PROVIDER_REQUEST_TIMEOUT_MS;
-      delete process.env.ORBIT_PROVIDER_STREAM_TIMEOUT_MS;
-      delete process.env.ORBIT_PROVIDER_MAX_RETRIES;
+      delete process.env.COBUN_PROVIDER_MODELS;
+      delete process.env.COBUN_PROVIDER_API_KEY_HEADER;
+      delete process.env.COBUN_PROVIDER_API_KEY_PREFIX;
+      delete process.env.COBUN_PROVIDER_REQUEST_TIMEOUT_MS;
+      delete process.env.COBUN_PROVIDER_STREAM_TIMEOUT_MS;
+      delete process.env.COBUN_PROVIDER_MAX_RETRIES;
     }
   });
 
   it("should read skills env overrides", () => {
-    process.env.ORBIT_SKILLS_DIRS = ".orbit/skills;C:/skills";
-    process.env.ORBIT_SKILLS_ACTIVATION = "explicit";
-    process.env.ORBIT_SKILLS_MAX_ACTIVE = "2";
-    process.env.ORBIT_SKILLS_MAX_BYTES = "4096";
-    process.env.ORBIT_SKILLS_MAX_AUTO_BYTES = "1024";
+    process.env.COBUN_SKILLS_DIRS = ".cobun/skills;C:/skills";
+    process.env.COBUN_SKILLS_ACTIVATION = "explicit";
+    process.env.COBUN_SKILLS_MAX_ACTIVE = "2";
+    process.env.COBUN_SKILLS_MAX_BYTES = "4096";
+    process.env.COBUN_SKILLS_MAX_AUTO_BYTES = "1024";
 
     try {
       const config = loadConfig();
-      expect(config.skills.directories).toEqual([".orbit/skills", "C:/skills"]);
+      expect(config.skills.directories).toEqual([".cobun/skills", "C:/skills"]);
       expect(config.skills.activation).toBe("explicit");
       expect(config.skills.maxActive).toBe(2);
       expect(config.skills.maxSkillBytes).toBe(4096);
       expect(config.skills.maxAutoSkillBytes).toBe(1024);
     } finally {
-      delete process.env.ORBIT_SKILLS_DIRS;
-      delete process.env.ORBIT_SKILLS_ACTIVATION;
-      delete process.env.ORBIT_SKILLS_MAX_ACTIVE;
-      delete process.env.ORBIT_SKILLS_MAX_BYTES;
-      delete process.env.ORBIT_SKILLS_MAX_AUTO_BYTES;
+      delete process.env.COBUN_SKILLS_DIRS;
+      delete process.env.COBUN_SKILLS_ACTIVATION;
+      delete process.env.COBUN_SKILLS_MAX_ACTIVE;
+      delete process.env.COBUN_SKILLS_MAX_BYTES;
+      delete process.env.COBUN_SKILLS_MAX_AUTO_BYTES;
     }
   });
 
   it("should enable web search by default and read search env overrides", () => {
-    process.env.ORBIT_WEB_SEARCH_PROVIDER = "searxng";
-    process.env.ORBIT_WEB_SEARCH_ENABLED = "true";
-    process.env.ORBIT_SEARXNG_URL = "https://search.local, https://search2.local";
-    process.env.ORBIT_WEB_SEARCH_TIMEOUT_MS = "4000";
-    process.env.ORBIT_WEB_SEARCH_MAX_RESULTS = "7";
+    process.env.COBUN_WEB_SEARCH_PROVIDER = "searxng";
+    process.env.COBUN_WEB_SEARCH_ENABLED = "true";
+    process.env.COBUN_SEARXNG_URL = "https://search.local, https://search2.local";
+    process.env.COBUN_WEB_SEARCH_TIMEOUT_MS = "4000";
+    process.env.COBUN_WEB_SEARCH_MAX_RESULTS = "7";
 
     try {
       const config = loadConfig();
@@ -726,22 +726,22 @@ describe("ConfigLoader tests", () => {
       expect(config.tools.webSearch.timeoutMs).toBe(4000);
       expect(config.tools.webSearch.maxResults).toBe(7);
     } finally {
-      delete process.env.ORBIT_WEB_SEARCH_PROVIDER;
-      delete process.env.ORBIT_WEB_SEARCH_ENABLED;
-      delete process.env.ORBIT_SEARXNG_URL;
-      delete process.env.ORBIT_WEB_SEARCH_TIMEOUT_MS;
-      delete process.env.ORBIT_WEB_SEARCH_MAX_RESULTS;
+      delete process.env.COBUN_WEB_SEARCH_PROVIDER;
+      delete process.env.COBUN_WEB_SEARCH_ENABLED;
+      delete process.env.COBUN_SEARXNG_URL;
+      delete process.env.COBUN_WEB_SEARCH_TIMEOUT_MS;
+      delete process.env.COBUN_WEB_SEARCH_MAX_RESULTS;
     }
   });
 
   it("should read agent loop env overrides", () => {
-    process.env.ORBIT_AGENT_MAX_ITERATIONS = "12";
+    process.env.COBUN_AGENT_MAX_ITERATIONS = "12";
 
     try {
       const config = loadConfig();
       expect(config.agent.maxIterations).toBe(12);
     } finally {
-      delete process.env.ORBIT_AGENT_MAX_ITERATIONS;
+      delete process.env.COBUN_AGENT_MAX_ITERATIONS;
     }
   });
 
@@ -774,7 +774,7 @@ describe("ConfigLoader tests", () => {
 
   it("does not allow an untrusted project config to weaken security", () => {
     writeFileSync(
-      join(cwd, "orbit.config.yaml"),
+      join(cwd, "cobun.config.yaml"),
       [
         "autoCommit: true",
         "provider:",
@@ -832,15 +832,15 @@ describe("ConfigLoader tests", () => {
   });
 
   it("allows privileged project config only after global trust is enabled", () => {
-    const orbitHome = join(homeDir, ".orbit");
-    mkdirSync(orbitHome, { recursive: true });
+    const cobunHome = join(homeDir, ".cobun");
+    mkdirSync(cobunHome, { recursive: true });
     writeFileSync(
-      join(orbitHome, "config.yaml"),
+      join(cobunHome, "config.yaml"),
       "security:\n  trustProjectExecutables: true\n",
       "utf8",
     );
     writeFileSync(
-      join(cwd, "orbit.config.yaml"),
+      join(cwd, "cobun.config.yaml"),
       [
         "hooks:",
         "  postEdit: node trusted-hook.js",
@@ -868,14 +868,14 @@ describe("ConfigLoader tests", () => {
 
   it("does not write pricing defaults while loading configuration", () => {
     loadConfig();
-    expect(existsSync(join(homeDir, ".orbit", "pricing.json"))).toBe(false);
+    expect(existsSync(join(homeDir, ".cobun", "pricing.json"))).toBe(false);
   });
 
   it("ignores malformed configuration without echoing credential text", () => {
-    const orbitHome = join(homeDir, ".orbit");
-    mkdirSync(orbitHome, { recursive: true });
+    const cobunHome = join(homeDir, ".cobun");
+    mkdirSync(cobunHome, { recursive: true });
     writeFileSync(
-      join(orbitHome, "config.yaml"),
+      join(cobunHome, "config.yaml"),
       "providers:\n  deepseek-openai:\n    apiKey: secret-never-log\nbroken: [\n",
       "utf8",
     );
@@ -892,17 +892,17 @@ describe("ConfigLoader tests", () => {
   });
 
   it("bounds user, project, and pricing configuration files", () => {
-    const orbitHome = join(homeDir, ".orbit");
-    mkdirSync(orbitHome, { recursive: true });
+    const cobunHome = join(homeDir, ".cobun");
+    mkdirSync(cobunHome, { recursive: true });
     writeFileSync(
-      join(orbitHome, "config.yaml"),
+      join(cobunHome, "config.yaml"),
       "x".repeat(2 * 1024 * 1024 + 1),
     );
     writeFileSync(
-      join(cwd, "orbit.config.yaml"),
+      join(cwd, "cobun.config.yaml"),
       "x".repeat(2 * 1024 * 1024 + 1),
     );
-    writeFileSync(join(orbitHome, "pricing.json"), "x".repeat(1024 * 1024 + 1));
+    writeFileSync(join(cobunHome, "pricing.json"), "x".repeat(1024 * 1024 + 1));
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     try {
@@ -914,10 +914,10 @@ describe("ConfigLoader tests", () => {
   });
 
   it("ignores invalid pricing cache entries and keeps official defaults", () => {
-    const orbitHome = join(homeDir, ".orbit");
-    mkdirSync(orbitHome, { recursive: true });
+    const cobunHome = join(homeDir, ".cobun");
+    mkdirSync(cobunHome, { recursive: true });
     writeFileSync(
-      join(orbitHome, "pricing.json"),
+      join(cobunHome, "pricing.json"),
       JSON.stringify({
         "deepseek-flash": { inputCostPer1M: -1, outputCostPer1M: 0 },
       }),

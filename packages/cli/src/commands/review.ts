@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, lstatSync, readdirSync } from "fs";
 import { isAbsolute, join, relative, sep } from "path";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import {
   redactSecrets,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 export const FindingSchema = z.object({
   id: z.string().min(1).max(120),
@@ -74,7 +75,7 @@ export function runReviewCommand(
   options: ReviewCommandOptions = {},
 ): number {
   const cwd = options.cwd ?? process.cwd();
-  const root = join(cwd, ".orbit", "reviews");
+  const root = dataPath(cwd, "reviews");
   try {
     const artifacts = loadReviewArtifacts(root);
     if (action === "list") {
@@ -202,7 +203,7 @@ export function runReviewCommand(
   }
 }
 
-/** Convert Orbit findings into SARIF 2.1.0 without exposing the workspace path. */
+/** Convert CoBun findings into SARIF 2.1.0 without exposing the workspace path. */
 function buildSarifReport(
   artifacts: Array<{ name: string; value: ReviewArtifact }>,
   cwd: string,
@@ -217,8 +218,8 @@ function buildSarifReport(
           name: finding.title,
           shortDescription: { text: finding.title },
           properties: {
-            orbitSeverity: finding.severity,
-            orbitDisposition: finding.disposition,
+            cobunSeverity: finding.severity,
+            cobunDisposition: finding.disposition,
           },
         });
       }
@@ -238,11 +239,11 @@ function buildSarifReport(
             },
           },
         ],
-        partialFingerprints: { orbitFinding: `${artifact.name}:${finding.id}` },
+        partialFingerprints: { cobunFinding: `${artifact.name}:${finding.id}` },
         properties: {
-          orbitArtifact: artifact.name,
-          orbitSeverity: finding.severity,
-          orbitDisposition: finding.disposition,
+          cobunArtifact: artifact.name,
+          cobunSeverity: finding.severity,
+          cobunDisposition: finding.disposition,
         },
       };
       if (finding.disposition === "fixed") {
@@ -254,7 +255,7 @@ function buildSarifReport(
         result.suppressions = [
           {
             kind: "inSource",
-            justification: `Orbit disposition: ${finding.disposition}`,
+            justification: `CoBun disposition: ${finding.disposition}`,
           },
         ];
       }
@@ -268,7 +269,7 @@ function buildSarifReport(
       {
         tool: {
           driver: {
-            name: "Orbit Review",
+            name: "CoBun Review",
             informationUri: "https://github.com/CoBun-Oven/CoBun",
             rules: [...rules.values()],
           },

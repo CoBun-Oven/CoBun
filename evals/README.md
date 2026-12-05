@@ -1,4 +1,4 @@
-# Orbit acceptance suites
+# CoBun acceptance suites
 
 Two layers verify agent behavior:
 
@@ -23,7 +23,7 @@ declarative catalog cases reject wait gates that their runner cannot release.
 `orbit eval` measures task completion from repository changes and verification
 commands, not from the model claiming that it succeeded. Every task runs in a
 disposable Git worktree and is discarded after its redacted trace and report
-are copied to `.orbit/evaluations/`.
+are copied to `.cobun/evaluations/`.
 
 Review every suite before allowing its verification commands:
 
@@ -35,11 +35,11 @@ Store one reviewed report as a same-suite baseline, then make later runs fail
 closed on task, reliability, verification, or latency regressions:
 
 ```powershell
-orbit eval evals/deepseek-v4.yaml --provider deepseek --model deepseek-v4-pro --allow-commands --baseline .orbit/evaluations/<baseline-run>.json --max-duration-regression-percent 25
+orbit eval evals/deepseek-v4.yaml --provider deepseek --model deepseek-v4-pro --allow-commands --baseline .cobun/evaluations/<baseline-run>.json --max-duration-regression-percent 25
 ```
 
 Baseline comparison requires the same suite version, fixture hash, and task set.
-Declare bounded workspace-relative roots in `metadata.fixturePaths`; Orbit
+Declare bounded workspace-relative roots in `metadata.fixturePaths`; CoBun
 hashes every regular file before the run and rejects links, generated state,
 credential files, oversized trees, or a stale explicitly declared hash.
 Reports are workspace-bounded, size-limited, non-symlink files; incompatible or
@@ -59,7 +59,7 @@ personal or production customer credential into repository secrets. Enable the
 extended input only when the extra acceptance-suite cost is intended.
 
 Tasks may optionally declare `limits` for `maxDurationMs`, `maxInputTokens`,
-`maxOutputTokens`, `maxCostUsd`, and `minCacheHitRate`. Orbit reads the measured
+`maxOutputTokens`, `maxCostUsd`, and `minCacheHitRate`. CoBun reads the measured
 values from the redacted session trace; missing usage data fails a task that
 declares usage limits. Calibrate limits from repeated runs on one controlled
 runner and provider tier instead of copying arbitrary thresholds between

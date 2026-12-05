@@ -29,7 +29,7 @@ export interface OpenAIFunctionToolDefinition {
 }
 
 /**
- * Serialize Orbit history into the Chat Completions message vocabulary.
+ * Serialize CoBun history into the Chat Completions message vocabulary.
  * Replay every assistant turn's reasoning when a DeepSeek request carries
  * tools; V4 assistant content always remains a string so reasoning-only
  * history stays valid.

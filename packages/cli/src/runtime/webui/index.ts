@@ -1,5 +1,5 @@
-/** Internal entry point for Orbit's loopback-only Web UI runtime. */
-export { parseWebUiArgs, startOrbitWebUi, stopOrbitWebUi } from "./WebUiServer.js";
+/** Internal entry point for CoBun's loopback-only Web UI runtime. */
+export { parseWebUiArgs, startCoBunWebUi, stopCoBunWebUi } from "./WebUiServer.js";
 export { WEB_UI_PROJECT_ERROR_CODES } from "./WebUiContracts.js";
 export type {
   WebUiApprovalDecision,

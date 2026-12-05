@@ -42,9 +42,9 @@ function renderNotices(report) {
   const lines = [
     "# Third-party notices",
     "",
-    "This file records the production dependency licenses included in Orbit's",
+    "This file records the production dependency licenses included in CoBun's",
     "published runtime bundle. It is generated from the lockfile with",
-    "`pnpm notices` and does not determine Orbit's own license.",
+    "`pnpm notices` and does not determine CoBun's own license.",
     "",
   ];
   for (const license of Object.keys(report).sort()) {

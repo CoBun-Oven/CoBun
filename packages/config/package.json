@@ -1,5 +1,5 @@
 {
-  "name": "@orbit-build/config",
+  "name": "@cobun-oven/config",
   "version": "3.4.1",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,7 +9,7 @@
     "build": "node ../../scripts/build-package.mjs"
   },
   "dependencies": {
-    "@orbit-build/shared": "workspace:*",
+    "@cobun-oven/shared": "workspace:*",
     "zod": "^4.6.6",
     "yaml": "^2.4.5"
   },

@@ -4,7 +4,7 @@ import { ProviderSseParser } from "../transport/ProviderSseParser.js";
 import type {
   ModelChatInput,
   ModelEvent,
-  OrbitToolCall,
+  CoBunToolCall,
   ProviderRuntimeOptions,
   TokenUsage,
 } from "../types.js";
@@ -492,7 +492,7 @@ function reasoningFromItem(item: ResponsesOutputItem): string {
 
 function toolCallFromItem(
   item: ResponsesOutputItem,
-): OrbitToolCall | undefined {
+): CoBunToolCall | undefined {
   if (item.type !== "function_call") return undefined;
   if (!item.call_id || !item.name || item.arguments === undefined) {
     throw new Error("DeepSeek returned an incomplete function call.");
@@ -631,7 +631,7 @@ async function* parseStreamingResponse(
   if (!reader) throw new Error("DeepSeek Responses stream is not readable.");
 
   const decoder = new TextDecoder();
-  const tools = new Map<string, OrbitToolCall>();
+  const tools = new Map<string, CoBunToolCall>();
   const outputAliases = new Map<string, string>();
   const streamedText = new Map<string, string>();
   const streamedReasoning = new Map<string, string>();
@@ -711,7 +711,7 @@ async function* parseStreamingResponse(
   const getTool = (
     outputIndex: number | undefined,
     itemId?: string,
-  ): OrbitToolCall => {
+  ): CoBunToolCall => {
     const key = outputKey(outputIndex, itemId);
     if (!tools.has(key) && tools.size >= MAX_STREAM_TOOL_CALLS) {
       throw new Error(

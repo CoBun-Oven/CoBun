@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { execa } from "execa";
 import { relative } from "path";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, normalizePath, resolveSafePath } from "@orbit-build/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, normalizePath, resolveSafePath } from "@cobun-oven/shared";
 import { buildToolChildEnvironment } from "../runtime/toolEnvironment.js";
 
 export const GitRestoreInputSchema = z.object({
@@ -11,7 +11,7 @@ export const GitRestoreInputSchema = z.object({
 
 export type GitRestoreInput = z.infer<typeof GitRestoreInputSchema>;
 
-export class GitRestoreTool implements OrbitTool<GitRestoreInput, string> {
+export class GitRestoreTool implements CoBunTool<GitRestoreInput, string> {
   name = "git_restore";
   description =
     "Discard unstaged changes in specific file paths in the git repository. Reverts working modifications.";

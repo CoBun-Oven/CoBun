@@ -1,6 +1,6 @@
 import { describe, expect, it } from "../../../scripts/testing/support.mjs";
 import { z } from "zod";
-import type { OrbitTool } from "./types.js";
+import type { CoBunTool } from "./types.js";
 import {
   isParallelTool,
   resolveToolExecutionContract,
@@ -8,8 +8,8 @@ import {
 } from "./ToolContract.js";
 
 function tool(
-  execution?: OrbitTool<unknown, string>["execution"],
-): OrbitTool<unknown, string> {
+  execution?: CoBunTool<unknown, string>["execution"],
+): CoBunTool<unknown, string> {
   return {
     name: "fixture",
     description: "fixture tool",

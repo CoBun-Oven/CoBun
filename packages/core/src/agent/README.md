@@ -10,7 +10,7 @@ state in `cli`/`tui`; this folder coordinates those capabilities.
   checkpoints, verification, context compaction, and public session controls.
 - `AgentSessionBootstrap.ts` performs the explicit I/O bootstrap for new and
   resumed sessions. Orchestrated children keep Sessions in the main project's
-  `.orbit/agent-sessions` even when tools execute in a temporary worktree.
+  `.cobun/agent-sessions` even when tools execute in a temporary worktree.
   `AgentLoop` constructors remain assignment-only.
 - `Orchestrator.ts` coordinates higher-level task execution: one isolated
   writer followed by a bounded reusable team of read-only reviewers.
@@ -40,10 +40,10 @@ state in `cli`/`tui`; this folder coordinates those capabilities.
 
 ## Model and tool boundaries
 
-- `@orbit-build/model-providers` owns model-family adaptation. Use
+- `@cobun-oven/model-providers` owns model-family adaptation. Use
   `resolveModelThinkingPolicy()` and `resolveModelCanonicalName()` for thinking
   budgets and identity; do not key DeepSeek behavior off a provider hostname.
-- `@orbit-build/tools` keeps the built-in tool list in `defaultRegistry.ts`.
+- `@cobun-oven/tools` keeps the built-in tool list in `defaultRegistry.ts`.
   Prefer `createDefaultToolRegistry()` when a caller needs an isolated registry;
   the exported process-wide registry is retained only for compatibility.
 
@@ -97,7 +97,7 @@ ordering state.
 
 ```powershell
 pnpm test packages/core/src/agent
-pnpm --filter "@orbit-build/core..." build
+pnpm --filter "@cobun-oven/core..." build
 pnpm verify
 ```
 

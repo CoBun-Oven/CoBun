@@ -5,7 +5,7 @@ import { openAuthenticatedWebUi } from "./WebUiBrowserLauncher.js";
 import { listenOnLoopback, sendAsset, sendHtml, sendJson } from "./WebUiHttp.js";
 
 const page =
-  '<!doctype html><meta charset="utf-8"><title>Orbit</title><p role="status">Orbit · Safari</p><script src="/cleanup.js"></script>';
+  '<!doctype html><meta charset="utf-8"><title>CoBun</title><p role="status">CoBun · Safari</p><script src="/cleanup.js"></script>';
 const script = `(async () => {
   const token = new URLSearchParams(location.hash.slice(1)).get('token');
   history.replaceState(null, '', '/');
@@ -23,8 +23,8 @@ const script = `(async () => {
   const { next } = await response.json();
   if (next) location.replace(next);
   else document.querySelector('[role=status]').textContent = navigator.language.startsWith('zh')
-    ? '此地址的 Orbit 浏览器数据已清除。可以关闭此标签页。'
-    : 'Orbit browser data cleared for this address. You can close this tab.';
+    ? '此地址的 CoBun 浏览器数据已清除。可以关闭此标签页。'
+    : 'CoBun browser data cleared for this address. You can close this tab.';
 })().catch(() => {});`;
 
 interface BrowserCleanupOptions {
@@ -32,7 +32,7 @@ interface BrowserCleanupOptions {
   timeoutMs?: number;
 }
 
-/** Clear Orbit storage in Safari at the exact loopback origins that hosted the Web UI. */
+/** Clear CoBun storage in Safari at the exact loopback origins that hosted the Web UI. */
 export async function clearWebUiStorage(
   ports: number[],
   options: BrowserCleanupOptions = {},
@@ -70,7 +70,7 @@ export async function clearWebUiStorage(
             authorized = true;
             res.setHeader(
               "Set-Cookie",
-              "orbit_web_token=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+              "cobun_web_token=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
             );
             return sendJson(res, 200, {});
           }
@@ -90,7 +90,7 @@ export async function clearWebUiStorage(
         }
       }
       if (!await (options.open ?? openAuthenticatedWebUi)(urls[0]!))
-        throw new Error("Safari could not open the Orbit cleanup page.");
+        throw new Error("Safari could not open the CoBun cleanup page.");
       await Promise.race([
         completed,
         new Promise<never>((_, reject) => {

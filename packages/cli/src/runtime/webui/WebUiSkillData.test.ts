@@ -1,4 +1,4 @@
-import type { RegisteredSkill } from "@orbit-build/context-engine";
+import type { RegisteredSkill } from "@cobun-oven/context-engine";
 import {
   mockModule,
   beforeEach,
@@ -9,8 +9,8 @@ import {
 } from "../../../../../scripts/testing/support.mjs";
 import type { CustomCommand } from "../../commands/customCommands.js";
 
-await mockModule(import.meta.resolve("@orbit-build/context-engine"), async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@orbit-build/context-engine")>()),
+await mockModule(import.meta.resolve("@cobun-oven/context-engine"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@cobun-oven/context-engine")>()),
   discoverSkills: vi.fn(),
   validateSkillCatalogBundles: vi.fn(async () => []),
 }));
@@ -24,8 +24,8 @@ await mockModule(
   }),
 );
 
-const { ConfigSchema } = await import("@orbit-build/config");
-const { discoverSkills, hasExplicitMarker } = await import("@orbit-build/context-engine");
+const { ConfigSchema } = await import("@cobun-oven/config");
+const { discoverSkills, hasExplicitMarker } = await import("@cobun-oven/context-engine");
 const { loadCustomCommands } = await import("../../commands/customCommands.js");
 const { collectWebUiSkills } = await import("./WebUiData.js");
 const { CapabilityCreateSchema } = await import("./WebUiRequestSchemas.js");
@@ -56,7 +56,7 @@ function command(patch: Partial<CustomCommand> = {}): CustomCommand {
     description: "Review code",
     template: "Review $ARGUMENTS",
     source: "project",
-    filePath: "/repo/.orbit/commands/review.md",
+    filePath: "/repo/.cobun/commands/review.md",
     ...patch,
   };
 }

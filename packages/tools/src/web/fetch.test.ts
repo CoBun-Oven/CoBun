@@ -1,7 +1,7 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
-import { applyPermissionModePreset, ConfigSchema } from "@orbit-build/config";
+import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import type { Dispatcher } from "undici";
 import { assertPublicHttpUrl, WebFetchTool } from "./fetch.js";
 import { resolveSystemAddresses } from "./publicHttpUrl.js";
@@ -145,7 +145,7 @@ describe("WebFetchTool", () => {
 
   it("returns bounded readable page text without scripts", async () => {
     const response = new Response(
-      "<html><head><style>.x{}</style></head><body><h1>Orbit Docs</h1><script>secret()</script ><script/>hidden()</script><p>Useful text &amp; examples. &amp;lt;literal&amp;gt; &#x1F680;</p></body></html>",
+      "<html><head><style>.x{}</style></head><body><h1>CoBun Docs</h1><script>secret()</script ><script/>hidden()</script><p>Useful text &amp; examples. &amp;lt;literal&amp;gt; &#x1F680;</p></body></html>",
       { headers: { "content-type": "text/html; charset=utf-8" } },
     );
     const fetchImplementation = vi.fn(async () => response);
@@ -168,7 +168,7 @@ describe("WebFetchTool", () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(result.data).toContain("Orbit Docs");
+    expect(result.data).toContain("CoBun Docs");
     expect(result.data).toContain("Useful text & examples.");
     expect(result.data).not.toContain("secret()");
     expect(result.data).not.toContain("hidden()");

@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { z } from "zod";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 
 const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
 const SCREENSHOT_TIMEOUT_MS = 30_000;
@@ -25,7 +25,7 @@ export interface ScreenshotCaptureOutput {
 }
 
 export class ScreenshotCaptureTool implements
-  OrbitTool<
+  CoBunTool<
     ScreenshotCaptureInput,
     ScreenshotCaptureOutput
   >
@@ -159,12 +159,12 @@ function resolveBackend(
     const display = request.display ? ["-D", request.display] : [];
     return {
       backend: "macos-screencapture",
-      file: request.env.ORBIT_SCREEN_CAPTURE_PATH ?? "/usr/sbin/screencapture",
+      file: request.env.COBUN_SCREEN_CAPTURE_PATH ?? "/usr/sbin/screencapture",
       args: ["-x", "-t", "png", ...display, request.output],
     };
   }
   if (request.platform === "win32") {
-    const powershell = request.env.ORBIT_POWERSHELL_PATH ?? "powershell.exe";
+    const powershell = request.env.COBUN_POWERSHELL_PATH ?? "powershell.exe";
     const outputLiteral = request.output.replaceAll("'", "''");
     const script = [
       "param([string]$OutputPath)",
@@ -190,24 +190,24 @@ function resolveBackend(
     };
   }
   if (request.platform !== "linux") return undefined;
-  if (request.env.ORBIT_GNOME_SCREENSHOT_PATH) {
+  if (request.env.COBUN_GNOME_SCREENSHOT_PATH) {
     return {
       backend: "linux-gnome-screenshot",
-      file: request.env.ORBIT_GNOME_SCREENSHOT_PATH,
+      file: request.env.COBUN_GNOME_SCREENSHOT_PATH,
       args: ["-f", request.output],
     };
   }
-  if (request.env.ORBIT_GRIM_PATH) {
+  if (request.env.COBUN_GRIM_PATH) {
     return {
       backend: "linux-grim",
-      file: request.env.ORBIT_GRIM_PATH,
+      file: request.env.COBUN_GRIM_PATH,
       args: [request.output],
     };
   }
-  if (request.env.ORBIT_IMPORT_PATH) {
+  if (request.env.COBUN_IMPORT_PATH) {
     return {
       backend: "linux-imagemagick-import",
-      file: request.env.ORBIT_IMPORT_PATH,
+      file: request.env.COBUN_IMPORT_PATH,
       args: ["-window", "root", request.output],
     };
   }
@@ -231,7 +231,7 @@ function sanitizedEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
       XDG_RUNTIME_DIR: source.XDG_RUNTIME_DIR,
       LANG: source.LANG,
       LC_ALL: source.LC_ALL,
-      ORBIT_CHILD_PROCESS: "1",
+      COBUN_CHILD_PROCESS: "1",
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
 }

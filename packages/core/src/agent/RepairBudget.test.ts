@@ -1,9 +1,9 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import type { OrbitMessage } from "@orbit-build/model-providers";
+import type { CoBunMessage } from "@cobun-oven/model-providers";
 import { countRepairAttemptsForCurrentTask } from "./RepairBudget.js";
 
 let counter = 0;
-function userMessage(text: string, kind?: string): OrbitMessage {
+function userMessage(text: string, kind?: string): CoBunMessage {
   counter += 1;
   return {
     id: `msg_user_${counter}`,
@@ -14,7 +14,7 @@ function userMessage(text: string, kind?: string): OrbitMessage {
   };
 }
 
-function assistantMessage(text: string): OrbitMessage {
+function assistantMessage(text: string): CoBunMessage {
   counter += 1;
   return {
     id: `msg_asst_${counter}`,

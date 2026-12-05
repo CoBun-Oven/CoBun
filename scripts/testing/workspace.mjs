@@ -6,33 +6,33 @@ function workspaceSource(relativePath) {
 
 /** Resolve workspace packages to source so tests never depend on stale dist output. */
 export const workspaceAliases = {
-  "@orbit-build/acp": workspaceSource("../../packages/acp/src/index.ts"),
+  "@cobun-oven/acp": workspaceSource("../../packages/acp/src/index.ts"),
   "cobun": workspaceSource("../../packages/cli/src/index.ts"),
-  "@orbit-build/config": workspaceSource("../../packages/config/src/index.ts"),
-  "@orbit-build/context-engine": workspaceSource(
+  "@cobun-oven/config": workspaceSource("../../packages/config/src/index.ts"),
+  "@cobun-oven/context-engine": workspaceSource(
     "../../packages/context-engine/src/index.ts",
   ),
-  "@orbit-build/core": workspaceSource("../../packages/core/src/index.ts"),
-  "@orbit-build/daemon": workspaceSource("../../packages/daemon/src/index.ts"),
-  "@orbit-build/mcp": workspaceSource("../../packages/mcp/src/index.ts"),
-  "@orbit-build/model-providers": workspaceSource(
+  "@cobun-oven/core": workspaceSource("../../packages/core/src/index.ts"),
+  "@cobun-oven/daemon": workspaceSource("../../packages/daemon/src/index.ts"),
+  "@cobun-oven/mcp": workspaceSource("../../packages/mcp/src/index.ts"),
+  "@cobun-oven/model-providers": workspaceSource(
     "../../packages/model-providers/src/index.ts",
   ),
-  "@orbit-build/permissions": workspaceSource(
+  "@cobun-oven/permissions": workspaceSource(
     "../../packages/permissions/src/index.ts",
   ),
-  "@orbit-build/sandbox": workspaceSource("../../packages/sandbox/src/index.ts"),
-  "@orbit-build/session": workspaceSource("../../packages/session/src/index.ts"),
-  "@orbit-build/shared": workspaceSource("../../packages/shared/src/index.ts"),
-  "@orbit-build/tools": workspaceSource("../../packages/tools/src/index.ts"),
-  "@orbit-build/tui": workspaceSource("../../packages/tui/src/index.ts"),
+  "@cobun-oven/sandbox": workspaceSource("../../packages/sandbox/src/index.ts"),
+  "@cobun-oven/session": workspaceSource("../../packages/session/src/index.ts"),
+  "@cobun-oven/shared": workspaceSource("../../packages/shared/src/index.ts"),
+  "@cobun-oven/tools": workspaceSource("../../packages/tools/src/index.ts"),
+  "@cobun-oven/tui": workspaceSource("../../packages/tui/src/index.ts"),
 };
 
 export const testExcludes = [
   "**/node_modules/**",
   "**/dist/**",
   "**/.git/**",
-  "**/.orbit/**",
+  "**/.cobun/**",
   "**/.pytest_cache/**",
   "**/.mypy_cache/**",
   "**/.ruff_cache/**",

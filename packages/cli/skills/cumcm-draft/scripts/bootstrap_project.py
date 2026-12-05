@@ -243,7 +243,7 @@ def merge_questions_into_main(root: Path, count: int, updated: list[str]) -> Non
     content = path.read_text(encoding="utf-8")
     if QUESTION_BEGIN not in content or QUESTION_END not in content:
         print(
-            "[WARN] Preserved custom happy/main.tex without Orbit question markers; "
+            "[WARN] Preserved custom happy/main.tex without CoBun question markers; "
             "add missing question sections manually."
         )
         return

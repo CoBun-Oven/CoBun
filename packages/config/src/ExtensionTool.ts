@@ -2,11 +2,11 @@ import { createHash } from "crypto";
 import { extname } from "path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { readBoundedRegularFile, resolveSafePath } from "@orbit-build/shared";
+import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 
-export const ORBIT_EXTENSION_TOOL_VERSION = 1 as const;
-export const ORBIT_EXTENSION_TOOL_INPUT_PROTOCOL = "orbit-extension-tool-input-v1" as const;
-export const ORBIT_EXTENSION_TOOL_RESULT_PROTOCOL = "orbit-extension-tool-result-v1" as const;
+export const COBUN_EXTENSION_TOOL_VERSION = 1 as const;
+export const COBUN_EXTENSION_TOOL_INPUT_PROTOCOL = "orbit-extension-tool-input-v1" as const;
+export const COBUN_EXTENSION_TOOL_RESULT_PROTOCOL = "orbit-extension-tool-result-v1" as const;
 
 const MAX_EXTENSION_TOOL_DEFINITION_BYTES = 512 * 1024;
 const MAX_SCHEMA_DEPTH = 8;
@@ -58,7 +58,7 @@ export type ExtensionToolValueSchema =
   | ExtensionToolObjectSchema;
 
 export interface ExtensionToolDefinition {
-  schemaVersion: typeof ORBIT_EXTENSION_TOOL_VERSION;
+  schemaVersion: typeof COBUN_EXTENSION_TOOL_VERSION;
   description: string;
   runtime: "node";
   entrypoint: string;
@@ -88,7 +88,7 @@ export const ExtensionToolDefinitionSchema: z.ZodType<
   ExtensionToolDefinition,
   unknown
 > = z.object({
-  schemaVersion: z.literal(ORBIT_EXTENSION_TOOL_VERSION),
+  schemaVersion: z.literal(COBUN_EXTENSION_TOOL_VERSION),
   description: z.string().trim().min(1).max(20_000),
   runtime: z.literal("node"),
   entrypoint: RelativeEntrypointSchema,

@@ -7,7 +7,7 @@ import { join } from "path";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { ReferencesRetriever } from "./ReferencesRetriever.js";
-import { getOrbitCachePath } from "./cachePaths.js";
+import { getCoBunCachePath } from "./cachePaths.js";
 
 describe("RAG Core Engine Tests", () => {
   const tempCwd = mkdtempSync(join(tmpdir(), "orbit-rag-"));
@@ -222,9 +222,9 @@ export function test() {
       const fs = await import("fs");
       const path = await import("path");
 
-      const orbitDir = path.join(tempCwd, ".orbit");
-      if (!fs.existsSync(orbitDir)) {
-        fs.mkdirSync(orbitDir, { recursive: true });
+      const cobunDir = path.join(tempCwd, ".cobun");
+      if (!fs.existsSync(cobunDir)) {
+        fs.mkdirSync(cobunDir, { recursive: true });
       }
 
       // 1. Mock symbols.json
@@ -236,7 +236,7 @@ export function test() {
         },
       };
       fs.writeFileSync(
-        path.join(orbitDir, "symbols.json"),
+        path.join(cobunDir, "symbols.json"),
         JSON.stringify(indexData),
         "utf8",
       );
@@ -272,7 +272,7 @@ export function exec() {
       // Cleanup
       try {
         fs.unlinkSync(path.join(tempCwd, "src/caller.ts"));
-        fs.unlinkSync(path.join(orbitDir, "symbols.json"));
+        fs.unlinkSync(path.join(cobunDir, "symbols.json"));
       } catch {
         // ignore
       }
@@ -282,9 +282,9 @@ export function exec() {
       const fs = await import("fs");
       const path = await import("path");
 
-      const orbitDir = path.join(tempCwd, ".orbit");
-      if (!fs.existsSync(orbitDir)) {
-        fs.mkdirSync(orbitDir, { recursive: true });
+      const cobunDir = path.join(tempCwd, ".cobun");
+      if (!fs.existsSync(cobunDir)) {
+        fs.mkdirSync(cobunDir, { recursive: true });
       }
 
       const indexData = {
@@ -295,7 +295,7 @@ export function exec() {
         },
       };
       fs.writeFileSync(
-        path.join(orbitDir, "symbols.json"),
+        path.join(cobunDir, "symbols.json"),
         JSON.stringify(indexData),
         "utf8",
       );
@@ -331,7 +331,7 @@ const a = new List<string>();
       // Cleanup
       try {
         fs.unlinkSync(path.join(tempCwd, "src/caller.ts"));
-        fs.unlinkSync(path.join(orbitDir, "symbols.json"));
+        fs.unlinkSync(path.join(cobunDir, "symbols.json"));
       } catch {
         // ignore
       }
@@ -356,7 +356,7 @@ const a = new List<string>();
       await storeA.addDocuments([doc]);
 
       // Verify header is written
-      const dbFile = join(storePath, ".orbit", "vector_store.json");
+      const dbFile = join(storePath, ".cobun", "vector_store.json");
       expect(fs.existsSync(dbFile)).toBe(true);
       const raw = fs.readFileSync(dbFile, "utf8");
       const parsed = JSON.parse(raw);
@@ -389,17 +389,17 @@ const a = new List<string>();
 
   describe("Cache and workspace boundaries", () => {
     it("rejects unsafe cache names", () => {
-      expect(() => getOrbitCachePath(tempCwd, "../escape.json")).toThrow(
-        "Invalid Orbit cache file name",
+      expect(() => getCoBunCachePath(tempCwd, "../escape.json")).toThrow(
+        "Invalid CoBun cache file name",
       );
     });
 
     it("discards malformed vector and lexical cache payloads", async () => {
       const root = join(tempCwd, `invalid-cache-${Date.now()}`);
-      const orbitDir = join(root, ".orbit");
-      mkdirSync(orbitDir, { recursive: true });
+      const cobunDir = join(root, ".cobun");
+      mkdirSync(cobunDir, { recursive: true });
       writeFileSync(
-        join(orbitDir, "vector_store.json"),
+        join(cobunDir, "vector_store.json"),
         JSON.stringify({
           header: null,
           documents: [
@@ -417,7 +417,7 @@ const a = new List<string>();
         "utf8",
       );
       writeFileSync(
-        join(orbitDir, "bm25_store.json"),
+        join(cobunDir, "bm25_store.json"),
         JSON.stringify({
           docs: {
             bad: {
@@ -442,10 +442,10 @@ const a = new List<string>();
     it("does not follow forged symbol-index paths outside the workspace", async () => {
       const parent = join(tempCwd, `reference-boundary-${Date.now()}`);
       const root = join(parent, "workspace");
-      mkdirSync(join(root, ".orbit"), { recursive: true });
+      mkdirSync(join(root, ".cobun"), { recursive: true });
       writeFileSync(join(parent, "outside.ts"), "outsideSecret();", "utf8");
       writeFileSync(
-        join(root, ".orbit", "symbols.json"),
+        join(root, ".cobun", "symbols.json"),
         JSON.stringify({ files: { "../outside.ts": {} } }),
         "utf8",
       );

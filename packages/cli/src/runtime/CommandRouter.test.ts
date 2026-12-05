@@ -7,17 +7,17 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 
-import { Prompt } from "@orbit-build/tui";
-import { AgentLoop, type AgentLoopRunOutcome } from "@orbit-build/core";
-import { applyPermissionModePreset, ConfigSchema } from "@orbit-build/config";
+import { Prompt } from "@cobun-oven/tui";
+import { AgentLoop, type AgentLoopRunOutcome } from "@cobun-oven/core";
+import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import { runUpdate } from "../commands/update.js";
-import { stopOrbitWebUi } from "./webui/index.js";
+import { stopCoBunWebUi } from "./webui/index.js";
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { execFileSync } from "child_process";
-import { AgentRunStore, SessionManager } from "@orbit-build/session";
+import { AgentRunStore, SessionManager } from "@cobun-oven/session";
 
 const launch = vi.fn<typeof import("./webui/WebUiBrowserLauncher.js").openAuthenticatedWebUi>();
 await mockModule(import.meta.resolve("./webui/WebUiBrowserLauncher.js"), async (loadOriginal) => ({
@@ -123,7 +123,7 @@ describe("CommandRouter Unit Tests", () => {
     }
   });
 
-  it("includes the Orbit Web UI command in built-in slash commands", () => {
+  it("includes the CoBun Web UI command in built-in slash commands", () => {
     expect(BUILTIN_SLASH_COMMANDS).toContain("/webui");
     expect(BUILTIN_SLASH_COMMANDS).toContain("/language");
   });
@@ -256,7 +256,7 @@ describe("CommandRouter Unit Tests", () => {
       const response = await fetch(new URL("/", authenticatedUrl));
       expect(response.status).toBe(200);
     } finally {
-      await stopOrbitWebUi();
+      await stopCoBunWebUi();
     }
   });
 
@@ -291,7 +291,7 @@ describe("CommandRouter Unit Tests", () => {
     );
   });
 
-  it("routes /update to the Orbit CLI updater", async () => {
+  it("routes /update to the CoBun CLI updater", async () => {
     const updateOrbit = vi.fn(
       async (
         ...args: Parameters<typeof runUpdate>
@@ -314,8 +314,8 @@ describe("CommandRouter Unit Tests", () => {
       ...mockTui,
       stop: vi.fn(),
       start: vi.fn(),
-      setOrbitUpdateAvailable: vi.fn(),
-      setOrbitRestartRequired: vi.fn(),
+      setCoBunUpdateAvailable: vi.fn(),
+      setCoBunRestartRequired: vi.fn(),
     };
     const router = new CommandRouter(
       process.cwd(),
@@ -341,8 +341,8 @@ describe("CommandRouter Unit Tests", () => {
     expect(updateOrbit).toHaveBeenCalledOnce();
     expect(tui.stop).toHaveBeenCalledOnce();
     expect(tui.start).toHaveBeenCalledOnce();
-    expect(tui.setOrbitUpdateAvailable).toHaveBeenCalledWith(false);
-    expect(tui.setOrbitRestartRequired).toHaveBeenCalledWith(true);
+    expect(tui.setCoBunUpdateAvailable).toHaveBeenCalledWith(false);
+    expect(tui.setCoBunRestartRequired).toHaveBeenCalledWith(true);
   });
 
   it("keeps Web UI /update non-blocking and check-only", async () => {
@@ -644,7 +644,7 @@ describe("CommandRouter Unit Tests", () => {
     store.initialize();
     const persistedSession = new SessionManager(
       cwd,
-      ".orbit/agent-sessions",
+      ".cobun/agent-sessions",
     ).startNewSession("openai", "coder-model");
     const run = store.createRun({
       task: "Recover delegated work",
@@ -1800,7 +1800,7 @@ describe("CommandRouter Unit Tests", () => {
       execFileSync("git", ["config", "user.email", "orbit@example.invalid"], {
         cwd,
       });
-      execFileSync("git", ["config", "user.name", "Orbit Test"], { cwd });
+      execFileSync("git", ["config", "user.name", "CoBun Test"], { cwd });
       execFileSync("git", ["config", "commit.gpgSign", "false"], { cwd });
       execFileSync("git", ["config", "core.hooksPath", ".git/no-hooks"], {
         cwd,
@@ -1894,9 +1894,9 @@ describe("CommandRouter Unit Tests", () => {
   it("returns expanded custom-command text to the agent caller", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-command-router-"));
     try {
-      mkdirSync(join(cwd, ".orbit", "commands"), { recursive: true });
+      mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
       writeFileSync(
-        join(cwd, ".orbit", "commands", "math-draft.md"),
+        join(cwd, ".cobun", "commands", "math-draft.md"),
         "Use $cumcm-draft to process $ARGUMENTS.",
         "utf8",
       );
@@ -1933,7 +1933,7 @@ describe("CommandRouter Unit Tests", () => {
     async (problem) => {
       const cwd = mkdtempSync(join(tmpdir(), "orbit-router-preflight-"));
       try {
-        mkdirSync(join(cwd, ".orbit", "commands"), { recursive: true });
+        mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
         mkdirSync(join(cwd, ".agents", "skills", "review"), {
           recursive: true,
         });
@@ -1942,7 +1942,7 @@ describe("CommandRouter Unit Tests", () => {
           "---\nname: review\ndescription: Review code.\n---\nInspect safely.",
         );
         writeFileSync(
-          join(cwd, ".orbit", "commands", "preflight.md"),
+          join(cwd, ".cobun", "commands", "preflight.md"),
           `---\nskills: [${problem === "missing" ? "missing" : "review"}]\n---\nReview $1.`,
         );
         const config = ConfigSchema.parse({

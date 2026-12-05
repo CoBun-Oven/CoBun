@@ -1,7 +1,8 @@
+import { dataPath } from "@cobun-oven/shared";
 import { join } from "path";
 import { homedir } from "os";
 import { z } from "zod";
-import { readBoundedRegularFile, replacePrivateFileAtomically } from "@orbit-build/shared";
+import { readBoundedRegularFile, replacePrivateFileAtomically } from "@cobun-oven/shared";
 
 const INPUT_HISTORY_MAX_BYTES = 1_048_576;
 const INPUT_HISTORY_MAX_ENTRIES = 500;
@@ -13,7 +14,7 @@ const inputHistorySchema = z
 /** Persists submitted TUI inputs independently from terminal lifecycle state. */
 export class InputHistoryStore {
   public constructor(
-    private readonly filePath = join(homedir(), ".orbit", "input_history.json"),
+    private readonly filePath = dataPath(homedir(), "input_history.json"),
   ) {}
 
   /** Loads validated history, degrading to an empty list for missing/corrupt data. */

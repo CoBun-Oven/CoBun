@@ -1,7 +1,7 @@
-import type { OrbitConfig } from "./schema.js";
+import type { CoBunConfig } from "./schema.js";
 import { validateManagedRuntimeChange } from "./ManagedPolicy.js";
 
-export type PermissionMode = OrbitConfig["permissions"]["mode"];
+export type PermissionMode = CoBunConfig["permissions"]["mode"];
 
 export interface PermissionModePresetResult {
   ok: boolean;
@@ -13,7 +13,7 @@ export interface PermissionModePresetResult {
  * stale state from the previously selected mode.
  */
 export function applyPermissionModePreset(
-  config: OrbitConfig,
+  config: CoBunConfig,
   mode: PermissionMode,
 ): PermissionModePresetResult {
   const fullAccess = mode === "auto";
@@ -34,7 +34,7 @@ export function applyPermissionModePreset(
 }
 
 /** True only when Auto has its complete unrestricted Full Access preset. */
-export function isFullAccessEnabled(config: OrbitConfig): boolean {
+export function isFullAccessEnabled(config: CoBunConfig): boolean {
   return (
     config.permissions.mode === "auto"
     && config.permissions.allowRead

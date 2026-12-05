@@ -1,3 +1,4 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { createHash } from "crypto";
 import picocolors from "picocolors";
 import { z } from "zod";
@@ -5,7 +6,7 @@ import {
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 const MAX_PROVIDER_BENCHMARK_BYTES = 2 * 1024 * 1024;
 
@@ -64,7 +65,7 @@ const ProviderBenchmarkStoreSchema = z.object({
 });
 
 export function providerBenchmarkPath(cwd: string): string {
-  return resolveSafePath(cwd, ".orbit/provider-benchmarks.json");
+  return resolveSafePath(cwd, dataRelativePath(cwd, ".cobun/provider-benchmarks.json"));
 }
 
 export function benchmarkPromptHash(prompt: string): string {
@@ -128,7 +129,7 @@ export function formatProviderBenchmarkSummary(
 
   if (samples.length === 0) {
     return picocolors.gray(
-      "● Provider benchmark: no local samples yet. Run `orbit bench --repeat 3` to build a latency profile.",
+      "● Provider benchmark: no local samples yet. Run `cobun bench --repeat 3` to build a latency profile.",
     );
   }
 

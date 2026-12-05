@@ -1,6 +1,6 @@
-import { ConfigLoader } from "@orbit-build/config";
-import { AutocompleteEngine } from "@orbit-build/core";
-import { redactSecrets } from "@orbit-build/shared";
+import { ConfigLoader } from "@cobun-oven/config";
+import { AutocompleteEngine } from "@cobun-oven/core";
+import { redactSecrets } from "@cobun-oven/shared";
 import { z } from "zod";
 import { readCliVersion } from "../runtime/CliVersion.js";
 
@@ -196,7 +196,7 @@ function getPrefixSuffix(
 
 /** Run the stdio LSP bridge until the client exits or closes stdin. */
 export async function runLSPServer(cwd: string): Promise<void> {
-  console.error("[LSP] Starting Orbit LSP Server...");
+  console.error("[LSP] Starting CoBun LSP Server...");
 
   const config = ConfigLoader.loadSync(cwd);
   const version = readCliVersion();
@@ -235,12 +235,12 @@ export async function runLSPServer(cwd: string): Promise<void> {
                     triggerCharacters: [".", "(", "{", " ", ":", ","],
                   },
                 },
-                serverInfo: { name: "Orbit", version },
+                serverInfo: { name: "CoBun", version },
               },
             });
             break;
           case "initialized":
-            console.error("[LSP] Orbit Autocomplete Server fully initialized.");
+            console.error("[LSP] CoBun Autocomplete Server fully initialized.");
             break;
           case "textDocument/didOpen": {
             const params = DidOpenParamsSchema.parse(message.params);
@@ -292,7 +292,7 @@ export async function runLSPServer(cwd: string): Promise<void> {
                       + (trimmed.length > 40 ? "..." : ""),
                     kind: 15,
                     insertText: completion,
-                    detail: "Orbit Autocomplete",
+                    detail: "CoBun Autocomplete",
                     documentation: {
                       kind: "markdown",
                       value: `\`\`\`typescript\n${completion}\n\`\`\``,
@@ -323,7 +323,7 @@ export async function runLSPServer(cwd: string): Promise<void> {
           return;
         }
         console.error(`[LSP Error] ${safeError(error)}`);
-        sendError(message.id, -32603, "Internal Orbit LSP error.");
+        sendError(message.id, -32603, "Internal CoBun LSP error.");
       }
     };
 

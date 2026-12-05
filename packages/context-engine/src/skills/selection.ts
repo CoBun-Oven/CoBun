@@ -1,4 +1,4 @@
-import type { OrbitConfig } from "@orbit-build/config";
+import type { CoBunConfig } from "@cobun-oven/config";
 import {
   EXPLICIT_SCORE,
   MIN_AUTO_SCORE,
@@ -22,7 +22,7 @@ import { excludesSkill, invocationText } from "./invocation.js";
 export function selectSkills(
   skills: RegisteredSkill[],
   userQuery: string | undefined,
-  config: OrbitConfig["skills"],
+  config: CoBunConfig["skills"],
 ): ActiveSkill[] {
   const query = normalize(invocationText(userQuery || ""));
   if (!query || !config.enabled || config.maxActive <= 0) return [];
@@ -149,7 +149,7 @@ export interface SkillSelectionExplanation {
 export function explainSkillSelection(
   skills: RegisteredSkill[],
   query: string,
-  config: OrbitConfig["skills"],
+  config: CoBunConfig["skills"],
 ): SkillSelectionExplanation[] {
   const normalized = normalize(invocationText(query));
   const active = new Map(

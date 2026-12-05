@@ -1,10 +1,11 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, readdirSync, type Dirent } from "fs";
 import { basename, extname, join } from "path";
 import { homedir } from "os";
 import { fileURLToPath } from "url";
 import { parse } from "yaml";
 import { z } from "zod";
-import { isValidSkillName, readBoundedRegularFile } from "@orbit-build/shared";
+import { isValidSkillName, readBoundedRegularFile } from "@cobun-oven/shared";
 import { WorkflowStagesSchema, type WorkflowStage } from "../runtime/workflows/WorkflowSchema.js";
 
 export const CommandArgumentHintSchema = z.string().max(160);
@@ -132,7 +133,7 @@ function loadDirectory(
         const command = parseCommandFile(filePath, source);
         if (command) commands.push(command);
       } catch {
-        // A malformed optional command should not prevent Orbit from starting.
+        // A malformed optional command should not prevent CoBun from starting.
       }
     }
   }
@@ -177,12 +178,12 @@ export function loadCustomCommands(
   );
   mergeDirectory(
     merged,
-    join(userHome, ".orbit", "commands"),
+    dataPath(userHome, "commands"),
     "user",
     reserved,
   );
   mergeDirectory(merged, join(cwd, ".claude", "commands"), "project", reserved);
-  mergeDirectory(merged, join(cwd, ".orbit", "commands"), "project", reserved);
+  mergeDirectory(merged, dataPath(cwd, "commands"), "project", reserved);
 
   return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -11,7 +11,7 @@ import {
   StreamableHttpMCPClient,
   type McpOAuthTokenStore,
 } from "./StreamableHttpMCPClient.js";
-import { CredentialsManager } from "@orbit-build/config";
+import { CredentialsManager } from "@cobun-oven/config";
 import { createMcpTokenStore, mcpRefreshTokenKey } from "./McpTokenStore.js";
 
 describe("StreamableHttpMCPClient", () => {
@@ -726,7 +726,7 @@ describe("StreamableHttpMCPClient", () => {
     );
     try {
       await expect(client.start()).rejects.toThrow(
-        /orbit mcp login needs-login/,
+        /cobun mcp login needs-login/,
       );
     } finally {
       await client.stop();

@@ -1,6 +1,6 @@
 // Safari injects this script in the isolated world of the explicitly selected tab.
 (() => {
-  if (globalThis.orbitSafariHandoff) return;
+  if (globalThis.cobunSafariHandoff) return;
   const lifetime = 10 * 60_000;
   const documentId = crypto.randomUUID();
   let form;
@@ -11,7 +11,7 @@
 
   function destination(input) {
     if (!input || input.getAttribute("aria-busy") === "true") throw Error("chatChanged");
-    return input.dataset.orbitDraftTarget
+    return input.dataset.cobunDraftTarget
       || document.querySelector(".recent-session[aria-current=page]")?.dataset.sessionId;
   }
 
@@ -143,7 +143,7 @@
     throw Error("reply");
   }
 
-  globalThis.orbitSafariHandoff = true;
+  globalThis.cobunSafariHandoff = true;
   browser.runtime.onMessage.addListener((msg, sender) => {
     if (sender.id !== browser.runtime.id || !msg || msg.channel !== "orbit-safari") return;
     return Promise.resolve().then(() => {

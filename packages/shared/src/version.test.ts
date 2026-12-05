@@ -30,7 +30,7 @@ describe("readRuntimePackageVersion", () => {
         readRuntimePackageVersion(
           pathToFileURL(join(root, "dist", "index.js")),
         )
-      ).toThrow("Unable to read the Orbit package version");
+      ).toThrow("Unable to read the CoBun package version");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

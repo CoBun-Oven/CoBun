@@ -1,4 +1,4 @@
-export type OrbitErrorCode =
+export type CoBunErrorCode =
   | "CONFIG_NOT_FOUND"
   | "API_KEY_MISSING"
   | "MODEL_PROVIDER_ERROR"
@@ -15,22 +15,22 @@ export type OrbitErrorCode =
   | "CHECKPOINT_FAILED"
   | "ROLLBACK_CONFLICT";
 
-export interface OrbitError {
-  code: OrbitErrorCode;
+export interface CoBunError {
+  code: CoBunErrorCode;
   message: string;
   cause?: unknown;
   recoverable?: boolean;
   suggestion?: string;
 }
 
-export class OrbitException extends Error {
-  public readonly code: OrbitErrorCode;
+export class CoBunException extends Error {
+  public readonly code: CoBunErrorCode;
   public readonly recoverable: boolean;
   public readonly suggestion?: string;
 
-  constructor(error: OrbitError) {
+  constructor(error: CoBunError) {
     super(error.message);
-    this.name = "OrbitException";
+    this.name = "CoBunException";
     this.code = error.code;
     this.recoverable = error.recoverable ?? false;
     this.suggestion = error.suggestion;
@@ -39,7 +39,7 @@ export class OrbitException extends Error {
     }
   }
 
-  toOrbitError(): OrbitError {
+  toCoBunError(): CoBunError {
     return {
       code: this.code,
       message: this.message,

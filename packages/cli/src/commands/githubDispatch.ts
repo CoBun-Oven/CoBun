@@ -4,7 +4,7 @@ import {
   redactSecrets,
   registerSecretForRedaction,
   unregisterSecretForRedaction,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { boundGithubText, githubHeaders } from "./githubReview.js";
 
 const MAX_INPUTS = 20;
@@ -176,7 +176,7 @@ export async function runGithubDispatch(
     write(
       options.json
         ? JSON.stringify(result, null, 2)
-        : `Orbit GitHub workflow dry-run: ${options.workflow} @ ${options.ref} · ${endpoint}`,
+        : `CoBun GitHub workflow dry-run: ${options.workflow} @ ${options.ref} · ${endpoint}`,
     );
     return result;
   }

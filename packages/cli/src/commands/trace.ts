@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "fs";
 import { dirname, resolve } from "path";
 import { randomUUID } from "crypto";
-import { SessionStore } from "@orbit-build/session";
-import { resolveSafePath } from "@orbit-build/shared";
+import { SessionStore } from "@cobun-oven/session";
+import { resolveSafePath } from "@cobun-oven/shared";
 import { z } from "zod";
 
 const TraceOptionsSchema = z.object({

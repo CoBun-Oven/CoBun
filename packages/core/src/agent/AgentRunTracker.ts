@@ -1,4 +1,4 @@
-import { AgentRunStore, type AgentRun, type DurableAgentState } from "@orbit-build/session";
+import { AgentRunStore, type AgentRun, type DurableAgentState } from "@cobun-oven/session";
 import type { AgentLoopRunOutcome } from "./AgentLoop.js";
 import { normalizeAgentOwnershipScope } from "./AgentOwnership.js";
 

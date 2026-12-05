@@ -1,4 +1,4 @@
-import { readBoundedRegularFile, resolveSafePath } from "@orbit-build/shared";
+import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 
 const MAX_SUMMARIZED_FILE_BYTES = 2 * 1024 * 1024;
 

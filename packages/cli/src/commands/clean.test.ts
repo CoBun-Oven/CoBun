@@ -34,7 +34,7 @@ describe("runClean", () => {
     );
 
     expect(result.applied).toBe(false);
-    expect(existsSync(join(project, ".orbit"))).toBe(true);
+    expect(existsSync(join(project, ".cobun"))).toBe(true);
     expect(write.mock.calls.flat().join("\n")).toContain("cleanup preview");
   });
 
@@ -47,7 +47,7 @@ describe("runClean", () => {
         { homeDirectory: home, interactive: false, write: vi.fn() },
       ),
     ).rejects.toThrow("--yes");
-    expect(existsSync(join(home, ".orbit"))).toBe(true);
+    expect(existsSync(join(home, ".cobun"))).toBe(true);
   });
 
   it("applies all scopes with --yes and emits one JSON result", async () => {
@@ -71,9 +71,9 @@ describe("runClean", () => {
       schemaVersion: 1,
       applied: true,
     });
-    expect(existsSync(join(home, ".orbit"))).toBe(false);
-    expect(existsSync(join(project, ".orbit"))).toBe(false);
-    expect(purgeUserCredentials).toHaveBeenCalledWith(join(home, ".orbit"));
+    expect(existsSync(join(home, ".cobun"))).toBe(false);
+    expect(existsSync(join(project, ".cobun"))).toBe(false);
+    expect(purgeUserCredentials).toHaveBeenCalledWith(join(home, ".cobun"));
   });
 
   it("uses JSON without --yes as a non-destructive preview", async () => {
@@ -91,7 +91,7 @@ describe("runClean", () => {
 
     expect(result.applied).toBe(false);
     expect(JSON.parse(output[0])).toMatchObject({ applied: false });
-    expect(existsSync(join(project, ".orbit"))).toBe(true);
+    expect(existsSync(join(project, ".cobun"))).toBe(true);
   });
 });
 
@@ -100,9 +100,9 @@ function createFixture(): { home: string; project: string } {
   temporaryPaths.push(root);
   const home = join(root, "home");
   const project = join(root, "project");
-  mkdirSync(join(home, ".orbit"), { recursive: true });
-  mkdirSync(join(project, ".orbit", "sessions"), { recursive: true });
-  writeFileSync(join(home, ".orbit", "providers.json"), "{}");
-  writeFileSync(join(project, ".orbit", "sessions", "chat.json"), "{}");
+  mkdirSync(join(home, ".cobun"), { recursive: true });
+  mkdirSync(join(project, ".cobun", "sessions"), { recursive: true });
+  writeFileSync(join(home, ".cobun", "providers.json"), "{}");
+  writeFileSync(join(project, ".cobun", "sessions", "chat.json"), "{}");
   return { home, project };
 }

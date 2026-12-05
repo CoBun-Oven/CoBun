@@ -1,4 +1,4 @@
-import type { OrbitConfig } from "@orbit-build/config";
+import type { CoBunConfig } from "@cobun-oven/config";
 import {
   isProviderError,
   projectModelInputTokens,
@@ -6,14 +6,14 @@ import {
   type ModelEvent,
   type ModelProvider,
   type TokenUsage,
-} from "@orbit-build/model-providers";
+} from "@cobun-oven/model-providers";
 import { AgentLoopExecutionError } from "./AgentRunOutcome.js";
 import type { SessionUsageLedger } from "./SessionUsageLedger.js";
 
 interface ModelRequestPolicy {
   ledger: SessionUsageLedger;
   budgetLimit: number;
-  pricing: OrbitConfig["pricing"][string] | undefined;
+  pricing: CoBunConfig["pricing"][string] | undefined;
   publishCost: (cost: number) => void;
 }
 

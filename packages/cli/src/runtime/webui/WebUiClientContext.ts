@@ -183,7 +183,7 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
     }
     if (elements.inspector.classList.contains('is-open')) setInspector(false);
     showConversation();
-    document.dispatchEvent(new Event('orbit:surface-change'));
+    document.dispatchEvent(new Event('cobun:surface-change'));
     contextPickerReturnFocus = document.activeElement;
     elements.contextPicker.hidden = false;
     elements.contextPicker.setAttribute('aria-hidden', 'false');

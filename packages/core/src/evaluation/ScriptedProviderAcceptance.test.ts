@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
-import { resolveSafePath } from "@orbit-build/shared";
+import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import { resolveSafePath } from "@cobun-oven/shared";
 import { AgentLoop, type UserInteraction } from "../agent/AgentLoop.js";
 import { OfflineAgentFixtureSchema, type OfflineAgentFixture } from "./OfflineAgentFixture.js";
 import { ScriptedModelProvider } from "./ScriptedModelProvider.js";
@@ -100,7 +100,7 @@ function materializeWorkspace(cwd: string, fixture: OfflineAgentFixture): void {
   }
 }
 
-function config(providerId: string): OrbitConfig {
+function config(providerId: string): CoBunConfig {
   return {
     ...DEFAULT_CONFIG,
     name: "scripted-provider-acceptance",

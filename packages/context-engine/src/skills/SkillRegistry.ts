@@ -1,6 +1,6 @@
 import { dirname } from "path";
-import { readBoundedRegularFile } from "@orbit-build/shared";
-import type { OrbitConfig } from "@orbit-build/config";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
+import type { CoBunConfig } from "@cobun-oven/config";
 import { MAX_SKILL_FILE_BYTES } from "./constants.js";
 import { findSkillFiles, normalizePath, resolveSkillDirectories } from "./discovery.js";
 import { parseSkillFile } from "./parser.js";
@@ -15,7 +15,7 @@ import type { RegisteredSkill, SkillCatalog, SkillDiagnostic } from "./types.js"
  */
 export async function discoverSkills(
   cwd: string,
-  config: OrbitConfig["skills"],
+  config: CoBunConfig["skills"],
 ): Promise<SkillCatalog> {
   const directories = resolveSkillDirectories(cwd, config.directories);
   const diagnostics: SkillDiagnostic[] = [];

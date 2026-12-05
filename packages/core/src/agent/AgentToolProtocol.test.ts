@@ -116,7 +116,7 @@ describe("parseTextToolCalls", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("does not double-report Orbit XML-format calls", () => {
+  it("does not double-report CoBun XML-format calls", () => {
     const text = '<tool_call name="grep">\n  <pattern>TODO</pattern>\n</tool_call>';
     // The XML parser owns this format; the text parser must not match it.
     expect(parseXMLToolCalls(text)).toHaveLength(1);

@@ -1,8 +1,8 @@
 import { createHash, createPublicKey, verify as verifySignature } from "crypto";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import type { OrbitConfig } from "./schema.js";
-import { canonicalJsonStringify, readBoundedRegularFile } from "@orbit-build/shared";
+import type { CoBunConfig } from "./schema.js";
+import { canonicalJsonStringify, readBoundedRegularFile } from "@cobun-oven/shared";
 
 const MAX_MANAGED_POLICY_BYTES = 1024 * 1024;
 
@@ -198,9 +198,9 @@ function isManagedPolicyBundle(value: unknown): value is ManagedPolicyBundle {
 
 /** Apply policy last so project, environment, and CLI flags cannot weaken it. */
 export function applyManagedPolicy(
-  source: OrbitConfig,
+  source: CoBunConfig,
   policy: ManagedPolicy,
-): OrbitConfig {
+): CoBunConfig {
   const config = structuredClone(source);
   let effectiveAllowedProviders = policy.allowedProviders;
   if (policy.allowedProviders?.length) {
@@ -290,7 +290,7 @@ export function applyManagedPolicy(
   if (policy.disableExternalAgents) config.externalAgents = {};
   if (policy.disableExtensionHooks && config.hooks.lifecycle) {
     for (const event of Object.keys(config.hooks.lifecycle) as Array<
-      keyof NonNullable<OrbitConfig["hooks"]["lifecycle"]>
+      keyof NonNullable<CoBunConfig["hooks"]["lifecycle"]>
     >) {
       const hooks = config.hooks.lifecycle[event];
       if (!hooks) continue;
@@ -349,11 +349,11 @@ export function applyManagedPolicy(
 
 /** Return an actionable reason when a live setting would weaken managed policy. */
 export function validateManagedRuntimeChange(
-  config: OrbitConfig,
+  config: CoBunConfig,
   change: {
     provider?: string;
     model?: string;
-    permissionMode?: OrbitConfig["permissions"]["mode"];
+    permissionMode?: CoBunConfig["permissions"]["mode"];
     requireWriteApproval?: boolean;
     requireBashApproval?: boolean;
     webSearchEnabled?: boolean;
@@ -404,6 +404,6 @@ export function validateManagedRuntimeChange(
   return undefined;
 }
 
-function permissionRank(mode: OrbitConfig["permissions"]["mode"]): number {
+function permissionRank(mode: CoBunConfig["permissions"]["mode"]): number {
   return { auto: 0, normal: 1, strict: 2, plan: 3 }[mode];
 }

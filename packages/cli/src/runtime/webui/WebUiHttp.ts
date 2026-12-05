@@ -108,7 +108,7 @@ export function bootstrapWebSession(res: ServerResponse, token: string): void {
 }
 
 function createWebSessionCookie(token: string): string {
-  return `orbit_web_token=${
+  return `cobun_web_token=${
     encodeURIComponent(token)
   }; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400`;
 }

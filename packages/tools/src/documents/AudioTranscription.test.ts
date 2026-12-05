@@ -22,7 +22,7 @@ describe("AudioTranscriptionTool", () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-transcription-"));
     roots.push(cwd);
     writeFileSync(join(cwd, "voice.wav"), Buffer.from("RIFFfake"));
-    vi.stubEnv("ORBIT_WHISPER_PATH", "C:/missing/whisper.exe");
+    vi.stubEnv("COBUN_WHISPER_PATH", "C:/missing/whisper.exe");
     const result = await new AudioTranscriptionTool().execute(
       { path: "voice.wav" },
       { cwd, sessionId: "test" },

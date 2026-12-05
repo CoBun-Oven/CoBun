@@ -1,7 +1,7 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { readFileSync } from "fs";
 import { EventBus } from "./EventBus.js";
-import { OrbitEventEnvelopeSchema } from "./EventSchema.js";
+import { CoBunEventEnvelopeSchema } from "./EventSchema.js";
 
 describe("EventBus", () => {
   it("isolates concurrent asynchronous runs and restores nested ownership", async () => {
@@ -29,7 +29,7 @@ describe("EventBus", () => {
       ),
     );
     for (const value of received) {
-      const event = OrbitEventEnvelopeSchema.parse(value);
+      const event = CoBunEventEnvelopeSchema.parse(value);
       expect(event.type).toBe("model_delta");
       if (event.type === "model_delta")
         expect(event.context?.sessionId).toBe(event.payload.text);
@@ -47,7 +47,7 @@ describe("EventBus", () => {
       ),
     ) as unknown;
 
-    expect(OrbitEventEnvelopeSchema.parse(fixture)).toMatchObject({
+    expect(CoBunEventEnvelopeSchema.parse(fixture)).toMatchObject({
       schemaVersion: 1,
       eventId: "fixture:1",
       type: "info",

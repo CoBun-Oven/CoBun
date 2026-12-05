@@ -1,4 +1,4 @@
-import { CredentialsManager } from "@orbit-build/config";
+import { CredentialsManager } from "@cobun-oven/config";
 import { createHash } from "node:crypto";
 import type { McpOAuthTokenStore } from "./StreamableHttpMCPClient.js";
 

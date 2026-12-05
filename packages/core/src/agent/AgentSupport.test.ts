@@ -74,7 +74,7 @@ after
       "Error: failed\n    at user (src/app.ts:1:1)\n    at lib (node_modules/pkg/index.js:1:1)\nnext",
     );
     expect(cleaned).toContain("skipped 1 internal/library stack frames");
-    expect(isValidPackageName("@orbit-build/core")).toBe(true);
+    expect(isValidPackageName("@cobun-oven/core")).toBe(true);
     expect(isValidPackageName("core; rm -rf /")).toBe(false);
   });
 

@@ -13,7 +13,7 @@ import {
 } from "fs";
 import { randomUUID } from "crypto";
 import { dirname } from "path";
-import { readBoundedRegularFileBuffer, resolveSafePath } from "@orbit-build/shared";
+import { readBoundedRegularFileBuffer, resolveSafePath } from "@cobun-oven/shared";
 import { Checkpoint, FileBackup } from "./types.js";
 
 const ROLLBACK_FILE_MAX_BYTES = 16 * 1024 * 1024;
@@ -157,7 +157,7 @@ export class RollbackManager {
    * target intact instead of exposing a truncated source file.
    */
   private replaceFileAtomically(path: string, content: string | Buffer): void {
-    const temporaryPath = `${path}.orbit-rollback-${process.pid}-${randomUUID()}.tmp`;
+    const temporaryPath = `${path}.cobun-rollback-${process.pid}-${randomUUID()}.tmp`;
     const existingMode = existsSync(path) ? statSync(path).mode : undefined;
     let descriptor: number | undefined;
     try {

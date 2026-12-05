@@ -23,7 +23,7 @@ function storage(keys: string[]) {
 }
 
 describe("Safari storage cleanup", () => {
-  it("visits both confirmed origins, clears only Orbit keys and expires its exact cookie", async () => {
+  it("visits both confirmed origins, clears only CoBun keys and expires its exact cookie", async () => {
     const ports = [await freePort(), await freePort()];
     let visited = 0;
     await clearWebUiStorage(ports, {
@@ -76,7 +76,7 @@ describe("Safari storage cleanup", () => {
                 headers: { ...options.headers, Origin: current.origin },
               });
               if (path === "/authorize")
-                expect(response.headers.get("set-cookie")).toMatch(/^orbit_web_token=;.*Max-Age=0/);
+                expect(response.headers.get("set-cookie")).toMatch(/^cobun_web_token=;.*Max-Age=0/);
               return response;
             },
             navigator: { language: "en" },

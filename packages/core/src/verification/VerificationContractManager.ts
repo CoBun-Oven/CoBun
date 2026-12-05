@@ -1,17 +1,17 @@
+import { dataPath } from "@cobun-oven/shared";
 import { z } from "zod";
 import fs from "fs";
-import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { eventBus } from "../events/EventBus.js";
-import { CheckpointManager } from "@orbit-build/sandbox";
+import { CheckpointManager } from "@cobun-oven/sandbox";
 import {
   LogTruncator,
   HIDDEN_CHILD_PROCESS_OPTIONS,
   readBoundedRegularFile,
   redactSecrets,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 import type { ProjectCommandRunner } from "../agent/ProjectCommandExecutor.js";
 const execFilePromise = promisify(execFile);
@@ -64,7 +64,7 @@ export class VerificationContractManager {
   }
 
   private loadContract(): void {
-    const contractPath = path.join(this.cwd, ".orbit", "verification.json");
+    const contractPath = dataPath(this.cwd, "verification.json");
     if (fs.existsSync(contractPath)) {
       try {
         const content = readBoundedRegularFile(
@@ -170,7 +170,7 @@ export class VerificationContractManager {
             if (record.length < 4) continue;
             const status = record.slice(0, 2);
             const file = record.slice(3).replace(/\\/g, "/");
-            if (file && !file.startsWith(".orbit/") && file !== ".orbit") {
+            if (file && !file.startsWith(".cobun/") && file !== ".cobun") {
               modifiedFiles.push(file);
             }
             if (/[RC]/.test(status)) index++;

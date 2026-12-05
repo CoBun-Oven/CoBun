@@ -1,8 +1,8 @@
-import type { OrbitConfig } from "@orbit-build/config";
-import { PermissionEngine } from "@orbit-build/permissions";
-import { Prompt } from "@orbit-build/tui";
+import type { CoBunConfig } from "@cobun-oven/config";
+import { PermissionEngine } from "@cobun-oven/permissions";
+import { Prompt } from "@cobun-oven/tui";
 import picocolors from "picocolors";
-import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@orbit-build/shared";
+import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
 import { HANDLED_COMMAND, type CommandHandlerResult } from "./CommandHandlerTypes.js";
 
 interface ShellTui {
@@ -23,7 +23,7 @@ interface ShellExecutionResult {
 
 export interface ShellCommandDependencies {
   cwd: string;
-  config: OrbitConfig;
+  config: CoBunConfig;
   loop: unknown;
   tui: ShellTui;
   useFullscreenTui: boolean;
@@ -137,7 +137,7 @@ export async function handleShellCommand(
         ),
     );
     await prompt.askText(
-      isZh ? "按 Enter 键返回 Orbit..." : "Press Enter to return to Orbit...",
+      isZh ? "按 Enter 键返回 CoBun..." : "Press Enter to return to CoBun...",
     );
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

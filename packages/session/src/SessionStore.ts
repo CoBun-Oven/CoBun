@@ -1,3 +1,4 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { createHash, randomUUID } from "crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import {
@@ -19,7 +20,7 @@ import {
   generateId,
   readBoundedRegularFile,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import {
   readValidatedSessionSnapshot as readValidatedSnapshot,
   type SessionSnapshotSchema as SnapshotSchema,
@@ -292,7 +293,7 @@ export class SessionStore {
     { mtimeMs: number; size: number; events: SessionEvent[] }
   >();
 
-  constructor(cwd: string, sessionRootPath = ".orbit/sessions") {
+  constructor(cwd: string, sessionRootPath = dataRelativePath(cwd, ".cobun/sessions")) {
     this.cwd = resolve(cwd);
     this.sessionRootPath = sessionRootPath.trim();
   }
@@ -306,7 +307,7 @@ export class SessionStore {
     const session = SessionSchema.parse({
       id,
       cwd: this.cwd,
-      title: "New Orbit Session",
+      title: "New CoBun Session",
       status: "active",
       createdAt: now,
       updatedAt: now,
@@ -376,7 +377,7 @@ export class SessionStore {
         else if (
           options.strict && (id.startsWith("sess_") || existsSync(join(root, id, "session.json")))
         ) {
-          throw new Error(`Could not verify Orbit chat: ${join(root, id)}`);
+          throw new Error(`Could not verify CoBun chat: ${join(root, id)}`);
         }
       }
       return sessions.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -556,7 +557,7 @@ export class SessionStore {
     options: { includeHistory?: boolean } = {},
   ): SessionTraceBundle {
     const session = this.getSession(sessionId);
-    if (!session) throw new Error(`Orbit session not found: ${sessionId}`);
+    if (!session) throw new Error(`CoBun session not found: ${sessionId}`);
     const plan = this.getTaskPlan(sessionId);
     const journal = this.getRunJournal(sessionId);
     const toolCalls = this.readToolCalls(sessionId).map((record) => ({
@@ -902,18 +903,18 @@ export class SessionStore {
         throw error;
       }
     }
-    throw new Error("Unable to allocate a unique Orbit session id.");
+    throw new Error("Unable to allocate a unique CoBun session id.");
   }
 
   private resolveSessionRoot(): string {
     const sessionRoot = resolveSafePath(this.cwd, this.sessionRootPath);
     if (sessionRoot === this.cwd) {
-      throw new Error("Orbit session root cannot be the workspace root.");
+      throw new Error("CoBun session root cannot be the workspace root.");
     }
     if (existsSync(sessionRoot)) {
       const rootStats = lstatSync(sessionRoot);
       if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
-        throw new Error("Orbit session root must be a real directory.");
+        throw new Error("CoBun session root must be a real directory.");
       }
     }
     return sessionRoot;

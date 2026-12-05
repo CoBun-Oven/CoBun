@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { findWorkspaceFiles, isWorkspaceRelativeGlob, toRootRelativePath } from "./safeGlob.js";
 import { parseSkillUri, resolveSkillRoot, skillResourceUri } from "./skillPaths.js";
 import { resolveToolPath } from "./toolPaths.js";
@@ -15,7 +15,7 @@ export const GlobInputSchema = z.object({
 
 export type GlobInput = z.infer<typeof GlobInputSchema>;
 
-export class GlobTool implements OrbitTool<GlobInput, string[]> {
+export class GlobTool implements CoBunTool<GlobInput, string[]> {
   name = "glob";
   description =
     "Find files matching a relative glob in the project, a selected host directory when unrestricted Full Access is active, or an active skill:// resource, with a configurable bounded result count.";

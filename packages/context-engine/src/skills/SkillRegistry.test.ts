@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
-import { ConfigSchema } from "@orbit-build/config";
+import { ConfigSchema } from "@cobun-oven/config";
 import { discoverSkills } from "./SkillRegistry.js";
 import { selectSkills } from "./selection.js";
 import { resolveSkillDirectories } from "./discovery.js";
@@ -33,12 +33,12 @@ describe("SkillRegistry", () => {
 
   function config() {
     return ConfigSchema.parse({
-      skills: { directories: [".orbit/skills"], maxSkillBytes: 512 },
+      skills: { directories: [".cobun/skills"], maxSkillBytes: 512 },
     }).skills;
   }
 
   it("parses CRLF YAML frontmatter and respects UTF-8 byte limits", async () => {
-    const directory = join(cwd, ".orbit", "skills", "web-design");
+    const directory = join(cwd, ".cobun", "skills", "web-design");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "SKILL.md"),
@@ -65,14 +65,14 @@ describe("SkillRegistry", () => {
 
   it("reports invalid and duplicate skills instead of silently ignoring them", async () => {
     for (const name of ["first", "second"]) {
-      const directory = join(cwd, ".orbit", "skills", name);
+      const directory = join(cwd, ".cobun", "skills", name);
       mkdirSync(directory, { recursive: true });
       writeFileSync(
         join(directory, "SKILL.md"),
         `---\nname: shared\ndescription: Shared workflow\n---\nUse it.\n`,
       );
     }
-    const invalid = join(cwd, ".orbit", "skills", "invalid");
+    const invalid = join(cwd, ".cobun", "skills", "invalid");
     mkdirSync(invalid, { recursive: true });
     writeFileSync(join(invalid, "SKILL.md"), "No frontmatter.");
 
@@ -87,7 +87,7 @@ describe("SkillRegistry", () => {
   });
 
   it("supports Chinese automatic matching and individual disabling", async () => {
-    const directory = join(cwd, ".orbit", "skills", "web-design");
+    const directory = join(cwd, ".cobun", "skills", "web-design");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "SKILL.md"),
@@ -107,7 +107,7 @@ describe("SkillRegistry", () => {
   });
 
   it("loads standard UI metadata and honors explicit-only policy", async () => {
-    const directory = join(cwd, ".orbit", "skills", "release");
+    const directory = join(cwd, ".cobun", "skills", "release");
     mkdirSync(join(directory, "agents"), { recursive: true });
     writeFileSync(
       join(directory, "SKILL.md"),
@@ -141,7 +141,7 @@ describe("SkillRegistry", () => {
   });
 
   it("quarantines malformed policy rather than implicitly enabling a draft", async () => {
-    const dir = join(cwd, ".orbit", "skills", "draft");
+    const dir = join(cwd, ".cobun", "skills", "draft");
     mkdirSync(join(dir, "agents"), { recursive: true });
     writeFileSync(
       join(dir, "SKILL.md"),
@@ -162,8 +162,8 @@ describe("SkillRegistry", () => {
   });
 
   it("bounds Skill and presentation files before parsing them", async () => {
-    const oversizedSkill = join(cwd, ".orbit", "skills", "oversized");
-    const validSkill = join(cwd, ".orbit", "skills", "valid");
+    const oversizedSkill = join(cwd, ".cobun", "skills", "oversized");
+    const validSkill = join(cwd, ".cobun", "skills", "valid");
     mkdirSync(join(validSkill, "agents"), { recursive: true });
     mkdirSync(oversizedSkill, { recursive: true });
     writeFileSync(
@@ -229,7 +229,7 @@ describe("SkillRegistry", () => {
   });
 
   it("honors disable-model-invocation from Claude-format frontmatter", async () => {
-    const directory = join(cwd, ".orbit", "skills", "deploy");
+    const directory = join(cwd, ".cobun", "skills", "deploy");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "SKILL.md"),
@@ -261,7 +261,7 @@ describe("SkillRegistry", () => {
         ["test-runner", "Configure the automated test runner"],
       ] as const
     ) {
-      const directory = join(cwd, ".orbit", "skills", name);
+      const directory = join(cwd, ".cobun", "skills", name);
       mkdirSync(directory, { recursive: true });
       writeFileSync(
         join(directory, "SKILL.md"),
@@ -277,7 +277,7 @@ describe("SkillRegistry", () => {
   });
 
   it("requires a minimum score before auto-activating a skill", async () => {
-    const directory = join(cwd, ".orbit", "skills", "gateway-tuning");
+    const directory = join(cwd, ".cobun", "skills", "gateway-tuning");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "SKILL.md"),
@@ -297,13 +297,13 @@ describe("SkillRegistry", () => {
   });
 
   it("does not activate workflow skills from one incidental generic term", async () => {
-    const directory = join(cwd, ".orbit", "skills", "orbit-skill-workflows");
+    const directory = join(cwd, ".cobun", "skills", "cobun-skill-workflows");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "SKILL.md"),
       [
         "---",
-        "name: orbit-skill-workflows",
+        "name: cobun-skill-workflows",
         "description: Create and revise reusable Skill workflows and slash commands",
         "---",
         "Package reusable expertise.",
@@ -323,19 +323,19 @@ describe("SkillRegistry", () => {
       selectSkills(catalog.skills, "create a reusable skill workflow", base),
     ).toHaveLength(1);
     expect(
-      selectSkills(catalog.skills, "use $orbit-skill-workflows", base),
+      selectSkills(catalog.skills, "use $cobun-skill-workflows", base),
     ).toHaveLength(1);
   });
 
   it("deduplicates configured directories on their resolved paths", async () => {
-    const directory = join(cwd, ".orbit", "skills", "single");
+    const directory = join(cwd, ".cobun", "skills", "single");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "SKILL.md"),
       "---\nname: single\ndescription: Exactly one copy\n---\nBody.\n",
     );
     const doubled = ConfigSchema.parse({
-      skills: { directories: [".orbit/skills", "./.orbit/skills"] },
+      skills: { directories: [".cobun/skills", "./.cobun/skills"] },
     }).skills;
 
     const catalog = await discoverSkills(cwd, doubled);
@@ -346,15 +346,15 @@ describe("SkillRegistry", () => {
 
   it("preserves case-distinct directories on case-sensitive platforms", () => {
     const resolved = resolveSkillDirectories(cwd, [
-      ".orbit/skills",
-      ".orbit/Skills",
+      ".cobun/skills",
+      ".cobun/Skills",
     ]);
 
     expect(resolved).toHaveLength(process.platform === "win32" ? 1 : 2);
   });
 
   it("bounds deeply nested discovery trees and reports the skipped branch", async () => {
-    let directory = join(cwd, ".orbit", "skills");
+    let directory = join(cwd, ".cobun", "skills");
     mkdirSync(directory, { recursive: true });
     for (let depth = 0; depth <= MAX_SKILL_DIRECTORY_DEPTH; depth += 1) {
       directory = join(directory, "nested");
@@ -378,7 +378,7 @@ describe("SkillRegistry", () => {
   });
 
   it("reports rather than silently dropping Skill files beyond the cap", async () => {
-    const root = join(cwd, ".orbit", "skills");
+    const root = join(cwd, ".cobun", "skills");
     for (let index = 0; index <= MAX_SKILL_FILES; index += 1) {
       const directory = join(root, `skill-${String(index).padStart(3, "0")}`);
       mkdirSync(directory, { recursive: true });
@@ -399,7 +399,7 @@ describe("SkillRegistry", () => {
     );
   });
 
-  it("discovers Orbit development Skills alongside additional project Skills", async () => {
+  it("discovers CoBun development Skills alongside additional project Skills", async () => {
     const repositoryRoot = resolve(
       dirname(fileURLToPath(import.meta.url)),
       "../../../..",
@@ -412,10 +412,10 @@ describe("SkillRegistry", () => {
 
     expect(catalog.diagnostics).toEqual([]);
     const developmentSkills = [
-      "orbit-release-readiness",
-      "orbit-skill-workflows",
-      "orbit-verify-change",
-      "orbit-webui-craft",
+      "cobun-release-readiness",
+      "cobun-skill-workflows",
+      "cobun-verify-change",
+      "cobun-webui-craft",
     ];
     expect(catalog.skills.map((skill) => skill.name)).toEqual(
       expect.arrayContaining(developmentSkills),
@@ -431,7 +431,7 @@ describe("SkillRegistry", () => {
 
   it("discovers the Skill bundled with the installed CLI", async () => {
     const bundledConfig = ConfigSchema.parse({
-      skills: { directories: ["@orbit/builtin-skills"] },
+      skills: { directories: ["@cobun/builtin-skills"] },
     }).skills;
 
     const catalog = await discoverSkills(cwd, bundledConfig);

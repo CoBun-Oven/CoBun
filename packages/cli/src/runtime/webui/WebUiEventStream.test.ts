@@ -7,7 +7,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../../../scripts/testing/support.mjs";
-import { eventBus } from "@orbit-build/core";
+import { eventBus } from "@cobun-oven/core";
 import { WebUiEventStream } from "./WebUiEventStream.js";
 
 describe("WebUiEventStream", () => {
@@ -159,7 +159,7 @@ describe("WebUiEventStream", () => {
     const payload = vi
       .mocked(response.write)
       .mock.calls.map(([value]) => String(value))
-      .find((value) => value.includes('"kind":"orbit_event"'));
+      .find((value) => value.includes('"kind":"cobun_event"'));
     expect(payload).toContain('"sessionId":"sess_payload-session-002"');
     expect(payload).not.toContain('"sessionId":"agent_child-001"');
   });

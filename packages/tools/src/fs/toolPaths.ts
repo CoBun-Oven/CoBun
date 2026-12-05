@@ -1,5 +1,5 @@
-import { isFullAccessEnabled } from "@orbit-build/config";
-import { normalizePath, resolveSafePath } from "@orbit-build/shared";
+import { isFullAccessEnabled } from "@cobun-oven/config";
+import { normalizePath, resolveSafePath } from "@cobun-oven/shared";
 import { isAbsolute, resolve } from "path";
 import type { ToolContext } from "../types.js";
 

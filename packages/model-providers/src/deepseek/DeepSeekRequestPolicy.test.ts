@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import type { ModelChatInput, OrbitMessage } from "../types.js";
+import type { ModelChatInput, CoBunMessage } from "../types.js";
 import {
   applyDeepSeekSamplingPolicy,
   validateDeepSeekChatToolChoice,
@@ -8,9 +8,9 @@ import {
 import { z } from "zod";
 
 function message(
-  role: OrbitMessage["role"],
-  content: OrbitMessage["content"],
-): OrbitMessage {
+  role: CoBunMessage["role"],
+  content: CoBunMessage["content"],
+): CoBunMessage {
   return {
     role,
     content,

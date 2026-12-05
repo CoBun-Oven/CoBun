@@ -1,6 +1,6 @@
-# Orbit architecture map
+# CoBun architecture map
 
-This map is the review-oriented view of Orbit: where state crosses a trust
+This map is the review-oriented view of CoBun: where state crosses a trust
 boundary, which package owns each decision, and which adjacent files must be
 reviewed together. The maintainer guide remains the detailed change handbook.
 
@@ -156,7 +156,7 @@ claim and whose Ed25519 signature verifies against the dedicated
 published helper artifact, not arbitrary extensions, MCP servers, providers, or
 Full Access. `required` fails closed when the contract is absent; `auto` keeps
 the host execution path but reports degradation in tool metadata and doctor.
-Orbit passes roots and the original process argv as separate arguments and
+CoBun passes roots and the original process argv as separate arguments and
 never assembles a shell command for the helper. The repository now includes a
 source/CMake implementation under `native/windows-appcontainer-helper`; a
 release still has to compile, review, sign and install the binary before the
@@ -172,7 +172,7 @@ foreground, background, verification, and project-hook commands disable the
 optional native wrapper when the complete Full Access preset is active so the
 runtime matches the UI's host-authority contract. Signed extension tools and
 extension-owned hooks remain separate untrusted-code boundaries and therefore
-still require native isolation even when the user grants Orbit Full Access.
+still require native isolation even when the user grants CoBun Full Access.
 
 ## One agent turn
 
@@ -214,7 +214,7 @@ work begins. Resume prompts restore history without overwriting that objective.
 
 ## Agent project and capability scaffolding
 
-`cli/runtime/ProjectScaffolder.ts` owns `orbit init`. It detects only bounded,
+`cli/runtime/ProjectScaffolder.ts` owns `cobun init`. It detects only bounded,
 well-known project manifests, writes within the canonical workspace, uses
 exclusive non-overwriting creation, and generates a disabled-by-default
 verification contract plus starter workflows. It never interprets a package
@@ -303,6 +303,6 @@ remain untouched.
 ## Generated and runtime data
 
 `dist/`, `coverage/`, `test-results/`, `node_modules/`, temporary worktrees, and
-project/user `.orbit/` directories are outputs, not source modules. Never patch
+project/user `.cobun/` directories are outputs, not source modules. Never patch
 them to implement behavior. A source change should be reviewable through its
 owning module, colocated tests, and the relevant documentation or workflow.

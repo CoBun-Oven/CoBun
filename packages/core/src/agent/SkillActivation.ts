@@ -1,4 +1,4 @@
-import type { ActiveSkill } from "@orbit-build/context-engine";
+import type { ActiveSkill } from "@cobun-oven/context-engine";
 
 /** Refresh observers when routing or the effective loaded context changes. */
 export function skillActivationSignature(skills: ActiveSkill[]): string {

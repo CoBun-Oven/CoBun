@@ -1,6 +1,6 @@
 import type { ModelCapabilities, ModelProvider } from "./types.js";
 import { z } from "zod";
-import { readResponseJsonWithinLimit, readResponseTextWithinLimit } from "@orbit-build/shared";
+import { readResponseJsonWithinLimit, readResponseTextWithinLimit } from "@cobun-oven/shared";
 
 const PROVIDER_ERROR_RESPONSE_MAX_BYTES = 64 * 1024;
 const PROVIDER_JSON_RESPONSE_MAX_BYTES = 32 * 1024 * 1024;

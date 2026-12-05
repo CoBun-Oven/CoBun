@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { OrbitWebUiRuntime } from "../packages/cli/src/runtime/webui/WebUiRuntime.js";
+import { CoBunWebUiRuntime } from "../packages/cli/src/runtime/webui/WebUiRuntime.js";
 import { navigateTab } from "./safari-keyboard.js";
 import { expect, test } from "./screenshot-fixture.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
@@ -10,15 +10,15 @@ import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
 import { applyPermissionModePreset } from "../packages/config/src/PermissionMode.js";
 import { eventBus } from "../packages/core/dist/index.js";
 import {
-  startOrbitWebUi,
-  stopOrbitWebUi,
+  startCoBunWebUi,
+  stopCoBunWebUi,
   type WebUiHandle,
 } from "../packages/cli/src/runtime/webui/WebUiServer.js";
 import type {
   WebUiApprovalSnapshot,
   WebUiProjectErrorCode,
 } from "../packages/cli/src/runtime/webui/WebUiContracts.js";
-import type { OrbitMessage } from "../packages/model-providers/src/types.js";
+import type { CoBunMessage } from "../packages/model-providers/src/types.js";
 
 let handle: WebUiHandle;
 let submittedPrompts: string[];
@@ -47,7 +47,7 @@ let sessionFixtures: Array<{
   model: string;
   updatedAt: string;
 }>;
-let historyFixtures: OrbitMessage[] | undefined;
+let historyFixtures: CoBunMessage[] | undefined;
 
 test.beforeEach(async () => {
   submittedPrompts = [];
@@ -63,7 +63,7 @@ test.beforeEach(async () => {
   projectFixtures = [];
   sessionFixtures = [];
   historyFixtures = undefined;
-  handle = await startOrbitWebUi({
+  handle = await startCoBunWebUi({
     cwd: process.cwd(),
     config: DEFAULT_CONFIG,
     port: 0,
@@ -153,7 +153,7 @@ test.beforeEach(async () => {
         {
           id: `proj_${String(projectFixtures.length + 1).padStart(16, "0")}`,
           path: action.path,
-          name: normalizedPath.split("/").filter(Boolean).pop() || "Orbit project",
+          name: normalizedPath.split("/").filter(Boolean).pop() || "CoBun project",
           lastOpenedAt: new Date().toISOString(),
           available: true,
         },
@@ -285,7 +285,7 @@ for (const width of [1280, 390]) {
 }
 
 test.describe("native browser chat", () => {
-  test.use({ userAgent: "Mozilla/5.0 OrbitBrowserWorkspace/1" });
+  test.use({ userAgent: "Mozilla/5.0 CoBunBrowserWorkspace/1" });
 
   test("keeps the address bar in charge of initial keyboard focus", async ({ page }) => {
     await page.goto(handle.url);
@@ -470,7 +470,7 @@ test("opens the bundled Mac browser with the selected address and recovers from 
   await page.locator("#browserPreviewButton").click();
   const address = page.locator("#browserAddress");
   const launch = page.getByRole("button", { name: "Open CoBun Browser" });
-  if (await page.locator("#orbitBrowserLaunchRow").getAttribute("data-local") !== "true") {
+  if (await page.locator("#cobunBrowserLaunchRow").getAttribute("data-local") !== "true") {
     await expect(launch).toBeHidden();
     return;
   }
@@ -550,8 +550,8 @@ test("archiving another project keeps the current chat open", async ({ page }) =
   const now = new Date().toISOString();
   const other = {
     id: "proj_0000000000000002",
-    path: join(process.cwd(), "fixtures", "Orbit"),
-    name: "Orbit",
+    path: join(process.cwd(), "fixtures", "CoBun"),
+    name: "CoBun",
     available: true,
     lastOpenedAt: now,
   };
@@ -596,7 +596,7 @@ test("keeps sidebar metadata and browser state readable without widening the she
         "fixtures",
         "a-long-project-folder-name-for-readability",
       ),
-      name: "Orbit documentation project",
+      name: "CoBun documentation project",
       lastOpenedAt: "2026-09-27T08:00:00.000Z",
       available: true,
     },
@@ -941,14 +941,14 @@ test("locks composer selects immediately when a run starts and restores them on 
 });
 
 test("does not recreate retired model options from a stale session override", async ({ page }) => {
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   const config = structuredClone(DEFAULT_CONFIG);
   config.models.default = "deepseek-v4-flash";
   config.providers.deepseek.models = [
     "deepseek-v4-flash",
     "deepseek-v4-flash-vision-exp",
   ];
-  handle = await startOrbitWebUi({
+  handle = await startCoBunWebUi({
     cwd: process.cwd(),
     config,
     port: 0,
@@ -1097,7 +1097,7 @@ test("groups consecutive low-noise tools and keeps redacted details inspectable"
 test.afterEach(async () => {
   await destination?.close();
   destination = undefined;
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
 });
 
 test("connects, chats, streams, and keeps the assistant mark aligned", async ({
@@ -1111,7 +1111,7 @@ test("connects, chats, streams, and keeps the assistant mark aligned", async ({
   await page.goto(handle.url);
   const initialViewport = page.viewportSize();
 
-  await expect(page.getByTestId("orbit-app")).toBeVisible();
+  await expect(page.getByTestId("cobun-app")).toBeVisible();
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
   await expect(page.getByText("Browser runtime ready.")).toBeVisible();
 
@@ -1178,12 +1178,12 @@ test("connects, chats, streams, and keeps the assistant mark aligned", async ({
     source: "terminal",
     status: "aborted",
   });
-  await expect(page.getByTestId("orbit-app")).not.toHaveClass(/is-busy/);
+  await expect(page.getByTestId("cobun-app")).not.toHaveClass(/is-busy/);
 
   await page.getByTestId("composer-input").fill("inspect this project");
   await page.getByTestId("composer-send").click();
   await expect.poll(() => submittedPrompts).toEqual(["inspect this project"]);
-  await expect(page.getByTestId("orbit-app")).not.toHaveClass(/is-busy/);
+  await expect(page.getByTestId("cobun-app")).not.toHaveClass(/is-busy/);
   expect(browserErrors).toEqual([]);
 });
 
@@ -1229,7 +1229,7 @@ test("reviews earlier messages and keeps slash-command progress in the timeline"
 });
 
 test("edits and reorders the durable follow-up queue without crowding the composer", async ({ page }) => {
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   let queuedInputs: Array<{
     id: string;
     mode: "follow_up" | "steer";
@@ -1255,7 +1255,7 @@ test("edits and reorders the durable follow-up queue without crowding the compos
       createdAt: "2026-08-03T00:01:00.000Z",
     },
   ];
-  handle = await startOrbitWebUi({
+  handle = await startCoBunWebUi({
     cwd: process.cwd(),
     config: DEFAULT_CONFIG,
     port: 0,
@@ -1523,7 +1523,7 @@ test("adds an existing project and reports handoff failures", async ({
   await expect(pathInput).toHaveValue("C:/workspace/picked-project");
   expect(projectActions).toHaveLength(1);
 
-  destination = await new OrbitWebUiRuntime({
+  destination = await new CoBunWebUiRuntime({
     cwd: tmpdir(),
     config: DEFAULT_CONFIG,
     port: 0,
@@ -1630,7 +1630,7 @@ test("keeps primary sidebar actions fixed while a long chat list scrolls", async
 }, testInfo) => {
   sessionFixtures = Array.from({ length: 44 }, (_, index) => ({
     id: index === 0 ? "e2e-session" : `sidebar-session-${index}`,
-    title: index === 0 ? "New Orbit Session" : `Sidebar history ${index + 1}`,
+    title: index === 0 ? "New CoBun Session" : `Sidebar history ${index + 1}`,
     model: index % 2 === 0 ? "deepseek-v4-pro" : "deepseek-flash",
     updatedAt: new Date(
       Date.parse("2026-08-14T08:00:00.000Z") - index * 60_000,
@@ -1869,7 +1869,7 @@ test("reconnect verifies the new pending decision before enabling submission", a
 });
 
 test("attributes concurrent work approvals to the requesting agent", async ({ page }) => {
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   let pendingApproval: WebUiApprovalSnapshot | undefined = {
     id: "b2a4c5ce-0000-4000-8000-000000000042",
     kind: "change" as const,
@@ -1882,7 +1882,7 @@ test("attributes concurrent work approvals to the requesting agent", async ({ pa
     requestedAt: "2026-07-25T00:02:00.000Z",
   };
   const decisions: Array<{ id: string; approved: boolean }> = [];
-  handle = await startOrbitWebUi({
+  handle = await startCoBunWebUi({
     cwd: process.cwd(),
     config: DEFAULT_CONFIG,
     port: 0,
@@ -1954,10 +1954,10 @@ test("keeps the task center keyboard reachable on desktop and mobile", async ({
   await expect(page.locator("#buildPlanButton")).toBeEnabled();
   await page.locator("#buildPlanButton").click();
   await expect.poll(() => taskActions).toEqual(["plan"]);
-  await expect(page.getByTestId("orbit-app")).not.toHaveClass(/is-busy/);
+  await expect(page.getByTestId("cobun-app")).not.toHaveClass(/is-busy/);
   await page.locator("#parallelImproveButton").click();
   await expect.poll(() => taskActions).toEqual(["plan", "parallel-improve"]);
-  await expect(page.getByTestId("orbit-app")).not.toHaveClass(/is-busy/);
+  await expect(page.getByTestId("cobun-app")).not.toHaveClass(/is-busy/);
   await page.screenshot({
     path: testInfo.outputPath("task-center-desktop.png"),
   });
@@ -2260,9 +2260,9 @@ test("creates a workflow from settings and exposes it as a slash command", async
   const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-workflow-e2e-"));
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   try {
-    handle = await startOrbitWebUi({
+    handle = await startCoBunWebUi({
       cwd,
       config: DEFAULT_CONFIG,
       port: 0,
@@ -2390,7 +2390,7 @@ test("creates a workflow from settings and exposes it as a slash command", async
     await expect(page.locator("#workflowList")).toContainText("1 stage");
     await expect(page.locator("#workflowList")).not.toContainText("1 stages");
     expect(
-      readFileSync(join(cwd, ".orbit/commands/mcm-draft.md"), "utf8"),
+      readFileSync(join(cwd, ".cobun/commands/mcm-draft.md"), "utf8"),
     ).toContain("verification: true");
     await page.setViewportSize({ width: 1440, height: 1000 });
 
@@ -2402,7 +2402,7 @@ test("creates a workflow from settings and exposes it as a slash command", async
     ).toHaveCount(1);
     expect(browserErrors).toEqual([]);
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });
@@ -2411,9 +2411,9 @@ for (const language of ["zh", "zh-TW"] as const) {
   test(`localizes workflow editing and resets stage drafts in ${language}`, async ({
     page,
   }, testInfo) => {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     try {
-      handle = await startOrbitWebUi({
+      handle = await startCoBunWebUi({
         cwd: process.cwd(),
         config: { ...structuredClone(DEFAULT_CONFIG), language },
         port: 0,
@@ -2464,7 +2464,7 @@ for (const language of ["zh", "zh-TW"] as const) {
       await expect(page.locator("#capabilityFormError")).toBeHidden();
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 });
-      await stopOrbitWebUi();
+      await stopCoBunWebUi();
     }
   });
 }
@@ -2476,9 +2476,9 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
   const settingsPatches: Array<{ permissionMode?: string }> = [];
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   try {
-    handle = await startOrbitWebUi({
+    handle = await startCoBunWebUi({
       cwd: process.cwd(),
       config,
       port: 0,
@@ -2511,7 +2511,7 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
     );
     await expect(fullAccessDialog).toContainText("local/private network calls");
     await expect(fullAccessDialog).toContainText(
-      "child commands inherit the Orbit process environment",
+      "child commands inherit the CoBun process environment",
     );
     expect(settingsPatches).not.toContainEqual({ permissionMode: "auto" });
     await page.screenshot({
@@ -2539,7 +2539,7 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
       "host-account permissions",
     );
     await expect(page.locator("#permissionSummary")).toContainText(
-      "inherit Orbit's process environment",
+      "inherit CoBun's process environment",
     );
     await expect(page.locator("#permissionSummary")).toContainText(
       "Intermediate iteration checkpoints continue automatically without asking",
@@ -2591,7 +2591,7 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
     });
     expect(browserErrors).toEqual([]);
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
   }
 });
 
@@ -2601,9 +2601,9 @@ test("creates a complete versioned Skill from settings", async ({
   const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-skill-e2e-"));
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   try {
-    handle = await startOrbitWebUi({
+    handle = await startCoBunWebUi({
       cwd,
       config: DEFAULT_CONFIG,
       port: 0,
@@ -2646,16 +2646,16 @@ test("creates a complete versioned Skill from settings", async ({
     }
     expect(browserErrors).toEqual([]);
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });
 
 test("keeps the empty workspace polished in light, dark, and narrow layouts", async ({ page }) => {
   const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-empty-e2e-"));
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   try {
-    handle = await startOrbitWebUi({
+    handle = await startCoBunWebUi({
       cwd,
       config: structuredClone(DEFAULT_CONFIG),
       port: 0,
@@ -2684,7 +2684,7 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     expect(composerHeight).toBeGreaterThanOrEqual(42);
     expect(composerHeight).toBeLessThanOrEqual(58);
 
-    // The chat half of a short Orbit Browser window must fit the initial send action.
+    // The chat half of a short CoBun Browser window must fit the initial send action.
     await page.setViewportSize({ width: 420, height: 248 });
     await expect(heading).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId("composer-send")).toBeInViewport({ ratio: 1 });
@@ -2758,7 +2758,7 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     );
     await expect(page.locator("#settingsPanel")).toBeVisible();
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });
@@ -2782,9 +2782,9 @@ test("restores a Skill toggle after a failed save and rejects missing workflow S
     ].join("\n"),
     "utf8",
   );
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   try {
-    handle = await startOrbitWebUi({
+    handle = await startCoBunWebUi({
       cwd,
       config: structuredClone(DEFAULT_CONFIG),
       port: 0,
@@ -2795,7 +2795,7 @@ test("restores a Skill toggle after a failed save and rejects missing workflow S
       }),
     });
     await page.goto(handle.url);
-    // Do not publish synthetic Orbit events until the browser has completed
+    // Do not publish synthetic CoBun events until the browser has completed
     // its authenticated SSE handshake.  Sending earlier makes the test depend
     // on an incidental scheduling window and can lose the first event.
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
@@ -2828,7 +2828,7 @@ test("restores a Skill toggle after a failed save and rejects missing workflow S
     );
     await expect(page.locator("#capabilityFormError")).toBeVisible();
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });
@@ -2853,9 +2853,9 @@ test("shows draft review gates and activation explanations at desktop and narrow
   config.language = "en";
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   try {
-    handle = await startOrbitWebUi({
+    handle = await startCoBunWebUi({
       cwd,
       config,
       port: 0,
@@ -2944,7 +2944,7 @@ test("shows draft review gates and activation explanations at desktop and narrow
     expect(errors).toEqual([]);
   } finally {
     await page.setViewportSize({ width: 1280, height: 720 });
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });
@@ -2962,9 +2962,9 @@ test("preserves rapid consecutive Skill toggles without losing an update", async
   }
   const config = structuredClone(DEFAULT_CONFIG);
   const savedDisabled: string[][] = [];
-  await stopOrbitWebUi();
+  await stopCoBunWebUi();
   try {
-    handle = await startOrbitWebUi({
+    handle = await startCoBunWebUi({
       cwd,
       config,
       port: 0,
@@ -3018,16 +3018,16 @@ test("preserves rapid consecutive Skill toggles without losing an update", async
       source: "terminal",
       prompt: "exercise busy state",
     });
-    await expect(page.getByTestId("orbit-app")).toHaveClass(/is-busy/);
+    await expect(page.getByTestId("cobun-app")).toHaveClass(/is-busy/);
     eventBus.emitEvent("ui_turn_completed", {
       turnId: "skill-busy-cycle",
       source: "terminal",
       status: "completed",
     });
-    await expect(page.getByTestId("orbit-app")).not.toHaveClass(/is-busy/);
+    await expect(page.getByTestId("cobun-app")).not.toHaveClass(/is-busy/);
     await expect(disabledUseButton).toBeDisabled();
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });

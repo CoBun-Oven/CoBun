@@ -1,5 +1,5 @@
 {
-  "name": "orbit-monorepo",
+  "name": "cobun-monorepo",
   "version": "3.4.1",
   "private": true,
   "description": "CoBun - Local AI Coding Agent Runtime",
@@ -35,7 +35,7 @@
     "verify:docs": "node scripts/verify-documentation.mjs",
     "test:cumcm-skill": "python evals/cumcm-draft/test_workflow.py",
     "test:cumcm-skill:quick": "python evals/cumcm-draft/test_workflow.py --quick",
-    "verify:skills": "node packages/cli/dist/index.js skills validate --deep --directory @orbit/builtin-skills --json && pnpm test:cumcm-skill:quick",
+    "verify:skills": "node packages/cli/dist/index.js skills validate --deep --directory @cobun/builtin-skills --json && pnpm test:cumcm-skill:quick",
     "smoke:cli": "node scripts/smoke-cli.mjs",
     "smoke:install": "node scripts/smoke-installed-cli.mjs",
     "verify:package": "pnpm --filter cobun build && pnpm smoke:cli && node scripts/verify-cli-package.mjs",

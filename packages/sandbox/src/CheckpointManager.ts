@@ -1,5 +1,6 @@
+import { dataPath, dataDirectoryName } from "@cobun-oven/shared";
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
-import { join, resolve } from "path";
+import { join } from "path";
 import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
 import { z } from "zod";
 import {
@@ -9,7 +10,7 @@ import {
   readBoundedRegularFileBuffer,
   resolveSafePath,
   writePrivateFile,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { FileBackup, Checkpoint } from "./types.js";
 
 const SafePathSegmentSchema = z
@@ -53,7 +54,7 @@ export class CheckpointManager {
     if (!SafePathSegmentSchema.safeParse(sessionId).success) {
       throw new Error(`Invalid checkpoint session id: ${sessionId}`);
     }
-    this.checkpointRoot = resolve(cwd, ".orbit", "checkpoints", sessionId);
+    this.checkpointRoot = dataPath(cwd, "checkpoints", sessionId);
   }
 
   /** Validate and load durable state explicitly, keeping construction I/O-free. */
@@ -61,7 +62,7 @@ export class CheckpointManager {
     if (this.initialized) return this;
     this.checkpointRoot = resolveSafePath(
       this.cwd,
-      join(".orbit", "checkpoints", this.sessionId),
+      join(dataDirectoryName(this.cwd), "checkpoints", this.sessionId),
     );
     this.initialized = true;
     try {

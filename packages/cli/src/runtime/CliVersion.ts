@@ -28,7 +28,7 @@ function loadCliVersion(): string {
     }
   }
   const detail = lastError instanceof Error ? lastError.message : String(lastError);
-  throw new Error(`Unable to read the Orbit CLI package version: ${detail}`, {
+  throw new Error(`Unable to read the CoBun CLI package version: ${detail}`, {
     cause: lastError,
   });
 }
@@ -37,7 +37,7 @@ function loadCliVersion(): string {
 // process must continue reporting the version of the code it actually loaded.
 export const RUNNING_CLI_VERSION = loadCliVersion();
 
-/** Return the immutable version of the currently running Orbit process. */
+/** Return the immutable version of the currently running CoBun process. */
 export function readCliVersion(): string {
   return RUNNING_CLI_VERSION;
 }

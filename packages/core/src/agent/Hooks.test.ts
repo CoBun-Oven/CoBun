@@ -6,8 +6,8 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 import { AgentLoop } from "./AgentLoop.js";
-import { DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
-import { ModelProvider } from "@orbit-build/model-providers";
+import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import { ModelProvider } from "@cobun-oven/model-providers";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,7 +50,7 @@ afterEach(async () => {
 });
 
 describe("AgentLoop Hooks System", () => {
-  const dummyConfig: OrbitConfig = {
+  const dummyConfig: CoBunConfig = {
     ...DEFAULT_CONFIG,
     name: "test",
     provider: { default: "openai" },
@@ -97,7 +97,7 @@ describe("AgentLoop Hooks System", () => {
       postEdit:
         "node -e \"if (process.env.FAIL_POST === 'true') process.exit(1); console.log('post-ok')\"",
     },
-    session: { store: "jsonl", path: ".orbit/test-sessions" },
+    session: { store: "jsonl", path: ".cobun/test-sessions" },
   };
 
   it("should run preEdit and postEdit hooks successfully", async () => {
@@ -143,9 +143,9 @@ describe("AgentLoop Hooks System", () => {
     }
   });
 
-  it("should expose the target path through ORBIT_FILE", async () => {
+  it("should expose the target path through COBUN_FILE", async () => {
     const loop = createLoop(dummyConfig, dummyInteraction);
-    const hookWithFile = 'node -e "console.log(process.env.ORBIT_FILE)"';
+    const hookWithFile = 'node -e "console.log(process.env.COBUN_FILE)"';
     const res = await (loop as any).runHook(
       hookWithFile,
       "dummy-test-file.txt",
@@ -187,7 +187,7 @@ describe("AgentLoop Hooks System", () => {
             preToolUse: [
               {
                 command:
-                  "node -e \"console.log(process.env.ORBIT_HOOK_EVENT + ':' + process.env.ORBIT_TOOL_NAME)\"",
+                  "node -e \"console.log(process.env.COBUN_HOOK_EVENT + ':' + process.env.COBUN_TOOL_NAME)\"",
                 matcher: "write_*",
                 timeoutMs: 5_000,
                 onFailure: "block",
@@ -266,7 +266,7 @@ describe("AgentLoop Hooks System", () => {
         const loop = createLoop(dummyConfig, dummyInteraction);
         const result = await (loop as any).runHookCommand(
           "node -e \"console.log('must-not-run')\"",
-          { ORBIT_HOOK_EVENT: "sessionStart" },
+          { COBUN_HOOK_EVENT: "sessionStart" },
           5_000,
           true,
           { id: "com.example.review", root: extensionRoot },
@@ -284,7 +284,7 @@ describe("AgentLoop Hooks System", () => {
 });
 
 function createLoop(
-  config: OrbitConfig,
+  config: CoBunConfig,
   interaction: typeof dummyInteraction,
 ): AgentLoop {
   mkdirSync(processTestRoot, { recursive: true });

@@ -1,5 +1,5 @@
-import type { AgentLoop } from "@orbit-build/core";
-import { redactSecrets } from "@orbit-build/shared";
+import type { AgentLoop } from "@cobun-oven/core";
+import { redactSecrets } from "@cobun-oven/shared";
 
 const MAX_TITLE_CHARACTERS = 64;
 const MAX_LATIN_WORDS = 8;
@@ -7,7 +7,7 @@ const MAX_LATIN_WORDS = 8;
 /** Identify an unnamed session, including the placeholder used in existing stores. */
 export function isDefaultSessionTitle(title: string): boolean {
   const name = title.trim();
-  return !name || name === "New Orbit Session";
+  return !name || name === "New CoBun Session";
 }
 
 /** Derive a short, stable task label without spending an additional model call. */
@@ -41,7 +41,7 @@ export function deriveSessionTitle(prompt: string): string {
   return bounded || "Untitled task";
 }
 
-/** Persist the first useful task title for the active Orbit session. */
+/** Persist the first useful task title for the active CoBun session. */
 export function ensureSessionTitle(
   loop: Pick<AgentLoop, "sessionManager">,
   prompt: string,

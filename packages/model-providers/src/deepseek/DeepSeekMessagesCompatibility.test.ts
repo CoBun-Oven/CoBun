@@ -6,15 +6,15 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 import { DeepSeekProvider } from "./DeepSeekProvider.js";
-import type { OrbitMessage } from "../types.js";
+import type { CoBunMessage } from "../types.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 const message = (
-  role: OrbitMessage["role"],
-  content: OrbitMessage["content"],
-): OrbitMessage => ({
+  role: CoBunMessage["role"],
+  content: CoBunMessage["content"],
+): CoBunMessage => ({
   id: role,
   role,
   content,

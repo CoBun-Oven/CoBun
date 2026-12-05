@@ -1,11 +1,11 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { SessionStore } from "@orbit-build/session";
+import { SessionStore } from "@cobun-oven/session";
 import { afterEach, describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { runWorkflowExport } from "./workflow.js";
-import { ConfigSchema } from "@orbit-build/config";
-import { discoverSkills, selectSkills } from "@orbit-build/context-engine";
+import { ConfigSchema } from "@cobun-oven/config";
+import { discoverSkills, selectSkills } from "@cobun-oven/context-engine";
 import { writeFileSync } from "fs";
 
 describe("workflow export command", () => {
@@ -30,7 +30,7 @@ describe("workflow export command", () => {
       scope: "local",
     });
 
-    expect(result.path).toBe(".orbit/skills/verified-repair/SKILL.md");
+    expect(result.path).toBe(".cobun/skills/verified-repair/SKILL.md");
     const content = readFileSync(join(cwd, result.path), "utf8");
     expect(content).toContain("name: verified-repair");
     expect(content).toContain("Never replay a recorded shell command");
@@ -38,13 +38,13 @@ describe("workflow export command", () => {
     expect(result.reviewStatus).toBe("draft");
     const policyPath = join(
       cwd,
-      ".orbit/skills/verified-repair/agents/openai.yaml",
+      ".cobun/skills/verified-repair/agents/openai.yaml",
     );
     const policy = readFileSync(policyPath, "utf8");
     expect(policy).toContain("allow_implicit_invocation: false");
     expect(policy).toContain("review_status: draft");
     const config = ConfigSchema.parse({
-      skills: { directories: [".orbit/skills"] },
+      skills: { directories: [".cobun/skills"] },
     }).skills;
     const before = await discoverSkills(cwd, config);
     expect(selectSkills(before.skills, "$verified-repair", config)).toEqual([]);

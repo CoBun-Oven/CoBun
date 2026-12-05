@@ -34,7 +34,7 @@ export const PLAIN: TuiTheme = {
   dim: (text) => text,
 };
 
-/** Orbit's restrained terminal palette, shared by independent TUI views. */
+/** CoBun's restrained terminal palette, shared by independent TUI views. */
 export const MORANDI: TuiTheme = {
   user: (text) => `\x1b[38;2;158;184;196m${text}\x1b[0m`,
   userBold: (text) => `\x1b[1;38;2;158;184;196m${text}\x1b[0m`,

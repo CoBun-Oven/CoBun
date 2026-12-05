@@ -7,14 +7,14 @@ import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
   redactSecrets,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import {
   createExtensionToolInputSchema,
   type InstalledExtensionToolContribution,
-} from "@orbit-build/config";
-import { sandboxInvocation, type ProcessSandboxNetwork } from "@orbit-build/sandbox";
+} from "@cobun-oven/config";
+import { sandboxInvocation, type ProcessSandboxNetwork } from "@cobun-oven/sandbox";
 import { signalProcessTree } from "../runtime/BackgroundTaskRuntime.js";
-import type { OrbitTool, ToolContext, ToolResult, ToolExecutionContract } from "../types.js";
+import type { CoBunTool, ToolContext, ToolResult, ToolExecutionContract } from "../types.js";
 
 const MAX_INPUT_BYTES = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES = 16 * 1024;
@@ -34,9 +34,9 @@ const ExtensionToolResultSchema = z
   })
   .strict();
 
-/** Run one trusted extension entrypoint through Orbit's required process sandbox. */
+/** Run one trusted extension entrypoint through CoBun's required process sandbox. */
 export class ExtensionProcessTool implements
-  OrbitTool<
+  CoBunTool<
     Record<string, unknown>,
     unknown
   >
@@ -132,9 +132,9 @@ export class ExtensionProcessTool implements
     const environment = buildSanitizedChildEnvironment({
       mode: "minimal",
       extra: {
-        ORBIT_EXTENSION_ID: this.contribution.extensionId,
-        ORBIT_EXTENSION_ROOT: this.contribution.extensionRoot,
-        ORBIT_WORKSPACE_ROOT: context.cwd,
+        COBUN_EXTENSION_ID: this.contribution.extensionId,
+        COBUN_EXTENSION_ROOT: this.contribution.extensionRoot,
+        COBUN_WORKSPACE_ROOT: context.cwd,
       },
     });
     const invocation = sandboxInvocation(

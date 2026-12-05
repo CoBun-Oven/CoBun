@@ -1,8 +1,8 @@
-# @orbit-build/acp
+# @cobun-oven/acp
 
 Stable ACP v1 client bridge for running external coding agents as separately
 owned processes. The bridge keeps external-agent authentication, provider,
-model, and native configuration separate from Orbit's provider configuration.
+model, and native configuration separate from CoBun's provider configuration.
 
 It validates configuration at the boundary, uses an absolute workspace root,
 sanitizes the child environment by default, negotiates protocol capabilities,
@@ -14,9 +14,9 @@ operations share the same bounded negotiation, timeout, stderr, and child
 process cleanup lifecycle.
 
 Local discovery is available through `loadAcpRegistry()` and the CLI commands
-`orbit acp registry list|validate`. User manifests live at
-`~/.orbit/acp/registry.json`; project manifests live at
-`.orbit/acp/registry.json` and override user entries by id. Manifests are
+`cobun acp registry list|validate`. User manifests live at
+`~/.cobun/acp/registry.json`; project manifests live at
+`.cobun/acp/registry.json` and override user entries by id. Manifests are
 bounded, schema-validated, reject symlinks, expose a SHA-256 digest, and carry
 an explicit `trusted`/`untrusted` state. Discovery never spawns a command and
 never turns an entry into an executable configuration unless the caller invokes
@@ -44,7 +44,7 @@ and can require a valid signature for every discovered registry. Signature
 provenance and entry-level execution trust remain independent controls.
 
 Hosted distribution uses `fetchAcpRegistry()` or the explicit command
-`orbit acp registry fetch --url https://...`. Hosted documents must carry
+`cobun acp registry fetch --url https://...`. Hosted documents must carry
 `metadata.registryId`, `metadata.owner`, a monotonic numeric `revision`, and
 bounded `issuedAt`/`expiresAt` timestamps. The client rejects HTTP, URL
 userinfo/fragments, redirects, oversized/invalid bodies, stale/future documents,

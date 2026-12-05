@@ -22,24 +22,24 @@ const { tmpdir } = await import("os");
 const { CredentialsManager } = await import("./Credentials.js");
 
 describe("CredentialsManager tests", () => {
-  let orbitDir: string;
+  let cobunDir: string;
 
   beforeEach(() => {
-    orbitDir = mkdtempSync(join(tmpdir(), "orbit-credentials-test-"));
+    cobunDir = mkdtempSync(join(tmpdir(), "orbit-credentials-test-"));
     vi.mocked(execFileSync).mockReset();
   });
 
   afterEach(() => {
-    rmSync(orbitDir, { recursive: true, force: true });
+    rmSync(cobunDir, { recursive: true, force: true });
   });
 
   it("should store and retrieve secrets correctly", () => {
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       fallbackKey: Buffer.alloc(32, 7),
     });
-    const secretsPath = join(orbitDir, "secrets.json");
+    const secretsPath = join(cobunDir, "secrets.json");
     const testKey = "TEST_RESOLVED_API_KEY";
     const testSecret = "sk-proj-test1234567890abcdef";
 
@@ -68,19 +68,19 @@ describe("CredentialsManager tests", () => {
 
   it("does not touch the real user home", () => {
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       fallbackKey: Buffer.alloc(32, 3),
     });
 
     manager.storeSecret("TEST_KEY", "test-value");
 
-    expect(existsSync(join(orbitDir, "secrets.json"))).toBe(true);
+    expect(existsSync(join(cobunDir, "secrets.json"))).toBe(true);
   });
 
   it("rejects unsafe credential names and multiline values", () => {
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       fallbackKey: Buffer.alloc(32, 5),
     });
@@ -91,10 +91,10 @@ describe("CredentialsManager tests", () => {
   });
 
   it("does not replace unsafe credential or master-key paths", () => {
-    const secretsPath = join(orbitDir, "secrets.json");
+    const secretsPath = join(cobunDir, "secrets.json");
     mkdirSync(secretsPath);
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       fallbackKey: Buffer.alloc(32, 5),
     });
@@ -103,9 +103,9 @@ describe("CredentialsManager tests", () => {
       "regular file",
     );
     rmSync(secretsPath, { recursive: true });
-    mkdirSync(join(orbitDir, "master.key"));
+    mkdirSync(join(cobunDir, "master.key"));
     const generatedKeyManager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       keyStore: null,
     });
@@ -115,10 +115,10 @@ describe("CredentialsManager tests", () => {
   });
 
   it("preserves a corrupted credential store instead of overwriting it", () => {
-    const secretsPath = join(orbitDir, "secrets.json");
+    const secretsPath = join(cobunDir, "secrets.json");
     writeFileSync(secretsPath, "{broken", "utf8");
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       fallbackKey: Buffer.alloc(32, 5),
     });
@@ -131,12 +131,12 @@ describe("CredentialsManager tests", () => {
 
   it("fails closed while another credential mutation holds the lock", () => {
     writeFileSync(
-      join(orbitDir, "secrets.lock"),
+      join(cobunDir, "secrets.lock"),
       JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }),
       "utf8",
     );
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       fallbackKey: Buffer.alloc(32, 5),
     });
@@ -159,11 +159,11 @@ describe("CredentialsManager tests", () => {
       .mockReturnValueOnce(`${replacementSecret}\r\n`);
 
     try {
-      const manager = new CredentialsManager({ orbitDir, platform: "win32" });
+      const manager = new CredentialsManager({ cobunDir, platform: "win32" });
       manager.storeSecret("DEEPSEEK_API_KEY", replacementSecret);
 
       const rawSecrets = JSON.parse(
-        readFileSync(join(orbitDir, "secrets.json"), "utf8"),
+        readFileSync(join(cobunDir, "secrets.json"), "utf8"),
       ) as Record<string, unknown>;
       expect(rawSecrets.DEEPSEEK_API_KEY).toBe(legacyCipherText);
       expect(manager.getSecret("DEEPSEEK_API_KEY")).toBe(replacementSecret);
@@ -209,7 +209,7 @@ describe("CredentialsManager tests", () => {
     vi.mocked(execFileSync).mockImplementationOnce(() => {
       throw Object.assign(new Error(secret), { code: "ETIMEDOUT" });
     });
-    const manager = new CredentialsManager({ orbitDir, platform: "win32" });
+    const manager = new CredentialsManager({ cobunDir, platform: "win32" });
 
     let failure: Error | undefined;
     try {
@@ -219,8 +219,8 @@ describe("CredentialsManager tests", () => {
     }
     expect(failure?.message).toContain("timed out");
     expect(failure?.message).not.toContain(secret);
-    expect(existsSync(join(orbitDir, "secrets.json"))).toBe(false);
-    expect(existsSync(join(orbitDir, "secrets.lock"))).toBe(false);
+    expect(existsSync(join(cobunDir, "secrets.json"))).toBe(false);
+    expect(existsSync(join(cobunDir, "secrets.lock"))).toBe(false);
 
     vi.mocked(execFileSync).mockImplementationOnce(() => {
       throw new Error(secret);
@@ -243,9 +243,9 @@ describe("CredentialsManager tests", () => {
   it("migrates a legacy macOS master key into Keychain", () => {
     const legacyKey = Buffer.alloc(32, 11);
     const keyStore = createKeyStore();
-    writeFileSync(join(orbitDir, "master.key"), legacyKey.toString("base64"));
+    writeFileSync(join(cobunDir, "master.key"), legacyKey.toString("base64"));
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "darwin",
       keyStore,
     });
@@ -253,20 +253,20 @@ describe("CredentialsManager tests", () => {
     manager.storeSecret("DEEPSEEK_API_KEY", "secret");
 
     expect(keyStore.store).toHaveBeenCalledWith(legacyKey);
-    expect(existsSync(join(orbitDir, "master.key"))).toBe(false);
+    expect(existsSync(join(cobunDir, "master.key"))).toBe(false);
     expect(manager.getSecret("DEEPSEEK_API_KEY")).toBe("secret");
   });
 
   it("keeps a legacy key usable when the native store is unavailable", () => {
     const legacyKey = Buffer.alloc(32, 12);
-    const masterKeyPath = join(orbitDir, "master.key");
+    const masterKeyPath = join(cobunDir, "master.key");
     writeFileSync(masterKeyPath, legacyKey.toString("base64"));
     const keyStore = createKeyStore();
     keyStore.store.mockImplementation(() => {
       throw new Error("native store unavailable");
     });
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "linux",
       keyStore,
     });
@@ -280,7 +280,7 @@ describe("CredentialsManager tests", () => {
   it("purges encrypted files and the native platform key", () => {
     const keyStore = createKeyStore(Buffer.alloc(32, 13));
     const manager = new CredentialsManager({
-      orbitDir,
+      cobunDir,
       platform: "darwin",
       keyStore,
     });
@@ -289,7 +289,7 @@ describe("CredentialsManager tests", () => {
     manager.purge();
 
     expect(keyStore.delete).toHaveBeenCalledOnce();
-    expect(existsSync(join(orbitDir, "secrets.json"))).toBe(false);
+    expect(existsSync(join(cobunDir, "secrets.json"))).toBe(false);
     expect(manager.hasSecret("DEEPSEEK_API_KEY")).toBe(false);
   });
 });

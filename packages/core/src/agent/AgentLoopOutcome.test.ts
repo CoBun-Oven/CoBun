@@ -17,11 +17,11 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { applyPermissionModePreset, DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
-import type { ModelProvider } from "@orbit-build/model-providers";
+import { applyPermissionModePreset, DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import type { ModelProvider } from "@cobun-oven/model-providers";
 import { AgentLoop, type UserInteraction } from "./AgentLoop.js";
-import { Prompt } from "@orbit-build/tui";
-import { createDefaultToolRegistry, type OrbitTool, type ToolContext } from "@orbit-build/tools";
+import { Prompt } from "@cobun-oven/tui";
+import { createDefaultToolRegistry, type CoBunTool, type ToolContext } from "@cobun-oven/tools";
 import { z } from "zod";
 
 const capabilities = {
@@ -35,7 +35,7 @@ const capabilities = {
 
 const processTestRoot = join(process.cwd(), "rag-test-temp");
 
-function createConfig(): OrbitConfig {
+function createConfig(): CoBunConfig {
   return {
     ...DEFAULT_CONFIG,
     name: "agent-loop-outcome-test",
@@ -93,6 +93,29 @@ describe("AgentLoop run outcome", () => {
       maxRetries: process.platform === "win32" ? 5 : 0,
       retryDelay: 100,
     });
+  });
+
+  it("sends chat without a project catalog even when the workspace contains instructions", async () => {
+    writeFileSync(
+      join(cwd, "COBUN.md"),
+      "fixture project instructions that should stay out of chat",
+    );
+    const chat = vi.fn<ModelProvider["chat"]>(async function*() {
+      yield { type: "text_delta", text: "Hello!" };
+      yield { type: "done", reason: "stop" };
+    });
+    const loop = AgentLoop.initialize(
+      cwd,
+      createConfig(),
+      { id: "test-provider", type: "openai-compatible", capabilities, chat },
+      "hello",
+      interaction,
+      { workspaceMode: "chat", disableMcp: true },
+    );
+    await expect(loop.setAgentProfile(undefined)).rejects.toThrow("Task mode");
+    expect(await loop.run()).toMatchObject({ status: "completed" });
+    expect(chat.mock.calls[0]?.[0].tools ?? []).toEqual([]);
+    expect(JSON.stringify(chat.mock.calls)).not.toContain("fixture project instructions");
   });
 
   it("returns failed for a provider stream error and redacts its message", async () => {
@@ -856,7 +879,7 @@ describe("AgentLoop run outcome", () => {
     config.context.autoRepair = true;
     expect(applyPermissionModePreset(config, "auto")).toEqual({ ok: true });
     const verificationContexts: ToolContext[] = [];
-    const verificationTool: OrbitTool<unknown, unknown> = {
+    const verificationTool: CoBunTool<unknown, unknown> = {
       name: "run_tests",
       description: "Capture internal verification context.",
       inputSchema: z.unknown(),
@@ -934,7 +957,7 @@ describe("AgentLoop run outcome", () => {
       if (callCount === 2) {
         expect(input.tools).toEqual([]);
         expect(JSON.stringify(input.messages)).toContain(
-          "Orbit terminal completion contract",
+          "CoBun terminal completion contract",
         );
         yield {
           type: "text_delta",
@@ -951,7 +974,7 @@ describe("AgentLoop run outcome", () => {
       capabilities,
       chat,
     };
-    const terminalTool: OrbitTool<unknown, unknown> = {
+    const terminalTool: CoBunTool<unknown, unknown> = {
       name: "run_tests",
       description: "Return trusted finalizer evidence.",
       inputSchema: z.unknown(),

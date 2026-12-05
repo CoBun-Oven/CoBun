@@ -15,9 +15,9 @@ describe("review command", () => {
   let cwd: string;
   beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), "orbit-review-command-"));
-    mkdirSync(join(cwd, ".orbit", "reviews"), { recursive: true });
+    mkdirSync(join(cwd, ".cobun", "reviews"), { recursive: true });
     writeFileSync(
-      join(cwd, ".orbit", "reviews", "security.json"),
+      join(cwd, ".cobun", "reviews", "security.json"),
       JSON.stringify({
         schemaVersion: 1,
         perspective: "security",
@@ -60,11 +60,11 @@ describe("review command", () => {
     ).toBe(0);
     expect(
       JSON.parse(
-        readFileSync(join(cwd, ".orbit", "reviews", "security.json"), "utf8"),
+        readFileSync(join(cwd, ".cobun", "reviews", "security.json"), "utf8"),
       ).findings[0].disposition,
     ).toBe("fixed");
     const updated = JSON.parse(
-      readFileSync(join(cwd, ".orbit", "reviews", "security.json"), "utf8"),
+      readFileSync(join(cwd, ".cobun", "reviews", "security.json"), "utf8"),
     );
     expect(updated.findings[0].dispositionHistory).toHaveLength(1);
     expect(updated.findings[0].dispositionHistory[0]).toMatchObject({

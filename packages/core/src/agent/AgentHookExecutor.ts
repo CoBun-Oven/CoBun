@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { OrbitConfig } from "@orbit-build/config";
-import type { PermissionEngine } from "@orbit-build/permissions";
-import { sandboxInvocation } from "@orbit-build/sandbox";
-import { resolveCommandShellInvocation } from "@orbit-build/tools";
-import { buildSanitizedChildEnvironment, redactSecrets } from "@orbit-build/shared";
+import type { CoBunConfig } from "@cobun-oven/config";
+import type { PermissionEngine } from "@cobun-oven/permissions";
+import { sandboxInvocation } from "@cobun-oven/sandbox";
+import { resolveCommandShellInvocation } from "@cobun-oven/tools";
+import { buildSanitizedChildEnvironment, redactSecrets } from "@cobun-oven/shared";
 import { eventBus } from "../events/EventBus.js";
 import type { UserInteraction } from "./AgentInteraction.js";
 import { resolveLifecycleHookSandboxMode } from "./LifecycleHooks.js";
@@ -12,7 +12,7 @@ import { safeHookOutput, hookErrorOutput } from "./AgentTextTransforms.js";
 
 export interface AgentHookExecutionContext {
   cwd: string;
-  config: OrbitConfig;
+  config: CoBunConfig;
   sessionId: string;
   permissionEngine: Pick<PermissionEngine, "evaluate">;
   interaction: Pick<UserInteraction, "askApproval">;
@@ -33,7 +33,7 @@ export async function executeAgentHook(
     return {
       ok: false,
       output:
-        'Unsafe hook placeholder "{file}" is no longer supported. Read the ORBIT_FILE environment variable instead.',
+        'Unsafe hook placeholder "{file}" is no longer supported. Read the COBUN_FILE environment variable instead.',
     };
   }
 
@@ -42,11 +42,11 @@ export async function executeAgentHook(
     toolCallId,
     toolName: "hook",
     arguments: {
-      event: environment.ORBIT_HOOK_EVENT || "legacy",
-      filePath: environment.ORBIT_FILE,
+      event: environment.COBUN_HOOK_EVENT || "legacy",
+      filePath: environment.COBUN_FILE,
       ...(extension ? { extensionId: extension.id } : {}),
     },
-    explanation: "Run a configured Orbit lifecycle hook.",
+    explanation: "Run a configured CoBun lifecycle hook.",
   });
   const decision = context.permissionEngine.evaluate(
     "bash",
@@ -99,9 +99,9 @@ export async function executeAgentHook(
         mode: "minimal",
         extra: {
           ...environment,
-          ORBIT_EXTENSION_ID: extension.id,
-          ORBIT_EXTENSION_ROOT: extension.root,
-          ORBIT_WORKSPACE_ROOT: context.cwd,
+          COBUN_EXTENSION_ID: extension.id,
+          COBUN_EXTENSION_ROOT: extension.root,
+          COBUN_WORKSPACE_ROOT: context.cwd,
         },
       })
       : context.buildChildEnvironment(environment);

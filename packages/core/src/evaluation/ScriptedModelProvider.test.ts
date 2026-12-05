@@ -1,6 +1,6 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { z } from "zod";
-import type { ModelChatInput, OrbitToolResult } from "@orbit-build/model-providers";
+import type { ModelChatInput, CoBunToolResult } from "@cobun-oven/model-providers";
 import { ScriptedModelProvider, ScriptedProviderScenarioSchema } from "./ScriptedModelProvider.js";
 
 const input: ModelChatInput = {
@@ -22,7 +22,7 @@ const input: ModelChatInput = {
   ],
 };
 
-const successfulRead: OrbitToolResult = {
+const successfulRead: CoBunToolResult = {
   toolCallId: "read-alpha",
   name: "read_file",
   content: "alpha",
@@ -298,7 +298,7 @@ function toolResultProvider(): ScriptedModelProvider {
   });
 }
 
-function withToolResults(results: OrbitToolResult[]): ModelChatInput {
+function withToolResults(results: CoBunToolResult[]): ModelChatInput {
   return {
     ...input,
     messages: [

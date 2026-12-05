@@ -1,6 +1,6 @@
-import { Prompt, type PromptOption, type SelectWithDeleteResult } from "@orbit-build/tui";
+import { Prompt, type PromptOption, type SelectWithDeleteResult } from "@cobun-oven/tui";
 import picocolors from "picocolors";
-import type { OrbitMessage } from "@orbit-build/model-providers";
+import type { CoBunMessage } from "@cobun-oven/model-providers";
 import {
   HANDLED_COMMAND,
   type CommandHandlerResult,
@@ -17,7 +17,7 @@ interface SessionSummary {
 interface SessionLoop {
   getSessions(): SessionSummary[];
   getSessionId(): string;
-  getHistory(): readonly OrbitMessage[];
+  getHistory(): readonly CoBunMessage[];
   getModelOverride(): string | undefined;
   deleteSession(sessionId: string): void;
   resumeSession(sessionId: string): boolean;
@@ -30,7 +30,7 @@ function getActiveSessionId(loop: SessionLoop): string {
 
 interface SessionTui {
   loadHistory(
-    history: readonly OrbitMessage[],
+    history: readonly CoBunMessage[],
     options?: { silent?: boolean },
   ): void;
 }
@@ -206,7 +206,7 @@ function listSessions(dependencies: SessionCommandDependencies): void {
   });
   dependencies.printOutput(
     [
-      picocolors.bold(picocolors.cyan("\n=== Orbit Saved Sessions ===\n")),
+      picocolors.bold(picocolors.cyan("\n=== CoBun Saved Sessions ===\n")),
       ...lines,
       picocolors.cyan("============================\n"),
     ].join("\n"),

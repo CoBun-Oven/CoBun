@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { ToolRisk } from "@orbit-build/shared";
-import type { OrbitConfig } from "@orbit-build/config";
+import { ToolRisk } from "@cobun-oven/shared";
+import type { CoBunConfig } from "@cobun-oven/config";
 import type { BackgroundTaskService } from "./runtime/BackgroundTaskRuntime.js";
 
 export interface ToolContext {
   cwd: string;
   sessionId: string;
-  config?: OrbitConfig;
+  config?: CoBunConfig;
   logger?: ToolLogger;
   abortSignal?: AbortSignal;
   services?: ToolRuntimeServices;
@@ -103,7 +103,7 @@ export interface ToolExecutionContract<O = unknown> {
   };
 }
 
-export interface OrbitTool<I = unknown, O = unknown> {
+export interface CoBunTool<I = unknown, O = unknown> {
   name: string;
   description: string;
   inputSchema: z.ZodType<I>;

@@ -1,5 +1,5 @@
 import type { Readable } from "node:stream";
-import { MAX_AGENT_MAX_ITERATIONS } from "@orbit-build/config";
+import { MAX_AGENT_MAX_ITERATIONS } from "@cobun-oven/config";
 import { z } from "zod";
 
 const maxInputBytes = 1024 * 1024;

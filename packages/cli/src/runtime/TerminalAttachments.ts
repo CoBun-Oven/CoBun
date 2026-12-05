@@ -1,11 +1,11 @@
 import { lstatSync, readFileSync, statSync } from "fs";
 import { basename, extname } from "path";
-import { resolveSafePath } from "@orbit-build/shared";
-import type { OrbitContentBlock } from "@orbit-build/model-providers";
+import { resolveSafePath } from "@cobun-oven/shared";
+import type { CoBunContentBlock } from "@cobun-oven/model-providers";
 
 export const MAX_TERMINAL_IMAGE_BYTES = 5 * 1024 * 1024;
 
-type ImageBlock = Extract<OrbitContentBlock, { type: "image" }>;
+type ImageBlock = Extract<CoBunContentBlock, { type: "image" }>;
 
 const IMAGE_TYPES: Record<string, ImageBlock["mediaType"]> = {
   ".png": "image/png",

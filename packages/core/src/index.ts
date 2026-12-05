@@ -2,7 +2,7 @@ export {
   createDefaultToolRegistry,
   initializeHttpTransport,
   type ToolContext,
-} from "@orbit-build/tools";
+} from "@cobun-oven/tools";
 export * from "./agent/AgentState.js";
 export * from "./agent/MessageBuilder.js";
 export * from "./agent/PromptCacheSlab.js";
@@ -34,4 +34,4 @@ export {
   createPinnedLookup,
   resolvePublicHttpTarget,
   type AddressResolver,
-} from "@orbit-build/tools";
+} from "@cobun-oven/tools";

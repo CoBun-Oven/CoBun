@@ -10,7 +10,7 @@ describe("JSONRPCReader", () => {
     const body = JSON.stringify({
       jsonrpc: "2.0",
       method: "测试/完成",
-      params: { text: "你好，Orbit 🚀" },
+      params: { text: "你好，CoBun 🚀" },
     });
     const frame = Buffer.from(
       `Content-Length: ${Buffer.byteLength(body, "utf8")}\r\n\r\n${body}`,
@@ -26,7 +26,7 @@ describe("JSONRPCReader", () => {
       {
         jsonrpc: "2.0",
         method: "测试/完成",
-        params: { text: "你好，Orbit 🚀" },
+        params: { text: "你好，CoBun 🚀" },
       },
     ]);
   });

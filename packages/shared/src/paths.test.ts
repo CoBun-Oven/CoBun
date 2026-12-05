@@ -80,8 +80,8 @@ describe("paths boundary and safety checks", () => {
     const root = mkdtempSync(join(tmpdir(), "orbit-path-nested-"));
     temporaryDirectories.push(root);
 
-    expect(resolveSafePath(root, ".orbit/branches/main/cache.json")).toBe(
-      normalizePath(join(root, ".orbit", "branches", "main", "cache.json")),
+    expect(resolveSafePath(root, ".cobun/branches/main/cache.json")).toBe(
+      normalizePath(join(root, ".cobun", "branches", "main", "cache.json")),
     );
   });
 });

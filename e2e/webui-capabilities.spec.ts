@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
-import { startOrbitWebUi, stopOrbitWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
+import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
 import { eventBus } from "../packages/core/dist/index.js";
 
 for (const language of ["en", "zh", "zh-TW"] as const) {
@@ -21,7 +21,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         requests.push(request.method());
     });
     try {
-      const handle = await startOrbitWebUi({
+      const handle = await startCoBunWebUi({
         cwd,
         config,
         port: 0,
@@ -86,10 +86,10 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         );
       }
       expect(requests).toEqual([]);
-      expect(existsSync(join(cwd, ".orbit", "skills", "con"))).toBe(false);
+      expect(existsSync(join(cwd, ".cobun", "skills", "con"))).toBe(false);
       expect(errors).toEqual([]);
     } finally {
-      await stopOrbitWebUi();
+      await stopCoBunWebUi();
       rmSync(cwd, { recursive: true, force: true });
     }
   });
@@ -115,7 +115,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
     const presentation =
       "interface:\n  default_prompt: Review the pending changes.\npolicy:\n  allow_implicit_invocation: false\n  review_status: ";
     writeFileSync(policy, presentation + "draft\n");
-    const commands = join(cwd, ".orbit", "commands");
+    const commands = join(cwd, ".cobun", "commands");
     mkdirSync(commands, { recursive: true });
     writeFileSync(
       join(commands, "needs-review.md"),
@@ -132,7 +132,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     try {
-      const handle = await startOrbitWebUi({
+      const handle = await startCoBunWebUi({
         cwd,
         config,
         port: 0,
@@ -264,7 +264,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       expect(errors).toEqual([]);
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 });
-      await stopOrbitWebUi();
+      await stopCoBunWebUi();
       rmSync(cwd, { recursive: true, force: true });
     }
   });
@@ -282,7 +282,7 @@ for (const saved of [false, true]) {
       "---\nname: review\ndescription: Review code\n---\nReview the code.",
     );
     try {
-      const handle = await startOrbitWebUi({
+      const handle = await startCoBunWebUi({
         cwd,
         config,
         port: 0,
@@ -319,7 +319,7 @@ for (const saved of [false, true]) {
         `${saved ? 0 : 1} ready · 1 discovered`,
       );
     } finally {
-      await stopOrbitWebUi();
+      await stopCoBunWebUi();
       rmSync(cwd, { recursive: true, force: true });
     }
   });
@@ -344,7 +344,7 @@ test("keeps Skill settings locked across a delayed save and busy transition", as
   });
   let requests = 0;
   try {
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd,
       config,
       port: 0,
@@ -375,13 +375,13 @@ test("keeps Skill settings locked across a delayed save and busy transition", as
       source: "terminal",
       prompt: "busy cycle",
     });
-    await expect(page.getByTestId("orbit-app")).toHaveClass(/is-busy/);
+    await expect(page.getByTestId("cobun-app")).toHaveClass(/is-busy/);
     eventBus.emitEvent("ui_turn_completed", {
       turnId: "skill-settings-cycle",
       source: "terminal",
       status: "completed",
     });
-    await expect(page.getByTestId("orbit-app")).not.toHaveClass(/is-busy/);
+    await expect(page.getByTestId("cobun-app")).not.toHaveClass(/is-busy/);
     await expect(second.locator("input")).toBeDisabled();
     releaseSave();
     await expect(second.locator("input")).toBeEnabled();
@@ -394,7 +394,7 @@ test("keeps Skill settings locked across a delayed save and busy transition", as
     await expect(page.locator("#refreshSkills")).toBeEnabled();
   } finally {
     releaseSave();
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });
@@ -408,7 +408,7 @@ test("locks capability submission and distinguishes creation from catalog refres
   let requests = 0;
   let refreshFails = false;
   try {
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd,
       config: structuredClone(DEFAULT_CONFIG),
       port: 0,
@@ -462,13 +462,13 @@ test("locks capability submission and distinguishes creation from catalog refres
       source: "terminal",
       prompt: "busy cycle",
     });
-    await expect(page.getByTestId("orbit-app")).toHaveClass(/is-busy/);
+    await expect(page.getByTestId("cobun-app")).toHaveClass(/is-busy/);
     eventBus.emitEvent("ui_turn_completed", {
       turnId: "capability-pending-cycle",
       source: "terminal",
       status: "completed",
     });
-    await expect(page.getByTestId("orbit-app")).not.toHaveClass(/is-busy/);
+    await expect(page.getByTestId("cobun-app")).not.toHaveClass(/is-busy/);
     await expect(page.locator("#createCapabilityButton")).toBeDisabled();
     releaseRequest();
     await expect(page.locator("#capabilityCreator")).toBeHidden();
@@ -482,11 +482,11 @@ test("locks capability submission and distinguishes creation from catalog refres
     await expect(page.locator("#capabilityFormError")).toBeHidden();
     expect(requests).toBe(1);
     expect(
-      readFileSync(join(cwd, ".orbit", "skills", "review", "SKILL.md"), "utf8"),
+      readFileSync(join(cwd, ".cobun", "skills", "review", "SKILL.md"), "utf8"),
     ).toContain("Review the changes.");
   } finally {
     releaseRequest();
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
   }
 });

@@ -8,7 +8,7 @@ import {
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, symlinkSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { CheckpointManager, RollbackManager } from "@orbit-build/sandbox";
+import { CheckpointManager, RollbackManager } from "@cobun-oven/sandbox";
 import { reviewEditTransaction } from "./EditReviewTransaction.js";
 import type { UserInteraction } from "./AgentInteraction.js";
 

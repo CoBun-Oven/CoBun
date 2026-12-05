@@ -1,14 +1,14 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
-import { selectOrbitProjectFolder } from "./ProjectFolderPicker.js";
+import { selectCoBunProjectFolder } from "./ProjectFolderPicker.js";
 
-describe("selectOrbitProjectFolder", () => {
+describe("selectCoBunProjectFolder", () => {
   it("uses the native Windows folder dialog and returns its path", async () => {
     const run = vi.fn(async (_executable: string, _args: string[]) => ({
       stdout: "C:\\work\\orbit-project\r\n",
     }));
 
     await expect(
-      selectOrbitProjectFolder({ platform: "win32", run }),
+      selectCoBunProjectFolder({ platform: "win32", run }),
     ).resolves.toBe("C:\\work\\orbit-project");
     expect(run).toHaveBeenCalledWith(
       "powershell.exe",
@@ -30,7 +30,7 @@ describe("selectOrbitProjectFolder", () => {
     }));
 
     await expect(
-      selectOrbitProjectFolder({ platform: "win32", run }),
+      selectCoBunProjectFolder({ platform: "win32", run }),
     ).resolves.toBeNull();
   });
 
@@ -40,7 +40,7 @@ describe("selectOrbitProjectFolder", () => {
     });
 
     await expect(
-      selectOrbitProjectFolder({ platform: "linux", run }),
+      selectCoBunProjectFolder({ platform: "linux", run }),
     ).resolves.toBeNull();
   });
 
@@ -53,7 +53,7 @@ describe("selectOrbitProjectFolder", () => {
     });
 
     await expect(
-      selectOrbitProjectFolder({ platform: "linux", run }),
+      selectCoBunProjectFolder({ platform: "linux", run }),
     ).rejects.toThrow("folder picker is unavailable");
   });
 
@@ -63,7 +63,7 @@ describe("selectOrbitProjectFolder", () => {
     }));
 
     await expect(
-      selectOrbitProjectFolder({ platform: "darwin", run }),
+      selectCoBunProjectFolder({ platform: "darwin", run }),
     ).resolves.toBe("/Users/orbit/Modeling Project/");
     expect(run).toHaveBeenCalledWith("osascript", [
       "-e",
@@ -77,7 +77,7 @@ describe("selectOrbitProjectFolder", () => {
     });
 
     await expect(
-      selectOrbitProjectFolder({ platform: "linux", run }),
+      selectCoBunProjectFolder({ platform: "linux", run }),
     ).rejects.toThrow("enter the path manually");
   });
 });

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { eventBus, type OrbitEventEnvelope } from "@orbit-build/core";
+import { eventBus, type CoBunEventEnvelope } from "@cobun-oven/core";
 import type { ActiveWebTurn } from "./WebUiContracts.js";
 import { sendJson } from "./WebUiHttp.js";
 import { sanitizeWebEventPayload } from "./WebUiSecurity.js";
@@ -11,7 +11,7 @@ const WEB_UI_EVENT_REPLAY_LIMIT = 256;
 type WebUiTurnContext = Pick<ActiveWebTurn, "id" | "sessionId">;
 
 /**
- * Owns the SSE clients and Orbit event-bus bridge for one Web UI runtime.
+ * Owns the SSE clients and CoBun event-bus bridge for one Web UI runtime.
  * A stopped stream cannot be started again, so work left behind by an old
  * runtime can never publish into a replacement runtime.
  */
@@ -24,7 +24,7 @@ export class WebUiEventStream {
   private readonly replayBuffer: Array<{ id: number; event: unknown }> = [];
   private nextEventId = 1;
   private state: "idle" | "started" | "stopped" = "idle";
-  private readonly eventBridge = (event: OrbitEventEnvelope): void => {
+  private readonly eventBridge = (event: CoBunEventEnvelope): void => {
     const payload = sanitizeWebEventPayload(event.type, event.payload);
     if (payload === undefined) return;
     const turn = this.getActiveTurn();
@@ -35,7 +35,7 @@ export class WebUiEventStream {
     if (event.context && activeSessionId && sessionId !== activeSessionId)
       return;
     this.broadcast({
-      kind: "orbit_event",
+      kind: "cobun_event",
       schemaVersion: event.schemaVersion,
       id: event.eventId,
       timestamp: event.timestamp,
@@ -93,7 +93,7 @@ export class WebUiEventStream {
   /** Register one authenticated SSE connection with this runtime. */
   public attach(req: IncomingMessage, res: ServerResponse): void {
     if (this.state !== "started") {
-      sendJson(res, 503, { error: "Orbit Web UI is stopping." });
+      sendJson(res, 503, { error: "CoBun Web UI is stopping." });
       return;
     }
     if (this.clients.size >= WEB_UI_MAX_SSE_CLIENTS) {

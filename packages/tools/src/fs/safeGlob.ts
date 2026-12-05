@@ -1,5 +1,5 @@
 import { isAbsolute, relative, win32 } from "path";
-import { findMatchingPaths, normalizePath, resolveSafePath } from "@orbit-build/shared";
+import { findMatchingPaths, normalizePath, resolveSafePath } from "@cobun-oven/shared";
 
 const IGNORED_DIRECTORIES = [
   "**/node_modules/**",

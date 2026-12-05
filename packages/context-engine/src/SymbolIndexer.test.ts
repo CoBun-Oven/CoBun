@@ -19,7 +19,7 @@ describe("SymbolIndexer tests", () => {
     tempDir = join(tmpdir(), `orbit-symbol-indexer-test-${Date.now()}`);
     mkdirSync(tempDir, { recursive: true });
 
-    // Create a mock orbit config in target dir
+    // Create a mock cobun config in target dir
     const configContent = `
 name: test-project
 context:
@@ -27,7 +27,7 @@ context:
     - node_modules/**
     - dist/**
 `;
-    writeFileSync(join(tempDir, "orbit.config.yaml"), configContent, "utf8");
+    writeFileSync(join(tempDir, "cobun.config.yaml"), configContent, "utf8");
   });
 
   afterEach(() => {
@@ -210,7 +210,7 @@ export const API_URL = 'http://localhost';
       const indexer = new SymbolIndexer(tempDir);
       await indexer.index();
 
-      const indexPath = join(tempDir, ".orbit", "symbols.json");
+      const indexPath = join(tempDir, ".cobun", "symbols.json");
       expect(existsSync(indexPath)).toBe(true);
 
       const raw = readFileSync(indexPath, "utf8");
@@ -258,7 +258,7 @@ export const API_URL = 'http://localhost';
 
       const index = SymbolIndexSchema.parse(
         JSON.parse(
-          readFileSync(join(tempDir, ".orbit", "symbols.json"), "utf8"),
+          readFileSync(join(tempDir, ".cobun", "symbols.json"), "utf8"),
         ),
       );
       expect(index.version).toBe(2);
@@ -314,7 +314,7 @@ export const API_URL = 'http://localhost';
       const indexer = new SymbolIndexer(tempDir);
       await indexer.index();
 
-      const indexPath = join(tempDir, ".orbit", "symbols.json");
+      const indexPath = join(tempDir, ".cobun", "symbols.json");
       let raw = readFileSync(indexPath, "utf8");
       let index = JSON.parse(raw);
       expect(Object.keys(index.files).length).toBe(2);
@@ -366,7 +366,7 @@ export class C {
       const indexer = new SymbolIndexer(tempDir);
       await indexer.index();
 
-      const indexPath = join(tempDir, ".orbit", "symbols.json");
+      const indexPath = join(tempDir, ".cobun", "symbols.json");
       const raw = readFileSync(indexPath, "utf8");
       const index = JSON.parse(raw);
 
@@ -425,7 +425,7 @@ export class C {
     const indexer = new SymbolIndexer(tempDir);
     await indexer.index();
 
-    const indexPath = join(tempDir, ".orbit", "symbols.json");
+    const indexPath = join(tempDir, ".cobun", "symbols.json");
     expect(existsSync(indexPath)).toBe(true);
 
     const raw = readFileSync(indexPath, "utf8");
@@ -437,7 +437,7 @@ export class C {
 
   it("does not index files above the configured size boundary", async () => {
     writeFileSync(
-      join(tempDir, "orbit.config.yaml"),
+      join(tempDir, "cobun.config.yaml"),
       "context:\n  maxFileSizeKb: 1\n",
       "utf8",
     );
@@ -453,7 +453,7 @@ export class C {
     await new SymbolIndexer(tempDir).index();
 
     const parsed = SymbolIndexSchema.parse(
-      JSON.parse(readFileSync(join(tempDir, ".orbit", "symbols.json"), "utf8")),
+      JSON.parse(readFileSync(join(tempDir, ".cobun", "symbols.json"), "utf8")),
     );
     expect(parsed.files["src/small.ts"]).toBeDefined();
     expect(parsed.files["src/large.ts"]).toBeUndefined();
@@ -468,7 +468,7 @@ export class C {
       "utf8",
     );
     await new SymbolIndexer(tempDir).index();
-    writeFileSync(join(tempDir, ".orbit", "bm25_store.json"), "{bad", "utf8");
+    writeFileSync(join(tempDir, ".cobun", "bm25_store.json"), "{bad", "utf8");
 
     await new SymbolIndexer(tempDir).index();
 

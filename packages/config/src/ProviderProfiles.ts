@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { homedir } from "os";
 import { join } from "path";
 import { z } from "zod";
@@ -5,7 +6,7 @@ import {
   ensurePrivateDirectory,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { ProviderConfigSchema } from "./schema.js";
 
 const ProviderProfileIdSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/);
@@ -31,7 +32,7 @@ export type ProviderProfilesSnapshot = z.infer<
 >;
 
 export interface ProviderProfileStoreOptions {
-  orbitDir?: string;
+  cobunDir?: string;
   platform?: NodeJS.Platform;
 }
 
@@ -42,13 +43,13 @@ const EMPTY_SNAPSHOT: ProviderProfilesSnapshot = {
 
 /** Persist non-secret provider metadata separately from encrypted credentials. */
 export class ProviderProfileStore {
-  private readonly orbitDir: string;
+  private readonly cobunDir: string;
   private readonly profilePath: string;
   private readonly isWindows: boolean;
 
   constructor(options: ProviderProfileStoreOptions = {}) {
-    this.orbitDir = options.orbitDir ?? join(homedir(), ".orbit");
-    this.profilePath = join(this.orbitDir, "providers.json");
+    this.cobunDir = options.cobunDir ?? dataPath(homedir());
+    this.profilePath = join(this.cobunDir, "providers.json");
     this.isWindows = (options.platform ?? process.platform) === "win32";
   }
 
@@ -131,7 +132,7 @@ export class ProviderProfileStore {
 
   private write(snapshot: ProviderProfilesSnapshot): void {
     const validated = ProviderProfilesFileSchema.parse(snapshot);
-    ensurePrivateDirectory(this.orbitDir, {
+    ensurePrivateDirectory(this.cobunDir, {
       platform: this.isWindows ? "win32" : "linux",
       windowsAcl: false,
     });

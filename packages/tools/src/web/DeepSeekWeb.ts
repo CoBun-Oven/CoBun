@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { CredentialsManager } from "@orbit-build/config";
-import { readResponseTextWithinLimit } from "@orbit-build/shared";
+import { CredentialsManager } from "@cobun-oven/config";
+import { readResponseTextWithinLimit } from "@cobun-oven/shared";
 import type { ToolContext, ToolResult } from "../types.js";
 import { assertPublicHttpUrl } from "./publicHttpUrl.js";
 

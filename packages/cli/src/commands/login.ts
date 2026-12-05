@@ -1,10 +1,6 @@
 import readline from "readline";
 import picocolors from "picocolors";
-import {
-  CredentialsManager,
-  ProviderProfileStore,
-  type ProviderProfile,
-} from "@orbit-build/config";
+import { CredentialsManager, ProviderProfileStore, type ProviderProfile } from "@cobun-oven/config";
 import { discoverProviderModels } from "../runtime/ModelDiscovery.js";
 
 interface ProviderTemplate {
@@ -163,7 +159,7 @@ function askSecret(query: string): Promise<string> {
 }
 
 function profileEnvVar(id: string): string {
-  return `ORBIT_PROVIDER_${id.replace(/[^a-z0-9]/gi, "_").toUpperCase()}_API_KEY`;
+  return `COBUN_PROVIDER_${id.replace(/[^a-z0-9]/gi, "_").toUpperCase()}_API_KEY`;
 }
 
 function slugifyProviderId(value: string): string {

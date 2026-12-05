@@ -1,4 +1,4 @@
-import type { OrbitConfig } from "@orbit-build/config";
+import type { CoBunConfig } from "@cobun-oven/config";
 import {
   AnthropicProvider,
   AnthropicCompatibleProvider,
@@ -9,9 +9,9 @@ import {
   OllamaProvider,
   OpenAIProvider,
   type ModelProvider,
-} from "@orbit-build/model-providers";
+} from "@cobun-oven/model-providers";
 
-export function createProviderFromConfig(config: OrbitConfig): ModelProvider {
+export function createProviderFromConfig(config: CoBunConfig): ModelProvider {
   const providerName = config.provider.default;
   const pConfig = config.providers[providerName];
   if (!pConfig) {

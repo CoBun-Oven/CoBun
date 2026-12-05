@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "crypto";
-import type { OrbitConfig } from "@orbit-build/config";
-import { eventBus, type AgentLoopRunOutcome } from "@orbit-build/core";
-import { readBoundedRegularFileBuffer, redactSecrets, resolveSafePath } from "@orbit-build/shared";
+import type { CoBunConfig } from "@cobun-oven/config";
+import { eventBus, type AgentLoopRunOutcome } from "@cobun-oven/core";
+import { readBoundedRegularFileBuffer, redactSecrets, resolveSafePath } from "@cobun-oven/shared";
 import { expandCustomCommand, type CustomCommand } from "../../commands/customCommands.js";
 import { checkWorkflowDependencies } from "../WorkflowPreflight.js";
 import { WorkflowStagesSchema, type WorkflowRun, type WorkflowStage } from "./WorkflowSchema.js";
@@ -30,7 +30,7 @@ function artifactHash(cwd: string, path: string): string {
 export interface WorkflowExecution {
   cwd: string;
   command: CustomCommand;
-  config: OrbitConfig["skills"];
+  config: CoBunConfig["skills"];
   sessionId: string;
   input?: string;
   resumeId?: string;

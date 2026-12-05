@@ -9,7 +9,7 @@ import { writeFileSync, readFileSync, rmSync, mkdirSync, mkdtempSync } from "fs"
 import { join } from "path";
 import { tmpdir } from "os";
 import { EditFileTool } from "./editFile.js";
-import { applyPermissionModePreset, ConfigSchema } from "@orbit-build/config";
+import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 
 async function isPythonAvailable(): Promise<boolean> {
   try {

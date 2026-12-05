@@ -50,9 +50,9 @@ describe("GitHub review adapter", () => {
   let cwd: string;
   beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), "orbit-github-review-"));
-    mkdirSync(join(cwd, ".orbit", "reviews"), { recursive: true });
+    mkdirSync(join(cwd, ".cobun", "reviews"), { recursive: true });
     writeFileSync(
-      join(cwd, ".orbit", "reviews", "security.json"),
+      join(cwd, ".cobun", "reviews", "security.json"),
       JSON.stringify(artifact),
     );
   });
@@ -60,7 +60,7 @@ describe("GitHub review adapter", () => {
 
   it("builds bounded annotations and only open P0/P1 findings block", () => {
     const payload = buildGithubCheckRunPayload([artifact], {
-      name: "Orbit Review",
+      name: "CoBun Review",
       sha: "a".repeat(40),
     });
     expect(payload.conclusion).toBe("failure");

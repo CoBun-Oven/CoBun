@@ -49,7 +49,7 @@ describe("RunTestsTool", () => {
   });
 
   it("trusts the terminal marker only from the project-local CUMCM finalizer", () => {
-    const marker = "[ORBIT_TERMINAL_SUCCESS] delivery complete";
+    const marker = "[COBUN_TERMINAL_SUCCESS] delivery complete";
     expect(
       detectTrustedTerminalSuccess(
         "python .cumcm/finalize.py --strict-layout",
@@ -76,7 +76,7 @@ describe("RunTestsTool", () => {
     ).toBeUndefined();
     expect(
       detectTrustedTerminalSuccess(
-        "echo [ORBIT_TERMINAL_SUCCESS]",
+        "echo [COBUN_TERMINAL_SUCCESS]",
         process.cwd(),
         marker,
         0,

@@ -41,7 +41,7 @@ describe("TuiConversationViewModel", () => {
     };
     const webUi = {
       role: "system" as const,
-      text: "✔ Orbit Web UI started",
+      text: "✔ CoBun Web UI started",
       actionLink: {
         label: "http://127.0.0.1:6047/",
         url: "http://127.0.0.1:6047/#token=secret",

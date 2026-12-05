@@ -1,6 +1,6 @@
 import { existsSync } from "fs";
 import { join } from "path";
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import { executeLocalPackageBinary } from "./LocalPackageBinary.js";
 import type { ProjectCommandRunner } from "./ProjectCommandExecutor.js";
 import { hookErrorOutput } from "./AgentTextTransforms.js";

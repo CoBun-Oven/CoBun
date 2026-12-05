@@ -3,7 +3,7 @@ import {
   DEEPSEEK_V4_PRO,
   getDeepSeekV4ModelProfile,
   isOfficialDeepSeekApi,
-} from "@orbit-build/model-providers";
+} from "@cobun-oven/model-providers";
 
 type ProviderConfigLike = {
   type?: string;

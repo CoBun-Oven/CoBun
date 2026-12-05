@@ -1,6 +1,6 @@
-import type { OrbitMessage } from "@orbit-build/model-providers";
-import type { SessionEvent, TaskPlan } from "@orbit-build/session";
-import { resolveSafePath } from "@orbit-build/shared";
+import type { CoBunMessage } from "@cobun-oven/model-providers";
+import type { SessionEvent, TaskPlan } from "@cobun-oven/session";
+import { resolveSafePath } from "@cobun-oven/shared";
 import { isFileMutationTool } from "./AgentAudit.js";
 import type { AgentRunReceipt } from "./AgentRunOutcome.js";
 
@@ -66,7 +66,7 @@ export function createAgentRunReceipt(
 
 /** Only successful mutations inside the workspace enter the verification gate. */
 export function hasSuccessfulWorkspaceFileMutations(
-  history: OrbitMessage[],
+  history: CoBunMessage[],
   cwd: string,
 ): boolean {
   const mutationCallIds = new Set<string>();

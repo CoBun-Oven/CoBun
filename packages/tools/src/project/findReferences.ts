@@ -1,7 +1,8 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { z } from "zod";
 import { existsSync } from "fs";
-import { readBoundedRegularFileAsync, resolveSafePath } from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { readBoundedRegularFileAsync, resolveSafePath } from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import {
   MAX_SYMBOL_INDEX_BYTES,
   MAX_SYMBOL_SOURCE_BYTES,
@@ -32,7 +33,7 @@ function escapeRegExp(value: string): string {
 }
 
 export class FindSymbolReferencesTool implements
-  OrbitTool<
+  CoBunTool<
     FindSymbolReferencesInput,
     SymbolReferenceEntry[]
   >
@@ -48,7 +49,7 @@ export class FindSymbolReferencesTool implements
     ctx: ToolContext,
   ): Promise<ToolResult<SymbolReferenceEntry[]>> {
     try {
-      const indexPath = resolveSafePath(ctx.cwd, ".orbit/symbols.json");
+      const indexPath = resolveSafePath(ctx.cwd, dataRelativePath(ctx.cwd, ".cobun/symbols.json"));
       if (!existsSync(indexPath)) {
         return {
           ok: true,

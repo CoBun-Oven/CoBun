@@ -1,5 +1,5 @@
 import picocolors from "picocolors";
-import { ConfigLoader, discoverAgentProfiles } from "@orbit-build/config";
+import { ConfigLoader, discoverAgentProfiles } from "@cobun-oven/config";
 
 export interface AgentsCommandOptions {
   cwd?: string;

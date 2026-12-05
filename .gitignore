@@ -17,10 +17,15 @@ coverage/
 playwright-report/
 test-results/
 native-safari-results/
-.orbit/
-.orbit-visual/
+.cobun/
+.cobun-visual/
 rag-test-temp/
 scratch_git_test/
 *.log
 scripts/webui-preview/.shots/
 packages/cli/.webui-preview.bundle.mjs
+# Legacy project state and scratch fixtures are still local.
+.orbit/
+.orbit-visual/
+/orbit-runs-*/
+/cobun-runs-*/

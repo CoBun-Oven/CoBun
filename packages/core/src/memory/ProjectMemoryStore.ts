@@ -1,3 +1,4 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { randomUUID } from "crypto";
 import path from "path";
 import {
@@ -7,7 +8,7 @@ import {
   redactSecrets,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { z } from "zod";
 
 const PROJECT_MEMORY_MAX_BYTES = 1_048_576;
@@ -61,7 +62,7 @@ export class ProjectMemoryStore {
 
   constructor(
     private readonly cwd: string,
-    relativePath = ".orbit/memory.json",
+    relativePath = dataRelativePath(cwd, ".cobun/memory.json"),
   ) {
     this.candidateMemoryPath = path.resolve(cwd, relativePath);
   }

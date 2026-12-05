@@ -1,31 +1,31 @@
 import { EventEmitter } from "events";
 import { AsyncLocalStorage } from "async_hooks";
 import {
-  ORBIT_EVENT_SCHEMA_VERSION,
-  type OrbitEvent,
-  OrbitEventEnvelopeSchema,
-  OrbitEventSchema,
-  OrbitEventContextSchema,
-  type OrbitEventContext,
-  type OrbitEventEnvelope,
+  COBUN_EVENT_SCHEMA_VERSION,
+  type CoBunEvent,
+  CoBunEventEnvelopeSchema,
+  CoBunEventSchema,
+  CoBunEventContextSchema,
+  type CoBunEventContext,
+  type CoBunEventEnvelope,
 } from "./EventSchema.js";
 
 type EventPayloads = {
-  [Event in OrbitEvent as Event["type"]]: Event["payload"];
+  [Event in CoBunEvent as Event["type"]]: Event["payload"];
 };
 
 export class EventBus extends EventEmitter {
   private sequence = 0;
   private readonly context = new AsyncLocalStorage<{
-    identity: Readonly<OrbitEventContext>;
+    identity: Readonly<CoBunEventContext>;
     isActive: () => boolean;
   }>();
 
   /** Scope every asynchronous producer without sharing mutable current-session state. */
-  public runWithContext<T>(context: OrbitEventContext, run: () => T): T {
+  public runWithContext<T>(context: CoBunEventContext, run: () => T): T {
     return this.context.run(
       {
-        identity: Object.freeze(OrbitEventContextSchema.parse(context)),
+        identity: Object.freeze(CoBunEventContextSchema.parse(context)),
         isActive: () => true,
       },
       run,
@@ -34,14 +34,14 @@ export class EventBus extends EventEmitter {
 
   /** Close run-owned event delivery even when detached callbacks outlive the run. */
   public async runWithRunContext<T>(
-    context: OrbitEventContext,
+    context: CoBunEventContext,
     run: () => Promise<T>,
   ): Promise<T> {
     let active = true;
     try {
       return await this.context.run(
         {
-          identity: Object.freeze(OrbitEventContextSchema.parse(context)),
+          identity: Object.freeze(CoBunEventContextSchema.parse(context)),
           isActive: () => active,
         },
         run,
@@ -52,12 +52,12 @@ export class EventBus extends EventEmitter {
   }
 
   /** Subscribe a presentation surface to its current session; return an idempotent cleanup. */
-  public subscribeSession<T extends OrbitEvent["type"]>(
+  public subscribeSession<T extends CoBunEvent["type"]>(
     type: T,
     getSessionId: () => string,
     listener: (payload: EventPayloads[T]) => void,
   ): () => void {
-    const receive = (event: OrbitEventEnvelope) => {
+    const receive = (event: CoBunEventEnvelope) => {
       if (event.type !== type) return;
       const payload = event.payload as Record<string, unknown>;
       const sessionId = event.context?.sessionId ?? payload.sessionId;
@@ -70,9 +70,9 @@ export class EventBus extends EventEmitter {
     };
   }
 
-  public emitEvent<T extends OrbitEvent["type"]>(
+  public emitEvent<T extends CoBunEvent["type"]>(
     type: T,
-    payload: Extract<OrbitEvent, { type: T }>["payload"],
+    payload: Extract<CoBunEvent, { type: T }>["payload"],
   ): boolean {
     const scope = this.context.getStore();
     // Managed background processes have a session-owned lifetime, not a turn-owned one.
@@ -84,13 +84,13 @@ export class EventBus extends EventEmitter {
     )
       return false;
     // Validate structure at runtime
-    const validation = OrbitEventSchema.safeParse({ type, payload });
+    const validation = CoBunEventSchema.safeParse({ type, payload });
     if (!validation.success) {
       return false;
     }
-    const envelope = OrbitEventEnvelopeSchema.parse({
+    const envelope = CoBunEventEnvelopeSchema.parse({
       ...validation.data,
-      schemaVersion: ORBIT_EVENT_SCHEMA_VERSION,
+      schemaVersion: COBUN_EVENT_SCHEMA_VERSION,
       eventId: `${process.pid}:${Date.now()}:${++this.sequence}`,
       timestamp: new Date().toISOString(),
       ...(scope ? { context: scope.identity } : {}),

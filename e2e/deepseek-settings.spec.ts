@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
-import { startOrbitWebUi, stopOrbitWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
+import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
 
 test("selects and restores the paid DeepSeek search backend across viewport sizes", async ({
   page,
@@ -8,7 +8,7 @@ test("selects and restores the paid DeepSeek search backend across viewport size
   const config = structuredClone(DEFAULT_CONFIG);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const handle = await startOrbitWebUi({
+  const handle = await startCoBunWebUi({
     cwd: process.cwd(),
     config,
     port: 0,
@@ -64,6 +64,6 @@ test("selects and restores the paid DeepSeek search backend across viewport size
     }
     expect(errors).toEqual([]);
   } finally {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
   }
 });

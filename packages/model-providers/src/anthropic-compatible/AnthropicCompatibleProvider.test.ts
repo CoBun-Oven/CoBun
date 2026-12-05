@@ -308,7 +308,7 @@ describe("AnthropicCompatibleProvider", () => {
     expect(events[1]).toEqual({ type: "text_delta", text: "answer" });
   });
 
-  it("splits Orbit volatile context into separate Anthropic cache blocks", async () => {
+  it("splits CoBun volatile context into separate Anthropic cache blocks", async () => {
     const provider = new AnthropicCompatibleProvider(
       "test-key",
       "https://anthropic.example.com",

@@ -5,13 +5,13 @@ import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
   redactSecrets,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { resolveCommandShellInvocation } from "../shell/commandShell.js";
 import {
   sandboxInvocation,
   type ProcessSandboxMode,
   type ProcessSandboxNetwork,
-} from "@orbit-build/sandbox";
+} from "@cobun-oven/sandbox";
 
 export type BackgroundTaskStatus = "running" | "completed" | "failed" | "killed" | "timed_out";
 

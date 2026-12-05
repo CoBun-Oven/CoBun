@@ -55,12 +55,12 @@ describe("scaffoldAgentProject", () => {
       "test",
       "build",
     ]);
-    expect(readFileSync(join(cwd, "ORBIT.md"), "utf8")).toContain(
+    expect(readFileSync(join(cwd, "COBUN.md"), "utf8")).toContain(
       "Treat each request as an outcome to deliver",
     );
     expect(
       JSON.parse(
-        readFileSync(join(cwd, ".orbit", "verification.json"), "utf8"),
+        readFileSync(join(cwd, ".cobun", "verification.json"), "utf8"),
       ),
     ).toMatchObject({
       suites: {
@@ -72,21 +72,21 @@ describe("scaffoldAgentProject", () => {
       maxRepairAttempts: 3,
     });
     expect(
-      readFileSync(join(cwd, ".orbit", "commands", "implement.md"), "utf8"),
+      readFileSync(join(cwd, ".cobun", "commands", "implement.md"), "utf8"),
     ).toContain("$ARGUMENTS");
     expect(result.warnings.join(" ")).toContain("trustProjectExecutables");
   });
 
   it("is repeatable without overwriting reviewed project guidance", async () => {
-    writeFileSync(join(cwd, "ORBIT.md"), "# Hand-authored rules\n");
+    writeFileSync(join(cwd, "COBUN.md"), "# Hand-authored rules\n");
 
     const first = await scaffoldAgentProject(cwd);
     const second = await scaffoldAgentProject(cwd);
 
-    expect(readFileSync(join(cwd, "ORBIT.md"), "utf8")).toBe(
+    expect(readFileSync(join(cwd, "COBUN.md"), "utf8")).toBe(
       "# Hand-authored rules\n",
     );
-    expect(first.files.find((file) => file.path === "ORBIT.md")?.status).toBe(
+    expect(first.files.find((file) => file.path === "COBUN.md")?.status).toBe(
       "existing",
     );
     expect(second.files.every((file) => file.status === "existing")).toBe(true);
@@ -108,7 +108,7 @@ describe("scaffoldAgentProject", () => {
       await scaffoldAgentProject(cwd);
 
       expect(
-        JSON.parse(readFileSync(join(cwd, ".orbit/verification.json"), "utf8"))
+        JSON.parse(readFileSync(join(cwd, ".cobun/verification.json"), "utf8"))
           .suites.test,
       ).toBe(command);
     },
@@ -130,7 +130,7 @@ describe("scaffoldAgentProject", () => {
     await scaffoldAgentProject(cwd);
 
     expect(
-      JSON.parse(readFileSync(join(cwd, ".orbit/verification.json"), "utf8"))
+      JSON.parse(readFileSync(join(cwd, ".cobun/verification.json"), "utf8"))
         .suites.test,
     ).toBe(command);
   });
@@ -148,7 +148,7 @@ describe("scaffoldAgentProject", () => {
     const result = await scaffoldAgentProject(cwd);
 
     expect(
-      readFileSync(join(cwd, ".orbit/verification.json"), "utf8"),
+      readFileSync(join(cwd, ".cobun/verification.json"), "utf8"),
     ).toContain("npm run test");
     expect(result.warnings.join(" ")).toContain("Lockfiles disagree");
   });
@@ -168,7 +168,7 @@ describe("scaffoldAgentProject", () => {
     expect(result.warnings.join(" ")).toContain(
       "Multiple package-manager lockfiles",
     );
-    expect(existsSync(join(cwd, ".orbit/verification.json"))).toBe(false);
+    expect(existsSync(join(cwd, ".cobun/verification.json"))).toBe(false);
   });
 
   it.each(["pnpm", "custom@1.0.0", "pnpm@10 && echo secret"])(
@@ -201,7 +201,7 @@ describe("scaffoldAgentProject", () => {
         "Node.js verification commands were not inferred",
       );
       expect(readFileSync(join(cwd, "package.json"), "utf8")).toBe(manifest);
-      expect(existsSync(join(cwd, "ORBIT.md"))).toBe(true);
+      expect(existsSync(join(cwd, "COBUN.md"))).toBe(true);
     },
   );
 
@@ -210,24 +210,24 @@ describe("scaffoldAgentProject", () => {
       join(cwd, "package.json"),
       JSON.stringify({ scripts: { test: "vitest run" } }),
     );
-    mkdirSync(join(cwd, ".orbit"));
+    mkdirSync(join(cwd, ".cobun"));
     const reviewed = '{"suites":{"reviewed":"npm run test:ci"}}\n';
-    writeFileSync(join(cwd, ".orbit/verification.json"), reviewed);
+    writeFileSync(join(cwd, ".cobun/verification.json"), reviewed);
 
     const result = await scaffoldAgentProject(cwd);
 
-    expect(readFileSync(join(cwd, ".orbit/verification.json"), "utf8")).toBe(
+    expect(readFileSync(join(cwd, ".cobun/verification.json"), "utf8")).toBe(
       reviewed,
     );
     expect(result.warnings).toEqual([
-      "Existing .orbit/verification.json was preserved; inferred verification candidates were not applied.",
+      "Existing .cobun/verification.json was preserved; inferred verification candidates were not applied.",
     ]);
   });
 
   it.each([
-    "ORBIT.md",
-    ".orbit/verification.json",
-    ".orbit/commands/review.md",
+    "COBUN.md",
+    ".cobun/verification.json",
+    ".cobun/commands/review.md",
   ])(
     "rejects a directory at the file target %s before writing other files",
     async (target) => {
@@ -241,16 +241,16 @@ describe("scaffoldAgentProject", () => {
         /must be a regular file/,
       );
 
-      if (target !== "ORBIT.md")
-        expect(existsSync(join(cwd, "ORBIT.md"))).toBe(false);
-      expect(existsSync(join(cwd, ".orbit/commands/implement.md"))).toBe(false);
+      if (target !== "COBUN.md")
+        expect(existsSync(join(cwd, "COBUN.md"))).toBe(false);
+      expect(existsSync(join(cwd, ".cobun/commands/implement.md"))).toBe(false);
     },
   );
 
-  it.each([".orbit", ".orbit/commands"])(
+  it.each([".cobun", ".cobun/commands"])(
     "rejects a file at the parent %s before writing anything",
     async (target) => {
-      if (target !== ".orbit") mkdirSync(join(cwd, ".orbit"));
+      if (target !== ".cobun") mkdirSync(join(cwd, ".cobun"));
       writeFileSync(join(cwd, target), "user-owned\n");
 
       await expect(scaffoldAgentProject(cwd)).rejects.toThrow(
@@ -258,19 +258,19 @@ describe("scaffoldAgentProject", () => {
       );
 
       expect(readFileSync(join(cwd, target), "utf8")).toBe("user-owned\n");
-      expect(existsSync(join(cwd, "ORBIT.md"))).toBe(false);
+      expect(existsSync(join(cwd, "COBUN.md"))).toBe(false);
     },
   );
 
   it("only preflights requested files in minimal mode", async () => {
-    writeFileSync(join(cwd, ".orbit"), "unrelated\n");
+    writeFileSync(join(cwd, ".cobun"), "unrelated\n");
 
     const result = await scaffoldAgentProject(cwd, { minimal: true });
 
     expect(result.files).toEqual([
-      { path: "ORBIT.md", status: "created", purpose: "agent-contract" },
+      { path: "COBUN.md", status: "created", purpose: "agent-contract" },
     ]);
-    expect(readFileSync(join(cwd, ".orbit"), "utf8")).toBe("unrelated\n");
+    expect(readFileSync(join(cwd, ".cobun"), "utf8")).toBe("unrelated\n");
   });
 
   it("supports concurrent initialization without overwriting files", async () => {
@@ -279,9 +279,9 @@ describe("scaffoldAgentProject", () => {
       scaffoldAgentProject(cwd),
     ]);
     for (const path of [
-      "ORBIT.md",
-      ".orbit/commands/implement.md",
-      ".orbit/commands/review.md",
+      "COBUN.md",
+      ".cobun/commands/implement.md",
+      ".cobun/commands/review.md",
     ]) {
       expect(
         results
@@ -308,25 +308,25 @@ describe("scaffoldAgentProject", () => {
     await expect(scaffoldAgentProject(cwd)).rejects.toThrow(
       "Write interrupted",
     );
-    expect(existsSync(join(cwd, ".orbit/commands/review.md"))).toBe(false);
-    const contract = readFileSync(join(cwd, "ORBIT.md"), "utf8");
+    expect(existsSync(join(cwd, ".cobun/commands/review.md"))).toBe(false);
+    const contract = readFileSync(join(cwd, "COBUN.md"), "utf8");
     open.mockRestore();
     const result = await scaffoldAgentProject(cwd);
-    expect(readFileSync(join(cwd, "ORBIT.md"), "utf8")).toBe(contract);
+    expect(readFileSync(join(cwd, "COBUN.md"), "utf8")).toBe(contract);
     expect(
-      result.files.find((file) => file.path === ".orbit/commands/review.md")
+      result.files.find((file) => file.path === ".cobun/commands/review.md")
         ?.status,
     ).toBe("created");
     expect(
-      readFileSync(join(cwd, ".orbit/commands/review.md"), "utf8"),
+      readFileSync(join(cwd, ".cobun/commands/review.md"), "utf8"),
     ).toContain("read-only engineering audit");
   });
 
   it("keeps minimal initialization compatible with the legacy command", async () => {
     const result = await scaffoldAgentProject(cwd, { minimal: true });
 
-    expect(result.files.map((file) => file.path)).toEqual(["ORBIT.md"]);
-    expect(existsSync(join(cwd, ".orbit"))).toBe(false);
+    expect(result.files.map((file) => file.path)).toEqual(["COBUN.md"]);
+    expect(existsSync(join(cwd, ".cobun"))).toBe(false);
   });
 
   it("does not create an empty verification contract from placeholder scripts", async () => {
@@ -343,7 +343,7 @@ describe("scaffoldAgentProject", () => {
     const result = await scaffoldAgentProject(cwd);
 
     expect(result.verificationSuites).toEqual([]);
-    expect(existsSync(join(cwd, ".orbit", "verification.json"))).toBe(false);
+    expect(existsSync(join(cwd, ".cobun", "verification.json"))).toBe(false);
   });
 
   it("rejects a scaffold directory linked outside the workspace", async () => {
@@ -351,10 +351,10 @@ describe("scaffoldAgentProject", () => {
       join(tmpdir(), "orbit-project-scaffold-outside-"),
     );
     try {
-      mkdirSync(join(cwd, ".orbit"));
+      mkdirSync(join(cwd, ".cobun"));
       symlinkSync(
         outside,
-        join(cwd, ".orbit", "commands"),
+        join(cwd, ".cobun", "commands"),
         process.platform === "win32" ? "junction" : "dir",
       );
 
@@ -362,7 +362,7 @@ describe("scaffoldAgentProject", () => {
         /symbolic link|junction|outside workspace/i,
       );
       expect(existsSync(join(outside, "implement.md"))).toBe(false);
-      expect(existsSync(join(cwd, "ORBIT.md"))).toBe(false);
+      expect(existsSync(join(cwd, "COBUN.md"))).toBe(false);
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }

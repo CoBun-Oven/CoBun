@@ -1,7 +1,8 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, readdirSync } from "fs";
 import { join } from "path";
 import picocolors from "picocolors";
-import { readPromptCacheSlabMetadata, type PromptCacheSlabMetadata } from "@orbit-build/core";
+import { readPromptCacheSlabMetadata, type PromptCacheSlabMetadata } from "@cobun-oven/core";
 
 const CACHE_DIAGNOSTIC_MAX_FILES = 1_000;
 
@@ -10,7 +11,7 @@ function latestObservation(metadata: PromptCacheSlabMetadata): string {
 }
 
 export function buildCacheDiagnostics(cwd: string): string {
-  const dir = join(cwd, ".orbit", "cache-slabs");
+  const dir = dataPath(cwd, "cache-slabs");
   if (!existsSync(dir)) {
     return picocolors.gray(
       "● No cache telemetry yet. It will appear after a completed DeepSeek request.",
@@ -28,7 +29,7 @@ export function buildCacheDiagnostics(cwd: string): string {
 
   if (slabs.length === 0) {
     return picocolors.gray(
-      "● No readable cache slab metadata found. Remove stale .orbit/cache-slabs entries if this persists.",
+      "● No readable cache slab metadata found. Remove stale .cobun/cache-slabs entries if this persists.",
     );
   }
 

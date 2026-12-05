@@ -20,7 +20,7 @@ describe("prepareIsolatedGitCommit", () => {
     execFileSync("git", ["config", "user.email", "orbit@example.invalid"], {
       cwd,
     });
-    execFileSync("git", ["config", "user.name", "Orbit Test"], { cwd });
+    execFileSync("git", ["config", "user.name", "CoBun Test"], { cwd });
     writeFileSync(join(cwd, "agent.txt"), "base\n", "utf8");
     writeFileSync(join(cwd, "user.txt"), "base\n", "utf8");
     execFileSync("git", ["add", "."], { cwd });
@@ -29,7 +29,7 @@ describe("prepareIsolatedGitCommit", () => {
 
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
-  it("commits only Orbit paths and preserves unrelated staged changes", () => {
+  it("commits only CoBun paths and preserves unrelated staged changes", () => {
     writeFileSync(join(cwd, "agent.txt"), "agent change\n", "utf8");
     writeFileSync(join(cwd, "user.txt"), "user staged\n", "utf8");
     execFileSync("git", ["add", "user.txt"], { cwd });
@@ -58,7 +58,7 @@ describe("prepareIsolatedGitCommit", () => {
     expect(readFileSync(join(cwd, "user.txt"), "utf8")).toBe("user staged\n");
   });
 
-  it("fails closed when a user-staged path overlaps an Orbit path", () => {
+  it("fails closed when a user-staged path overlaps an CoBun path", () => {
     writeFileSync(join(cwd, "agent.txt"), "user staged version\n", "utf8");
     execFileSync("git", ["add", "agent.txt"], { cwd });
     writeFileSync(join(cwd, "agent.txt"), "later working version\n", "utf8");

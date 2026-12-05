@@ -63,7 +63,7 @@ export function resolveCommandShellInvocation(
 
   if (platform !== "win32") {
     const bash = firstExistingPath(
-      [environment.ORBIT_BASH_PATH, "/bin/bash", "/usr/bin/bash"],
+      [environment.COBUN_BASH_PATH, "/bin/bash", "/usr/bin/bash"],
       pathExists,
     );
     if (bash) {
@@ -83,7 +83,7 @@ export function resolveCommandShellInvocation(
   const systemRoot = environment.SystemRoot || environment.WINDIR;
   const powershell = firstExistingPath(
     [
-      environment.ORBIT_POWERSHELL_PATH,
+      environment.COBUN_POWERSHELL_PATH,
       environment.ProgramFiles
         ? win32.join(environment.ProgramFiles, "PowerShell", "7", "pwsh.exe")
         : undefined,

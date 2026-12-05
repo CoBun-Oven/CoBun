@@ -9,7 +9,7 @@ import {
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { MAX_EXTENSION_REGISTRY_BYTES } from "@orbit-build/config";
+import { MAX_EXTENSION_REGISTRY_BYTES } from "@cobun-oven/config";
 import { ExtensionManager } from "./ExtensionManager.js";
 
 describe("ExtensionManager", () => {
@@ -65,7 +65,7 @@ describe("ExtensionManager", () => {
     const installed = manager.install(cwd, "extension.yaml");
     const commandPath = join(
       home,
-      ".orbit",
+      ".cobun",
       "commands",
       "extensions",
       installed.id,
@@ -73,7 +73,7 @@ describe("ExtensionManager", () => {
     );
     const agentPath = join(
       home,
-      ".orbit",
+      ".cobun",
       "agents",
       "extensions",
       installed.id,
@@ -186,7 +186,7 @@ describe("ExtensionManager", () => {
     const installed = manager.install(cwd, "extension.yaml");
     const installedCommand = join(
       home,
-      ".orbit",
+      ".cobun",
       "extensions",
       installed.id,
       "commands",
@@ -194,14 +194,14 @@ describe("ExtensionManager", () => {
     );
     const materializedCommand = join(
       home,
-      ".orbit",
+      ".cobun",
       "commands",
       "extensions",
       installed.id,
       "review.md",
     );
     writeFileSync(join(cwd, "commands", "review.md"), "Broken update.\n");
-    const registryPath = join(home, ".orbit", "extensions.json");
+    const registryPath = join(home, ".cobun", "extensions.json");
     rmSync(registryPath);
     mkdirSync(registryPath);
 
@@ -218,7 +218,7 @@ describe("ExtensionManager", () => {
 
   it("refuses an oversized registry before mutating extension files", () => {
     writeManifest();
-    const registryDirectory = join(home, ".orbit");
+    const registryDirectory = join(home, ".cobun");
     mkdirSync(registryDirectory, { recursive: true });
     writeFileSync(
       join(registryDirectory, "extensions.json"),
@@ -229,7 +229,7 @@ describe("ExtensionManager", () => {
       "registry is invalid",
     );
     expect(
-      existsSync(join(home, ".orbit", "extensions", "com.example.review")),
+      existsSync(join(home, ".cobun", "extensions", "com.example.review")),
     ).toBe(false);
   });
 
@@ -238,7 +238,7 @@ describe("ExtensionManager", () => {
     const marker = join(outside, "keep.txt");
     mkdirSync(outside, { recursive: true });
     writeFileSync(marker, "keep");
-    const registryDirectory = join(home, ".orbit");
+    const registryDirectory = join(home, ".cobun");
     mkdirSync(registryDirectory, { recursive: true });
     writeFileSync(
       join(registryDirectory, "extensions.json"),
@@ -268,28 +268,28 @@ describe("ExtensionManager", () => {
 
   it("removes a staged extension when prompt materialization fails", () => {
     writeManifest();
-    const blockingParent = join(home, ".orbit", "commands", "extensions");
-    mkdirSync(join(home, ".orbit", "commands"), { recursive: true });
+    const blockingParent = join(home, ".cobun", "commands", "extensions");
+    mkdirSync(join(home, ".cobun", "commands"), { recursive: true });
     writeFileSync(blockingParent, "not a directory");
 
     expect(() => new ExtensionManager(home).install(cwd, "extension.yaml")).toThrow();
     expect(
-      existsSync(join(home, ".orbit", "extensions", "com.example.review")),
+      existsSync(join(home, ".cobun", "extensions", "com.example.review")),
     ).toBe(false);
     expect(readFileSync(blockingParent, "utf8")).toBe("not a directory");
-    expect(existsSync(join(home, ".orbit", "extensions.json"))).toBe(false);
+    expect(existsSync(join(home, ".cobun", "extensions.json"))).toBe(false);
   });
 
   it("fails closed when a materialization parent is replaced by a file", () => {
     writeManifest();
-    const commandsRoot = join(home, ".orbit", "commands");
-    mkdirSync(join(home, ".orbit"), { recursive: true });
+    const commandsRoot = join(home, ".cobun", "commands");
+    mkdirSync(join(home, ".cobun"), { recursive: true });
     writeFileSync(commandsRoot, "not a directory");
 
     expect(() => new ExtensionManager(home).install(cwd, "extension.yaml")).toThrow(
       "non-directory parent",
     );
-    expect(existsSync(join(home, ".orbit", "extensions.json"))).toBe(false);
+    expect(existsSync(join(home, ".cobun", "extensions.json"))).toBe(false);
   });
 
   it("restores package and prompt files when registry removal fails", () => {
@@ -299,7 +299,7 @@ describe("ExtensionManager", () => {
     const installedCommand = join(installed.path, "commands", "review.md");
     const materializedCommand = join(
       home,
-      ".orbit",
+      ".cobun",
       "commands",
       "extensions",
       installed.id,
@@ -365,7 +365,7 @@ describe("ExtensionManager", () => {
       "maximum depth",
     );
     expect(
-      existsSync(join(home, ".orbit", "extensions", "com.example.review")),
+      existsSync(join(home, ".cobun", "extensions", "com.example.review")),
     ).toBe(false);
   });
 });

@@ -135,7 +135,7 @@ describe("AgentRunStore", () => {
     roots.push(cwd, outside);
     symlinkSync(
       outside,
-      join(cwd, ".orbit"),
+      join(cwd, ".cobun"),
       process.platform === "win32" ? "junction" : "dir",
     );
 
@@ -164,7 +164,7 @@ describe("AgentRunStore", () => {
       startedAt: "2026-08-09T00:00:00.000Z",
     });
 
-    const runFile = join(cwd, ".orbit", "agent-runs", `${run.id}.json`);
+    const runFile = join(cwd, ".cobun", "agent-runs", `${run.id}.json`);
     const persisted = JSON.parse(readFileSync(runFile, "utf8")) as {
       ownerPid?: number;
       owner?: unknown;
@@ -206,7 +206,7 @@ describe("AgentRunStore", () => {
       task: "Recover the oldest interrupted run",
       budgetUsd: 1,
     });
-    const runDirectory = join(cwd, ".orbit", "agent-runs");
+    const runDirectory = join(cwd, ".cobun", "agent-runs");
 
     for (let index = 0; index < 100; index += 1) {
       const timestamp = new Date(
@@ -281,7 +281,7 @@ describe("AgentRunStore", () => {
       "orbit_instance-b",
     );
     expect(() => original.updateAgent(run.id, agent.id, { status: "failed" })).toThrow(
-      "another Orbit instance",
+      "another CoBun instance",
     );
   });
 
@@ -298,7 +298,7 @@ describe("AgentRunStore", () => {
       });
       const lockLoss = vi.fn();
       const stop = store.startLeaseHeartbeat(run.id, { onLeaseLost: lockLoss });
-      rmSync(join(cwd, ".orbit", "agent-runs", `${run.id}.json`));
+      rmSync(join(cwd, ".cobun", "agent-runs", `${run.id}.json`));
 
       vi.advanceTimersByTime(2_000);
 
@@ -317,8 +317,8 @@ describe("AgentRunStore", () => {
       roots.push(cwd);
       const target = join(cwd, "external-runs");
       mkdirSync(target);
-      mkdirSync(join(cwd, ".orbit"));
-      symlinkSync(target, join(cwd, ".orbit", "agent-runs"), "dir");
+      mkdirSync(join(cwd, ".cobun"));
+      symlinkSync(target, join(cwd, ".cobun", "agent-runs"), "dir");
 
       expect(() => new AgentRunStore(cwd).initialize()).toThrow(
         "real directory",

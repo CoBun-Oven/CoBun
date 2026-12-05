@@ -1,10 +1,11 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, promises as fsPromises } from "fs";
 import { dirname, resolve } from "path";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { readBoundedRegularFileAsync } from "@orbit-build/shared";
+import { readBoundedRegularFileAsync } from "@cobun-oven/shared";
 import { Document, DocumentSchema } from "./VectorStore.js";
-import { getOrbitCachePath } from "./cachePaths.js";
+import { getCoBunCachePath } from "./cachePaths.js";
 
 const BM25_STORE_MAX_BYTES = 256 * 1024 * 1024;
 
@@ -104,7 +105,7 @@ export class BM25Store {
   private cacheState: "uninitialized" | "missing" | "valid" | "invalid" = "uninitialized";
 
   constructor(private cwd: string) {
-    this.dbPath = resolve(cwd, ".orbit", "bm25_store.json");
+    this.dbPath = dataPath(cwd, "bm25_store.json");
   }
 
   public async addDocuments(
@@ -270,7 +271,7 @@ export class BM25Store {
       this.cacheState = "valid";
     } catch {
       this.cacheState = "invalid";
-      throw new Error("Failed to persist the Orbit BM25 cache.");
+      throw new Error("Failed to persist the CoBun BM25 cache.");
     }
   }
 
@@ -360,7 +361,7 @@ export class BM25Store {
 
   private initializeCachePath(): void {
     if (this.cachePathInitialized) return;
-    this.dbPath = getOrbitCachePath(this.cwd, "bm25_store.json");
+    this.dbPath = getCoBunCachePath(this.cwd, "bm25_store.json");
     this.cachePathInitialized = true;
   }
 }

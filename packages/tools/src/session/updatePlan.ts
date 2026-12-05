@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 
 export const UpdatePlanInputSchema = z
   .object({
@@ -40,7 +40,7 @@ export const UpdatePlanInputSchema = z
 export type UpdatePlanInput = z.infer<typeof UpdatePlanInputSchema>;
 
 /** Lets the model keep the active chat's durable task plan accurate. */
-export class UpdatePlanTool implements OrbitTool<UpdatePlanInput, unknown> {
+export class UpdatePlanTool implements CoBunTool<UpdatePlanInput, unknown> {
   public readonly name = "update_plan";
   public readonly description =
     "Create or replace the current chat's durable task plan. Use for multi-step work and update statuses as work progresses. Keep at most one step in progress.";

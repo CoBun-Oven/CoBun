@@ -1,7 +1,8 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { existsSync, promises as fs } from "fs";
 import { dirname, join, relative, resolve } from "path";
 import { z } from "zod";
-import { readBoundedRegularFile, resolveSafePath } from "@orbit-build/shared";
+import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 import { writeNewScaffoldFile } from "./ScaffoldFileWriter.js";
 
 const MAX_PROJECT_MANIFEST_BYTES = 1024 * 1024;
@@ -14,7 +15,7 @@ const PackageManifestSchema = z
   .passthrough();
 
 export interface ProjectScaffoldOptions {
-  /** Preserve the pre-0.7.6 behavior and create only ORBIT.md. */
+  /** Preserve the pre-0.7.6 behavior and create only COBUN.md. */
   minimal?: boolean;
 }
 
@@ -39,7 +40,7 @@ interface ScaffoldEntry {
 
 type PackageRunner = "pnpm" | "yarn" | "bun" | "npm";
 
-/** Create a safe, non-destructive project contract for Orbit's agent runtime. */
+/** Create a safe, non-destructive project contract for CoBun's agent runtime. */
 export async function scaffoldAgentProject(
   cwd: string,
   options: ProjectScaffoldOptions = {},
@@ -50,7 +51,9 @@ export async function scaffoldAgentProject(
   const warnings = project.warnings;
   const entries: ScaffoldEntry[] = [
     {
-      path: "ORBIT.md",
+      path: existsSync(join(workspace, "ORBIT.md")) && !existsSync(join(workspace, "COBUN.md"))
+        ? "ORBIT.md"
+        : "COBUN.md",
       content: renderAgentContract(project.ecosystems, project.suites),
       purpose: "agent-contract",
     },
@@ -59,7 +62,7 @@ export async function scaffoldAgentProject(
   if (!options.minimal) {
     if (Object.keys(project.suites).length > 0) {
       entries.push({
-        path: ".orbit/verification.json",
+        path: dataRelativePath(workspace, ".cobun/verification.json"),
         content: `${
           JSON.stringify(
             { suites: project.suites, maxRepairAttempts: 3 },
@@ -72,12 +75,12 @@ export async function scaffoldAgentProject(
     }
     entries.push(
       {
-        path: ".orbit/commands/implement.md",
+        path: dataRelativePath(workspace, ".cobun/commands/implement.md"),
         content: IMPLEMENT_WORKFLOW,
         purpose: "workflow",
       },
       {
-        path: ".orbit/commands/review.md",
+        path: dataRelativePath(workspace, ".cobun/commands/review.md"),
         content: REVIEW_WORKFLOW,
         purpose: "workflow",
       },
@@ -102,11 +105,11 @@ export async function scaffoldAgentProject(
   const verification = files.find((file) => file.purpose === "verification");
   if (verification?.status === "created") {
     warnings.push(
-      "Review the generated verification commands, then enable security.trustProjectExecutables in orbit.config.yaml before Orbit may execute them.",
+      "Review the generated verification commands, then enable security.trustProjectExecutables in cobun.config.yaml before CoBun may execute them.",
     );
   } else if (verification?.status === "existing") {
     warnings.push(
-      "Existing .orbit/verification.json was preserved; inferred verification candidates were not applied.",
+      "Existing .cobun/verification.json was preserved; inferred verification candidates were not applied.",
     );
   }
 
@@ -350,9 +353,9 @@ function renderAgentContract(
     .map(([name, command]) => `- ${name}: \`${command}\``)
     .join("\n")
     || "- No safe command was inferred; inspect the project before choosing verification.";
-  return `# Orbit Agent Contract
+  return `# CoBun Agent Contract
 
-Orbit is an engineering agent for this project. Treat each request as an outcome to deliver, not merely a message to answer.
+CoBun is an engineering agent for this project. Treat each request as an outcome to deliver, not merely a message to answer.
 
 ## Execution loop
 

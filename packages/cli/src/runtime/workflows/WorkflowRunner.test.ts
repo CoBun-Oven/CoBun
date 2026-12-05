@@ -9,8 +9,8 @@ import {
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { ConfigSchema } from "@orbit-build/config";
-import type { AgentLoopRunOutcome } from "@orbit-build/core";
+import { ConfigSchema } from "@cobun-oven/config";
+import type { AgentLoopRunOutcome } from "@cobun-oven/core";
 import type { CustomCommand } from "../../commands/customCommands.js";
 import { runStructuredWorkflow } from "./WorkflowRunner.js";
 import { WorkflowStagesSchema } from "./WorkflowSchema.js";
@@ -180,7 +180,7 @@ describe("structured workflow gates and recovery", () => {
     const store = new WorkflowStore(cwd);
     store.acquire(false)();
     writeFileSync(
-      join(cwd, ".orbit/workflow-runs/owner.json"),
+      join(cwd, ".cobun/workflow-runs/owner.json"),
       JSON.stringify({
         pid: 999999,
         token: ["4f9dc5ed", "b5f8", "407b", "9b58", "a6e43dbe06ca"].join("-"),
@@ -200,7 +200,7 @@ describe("structured workflow gates and recovery", () => {
     "../escape",
     "/absolute",
     "C:/escape",
-    ".orbit/state",
+    ".cobun/state",
     "a/../../escape",
     "a\\b",
     ".git/config",
@@ -237,9 +237,9 @@ describe("structured workflow gates and recovery", () => {
   it("rejects junction escapes for runtime state and artifacts", async () => {
     const outside = mkdtempSync(join(tmpdir(), "orbit-outside-"));
     try {
-      symlinkSync(outside, join(cwd, ".orbit"), "junction");
+      symlinkSync(outside, join(cwd, ".cobun"), "junction");
       expect(() => new WorkflowStore(cwd).acquire(false)).toThrow();
-      rmSync(join(cwd, ".orbit"));
+      rmSync(join(cwd, ".cobun"));
       mkdirSync(join(outside, "reports"));
       writeFileSync(join(outside, "reports", "analysis.md"), "external");
       symlinkSync(join(outside, "reports"), join(cwd, "reports"), "junction");
@@ -267,11 +267,11 @@ describe("structured workflow gates and recovery", () => {
   it("rejects malformed state and locks without deleting their evidence", () => {
     const store = new WorkflowStore(cwd);
     store.acquire(false)();
-    writeFileSync(join(cwd, ".orbit/workflow-runs/owner.json"), "{}");
+    writeFileSync(join(cwd, ".cobun/workflow-runs/owner.json"), "{}");
     expect(() => store.acquire(true)).toThrow("unreadable");
     expect(() => store.acquire(true)).toThrow("unreadable");
     const id = "wf_4f9dc5ed-b5f8-407b-9b58-a6e43dbe06ca";
-    writeFileSync(join(cwd, `.orbit/workflow-runs/${id}.json`), "{}");
+    writeFileSync(join(cwd, `.cobun/workflow-runs/${id}.json`), "{}");
     expect(() => store.read(id)).toThrow();
   });
 });

@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { execFileSync } from "child_process";
 import { chmodSync, closeSync, openSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -12,7 +13,7 @@ import {
   registerSecretForRedaction,
   replacePrivateFileAtomically,
   unregisterSecretForRedaction,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import {
   LinuxSecretServiceKeyStore,
   MacOSKeychainKeyStore,
@@ -55,14 +56,14 @@ function isTimedOutChildProcess(error: unknown): boolean {
 }
 
 export interface CredentialsManagerOptions {
-  orbitDir?: string;
+  cobunDir?: string;
   platform?: NodeJS.Platform;
   fallbackKey?: Buffer;
   keyStore?: CredentialKeyStore | null;
 }
 
 export class CredentialsManager {
-  private readonly orbitDir: string;
+  private readonly cobunDir: string;
   private readonly secretsPath: string;
   private readonly masterKeyPath: string;
   private readonly mutationLockPath: string;
@@ -72,10 +73,10 @@ export class CredentialsManager {
   private readonly registeredSecrets = new Set<string>();
 
   constructor(options: CredentialsManagerOptions = {}) {
-    this.orbitDir = options.orbitDir ?? join(homedir(), ".orbit");
-    this.secretsPath = join(this.orbitDir, "secrets.json");
-    this.masterKeyPath = join(this.orbitDir, "master.key");
-    this.mutationLockPath = join(this.orbitDir, "secrets.lock");
+    this.cobunDir = options.cobunDir ?? dataPath(homedir());
+    this.secretsPath = join(this.cobunDir, "secrets.json");
+    this.masterKeyPath = join(this.cobunDir, "master.key");
+    this.mutationLockPath = join(this.cobunDir, "secrets.lock");
     const platform = options.platform ?? process.platform;
     this.isWindows = platform === "win32";
     this.keyStore = options.keyStore === undefined
@@ -189,14 +190,14 @@ export class CredentialsManager {
     } catch (error: unknown) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `Orbit credential store is unreadable; it was preserved and will not be overwritten. Repair or restore ${this.secretsPath}. ${detail}`,
+        `CoBun credential store is unreadable; it was preserved and will not be overwritten. Repair or restore ${this.secretsPath}. ${detail}`,
         { cause: error },
       );
     }
   }
 
   private saveSecretsFile(secrets: Record<string, string>): void {
-    this.ensureOrbitDir();
+    this.ensureCoBunDir();
     replacePrivateFileAtomically(
       this.secretsPath,
       `${JSON.stringify(secrets, null, 2)}\n`,
@@ -205,7 +206,7 @@ export class CredentialsManager {
   }
 
   private withMutationLock<T>(operation: () => T, retried = false): T {
-    this.ensureOrbitDir();
+    this.ensureCoBunDir();
     let descriptor: number;
     try {
       descriptor = openSync(this.mutationLockPath, "wx", 0o600);
@@ -220,7 +221,7 @@ export class CredentialsManager {
           return this.withMutationLock(operation, true);
         }
         throw new Error(
-          "Orbit credential store is busy in another process. Retry after that credential operation completes.",
+          "CoBun credential store is busy in another process. Retry after that credential operation completes.",
           { cause: error },
         );
       }
@@ -383,8 +384,8 @@ export class CredentialsManager {
     return decrypted;
   }
 
-  private ensureOrbitDir(): void {
-    ensurePrivateDirectory(this.orbitDir, {
+  private ensureCoBunDir(): void {
+    ensurePrivateDirectory(this.cobunDir, {
       platform: this.isWindows ? "win32" : "linux",
       windowsAcl: false,
     });
@@ -432,7 +433,7 @@ export class CredentialsManager {
       }
     }
 
-    this.ensureOrbitDir();
+    this.ensureCoBunDir();
     try {
       writeFileSync(this.masterKeyPath, generated.toString("base64"), {
         encoding: "utf8",

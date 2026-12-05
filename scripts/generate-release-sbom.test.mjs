@@ -33,8 +33,7 @@ describe("release SBOM", () => {
     const bom = buildCycloneDxBom(manifest, tree);
 
     expect(bom.metadata.component).toMatchObject({
-      group: "@orbit-build",
-      name: "cli",
+      name: "cobun",
       version: "1.7.0",
     });
     expect(bom.components.map((component) => component.name)).toEqual([
@@ -49,10 +48,10 @@ describe("release SBOM", () => {
   it("includes bundled workspace production dependencies without test/build tools", () => {
     const release = {
       ...manifest,
-      devDependencies: { "@orbit-build/tools": "workspace:*", vitest: "5.1.0" },
+      devDependencies: { "@cobun-oven/tools": "workspace:*", vitest: "5.1.0" },
     };
     const tools = {
-      name: "@orbit-build/tools",
+      name: "@cobun-oven/tools",
       version: manifest.version,
       dependencies: { undici: { version: "8.12.4" } },
       devDependencies: { vitest: { version: "5.1.0" } },

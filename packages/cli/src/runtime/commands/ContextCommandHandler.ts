@@ -1,5 +1,5 @@
-import { findMatchingPaths, resolveSafePath } from "@orbit-build/shared";
-import { Prompt, type PromptOption } from "@orbit-build/tui";
+import { findMatchingPaths, resolveSafePath } from "@cobun-oven/shared";
+import { Prompt, type PromptOption } from "@cobun-oven/tui";
 import { existsSync, statSync } from "fs";
 import { isAbsolute, relative, resolve } from "path";
 import picocolors from "picocolors";

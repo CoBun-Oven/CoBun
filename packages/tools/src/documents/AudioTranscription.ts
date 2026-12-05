@@ -7,8 +7,8 @@ import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
   readBoundedRegularFile,
   redactSecrets,
-} from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+} from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { resolveReadableFile } from "../fs/skillPaths.js";
 import { hasFullHostAccess } from "../fs/toolPaths.js";
 
@@ -41,14 +41,14 @@ export interface AudioTranscriptionOutput {
 
 /** Transcribe a local audio file through a bounded, explicitly local Whisper CLI. */
 export class AudioTranscriptionTool implements
-  OrbitTool<
+  CoBunTool<
     AudioTranscriptionInput,
     AudioTranscriptionOutput
   >
 {
   name = "transcribe_audio";
   description =
-    "Transcribe a workspace-local audio file through an installed Whisper CLI. Input, output, timeout, and transcript size are bounded; audio is never uploaded by Orbit and missing Whisper dependencies return an actionable failure.";
+    "Transcribe a workspace-local audio file through an installed Whisper CLI. Input, output, timeout, and transcript size are bounded; audio is never uploaded by CoBun and missing Whisper dependencies return an actionable failure.";
   inputSchema = AudioTranscriptionInputSchema;
   risk = "execute" as const;
 
@@ -158,7 +158,7 @@ async function runWhisper(
     ];
   try {
     const result = await execa(
-      process.env.ORBIT_WHISPER_PATH ?? "whisper",
+      process.env.COBUN_WHISPER_PATH ?? "whisper",
       command,
       {
         ...HIDDEN_CHILD_PROCESS_OPTIONS,
@@ -177,7 +177,7 @@ async function runWhisper(
       return {
         ok: false,
         error: `Whisper dependency_missing or failed: ${
-          redactSecrets(result.stderr || "install Whisper or configure ORBIT_WHISPER_PATH").slice(
+          redactSecrets(result.stderr || "install Whisper or configure COBUN_WHISPER_PATH").slice(
             0,
             2_000,
           )
@@ -222,7 +222,7 @@ function sanitizedEnvironment(): NodeJS.ProcessEnv {
       TMPDIR: process.env.TMPDIR,
       LANG: process.env.LANG,
       LC_ALL: process.env.LC_ALL,
-      ORBIT_CHILD_PROCESS: "1",
+      COBUN_CHILD_PROCESS: "1",
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
 }

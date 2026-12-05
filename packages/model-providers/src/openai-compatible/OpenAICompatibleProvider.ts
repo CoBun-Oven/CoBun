@@ -451,7 +451,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   private buildJsonHeaders(key?: string): Record<string, string> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      "User-Agent": "Orbit",
+      "User-Agent": "CoBun",
     };
     if (key) {
       const authHeader = this.options.apiKeyHeader || "Authorization";

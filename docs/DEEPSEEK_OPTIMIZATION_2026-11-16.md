@@ -70,7 +70,7 @@ tools:
 - 已更新本机 `/opt/homebrew/bin/orbit`，版本仍为本地构建 1.9.4；安装目录与工作区
   构建产物逐字节一致。旧安装包保存在本机
   `output/local-deployment/rollback-2026-11-16/`。
-- 重启已有 Orbit 进程后加载新代码。兼容性修复默认生效；联网后端和 Files 开关
+- 重启已有 CoBun 进程后加载新代码。兼容性修复默认生效；联网后端和 Files 开关
   保留用户原设置，按上面的配置显式开启。
 
 重跑真实验证前先构建，然后执行：
@@ -88,7 +88,7 @@ node scripts/deepseek-live-smoke.mjs --run
 本轮没有依据少量样例改变 low/high/max 路由或默认升级到 Pro。
 
 增量 system/tool 声明仍使用现有完整、稳定排序的工具目录。上游的增量语义涉及会话
-回放和工具移除，尚缺 Orbit 三协议一致的验收依据，因此没有在生产路径启用。
+回放和工具移除，尚缺 CoBun 三协议一致的验收依据，因此没有在生产路径启用。
 后续若引入，应单独比较缓存收益，并验证恢复历史、工具撤销和跨协议切换。
 
 接口依据：[思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)、

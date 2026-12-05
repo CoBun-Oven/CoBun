@@ -5,8 +5,8 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
-import type { ModelEvent } from "@orbit-build/model-providers";
+import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import type { ModelEvent } from "@cobun-oven/model-providers";
 import { createProviderFromConfig } from "./ProviderFactory.js";
 
 const originalFetch = global.fetch;
@@ -57,7 +57,7 @@ describe("ProviderFactory DeepSeek transport wiring", () => {
   });
 
   it("upgrades legacy generic configs on the official endpoint to the DeepSeek product provider", () => {
-    const config = structuredClone(DEFAULT_CONFIG) as OrbitConfig;
+    const config = structuredClone(DEFAULT_CONFIG) as CoBunConfig;
     config.providers.deepseek.type = "openai-compatible";
 
     const provider = createProviderFromConfig(config);
@@ -79,7 +79,7 @@ describe("ProviderFactory DeepSeek transport wiring", () => {
         usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
       }),
     );
-    const config = structuredClone(DEFAULT_CONFIG) as OrbitConfig;
+    const config = structuredClone(DEFAULT_CONFIG) as CoBunConfig;
     config.provider.default = "tokendance";
     config.providers.tokendance.apiKey = "test-key";
     config.providers.tokendance.disablePreheat = true;
@@ -118,7 +118,7 @@ describe("ProviderFactory DeepSeek transport wiring", () => {
         usage: { input_tokens: 1, output_tokens: 1 },
       }),
     );
-    const config = structuredClone(DEFAULT_CONFIG) as OrbitConfig;
+    const config = structuredClone(DEFAULT_CONFIG) as CoBunConfig;
     config.provider.default = "anthropic-gateway";
     config.providers["anthropic-gateway"] = {
       type: "anthropic-compatible",
@@ -147,7 +147,7 @@ describe("ProviderFactory DeepSeek transport wiring", () => {
         usage: { input_tokens: 1, output_tokens: 1 },
       }),
     );
-    const config = structuredClone(DEFAULT_CONFIG) as OrbitConfig;
+    const config = structuredClone(DEFAULT_CONFIG) as CoBunConfig;
     config.provider.default = "anthropic-deepseek-gateway";
     config.providers["anthropic-deepseek-gateway"] = {
       type: "anthropic-compatible",

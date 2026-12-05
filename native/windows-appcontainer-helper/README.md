@@ -1,10 +1,10 @@
-# Orbit Windows AppContainer helper
+# CoBun Windows AppContainer helper
 
-This directory contains the native helper used by Orbit's optional
+This directory contains the native helper used by CoBun's optional
 `windows-appcontainer-helper` process-sandbox backend. It is intentionally
 source-only in the repository: a release owner must compile it with the
 supported Windows toolchain, review the binary, calculate its SHA-256 digest,
-sign the Orbit helper contract, and distribute it through the administrator's
+sign the CoBun helper contract, and distribute it through the administrator's
 managed installation channel.
 
 Build on Windows:
@@ -46,6 +46,6 @@ isolation. Review the corresponding [Microsoft AppContainer launch
 guidance](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)
 against the compiled binary before signing it.
 
-Orbit does not automatically download, trust, or sign this binary. The
+CoBun does not automatically download, trust, or sign this binary. The
 administrator must still configure the path, digest, signature, key id, and
 trust root described in [HARNESS_AUDIT_1.6.md](../../docs/HARNESS_AUDIT_1.6.md).

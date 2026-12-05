@@ -9,7 +9,7 @@ const actions = document.querySelector("#actions");
 const store = browser.storage.session;
 const reasons = {
   chooseForm: t(
-    "Click a text field in the form you want, then reopen Orbit.",
+    "Click a text field in the form you want, then reopen CoBun.",
     "请点一下目标表单里的文本框，再打开 CoBun。",
     "請先點選目標表單的文字欄位，再開啟 CoBun。",
   ),
@@ -163,7 +163,7 @@ async function main() {
     // Offer navigation again without appending the same excerpt a second time.
     actions.replaceChildren();
     status.textContent = t(
-      "Draft ready in Orbit.",
+      "Draft ready in CoBun.",
       "草稿已在 CoBun 中准备好。",
       "草稿已在 CoBun 中準備好。",
     );
@@ -184,7 +184,7 @@ async function main() {
         if (error.message !== "draft") throw error;
         actions.replaceChildren();
         status.textContent = t(
-          "There is already a draft in Orbit. Add this page at the end?",
+          "There is already a draft in CoBun. Add this page at the end?",
           "CoBun 里已有草稿。要把网页内容追加到末尾吗？",
           "CoBun 裡已有草稿。要把網頁內容附加到結尾嗎？",
         );

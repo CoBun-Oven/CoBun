@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { LogTruncator } from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { LogTruncator } from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import type { BackgroundTaskSnapshot, BackgroundTaskSummary } from "./BackgroundTaskRuntime.js";
 
 const TaskIdSchema = z.string().regex(/^bg_[a-f0-9]{16}$/);
@@ -23,7 +23,7 @@ export const KillBackgroundTaskInputSchema = z.object({
 export const ListBackgroundTasksInputSchema = z.object({}).strict();
 
 export class GetBackgroundTaskOutputTool implements
-  OrbitTool<
+  CoBunTool<
     z.infer<typeof GetBackgroundTaskOutputInputSchema>,
     BackgroundTaskSnapshot[]
   >
@@ -63,7 +63,7 @@ export class GetBackgroundTaskOutputTool implements
 }
 
 export class KillBackgroundTaskTool implements
-  OrbitTool<
+  CoBunTool<
     z.infer<typeof KillBackgroundTaskInputSchema>,
     BackgroundTaskSnapshot
   >
@@ -95,7 +95,7 @@ export class KillBackgroundTaskTool implements
 }
 
 export class ListBackgroundTasksTool implements
-  OrbitTool<
+  CoBunTool<
     Record<string, never>,
     BackgroundTaskSummary[]
   >

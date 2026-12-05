@@ -1,0 +1,4 @@
+interface:
+  display_name: "CoBun WebUI Craft"
+  short_description: "Design and validate polished CoBun WebUI changes"
+  default_prompt: "Use $cobun-webui-craft to refine and validate this CoBun WebUI experience."

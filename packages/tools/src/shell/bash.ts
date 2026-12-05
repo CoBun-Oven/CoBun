@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { execa } from "execa";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, LogTruncator, redactSecrets } from "@orbit-build/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, LogTruncator, redactSecrets } from "@cobun-oven/shared";
 import {
   PROCESS_OUTPUT_MAX_BYTES,
   processOutputLimitExceeded,
@@ -13,7 +13,7 @@ import {
   buildToolChildEnvironment,
   buildToolProcessSandboxPolicy,
 } from "../runtime/toolEnvironment.js";
-import { sandboxInvocation } from "@orbit-build/sandbox";
+import { sandboxInvocation } from "@cobun-oven/sandbox";
 
 export const BashInputSchema = z.object({
   command: z.string().min(1).max(100_000),
@@ -31,7 +31,7 @@ export interface BashOutput {
   status?: "running";
 }
 
-export class BashTool implements OrbitTool<BashInput, BashOutput> {
+export class BashTool implements CoBunTool<BashInput, BashOutput> {
   name = "bash";
   description = process.platform === "win32"
     ? "Run a command in native Windows PowerShell. The working directory is already the project root: use PowerShell cmdlets and do not prepend cd or use POSIX grep/sed/head/tail/heredoc syntax. A failed result already includes captured stdout/stderr, so diagnose that output instead of rerunning the same command through redirection. Set background=true only for dev servers, watchers, or long builds."

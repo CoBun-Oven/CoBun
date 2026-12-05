@@ -2,7 +2,7 @@ import { navigateTab } from "./safari-keyboard.js";
 import { expect, test } from "@playwright/test";
 import { eventBus } from "../packages/core/dist/index.js";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
-import { startOrbitWebUi, stopOrbitWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
+import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
 
 for (const language of ["en", "zh", "zh-TW"] as const) {
   test(`keeps navigation titles and composer controls readable in ${language}`, async ({
@@ -15,7 +15,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
     let currentTitle = title;
     let previousLabel = title;
     const config = { ...structuredClone(DEFAULT_CONFIG), language };
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: process.cwd(),
       config,
       port: 0,
@@ -174,11 +174,8 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
             ),
           ).toBe(true);
         }
-        for (const id of [
-          "menuButton",
-          "connectionState",
-          "tasksButton",
-        ]) {
+        await expect(touchPage.locator("#connectionState")).toBeHidden();
+        for (const id of ["menuButton", "tasksButton"]) {
           const control = touchPage.locator(`#${id}`);
           const box = await control.boundingBox();
           expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -227,7 +224,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
     } finally {
       await touchContext.close();
       await page.close();
-      await stopOrbitWebUi(handle.id);
+      await stopCoBunWebUi(handle.id);
     }
   });
 }
@@ -238,7 +235,7 @@ test("switches drafts and in-flight images with the active chat", async ({ page 
   const switching = new Promise<void>(resolve => {
     finishSwitch = resolve;
   });
-  const handle = await startOrbitWebUi({
+  const handle = await startCoBunWebUi({
     cwd: process.cwd(),
     config: structuredClone(DEFAULT_CONFIG),
     port: 0,
@@ -304,7 +301,7 @@ test("switches drafts and in-flight images with the active chat", async ({ page 
   } finally {
     finishSwitch();
     releaseUpload();
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
   }
 });
 
@@ -315,7 +312,7 @@ test("keeps a late history page and a stale submission out of the newly selected
     releaseHistory = resolve;
   });
   const submitted: string[] = [];
-  const handle = await startOrbitWebUi({
+  const handle = await startCoBunWebUi({
     cwd: process.cwd(),
     config: { ...structuredClone(DEFAULT_CONFIG), language: "en" },
     port: 0,
@@ -380,6 +377,6 @@ test("keeps a late history page and a stale submission out of the newly selected
   } finally {
     releaseHistory();
     await other.close();
-    await stopOrbitWebUi(handle.id);
+    await stopCoBunWebUi(handle.id);
   }
 });

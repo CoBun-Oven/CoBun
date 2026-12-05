@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 const AGENT_LOOP_ERROR_MESSAGE_MAX_CHARS = 2000;
 
 export type AgentLoopFailureCode =

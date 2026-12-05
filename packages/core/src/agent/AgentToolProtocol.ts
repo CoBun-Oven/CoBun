@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import type { OrbitToolCall } from "@orbit-build/model-providers";
+import type { CoBunToolCall } from "@cobun-oven/model-providers";
 
 export interface ToolPromptDefinition {
   name: string;
@@ -133,8 +133,8 @@ function describeZodPromptField(schema: z.ZodTypeAny): PromptFieldDescription {
   };
 }
 
-export function parseXMLToolCalls(text: string): OrbitToolCall[] {
-  const toolCalls: OrbitToolCall[] = [];
+export function parseXMLToolCalls(text: string): CoBunToolCall[] {
+  const toolCalls: CoBunToolCall[] = [];
   const toolCallPattern = /<tool_call\s+name="([^"]+)"\s*>([\s\S]*?)<\/tool_call>/g;
   let toolCallMatch: RegExpExecArray | null;
 
@@ -172,8 +172,8 @@ export function parseXMLToolCalls(text: string): OrbitToolCall[] {
 export function parseTextToolCalls(
   text: string,
   isKnownTool: (name: string) => boolean,
-): OrbitToolCall[] {
-  const toolCalls: OrbitToolCall[] = [];
+): CoBunToolCall[] {
+  const toolCalls: CoBunToolCall[] = [];
   const candidates: string[] = [];
 
   const bareTagPattern = /<tool_call\s*>\s*([\s\S]*?)\s*<\/tool_call>/g;

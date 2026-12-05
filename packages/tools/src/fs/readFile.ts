@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { readBoundedRegularFile } from "@orbit-build/shared";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { MAX_TOOL_FILE_BYTES } from "./fileLimits.js";
 import { resolveReadableFile } from "./skillPaths.js";
 import { hasFullHostAccess } from "./toolPaths.js";
@@ -13,7 +13,7 @@ export const ReadFileInputSchema = z.object({
 
 export type ReadFileInput = z.infer<typeof ReadFileInputSchema>;
 
-export class ReadFileTool implements OrbitTool<ReadFileInput, string> {
+export class ReadFileTool implements CoBunTool<ReadFileInput, string> {
   name = "read_file";
   description =
     "Read a project file, any host file when unrestricted Full Access is active, or an active Skill resource addressed as skill://<skill-name>/<path>. Defaults to at most 400 lines and bounds oversized output for the model context.";

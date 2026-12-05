@@ -33,14 +33,14 @@
   overwriting the saved sidebar preference. Split view reserves at least 420px
   for chat and 640px for the browser; smaller workspaces use the existing focused
   surface fallback. Changes/Run require less width than a website.
-- Existing Orbit colors and identity remain. Nested navigation borders, composer
+- Existing CoBun colors and identity remain. Nested navigation borders, composer
   shadows, and empty-state suggestion density have been reduced.
 
 ## Interaction evidence
 
 The real authenticated WebUI server was exercised with installed Edge through
 Playwright. The browser surface used a real isolated browser page served from a
-test-local web server; no website HTML was placed in Orbit's document.
+test-local web server; no website HTML was placed in CoBun's document.
 
 - English, Simplified Chinese and Traditional Chinese browser flows passed:
   navigation, typing/IME, pointer input, tabs, website dialogs, keyboard resize,

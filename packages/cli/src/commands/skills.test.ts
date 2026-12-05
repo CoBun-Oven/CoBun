@@ -20,7 +20,7 @@ describe("skills command", () => {
       recursive: true,
     });
     writeFileSync(
-      join(cwd, "orbit.config.yaml"),
+      join(cwd, "cobun.config.yaml"),
       "skills:\n  directories:\n    - .agents/skills\n",
     );
     writeFileSync(
@@ -65,7 +65,7 @@ describe("skills command", () => {
       ].join("\n"),
     );
     writeFileSync(
-      join(cwd, "orbit.config.yaml"),
+      join(cwd, "cobun.config.yaml"),
       [
         "skills:",
         "  directories:",

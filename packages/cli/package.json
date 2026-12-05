@@ -55,17 +55,17 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@orbit-build/shared": "workspace:*",
-    "@orbit-build/config": "workspace:*",
-    "@orbit-build/core": "workspace:*",
-    "@orbit-build/tui": "workspace:*",
-    "@orbit-build/model-providers": "workspace:*",
-    "@orbit-build/context-engine": "workspace:*",
-    "@orbit-build/permissions": "workspace:*",
-    "@orbit-build/session": "workspace:*",
-    "@orbit-build/mcp": "workspace:*",
-    "@orbit-build/acp": "workspace:*",
-    "@orbit-build/daemon": "workspace:*",
-    "@orbit-build/sandbox": "workspace:*"
+    "@cobun-oven/shared": "workspace:*",
+    "@cobun-oven/config": "workspace:*",
+    "@cobun-oven/core": "workspace:*",
+    "@cobun-oven/tui": "workspace:*",
+    "@cobun-oven/model-providers": "workspace:*",
+    "@cobun-oven/context-engine": "workspace:*",
+    "@cobun-oven/permissions": "workspace:*",
+    "@cobun-oven/session": "workspace:*",
+    "@cobun-oven/mcp": "workspace:*",
+    "@cobun-oven/acp": "workspace:*",
+    "@cobun-oven/daemon": "workspace:*",
+    "@cobun-oven/sandbox": "workspace:*"
   }
 }

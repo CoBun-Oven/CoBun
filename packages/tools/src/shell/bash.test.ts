@@ -2,7 +2,7 @@ import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { BashTool } from "./bash.js";
 import { PROCESS_OUTPUT_MAX_BYTES } from "./processLimits.js";
 import { BackgroundTaskRuntime } from "../runtime/BackgroundTaskRuntime.js";
-import { applyPermissionModePreset, ConfigSchema } from "@orbit-build/config";
+import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 
 describe("BashTool", () => {
   it("supports native-shell command execution on every platform", async () => {
@@ -100,7 +100,7 @@ describe("BashTool", () => {
   });
 
   it("inherits the complete host environment only under Full Access", async () => {
-    const variable = "ORBIT_FULL_ACCESS_TEST_API_KEY";
+    const variable = "COBUN_FULL_ACCESS_TEST_API_KEY";
     process.env[variable] = "test-only-secret";
     const command = nodeCommand(
       `console.log(process.env.${variable} ? 'present' : 'missing')`,
@@ -160,7 +160,7 @@ describe("BashTool", () => {
   });
 
   it("preserves Full Access environment semantics for background commands", async () => {
-    const variable = "ORBIT_FULL_ACCESS_BACKGROUND_API_KEY";
+    const variable = "COBUN_FULL_ACCESS_BACKGROUND_API_KEY";
     process.env[variable] = "test-only-secret";
     const runtime = new BackgroundTaskRuntime({
       workspaceRoot: process.cwd(),

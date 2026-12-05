@@ -1,0 +1,4 @@
+interface:
+  display_name: "CoBun Change Verification"
+  short_description: "Verify CoBun changes with risk-based gates"
+  default_prompt: "Use $cobun-verify-change to validate this CoBun change end to end."

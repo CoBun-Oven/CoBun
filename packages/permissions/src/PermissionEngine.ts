@@ -1,5 +1,5 @@
-import { checkWorkspaceBoundary, resolveSafePath, ToolRisk } from "@orbit-build/shared";
-import { isFullAccessEnabled, OrbitConfig } from "@orbit-build/config";
+import { checkWorkspaceBoundary, resolveSafePath, ToolRisk } from "@cobun-oven/shared";
+import { isFullAccessEnabled, CoBunConfig } from "@cobun-oven/config";
 import { PermissionDecision } from "./types.js";
 import fs from "fs";
 import os from "os";
@@ -16,7 +16,7 @@ export class PermissionEngine {
   private trustedRoots: string[] = [];
 
   constructor(
-    private config: OrbitConfig,
+    private config: CoBunConfig,
     private workspaceRoot?: string,
   ) {}
 
@@ -26,7 +26,7 @@ export class PermissionEngine {
   }
 
   private commandTrustedRoots(
-    mode: OrbitConfig["permissions"]["mode"],
+    mode: CoBunConfig["permissions"]["mode"],
   ): string[] {
     if (mode !== "auto") return this.trustedRoots;
     const fontRoots = process.platform === "win32"

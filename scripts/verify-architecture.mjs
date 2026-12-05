@@ -17,55 +17,55 @@ const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
  * quietly turning `core` or `cli` into a dependency sink.
  */
 export const allowedPackageImports = Object.freeze({
-  "@orbit-build/shared": [],
-  "@orbit-build/config": ["@orbit-build/shared"],
-  "@orbit-build/model-providers": ["@orbit-build/shared"],
-  "@orbit-build/permissions": ["@orbit-build/shared", "@orbit-build/config"],
-  "@orbit-build/sandbox": ["@orbit-build/shared", "@orbit-build/config"],
-  "@orbit-build/session": ["@orbit-build/shared"],
-  "@orbit-build/tools": [
-    "@orbit-build/shared",
-    "@orbit-build/config",
-    "@orbit-build/sandbox",
+  "@cobun-oven/shared": [],
+  "@cobun-oven/config": ["@cobun-oven/shared"],
+  "@cobun-oven/model-providers": ["@cobun-oven/shared"],
+  "@cobun-oven/permissions": ["@cobun-oven/shared", "@cobun-oven/config"],
+  "@cobun-oven/sandbox": ["@cobun-oven/shared", "@cobun-oven/config"],
+  "@cobun-oven/session": ["@cobun-oven/shared"],
+  "@cobun-oven/tools": [
+    "@cobun-oven/shared",
+    "@cobun-oven/config",
+    "@cobun-oven/sandbox",
   ],
-  "@orbit-build/context-engine": [
-    "@orbit-build/shared",
-    "@orbit-build/config",
-    "@orbit-build/tools",
-    "@orbit-build/model-providers",
+  "@cobun-oven/context-engine": [
+    "@cobun-oven/shared",
+    "@cobun-oven/config",
+    "@cobun-oven/tools",
+    "@cobun-oven/model-providers",
   ],
-  "@orbit-build/mcp": [
-    "@orbit-build/shared",
-    "@orbit-build/config",
-    "@orbit-build/tools",
+  "@cobun-oven/mcp": [
+    "@cobun-oven/shared",
+    "@cobun-oven/config",
+    "@cobun-oven/tools",
   ],
-  "@orbit-build/core": [
-    "@orbit-build/shared",
-    "@orbit-build/config",
-    "@orbit-build/model-providers",
-    "@orbit-build/tools",
-    "@orbit-build/permissions",
-    "@orbit-build/sandbox",
-    "@orbit-build/context-engine",
-    "@orbit-build/session",
-    "@orbit-build/mcp",
+  "@cobun-oven/core": [
+    "@cobun-oven/shared",
+    "@cobun-oven/config",
+    "@cobun-oven/model-providers",
+    "@cobun-oven/tools",
+    "@cobun-oven/permissions",
+    "@cobun-oven/sandbox",
+    "@cobun-oven/context-engine",
+    "@cobun-oven/session",
+    "@cobun-oven/mcp",
   ],
-  "@orbit-build/acp": ["@orbit-build/shared", "@orbit-build/config"],
-  "@orbit-build/daemon": ["@orbit-build/shared"],
-  "@orbit-build/tui": [],
+  "@cobun-oven/acp": ["@cobun-oven/shared", "@cobun-oven/config"],
+  "@cobun-oven/daemon": ["@cobun-oven/shared"],
+  "@cobun-oven/tui": [],
   "cobun": [
-    "@orbit-build/shared",
-    "@orbit-build/config",
-    "@orbit-build/core",
-    "@orbit-build/tui",
-    "@orbit-build/model-providers",
-    "@orbit-build/context-engine",
-    "@orbit-build/permissions",
-    "@orbit-build/session",
-    "@orbit-build/mcp",
-    "@orbit-build/acp",
-    "@orbit-build/daemon",
-    "@orbit-build/sandbox",
+    "@cobun-oven/shared",
+    "@cobun-oven/config",
+    "@cobun-oven/core",
+    "@cobun-oven/tui",
+    "@cobun-oven/model-providers",
+    "@cobun-oven/context-engine",
+    "@cobun-oven/permissions",
+    "@cobun-oven/session",
+    "@cobun-oven/mcp",
+    "@cobun-oven/acp",
+    "@cobun-oven/daemon",
+    "@cobun-oven/sandbox",
   ],
 });
 
@@ -254,7 +254,7 @@ export function findHotspotBudgetFailures(root) {
 }
 
 function importedFilesPackageName(specifier) {
-  if (!specifier.startsWith("@orbit-build/")) return undefined;
+  if (!specifier.startsWith("@cobun-oven/")) return undefined;
   return specifier.split("/").slice(0, 2).join("/");
 }
 

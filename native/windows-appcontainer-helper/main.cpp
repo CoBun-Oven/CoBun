@@ -216,12 +216,12 @@ std::wstring command_line(const std::vector<std::wstring> &command) {
 
 SandboxIdentity create_appcontainer_sid() {
   const std::wstring profile_name =
-      L"Orbit.ProcessSandbox." + std::to_wstring(GetCurrentProcessId()) +
+      L"CoBun.ProcessSandbox." + std::to_wstring(GetCurrentProcessId()) +
       L"." + std::to_wstring(GetTickCount64());
   PSID sid = nullptr;
   const HRESULT created = CreateAppContainerProfile(
-      profile_name.c_str(), L"Orbit Process Sandbox",
-      L"Per-run Orbit process isolation", nullptr, 0, &sid);
+      profile_name.c_str(), L"CoBun Process Sandbox",
+      L"Per-run CoBun process isolation", nullptr, 0, &sid);
   if (SUCCEEDED(created)) return {profile_name, sid};
   if (created != HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) {
     fail(L"cannot create an AppContainer profile", HRESULT_CODE(created));
@@ -442,7 +442,7 @@ int wmain(int argc, wchar_t **argv) {
     validate_paths(options);
     return run_sandbox(options);
   } catch (const std::exception &error) {
-    std::cerr << "orbit-windows-sandbox-helper: " << error.what() << "\n";
+    std::cerr << "cobun-windows-sandbox-helper: " << error.what() << "\n";
     return 1;
   }
 }

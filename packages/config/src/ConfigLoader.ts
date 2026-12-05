@@ -1,11 +1,12 @@
+import { dataPath, dataRelativePath, resolveCobunEnvironment } from "@cobun-oven/shared";
 import { homedir } from "os";
 import { join } from "path";
 import { existsSync } from "fs";
 import { parse } from "yaml";
 import {
   ConfigSchema,
-  ORBIT_CONFIG_SCHEMA_VERSION,
-  OrbitConfig,
+  COBUN_CONFIG_SCHEMA_VERSION,
+  CoBunConfig,
   PricingTableSchema,
 } from "./schema.js";
 import { DEFAULT_CONFIG } from "./defaults.js";
@@ -23,8 +24,8 @@ import {
   setInstalledExtensionToolContributions,
 } from "./InstalledExtensions.js";
 import { resolve } from "path";
-import { parseOrbitLanguage } from "./language.js";
-import { readBoundedRegularFile } from "@orbit-build/shared";
+import { parseCoBunLanguage } from "./language.js";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
 import { applyPermissionModePreset } from "./PermissionMode.js";
 
 const MAX_CONFIG_FILE_BYTES = 2 * 1024 * 1024;
@@ -47,7 +48,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function sanitizeUntrustedProjectConfig(
   source: unknown,
-  baseline: OrbitConfig,
+  baseline: CoBunConfig,
 ): Record<string, unknown> {
   if (!isRecord(source)) return {};
   const safe: Record<string, unknown> = {};
@@ -99,7 +100,7 @@ function sanitizeUntrustedProjectConfig(
     if (Array.isArray(source.agents.directories)) {
       const projectDirectories = new Set([
         ".agents/agents",
-        ".orbit/agents",
+        ".cobun/agents",
         ".claude/agents",
       ]);
       const directories = source.agents.directories.filter(
@@ -272,24 +273,24 @@ function warnIgnoredConfiguration(filePath: string): void {
 
 function hasUnsupportedSchemaVersion(source: unknown): boolean {
   if (!isRecord(source) || source.schemaVersion === undefined) return false;
-  return source.schemaVersion !== ORBIT_CONFIG_SCHEMA_VERSION;
+  return source.schemaVersion !== COBUN_CONFIG_SCHEMA_VERSION;
 }
 
 function warnUnsupportedConfiguration(filePath: string): void {
   console.warn(
-    `Warning: Configuration at ${filePath} uses an unsupported schema version; Orbit supports version ${ORBIT_CONFIG_SCHEMA_VERSION}. File ignored.`,
+    `Warning: Configuration at ${filePath} uses an unsupported schema version; CoBun supports version ${COBUN_CONFIG_SCHEMA_VERSION}. File ignored.`,
   );
 }
 
 function migrateLegacySessionPath(sessionPath: string): string {
   const normalized = sessionPath.trim();
-  if (/^\.orbit[\\/]sessions\.sqlite$/i.test(normalized)) {
-    return ".orbit/sessions";
+  if (/^\.(?:cobun|orbit)[\\/]sessions\.sqlite$/i.test(normalized)) {
+    return ".cobun/sessions";
   }
   return normalized.replace(/\.(?:sqlite3?|db)$/i, ".sessions");
 }
 
-function migrateLegacyDeepSeekProvider(config: OrbitConfig): OrbitConfig {
+function migrateLegacyDeepSeekProvider(config: CoBunConfig): CoBunConfig {
   const legacyId = config.provider.default;
   if (legacyId !== "deepseek-openai" && legacyId !== "deepseek-anthropic") {
     return config;
@@ -346,13 +347,13 @@ export class ConfigLoader {
     cwd: string,
     cliOverrides?: unknown,
     options: ConfigLoadOptions = {},
-  ): OrbitConfig {
+  ): CoBunConfig {
     let config = structuredClone(DEFAULT_CONFIG);
     const homeDirectory = options.homeDir ?? homedir();
-    const env = options.env ?? process.env;
+    const env = resolveCobunEnvironment(options.env ?? process.env);
 
-    // 1. Load User Global Config (~/.orbit/config.yaml)
-    const globalConfigPath = join(homeDirectory, ".orbit", "config.yaml");
+    // 1. Load User Global Config (~/.cobun/config.yaml)
+    const globalConfigPath = dataPath(homeDirectory, "config.yaml");
     try {
       const raw = readBoundedRegularFile(
         globalConfigPath,
@@ -379,7 +380,7 @@ export class ConfigLoader {
     // Saved provider profiles are user-level metadata. API keys remain in the
     // encrypted credential store and are resolved lazily below.
     const profileStore = options.providerProfileStore
-      ?? new ProviderProfileStore({ orbitDir: join(homeDirectory, ".orbit") });
+      ?? new ProviderProfileStore({ cobunDir: dataPath(homeDirectory) });
     const providerProfiles = profileStore.read();
     for (const profile of providerProfiles.profiles) {
       config.providers[profile.id] = this.merge(
@@ -397,8 +398,11 @@ export class ConfigLoader {
       ?? config.security?.trustProjectExecutables
       ?? false;
 
-    // 2. Load Project Config (cwd/orbit.config.yaml)
-    const projectConfigPath = join(cwd, "orbit.config.yaml");
+    // 2. Load Project Config (cwd/cobun.config.yaml)
+    const currentProjectConfig = join(cwd, "cobun.config.yaml");
+    const projectConfigPath = existsSync(currentProjectConfig)
+      ? currentProjectConfig
+      : join(cwd, "orbit.config.yaml");
     try {
       const raw = readBoundedRegularFile(
         projectConfigPath,
@@ -430,8 +434,8 @@ export class ConfigLoader {
     // 3. Apply Environment Variable overrides
     config = this.applyEnvOverrides(config, env);
 
-    // Load external pricing directory if it exists (~/.orbit/pricing.json)
-    const pricingPath = join(homeDirectory, ".orbit", "pricing.json");
+    // Load external pricing directory if it exists (~/.cobun/pricing.json)
+    const pricingPath = dataPath(homeDirectory, "pricing.json");
     try {
       const raw = readBoundedRegularFile(pricingPath, MAX_PRICING_FILE_BYTES, {
         allowSymbolicLink: true,
@@ -468,16 +472,16 @@ export class ConfigLoader {
     // contributions. Trust roots, allow-lists, and disable switches must be
     // authoritative at the exact point where an installed tree becomes a
     // runtime capability; applying them only afterwards would be too late.
-    const managedPolicyPath = env.ORBIT_MANAGED_POLICY
-      ? resolve(env.ORBIT_MANAGED_POLICY)
-      : join(homeDirectory, ".orbit", "policy.yaml");
+    const managedPolicyPath = env.COBUN_MANAGED_POLICY
+      ? resolve(env.COBUN_MANAGED_POLICY)
+      : dataPath(homeDirectory, "policy.yaml");
     let managedPolicy: ManagedPolicy | undefined;
     if (existsSync(managedPolicyPath)) {
       try {
         const managedPolicyTrustRoots = options.managedPolicyTrustRoots
           ?? this.loadManagedPolicyTrustRoots(env);
         const requireSignedManagedPolicy = options.requireSignedManagedPolicy
-          ?? parseBooleanEnv(env.ORBIT_MANAGED_POLICY_REQUIRE_SIGNATURE);
+          ?? parseBooleanEnv(env.COBUN_MANAGED_POLICY_REQUIRE_SIGNATURE);
         managedPolicy = loadManagedPolicy(managedPolicyPath, {
           trustRoots: managedPolicyTrustRoots,
           requireSignature: requireSignedManagedPolicy,
@@ -518,17 +522,17 @@ export class ConfigLoader {
     // 8. Dynamically resolve apiKey using apiKeyEnv if apiKey not directly set
     const finalConfig = validated.data;
     setInstalledExtensionToolContributions(finalConfig, extensionTools);
-    // Orbit historically advertised SQLite without implementing it; storage
+    // CoBun historically advertised SQLite without implementing it; storage
     // has always been directory-based JSON/JSONL. Transparently migrate old
     // configuration so existing users keep their sessions in a real format.
     if (finalConfig.session.store === "sqlite") {
       finalConfig.session = {
         store: "jsonl",
-        path: migrateLegacySessionPath(finalConfig.session.path),
+        path: dataRelativePath(cwd, migrateLegacySessionPath(finalConfig.session.path)),
       };
     }
     const credsManager = options.credentialsManager
-      ?? new CredentialsManager({ orbitDir: join(homeDirectory, ".orbit") });
+      ?? new CredentialsManager({ cobunDir: dataPath(homeDirectory) });
     for (const key of Object.keys(finalConfig.providers)) {
       const provider = finalConfig.providers[key];
       if (!provider.apiKey && provider.apiKeyEnv) {
@@ -557,7 +561,7 @@ export class ConfigLoader {
   private static loadManagedPolicyTrustRoots(
     env: NodeJS.ProcessEnv,
   ): Record<string, string> {
-    const configuredPath = env.ORBIT_MANAGED_POLICY_TRUST_ROOTS_FILE;
+    const configuredPath = env.COBUN_MANAGED_POLICY_TRUST_ROOTS_FILE;
     if (!configuredPath) return {};
     const path = resolve(configuredPath);
     const raw = readBoundedRegularFile(path, 256 * 1024, {
@@ -576,12 +580,12 @@ export class ConfigLoader {
   }
 
   private static applyEnvOverrides(
-    config: OrbitConfig,
+    config: CoBunConfig,
     env: NodeJS.ProcessEnv,
-  ): OrbitConfig {
+  ): CoBunConfig {
     const nextConfig = { ...config };
 
-    const language = parseOrbitLanguage(env.ORBIT_LANGUAGE || env.ORBIT_LANG);
+    const language = parseCoBunLanguage(env.COBUN_LANGUAGE || env.COBUN_LANG);
     if (language) {
       nextConfig.language = language;
     }
@@ -646,33 +650,33 @@ export class ConfigLoader {
 
     const defaultProviderConfig = nextConfig.providers?.[nextConfig.provider?.default || ""];
     if (defaultProviderConfig) {
-      if (env.ORBIT_PROVIDER_MODELS) {
-        defaultProviderConfig.models = env.ORBIT_PROVIDER_MODELS.split(",")
+      if (env.COBUN_PROVIDER_MODELS) {
+        defaultProviderConfig.models = env.COBUN_PROVIDER_MODELS.split(",")
           .map((model) => model.trim())
           .filter(Boolean);
       }
-      if (env.ORBIT_PROVIDER_API_KEY_HEADER) {
-        defaultProviderConfig.apiKeyHeader = env.ORBIT_PROVIDER_API_KEY_HEADER;
+      if (env.COBUN_PROVIDER_API_KEY_HEADER) {
+        defaultProviderConfig.apiKeyHeader = env.COBUN_PROVIDER_API_KEY_HEADER;
       }
-      if (env.ORBIT_PROVIDER_API_KEY_PREFIX !== undefined) {
-        defaultProviderConfig.apiKeyPrefix = env.ORBIT_PROVIDER_API_KEY_PREFIX;
+      if (env.COBUN_PROVIDER_API_KEY_PREFIX !== undefined) {
+        defaultProviderConfig.apiKeyPrefix = env.COBUN_PROVIDER_API_KEY_PREFIX;
       }
-      const requestTimeoutMs = Number(env.ORBIT_PROVIDER_REQUEST_TIMEOUT_MS);
+      const requestTimeoutMs = Number(env.COBUN_PROVIDER_REQUEST_TIMEOUT_MS);
       if (Number.isFinite(requestTimeoutMs) && requestTimeoutMs > 0) {
         defaultProviderConfig.requestTimeoutMs = requestTimeoutMs;
       }
-      const streamTimeoutMs = Number(env.ORBIT_PROVIDER_STREAM_TIMEOUT_MS);
+      const streamTimeoutMs = Number(env.COBUN_PROVIDER_STREAM_TIMEOUT_MS);
       if (Number.isFinite(streamTimeoutMs) && streamTimeoutMs > 0) {
         defaultProviderConfig.streamTimeoutMs = streamTimeoutMs;
       }
-      const maxRetries = Number(env.ORBIT_PROVIDER_MAX_RETRIES);
+      const maxRetries = Number(env.COBUN_PROVIDER_MAX_RETRIES);
       if (Number.isFinite(maxRetries) && maxRetries >= 0) {
         defaultProviderConfig.maxRetries = maxRetries;
       }
     }
 
     const maxIterations = Number(
-      env.ORBIT_AGENT_MAX_ITERATIONS || env.ORBIT_MAX_ITERATIONS,
+      env.COBUN_AGENT_MAX_ITERATIONS || env.COBUN_MAX_ITERATIONS,
     );
     if (Number.isFinite(maxIterations) && maxIterations > 0) {
       nextConfig.agent = {
@@ -683,11 +687,11 @@ export class ConfigLoader {
 
     const webSearch = nextConfig.tools?.webSearch;
     if (webSearch) {
-      if (env.ORBIT_WEB_SEARCH_ENABLED) {
-        webSearch.enabled = env.ORBIT_WEB_SEARCH_ENABLED.toLowerCase() !== "false"
-          && env.ORBIT_WEB_SEARCH_ENABLED !== "0";
+      if (env.COBUN_WEB_SEARCH_ENABLED) {
+        webSearch.enabled = env.COBUN_WEB_SEARCH_ENABLED.toLowerCase() !== "false"
+          && env.COBUN_WEB_SEARCH_ENABLED !== "0";
       }
-      const provider = env.ORBIT_WEB_SEARCH_PROVIDER;
+      const provider = env.COBUN_WEB_SEARCH_PROVIDER;
       if (
         provider === "auto"
         || provider === "searxng"
@@ -697,53 +701,53 @@ export class ConfigLoader {
       ) {
         webSearch.provider = provider;
       }
-      const searxngUrls = env.ORBIT_SEARXNG_URL || env.SEARXNG_URL;
+      const searxngUrls = env.COBUN_SEARXNG_URL || env.SEARXNG_URL;
       if (searxngUrls) {
         webSearch.searxngUrls = searxngUrls
           .split(",")
           .map((url) => url.trim())
           .filter(Boolean);
       }
-      if (env.ORBIT_TAVILY_API_URL) {
-        webSearch.tavilyBaseUrl = env.ORBIT_TAVILY_API_URL;
+      if (env.COBUN_TAVILY_API_URL) {
+        webSearch.tavilyBaseUrl = env.COBUN_TAVILY_API_URL;
       }
-      const timeoutMs = Number(env.ORBIT_WEB_SEARCH_TIMEOUT_MS);
+      const timeoutMs = Number(env.COBUN_WEB_SEARCH_TIMEOUT_MS);
       if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
         webSearch.timeoutMs = timeoutMs;
       }
-      const maxResults = Number(env.ORBIT_WEB_SEARCH_MAX_RESULTS);
+      const maxResults = Number(env.COBUN_WEB_SEARCH_MAX_RESULTS);
       if (Number.isFinite(maxResults) && maxResults > 0) {
         webSearch.maxResults = maxResults;
       }
     }
 
     if (nextConfig.skills) {
-      if (env.ORBIT_SKILLS_ENABLED) {
-        nextConfig.skills.enabled = env.ORBIT_SKILLS_ENABLED.toLowerCase() !== "false"
-          && env.ORBIT_SKILLS_ENABLED !== "0";
+      if (env.COBUN_SKILLS_ENABLED) {
+        nextConfig.skills.enabled = env.COBUN_SKILLS_ENABLED.toLowerCase() !== "false"
+          && env.COBUN_SKILLS_ENABLED !== "0";
       }
-      if (env.ORBIT_SKILLS_DIRS || env.ORBIT_SKILLS_DIR) {
-        const raw = env.ORBIT_SKILLS_DIRS || env.ORBIT_SKILLS_DIR || "";
+      if (env.COBUN_SKILLS_DIRS || env.COBUN_SKILLS_DIR) {
+        const raw = env.COBUN_SKILLS_DIRS || env.COBUN_SKILLS_DIR || "";
         nextConfig.skills.directories = raw
           .split(/[;,]/)
           .map((dir) => dir.trim())
           .filter(Boolean);
       }
       if (
-        env.ORBIT_SKILLS_ACTIVATION === "explicit"
-        || env.ORBIT_SKILLS_ACTIVATION === "auto"
+        env.COBUN_SKILLS_ACTIVATION === "explicit"
+        || env.COBUN_SKILLS_ACTIVATION === "auto"
       ) {
-        nextConfig.skills.activation = env.ORBIT_SKILLS_ACTIVATION;
+        nextConfig.skills.activation = env.COBUN_SKILLS_ACTIVATION;
       }
-      const maxActive = Number(env.ORBIT_SKILLS_MAX_ACTIVE);
+      const maxActive = Number(env.COBUN_SKILLS_MAX_ACTIVE);
       if (Number.isFinite(maxActive) && maxActive >= 0) {
         nextConfig.skills.maxActive = maxActive;
       }
-      const maxSkillBytes = Number(env.ORBIT_SKILLS_MAX_BYTES);
+      const maxSkillBytes = Number(env.COBUN_SKILLS_MAX_BYTES);
       if (Number.isFinite(maxSkillBytes) && maxSkillBytes > 0) {
         nextConfig.skills.maxSkillBytes = maxSkillBytes;
       }
-      const maxAutoSkillBytes = Number(env.ORBIT_SKILLS_MAX_AUTO_BYTES);
+      const maxAutoSkillBytes = Number(env.COBUN_SKILLS_MAX_AUTO_BYTES);
       if (Number.isFinite(maxAutoSkillBytes) && maxAutoSkillBytes > 0) {
         nextConfig.skills.maxAutoSkillBytes = maxAutoSkillBytes;
       }

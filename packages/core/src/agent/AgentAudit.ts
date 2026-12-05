@@ -23,7 +23,7 @@ export function buildAuditDiff(
   const bounded = (value: string): string =>
     value.length <= AUDIT_CONTENT_MAX_CHARS
       ? value
-      : `${value.slice(0, AUDIT_CONTENT_MAX_CHARS)}\n... [truncated by Orbit audit]`;
+      : `${value.slice(0, AUDIT_CONTENT_MAX_CHARS)}\n... [truncated by CoBun audit]`;
   const beforeText = bounded(before ?? "")
     .split("\n")
     .map((line) => `-${line}`)
@@ -32,5 +32,5 @@ export function buildAuditDiff(
     .split("\n")
     .map((line) => `+${line}`)
     .join("\n");
-  return `--- a/${filePath}\n+++ b/${filePath}\n@@ Orbit recorded before/after @@\n${beforeText}\n${afterText}`;
+  return `--- a/${filePath}\n+++ b/${filePath}\n@@ CoBun recorded before/after @@\n${beforeText}\n${afterText}`;
 }

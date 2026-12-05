@@ -1,6 +1,6 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { createAgentRunReceipt } from "./AgentRunEvidence.js";
-import type { SessionEvent } from "@orbit-build/session";
+import type { SessionEvent } from "@cobun-oven/session";
 describe("Agent run evidence", () => {
   it("deduplicates successful changed paths and leaves unknown cost explicit", () => {
     const events: SessionEvent[] = ["first", "second"].map((id) => ({

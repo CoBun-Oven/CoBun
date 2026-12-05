@@ -2,7 +2,7 @@ import { execFile, execFileSync } from "child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
-import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@orbit-build/shared";
+import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
 
 const SemanticVersionSchema = z
   .string()
@@ -179,12 +179,12 @@ export class UpdateManager {
           inheritOutput: false,
         });
         if (lstatSync(directory, { throwIfNoEntry: false }))
-          throw new Error("npm left the Orbit installation in place.");
+          throw new Error("npm left the CoBun installation in place.");
       },
     };
   }
 
-  /** Read the version npm currently exposes from the global Orbit install. */
+  /** Read the version npm currently exposes from the global CoBun install. */
   public readInstalledVersion(): string {
     const raw = this.run(
       this.executable,

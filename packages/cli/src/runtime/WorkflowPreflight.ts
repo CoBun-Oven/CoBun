@@ -1,12 +1,12 @@
-import type { OrbitConfig } from "@orbit-build/config";
-import { discoverSkills } from "@orbit-build/context-engine";
+import type { CoBunConfig } from "@cobun-oven/config";
+import { discoverSkills } from "@cobun-oven/context-engine";
 import { getRequiredCommandSkills, type CustomCommand } from "../commands/customCommands.js";
 
 /** Check current dependencies before a workflow prompt reaches any agent. */
 export async function checkWorkflowDependencies(
   cwd: string,
   command: CustomCommand,
-  config: OrbitConfig["skills"],
+  config: CoBunConfig["skills"],
 ): Promise<string | undefined> {
   const required = getRequiredCommandSkills(command);
   if (required.length === 0) return undefined;

@@ -1,12 +1,12 @@
 import { randomUUID } from "crypto";
-import { isFullAccessEnabled, type OrbitConfig } from "@orbit-build/config";
-import type { PermissionEngine } from "@orbit-build/permissions";
-import type { BackgroundTaskService } from "@orbit-build/tools";
+import { isFullAccessEnabled, type CoBunConfig } from "@cobun-oven/config";
+import type { PermissionEngine } from "@cobun-oven/permissions";
+import type { BackgroundTaskService } from "@cobun-oven/tools";
 import {
   buildInheritedChildEnvironment,
   buildSanitizedChildEnvironment,
   redactSecrets,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { eventBus } from "../events/EventBus.js";
 import type { UserInteraction } from "./AgentInteraction.js";
 
@@ -22,7 +22,7 @@ export type ProjectCommandRunner = (
 export interface ProjectCommandContext {
   cwd: string;
   sessionId: string;
-  config: OrbitConfig;
+  config: CoBunConfig;
   permissions: PermissionEngine;
   interaction: Pick<UserInteraction, "askApproval">;
   runtime: BackgroundTaskService;

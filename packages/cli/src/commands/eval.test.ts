@@ -9,7 +9,7 @@ import {
   loadAcceptanceSuite,
   writeAcceptanceVerificationContract,
 } from "./eval.js";
-import type { AcceptanceTaskResult } from "@orbit-build/core";
+import type { AcceptanceTaskResult } from "@cobun-oven/core";
 
 describe("eval command suite boundary", () => {
   const roots: string[] = [];
@@ -91,7 +91,7 @@ describe("eval command suite boundary", () => {
     const contractPath = writeAcceptanceVerificationContract(cwd, task);
 
     expect(resolve(contractPath!)).toBe(
-      resolve(cwd, ".orbit", "verification.json"),
+      resolve(cwd, ".cobun", "verification.json"),
     );
     expect(JSON.parse(readFileSync(contractPath!, "utf8"))).toEqual({
       suites: {

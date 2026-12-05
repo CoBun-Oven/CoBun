@@ -7,8 +7,8 @@ import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
   redactSecrets,
   readBoundedRegularFile,
-} from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+} from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { resolveReadableFile } from "../fs/skillPaths.js";
 import { hasFullHostAccess } from "../fs/toolPaths.js";
 
@@ -95,7 +95,7 @@ export interface DocumentInspection {
 }
 
 export class DocumentInspectorTool implements
-  OrbitTool<
+  CoBunTool<
     DocumentInspectorInput,
     DocumentInspection
   >
@@ -140,7 +140,7 @@ export class DocumentInspectorTool implements
       if (PDF_EXTENSIONS.has(extension)) {
         const extracted = await runExtractor(
           ctx,
-          process.env.ORBIT_PDFTOTEXT_PATH ?? "pdftotext",
+          process.env.COBUN_PDFTOTEXT_PATH ?? "pdftotext",
           ["-layout", filePath, "-"],
         );
         if (!extracted.ok)
@@ -175,7 +175,7 @@ export class DocumentInspectorTool implements
         }
         const extracted = await runExtractor(
           ctx,
-          process.env.ORBIT_TESSERACT_PATH ?? "tesseract",
+          process.env.COBUN_TESSERACT_PATH ?? "tesseract",
           [filePath, "stdout", "--psm", "3", "-l", input.ocrLanguage ?? "eng"],
         );
         if (!extracted.ok)
@@ -193,7 +193,7 @@ export class DocumentInspectorTool implements
       if (PANDOC_EXTENSIONS.has(extension)) {
         const pandoc = await runExtractor(
           ctx,
-          process.env.ORBIT_PANDOC_PATH ?? "pandoc",
+          process.env.COBUN_PANDOC_PATH ?? "pandoc",
           [
             filePath,
             "--from",
@@ -289,7 +289,7 @@ async function extractPdfWithOcr(
     const prefix = join(directory, "page");
     const rendered = await runExtractor(
       ctx,
-      process.env.ORBIT_PDFTOPPM_PATH ?? "pdftoppm",
+      process.env.COBUN_PDFTOPPM_PATH ?? "pdftoppm",
       [
         "-png",
         "-r",
@@ -313,7 +313,7 @@ async function extractPdfWithOcr(
     for (const page of pages) {
       const extracted = await runExtractor(
         ctx,
-        process.env.ORBIT_TESSERACT_PATH ?? "tesseract",
+        process.env.COBUN_TESSERACT_PATH ?? "tesseract",
         [
           join(directory, page),
           "stdout",
@@ -398,7 +398,7 @@ async function extractWithLibreOffice(
       : "txt";
     const result = await runExtractor(
       ctx,
-      process.env.ORBIT_LIBREOFFICE_PATH
+      process.env.COBUN_LIBREOFFICE_PATH
         ?? (process.platform === "win32" ? "soffice.exe" : "soffice"),
       ["--headless", "--convert-to", target, "--outdir", directory, filePath],
     );
@@ -430,7 +430,7 @@ function sanitizedDocumentEnvironment(): NodeJS.ProcessEnv {
     TMPDIR: process.env.TMPDIR,
     LANG: process.env.LANG,
     LC_ALL: process.env.LC_ALL,
-    ORBIT_CHILD_PROCESS: "1",
+    COBUN_CHILD_PROCESS: "1",
   };
   return Object.fromEntries(
     Object.entries(environment).filter(

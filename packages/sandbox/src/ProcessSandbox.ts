@@ -2,7 +2,7 @@ import { createHash, createPublicKey, verify as verifySignature } from "crypto";
 import { existsSync, lstatSync, readFileSync } from "fs";
 import { dirname, resolve, win32 } from "path";
 import { z } from "zod";
-import { resolveSafePath } from "@orbit-build/shared";
+import { resolveSafePath } from "@cobun-oven/shared";
 import { createMacOsSeatbeltProfile } from "./MacOsSeatbeltPolicy.js";
 
 /** Process-level isolation policy. `required` never silently degrades. */
@@ -81,7 +81,7 @@ export function detectProcessSandbox(
   const environment = { ...process.env, ...(options.environment ?? {}) };
   const pathExists = options.pathExists ?? existsSync;
   if (platform === "darwin") {
-    const executable = environment.ORBIT_SANDBOX_EXEC_PATH ?? "/usr/bin/sandbox-exec";
+    const executable = environment.COBUN_SANDBOX_EXEC_PATH ?? "/usr/bin/sandbox-exec";
     const available = pathExists(executable);
     return {
       platform,
@@ -95,8 +95,8 @@ export function detectProcessSandbox(
     };
   }
   if (platform === "linux") {
-    const bubblewrap = environment.ORBIT_BWRAP_PATH ?? "bwrap";
-    const firejail = environment.ORBIT_FIREJAIL_PATH ?? "firejail";
+    const bubblewrap = environment.COBUN_BWRAP_PATH ?? "bwrap";
+    const firejail = environment.COBUN_FIREJAIL_PATH ?? "firejail";
     const bubblewrapAvailable = pathExists(bubblewrap);
     const firejailAvailable = pathExists(firejail);
     const backends: ProcessSandboxBackend[] = [];
@@ -155,7 +155,7 @@ export function detectProcessSandbox(
  * Wrap one already-resolved shell invocation with a native backend.
  *
  * The wrapper never broadens the workspace: roots are canonicalized through
- * Orbit's existing path boundary before they enter a profile or bwrap args.
+ * CoBun's existing path boundary before they enter a profile or bwrap args.
  */
 export function sandboxInvocation(
   invocation: ProcessInvocation,
@@ -201,7 +201,7 @@ export function sandboxInvocation(
   );
   const selected = capabilities.selectedBackend;
   if (selected === "macos-sandbox-exec") {
-    const executable = request.environment?.ORBIT_SANDBOX_EXEC_PATH ?? "/usr/bin/sandbox-exec";
+    const executable = request.environment?.COBUN_SANDBOX_EXEC_PATH ?? "/usr/bin/sandbox-exec";
     const profile = createMacOsSeatbeltProfile({
       invocation,
       cwd,
@@ -219,7 +219,7 @@ export function sandboxInvocation(
     };
   }
   if (selected === "linux-bubblewrap") {
-    const executable = request.environment?.ORBIT_BWRAP_PATH ?? "bwrap";
+    const executable = request.environment?.COBUN_BWRAP_PATH ?? "bwrap";
     return {
       file: executable,
       args: createBubblewrapArgs(
@@ -235,8 +235,8 @@ export function sandboxInvocation(
     };
   }
   if (selected === "windows-appcontainer-helper") {
-    const executable = request.environment?.ORBIT_WINDOWS_SANDBOX_HELPER
-      ?? process.env.ORBIT_WINDOWS_SANDBOX_HELPER;
+    const executable = request.environment?.COBUN_WINDOWS_SANDBOX_HELPER
+      ?? process.env.COBUN_WINDOWS_SANDBOX_HELPER;
     if (
       !executable
       || !capabilities.helperDigest
@@ -262,7 +262,7 @@ export function sandboxInvocation(
       helperKeyId: capabilities.helperKeyId,
     };
   }
-  const executable = request.environment?.ORBIT_FIREJAIL_PATH ?? "firejail";
+  const executable = request.environment?.COBUN_FIREJAIL_PATH ?? "firejail";
   return {
     file: executable,
     args: createFirejailArgs(
@@ -362,15 +362,15 @@ function verifyWindowsSandboxHelper(options: {
   fileDigest?: (candidate: string) => string | undefined;
   pathExists: (candidate: string) => boolean;
 }): WindowsSandboxHelperVerification {
-  const helperPath = options.environment.ORBIT_WINDOWS_SANDBOX_HELPER;
-  const expectedDigest = options.environment.ORBIT_WINDOWS_SANDBOX_HELPER_SHA256;
-  const keyId = options.environment.ORBIT_WINDOWS_SANDBOX_HELPER_KEY_ID;
-  const signature = options.environment.ORBIT_WINDOWS_SANDBOX_HELPER_SIGNATURE;
+  const helperPath = options.environment.COBUN_WINDOWS_SANDBOX_HELPER;
+  const expectedDigest = options.environment.COBUN_WINDOWS_SANDBOX_HELPER_SHA256;
+  const keyId = options.environment.COBUN_WINDOWS_SANDBOX_HELPER_KEY_ID;
+  const signature = options.environment.COBUN_WINDOWS_SANDBOX_HELPER_SIGNATURE;
   const missing = [
-    ["ORBIT_WINDOWS_SANDBOX_HELPER", helperPath],
-    ["ORBIT_WINDOWS_SANDBOX_HELPER_SHA256", expectedDigest],
-    ["ORBIT_WINDOWS_SANDBOX_HELPER_KEY_ID", keyId],
-    ["ORBIT_WINDOWS_SANDBOX_HELPER_SIGNATURE", signature],
+    ["COBUN_WINDOWS_SANDBOX_HELPER", helperPath],
+    ["COBUN_WINDOWS_SANDBOX_HELPER_SHA256", expectedDigest],
+    ["COBUN_WINDOWS_SANDBOX_HELPER_KEY_ID", keyId],
+    ["COBUN_WINDOWS_SANDBOX_HELPER_SIGNATURE", signature],
   ]
     .filter(([, value]) => !value)
     .map(([name]) => name);

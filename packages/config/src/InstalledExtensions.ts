@@ -1,14 +1,15 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, lstatSync, readdirSync } from "fs";
 import { createHash } from "crypto";
 import { join, relative, resolve } from "path";
 import { z } from "zod";
-import { readBoundedRegularFile, readBoundedRegularFileBuffer } from "@orbit-build/shared";
-import type { OrbitConfig } from "./schema.js";
+import { readBoundedRegularFile, readBoundedRegularFileBuffer } from "@cobun-oven/shared";
+import type { CoBunConfig } from "./schema.js";
 import type { LifecycleHookEvent } from "./LifecycleHooks.js";
 import {
-  loadOrbitExtensionManifest,
-  verifyOrbitExtensionSignature,
-  type OrbitExtensionManifest,
+  loadCoBunExtensionManifest,
+  verifyCoBunExtensionSignature,
+  type CoBunExtensionManifest,
 } from "./ExtensionManifest.js";
 import {
   createExtensionToolRuntimeName,
@@ -59,20 +60,20 @@ export interface InstalledExtensionToolContribution {
 }
 
 const installedExtensionTools = new WeakMap<
-  OrbitConfig,
+  CoBunConfig,
   readonly InstalledExtensionToolContribution[]
 >();
 
 /** Read runtime-only tool provenance that cannot be injected by config files. */
 export function getInstalledExtensionToolContributions(
-  config: OrbitConfig,
+  config: CoBunConfig,
 ): readonly InstalledExtensionToolContribution[] {
   return installedExtensionTools.get(config) ?? [];
 }
 
 /** Preserve verified runtime provenance across final policy/schema cloning. */
 export function setInstalledExtensionToolContributions(
-  config: OrbitConfig,
+  config: CoBunConfig,
   contributions: readonly InstalledExtensionToolContribution[],
 ): void {
   installedExtensionTools.set(
@@ -83,10 +84,10 @@ export function setInstalledExtensionToolContributions(
 
 /** Merge integrity-checked, explicitly trusted MCP contributions. */
 export function applyInstalledExtensionContributions(
-  source: OrbitConfig,
+  source: CoBunConfig,
   homeDirectory: string,
-): OrbitConfig {
-  const registryPath = join(homeDirectory, ".orbit", "extensions.json");
+): CoBunConfig {
+  const registryPath = dataPath(homeDirectory, "extensions.json");
   if (!existsSync(registryPath)) return source;
   let registry: unknown;
   try {
@@ -105,7 +106,7 @@ export function applyInstalledExtensionContributions(
   const config = structuredClone(source);
   const runtimeTools: InstalledExtensionToolContribution[] = [];
   const runtimeToolNames = new Set<string>();
-  const extensionsRoot = resolve(homeDirectory, ".orbit", "extensions");
+  const extensionsRoot = dataPath(homeDirectory, "extensions");
   const allowedExtensions = source.managedPolicy?.allowedExtensions;
   for (const extension of parsed.data.extensions) {
     if (!extension.trusted) continue;
@@ -122,12 +123,12 @@ export function applyInstalledExtensionContributions(
       ) {
         continue;
       }
-      const manifest = loadOrbitExtensionManifest(root, extension.manifestFile);
+      const manifest = loadCoBunExtensionManifest(root, extension.manifestFile);
       if (manifest.id !== extension.id) continue;
       const trustRoots = source.security.extensionTrustRoots;
       if (
         Object.keys(trustRoots).length > 0
-        && !verifyOrbitExtensionSignature(manifest, extension.digest, trustRoots)
+        && !verifyCoBunExtensionSignature(manifest, extension.digest, trustRoots)
       ) {
         continue;
       }
@@ -161,8 +162,8 @@ export function applyInstalledExtensionContributions(
 }
 
 function applyTrustedExtensionTools(
-  config: OrbitConfig,
-  manifest: OrbitExtensionManifest,
+  config: CoBunConfig,
+  manifest: CoBunExtensionManifest,
   extensionRoot: string,
   target: InstalledExtensionToolContribution[],
   names: Set<string>,
@@ -225,8 +226,8 @@ function applyTrustedExtensionTools(
  * to become an executable lifecycle hook merely by being discoverable.
  */
 function applyTrustedExtensionHooks(
-  config: OrbitConfig,
-  manifest: OrbitExtensionManifest,
+  config: CoBunConfig,
+  manifest: CoBunExtensionManifest,
   extensionRoot: string,
 ): void {
   if (
@@ -275,7 +276,7 @@ function extensionHookEvent(value: string): LifecycleHookEvent | undefined {
 
 /**
  * Hash a copied extension tree with explicit entry and content framing.
- * v1 remains available solely to verify registries written before Orbit 0.3.8.
+ * v1 remains available solely to verify registries written before CoBun 0.3.8.
  */
 export function hashExtensionDirectory(
   root: string,

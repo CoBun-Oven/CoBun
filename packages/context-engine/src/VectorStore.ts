@@ -1,9 +1,10 @@
+import { dataPath } from "@cobun-oven/shared";
 import { existsSync, promises as fsPromises } from "fs";
 import { dirname, resolve } from "path";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { readBoundedRegularFileAsync } from "@orbit-build/shared";
-import { getOrbitCachePath } from "./cachePaths.js";
+import { readBoundedRegularFileAsync } from "@cobun-oven/shared";
+import { getCoBunCachePath } from "./cachePaths.js";
 
 const VECTOR_STORE_MAX_BYTES = 256 * 1024 * 1024;
 const VECTOR_STORE_MAX_DOCUMENTS = 100_000;
@@ -67,7 +68,7 @@ export class JSVectorStore implements VectorStore {
     private cwd: string,
     private modelName?: string,
   ) {
-    this.dbPath = resolve(cwd, ".orbit", "vector_store.json");
+    this.dbPath = dataPath(cwd, "vector_store.json");
   }
 
   public async addDocuments(docs: Document[], persist = true): Promise<void> {
@@ -209,7 +210,7 @@ export class JSVectorStore implements VectorStore {
       this.cacheState = "invalid";
       this.persistenceError = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `Failed to persist the Orbit vector cache: ${this.persistenceError}`,
+        `Failed to persist the CoBun vector cache: ${this.persistenceError}`,
       );
     }
   }
@@ -307,7 +308,7 @@ export class JSVectorStore implements VectorStore {
 
   private initializeCachePath(): void {
     if (this.cachePathInitialized) return;
-    this.dbPath = getOrbitCachePath(this.cwd, "vector_store.json");
+    this.dbPath = getCoBunCachePath(this.cwd, "vector_store.json");
     this.cachePathInitialized = true;
   }
 

@@ -228,7 +228,7 @@ describe("RollbackCommandHandler", () => {
   it("cleans staged modifications, additions, and renames in a real repository", async () => {
     const cwd = temporaryWorkspace();
     runGit(cwd, "init", "--quiet");
-    runGit(cwd, "config", "user.name", "Orbit Test");
+    runGit(cwd, "config", "user.name", "CoBun Test");
     runGit(cwd, "config", "user.email", "orbit@example.test");
     writeFileSync(join(cwd, "modified.ts"), "original modified");
     writeFileSync(join(cwd, "original.ts"), "original renamed");
@@ -335,7 +335,7 @@ describe("RollbackCommandHandler", () => {
   it("compensates the worktree and staged index when checkpoint rollback fails", async () => {
     const cwd = temporaryWorkspace();
     runGit(cwd, "init", "--quiet");
-    runGit(cwd, "config", "user.name", "Orbit Test");
+    runGit(cwd, "config", "user.name", "CoBun Test");
     runGit(cwd, "config", "user.email", "orbit@example.test");
     writeFileSync(join(cwd, "tracked.ts"), "baseline");
     runGit(cwd, "add", "tracked.ts");

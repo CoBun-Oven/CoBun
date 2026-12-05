@@ -18,7 +18,7 @@ export function resolveBrowserAddress(input: string, workspaceOrigin: string): A
     if (url.username || url.password || new URLSearchParams(url.hash.slice(1)).has("token"))
       return { error: "private" };
     if (url.hostname === "127.0.0.1" || url.hostname === "localhost") {
-      // Cookies are shared across ports. Local preview uses a separate host from Orbit.
+      // Cookies are shared across ports. Local preview uses a separate host from CoBun.
       if (
         workspace.hostname !== "127.0.0.1"
         || (url.port || (url.protocol === "https:" ? "443" : "80")) === (workspace.port || "80")
@@ -52,8 +52,8 @@ export function bindBrowserPreview(
   let index = -1;
   let pendingTimer: number | undefined;
 
-  const launch = get("orbitBrowserLaunch") as HTMLButtonElement;
-  const launchRow = get("orbitBrowserLaunchRow");
+  const launch = get("cobunBrowserLaunch") as HTMLButtonElement;
+  const launchRow = get("cobunBrowserLaunchRow");
   launchRow.hidden = launchRow.dataset.local !== "true" || !navigator.platform.startsWith("Mac");
   launch.addEventListener("click", async () => {
     const typed = input.value.trim();

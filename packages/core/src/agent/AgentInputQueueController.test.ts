@@ -8,7 +8,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { SessionManager } from "@orbit-build/session";
+import { SessionManager } from "@cobun-oven/session";
 import { eventBus } from "../events/EventBus.js";
 import { AgentInputQueueController } from "./AgentInputQueueController.js";
 

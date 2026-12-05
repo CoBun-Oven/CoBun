@@ -1,7 +1,7 @@
-import type { TokenUsage } from "@orbit-build/model-providers";
+import type { TokenUsage } from "@cobun-oven/model-providers";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
-import type { ModelProvider, OrbitMessage } from "@orbit-build/model-providers";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import type { ModelProvider, CoBunMessage } from "@cobun-oven/model-providers";
 import {
   estimateHistoryTokens,
   buildSemanticCompactionSummary,
@@ -10,10 +10,10 @@ import {
 } from "./ContextWindowManager.js";
 
 function message(
-  role: OrbitMessage["role"],
+  role: CoBunMessage["role"],
   text: string,
   index: number,
-): OrbitMessage {
+): CoBunMessage {
   return {
     id: `msg_${role}_${index}`,
     role,
@@ -22,7 +22,7 @@ function message(
   };
 }
 
-function longHistory(): OrbitMessage[] {
+function longHistory(): CoBunMessage[] {
   const filler = "The quick brown fox jumps over the lazy dog. ".repeat(30);
   return Array.from({ length: 12 }, (_, index) =>
     message(

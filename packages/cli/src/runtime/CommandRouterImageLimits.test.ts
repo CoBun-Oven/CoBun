@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import type { ModelCapabilities } from "@orbit-build/model-providers";
+import type { ModelCapabilities } from "@cobun-oven/model-providers";
 import { validateImageAttachments } from "./CommandRouter.js";
 
 const attachment = (size: number, name = "图像.png") => ({

@@ -1,13 +1,13 @@
-import type { OrbitConfig } from "@orbit-build/config";
-import type { ModelProvider, OrbitMessage, TokenUsage } from "@orbit-build/model-providers";
+import type { CoBunConfig } from "@cobun-oven/config";
+import type { ModelProvider, CoBunMessage, TokenUsage } from "@cobun-oven/model-providers";
 import {
   isProviderError,
   resolveModelCapabilities,
   projectHistoryTokens,
   modelImageTokenEstimator,
   type ImageTokenEstimator,
-} from "@orbit-build/model-providers";
-import { estimateTokenCount, truncateTextToTokenBudget } from "@orbit-build/shared";
+} from "@cobun-oven/model-providers";
+import { estimateTokenCount, truncateTextToTokenBudget } from "@cobun-oven/shared";
 import { VOLATILE_CONTEXT_MESSAGE_KIND } from "./MessageBuilder.js";
 
 const DEFAULT_MODEL_CONTEXT_TOKENS = 128_000;
@@ -34,25 +34,25 @@ export interface HistoryCompactionStats {
 }
 
 export interface CompactedHistory extends HistoryCompactionStats {
-  history: OrbitMessage[];
+  history: CoBunMessage[];
   /** Messages removed by Phase 2, available for semantic summarization. */
-  droppedHistory?: OrbitMessage[];
+  droppedHistory?: CoBunMessage[];
   /** Id of the inserted summary message so callers can refine its text. */
   summaryMessageId?: string;
 }
 
 export interface ContextWindowInput {
   model: string;
-  config: OrbitConfig;
+  config: CoBunConfig;
   provider: ModelProvider;
-  history: OrbitMessage[];
+  history: CoBunMessage[];
 }
 
 /** Estimate context occupancy without treating image transport bytes as text tokens.
  * The image allowance is conservative and provider-independent, not billing usage.
  */
 export function estimateHistoryTokens(
-  history: readonly OrbitMessage[],
+  history: readonly CoBunMessage[],
   imageTokens?: ImageTokenEstimator,
 ): number {
   return projectHistoryTokens(history, imageTokens);
@@ -148,7 +148,7 @@ export function isOutputTokenLimitError(error: unknown): boolean {
 
 /** Compacts a history copy without mutating the caller's live state. */
 export function compactHistoryMessages(
-  sourceHistory: OrbitMessage[],
+  sourceHistory: CoBunMessage[],
   options: {
     mode: "manual" | "automatic";
     compactAtTokens: number;
@@ -157,7 +157,7 @@ export function compactHistoryMessages(
   },
 ): CompactedHistory {
   const { mode } = options;
-  const estimate = (messages: readonly OrbitMessage[]) =>
+  const estimate = (messages: readonly CoBunMessage[]) =>
     estimateHistoryTokens(messages, options.imageTokens);
   let history = structuredClone(sourceHistory);
   const beforeTokens = estimate(history);
@@ -206,7 +206,7 @@ export function compactHistoryMessages(
       ? tokensAfterTruncation >= 1024
       : tokensAfterTruncation > targetTokens);
   let droppedMessages = 0;
-  let droppedHistory: OrbitMessage[] | undefined;
+  let droppedHistory: CoBunMessage[] | undefined;
   let summaryMessageId: string | undefined;
 
   if (shouldSummarize) {
@@ -237,7 +237,7 @@ export function compactHistoryMessages(
     if (cutIndex > 0) {
       droppedMessages = cutIndex;
       droppedHistory = history.slice(0, cutIndex);
-      const summaryMessage: OrbitMessage = {
+      const summaryMessage: CoBunMessage = {
         id: `msg_compaction_summary_${Date.now()}`,
         role: "user",
         createdAt: new Date().toISOString(),
@@ -305,7 +305,7 @@ export interface SemanticCompactionOptions {
  * mechanical summary — compaction must never depend on a model call.
  */
 export async function buildSemanticCompactionSummary(
-  dropped: OrbitMessage[],
+  dropped: CoBunMessage[],
   provider: Pick<ModelProvider, "chat">,
   fastModel: string,
   options: SemanticCompactionOptions = {},
@@ -368,7 +368,7 @@ export async function buildSemanticCompactionSummary(
   }
 }
 
-function buildDroppedHistoryDigest(dropped: OrbitMessage[]): string {
+function buildDroppedHistoryDigest(dropped: CoBunMessage[]): string {
   const lines: string[] = [];
   for (const message of dropped) {
     const text = message.content
@@ -397,7 +397,7 @@ function buildDroppedHistoryDigest(dropped: OrbitMessage[]): string {
 }
 
 /** Produces the stable summary inserted before the retained recent tail. */
-export function buildCompactionSummary(messages: OrbitMessage[]): string {
+export function buildCompactionSummary(messages: CoBunMessage[]): string {
   const lines = [
     "[Conversation Summary]",
     "Older conversation turns were compacted to preserve context budget. Use this stable summary as background; rely on recent turns for exact current instructions.",
@@ -433,7 +433,7 @@ export function buildCompactionSummary(messages: OrbitMessage[]): string {
 }
 
 function moveCutBeforeToolExchange(
-  history: OrbitMessage[],
+  history: CoBunMessage[],
   initialCutIndex: number,
 ): number {
   let cutIndex = initialCutIndex;
@@ -457,10 +457,10 @@ function moveCutBeforeToolExchange(
 }
 
 function truncateVolatileContextToBudget(
-  sourceHistory: OrbitMessage[],
+  sourceHistory: CoBunMessage[],
   targetTokens: number,
-  estimate: (messages: readonly OrbitMessage[]) => number,
-): { history: OrbitMessage[]; truncated: number } {
+  estimate: (messages: readonly CoBunMessage[]) => number,
+): { history: CoBunMessage[]; truncated: number } {
   const history = sourceHistory;
   let currentTokens = estimate(history);
   if (currentTokens <= targetTokens) return { history, truncated: 0 };

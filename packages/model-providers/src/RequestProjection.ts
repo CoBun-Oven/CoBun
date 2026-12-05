@@ -1,14 +1,14 @@
-import { estimateTokenCount } from "@orbit-build/shared";
-import type { ModelChatInput, ModelProvider, OrbitContentBlock, OrbitMessage } from "./types.js";
+import { estimateTokenCount } from "@cobun-oven/shared";
+import type { ModelChatInput, ModelProvider, CoBunContentBlock, CoBunMessage } from "./types.js";
 import { zodToJsonSchema } from "./utils.js";
 
 export type ImageTokenEstimator = (
-  image: Extract<OrbitContentBlock, { type: "image" }>,
+  image: Extract<CoBunContentBlock, { type: "image" }>,
 ) => number;
 
 /** Local input projection shared by context compaction and request admission. */
 export function projectHistoryTokens(
-  history: readonly OrbitMessage[],
+  history: readonly CoBunMessage[],
   estimateImageTokens: ImageTokenEstimator = () => 4096,
 ): number {
   let imageTokens = 0;

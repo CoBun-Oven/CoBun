@@ -1,5 +1,5 @@
-import { estimateTokenCount, truncateTextToTokenBudget } from "@orbit-build/shared";
-import { ConfigLoader, type OrbitConfig } from "@orbit-build/config";
+import { estimateTokenCount, truncateTextToTokenBudget } from "@cobun-oven/shared";
+import { ConfigLoader, type CoBunConfig } from "@cobun-oven/config";
 import { ActiveSkill, ContextPack, SkillSummary } from "./types.js";
 import { ProjectIndexer } from "./ProjectIndexer.js";
 import { FileSummarizer } from "./FileSummarizer.js";
@@ -272,7 +272,7 @@ export class ContextPackBuilder {
   }
 
   private async loadSkills(
-    config: OrbitConfig,
+    config: CoBunConfig,
     userQuery?: string,
     forcedSkills: string[] = [],
   ): Promise<{

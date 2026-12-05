@@ -20,7 +20,7 @@ describe("ProjectMemoryStore", () => {
 
   it("does not write during construction and persists explicit memories", () => {
     const store = new ProjectMemoryStore(cwd);
-    expect(existsSync(join(cwd, ".orbit"))).toBe(false);
+    expect(existsSync(join(cwd, ".cobun"))).toBe(false);
     const entry = store.add("Use pnpm for this project");
     expect(store.read().entries).toEqual([entry]);
   });
@@ -36,7 +36,7 @@ describe("ProjectMemoryStore", () => {
   it("redacts credentials before persistence and supports review deletion", () => {
     const store = new ProjectMemoryStore(cwd);
     const entry = store.add("API_KEY=sk-12345678901234567890 use staging");
-    const raw = readFileSync(join(cwd, ".orbit", "memory.json"), "utf8");
+    const raw = readFileSync(join(cwd, ".cobun", "memory.json"), "utf8");
     expect(raw).not.toContain("sk-12345678901234567890");
     expect(store.remove(entry.id)).toBe(true);
     expect(store.read().entries).toHaveLength(0);
@@ -46,7 +46,7 @@ describe("ProjectMemoryStore", () => {
     const store = new ProjectMemoryStore(cwd);
     const first = store.add("first preference");
     store.add("second preference");
-    const memoryPath = join(cwd, ".orbit", "memory.json");
+    const memoryPath = join(cwd, ".cobun", "memory.json");
     const backupPath = `${memoryPath}.bak`;
     expect(JSON.parse(readFileSync(backupPath, "utf8")).entries).toEqual([
       first,
@@ -77,8 +77,8 @@ describe("ProjectMemoryStore", () => {
   });
 
   it("fails closed instead of overwriting future-version memory", () => {
-    const memoryPath = join(cwd, ".orbit", "memory.json");
-    mkdirSync(join(cwd, ".orbit"));
+    const memoryPath = join(cwd, ".cobun", "memory.json");
+    mkdirSync(join(cwd, ".cobun"));
     writeFileSync(
       memoryPath,
       JSON.stringify({

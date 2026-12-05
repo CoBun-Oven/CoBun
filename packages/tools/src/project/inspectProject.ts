@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { findMatchingPaths } from "@orbit-build/shared";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { findMatchingPaths } from "@cobun-oven/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
 
 export const InspectProjectInputSchema = z.object({});
 export type InspectProjectInput = z.infer<typeof InspectProjectInputSchema>;
 
 export class InspectProjectTool implements
-  OrbitTool<
+  CoBunTool<
     InspectProjectInput,
     string
   >

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isValidSkillName } from "@orbit-build/shared";
+import { isValidSkillName } from "@cobun-oven/shared";
 
 const Id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
 export const WorkflowArtifactPathSchema = z
@@ -22,7 +22,7 @@ export const WorkflowArtifactPathSchema = z
             || part === ".."
             || /[. ]$/.test(part)
             || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)
-            || [".git", ".orbit", ".agents", ".codex"].includes(
+            || [".git", ".cobun", ".orbit", ".agents", ".codex"].includes(
               part.toLowerCase(),
             ),
         ),

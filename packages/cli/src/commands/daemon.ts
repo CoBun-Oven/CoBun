@@ -14,7 +14,7 @@ import {
   JwtDaemonAuthenticator,
   type DaemonTaskRecord,
   type DaemonTaskRunner,
-} from "@orbit-build/daemon";
+} from "@cobun-oven/daemon";
 import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
   buildInheritedChildEnvironment,
@@ -22,13 +22,13 @@ import {
   redactSecrets,
   replacePrivateFileAtomically,
   ensurePrivateDirectory,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { spawn } from "child_process";
 import { z } from "zod";
 
 const execFileAsync = promisify(execFile);
 const DAEMON_METADATA_SCHEMA_VERSION = 1 as const;
-const DAEMON_ROOT_NAME = ".orbit/daemon";
+const DAEMON_ROOT_NAME = ".cobun/daemon";
 const MAX_METADATA_BYTES = 64 * 1024;
 
 interface DaemonMetadata {
@@ -99,7 +99,7 @@ type DaemonAction =
   | "remove"
   | "audit";
 
-/** Manage the durable authenticated Orbit task daemon. */
+/** Manage the durable authenticated CoBun task daemon. */
 export async function runDaemonCommand(
   action: DaemonAction,
   options: DaemonCommandOptions = {},
@@ -197,7 +197,7 @@ async function runRemoteDaemonCommand(
   const tokenEnv = z
     .string()
     .regex(/^[A-Z_][A-Z0-9_]{0,127}$/)
-    .parse(options.tokenEnv ?? "ORBIT_DAEMON_TOKEN");
+    .parse(options.tokenEnv ?? "COBUN_DAEMON_TOKEN");
   const token = process.env[tokenEnv];
   if (!token) throw new Error(`Missing remote daemon token in ${tokenEnv}.`);
   const client = new DaemonClient({ baseUrl, token });
@@ -366,7 +366,7 @@ async function startDaemon(
     const entry = process.argv[1];
     if (!entry)
       throw new Error(
-        "Orbit daemon cannot determine its executable entry point.",
+        "CoBun daemon cannot determine its executable entry point.",
       );
     const childArgs = [
       entry,
@@ -525,7 +525,7 @@ async function runChildTask(
   if (!entry)
     return {
       state: "failed",
-      error: "Orbit daemon cannot locate the CLI entry point.",
+      error: "CoBun daemon cannot locate the CLI entry point.",
     };
   const args = [entry, "exec", task.prompt, "--jsonl"];
   if (task.options.provider) args.push("--provider", task.options.provider);
@@ -608,7 +608,7 @@ async function runChildTask(
     state: terminalStatus === "aborted" ? "aborted" : "failed",
     exitCode,
     error: redactSecrets(
-      spawnError || stderr || `Orbit child exited with code ${exitCode}.`,
+      spawnError || stderr || `CoBun child exited with code ${exitCode}.`,
     ).slice(0, 4_000),
     sessionId,
   };

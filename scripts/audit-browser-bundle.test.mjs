@@ -9,7 +9,7 @@ let lib;
 const inventory = "The following npm packages are inlined into this bundle.\n- example@1.0.0";
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "orbit-browser-audit-"));
+  root = mkdtempSync(join(tmpdir(), "cobun-browser-audit-"));
   lib = join(root, "lib");
   mkdirSync(lib);
   for (const name of ["serverRegistry.js", "utilsBundle.js"]) {

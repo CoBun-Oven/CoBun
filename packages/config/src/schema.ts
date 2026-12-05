@@ -1,16 +1,16 @@
 import { z } from "zod";
-import { OrbitLanguageSchema } from "./language.js";
+import { CoBunLanguageSchema } from "./language.js";
 import { AgentProfileSettingsSchema } from "./AgentProfiles.js";
 import { LifecycleHooksSchema } from "./LifecycleHooks.js";
 
 export {
-  ORBIT_LIFECYCLE_HOOK_EVENTS,
+  COBUN_LIFECYCLE_HOOK_EVENTS,
   LifecycleHookCommandSchema,
   LifecycleHookEventSchema,
   LifecycleHooksSchema,
 } from "./LifecycleHooks.js";
 
-export const ORBIT_CONFIG_SCHEMA_VERSION = 1 as const;
+export const COBUN_CONFIG_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_AGENT_MAX_ITERATIONS = 200;
 export const MAX_AGENT_MAX_ITERATIONS = 1000;
 
@@ -198,7 +198,7 @@ export const McpServerConfigBaseSchema = z.object({
       elicitation: z.boolean().prefault(true),
       /** Permit the server to use the active host model for sampling. */
       sampling: z.boolean().prefault(true),
-      /** Permit the server to ask for the workspace roots exposed by Orbit. */
+      /** Permit the server to ask for the workspace roots exposed by CoBun. */
       roots: z.boolean().prefault(true),
     })
     .prefault({ elicitation: true, sampling: true, roots: true }),
@@ -345,11 +345,11 @@ export const PricingTableSchema = z
   });
 
 export const ConfigSchema = z.object({
-  schemaVersion: z.literal(ORBIT_CONFIG_SCHEMA_VERSION).prefault(1),
-  name: z.string().min(1).max(256).prefault("orbit-project"),
+  schemaVersion: z.literal(COBUN_CONFIG_SCHEMA_VERSION).prefault(1),
+  name: z.string().min(1).max(256).prefault("cobun-project"),
   editor: z.string().min(1).max(4096).prefault("notepad.exe"),
   autoCommit: z.boolean().prefault(false),
-  language: OrbitLanguageSchema.prefault("en"),
+  language: CoBunLanguageSchema.prefault("en"),
   security: z
     .object({
       trustProjectExecutables: z.boolean().prefault(false),
@@ -409,6 +409,7 @@ export const ConfigSchema = z.object({
           ".env",
           ".env.*",
           ".git/**",
+          ".cobun/**",
           ".orbit/**",
           ".npmrc",
           ".pypirc",
@@ -455,6 +456,7 @@ export const ConfigSchema = z.object({
           "**/.cargo/**",
           "**/.gradle/**",
           "**/.rustup/**",
+          "**/.cobun/**",
           "**/.orbit/**",
         ]),
       autoCompact: z.boolean().prefault(true),
@@ -592,11 +594,11 @@ export const ConfigSchema = z.object({
         .array(z.string().min(1).max(4096))
         .max(50)
         .prefault([
-          ".orbit/skills",
+          ".cobun/skills",
           ".agents/skills",
           ".claude/skills",
           "~/.claude/skills",
-          "~/.orbit/skills",
+          "~/.cobun/skills",
         ]),
       activation: z.enum(["explicit", "auto"]).prefault("auto"),
       maxActive: z.number().int().min(0).max(8).prefault(3),
@@ -672,11 +674,11 @@ export const ConfigSchema = z.object({
   session: z
     .object({
       store: z.enum(["sqlite", "jsonl"]).prefault("jsonl"),
-      path: z.string().min(1).max(4096).prefault(".orbit/sessions"),
+      path: z.string().min(1).max(4096).prefault(".cobun/sessions"),
     })
     .prefault({}),
 });
 
-export type OrbitConfig = z.infer<typeof ConfigSchema>;
+export type CoBunConfig = z.infer<typeof ConfigSchema>;
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>;
 export type ProviderType = ProviderConfig["type"];

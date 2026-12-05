@@ -2,8 +2,8 @@ import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
   readBoundedRegularFileBuffer,
   resolveSafePath,
-} from "@orbit-build/shared";
-import { Prompt, type PromptOption } from "@orbit-build/tui";
+} from "@cobun-oven/shared";
+import { Prompt, type PromptOption } from "@cobun-oven/tui";
 import { execFileSync } from "child_process";
 import { existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { dirname } from "path";

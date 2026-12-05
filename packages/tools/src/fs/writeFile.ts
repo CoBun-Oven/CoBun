@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { createHash } from "crypto";
-import { readBoundedRegularFile } from "@orbit-build/shared";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
 import { existsSync } from "fs";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { atomicWriteToolFile } from "./atomicWrite.js";
 import { MAX_TOOL_FILE_BYTES } from "./fileLimits.js";
 import { hasFullHostAccess, resolveToolPath } from "./toolPaths.js";
@@ -19,7 +19,7 @@ export const WriteFileInputSchema = z.object({
 
 export type WriteFileInput = z.infer<typeof WriteFileInputSchema>;
 
-export class WriteFileTool implements OrbitTool<WriteFileInput, void> {
+export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
   name = "write_file";
   description =
     "Atomically write complete content inside the project, or to any host path when unrestricted Full Access is active. Use intent=create or overwrite when existence matters, and expectedHash to reject concurrent changes.";

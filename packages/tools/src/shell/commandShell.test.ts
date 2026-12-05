@@ -19,7 +19,7 @@ describe("resolveCommandShellInvocation", () => {
   it("honors an explicit Bash path on macOS", () => {
     const invocation = resolveCommandShellInvocation("printf ok", {
       platform: "darwin",
-      environment: { ORBIT_BASH_PATH: "/opt/homebrew/bin/bash" },
+      environment: { COBUN_BASH_PATH: "/opt/homebrew/bin/bash" },
       pathExists: (candidate) => candidate === "/opt/homebrew/bin/bash",
     });
 

@@ -2,7 +2,7 @@
 
 初次适配对照了 DeepSeek 官方 `deepseek-harness` 的固定提交
 [`d743267388641bc76f17c45ce8b4c231aed1d32c`](https://github.com/deepseek-ai/deepseek-harness/tree/d743267388641bc76f17c45ce8b4c231aed1d32c/packages/llm/llm-deepseek/src)。
-该提交主要使用 Messages 协议；Orbit 保留独立的 Chat Completions、Responses 和
+该提交主要使用 Messages 协议；CoBun 保留独立的 Chat Completions、Responses 和
 Anthropic 三个传输实现，并按各协议的官方契约分别适配。没有引入整个 Harness
 作为依赖，也没有改变用户指定的网关、模型 ID 或协议。
 

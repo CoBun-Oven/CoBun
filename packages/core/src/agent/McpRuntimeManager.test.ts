@@ -1,10 +1,10 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
-import { ConfigSchema, type OrbitConfig } from "@orbit-build/config";
-import { ToolRegistry } from "@orbit-build/tools";
+import { ConfigSchema, type CoBunConfig } from "@cobun-oven/config";
+import { ToolRegistry } from "@cobun-oven/tools";
 import { McpRuntimeManager, type McpRuntimeClient } from "./McpRuntimeManager.js";
-import type { MCPInteractionHandlers } from "@orbit-build/mcp";
+import type { MCPInteractionHandlers } from "@cobun-oven/mcp";
 
-function serverConfig(): OrbitConfig["mcpServers"][string] {
+function serverConfig(): CoBunConfig["mcpServers"][string] {
   return ConfigSchema.parse({
     mcpServers: {
       fixture: {

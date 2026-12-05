@@ -1,4 +1,4 @@
-import type { PromptOption } from "@orbit-build/tui";
+import type { PromptOption } from "@cobun-oven/tui";
 import { stripAnsiCodes } from "./TerminalText.js";
 
 /** Returns the UTF-16 index immediately before the previous Unicode code point. */

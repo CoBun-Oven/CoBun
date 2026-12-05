@@ -1,7 +1,7 @@
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 
 const SENSITIVE_DIFF_PATH =
-  /(?:^|\/)(?:\.env(?:\.|$)|\.npmrc$|\.pypirc$|\.netrc$|\.ssh\/|\.gnupg\/|\.aws\/|\.azure\/|\.kube\/|\.git\/|\.orbit\/)|\.(?:key|pem|p12|pfx)$/i;
+  /(?:^|\/)(?:\.env(?:\.|$)|\.npmrc$|\.pypirc$|\.netrc$|\.ssh\/|\.gnupg\/|\.aws\/|\.azure\/|\.kube\/|\.git\/|\.cobun\/)|\.(?:key|pem|p12|pfx)$/i;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g;
 const MAX_COMMIT_SUBJECT_LENGTH = 120;
 
@@ -14,7 +14,7 @@ export function buildCommitDiffForModel(
   const visible = blocks.map((block) => {
     const path = block.match(/^diff --git a\/(.+?) b\/(.+)$/m)?.[2];
     if (path && SENSITIVE_DIFF_PATH.test(path)) {
-      return `diff --git a/${path} b/${path}\n[Orbit omitted protected file contents]`;
+      return `diff --git a/${path} b/${path}\n[CoBun omitted protected file contents]`;
     }
     return redactSecrets(block);
   });

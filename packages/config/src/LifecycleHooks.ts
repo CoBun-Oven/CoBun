@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const ORBIT_LIFECYCLE_HOOK_EVENTS = [
+export const COBUN_LIFECYCLE_HOOK_EVENTS = [
   "sessionStart",
   "promptSubmit",
   "permissionRequest",
@@ -16,7 +16,7 @@ export const ORBIT_LIFECYCLE_HOOK_EVENTS = [
   "stop",
 ] as const;
 
-export const LifecycleHookEventSchema = z.enum(ORBIT_LIFECYCLE_HOOK_EVENTS);
+export const LifecycleHookEventSchema = z.enum(COBUN_LIFECYCLE_HOOK_EVENTS);
 export type LifecycleHookEvent = z.infer<typeof LifecycleHookEventSchema>;
 
 export const LifecycleHookCommandSchema = z.object({
@@ -43,12 +43,12 @@ export const LifecycleHookCommandSchema = z.object({
 export const LifecycleHooksSchema = z
   .object(
     Object.fromEntries(
-      ORBIT_LIFECYCLE_HOOK_EVENTS.map((event) => [
+      COBUN_LIFECYCLE_HOOK_EVENTS.map((event) => [
         event,
         z.array(LifecycleHookCommandSchema).max(16).optional(),
       ]),
     ) as Record<
-      (typeof ORBIT_LIFECYCLE_HOOK_EVENTS)[number],
+      (typeof COBUN_LIFECYCLE_HOOK_EVENTS)[number],
       z.ZodOptional<z.ZodArray<typeof LifecycleHookCommandSchema>>
     >,
   )

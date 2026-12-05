@@ -1,11 +1,14 @@
 import { execFileSync } from "child_process";
 import { z } from "zod";
-import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@orbit-build/shared";
+import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
 
 const EncodedCredentialKeySchema = z
   .string()
   .trim()
   .refine((value) => Buffer.from(value, "base64").length === 32);
+
+const KEY_SERVICE = "com.cobun-oven.credentials";
+const LEGACY_KEY_SERVICE = "dev.hephaestus.orbit.credentials";
 
 export interface CredentialKeyStore {
   load(): Buffer | null;
@@ -37,19 +40,38 @@ export interface LinuxSecretServiceKeyStoreOptions {
   run?: SecretServiceCommandRunner;
 }
 
-/** Store Orbit's encryption key in the current user's macOS Keychain. */
+/** Store CoBun's encryption key in the current user's macOS Keychain. */
 export class MacOSKeychainKeyStore implements CredentialKeyStore {
   private readonly service: string;
   private readonly account: string;
   private readonly run: KeychainCommandRunner;
 
   constructor(options: MacOSKeychainKeyStoreOptions = {}) {
-    this.service = options.service ?? "dev.hephaestus.orbit.credentials";
+    this.service = options.service ?? KEY_SERVICE;
     this.account = options.account ?? "master-key";
     this.run = options.run ?? runSecurityCommand;
   }
 
   public load(): Buffer | null {
+    const key = this.read();
+    if (key || this.service !== KEY_SERVICE) return key;
+
+    const legacy = new MacOSKeychainKeyStore({
+      service: LEGACY_KEY_SERVICE,
+      account: this.account,
+      run: this.run,
+    }).read();
+    if (legacy) {
+      try {
+        this.store(legacy);
+      } catch {
+        // The legacy key remains usable if the native store is read-only.
+      }
+    }
+    return legacy;
+  }
+
+  private read(): Buffer | null {
     try {
       const encoded = EncodedCredentialKeySchema.parse(
         this.run("security", [
@@ -64,7 +86,7 @@ export class MacOSKeychainKeyStore implements CredentialKeyStore {
       return Buffer.from(encoded, "base64");
     } catch (error) {
       if (isMissingKeychainItem(error)) return null;
-      throw new Error("Unable to read the Orbit credential key from Keychain.");
+      throw new Error("Unable to read the CoBun credential key from Keychain.");
     }
   }
 
@@ -96,14 +118,14 @@ export class MacOSKeychainKeyStore implements CredentialKeyStore {
     } catch (error) {
       if (!(error && typeof error === "object" && "status" in error && error.status === 44)) {
         throw new Error(
-          "Unable to remove the Orbit credential key from Keychain.",
+          "Unable to remove the CoBun credential key from Keychain.",
         );
       }
     }
   }
 }
 
-/** Store Orbit's encryption key through the freedesktop Secret Service CLI. */
+/** Store CoBun's encryption key through the freedesktop Secret Service CLI. */
 export class LinuxSecretServiceKeyStore implements CredentialKeyStore {
   private readonly service: string;
   private readonly account: string;
@@ -111,13 +133,32 @@ export class LinuxSecretServiceKeyStore implements CredentialKeyStore {
   private readonly run: SecretServiceCommandRunner;
 
   constructor(options: LinuxSecretServiceKeyStoreOptions = {}) {
-    this.service = options.service ?? "dev.hephaestus.orbit.credentials";
+    this.service = options.service ?? KEY_SERVICE;
     this.account = options.account ?? "master-key";
-    this.label = options.label ?? "Orbit credential encryption key";
+    this.label = options.label ?? "CoBun credential encryption key";
     this.run = options.run ?? runSecretServiceCommand;
   }
 
   public load(): Buffer | null {
+    const key = this.read();
+    if (key || this.service !== KEY_SERVICE) return key;
+
+    const legacy = new LinuxSecretServiceKeyStore({
+      service: LEGACY_KEY_SERVICE,
+      account: this.account,
+      run: this.run,
+    }).read();
+    if (legacy) {
+      try {
+        this.store(legacy);
+      } catch {
+        // The legacy key remains usable if the native store is read-only.
+      }
+    }
+    return legacy;
+  }
+
+  private read(): Buffer | null {
     let encoded: string;
     try {
       encoded = this.run("secret-tool", [
@@ -130,7 +171,7 @@ export class LinuxSecretServiceKeyStore implements CredentialKeyStore {
     } catch (error: unknown) {
       if (isUnavailableSecretService(error)) return null;
       throw new Error(
-        "Unable to read the Orbit credential key from Secret Service.",
+        "Unable to read the CoBun credential key from Secret Service.",
       );
     }
     if (!encoded.trim()) return null;
@@ -138,7 +179,7 @@ export class LinuxSecretServiceKeyStore implements CredentialKeyStore {
       return Buffer.from(EncodedCredentialKeySchema.parse(encoded), "base64");
     } catch (error: unknown) {
       throw new Error(
-        "The Orbit credential key in Secret Service is invalid.",
+        "The CoBun credential key in Secret Service is invalid.",
         {
           cause: error,
         },
@@ -176,7 +217,7 @@ export class LinuxSecretServiceKeyStore implements CredentialKeyStore {
     } catch (error: unknown) {
       if (!isUnavailableSecretService(error)) {
         throw new Error(
-          "Unable to remove the Orbit credential key from Secret Service.",
+          "Unable to remove the CoBun credential key from Secret Service.",
         );
       }
     }

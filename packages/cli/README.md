@@ -2,7 +2,7 @@
 
 # cobun
 
-**The terminal, browser, and editor runtime for Orbit.**
+**The terminal, browser, and editor runtime for CoBun.**
 
 [![npm](https://img.shields.io/npm/v/cobun?label=npm&color=426b63)](https://www.npmjs.com/package/cobun)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-43853d)](https://nodejs.org/)
@@ -34,7 +34,7 @@ cobun
 `cobun init` creates a non-destructive Agent contract, inferred verification
 candidates, and starter `/implement` and `/review` workflows. Inspect inferred
 commands before trusting project executables. Use `--minimal` for only
-`ORBIT.md`, or `--json` when another tool consumes the result.
+`COBUN.md`, or `--json` when another tool consumes the result.
 
 Initialization preserves existing files and preflights all planned paths before
 writing, reporting directories or unsafe links occupying file targets. Node.js
@@ -72,7 +72,7 @@ In the workspace, open **Add context → Safari** to browse an HTTPS site or a l
 
 ## Reusable prompt workflows
 
-Store local slash commands in `.orbit/commands/<name>.md`. A workflow can
+Store local slash commands in `.cobun/commands/<name>.md`. A workflow can
 declare up to eight required Skills in frontmatter:
 
 ```markdown
@@ -132,7 +132,7 @@ original session after inspecting the error. Definitions and completed artifact
 hashes must still match. A failed stage may have partial side effects: inspect
 them before explicitly retrying; completed stages are not replayed. Workflows
 currently accept text only and use the single AgentLoop, not parallel agents.
-State is local to `.orbit/workflow-runs`. Malformed ownership records require
+State is local to `.cobun/workflow-runs`. Malformed ownership records require
 manual inspection; never remove a live owner's lock. No automatic rollback,
 publishing or installation is implied. See [execution contract](../../docs/workflow-skill-design.md).
 
@@ -234,7 +234,7 @@ final `agent_completed` event.
   Hooks additionally require process permission and an integrity-matched
   install, then run with provenance in a required native sandbox, denied
   network, read-only extension root, and credential-free environment.
-- Schema-validated Agent Profiles from `.agents/agents`, `.orbit/agents`,
+- Schema-validated Agent Profiles from `.agents/agents`, `.cobun/agents`,
   `.claude/agents`, and user directories with deterministic precedence,
   managed-policy checks, tool allow/deny controls, named MCP server
   allow-lists, profile-owned lifecycle hooks, and an idle-only `/agent` picker.
@@ -280,7 +280,7 @@ final `agent_completed` event.
   result digests, cancellation, bounded HTTP transport, and scoped auth. They
   are a deployable cloud/offload seam, not an automatic workspace uploader;
   tenancy, storage, patch transfer, and rollback remain deployment-owned.
-- Review findings persisted as structured evidence under `.orbit/reviews/`, with
+- Review findings persisted as structured evidence under `.cobun/reviews/`, with
   `cobun review list|show|set|verify` disposition and CI-gate controls that
   never edit source files; disposition changes retain a bounded audit history.
   `cobun review export [artifact] --format sarif --out artifacts/review.sarif`
@@ -375,13 +375,13 @@ cobun uninstall              # optionally erase credentials, user data and all r
 cobun uninstall --yes        # remove the program and keep all data
 ```
 
-Cleanup never removes source files, `ORBIT.md`, or `orbit.config.yaml`.
+Cleanup never removes source files, `COBUN.md`, or `cobun.config.yaml`.
 Interactive deletion requires `DELETE`; automation requires `--yes`. Backups
 exclude credentials, generated indexes, caches, evaluations, temporary state,
 and prior exports.
 
 Session retention is a narrower, reviewable cleanup surface. It only considers
-`.orbit/sessions`, protects active sessions by default, supports age/count/byte
+`.cobun/sessions`, protects active sessions by default, supports age/count/byte
 limits, emits a JSON dry-run, and rechecks session identity and size before
 deleting. Use `--yes` for automation and `--include-active` only when an active
 run has been deliberately stopped and reviewed.

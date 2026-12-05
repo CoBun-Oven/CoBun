@@ -1,6 +1,6 @@
-# Orbit 维护者指南
+# CoBun 维护者指南
 
-这份指南用于快速回答三个问题：代码应该改在哪里、最小验证应该跑什么、哪些约束不能破坏。源代码统一放在 `packages/*/src`；不要直接修改 `dist`、`node_modules`、`.orbit` 或其他运行时产物。
+这份指南用于快速回答三个问题：代码应该改在哪里、最小验证应该跑什么、哪些约束不能破坏。源代码统一放在 `packages/*/src`；不要直接修改 `dist`、`node_modules`、`.cobun` 或其他运行时产物。
 
 ## Monorepo 包职责
 
@@ -98,7 +98,7 @@ pnpm test packages/core/src/agent
 
 ```powershell
 pnpm --filter "cobun..." build
-pnpm --filter "@orbit-build/core..." build
+pnpm --filter "@cobun-oven/core..." build
 ```
 
 根 `format:check` 已覆盖仓库 README、`docs/**/*.md`、包级 README 和源码旁的 Markdown。单独修改文档时也可以显式检查：
@@ -139,7 +139,7 @@ pnpm test packages/session/src
 pnpm test packages/tools/src packages/permissions/src packages/sandbox/src
 ```
 
-Node 测试 通过根目录 `vitest.shared.ts` 把所有 `@orbit-build/*` 包直接解析到
+Node 测试 通过根目录 `vitest.shared.ts` 把所有 `@cobun-oven/*` 包直接解析到
 `packages/*/src/index.ts`，因此 `pnpm test`、各类 `test:*` 和关键覆盖检查在
 没有 `dist` 的全新工作区也必须可以独立运行。新增 workspace 包时同步更新该
 别名表；`vitest.workspace.test.ts` 会检查包名和源码入口是否完整对应。
@@ -212,14 +212,14 @@ cmd /d /c "cobun --version"
 8. **会话输出必须可恢复且可公开**：持久化写入应原子化；内部 volatile/system 上下文不应出现在普通历史或 Web API 中；序列化必须脱敏并保持旧数据兼容。
 9. **DeepSeek 缓存只能测量，不能假设**：保持 provider、model、system、规范化工具 schema 与追加式历史前缀稳定，读取服务端 usage 中的 hit/miss；跨 provider 的同名模型不得共用本地 slab 身份。连接预热不得伪造模型请求或缓存命中，不要承诺固定命中率或延迟。
 10. **索引和工作树必须可降级、可清理**：无 Git、向量服务或交互终端时保留安全的功能降级；worktree、临时分支、锁和临时文件在成功、失败、中止时均清理。
-11. **清理范围必须显式且可预览**：`cobun clean` 只能删除用户级或项目级 `.orbit` 运行时目录；不得删除源码、`ORBIT.md`、`orbit.config.yaml` 或未验证的根路径。非交互删除必须显式传入 `--yes`。
+11. **清理范围必须显式且可预览**：`cobun clean` 只能删除用户级或项目级 `.cobun` 运行时目录；不得删除源码、`COBUN.md`、`cobun.config.yaml` 或未验证的根路径。非交互删除必须显式传入 `--yes`。
 12. **更新不得静默改变安装**：TUI 每个进程只允许一次有超时、非阻塞、失败静默降级的后台版本检查；不得自动替换 CLI。版本必须来自 npm `dist-tags.latest` 并通过 SemVer 校验，安装只能在交互确认或显式 `--yes` 后执行。
-13. **后台进程必须归运行时所有**：长命令只能通过 `BackgroundTaskRuntime` 启动；工具、TUI 和 WebUI 不得各自保存 `ChildProcess`。输出必须有界、模型与工具查询必须按 Session 隔离。切换 Session 不得误杀仍有价值的任务；删除所属 Session 或关闭 Orbit 时必须回收完整进程树。
+13. **后台进程必须归运行时所有**：长命令只能通过 `BackgroundTaskRuntime` 启动；工具、TUI 和 WebUI 不得各自保存 `ChildProcess`。输出必须有界、模型与工具查询必须按 Session 隔离。切换 Session 不得误杀仍有价值的任务；删除所属 Session 或关闭 CoBun 时必须回收完整进程树。
 14. **运行中输入必须只有一个事实来源**：引导和后续消息持久化到 Session 的 `input-queue.json`；TUI/WebUI 只能调用 AgentLoop 队列接口，不得各自维护 localStorage 或内存队列。编辑、排序、删除和模式提升必须通过 Session 原子写入并发送不含 prompt 的类型化事件。`steer` 只能在模型流或工具调用结束后的安全边界进入历史，不能靠取消请求伪造引导。
 15. **并发审批必须有可见归属和确定顺序**：多个子 Agent 同时请求审批时，`WebUiApprovalBroker` 以有界 FIFO 串行展示，超时只从请求真正成为当前审批时开始。WebUI 必须显示请求角色，但不得暴露 prompt、工具参数或原始输出；关闭运行时必须拒绝当前及排队审批，不能让等待者悬挂。
-16. **子 Agent 执行目录与会话目录必须解耦**：临时 worktree 只承载工具执行和待审查修改；子线程统一持久化到主项目 `.orbit/agent-sessions`，Session ID 写入 `.orbit/agent-runs`。worktree 合并或清理不得删除线程历史，也不得把内部子线程混入普通聊天目录。
+16. **子 Agent 执行目录与会话目录必须解耦**：临时 worktree 只承载工具执行和待审查修改；子线程统一持久化到主项目 `.cobun/agent-sessions`，Session ID 写入 `.cobun/agent-runs`。worktree 合并或清理不得删除线程历史，也不得把内部子线程混入普通聊天目录。
 17. **写入所有权必须先规范化再调度**：`AgentOwnership.ts` 是 scope 语义的唯一来源；`workspace`/`*` 表示全工作区，嵌套路径冲突、无交集路径可并行。绝对路径、UNC、盘符和 `..` 必须在启动任何任务前拒绝，不能只依赖调度后工具层的路径校验。
-18. **子 Agent 恢复必须验证所有权与运行时**：`.orbit/agent-runs` 使用进程实例 ID、PID、进程启动时间和有界心跳租约记录所有权；只有租约失效后，新实例才能原子接管已中断且具有持久 Session 的子 Agent。旧实例续租或写回、存活租约的 run、已成功完成的 Agent、缺失 Session 或 provider 不一致均必须拒绝。恢复后沿用原 model、access mode 和 scopes，并把完成、失败、中止及累计成本原子写回 durable run。
+18. **子 Agent 恢复必须验证所有权与运行时**：`.cobun/agent-runs` 使用进程实例 ID、PID、进程启动时间和有界心跳租约记录所有权；只有租约失效后，新实例才能原子接管已中断且具有持久 Session 的子 Agent。旧实例续租或写回、存活租约的 run、已成功完成的 Agent、缺失 Session 或 provider 不一致均必须拒绝。恢复后沿用原 model、access mode 和 scopes，并把完成、失败、中止及累计成本原子写回 durable run。
 
 ## 建议工作流
 
@@ -256,7 +256,7 @@ cmd /d /c "cobun --version"
 ```powershell
 pnpm verify:architecture
 pnpm test scripts/verify-architecture.test.mjs packages/context-engine/src/WorkspaceRetrievalService.test.ts
-pnpm --filter "@orbit-build/context-engine..." build
+pnpm --filter "@cobun-oven/context-engine..." build
 pnpm verify
 ```
 

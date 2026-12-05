@@ -13,7 +13,7 @@ await mockModule(import.meta.resolve("./ManagedHookProcess.js"), () => ({
   executeManagedHookProcess: vi.fn(),
 }));
 
-const { ConfigSchema } = await import("@orbit-build/config");
+const { ConfigSchema } = await import("@cobun-oven/config");
 const { executeAgentHook } = await import("./AgentHookExecutor.js");
 const { executeManagedHookProcess } = await import("./ManagedHookProcess.js");
 function context(action: "deny" | "ask" | "allow"): AgentHookExecutionContext {

@@ -16,18 +16,18 @@ describe("getAutocompleteCandidates", () => {
   beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), "orbit-autocomplete-"));
     mkdirSync(join(cwd, "src"));
-    mkdirSync(join(cwd, ".orbit", "commands"), { recursive: true });
-    mkdirSync(join(cwd, ".orbit", "sessions", "session-1"), {
+    mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
+    mkdirSync(join(cwd, ".cobun", "sessions", "session-1"), {
       recursive: true,
     });
     writeFileSync(join(cwd, "src", "index.ts"), "export {};\n");
     writeFileSync(join(cwd, "src", "ignored.tmp"), "ignored\n");
     writeFileSync(
-      join(cwd, ".orbit", "commands", "release-review.md"),
+      join(cwd, ".cobun", "commands", "release-review.md"),
       "---\ndescription: Review this release\nargument-hint: <scope>\n---\nReview $1",
     );
     writeFileSync(
-      join(cwd, ".orbit", "symbols.json"),
+      join(cwd, ".cobun", "symbols.json"),
       JSON.stringify({
         files: {
           "src/index.ts": {
@@ -37,7 +37,7 @@ describe("getAutocompleteCandidates", () => {
       }),
     );
     writeFileSync(
-      join(cwd, ".orbit", "sessions", "session-1", "session.json"),
+      join(cwd, ".cobun", "sessions", "session-1", "session.json"),
       "{}",
     );
   });
@@ -87,19 +87,19 @@ describe("getAutocompleteCandidates", () => {
   });
 
   it("ignores malformed symbol indexes without losing other candidates", async () => {
-    writeFileSync(join(cwd, ".orbit", "symbols.json"), "not-json");
+    writeFileSync(join(cwd, ".cobun", "symbols.json"), "not-json");
     const candidates = await getAutocompleteCandidates(cwd, {});
     expect(candidates.commands).toContain("/help");
     expect(candidates.symbols).toEqual([]);
   });
 
   it("loads sessions from the configured workspace-safe directory", async () => {
-    const customSession = join(cwd, ".orbit", "custom-sessions", "session-2");
+    const customSession = join(cwd, ".cobun", "custom-sessions", "session-2");
     mkdirSync(customSession, { recursive: true });
     writeFileSync(join(customSession, "session.json"), "{}");
 
     const candidates = await getAutocompleteCandidates(cwd, {
-      session: { path: ".orbit/custom-sessions" },
+      session: { path: ".cobun/custom-sessions" },
     });
 
     expect(candidates.sessions).toEqual(["session-2"]);

@@ -1,4 +1,4 @@
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import type { WebUiAgentRunSnapshot } from "./WebUiContracts.js";
 
 /** Project durable agent records into a bounded, credential-safe browser view. */

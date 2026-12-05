@@ -1,5 +1,5 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
-import type { ModelProvider } from "@orbit-build/model-providers";
+import type { ModelProvider } from "@cobun-oven/model-providers";
 import type { UserInteraction } from "./AgentInteraction.js";
 import { AgentMcpInteractionHost } from "./AgentMcpInteractionHost.js";
 

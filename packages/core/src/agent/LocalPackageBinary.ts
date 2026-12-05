@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { createRequire } from "module";
-import { readBoundedRegularFile, resolveSafePath } from "@orbit-build/shared";
+import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 import { z } from "zod";
 import type { ProjectCommandRunner } from "./ProjectCommandExecutor.js";
 

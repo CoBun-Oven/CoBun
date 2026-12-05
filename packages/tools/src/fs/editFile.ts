@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, readBoundedRegularFile } from "@orbit-build/shared";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, readBoundedRegularFile } from "@cobun-oven/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import type ts from "typescript";
 import { MAX_TOOL_FILE_BYTES } from "./fileLimits.js";
 import { atomicWriteToolFile } from "./atomicWrite.js";
@@ -16,7 +16,7 @@ export const EditFileInputSchema = z.object({
 
 export type EditFileInput = z.infer<typeof EditFileInputSchema>;
 
-export class EditFileTool implements OrbitTool<EditFileInput, void> {
+export class EditFileTool implements CoBunTool<EditFileInput, void> {
   name = "edit_file";
   description =
     "Replace oldText with newText inside a project file, or any host file when unrestricted Full Access is active. If replaceAll is false (default), oldText must occur exactly once in the file to prevent accidental edits.";

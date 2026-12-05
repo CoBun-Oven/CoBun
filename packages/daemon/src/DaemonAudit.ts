@@ -18,7 +18,7 @@ import {
   ensurePrivateDirectory,
   redactSecrets,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 const MAX_AUDIT_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_AUDIT_ENTRIES = 100_000;

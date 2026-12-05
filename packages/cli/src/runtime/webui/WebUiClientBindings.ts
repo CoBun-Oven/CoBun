@@ -432,7 +432,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     elements.projectPathInput.focus();
     elements.projectPathInput.select();
   };
-  async function launchProject(path, trigger) {
+  async function launchProject(path, trigger, create = false) {
     if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending || state.projectPickerPending) return;
     const fromDialog = !trigger;
     path = String(fromDialog ? elements.projectPathInput.value : path).trim();
@@ -463,7 +463,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       const result = await api('/api/project', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: fromDialog ? 'create' : 'open', path }),
+        body: JSON.stringify({ action: fromDialog || create ? 'create' : 'open', path }),
       });
       const url = (${sanitizeLocalWebUiUrl.toString()})(result.url);
       if (!url) throw new Error(copy.projectSwitchFailed);
@@ -516,6 +516,31 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       updateSendButtonState();
     }
   };
+  const chatMode = byId('chatMode');
+  const taskMode = byId('taskMode');
+  function selectDesktopMode(mode) {
+    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
+    if (document.body.dataset.mode === mode) return;
+    const home = decodeURIComponent(document.body.dataset.chatPath);
+    if (mode === 'chat' && state.status.workspace !== home) {
+      void launchProject(home, chatMode, true);
+      return;
+    }
+    const landing = mode === 'task' && state.status.workspace === home;
+    document.body.dataset.mode = mode;
+    byId('taskLanding').hidden = !landing;
+    document.body.classList.toggle('choosing-project', landing);
+    chatMode.setAttribute('aria-pressed', String(mode === 'chat'));
+    taskMode.setAttribute('aria-pressed', String(mode === 'task'));
+    setWorkbench(null, false);
+    if (mobileSidebarQuery.matches) closeSidebar();
+    if (landing) byId('openTaskFolder').focus();
+    else elements.prompt.focus();
+  }
+  byId('chatActions').addEventListener('click', () => elements.commandsButton.click());
+  chatMode.addEventListener('click', () => selectDesktopMode('chat'));
+  taskMode.addEventListener('click', () => selectDesktopMode('task'));
+  byId('openTaskFolder').addEventListener('click', openProjectDialog);
   elements.newProjectButton.addEventListener('click', openProjectDialog);
   elements.projectDialogBackdrop.addEventListener('click', () => closeProjectDialog());
   elements.projectDialogCancel.addEventListener('click', () => closeProjectDialog());

@@ -124,7 +124,7 @@ describe("managed policy", () => {
             onFailure: "warn",
             extension: {
               id: "com.example.review",
-              root: "C:/Users/test/.orbit/extensions/com.example.review",
+              root: "C:/Users/test/.cobun/extensions/com.example.review",
             },
           },
         ],

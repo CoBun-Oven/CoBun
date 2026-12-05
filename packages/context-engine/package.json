@@ -1,5 +1,5 @@
 {
-  "name": "@orbit-build/context-engine",
+  "name": "@cobun-oven/context-engine",
   "version": "3.4.1",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,10 +9,10 @@
     "build": "node ../../scripts/build-package.mjs"
   },
   "dependencies": {
-    "@orbit-build/shared": "workspace:*",
-    "@orbit-build/config": "workspace:*",
-    "@orbit-build/tools": "workspace:*",
-    "@orbit-build/model-providers": "workspace:*",
+    "@cobun-oven/shared": "workspace:*",
+    "@cobun-oven/config": "workspace:*",
+    "@cobun-oven/tools": "workspace:*",
+    "@cobun-oven/model-providers": "workspace:*",
     "yaml": "^2.4.5",
     "zod": "^4.6.6",
     "typescript": "^6.0.3"

@@ -1,7 +1,8 @@
+import { dataPath } from "@cobun-oven/shared";
 import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
-import { generateId, HIDDEN_CHILD_PROCESS_OPTIONS, resolveSafePath } from "@orbit-build/shared";
+import { generateId, HIDDEN_CHILD_PROCESS_OPTIONS, resolveSafePath } from "@cobun-oven/shared";
 
 const SUBAGENT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const WORKTREE_BRANCH_PATTERN = /^orbit-wt-[a-zA-Z0-9_-]+$/;
@@ -59,7 +60,7 @@ export class WorktreeManager {
   private readonly worktreeRoot: string;
 
   constructor(private cwd: string) {
-    this.worktreeRoot = path.join(cwd, ".orbit", "worktrees");
+    this.worktreeRoot = dataPath(cwd, "worktrees");
   }
 
   public isGitRepo(): boolean {
@@ -294,7 +295,7 @@ export class WorktreeManager {
       .filter(Boolean);
     return Array.from(new Set([...tracked, ...untracked]))
       .map((file) => file.replace(/\\/g, "/"))
-      .filter((file) => file !== ".orbit" && !file.startsWith(".orbit/"))
+      .filter((file) => file !== ".cobun" && !file.startsWith(".cobun/"))
       .sort();
   }
 
@@ -393,7 +394,7 @@ export class WorktreeManager {
     this.git(
       [
         "-c",
-        "user.name=Orbit Agent",
+        "user.name=CoBun Agent",
         "-c",
         "user.email=agent@orbit.local",
         "commit",
@@ -448,8 +449,8 @@ function isSensitiveSnapshotPath(filePath: string): boolean {
   const name = path.basename(normalized);
   const segments = normalized.split("/");
   return (
-    normalized === ".orbit"
-    || normalized.startsWith(".orbit/")
+    normalized === ".cobun"
+    || normalized.startsWith(".cobun/")
     || segments.some((segment) => SENSITIVE_SNAPSHOT_DIRECTORIES.has(segment))
     || SENSITIVE_SNAPSHOT_NAMES.has(name)
     || name === ".env"

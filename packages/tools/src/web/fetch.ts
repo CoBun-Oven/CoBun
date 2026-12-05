@@ -1,9 +1,9 @@
 import { Parser } from "htmlparser2";
 import { executeDeepSeekWeb } from "./DeepSeekWeb.js";
 import { z } from "zod";
-import { isFullAccessEnabled } from "@orbit-build/config";
-import { redactSecrets } from "@orbit-build/shared";
-import type { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { isFullAccessEnabled } from "@cobun-oven/config";
+import { redactSecrets } from "@cobun-oven/shared";
+import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import {
   createPublicDnsResolver,
   resolveHttpTarget,
@@ -39,7 +39,7 @@ export type WebFetchInput = z.infer<typeof WebFetchInputSchema>;
 type FetchImplementation = typeof globalThis.fetch;
 type PinnedRequestInit = RequestInit & { dispatcher: Dispatcher };
 /** Fetch bounded text under the active public or unrestricted network scope. */
-export class WebFetchTool implements OrbitTool<WebFetchInput, string> {
+export class WebFetchTool implements CoBunTool<WebFetchInput, string> {
   public readonly name = "web_fetch";
   public readonly description =
     "Read bounded text from an HTTP(S) page. Local/private targets are blocked normally and available under unrestricted Full Access; URL credentials, binary responses, and unsafe redirects remain invalid inputs.";
@@ -122,7 +122,7 @@ export class WebFetchTool implements OrbitTool<WebFetchInput, string> {
             headers: {
               Accept:
                 "text/html, text/plain, application/json, application/xml;q=0.9, text/xml;q=0.9",
-              "User-Agent": "Orbit/0.1 (+https://github.com/CoBun-Oven/CoBun)",
+              "User-Agent": "CoBun/0.1 (+https://github.com/CoBun-Oven/CoBun)",
             },
           };
           const response = await this.fetchImplementation(

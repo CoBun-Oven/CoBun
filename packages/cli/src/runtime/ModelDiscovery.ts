@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readResponseTextWithinLimit } from "@orbit-build/shared";
+import { readResponseTextWithinLimit } from "@cobun-oven/shared";
 
 const ModelEntrySchema = z
   .object({

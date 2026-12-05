@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { getActiveSlashMatches, getSlashMatchHint } from "./TuiSlashCompletion.js";
 import { formatSystemStatusLine, formatSystemLinesForDisplay } from "./TuiSystemStatusView.js";
 import { join } from "path";
@@ -9,11 +10,11 @@ import {
   readBoundedRegularFile,
   redactSecrets,
   replacePrivateFileAtomically,
-} from "@orbit-build/shared";
-import { localizeOrbit, type OrbitConfig } from "@orbit-build/config";
-import type { OrbitMessage } from "@orbit-build/model-providers";
+} from "@cobun-oven/shared";
+import { localizeOrbit, type CoBunConfig } from "@cobun-oven/config";
+import type { CoBunMessage } from "@cobun-oven/model-providers";
 import readline from "readline";
-import { Prompt, Renderer } from "@orbit-build/tui";
+import { Prompt, Renderer } from "@cobun-oven/tui";
 import { type SlashCommandDetail } from "../runtime/SlashCommandCatalog.js";
 import {
   findPreviousHistoryEntry,
@@ -78,7 +79,7 @@ const TUI_ERROR_LOG_MAX_BYTES = 1_048_576;
 
 function appendTuiErrorLog(context: string, error: unknown): void {
   try {
-    const logPath = join(homedir(), ".orbit", "tui_error.log");
+    const logPath = dataPath(homedir(), "tui_error.log");
     let previous = "";
     try {
       previous = readBoundedRegularFile(logPath, TUI_ERROR_LOG_MAX_BYTES) ?? "";
@@ -111,7 +112,7 @@ export interface AskInputOptions {
 }
 
 export interface FullscreenTuiDependencies {
-  checkOrbitUpdate?: (currentVersion: string) => Promise<boolean>;
+  checkCoBunUpdate?: (currentVersion: string) => Promise<boolean>;
 }
 
 interface LoopViewSource {
@@ -120,7 +121,7 @@ interface LoopViewSource {
     reason: string;
     readOnly?: boolean;
   }>;
-  getHistory(): OrbitMessage[];
+  getHistory(): CoBunMessage[];
 }
 
 interface CachedTuiHistoryEntry extends TuiHistoryEntry {
@@ -171,10 +172,10 @@ export class FullscreenTui {
 
   private isThinking = false;
 
-  private hasCheckedOrbitUpdate = false;
-  private isCheckingOrbitUpdate = false;
-  private orbitUpdateAvailable = false;
-  private orbitRestartRequired = false;
+  private hasCheckedCoBunUpdate = false;
+  private isCheckingCoBunUpdate = false;
+  private cobunUpdateAvailable = false;
+  private cobunRestartRequired = false;
   private budgetLimit = 0;
 
   private resolveInput: ((val: string | null) => void) | null = null;
@@ -233,7 +234,7 @@ export class FullscreenTui {
   private hasNewOutputWhileScrolled = false;
   private readonly inputHistoryStore = new InputHistoryStore();
   private terminalInitialized = false;
-  private readonly checkOrbitUpdate: (
+  private readonly checkCoBunUpdate: (
     currentVersion: string,
   ) => Promise<boolean>;
 
@@ -243,7 +244,7 @@ export class FullscreenTui {
       return this.cachedPlanLines;
     }
     this.lastPlanReadTime = now;
-    const planPath2 = join(this.cwd, ".orbit", "task.md");
+    const planPath2 = dataPath(this.cwd, "task.md");
     const planPath1 = join(this.cwd, "task.md");
     let planPath = "";
     if (existsSync(planPath2)) {
@@ -329,7 +330,7 @@ export class FullscreenTui {
     private cwd: string,
     private modelName: string,
     private version: string,
-    private config?: OrbitConfig,
+    private config?: CoBunConfig,
     dependencies: FullscreenTuiDependencies = {},
   ) {
     this.theme = resolveTuiTheme(
@@ -338,7 +339,7 @@ export class FullscreenTui {
       config?.tui?.theme,
     );
     this.keymapMode = config?.tui?.keymap ?? "standard";
-    this.checkOrbitUpdate = dependencies.checkOrbitUpdate
+    this.checkCoBunUpdate = dependencies.checkCoBunUpdate
       ?? (async (currentVersion) =>
         (await new UpdateManager().checkAsync(currentVersion)).updateAvailable);
   }
@@ -458,7 +459,7 @@ export class FullscreenTui {
       return "handled";
     }
 
-    // Keep Orbit's global Ctrl/Meta shortcuts available in both Vim modes.
+    // Keep CoBun's global Ctrl/Meta shortcuts available in both Vim modes.
     if (key.ctrl || key.meta) return "unhandled";
     if (this.vimPendingOperator) {
       const operator = this.vimPendingOperator;
@@ -771,40 +772,40 @@ export class FullscreenTui {
     this.terminalInitialized = false;
   }
 
-  private getOrbitUpdateAvailable(): boolean {
-    if (!this.hasCheckedOrbitUpdate && !this.isCheckingOrbitUpdate) {
-      void this.refreshOrbitUpdateStatus();
+  private getCoBunUpdateAvailable(): boolean {
+    if (!this.hasCheckedCoBunUpdate && !this.isCheckingCoBunUpdate) {
+      void this.refreshCoBunUpdateStatus();
     }
-    return this.orbitUpdateAvailable;
+    return this.cobunUpdateAvailable;
   }
 
-  public setOrbitUpdateAvailable(updateAvailable: boolean): void {
-    this.hasCheckedOrbitUpdate = true;
-    this.orbitUpdateAvailable = this.orbitRestartRequired
+  public setCoBunUpdateAvailable(updateAvailable: boolean): void {
+    this.hasCheckedCoBunUpdate = true;
+    this.cobunUpdateAvailable = this.cobunRestartRequired
       ? false
       : updateAvailable;
     if (this.isActive) this.render();
   }
 
   /** Mark that npm has updated the package while this process remains on the old runtime. */
-  public setOrbitRestartRequired(restartRequired: boolean): void {
-    this.orbitRestartRequired = restartRequired;
-    if (restartRequired) this.orbitUpdateAvailable = false;
+  public setCoBunRestartRequired(restartRequired: boolean): void {
+    this.cobunRestartRequired = restartRequired;
+    if (restartRequired) this.cobunUpdateAvailable = false;
     if (this.isActive) this.render();
   }
 
-  private async refreshOrbitUpdateStatus(): Promise<void> {
-    if (this.hasCheckedOrbitUpdate || this.isCheckingOrbitUpdate) return;
-    this.isCheckingOrbitUpdate = true;
-    this.hasCheckedOrbitUpdate = true;
+  private async refreshCoBunUpdateStatus(): Promise<void> {
+    if (this.hasCheckedCoBunUpdate || this.isCheckingCoBunUpdate) return;
+    this.isCheckingCoBunUpdate = true;
+    this.hasCheckedCoBunUpdate = true;
     try {
-      this.orbitUpdateAvailable = await this.checkOrbitUpdate(
+      this.cobunUpdateAvailable = await this.checkCoBunUpdate(
         this.version.replace(/^v/i, ""),
       );
     } catch {
-      this.orbitUpdateAvailable = false;
+      this.cobunUpdateAvailable = false;
     } finally {
-      this.isCheckingOrbitUpdate = false;
+      this.isCheckingCoBunUpdate = false;
       if (this.isActive) this.render();
     }
   }
@@ -1220,8 +1221,8 @@ export class FullscreenTui {
     ) {
       return;
     }
-    if (text.includes("Orbit:")) {
-      const cleanText = text.replace(/Orbit:\s*/i, "").trim();
+    if (text.includes("CoBun:")) {
+      const cleanText = text.replace(/CoBun:\s*/i, "").trim();
       const last = this.history[this.history.length - 1];
       if (last && last.role === "assistant") {
         if (!last.text.includes(cleanText)) {
@@ -1294,7 +1295,7 @@ export class FullscreenTui {
   }
 
   public loadHistory(
-    loopHistory: readonly OrbitMessage[],
+    loopHistory: readonly CoBunMessage[],
     options: { silent?: boolean } = {},
   ) {
     this.clearHistoryView({ silent: true });
@@ -2249,8 +2250,8 @@ export class FullscreenTui {
     const gitBranch = gitSummary.branch;
 
     // 2. 渲染左上角像素小猫 Logo 及其右侧信息
-    const updateAvailable = this.getOrbitUpdateAvailable();
-    const heartColor = this.orbitRestartRequired
+    const updateAvailable = this.getCoBunUpdateAvailable();
+    const heartColor = this.cobunRestartRequired
       ? `\x1b[5m\x1b[38;2;120;190;150m`
       : updateAvailable
       ? `\x1b[5m\x1b[38;2;230;190;80m`

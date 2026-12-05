@@ -24,7 +24,7 @@ export const MAX_SKILL_BUNDLE_BYTES = 128 * 1024 * 1024;
 export const PRESENTATION_SIDECAR_SEGMENTS = ["agents", "openai.yaml"] as const;
 
 /**
- * Frontmatter keys from the Claude Code skill format that Orbit recognizes
+ * Frontmatter keys from the Claude Code skill format that CoBun recognizes
  * but does not act on. Their presence must never reject a skill — the
  * `.claude/skills` directories are first-class discovery roots.
  */

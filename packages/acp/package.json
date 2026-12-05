@@ -1,8 +1,8 @@
 {
-  "name": "@orbit-build/acp",
+  "name": "@cobun-oven/acp",
   "version": "3.4.1",
   "license": "Apache-2.0",
-  "description": "Orbit bridge for stable Agent Client Protocol v1 external agents",
+  "description": "CoBun bridge for stable Agent Client Protocol v1 external agents",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,8 +21,8 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.3.0",
-    "@orbit-build/config": "workspace:*",
-    "@orbit-build/shared": "workspace:*",
+    "@cobun-oven/config": "workspace:*",
+    "@cobun-oven/shared": "workspace:*",
     "zod": "^4.6.6"
   },
   "publishConfig": {

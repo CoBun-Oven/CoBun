@@ -25,7 +25,7 @@ describe("SessionTitles", () => {
     const updateSession = vi.fn();
     const activeSession = {
       id: "sess-calm-fox-001",
-      title: "New Orbit Session",
+      title: "New CoBun Session",
     };
     const loop = {
       sessionManager: {

@@ -21,7 +21,7 @@ const client = {
   followEvents: vi.fn(),
 };
 
-await mockModule(import.meta.resolve("@orbit-build/daemon"), async (loadOriginal) => ({
+await mockModule(import.meta.resolve("@cobun-oven/daemon"), async (loadOriginal) => ({
   ...(await loadOriginal()),
   DaemonClient: vi.fn(function MockDaemonClient() {
     return client;
@@ -37,7 +37,7 @@ const { runDaemonCommand } = await import("./daemon.js");
 describe("remote daemon CLI controls", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.stubEnv("ORBIT_DAEMON_TOKEN", "remote-token");
+    vi.stubEnv("COBUN_DAEMON_TOKEN", "remote-token");
     client.health.mockResolvedValue({
       schemaVersion: 1,
       ok: true,

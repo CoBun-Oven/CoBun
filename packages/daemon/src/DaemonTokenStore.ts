@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "fs";
 import { dirname } from "path";
-import { ensurePrivateDirectory, readBoundedRegularFile } from "@orbit-build/shared";
+import { ensurePrivateDirectory, readBoundedRegularFile } from "@cobun-oven/shared";
 
 const TOKEN_BYTES = 32;
 const TOKEN_MAX_BYTES = 256;

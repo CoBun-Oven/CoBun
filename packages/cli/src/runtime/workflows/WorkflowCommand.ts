@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
-import type { OrbitConfig } from "@orbit-build/config";
-import { eventBus, type AgentLoop, type UserInteraction } from "@orbit-build/core";
-import { redactSecrets } from "@orbit-build/shared";
+import type { CoBunConfig } from "@cobun-oven/config";
+import { eventBus, type AgentLoop, type UserInteraction } from "@cobun-oven/core";
+import { redactSecrets } from "@cobun-oven/shared";
 import type { FullscreenTui } from "../../tui/FullscreenTui.js";
 import { loadCustomCommands, type CustomCommand } from "../../commands/customCommands.js";
 import { runWorkflowExport } from "../../commands/workflow.js";
@@ -11,7 +11,7 @@ import { WorkflowStore } from "./WorkflowStore.js";
 
 export interface WorkflowCommandContext {
   cwd: string;
-  config: OrbitConfig;
+  config: CoBunConfig;
   loop: AgentLoop;
   tui: FullscreenTui;
   source: "terminal" | "web";

@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
-import { CredentialsManager } from "@orbit-build/config";
+import { CredentialsManager } from "@cobun-oven/config";
 
-const CHECKPOINT_KEY_NAME = "ORBIT_CHECKPOINT_KEY";
+const CHECKPOINT_KEY_NAME = "COBUN_CHECKPOINT_KEY";
 
 /**
  * Load (or mint once) the 32-byte key encrypting checkpoint backups at rest.

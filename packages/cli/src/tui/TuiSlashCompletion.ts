@@ -1,4 +1,4 @@
-import { localizeOrbit, type OrbitConfig } from "@orbit-build/config";
+import { localizeOrbit, type CoBunConfig } from "@cobun-oven/config";
 import {
   BUILTIN_SLASH_COMMANDS,
   SLASH_COMMAND_DEFINITIONS,
@@ -10,7 +10,7 @@ import { rankSlashCandidates } from "./TuiInputHelpers.js";
 export interface SlashCompletionContext {
   input: string;
   hidden: boolean;
-  config?: OrbitConfig;
+  config?: CoBunConfig;
   candidates: {
     commands: string[];
     commandDetails: SlashCommandDetail[];

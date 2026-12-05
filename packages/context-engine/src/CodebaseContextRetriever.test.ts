@@ -1,6 +1,6 @@
 import { describe, expect, it } from "../../../scripts/testing/support.mjs";
-import { ConfigSchema } from "@orbit-build/config";
-import { estimateTokenCount } from "@orbit-build/shared";
+import { ConfigSchema } from "@cobun-oven/config";
+import { estimateTokenCount } from "@cobun-oven/shared";
 import {
   CodebaseContextRetriever,
   cleanCodebaseQuery,

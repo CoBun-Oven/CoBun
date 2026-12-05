@@ -35,10 +35,10 @@ dedicated low-privilege test account and record redacted results for:
 
 ```bash
 cobun doctor --probe --deepseek --strict
-orbit bench --model deepseek-flash --thinking disabled --repeat 3 --max-tokens 256
-orbit bench --model deepseek-v4-pro --thinking high --repeat 3 --max-tokens 4096
-orbit bench --model deepseek-flash --thinking disabled --cache-profile --repeat 3
-orbit bench --model deepseek-flash --thinking disabled --repeat 5 --max-first-delta-ms 2500 --max-first-text-ms 5000 --min-throughput 20 --max-error-rate 0
+cobun bench --model deepseek-flash --thinking disabled --repeat 3 --max-tokens 256
+cobun bench --model deepseek-v4-pro --thinking high --repeat 3 --max-tokens 4096
+cobun bench --model deepseek-flash --thinking disabled --cache-profile --repeat 3
+cobun bench --model deepseek-flash --thinking disabled --repeat 5 --max-first-delta-ms 2500 --max-first-text-ms 5000 --min-throughput 20 --max-error-rate 0
 ```
 
 Cache hit rate and latency are observations, not release guarantees. A release
@@ -58,11 +58,11 @@ green.
   `cobun login`, TUI startup, non-interactive `cobun exec`, and clean Ctrl+C.
 - Open the Web UI, verify bootstrap authentication, chat, cancellation,
   settings, reconnect, narrow viewport layout, and keyboard-only operation.
-- Verify the VS Code autocomplete extension against `orbit lsp`, including
+- Verify the VS Code autocomplete extension against `cobun lsp`, including
   editor shutdown and rapid completion cancellation.
 - Verify checkpoint creation, rollback, rewind after restart, protected-path
   approval, Git-unavailable fallback, and non-TTY text fallback.
-- Confirm no test key, local path, `.orbit` state, source map, or private fixture
+- Confirm no test key, local path, `.cobun` state, source map, or private fixture
   appears in the npm package or support snapshot.
 
 ## Required owner decisions before public sale
@@ -71,7 +71,7 @@ green.
   whether paid services require an EULA or additional commercial terms.
 - Decide whether only `cobun` is distributed or the current internal
   workspace packages become supported public SDKs.
-- Publish privacy terms. Orbit currently has no opt-in telemetry pipeline; any
+- Publish privacy terms. CoBun currently has no opt-in telemetry pipeline; any
   future telemetry requires explicit consent, schema review, retention limits,
   and a documented disable path.
 - Define supported operating systems, Node.js lifecycle, provider compatibility,

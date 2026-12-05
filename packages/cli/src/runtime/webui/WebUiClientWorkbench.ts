@@ -82,7 +82,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   }
 
   function setWorkbench(tab: WorkbenchTab | null, moveFocus = true): void {
-    document.dispatchEvent(new Event("orbit:surface-change"));
+    document.dispatchEvent(new Event("cobun:surface-change"));
     const wasHidden = workbench.hidden;
     if (tab && wasHidden)
       returnFocus = document.activeElement instanceof HTMLElement
@@ -106,7 +106,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     if (tab) runtime.closeSidebar();
     resize();
     workbench.dispatchEvent(
-      new CustomEvent("orbit:workbench", { detail: { tab, moveFocus } }),
+      new CustomEvent("cobun:workbench", { detail: { tab, moveFocus } }),
     );
     if (moveFocus && tab)
       buttons[tabs.indexOf(tab)].focus();
@@ -154,7 +154,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     if (returnToDraft) get("prompt").focus();
   });
   focus.addEventListener("click", () => {
-    document.dispatchEvent(new Event("orbit:surface-change"));
+    document.dispatchEvent(new Event("cobun:surface-change"));
     focused = !focused;
     resize();
   });

@@ -14,7 +14,7 @@ from script_runtime import configure_utf8_output
 
 FIGURE_SUFFIXES = {".png"}
 PROBLEM_SUFFIXES = {".pdf", ".doc", ".docx", ".csv", ".tsv", ".xls", ".xlsx"}
-INVENTORY_EXCLUDED_PARTS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".orbit", "_work"}
+INVENTORY_EXCLUDED_PARTS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cobun", "_work"}
 FIGURE_STALE_TOLERANCE_SECONDS = 30.0
 GENERIC_QUESTION_HEADINGS = {
     "题意、变量与约束",

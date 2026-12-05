@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { execa } from "execa";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@orbit-build/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@cobun-oven/shared";
 import { buildToolChildEnvironment } from "../runtime/toolEnvironment.js";
 
 export const GitCommitInputSchema = z.object({
@@ -10,7 +10,7 @@ export const GitCommitInputSchema = z.object({
 
 export type GitCommitInput = z.infer<typeof GitCommitInputSchema>;
 
-export class GitCommitTool implements OrbitTool<GitCommitInput, string> {
+export class GitCommitTool implements CoBunTool<GitCommitInput, string> {
   name = "git_commit";
   description = "Commit current staged changes in the git repository.";
   inputSchema = GitCommitInputSchema;

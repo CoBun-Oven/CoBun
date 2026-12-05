@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url";
-import { initializeHttpTransport } from "@orbit-build/core";
+import { initializeHttpTransport } from "@cobun-oven/core";
 import { Command, Option } from "commander";
 import picocolors from "picocolors";
-import { redactSecrets } from "@orbit-build/shared";
+import { migrateUserData, redactSecrets, resolveCobunEnvironment } from "@cobun-oven/shared";
 import { parseExecMaxTurns, readExecPrompt } from "./commands/execInput.js";
 import { runInit } from "./commands/init.js";
 import { runConfig } from "./commands/config.js";
@@ -45,8 +45,10 @@ import { existsSync, realpathSync, statSync } from "fs";
 import { resolve } from "path";
 import { createCliRunOverrides } from "./runtime/CliRunOverrides.js";
 
+Object.assign(process.env, resolveCobunEnvironment(process.env));
 initializeHttpTransport();
 const program = new Command();
+program.hook("preAction", () => migrateUserData());
 
 function addDaemonRemoteOptions(command: Command): Command {
   return command
@@ -57,7 +59,7 @@ function addDaemonRemoteOptions(command: Command): Command {
     .option(
       "--token-env <name>",
       "environment variable containing the remote daemon token",
-      "ORBIT_DAEMON_TOKEN",
+      "COBUN_DAEMON_TOKEN",
     );
 }
 
@@ -102,7 +104,7 @@ program
 program
   .command("init")
   .description("initialize an Agent-first CoBun project contract and workflows")
-  .option("--minimal", "create only ORBIT.md for legacy-compatible setup")
+  .option("--minimal", "create only the project instruction file")
   .option("--json", "print the scaffold result as JSON")
   .action(async (options) => {
     await runInit(process.cwd(), {
@@ -166,10 +168,10 @@ program
 program
   .command("clean")
   .description("preview and remove CoBun-owned user or project data")
-  .option("--user", "include user data under ~/.orbit")
+  .option("--user", "include user data under ~/.cobun")
   .option(
     "--project [path]",
-    "include project data under <path>/.orbit (default: current directory)",
+    "include project data under <path>/.cobun (default: current directory)",
   )
   .option("--all", "include both user and current-project CoBun data")
   .option("--yes", "apply without an interactive DELETE confirmation")
@@ -223,7 +225,7 @@ const backupCommand = program
 backupCommand
   .command("create")
   .description(
-    "back up durable .orbit project data without caches or credentials",
+    "back up durable .cobun project data without caches or credentials",
   )
   .option("-o, --output <file>", "backup output path")
   .option("--json", "print a machine-readable summary")
@@ -414,7 +416,7 @@ acpRegistryCommand
   .option(
     "--out <path>",
     "workspace-relative output path",
-    ".orbit/acp/registry.json",
+    ".cobun/acp/registry.json",
   )
   .option("--registry-id <id>", "require a specific signed registry id")
   .option("--owner <owner>", "require a specific signed registry owner")
@@ -618,7 +620,7 @@ reviewCommand
     "--pr <number>",
     "verify the pull request head before publishing a Check Run",
   )
-  .option("--name <name>", "check run name", "Orbit Review")
+  .option("--name <name>", "check run name", "CoBun Review")
   .option(
     "--token-env <name>",
     "environment variable containing the token",

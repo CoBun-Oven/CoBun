@@ -1,6 +1,6 @@
-import type { AgentLoop } from "@orbit-build/core";
-import { localizeOrbit, type OrbitLanguage } from "@orbit-build/config";
-import type { QueuedAgentInput } from "@orbit-build/session";
+import type { AgentLoop } from "@cobun-oven/core";
+import { localizeOrbit, type CoBunLanguage } from "@cobun-oven/config";
+import type { QueuedAgentInput } from "@cobun-oven/session";
 
 type CommandResult = { shouldExit: false; processed: true };
 
@@ -13,7 +13,7 @@ interface InputQueueCommandContext {
     | "updateQueuedInput"
     | "moveQueuedInput"
   >;
-  language: OrbitLanguage;
+  language: CoBunLanguage;
   canSteer: boolean;
   printOutput: (text: string) => void;
 }
@@ -43,7 +43,7 @@ function usage(isZh: boolean): string {
 }
 
 /** Explain steering availability consistently in the terminal and Web UI. */
-export function unavailableSteeringMessage(language: OrbitLanguage): string {
+export function unavailableSteeringMessage(language: CoBunLanguage): string {
   return localizeOrbit(
     language,
     "Mid-turn steering requires an active single-agent task. During a multi-agent run, use the follow-up queue.",

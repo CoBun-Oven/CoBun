@@ -1,4 +1,4 @@
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 
 export interface SearchReplaceBlock {
   filePath: string;
@@ -95,7 +95,7 @@ export function cleanAndTruncateTestLog(log: string): string {
   if (filteredLines.length <= 200) return filteredLines.join("\n");
   return [
     ...filteredLines.slice(0, 80),
-    "\n[... WARNING: Log output truncated by Orbit for Token Optimization ...]\n",
+    "\n[... WARNING: Log output truncated by CoBun for Token Optimization ...]\n",
     ...filteredLines.slice(-120),
   ].join("\n");
 }

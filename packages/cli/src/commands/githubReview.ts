@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { join } from "node:path";
 import { z } from "zod";
 import {
@@ -5,7 +6,7 @@ import {
   redactSecrets,
   registerSecretForRedaction,
   unregisterSecretForRedaction,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { loadReviewArtifacts, type ReviewArtifact } from "./review.js";
 
 const MAX_ANNOTATIONS = 50;
@@ -25,7 +26,7 @@ export const GithubReviewOptionsSchema = z
       .regex(/^[a-zA-Z0-9._-]+\.json$/)
       .optional(),
     pullRequest: z.number().int().positive().max(1_000_000_000).optional(),
-    name: z.string().trim().min(1).max(100).prefault("Orbit Review"),
+    name: z.string().trim().min(1).max(100).prefault("CoBun Review"),
     tokenEnv: z
       .string()
       .regex(/^[A-Z_][A-Z0-9_]{0,127}$/)
@@ -105,7 +106,7 @@ export interface GithubCheckRunPayload {
   };
 }
 
-/** Build a bounded GitHub Checks payload from persisted Orbit findings. */
+/** Build a bounded GitHub Checks payload from persisted CoBun findings. */
 export function buildGithubCheckRunPayload(
   artifacts: ReviewArtifact[],
   options: { name: string; sha: string; pullRequest?: number },
@@ -148,7 +149,7 @@ export function buildGithubCheckRunPayload(
     status: "completed",
     conclusion: blocking.length > 0 ? "failure" : "success",
     output: {
-      title: "Orbit Review",
+      title: "CoBun Review",
       summary,
       text,
       annotations,
@@ -166,7 +167,7 @@ export async function runGithubReview(
   dependencies: GithubReviewDependencies = {},
 ): Promise<GithubCheckRunResult> {
   const options = GithubReviewOptionsSchema.parse(rawOptions);
-  const artifacts = loadReviewArtifacts(join(cwd, ".orbit", "reviews")).filter(
+  const artifacts = loadReviewArtifacts(dataPath(cwd, "reviews")).filter(
     (item) => !options.artifact || item.name === options.artifact,
   );
   if (artifacts.length === 0) {
@@ -207,7 +208,7 @@ export async function runGithubReview(
     write(
       options.json
         ? JSON.stringify(result, null, 2)
-        : `Orbit GitHub Check dry-run: ${payload.conclusion} · ${payload.output.annotations.length} annotation(s) · ${endpoint}`,
+        : `CoBun GitHub Check dry-run: ${payload.conclusion} · ${payload.output.annotations.length} annotation(s) · ${endpoint}`,
     );
     return result;
   }
@@ -333,7 +334,7 @@ export function githubHeaders(token: string): Record<string, string> {
   return {
     Accept: "application/vnd.github+json",
     Authorization: `Bearer ${token}`,
-    "User-Agent": "Orbit-Review",
+    "User-Agent": "CoBun-Review",
     "X-GitHub-Api-Version": "2022-11-28",
   };
 }

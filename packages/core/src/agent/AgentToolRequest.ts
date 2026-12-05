@@ -1,7 +1,7 @@
-import type { OrbitConfig } from "@orbit-build/config";
-import type { OrbitToolCall } from "@orbit-build/model-providers";
-import type { OrbitTool, ToolResult } from "@orbit-build/tools";
-import { DEEPSEEK_WEB_REQUEST_COST_USD } from "@orbit-build/tools";
+import type { CoBunConfig } from "@cobun-oven/config";
+import type { CoBunToolCall } from "@cobun-oven/model-providers";
+import type { CoBunTool, ToolResult } from "@cobun-oven/tools";
+import { DEEPSEEK_WEB_REQUEST_COST_USD } from "@cobun-oven/tools";
 import { AgentLoopExecutionError } from "./AgentRunOutcome.js";
 import { resolveExternalToolUsage } from "./ExternalToolUsage.js";
 import type { SessionUsageLedger } from "./SessionUsageLedger.js";
@@ -10,22 +10,22 @@ import type { StepRunner } from "./StepRunner.js";
 /** Admit and settle paid built-in tools before returning control to hooks or another call. */
 export async function runAgentToolRequest(
   runner: Pick<StepRunner, "run">,
-  call: OrbitToolCall,
+  call: CoBunToolCall,
   options: {
-    config: OrbitConfig;
+    config: CoBunConfig;
     ledger: SessionUsageLedger;
     publishCost: (cost: number) => void;
     recordUsage: (
       usage: NonNullable<ReturnType<typeof resolveExternalToolUsage>>,
     ) => void;
     abortSignal?: AbortSignal;
-    admittedTool?: OrbitTool;
+    admittedTool?: CoBunTool;
   },
 ): Promise<ToolResult> {
   const { config, ledger, publishCost } = options;
   options.abortSignal?.throwIfAborted();
   const paid = call.name === "web_search"
-    ? (process.env.ORBIT_WEB_SEARCH_PROVIDER
+    ? (process.env.COBUN_WEB_SEARCH_PROVIDER
       || config.tools.webSearch.provider) === "deepseek"
     : call.name === "web_fetch"
       && config.tools.webSearch.fetchProvider === "deepseek";

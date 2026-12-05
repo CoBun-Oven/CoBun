@@ -6,7 +6,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG, ConfigSchema } from "@orbit-build/config";
+import { DEFAULT_CONFIG, ConfigSchema } from "@cobun-oven/config";
 import { executeDeepSeekWeb } from "./DeepSeekWeb.js";
 import { WebSearchTool } from "./search.js";
 import { WebFetchTool } from "./fetch.js";
@@ -18,9 +18,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 function fixture() {
-  vi.stubEnv("ORBIT_TEST_DEEPSEEK_KEY", "");
+  vi.stubEnv("COBUN_TEST_DEEPSEEK_KEY", "");
   const config = structuredClone(DEFAULT_CONFIG);
-  config.tools.webSearch.deepseekApiKeyEnv = "ORBIT_TEST_DEEPSEEK_KEY";
+  config.tools.webSearch.deepseekApiKeyEnv = "COBUN_TEST_DEEPSEEK_KEY";
   const ctx: ToolContext = { cwd: "/tmp", sessionId: "test", config };
   const fetch = vi.fn<typeof globalThis.fetch>();
   const readSecret = vi.fn(() => "private-fixture-secret");
@@ -62,7 +62,7 @@ describe("DeepSeek web APIs", () => {
       count: 2,
       need_content: false,
     });
-    expect(readSecret).toHaveBeenCalledWith("ORBIT_TEST_DEEPSEEK_KEY");
+    expect(readSecret).toHaveBeenCalledWith("COBUN_TEST_DEEPSEEK_KEY");
     expect(response.data?.match(/Link:/g)).toHaveLength(1);
     expect(response.metadata?.externalUsage).toMatchObject({
       successfulRequests: 1,
@@ -208,8 +208,8 @@ describe("DeepSeek web APIs", () => {
   });
   it("routes explicitly configured search and fetch through the new backend", async () => {
     const { ctx, fetch } = fixture();
-    vi.stubEnv("ORBIT_TEST_DEEPSEEK_KEY", "fixture-key");
-    vi.stubEnv("ORBIT_WEB_SEARCH_PROVIDER", "");
+    vi.stubEnv("COBUN_TEST_DEEPSEEK_KEY", "fixture-key");
+    vi.stubEnv("COBUN_WEB_SEARCH_PROVIDER", "");
     ctx.config!.tools.webSearch.provider = "deepseek";
     ctx.config!.tools.webSearch.fetchProvider = "deepseek";
     expect(ConfigSchema.safeParse(ctx.config).success).toBe(true);

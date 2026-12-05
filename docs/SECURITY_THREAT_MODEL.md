@@ -1,6 +1,6 @@
 # Security threat model
 
-This document defines the security boundary Orbit intends to maintain. It is a
+This document defines the security boundary CoBun intends to maintain. It is a
 release-engineering artifact, not a claim that arbitrary model output is safe.
 
 ## Protected assets and trust boundaries
@@ -20,7 +20,7 @@ release-engineering artifact, not a claim that arbitrary model output is safe.
   Full Access requests cross a process or machine boundary. Listener reachability
   is not authorization, and daemon ownership is not an OS sandbox.
 - **External providers:** model, search, and compatible gateway operators are
-  outside Orbit's trust boundary and receive only the context required by the
+  outside CoBun's trust boundary and receive only the context required by the
   selected operation.
 
 ## Material threats and current controls
@@ -55,12 +55,12 @@ release-engineering artifact, not a claim that arbitrary model output is safe.
 ## Accepted limitations
 
 - A provider necessarily receives the prompt and selected context sent to it.
-  Orbit cannot enforce that provider's retention or training policy.
+  CoBun cannot enforce that provider's retention or training policy.
 - Full Access (`auto`) intentionally approves every tool risk, including
   dangerous operations, protected files, opaque interpreters, and paths outside
   the workspace. Local and private network targets are also available.
   Filesystem tools and commands can act anywhere permitted by the current
-  operating-system account, and child commands inherit the Orbit process
+  operating-system account, and child commands inherit the CoBun process
   environment, including credential variables. Credential values remain
   redacted from logs, events, sessions, and model-visible output. Already-running
   child processes retain their inherited environment and OS authority until
@@ -68,14 +68,14 @@ release-engineering artifact, not a claim that arbitrary model output is safe.
   permission prompts, including post-write acceptance, dependency installation,
   auto-repair, and failed pre-commit confirmation, but is not an OS security
   boundary; it is inappropriate for unknown repositories, untrusted scripts,
-  or MCP servers. Outside-workspace changes are not covered by Orbit checkpoints
+  or MCP servers. Outside-workspace changes are not covered by CoBun checkpoints
   or rollback. Input schemas, bounded output, cancellation, timeouts, project
   hooks, verification contracts, budgets, stalled-loop detection, and the
   configured final iteration ceiling remain active because they are
   workflow/runtime controls, not permission guards. Periodic iteration
   checkpoints are recorded but continue without asking in Full Access.
 - A process running as the same operating-system user may be able to inspect
-  that user's files or process memory. Orbit does not provide an OS security
+  that user's files or process memory. CoBun does not provide an OS security
   boundary.
 - Extension lifecycle hooks are deliberately narrower than Full Access: they
   never receive credential-bearing environment entries, have network disabled,
@@ -119,9 +119,9 @@ test and update this model when it changes the accepted risk.
 
 ## Safari workspace and browser test dependencies
 
-The CLI runs the authenticated workspace server. A user can open an address in the workspace’s sandboxed frame. The frame has an opaque origin, uses no referrer, and cannot access the workspace DOM. HTTP development previews use localhost while Orbit runs on 127.0.0.1, keeping its host cookie out of the preview request. Frame history stays in memory. Sharing the entered address appends only its origin and path to the current draft. The Safari toolbar handles sharing page text and form drafts. The extension puts the chosen content in an editable draft and requires user review before filling form fields. WebKit automation dependencies belong to the development test runner.
+The CLI runs the authenticated workspace server. A user can open an address in the workspace’s sandboxed frame. The frame has an opaque origin, uses no referrer, and cannot access the workspace DOM. HTTP development previews use localhost while CoBun runs on 127.0.0.1, keeping its host cookie out of the preview request. Frame history stays in memory. Sharing the entered address appends only its origin and path to the current draft. The Safari toolbar handles sharing page text and form drafts. The extension puts the chosen content in an editable draft and requires user review before filling form fields. WebKit automation dependencies belong to the development test runner.
 
-Orbit Browser is a bundled macOS application. Its guest page and local chat use separate
+CoBun Browser is a bundled macOS application. Its guest page and local chat use separate
 nonpersistent WebKit stores. The workspace capability reaches the host on its private
 stdin pipe. Website JavaScript has no access to that pipe. The interactive chat's browser
 tools require a user-opened native window, a matching workspace and session, and a site

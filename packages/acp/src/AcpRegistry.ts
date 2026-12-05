@@ -1,10 +1,11 @@
+import { dataPath } from "@cobun-oven/shared";
 import { createHash, createPublicKey, verify as verifySignature } from "node:crypto";
 import { homedir } from "node:os";
 import { existsSync, lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { ExternalAgentConfigSchema } from "@orbit-build/config";
-import { canonicalJsonStringify, readBoundedRegularFile, redactSecrets } from "@orbit-build/shared";
+import { ExternalAgentConfigSchema } from "@cobun-oven/config";
+import { canonicalJsonStringify, readBoundedRegularFile, redactSecrets } from "@cobun-oven/shared";
 
 type ExternalAgentConfig = z.infer<typeof ExternalAgentConfigSchema>;
 
@@ -186,11 +187,11 @@ export function loadAcpRegistry(
   }> = [
     {
       scope: "user",
-      path: join(resolve(homeDirectory), ".orbit", "acp", "registry.json"),
+      path: dataPath(resolve(homeDirectory), "acp", "registry.json"),
     },
     {
       scope: "project",
-      path: join(projectRoot, ".orbit", "acp", "registry.json"),
+      path: dataPath(projectRoot, "acp", "registry.json"),
     },
   ];
   const diagnostics: AcpRegistryDiagnostic[] = [];

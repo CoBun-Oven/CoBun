@@ -39,7 +39,7 @@ describe("Agent Profiles", () => {
   it("discovers project profiles with first-directory-wins precedence", () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-agent-profiles-"));
     const project = join(cwd, ".agents", "agents");
-    const fallback = join(cwd, ".orbit", "agents");
+    const fallback = join(cwd, ".cobun", "agents");
     mkdirSync(project, { recursive: true });
     mkdirSync(fallback, { recursive: true });
     writeFileSync(
@@ -54,7 +54,7 @@ describe("Agent Profiles", () => {
 
     const catalog = discoverAgentProfiles(cwd, {
       ...DEFAULT_CONFIG.agents,
-      directories: [".agents/agents", ".orbit/agents"],
+      directories: [".agents/agents", ".cobun/agents"],
     });
     expect(catalog.profiles).toHaveLength(1);
     expect(catalog.profiles[0]).toMatchObject({
@@ -72,7 +72,7 @@ describe("Agent Profiles", () => {
 
   it("discovers extension profiles after direct profiles without nested traversal", () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-extension-agents-"));
-    const profileRoot = join(cwd, ".orbit", "agents");
+    const profileRoot = join(cwd, ".cobun", "agents");
     const extensionRoot = join(profileRoot, "extensions", "com.example.review");
     mkdirSync(extensionRoot, { recursive: true });
     writeFileSync(
@@ -93,7 +93,7 @@ describe("Agent Profiles", () => {
 
     const catalog = discoverAgentProfiles(cwd, {
       ...DEFAULT_CONFIG.agents,
-      directories: [".orbit/agents"],
+      directories: [".cobun/agents"],
     });
 
     expect(catalog.profiles.map((profile) => profile.name)).toEqual([

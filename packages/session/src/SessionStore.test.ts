@@ -62,7 +62,7 @@ describe("SessionStore file logging", () => {
 
     new SessionStore(workspace);
 
-    expect(existsSync(join(workspace, ".orbit"))).toBe(false);
+    expect(existsSync(join(workspace, ".cobun"))).toBe(false);
   });
 
   it("should create, list, and delete sessions", () => {
@@ -268,7 +268,7 @@ describe("SessionStore file logging", () => {
     expect(() => store.saveHistory(session.id, [{ role: "user", content: [] }])).toThrow();
     expect(store.getHistory(session.id)).toEqual(updatedHistory);
     expect(
-      readdirSync(join(tempDir, ".orbit", "sessions", session.id)).filter(
+      readdirSync(join(tempDir, ".cobun", "sessions", session.id)).filter(
         (file) => file.endsWith(".tmp"),
       ),
     ).toEqual([]);
@@ -297,7 +297,7 @@ describe("SessionStore file logging", () => {
     ]);
     store.updateSession({ ...session, title: "Backed up" });
 
-    const directory = join(tempDir, ".orbit", "sessions", session.id);
+    const directory = join(tempDir, ".cobun", "sessions", session.id);
     writeFileSync(join(directory, "history.json"), "{broken", "utf8");
     writeFileSync(join(directory, "session.json"), "{broken", "utf8");
 
@@ -346,7 +346,7 @@ describe("SessionStore file logging", () => {
 
     const journalPath = join(
       tempDir,
-      ".orbit",
+      ".cobun",
       "sessions",
       session.id,
       "history.jsonl",
@@ -366,7 +366,7 @@ describe("SessionStore file logging", () => {
     const session = store.createSession("deepseek", "deepseek-flash");
     const historyFile = join(
       tempDir,
-      ".orbit",
+      ".cobun",
       "sessions",
       session.id,
       "history.json",
@@ -437,7 +437,7 @@ describe("SessionStore file logging", () => {
     store.appendEvent(session.id, "valid_event", { ok: true });
     const eventFile = join(
       tempDir,
-      ".orbit",
+      ".cobun",
       "sessions",
       session.id,
       "events.jsonl",
@@ -477,7 +477,7 @@ describe("SessionStore file logging", () => {
     writeFileSync(join(outside, "keep.txt"), "keep", "utf8");
 
     expect(() => store.deleteSession("../../outside")).toThrow(
-      /Invalid Orbit session id/,
+      /Invalid CoBun session id/,
     );
     expect(readFileSync(join(outside, "keep.txt"), "utf8")).toBe("keep");
   });
@@ -487,7 +487,7 @@ describe("SessionStore file logging", () => {
     const session = store.createSession("deepseek", "v4-pro");
     const sessionFile = join(
       tempDir,
-      ".orbit",
+      ".cobun",
       "sessions",
       session.id,
       "session.json",
@@ -507,7 +507,7 @@ describe("SessionStore file logging", () => {
     const session = store.createSession("deepseek", "v4-pro");
     const sessionFile = join(
       tempDir,
-      ".orbit",
+      ".cobun",
       "sessions",
       session.id,
       "session.json",
@@ -523,7 +523,7 @@ describe("SessionStore file logging", () => {
 
   it("refuses to recursively delete a symbolic-link session directory", () => {
     const store = new SessionStore(tempDir);
-    const root = join(tempDir, ".orbit", "sessions");
+    const root = join(tempDir, ".cobun", "sessions");
     const outside = join(tempDir, "outside-session");
     const id = "sess_friendly-panda-123";
     mkdirSync(root, { recursive: true });
@@ -545,15 +545,15 @@ describe("SessionStore file logging", () => {
   });
 
   it("rejects a session root redirected outside the workspace", () => {
-    const orbitDir = join(tempDir, ".orbit");
+    const cobunDir = join(tempDir, ".cobun");
     const outside = join(tempDir, "..", `outside-${Date.now()}`);
-    mkdirSync(orbitDir);
+    mkdirSync(cobunDir);
     mkdirSync(outside);
 
     try {
       symlinkSync(
         outside,
-        join(orbitDir, "sessions"),
+        join(cobunDir, "sessions"),
         process.platform === "win32" ? "junction" : "dir",
       );
     } catch {
@@ -576,7 +576,7 @@ describe("SessionStore file logging", () => {
   it("validates creation and updates before replacing session metadata", () => {
     const store = new SessionStore(tempDir);
     expect(() => store.createSession("", "deepseek-flash")).toThrow();
-    expect(existsSync(join(tempDir, ".orbit"))).toBe(false);
+    expect(existsSync(join(tempDir, ".cobun"))).toBe(false);
 
     const session = store.createSession("deepseek", "deepseek-flash");
     expect(() => store.updateSession({ ...session, totalInputTokens: -1 })).toThrow();
@@ -584,7 +584,7 @@ describe("SessionStore file logging", () => {
     store.updateSession({ ...session, totalInputTokens: 2 });
     expect(store.getSession(session.id)?.totalInputTokens).toBe(2);
     expect(
-      readdirSync(join(tempDir, ".orbit", "sessions", session.id)).filter(
+      readdirSync(join(tempDir, ".cobun", "sessions", session.id)).filter(
         (file) => file.endsWith(".tmp"),
       ),
     ).toEqual([]);

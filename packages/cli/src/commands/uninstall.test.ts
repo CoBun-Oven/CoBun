@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ProjectRegistry, SessionStore } from "@orbit-build/session";
+import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
 import {
   afterEach,
   describe,
@@ -32,7 +32,7 @@ function setup() {
   const project = join(root, "project");
   mkdirSync(home);
   mkdirSync(project);
-  const registry = new ProjectRegistry(join(home, ".orbit"));
+  const registry = new ProjectRegistry(join(home, ".cobun"));
   registry.register(home);
   registry.archive(registry.register(project).id);
   const store = new SessionStore(project);
@@ -41,7 +41,7 @@ function setup() {
   homeStore.createSession("test", "model");
   writeLocalRuntimeState(project, { lastSessionId: chat.id, language: "zh" });
   writeFileSync(join(project, "source.ts"), "keep");
-  writeFileSync(join(home, ".orbit", "secrets.json"), "{}");
+  writeFileSync(join(home, ".cobun", "secrets.json"), "{}");
   const remove = vi.fn();
   const write = vi.fn();
   const deps = {
@@ -63,11 +63,11 @@ describe("global uninstall", () => {
     mkdirSync(missing);
     registry.register(missing);
     rmSync(missing, { recursive: true });
-    const damaged = join(project, ".orbit", "sessions", "sess_damaged");
+    const damaged = join(project, ".cobun", "sessions", "sess_damaged");
     mkdirSync(damaged);
     writeFileSync(join(damaged, "session.json"), "corrupt");
-    writeFileSync(join(home, ".orbit", "input_history.json"), "private");
-    writeFileSync(join(project, "orbit.config.yaml"), "{}");
+    writeFileSync(join(home, ".cobun", "input_history.json"), "private");
+    writeFileSync(join(project, "cobun.config.yaml"), "{}");
     writeLocalRuntimeState(project, { webUiPort: 16540, webUiPorts: [16540, 16541] });
     const confirm = vi.fn(async () => true);
     await runUninstall({}, { ...deps, confirm });
@@ -77,26 +77,26 @@ describe("global uninstall", () => {
     expect(deps.purgeUserCredentials).toHaveBeenCalledTimes(1);
     if (process.platform === "darwin")
       expect(deps.clearBrowserStorage).toHaveBeenCalledWith([16540, 16541]);
-    expect(existsSync(join(home, ".orbit"))).toBe(false);
-    expect(existsSync(join(project, ".orbit"))).toBe(false);
+    expect(existsSync(join(home, ".cobun"))).toBe(false);
+    expect(existsSync(join(project, ".cobun"))).toBe(false);
     expect(readFileSync(join(project, "source.ts"), "utf8")).toBe("keep");
-    expect(readFileSync(join(project, "orbit.config.yaml"), "utf8")).toBe("{}");
+    expect(readFileSync(join(project, "cobun.config.yaml"), "utf8")).toBe("{}");
   });
 
   it("offers complete cleanup with zero registered projects, including a key with no files", async () => {
     const { home, deps } = setup();
-    rmSync(join(home, ".orbit"), { recursive: true });
+    rmSync(join(home, ".cobun"), { recursive: true });
     const confirm = vi.fn(async () => true);
     await runUninstall({}, { ...deps, confirm });
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(deps.purgeUserCredentials).toHaveBeenCalledTimes(1);
-    expect(existsSync(join(home, ".orbit"))).toBe(false);
+    expect(existsSync(join(home, ".cobun"))).toBe(false);
   });
 
   it("removes verified chats in custom shared folders and unlinks internal links without touching their targets", async () => {
     const { home, project, deps } = setup();
     writeFileSync(
-      join(home, ".orbit", "config.yaml"),
+      join(home, ".cobun", "config.yaml"),
       "session:\n  store: jsonl\n  path: custom-chats\n",
     );
     const store = new SessionStore(project, "custom-chats");
@@ -104,7 +104,7 @@ describe("global uninstall", () => {
     writeFileSync(join(project, "custom-chats", "notes.txt"), "keep");
     symlinkSync(
       join(project, "custom-chats"),
-      join(project, ".orbit", "export"),
+      join(project, ".cobun", "export"),
       process.platform === "win32" ? "junction" : "dir",
     );
     await runUninstall({}, { ...deps, confirm: async () => true });
@@ -136,13 +136,13 @@ describe("global uninstall", () => {
       "Keychain unavailable",
     );
     expect(registry.list({ includeArchived: true })).toHaveLength(2);
-    expect(existsSync(join(home, ".orbit", "secrets.json"))).toBe(true);
+    expect(existsSync(join(home, ".cobun", "secrets.json"))).toBe(true);
   });
 
   it("refuses an unknown project inventory if both registry snapshots are corrupt", async () => {
     const { deps, home, remove } = setup();
     for (const name of ["projects.json", "projects.json.bak"])
-      writeFileSync(join(home, ".orbit", name), "{");
+      writeFileSync(join(home, ".cobun", name), "{");
     await expect(runUninstall({}, { ...deps, confirm: async () => true })).rejects.toThrow(
       "determine registered projects",
     );
@@ -164,7 +164,7 @@ describe("global uninstall", () => {
 
   it("protects a registered project located under a cleanup target", async () => {
     const { deps, remove, registry, home } = setup();
-    const nested = join(home, ".orbit", "repository");
+    const nested = join(home, ".cobun", "repository");
     mkdirSync(nested);
     registry.register(nested);
     await expect(runUninstall({}, { ...deps, confirm: async () => true })).rejects.toThrow(
@@ -176,7 +176,7 @@ describe("global uninstall", () => {
 
   it("preserves a live daemon and its authentication data", async () => {
     const { deps, remove, project } = setup();
-    const folder = join(project, ".orbit", "daemon");
+    const folder = join(project, ".cobun", "daemon");
     mkdirSync(folder);
     const tokenPath = join(folder, "token");
     writeFileSync(tokenPath, "fixture");
@@ -195,7 +195,7 @@ describe("global uninstall", () => {
       }),
     );
     await expect(runUninstall({}, { ...deps, confirm: async () => true })).rejects.toThrow(
-      "running Orbit daemon",
+      "running CoBun daemon",
     );
     expect(remove).not.toHaveBeenCalled();
     expect(existsSync(tokenPath)).toBe(true);
@@ -203,7 +203,7 @@ describe("global uninstall", () => {
 
   it("keeps worktree source and custom store targets reached through links", async () => {
     const { deps, remove, project, home } = setup();
-    const tree = join(project, ".orbit", "worktrees", "pending");
+    const tree = join(project, ".cobun", "worktrees", "pending");
     mkdirSync(tree, { recursive: true });
     writeFileSync(join(tree, ".git"), "gitdir: fixture");
     await expect(runUninstall({}, { ...deps, confirm: async () => true })).rejects.toThrow(
@@ -211,7 +211,7 @@ describe("global uninstall", () => {
     );
     rmSync(tree, { recursive: true });
     symlinkSync(home, join(project, "linked"), process.platform === "win32" ? "junction" : "dir");
-    writeFileSync(join(home, ".orbit", "config.yaml"), "session:\n  path: linked\n");
+    writeFileSync(join(home, ".cobun", "config.yaml"), "session:\n  path: linked\n");
     await expect(runUninstall({}, { ...deps, confirm: async () => true })).rejects.toThrow(
       "boundary",
     );

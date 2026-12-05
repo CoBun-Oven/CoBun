@@ -1,5 +1,5 @@
 {
-  "name": "@orbit-build/mcp",
+  "name": "@cobun-oven/mcp",
   "version": "3.4.1",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,9 +9,9 @@
     "build": "node ../../scripts/build-package.mjs"
   },
   "dependencies": {
-    "@orbit-build/config": "workspace:*",
-    "@orbit-build/shared": "workspace:*",
-    "@orbit-build/tools": "workspace:*",
+    "@cobun-oven/config": "workspace:*",
+    "@cobun-oven/shared": "workspace:*",
+    "@cobun-oven/tools": "workspace:*",
     "ajv": "8.20.0",
     "zod": "^4.6.6"
   },

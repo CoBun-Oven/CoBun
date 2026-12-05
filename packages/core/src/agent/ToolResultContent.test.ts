@@ -31,7 +31,7 @@ describe("tool result content", () => {
     const content = buildToolResultContent("web_search", {
       ok: true,
       data: [
-        "[1] Title: Orbit release",
+        "[1] Title: CoBun release",
         "Link: https://example.com/release",
         "Summary: Verified release evidence.",
       ].join("\n"),

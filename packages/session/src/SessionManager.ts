@@ -1,3 +1,4 @@
+import { dataRelativePath } from "@cobun-oven/shared";
 import { SessionStore } from "./SessionStore.js";
 import { recoverToolHistory } from "./ToolHistoryRecovery.js";
 import { serializeAuditValue } from "./auditSerialization.js";
@@ -43,7 +44,7 @@ export class SessionManager {
   private currentSession?: Session;
   private recoveryReport?: SessionRecoveryReport;
 
-  constructor(cwd: string, sessionRootPath = ".orbit/sessions") {
+  constructor(cwd: string, sessionRootPath = dataRelativePath(cwd, ".cobun/sessions")) {
     this.store = new SessionStore(cwd, sessionRootPath);
   }
 
@@ -226,7 +227,7 @@ export class SessionManager {
     input: Omit<QueuedAgentInput, "sessionId">,
   ): QueuedAgentInput {
     if (!this.currentSession) {
-      throw new Error("No active Orbit session is available.");
+      throw new Error("No active CoBun session is available.");
     }
     const sessionId = this.currentSession.id;
     const current = this.store.getAgentInputQueue(sessionId)

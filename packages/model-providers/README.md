@@ -1,4 +1,4 @@
-# Orbit model providers
+# CoBun model providers
 
 This package owns model-family behavior and HTTP wire protocols. Its central
 rule is simple: **the model decides semantic policy; the configured provider
@@ -32,12 +32,12 @@ configured profile + selected model
 | Native OpenAI/Anthropic | Same model-family resolver if explicitly selected    | Native provider behavior            |
 
 Compatible gateways retain their exact namespaced model ID. Only the official
-DeepSeek endpoint maps stable Orbit aliases to official request model names.
+DeepSeek endpoint maps stable CoBun aliases to official request model names.
 Unknown models stay on a conservative generic path and can use explicit
 capability overrides from configuration.
 
 Vision-capable models may declare per-model `maxImages` and `maxImageBytes`
-overrides. Orbit validates those limits before starting a turn so oversized
+overrides. CoBun validates those limits before starting a turn so oversized
 media never reaches the provider transport.
 
 `ModelAwareProvider` composes the two paths for generic OpenAI-compatible
@@ -86,12 +86,12 @@ From the repository root:
 ```bash
 pnpm test:deepseek
 pnpm test:anthropic
-pnpm --filter @orbit-build/model-providers build
+pnpm --filter @cobun-oven/model-providers build
 pnpm verify
 ```
 
 Real provider probes consume API quota and should be run only through securely
-stored credentials, for example `orbit doctor --probe --deepseek --strict`.
+stored credentials, for example `cobun doctor --probe --deepseek --strict`.
 
 ## DeepSeek native invocation
 

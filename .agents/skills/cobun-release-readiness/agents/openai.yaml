@@ -1,0 +1,4 @@
+interface:
+  display_name: "CoBun Release Readiness"
+  short_description: "Prepare a safe GitHub and npm release"
+  default_prompt: "Use $cobun-release-readiness to prepare this CoBun release safely."

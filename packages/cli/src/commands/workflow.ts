@@ -1,4 +1,4 @@
-import { SessionStore } from "@orbit-build/session";
+import { SessionStore } from "@cobun-oven/session";
 import { z } from "zod";
 import { CapabilityNameSchema, createProjectCapability } from "../runtime/CapabilityScaffolder.js";
 import { compileWorkflowSkill } from "../runtime/WorkflowCompiler.js";

@@ -1,4 +1,4 @@
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 import { JsonValue, JsonValueSchema } from "./types.js";
 
 const CREDENTIAL_ASSIGNMENT_PATTERN =

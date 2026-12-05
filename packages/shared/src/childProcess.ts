@@ -86,7 +86,7 @@ function containsUrlCredential(name: string, value: string): boolean {
 /**
  * Build the environment exposed to workspace-owned child processes.
  *
- * Provider credentials, MCP OAuth secrets, cloud tokens, and arbitrary Orbit
+ * Provider credentials, MCP OAuth secrets, cloud tokens, and arbitrary CoBun
  * configuration are deliberately excluded. Callers may add narrowly scoped,
  * non-secret values through `extra`.
  */
@@ -113,7 +113,7 @@ export function buildSanitizedChildEnvironment(
   for (const [name, value] of Object.entries(options.extra ?? {})) {
     if (value !== undefined) environment[name] = value;
   }
-  environment.ORBIT_CHILD_PROCESS = "1";
+  environment.COBUN_CHILD_PROCESS = "1";
   return environment;
 }
 
@@ -128,6 +128,6 @@ export function buildInheritedChildEnvironment(
   return {
     ...(options.source ?? process.env),
     ...options.extra,
-    ORBIT_CHILD_PROCESS: "1",
+    COBUN_CHILD_PROCESS: "1",
   };
 }

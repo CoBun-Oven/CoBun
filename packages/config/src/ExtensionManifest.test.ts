@@ -4,13 +4,13 @@ import { generateKeyPairSync, sign } from "crypto";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
-  loadOrbitExtensionManifest,
-  OrbitExtensionManifestSchema,
-  verifyOrbitExtensionSignature,
+  loadCoBunExtensionManifest,
+  CoBunExtensionManifestSchema,
+  verifyCoBunExtensionSignature,
 } from "./ExtensionManifest.js";
-import { canonicalJsonStringify } from "@orbit-build/shared";
+import { canonicalJsonStringify } from "@cobun-oven/shared";
 
-describe("Orbit extension manifest", () => {
+describe("CoBun extension manifest", () => {
   let cwd: string;
   beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), "orbit-extension-"));
@@ -18,7 +18,7 @@ describe("Orbit extension manifest", () => {
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
   it("validates versioned contributions and explicit permissions", () => {
-    const manifest = OrbitExtensionManifestSchema.parse({
+    const manifest = CoBunExtensionManifestSchema.parse({
       schemaVersion: 1,
       id: "com.example.review",
       displayName: "Review tools",
@@ -50,14 +50,14 @@ describe("Orbit extension manifest", () => {
       ].join("\n"),
       "utf8",
     );
-    expect(loadOrbitExtensionManifest(cwd, "extension.yaml").id).toBe(
+    expect(loadCoBunExtensionManifest(cwd, "extension.yaml").id).toBe(
       "com.example.safe",
     );
-    expect(() => loadOrbitExtensionManifest(cwd, "../extension.yaml")).toThrow(
+    expect(() => loadCoBunExtensionManifest(cwd, "../extension.yaml")).toThrow(
       "outside workspace boundary",
     );
     expect(() =>
-      OrbitExtensionManifestSchema.parse({
+      CoBunExtensionManifestSchema.parse({
         schemaVersion: 1,
         id: "com.example.unsafe",
         displayName: "Unsafe",
@@ -72,7 +72,7 @@ describe("Orbit extension manifest", () => {
 
   it("verifies an Ed25519 trust-root signature over the manifest and tree digest", () => {
     const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-    const unsigned = OrbitExtensionManifestSchema.parse({
+    const unsigned = CoBunExtensionManifestSchema.parse({
       schemaVersion: 1,
       id: "com.example.signed",
       displayName: "Signed extension",
@@ -84,17 +84,17 @@ describe("Orbit extension manifest", () => {
     const value = sign(null, Buffer.from(payload), privateKey).toString(
       "base64",
     );
-    const signedManifest = OrbitExtensionManifestSchema.parse({
+    const signedManifest = CoBunExtensionManifestSchema.parse({
       ...unsigned,
       signature: { algorithm: "ed25519", keyId: "release", value },
     });
     const root = publicKey.export({ type: "spki", format: "pem" }).toString();
 
     expect(
-      verifyOrbitExtensionSignature(signedManifest, digest, { release: root }),
+      verifyCoBunExtensionSignature(signedManifest, digest, { release: root }),
     ).toBe(true);
     expect(
-      verifyOrbitExtensionSignature(signedManifest, "b".repeat(64), {
+      verifyCoBunExtensionSignature(signedManifest, "b".repeat(64), {
         release: root,
       }),
     ).toBe(false);

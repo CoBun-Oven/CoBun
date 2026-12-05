@@ -6,7 +6,7 @@ import {
   buildSanitizedChildEnvironment,
   HIDDEN_CHILD_PROCESS_OPTIONS,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 export interface PreparedIsolatedGitCommit {
   diff: string;
@@ -46,7 +46,7 @@ export function prepareIsolatedGitCommit(
   const overlaps = paths.filter((filePath) => stagedSet.has(filePath));
   if (overlaps.length > 0) {
     throw new Error(
-      `Auto-commit stopped because user-staged changes overlap Orbit files: ${overlaps.join(", ")}`,
+      `Auto-commit stopped because user-staged changes overlap CoBun files: ${overlaps.join(", ")}`,
     );
   }
 
@@ -111,7 +111,7 @@ export function prepareIsolatedGitCommit(
           cwd,
           env: isolatedEnvironment,
         });
-        // Advance only Orbit-owned entries in the real index to the new HEAD.
+        // Advance only CoBun-owned entries in the real index to the new HEAD.
         // Unrelated user-staged entries remain byte-for-byte staged.
         execFileSync(
           "git",

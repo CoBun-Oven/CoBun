@@ -1,6 +1,6 @@
-# `@orbit-build/daemon`
+# `@cobun-oven/daemon`
 
-The daemon package owns Orbit's authenticated, durable task-control protocol.
+The daemon package owns CoBun's authenticated, durable task-control protocol.
 It is intentionally independent from the CLI and WebUI so a future desktop,
 editor, or remote client can use the same lifecycle contract.
 
@@ -25,7 +25,7 @@ bounded SSE event replay, cancellation, explicit resume, terminal-record
 removal, and shutdown. The CLI maps these to:
 
 ```text
-orbit daemon start|status|submit|tasks|inspect|events|cancel|resume|remove|stop
+cobun daemon start|status|submit|tasks|inspect|events|cancel|resume|remove|stop
 ```
 
 Non-CLI hosts should use the exported `DaemonClient` instead of reimplementing
@@ -34,8 +34,8 @@ bounds response/frame size, supports replay and follow callbacks, and keeps
 the bearer token out of diagnostics.
 
 The CLI exposes the same remote boundary for operational handoff:
-`orbit daemon status|submit|tasks|inspect|events|cancel|resume|remove|stop
---url https://host:port --token-env ORBIT_DAEMON_TOKEN`. `start` remains a
+`cobun daemon status|submit|tasks|inspect|events|cancel|resume|remove|stop
+--url https://host:port --token-env COBUN_DAEMON_TOKEN`. `start` remains a
 local lifecycle operation. Plain HTTP is accepted only for loopback, while
 non-loopback clients must use HTTPS; the token is never accepted as a command
 line argument or printed in results. Remote `submit` requires an explicit

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "fs";
 import { dirname, isAbsolute, join, resolve } from "path";
-import { normalizePath, readBoundedRegularFile, resolveSafePath } from "@orbit-build/shared";
+import { normalizePath, readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 import { MAX_TOOL_FILE_BYTES } from "./fileLimits.js";
 
 /** Atomically replace a tool-authorized file and reject concurrent changes. */
@@ -35,7 +35,7 @@ export function atomicWriteToolFile(
   safePath = resolveRequestedPath();
   assertExpectedContent(safePath, expectedCurrentContent);
 
-  const temporaryPath = join(parent, `.orbit-write-${randomUUID()}.tmp`);
+  const temporaryPath = join(parent, `.cobun-write-${randomUUID()}.tmp`);
   let descriptor: number | undefined;
   try {
     descriptor = openSync(temporaryPath, "wx", 0o600);
@@ -65,14 +65,14 @@ function assertExpectedContent(
   if (expected === null) {
     if (current !== undefined) {
       throw new Error(
-        "File was created by another process before Orbit wrote it.",
+        "File was created by another process before CoBun wrote it.",
       );
     }
     return;
   }
   if (current !== expected) {
     throw new Error(
-      "File changed after Orbit read it; refusing to overwrite concurrent edits.",
+      "File changed after CoBun read it; refusing to overwrite concurrent edits.",
     );
   }
 }

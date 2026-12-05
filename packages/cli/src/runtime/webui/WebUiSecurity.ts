@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "http";
 import { timingSafeEqual } from "crypto";
-import { redactSecrets, sanitizeExternalErrorMessage } from "@orbit-build/shared";
+import { redactSecrets, sanitizeExternalErrorMessage } from "@cobun-oven/shared";
 import { z } from "zod";
 import { WebUiRequestError } from "./WebUiErrors.js";
 import { WEB_UI_PROJECT_ERROR_CODES, type WebUiProjectErrorCode } from "./WebUiContracts.js";
@@ -283,7 +283,7 @@ export function isAuthorizedWebRequest(
 ): boolean {
   if (!expectedToken || !isRequestOriginAllowed(req)) return false;
   const authorization = req.headers.authorization;
-  const cookieToken = readCookie(req, "orbit_web_token");
+  const cookieToken = readCookie(req, "cobun_web_token");
   const supplied = authorization?.startsWith("Bearer ")
     ? authorization.slice(7)
     : cookieToken;
@@ -436,7 +436,7 @@ export function sanitizeProjectActionResult(result: {
   };
 }
 
-/** Accept only the exact loopback handoff URL shape emitted by Orbit WebUI. */
+/** Accept only the exact loopback handoff URL shape emitted by CoBun WebUI. */
 export function sanitizeLocalWebUiUrl(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   try {

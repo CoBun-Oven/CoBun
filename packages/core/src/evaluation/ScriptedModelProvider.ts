@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ModelChatInput, ModelEvent, ModelProvider } from "@orbit-build/model-providers";
+import type { ModelChatInput, ModelEvent, ModelProvider } from "@cobun-oven/model-providers";
 
 const ScriptedProviderTypeSchema = z.enum([
   "openai",

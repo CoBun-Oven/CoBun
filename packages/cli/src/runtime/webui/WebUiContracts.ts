@@ -1,4 +1,4 @@
-import type { OrbitConfig, OrbitLanguage } from "@orbit-build/config";
+import type { CoBunConfig, CoBunLanguage } from "@cobun-oven/config";
 
 export interface WebUiImageAttachment {
   id: string;
@@ -184,7 +184,7 @@ export interface WebUiLoopSnapshot {
 
 /** Settings that may be changed from the local Web UI. */
 export interface WebUiSettingsPatch {
-  language?: OrbitLanguage;
+  language?: CoBunLanguage;
   provider?: string;
   model?: string;
   /** Empty string restores automatic/default profile selection. */
@@ -300,12 +300,12 @@ export interface WebUiApprovalDecision {
 
 export interface WebUiOptions {
   cwd: string;
-  config: OrbitConfig;
+  config: CoBunConfig;
   loop?: WebUiLoopSnapshot;
   port?: number;
   /** Preferred origin for fresh launches of a previously opened workspace. */
   preferredPort?: number;
-  /** @deprecated Orbit no longer opens a browser automatically. */
+  /** @deprecated CoBun no longer opens a browser automatically. */
   open?: boolean;
   getProjects?: () => Array<{
     id: string;
@@ -365,7 +365,7 @@ export interface WebUiOptions {
 export interface WebUiHandle {
   url: string;
   port: number;
-  /** @deprecated Orbit no longer opens a browser automatically. */
+  /** @deprecated CoBun no longer opens a browser automatically. */
   browserOpened?: false;
   openBrowser?(): Promise<void>;
   close(): Promise<void>;

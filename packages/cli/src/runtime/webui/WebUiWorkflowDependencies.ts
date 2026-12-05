@@ -1,5 +1,5 @@
-import { discoverSkills, type RegisteredSkill } from "@orbit-build/context-engine";
-import type { OrbitConfig } from "@orbit-build/config";
+import { discoverSkills, type RegisteredSkill } from "@cobun-oven/context-engine";
+import type { CoBunConfig } from "@cobun-oven/config";
 import { getRequiredCommandSkills, type CustomCommand } from "../../commands/customCommands.js";
 import { workflowSkillDependencies, type WorkflowStage } from "../workflows/WorkflowSchema.js";
 import type { WebUiOptions } from "./WebUiContracts.js";
@@ -8,7 +8,7 @@ import type { WebUiOptions } from "./WebUiContracts.js";
 export function summarizeWorkflowDependencies(
   command: CustomCommand,
   skills: RegisteredSkill[],
-  config: OrbitConfig["skills"],
+  config: CoBunConfig["skills"],
 ) {
   const requiredSkills = workflowSkillDependencies(
     getRequiredCommandSkills(command),

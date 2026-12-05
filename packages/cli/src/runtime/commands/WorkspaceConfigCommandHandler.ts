@@ -1,5 +1,5 @@
-import { ConfigSchema, type OrbitConfig } from "@orbit-build/config";
-import { Prompt, type PromptOption } from "@orbit-build/tui";
+import { ConfigSchema, type CoBunConfig } from "@cobun-oven/config";
+import { Prompt, type PromptOption } from "@cobun-oven/tui";
 import picocolors from "picocolors";
 import { getNestedProperty, setNestedProperty } from "../ConfigObjectPath.js";
 import {
@@ -14,7 +14,7 @@ interface ConfigPromptAdapter {
 }
 
 export interface WorkspaceConfigDependencies {
-  getConfig(): OrbitConfig;
+  getConfig(): CoBunConfig;
   printOutput: CommandOutput;
   prompt?: ConfigPromptAdapter;
 }
@@ -61,7 +61,7 @@ function parseConfigValue(
 }
 
 function validateAndApply(
-  config: OrbitConfig,
+  config: CoBunConfig,
   key: string,
   value: unknown,
 ): string | null {
@@ -73,7 +73,7 @@ function validateAndApply(
   return null;
 }
 
-function configMenuOptions(config: OrbitConfig): PromptOption[] {
+function configMenuOptions(config: CoBunConfig): PromptOption[] {
   return [
     {
       value: "permissions.mode",

@@ -8,7 +8,7 @@ import {
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
 
-import type { OrbitConfig } from "@orbit-build/config";
+import type { CoBunConfig } from "@cobun-oven/config";
 
 // Hunk review exercises real file writes, checkpoints and rollback, not host
 // Git process startup or repository-wide mutation tracking (covered separately).
@@ -18,9 +18,9 @@ await mockModule(import.meta.resolve("./WorkspaceMutationTracker.js"), () => ({
 }));
 
 const { AgentLoop, extractFilePathFromLine } = await import("./AgentLoop.js");
-const { DEFAULT_CONFIG } = await import("@orbit-build/config");
-import type { ModelProvider } from "@orbit-build/model-providers";
-const { Prompt } = await import("@orbit-build/tui");
+const { DEFAULT_CONFIG } = await import("@cobun-oven/config");
+import type { ModelProvider } from "@cobun-oven/model-providers";
+const { Prompt } = await import("@cobun-oven/tui");
 const { default: fs } = await import("fs");
 const { default: path } = await import("path");
 
@@ -34,7 +34,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
   const testDir = path.resolve(process.cwd(), "hunk-test-temp");
   const testFile = path.join(testDir, "test.txt");
 
-  const dummyConfig: OrbitConfig = {
+  const dummyConfig: CoBunConfig = {
     ...DEFAULT_CONFIG,
     name: "test",
     provider: { default: "openai" },
@@ -77,7 +77,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
     },
     mcpServers: {},
     hooks: {},
-    session: { store: "jsonl", path: ".orbit/test-sessions" },
+    session: { store: "jsonl", path: ".cobun/test-sessions" },
   };
 
   const createMockProvider = (): ModelProvider => {

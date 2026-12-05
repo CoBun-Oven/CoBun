@@ -13,7 +13,7 @@ import { BM25Store } from "./BM25.js";
 import { HybridSearch } from "./HybridSearch.js";
 import { JSVectorStore, type Document } from "./VectorStore.js";
 import { SymbolIndexer } from "./SymbolIndexer.js";
-import { getOrbitCachePath } from "./cachePaths.js";
+import { getCoBunCachePath } from "./cachePaths.js";
 
 function document(id: string, text: string): Document {
   return {
@@ -41,7 +41,7 @@ describe("Retrieval cache recovery", () => {
   it("keeps lexical fallback and persisted documents after an incompatible query vector", async () => {
     const search = new HybridSearch(workspace);
     await search.addDocuments([document("buffer", "buffer initialization")]);
-    const cachePath = getOrbitCachePath(workspace, "vector_store.json");
+    const cachePath = getCoBunCachePath(workspace, "vector_store.json");
     const previousCache = readFileSync(cachePath, "utf8");
 
     const results = await search.search("buffer", async () => [[1, 0]]);
@@ -77,7 +77,7 @@ describe("Retrieval cache recovery", () => {
   it("invalidates and reports a failed lexical save while preserving the previous disk cache", async () => {
     const store = new BM25Store(workspace);
     await store.addDocuments([document("original", "original landmark")]);
-    const cachePath = getOrbitCachePath(workspace, "bm25_store.json");
+    const cachePath = getCoBunCachePath(workspace, "bm25_store.json");
     const previousCache = readFileSync(cachePath, "utf8");
     const rename = vi
       .spyOn(fsPromises, "rename")
@@ -85,7 +85,7 @@ describe("Retrieval cache recovery", () => {
 
     await expect(
       store.addDocuments([document("updated", "updated landmark")]),
-    ).rejects.toThrow("Failed to persist the Orbit BM25 cache");
+    ).rejects.toThrow("Failed to persist the CoBun BM25 cache");
     expect(store.hasValidCache()).toBe(false);
     expect(readFileSync(cachePath, "utf8")).toBe(previousCache);
 
@@ -152,7 +152,7 @@ describe("Retrieval cache recovery", () => {
     "does not advance file freshness when %s cannot be committed",
     async (failedCache) => {
       writeFileSync(
-        join(workspace, "orbit.config.yaml"),
+        join(workspace, "cobun.config.yaml"),
         "provider:\n  embedding: unavailable-test-provider\n",
         "utf8",
       );
@@ -160,7 +160,7 @@ describe("Retrieval cache recovery", () => {
       writeFileSync(sourcePath, "export class OriginalAnchor {}", "utf8");
       const indexer = new SymbolIndexer(workspace);
       await indexer.index();
-      const symbolsPath = getOrbitCachePath(workspace, "symbols.json");
+      const symbolsPath = getCoBunCachePath(workspace, "symbols.json");
       const previousSymbols = readFileSync(symbolsPath, "utf8");
       writeFileSync(
         sourcePath,

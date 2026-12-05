@@ -70,7 +70,7 @@ export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
     const previousScope = drafts.active;
     const value = drafts.activate(workspace, session, elements.prompt.value);
     if (value !== undefined) {
-      elements.prompt.dataset.orbitDraftTarget = String(++draftRevision);
+      elements.prompt.dataset.cobunDraftTarget = String(++draftRevision);
       switchAttachmentDraft(previousScope, drafts.active);
       elements.prompt.value = value;
       autoSizePrompt();

@@ -1,8 +1,8 @@
-import { DEFAULT_CONFIG, type OrbitConfig } from "@orbit-build/config";
+import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
 import { describe, expect, it, mockTools as vi } from "../../../../../scripts/testing/support.mjs";
 import { handleShellCommand } from "./ShellCommandHandler.js";
 
-function createConfig(mode: OrbitConfig["permissions"]["mode"]): OrbitConfig {
+function createConfig(mode: CoBunConfig["permissions"]["mode"]): CoBunConfig {
   const config = structuredClone(DEFAULT_CONFIG);
   config.permissions.mode = mode;
   return config;

@@ -1,8 +1,8 @@
 import { describe, it, expect } from "../../../../scripts/testing/support.mjs";
 import { MessageBuilder } from "./MessageBuilder.js";
 import { createInitialState } from "./AgentState.js";
-import type { ContextPack } from "@orbit-build/context-engine";
-import type { OrbitMessage } from "@orbit-build/model-providers";
+import type { ContextPack } from "@cobun-oven/context-engine";
+import type { CoBunMessage } from "@cobun-oven/model-providers";
 
 function createProjectIndex(): ContextPack["projectIndex"] {
   return {
@@ -20,7 +20,7 @@ function createProjectIndex(): ContextPack["projectIndex"] {
   };
 }
 
-function textAt(message: OrbitMessage, blockIndex = 0): string {
+function textAt(message: CoBunMessage, blockIndex = 0): string {
   const block = message.content[blockIndex];
   if (!block || block.type !== "text") {
     throw new Error(`Expected text content block at index ${blockIndex}.`);

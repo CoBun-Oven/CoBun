@@ -202,7 +202,7 @@ if (
   doctor.orbit.version !== manifest.version
   || !doctor.runtime.nodeSupported
 ) {
-  fail("doctor reported an unsupported runtime or wrong Orbit version");
+  fail("doctor reported an unsupported runtime or wrong CoBun version");
 }
 
 const tempWorkspace = mkdtempSync(join(tmpdir(), "orbit-cli-smoke-"));
@@ -213,16 +213,16 @@ try {
   if (
     initResult.schemaVersion !== 1
     || !initResult.files?.some(
-      (file) => file.path === "ORBIT.md" && file.status === "created",
+      (file) => file.path === "COBUN.md" && file.status === "created",
     )
   ) {
-    fail("orbit init did not report its Agent scaffold");
+    fail("cobun init did not report its Agent scaffold");
   }
-  const instructionsPath = join(tempWorkspace, "ORBIT.md");
-  if (!existsSync(instructionsPath)) fail("orbit init did not create ORBIT.md");
+  const instructionsPath = join(tempWorkspace, "COBUN.md");
+  if (!existsSync(instructionsPath)) fail("cobun init did not create COBUN.md");
   const instructions = readFileSync(instructionsPath, "utf8");
-  if (!instructions.includes("Orbit Agent Contract")) {
-    fail("ORBIT.md does not contain the expected Agent contract");
+  if (!instructions.includes("CoBun Agent Contract")) {
+    fail("COBUN.md does not contain the expected Agent contract");
   }
   const acpRegistry = JSON.parse(
     runCli(["acp", "registry", "validate", "--json"], {
@@ -253,8 +253,8 @@ try {
     fail("empty session retention plan was not a dry-run");
   }
   for (const workflow of ["implement.md", "review.md"]) {
-    if (!existsSync(join(tempWorkspace, ".orbit", "commands", workflow))) {
-      fail(`orbit init did not create the ${workflow} starter workflow`);
+    if (!existsSync(join(tempWorkspace, ".cobun", "commands", workflow))) {
+      fail(`cobun init did not create the ${workflow} starter workflow`);
     }
   }
   const repeatInit = JSON.parse(
@@ -264,7 +264,7 @@ try {
     !repeatInit.files?.every((file) => file.status === "existing")
     || readFileSync(instructionsPath, "utf8") !== instructions
   ) {
-    fail("orbit init is not idempotent or changed an existing contract");
+    fail("cobun init is not idempotent or changed an existing contract");
   }
   const repl = runCli([], {
     cwd: tempWorkspace,
@@ -295,7 +295,7 @@ try {
     terminalEvent?.payload?.success !== false
     || terminalEvent?.payload?.result?.error?.code !== "provider_error"
   ) {
-    fail("orbit exec did not emit a structured provider failure outcome");
+    fail("cobun exec did not emit a structured provider failure outcome");
   }
 } finally {
   rmSync(tempWorkspace, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OrbitTool } from "./types.js";
+import { CoBunTool } from "./types.js";
 import { ToolExecutionContractMetadataSchema } from "./ToolContract.js";
 
 const ToolRegistrationSchema = z.object({
@@ -15,10 +15,10 @@ export interface ToolRegistrationOptions {
 }
 
 export class ToolRegistry {
-  private tools = new Map<string, OrbitTool<unknown, unknown>>();
+  private tools = new Map<string, CoBunTool<unknown, unknown>>();
 
   public register(
-    tool: OrbitTool<unknown, unknown>,
+    tool: CoBunTool<unknown, unknown>,
     options: ToolRegistrationOptions = {},
   ): void {
     ToolRegistrationSchema.parse(tool);
@@ -30,17 +30,17 @@ export class ToolRegistry {
 
   public unregister(
     name: string,
-    expectedTool?: OrbitTool<unknown, unknown>,
+    expectedTool?: CoBunTool<unknown, unknown>,
   ): boolean {
     if (expectedTool && this.tools.get(name) !== expectedTool) return false;
     return this.tools.delete(name);
   }
 
-  get(name: string): OrbitTool<unknown, unknown> | undefined {
+  get(name: string): CoBunTool<unknown, unknown> | undefined {
     return this.tools.get(name);
   }
 
-  list(): OrbitTool<unknown, unknown>[] {
+  list(): CoBunTool<unknown, unknown>[] {
     return Array.from(this.tools.values());
   }
 

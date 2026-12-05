@@ -1,4 +1,4 @@
-import { ConfigSchema } from "@orbit-build/config";
+import { ConfigSchema } from "@cobun-oven/config";
 import {
   afterEach,
   describe,
@@ -35,7 +35,7 @@ describe("ReplController Instantiation and Completer Tests", () => {
       fast: "fast-model",
     },
     autocomplete: { enabled: false },
-    session: { store: "jsonl", path: ".orbit/test-sessions" },
+    session: { store: "jsonl", path: ".cobun/test-sessions" },
   });
 
   const mockProvider = {
@@ -127,7 +127,7 @@ describe("ReplController Instantiation and Completer Tests", () => {
       await new Promise<void>((resolve) => server.once("listening", resolve));
     }
 
-    const endpointPath = join(cwd, ".orbit", "autocomplete.json");
+    const endpointPath = join(cwd, ".cobun", "autocomplete.json");
     expect(existsSync(endpointPath)).toBe(true);
     const endpoint = JSON.parse(readFileSync(endpointPath, "utf8")) as {
       port: number;

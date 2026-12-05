@@ -11,7 +11,7 @@ async function close(server: Server) {
   });
 }
 
-test("full uninstall clears Safari drafts at each Orbit origin and preserves unrelated storage", async () => {
+test("full uninstall clears Safari drafts at each CoBun origin and preserves unrelated storage", async () => {
   const servers: Server[] = [];
   try {
     await withSafari(async safari => {
@@ -19,7 +19,7 @@ test("full uninstall clears Safari drafts at each Orbit origin and preserves unr
       for (let i = 0; i < 2; i++) {
         const server = createServer((_request, response) => {
           response.setHeader("Content-Type", "text/html");
-          response.end("<title>Orbit uninstall fixture</title>");
+          response.end("<title>CoBun uninstall fixture</title>");
         });
         servers.push(server);
         ports.push(await listenOnLoopback(server, 0));
@@ -31,7 +31,7 @@ test("full uninstall clears Safari drafts at each Orbit origin and preserves unr
         );
       }
       await safari.command("POST", "/cookie", {
-        cookie: { name: "orbit_web_token", value: "fixture", path: "/", httpOnly: true },
+        cookie: { name: "cobun_web_token", value: "fixture", path: "/", httpOnly: true },
       });
       await Promise.all(servers.map(close));
       await clearWebUiStorage(ports, {
@@ -53,7 +53,7 @@ test("full uninstall clears Safari drafts at each Orbit origin and preserves unr
           ),
         ).toEqual([null, "keep", null]);
         expect(await safari.command("GET", "/cookie")).not.toEqual(
-          expect.arrayContaining([expect.objectContaining({ name: "orbit_web_token" })]),
+          expect.arrayContaining([expect.objectContaining({ name: "cobun_web_token" })]),
         );
       }
     });

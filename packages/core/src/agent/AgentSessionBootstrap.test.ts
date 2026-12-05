@@ -1,4 +1,4 @@
-import { ConfigSchema } from "@orbit-build/config";
+import { ConfigSchema } from "@cobun-oven/config";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
@@ -9,10 +9,10 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
-import type { ModelProvider } from "@orbit-build/model-providers";
-import type { BackgroundTaskRuntime } from "@orbit-build/tools";
-import type { CheckpointManager } from "@orbit-build/sandbox";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import type { ModelProvider } from "@cobun-oven/model-providers";
+import type { BackgroundTaskRuntime } from "@cobun-oven/tools";
+import type { CheckpointManager } from "@cobun-oven/sandbox";
 import { AgentLoop } from "./AgentLoop.js";
 import { initializeAgentSession } from "./AgentSessionBootstrap.js";
 import { ORCHESTRATED_AGENT_SESSION_PATH } from "./AgentSessionBootstrap.js";
@@ -35,7 +35,7 @@ describe("initializeAgentSession background-task ownership", () => {
         ...DEFAULT_CONFIG.security,
         encryptCheckpoints: false,
       },
-      session: { store: "jsonl" as const, path: ".orbit/test-sessions" },
+      session: { store: "jsonl" as const, path: ".cobun/test-sessions" },
     };
     const initial = initializeAgentSession(
       cwd,
@@ -75,7 +75,7 @@ describe("initializeAgentSession background-task ownership", () => {
           ...DEFAULT_CONFIG.security,
           encryptCheckpoints: false,
         },
-        session: { store: "jsonl", path: ".orbit/test-sessions" },
+        session: { store: "jsonl", path: ".cobun/test-sessions" },
       },
       provider(),
       "test",
@@ -120,7 +120,7 @@ describe("initializeAgentSession background-task ownership", () => {
         ...DEFAULT_CONFIG.security,
         encryptCheckpoints: false,
       },
-      session: { store: "jsonl" as const, path: ".orbit/test-sessions" },
+      session: { store: "jsonl" as const, path: ".cobun/test-sessions" },
     };
     const loop = AgentLoop.initialize(cwd, config, provider(), "test", {
       askApproval: async () => true,
@@ -168,7 +168,7 @@ describe("initializeAgentSession background-task ownership", () => {
   it("persists an isolated child thread outside its temporary worktree", async () => {
     const cwd = mkdtempSync(path.join(tmpdir(), "orbit-agent-thread-root-"));
     workspaces.push(cwd);
-    const worktree = path.join(cwd, ".orbit", "worktrees", "child");
+    const worktree = path.join(cwd, ".cobun", "worktrees", "child");
     mkdirSync(worktree, { recursive: true });
     const loop = AgentLoop.initialize(
       worktree,
@@ -178,7 +178,7 @@ describe("initializeAgentSession background-task ownership", () => {
           ...DEFAULT_CONFIG.security,
           encryptCheckpoints: false,
         },
-        session: { store: "jsonl", path: ".orbit/chat-sessions" },
+        session: { store: "jsonl", path: ".cobun/chat-sessions" },
       },
       provider(),
       "review the isolated diff",
@@ -202,10 +202,10 @@ describe("initializeAgentSession background-task ownership", () => {
         existsSync(path.join(cwd, ORCHESTRATED_AGENT_SESSION_PATH, sessionId)),
       ).toBe(true);
       expect(
-        existsSync(path.join(worktree, ".orbit", "chat-sessions", sessionId)),
+        existsSync(path.join(worktree, ".cobun", "chat-sessions", sessionId)),
       ).toBe(false);
       expect(
-        existsSync(path.join(cwd, ".orbit", "chat-sessions", sessionId)),
+        existsSync(path.join(cwd, ".cobun", "chat-sessions", sessionId)),
       ).toBe(false);
     } finally {
       await loop.dispose();
@@ -222,7 +222,7 @@ describe("initializeAgentSession background-task ownership", () => {
         ...DEFAULT_CONFIG,
         agent: { ...DEFAULT_CONFIG.agent, maxIterations: 7 },
         security: { ...DEFAULT_CONFIG.security, encryptCheckpoints: true },
-        session: { store: "jsonl", path: ".orbit/test-sessions" },
+        session: { store: "jsonl", path: ".cobun/test-sessions" },
       },
       provider(),
       "test",
@@ -344,7 +344,7 @@ function expectEncryptedCheckpoint(
   checkpointId: string,
 ): void {
   const files = readdirSync(
-    path.join(cwd, ".orbit", "checkpoints", sessionId, checkpointId),
+    path.join(cwd, ".cobun", "checkpoints", sessionId, checkpointId),
   );
   expect(files).toContain("backup_content.enc");
   expect(files).not.toContain("backup_content.txt");

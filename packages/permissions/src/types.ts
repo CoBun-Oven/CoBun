@@ -1,4 +1,4 @@
-import { ToolRisk } from "@orbit-build/shared";
+import { ToolRisk } from "@cobun-oven/shared";
 
 export type PermissionAction = "allow" | "ask" | "deny";
 

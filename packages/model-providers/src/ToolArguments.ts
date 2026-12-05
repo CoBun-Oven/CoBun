@@ -1,4 +1,4 @@
-import type { OrbitToolCall } from "./types.js";
+import type { CoBunToolCall } from "./types.js";
 
 /** Shared bounds and parsing for tool arguments across DeepSeek transports. */
 export const MAX_TOOL_ARGUMENT_CHARS = 4 * 1024 * 1024;
@@ -36,7 +36,7 @@ export function validateJsonObjectToolArguments(argumentsText: string): void {
 
 /** Validate the whole settled batch before exposing any executable tool call. */
 export function validateCompleteToolCallBatch(
-  calls: readonly OrbitToolCall[],
+  calls: readonly CoBunToolCall[],
 ): void {
   const ids = new Set<string>();
   for (const call of calls) {

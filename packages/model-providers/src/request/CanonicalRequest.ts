@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
-import { canonicalizeJson, canonicalJsonStringify } from "@orbit-build/shared";
-import type { ModelChatInput, OrbitToolDefinition } from "../types.js";
+import { canonicalizeJson, canonicalJsonStringify } from "@cobun-oven/shared";
+import type { ModelChatInput, CoBunToolDefinition } from "../types.js";
 import { zodToJsonSchema } from "../utils.js";
 
 const MAX_PROVIDER_TOOLS = 128;
@@ -27,7 +27,7 @@ function normalizeJsonSchemaSets(value: unknown): unknown {
 }
 
 /** Provider-facing tool definition with a materialized, canonical JSON Schema. */
-export interface CanonicalToolDefinition extends OrbitToolDefinition {
+export interface CanonicalToolDefinition extends CoBunToolDefinition {
   inputJsonSchema: Record<string, unknown>;
 }
 
@@ -38,7 +38,7 @@ export interface CanonicalToolDefinition extends OrbitToolDefinition {
  * request traces reproducible even when tools were registered concurrently.
  */
 export function canonicalizeToolDefinitions(
-  tools: readonly OrbitToolDefinition[] | undefined,
+  tools: readonly CoBunToolDefinition[] | undefined,
 ): CanonicalToolDefinition[] | undefined {
   if (tools === undefined) return undefined;
   if (tools.length > MAX_PROVIDER_TOOLS) {
@@ -83,7 +83,7 @@ export function canonicalizeToolDefinitions(
 
 /** Return a stable fingerprint for the exact model-facing tool catalog. */
 export function toolDefinitionsFingerprint(
-  tools: readonly OrbitToolDefinition[] | undefined,
+  tools: readonly CoBunToolDefinition[] | undefined,
 ): string {
   const canonical = canonicalizeToolDefinitions(tools) ?? [];
   const wireCatalog = canonical.map((tool) => ({

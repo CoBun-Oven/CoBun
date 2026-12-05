@@ -63,7 +63,7 @@ async function readAutocompleteEndpoint(
   try {
     const endpointUri = vscode.Uri.joinPath(
       workspace.uri,
-      ".orbit",
+      ".cobun",
       "autocomplete.json",
     );
     const raw = await vscode.workspace.fs.readFile(endpointUri);

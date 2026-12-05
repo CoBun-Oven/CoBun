@@ -1,4 +1,4 @@
-import type { ModelChatInput, OrbitMessage } from "../types.js";
+import type { ModelChatInput, CoBunMessage } from "../types.js";
 import { ProviderError } from "../utils.js";
 import { type DeepSeekV4Lane, DEEPSEEK_V4_MAX_OUTPUT_TOKENS } from "./DeepSeekV4.js";
 
@@ -50,7 +50,7 @@ export function applyDeepSeekSamplingPolicy(
 
 /** Validate immediate, complete tool replies without rewriting durable reasoning history. */
 export function validateDeepSeekToolHistory(
-  messages: readonly OrbitMessage[],
+  messages: readonly CoBunMessage[],
 ): void {
   const pending = new Set<string>();
   for (const message of messages) {

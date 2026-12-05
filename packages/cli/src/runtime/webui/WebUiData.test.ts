@@ -1,4 +1,4 @@
-import { applyPermissionModePreset, ConfigSchema } from "@orbit-build/config";
+import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import {
   collectWebUiApproval,
@@ -805,7 +805,7 @@ describe("WebUiData", () => {
 
   it("distinguishes unnamed chats across navigation and archive without renaming saved sessions", () => {
     const records = [
-      { id: "a", title: "New Orbit Session", createdAt: "2026-08-02" },
+      { id: "a", title: "New CoBun Session", createdAt: "2026-08-02" },
       { id: "b", title: "", createdAt: "2026-08-01", archivedAt: "2026-08-03" },
       { id: "c", title: "Safari layout" },
     ];
@@ -825,7 +825,7 @@ describe("WebUiData", () => {
         expect(recent.find(s => s.id === "c")?.title).toBe("Safari layout");
       }
     }
-    expect(records[0].title).toBe("New Orbit Session");
+    expect(records[0].title).toBe("New CoBun Session");
   });
 
   it("preserves a saved title that would otherwise match an unnamed chat", () => {
@@ -834,7 +834,7 @@ describe("WebUiData", () => {
       config: ConfigSchema.parse({ language: "en" }),
       loop: {
         getSessions: () => [
-          { id: "new", title: "New Orbit Session" },
+          { id: "new", title: "New CoBun Session" },
           { id: "first", title: "Untitled chat" },
           { id: "second", title: "Untitled chat 1" },
         ],

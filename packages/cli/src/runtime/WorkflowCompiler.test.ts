@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import type { SessionTraceBundle } from "@orbit-build/session";
+import type { SessionTraceBundle } from "@cobun-oven/session";
 import { compileWorkflowSkill } from "./WorkflowCompiler.js";
 
 describe("WorkflowCompiler", () => {

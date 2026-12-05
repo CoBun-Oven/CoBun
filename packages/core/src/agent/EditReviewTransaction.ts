@@ -1,7 +1,7 @@
 import { relative } from "node:path";
-import { readBoundedRegularFile, resolveSafePath } from "@orbit-build/shared";
-import type { Checkpoint, CheckpointManager, RollbackManager } from "@orbit-build/sandbox";
-import type { ToolResult } from "@orbit-build/tools";
+import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
+import type { Checkpoint, CheckpointManager, RollbackManager } from "@cobun-oven/sandbox";
+import type { ToolResult } from "@cobun-oven/tools";
 import type { UserInteraction } from "./AgentInteraction.js";
 import { safeAgentLoopErrorMessage } from "./AgentRunOutcome.js";
 

@@ -18,11 +18,11 @@ const mocks = {
   fetchRegistry: vi.fn(),
 };
 
-await mockModule(import.meta.resolve("@orbit-build/config"), () => ({
+await mockModule(import.meta.resolve("@cobun-oven/config"), () => ({
   ConfigLoader: { loadSync: mocks.loadConfig },
 }));
 
-await mockModule(import.meta.resolve("@orbit-build/acp"), () => ({
+await mockModule(import.meta.resolve("@cobun-oven/acp"), () => ({
   listAcpAgentSessions: mocks.listSessions,
   probeAcpAgent: mocks.probeAgent,
   runAcpAgentPrompt: mocks.runPrompt,
@@ -35,14 +35,14 @@ await mockModule(import.meta.resolve("@orbit-build/acp"), () => ({
   },
 }));
 
-await mockModule(import.meta.resolve("@orbit-build/tui"), () => ({
+await mockModule(import.meta.resolve("@cobun-oven/tui"), () => ({
   Prompt: { askSelect: vi.fn() },
 }));
 
 const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
 const { tmpdir } = await import("node:os");
 const { join } = await import("node:path");
-const { SessionStore } = await import("@orbit-build/session");
+const { SessionStore } = await import("@cobun-oven/session");
 const { mapAcpHistoryToOrbit, runAcpCommand, runAcpRegistryCommand, runAcpRegistryFetchCommand } =
   await import("./acp.js");
 
@@ -203,7 +203,7 @@ describe("runAcpCommand", () => {
       schemaVersion: 1,
       metadata: {
         registryId: "official",
-        owner: "Orbit Team",
+        owner: "CoBun Team",
         revision: 3,
         issuedAt: "2026-08-16T00:00:00.000Z",
       },
@@ -225,15 +225,15 @@ describe("runAcpCommand", () => {
           json: true,
           url: "https://registry.example.test/acp.json",
           registryId: "official",
-          owner: "Orbit Team",
+          owner: "CoBun Team",
         }),
       ).resolves.toBe(0);
-      const registryPath = join(cwd, ".orbit", "acp", "registry.json");
+      const registryPath = join(cwd, ".cobun", "acp", "registry.json");
       expect(JSON.parse(readFileSync(registryPath, "utf8"))).toEqual(file);
       expect(mocks.fetchRegistry).toHaveBeenCalledWith(
         expect.objectContaining({
           expectedRegistryId: "official",
-          expectedOwner: "Orbit Team",
+          expectedOwner: "CoBun Team",
           requireSignature: true,
         }),
       );
@@ -257,14 +257,14 @@ describe("runAcpCommand", () => {
       schemaVersion: 1,
       metadata: {
         registryId: "official",
-        owner: "Orbit Team",
+        owner: "CoBun Team",
         revision: 9,
         issuedAt: "2026-08-16T00:00:00.000Z",
       },
       agents: [],
     };
-    const outputPath = join(cwd, ".orbit", "acp", "registry.json");
-    mkdirSync(join(cwd, ".orbit", "acp"), { recursive: true });
+    const outputPath = join(cwd, ".cobun", "acp", "registry.json");
+    mkdirSync(join(cwd, ".cobun", "acp"), { recursive: true });
     writeFileSync(outputPath, JSON.stringify(existing));
     mocks.fetchRegistry.mockResolvedValue({
       url: "https://registry.example.test/acp.json",

@@ -3,7 +3,7 @@ import { createReadStream } from "fs";
 import { lstat, readlink } from "fs/promises";
 import { spawn } from "child_process";
 import path from "path";
-import { buildSanitizedChildEnvironment, HIDDEN_CHILD_PROCESS_OPTIONS } from "@orbit-build/shared";
+import { buildSanitizedChildEnvironment, HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
 
 const GIT_PATH_OUTPUT_LIMIT_BYTES = 8 * 1024 * 1024;
 

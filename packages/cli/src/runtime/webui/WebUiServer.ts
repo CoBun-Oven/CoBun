@@ -1,6 +1,6 @@
-import { initializeHttpTransport } from "@orbit-build/core";
+import { initializeHttpTransport } from "@cobun-oven/core";
 import type { WebUiHandle, WebUiOptions } from "./WebUiContracts.js";
-import { OrbitWebUiRuntime } from "./WebUiRuntime.js";
+import { CoBunWebUiRuntime } from "./WebUiRuntime.js";
 
 export { WEB_UI_PROJECT_ERROR_CODES } from "./WebUiContracts.js";
 
@@ -12,7 +12,7 @@ export type {
   WebUiSettingsPatch,
 } from "./WebUiContracts.js";
 
-let activeRuntime: OrbitWebUiRuntime | undefined;
+let activeRuntime: CoBunWebUiRuntime | undefined;
 
 /** Parse the local launch request, leaving SSH port forwarding to the client. */
 export function parseWebUiArgs(rawArgs: string, environment: NodeJS.ProcessEnv = {}): {
@@ -64,7 +64,7 @@ export function parseWebUiArgs(rawArgs: string, environment: NodeJS.ProcessEnv =
 }
 
 /** Start or reuse the process-wide loopback Web UI runtime. */
-export async function startOrbitWebUi(
+export async function startCoBunWebUi(
   options: WebUiOptions,
 ): Promise<WebUiHandle> {
   initializeHttpTransport();
@@ -83,14 +83,14 @@ export async function startOrbitWebUi(
     await current.stop();
   }
 
-  const runtime = new OrbitWebUiRuntime(options);
+  const runtime = new CoBunWebUiRuntime(options);
   const handle = await runtime.start();
   activeRuntime = runtime;
   return handle;
 }
 
 /** Stop the active runtime without affecting a subsequently started instance. */
-export async function stopOrbitWebUi(): Promise<void> {
+export async function stopCoBunWebUi(): Promise<void> {
   const runtime = activeRuntime;
   if (activeRuntime === runtime) activeRuntime = undefined;
   await runtime?.stop();

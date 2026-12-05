@@ -24,7 +24,7 @@ describe("UpdateManager", () => {
       const manager = new UpdateManager({ run });
       expect(() => manager.prepareUninstall(other)).toThrow("global installation");
       expect(run).toHaveBeenCalledTimes(1);
-      expect(() => manager.prepareUninstall(entry).remove()).toThrow("left the Orbit installation");
+      expect(() => manager.prepareUninstall(entry).remove()).toThrow("left the CoBun installation");
       expect(run.mock.calls.at(-1)).toEqual([
         expect.any(String),
         expect.arrayContaining(["uninstall", "--global", "--ignore-scripts", "cobun"]),

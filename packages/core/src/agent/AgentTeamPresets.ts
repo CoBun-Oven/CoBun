@@ -1,4 +1,4 @@
-import type { OrbitConfig } from "@orbit-build/config";
+import type { CoBunConfig } from "@cobun-oven/config";
 
 export type AgentReviewerPerspective = "correctness" | "security" | "testing" | "performance";
 
@@ -9,7 +9,7 @@ export interface AgentReviewerProfile {
 }
 
 export interface ResolvedAgentTeam {
-  preset: OrbitConfig["agent"]["teamPreset"];
+  preset: CoBunConfig["agent"]["teamPreset"];
   maxAttempts: number;
   maxReviewConcurrency: number;
   reviewers: AgentReviewerProfile[];
@@ -42,7 +42,7 @@ const REVIEWERS: Record<AgentReviewerPerspective, AgentReviewerProfile> = {
 };
 
 const PRESETS: Record<
-  OrbitConfig["agent"]["teamPreset"],
+  CoBunConfig["agent"]["teamPreset"],
   AgentReviewerPerspective[]
 > = {
   fast: ["correctness"],
@@ -51,7 +51,7 @@ const PRESETS: Record<
 };
 
 /** Resolve one provider-neutral, bounded team recipe from validated config. */
-export function resolveAgentTeam(config: OrbitConfig): ResolvedAgentTeam {
+export function resolveAgentTeam(config: CoBunConfig): ResolvedAgentTeam {
   const preset = config.agent.teamPreset;
   const reviewers = PRESETS[preset].map((perspective) => ({
     ...REVIEWERS[perspective],

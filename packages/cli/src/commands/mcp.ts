@@ -1,6 +1,6 @@
 import picocolors from "picocolors";
-import { ConfigLoader } from "@orbit-build/config";
-import { createMcpTokenStore, runMcpPkceLogin } from "@orbit-build/mcp";
+import { ConfigLoader } from "@cobun-oven/config";
+import { createMcpTokenStore, runMcpPkceLogin } from "@cobun-oven/mcp";
 
 export interface McpLoginOptions {
   cwd?: string;
@@ -45,7 +45,7 @@ export async function runMcpLogin(
       redirectPort: options.port,
       onAuthorizationUrl: (url) => {
         console.log("");
-        console.log("Open this URL in your browser to authorize Orbit:");
+        console.log("Open this URL in your browser to authorize CoBun:");
         console.log("");
         console.log(`  ${url}`);
         console.log("");

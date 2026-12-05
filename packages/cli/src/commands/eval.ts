@@ -1,3 +1,4 @@
+import { dataDirectoryName } from "@cobun-oven/shared";
 import { exec as execCallback, execFileSync } from "child_process";
 import {
   copyFileSync,
@@ -26,17 +27,17 @@ import {
   type AcceptanceComparison,
   type AcceptanceReport,
   type AcceptanceSummary,
-} from "@orbit-build/core";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
-import { WorktreeManager, type WorktreeSession } from "@orbit-build/sandbox";
-import { SessionStore } from "@orbit-build/session";
+} from "@cobun-oven/core";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import { WorktreeManager, type WorktreeSession } from "@cobun-oven/sandbox";
+import { SessionStore } from "@cobun-oven/session";
 import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
   readBoundedRegularFile,
   readBoundedRegularFileBuffer,
   redactSecrets,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import picocolors from "picocolors";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
@@ -98,7 +99,7 @@ export async function runEval(
   }
   const worktrees = new WorktreeManager(cwd);
   if (!worktrees.isGitRepo()) {
-    throw new Error("Orbit eval requires a Git repository for task isolation.");
+    throw new Error("CoBun eval requires a Git repository for task isolation.");
   }
 
   const startedAt = new Date();
@@ -484,7 +485,7 @@ function isSensitiveFixturePath(filePath: string): boolean {
   const name = basename(filePath).toLowerCase();
   return (
     normalized.includes("/.git/")
-    || normalized.includes("/.orbit/")
+    || normalized.includes("/.cobun/")
     || normalized.includes("/node_modules/")
     || name === ".env"
     || name.startsWith(".env.")
@@ -533,7 +534,7 @@ export function writeAcceptanceVerificationContract(
     suites,
     maxRepairAttempts: 3,
   });
-  const filePath = resolveSafePath(cwd, join(".orbit", "verification.json"));
+  const filePath = resolveSafePath(cwd, join(dataDirectoryName(cwd), "verification.json"));
   writeJsonAtomically(filePath, contract);
   return filePath;
 }
@@ -666,7 +667,7 @@ function snapshotWorkspaceIntoWorktree(
     "git",
     [
       "-c",
-      "user.name=Orbit Eval",
+      "user.name=CoBun Eval",
       "-c",
       "user.email=eval@orbit.local",
       "commit",
@@ -687,7 +688,7 @@ function isSensitiveSnapshotPath(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, "/").toLowerCase();
   const name = basename(normalized);
   return (
-    normalized.startsWith(".orbit/")
+    normalized.startsWith(".cobun/")
     || normalized.includes("/.ssh/")
     || name === "id_rsa"
     || name === "id_ed25519"
@@ -705,7 +706,7 @@ function writeEvaluationTrace(
   trace: unknown,
 ): string {
   const relativePath = join(
-    ".orbit",
+    ".cobun",
     "evaluations",
     runId,
     `${taskId}.trace.json`,
@@ -721,7 +722,7 @@ function writeEvaluationReport(
 ): string {
   const filePath = resolveSafePath(
     cwd,
-    join(".orbit", "evaluations", `${runId}.json`),
+    join(dataDirectoryName(cwd), "evaluations", `${runId}.json`),
   );
   writeJsonAtomically(filePath, report);
   return filePath;

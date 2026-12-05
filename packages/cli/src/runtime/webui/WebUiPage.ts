@@ -1,14 +1,15 @@
+import { renderComposer } from "./WebUiComposer.js";
 import { projectArchiveMarkup } from "./WebUiProjectArchive.js";
 import { renderUiIcon, type UiIcon } from "./WebUiIcon.js";
 import { readCliVersion } from "../CliVersion.js";
 import { renderCommandPaletteMarkup } from "./WebUiClientPalette.js";
-import { renderOrbitMark } from "./WebUiBrand.js";
+import { renderCoBunMark } from "./WebUiBrand.js";
 import { renderWorkflowForm } from "./WebUiWorkflowForm.js";
 import { renderBrowserPreview } from "./WebUiBrowserPreview.js";
 
 export type WebUiLanguage = "en" | "zh" | "zh-TW";
 
-interface WebUiCopy {
+export interface WebUiCopy {
   documentTitle: string;
   newTask: string;
   diagnostics: string;
@@ -373,7 +374,7 @@ const BASE_COPY: Record<"en" | "zh", WebUiCopy> = {
     addSkill: "Skill",
     addWorkflow: "Workflow",
     capabilityScope: "Storage",
-    scopeLocal: "Local (.orbit)",
+    scopeLocal: "Local (.cobun)",
     scopeVersioned: "Versioned (.agents)",
     capabilityName: "Name",
     capabilityDescription: "When should CoBun use it?",
@@ -569,7 +570,7 @@ const BASE_COPY: Record<"en" | "zh", WebUiCopy> = {
     addSkill: "Skill",
     addWorkflow: "工作流",
     capabilityScope: "保存位置",
-    scopeLocal: "仅本地（.orbit）",
+    scopeLocal: "仅本地（.cobun）",
     scopeVersioned: "随仓库版本化（.agents）",
     capabilityName: "名称",
     capabilityDescription: "CoBun 应在什么情况下使用它？",
@@ -734,7 +735,7 @@ const COPY: Record<WebUiLanguage, WebUiCopy> = {
     addSkill: "Skill",
     addWorkflow: "工作流程",
     capabilityScope: "儲存位置",
-    scopeLocal: "僅本機（.orbit）",
+    scopeLocal: "僅本機（.cobun）",
     scopeVersioned: "隨儲存庫版本化（.agents）",
     capabilityName: "名稱",
     capabilityDescription: "CoBun 應在什麼情況下使用它？",
@@ -764,127 +765,26 @@ const COPY: Record<WebUiLanguage, WebUiCopy> = {
   },
 };
 
-function renderComposer(
-  copy: WebUiCopy,
-  autofocus: boolean,
-  t: (en: string, zh: string, tw: string) => string,
-): string {
-  return `<div class="composer-dock" id="composerDock">
-    <div class="turn-status" id="turnStatus" role="status" aria-live="polite"></div>
-
-    <form class="composer" id="composer">
-      <label class="sr-only" for="prompt">${copy.inputLabel}</label>
-      <textarea id="prompt" data-testid="composer-input" rows="1" maxlength="100000" autocomplete="off"${
-        autofocus ? " autofocus" : ""
-      } placeholder="${copy.inputPlaceholder}" aria-autocomplete="list" aria-controls="slashCommandResults" aria-expanded="false"></textarea>
-      <section class="slash-command-menu" id="slashCommandMenu" aria-label="${copy.slashCommands}" aria-hidden="true" hidden>
-        <div class="slash-command-heading"><strong>${copy.slashCommands}</strong><span>/</span></div>
-        <div class="slash-command-results" id="slashCommandResults" role="listbox"></div>
-        <p class="slash-command-empty" id="slashCommandEmpty" role="status" hidden>${copy.slashCommandEmpty}</p>
-        <p class="slash-command-hint">${copy.slashCommandHint}</p>
-      </section>
-      <section class="attachment-shelf" id="attachmentShelf" aria-label="${copy.attachments}" hidden>
-        <div class="attachment-list" id="attachmentList"></div>
-      </section>
-      <details class="prompt-queue" id="promptQueue" aria-label="${copy.queuedMessages}" hidden>
-        <summary>${copy.queuedMessages} · <span id="queueCount">0</span></summary>
-        <div class="prompt-queue-header"><button id="clearQueueButton" type="button">${copy.clearQueue}</button></div>
-        <div class="prompt-queue-list" id="promptQueueList"></div>
-      </details>
-      <div class="composer-toolbar">
-        <div class="composer-models" role="group" aria-label="${copy.model}">
-          <div class="select-control provider-control" data-select-control data-select-placement="top" title="${copy.provider}">
-            <select class="native-select-proxy" id="providerSelect" aria-label="${copy.provider}" tabindex="-1" aria-hidden="true" hidden></select>
-            <button class="select-trigger provider-select-trigger" id="providerSelectTrigger" type="button" aria-label="${copy.provider}" aria-haspopup="listbox" aria-controls="providerSelectMenu" aria-expanded="false">
-              <span class="select-value">—</span>${renderUiIcon("down")}
-            </button>
-            <div class="select-menu provider-select-menu" id="providerSelectMenu" role="listbox" aria-label="${copy.provider}" hidden></div>
-          </div>
-          <div class="select-control model-control" data-select-control data-select-placement="top" title="${copy.model}">
-            <select class="native-select-proxy" id="modelSelect" aria-label="${copy.model}" tabindex="-1" aria-hidden="true" hidden></select>
-            <button class="select-trigger model-select-trigger" id="modelSelectTrigger" type="button" aria-label="${copy.model}" aria-haspopup="listbox" aria-controls="modelSelectMenu" aria-expanded="false">
-              <span class="select-value">—</span>${renderUiIcon("down")}
-            </button>
-            <div class="select-menu model-select-menu" id="modelSelectMenu" role="listbox" aria-label="${copy.model}" hidden></div>
-          </div>
-          <div class="select-control composer-select-control" data-select-control>
-            <select class="native-select-proxy" id="permissionSelect" aria-label="${copy.permission}" tabindex="-1" aria-hidden="true" hidden>
-              <option value="strict">${copy.modeStrict}</option>
-              <option value="normal">${copy.modeNormal}</option>
-              <option value="auto">${copy.modeAuto}</option>
-              <option value="plan">${copy.modePlan}</option>
-            </select>
-            <button class="select-trigger composer-select-trigger" id="permissionSelectTrigger" type="button" aria-label="${copy.permission}" aria-haspopup="listbox" aria-controls="permissionSelectMenu" aria-expanded="false">
-              <span class="select-value">${copy.modeNormal}</span>${renderUiIcon("down")}
-            </button>
-            <div class="select-menu" id="permissionSelectMenu" role="listbox" aria-label="${copy.permission}" hidden></div>
-          </div>
-        </div>
-        <div class="composer-tools">
-          <button class="composer-chip" id="contextPickerButton" type="button" data-open-context aria-label="${copy.context}" aria-haspopup="dialog" aria-controls="contextPicker" aria-expanded="false">${
-            renderUiIcon("context")
-          }<span>${copy.context}</span><span class="context-chip-count" id="contextChipCount" aria-label="0" hidden>0</span></button>
-          <button class="composer-chip" id="attachmentButton" type="button" aria-label="${copy.attachImage}">${
-            renderUiIcon("image")
-          }<span>${copy.attachments}</span><span class="context-chip-count" id="attachmentCount" aria-label="0" hidden>0</span></button>
-          <input id="attachmentInput" data-testid="attachment-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden />
-          <button class="composer-chip" id="searchToggle" type="button" aria-label="${copy.webSearch}" aria-pressed="false"><span class="web-status-dot" aria-hidden="true"></span><span>${copy.webSearch}</span></button>
-        </div>
-        <div class="composer-actions">
-          <button class="queue-button" id="queueButton" type="button" hidden>${copy.queueMessage}</button>
-          <button class="queue-button" id="steerButton" type="button" hidden>${
-            t("Steer now", "立即引导", "立即引導")
-          }</button>
-          <button class="send-button" id="sendButton" data-testid="composer-send" type="submit" aria-label="${copy.inputLabel}"><span id="sendGlyph" aria-hidden="true">↑</span></button>
-        </div>
-      </div>
-      <section class="context-picker" id="contextPicker" role="dialog" aria-label="${copy.contextPickerTitle}" aria-hidden="true" hidden>
-        <div class="context-picker-header">
-          <span class="context-picker-icon" aria-hidden="true">${renderUiIcon("context")}</span>
-          <strong>${copy.contextPickerTitle}</strong>
-          <button class="context-picker-close" id="contextPickerClose" type="button" aria-label="${copy.close}">${
-            renderUiIcon("close")
-          }</button>
-        </div>
-        <section class="context-shelf" id="contextShelf" aria-label="${copy.activeContext}" hidden>
-          <div class="context-shelf-header">
-            <span>${renderUiIcon("context")}<strong>${copy.activeContext}</strong></span>
-            <button id="clearContextButton" type="button">${copy.clearContext}</button>
-          </div>
-          <div class="context-file-list" id="contextFileList"></div>
-        </section>
-        <label class="sr-only" for="contextSearch">${copy.contextPickerSearch}</label>
-        <div class="context-picker-search">
-          <span aria-hidden="true">⌕</span>
-          <input id="contextSearch" type="search" maxlength="200" autocomplete="off" placeholder="${copy.contextPickerSearch}" aria-controls="contextResults" aria-autocomplete="list" />
-          <kbd>Esc</kbd>
-        </div>
-        <div class="context-results" id="contextResults" role="listbox"></div>
-        <p class="context-empty" id="contextEmpty" role="status">${copy.contextPickerEmpty}</p>
-            <button class="secondary-button" id="browserPreviewButton" type="button" aria-expanded="false" aria-controls="workbench">${
-              renderUiIcon("panel")
-            }<span>Safari</span></button>
-        <p class="context-picker-hint">${copy.contextPickerHint}</p>
-      </section>
-    </form>
-    <p class="composer-hint" id="composerHint" data-idle="${copy.sendHint}" data-running="${
-      t(
-        "Enter to queue · {steer} to steer · Shift+Enter for a new line",
-        "Enter 加入队列 · {steer} 引导当前任务 · Shift+Enter 换行",
-        "Enter 加入佇列 · {steer} 引導目前任務 · Shift+Enter 換行",
-      )
-    }">${copy.sendHint}</p>
-  </div>`;
-}
-
 /** Renders the self-contained CoBun application shell. */
-export function renderWebUiPage(language: WebUiLanguage, autofocusComposer = true): string {
+export function renderWebUiPage(
+  language: WebUiLanguage,
+  autofocusComposer = true,
+  generalChat = false,
+  chatPath = "",
+  desktop = false,
+): string {
   const projectArchive = projectArchiveMarkup(language);
-  const copy = COPY[language];
   const t = (en: string, zh: string, tw: string) =>
     language === "en" ? en : language === "zh-TW" ? tw : zh;
+  const copy = generalChat
+    ? {
+      ...COPY[language],
+      emptyTitle: t("Let’s talk.", "今天想聊点什么？", "今天想聊點什麼？"),
+      inputPlaceholder: t("Message CoBun…", "给 CoBun 发消息…", "給 CoBun 發訊息…"),
+    }
+    : COPY[language];
   const version = readCliVersion();
-  const suggestions: Array<[UiIcon, string, string]> = [
+  const suggestions: Array<[UiIcon, string, string]> = generalChat ? [] : [
     ["review", copy.suggestionReview, copy.suggestionReviewBody],
     ["fix", copy.suggestionFix, copy.suggestionFixBody],
     ["explain", copy.suggestionExplain, copy.suggestionExplainBody],
@@ -896,19 +796,21 @@ export function renderWebUiPage(language: WebUiLanguage, autofocusComposer = tru
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#edf1f0" />
+  <meta name="theme-color" content="#fdfcfe" />
   <title>${copy.documentTitle}</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/orbit-mark.svg" />
-  <link rel="stylesheet" href="/assets/orbit.css" />
-  <script src="/assets/orbit.js" defer></script>
+  <link rel="icon" type="image/svg+xml" href="/assets/cobun-mark.svg" />
+  <link rel="stylesheet" href="/assets/cobun.css" />
+  <script src="/assets/cobun.js" defer></script>
 </head>
-<body>
-  <template id="orbitAvatarTemplate">${renderOrbitMark("message-mark")}</template>
-  <div class="app-shell" id="appShell" data-testid="orbit-app">
+<body data-mode="${generalChat ? "chat" : "task"}" data-chat-path="${
+  encodeURIComponent(chatPath)
+}" data-desktop="${desktop}">
+  <template id="cobunAvatarTemplate">${renderCoBunMark("message-mark")}</template>
+  <div class="app-shell" id="appShell" data-testid="cobun-app">
     <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="${copy.close}" tabindex="-1"></button>
     <aside class="sidebar" id="sidebar" aria-label="CoBun">
       <div class="brand-row">
-        ${renderOrbitMark("brand-mark")}
+        ${renderCoBunMark("brand-mark")}
         <span class="brand-name">CoBun</span>
         <span class="brand-version">${version}</span>
         <button class="sidebar-collapse-button" id="sidebarCollapseButton" type="button" aria-label="${copy.collapseNavigation}" aria-controls="sidebar" aria-expanded="true" title="${copy.collapseNavigation}"><span class="sidebar-panel-icon">${
@@ -916,14 +818,26 @@ export function renderWebUiPage(language: WebUiLanguage, autofocusComposer = tru
         }</span><span class="sidebar-close-icon">${renderUiIcon("close")}</span></button>
       </div>
 
+      <nav class="mode-switch" aria-label="${t("Mode", "模式", "模式")}">
+        <button type="button" id="chatMode" aria-pressed="${generalChat}">${
+          renderUiIcon("chat")
+        } Chat</button>
+        <button type="button" id="taskMode" aria-pressed="${!generalChat}">${
+          renderUiIcon("tasks")
+        } Task</button>
+      </nav>
       <button class="new-task-button" aria-keyshortcuts="Control+n" id="newTaskButton" data-testid="new-chat" type="button">
         <span class="new-task-icon">${renderUiIcon("add")}</span>
-        <span>${copy.newTask}</span>
+        <span class="chat-label">${copy.newTask}</span><span class="task-label">${
+          t("New task", "新任务", "新任務")
+        }</span>
         <kbd data-control-key="N">Ctrl N</kbd>
       </button>
 
       <div class="project-heading">
-        <span>${copy.projects}</span>
+        <span class="task-label">${copy.projects}</span><span class="chat-label">${
+          t("Recent chats", "最近对话", "最近對話")
+        }</span>
         <button class="new-project-button" id="findConversation" type="button" aria-label="${copy.findConversation}" title="${copy.findConversation}" aria-haspopup="dialog" aria-controls="commandPalette">${
           renderUiIcon("search")
         }</button>
@@ -995,6 +909,7 @@ export function renderWebUiPage(language: WebUiLanguage, autofocusComposer = tru
           </div>
         </div>
         <div class="topbar-actions">
+          <button id="chatActions" class="icon-button chat-label" type="button" title="${copy.commands}" aria-label="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">···</button>
           <button class="context-meter" id="contextMeter" type="button" aria-label="${copy.context}" aria-controls="activityPanel">
             <span class="context-ring" aria-hidden="true"><i></i></span>
             <span class="context-meter-copy"><small>${copy.context}</small><strong id="contextPercent">0%</strong></span>
@@ -1021,6 +936,22 @@ export function renderWebUiPage(language: WebUiLanguage, autofocusComposer = tru
       </div>
 
       ${projectArchive.landing}
+      <section id="taskLanding" aria-labelledby="taskLandingTitle" hidden>
+        ${renderUiIcon("folder")}
+        <h1 id="taskLandingTitle" tabindex="-1">${
+          t("Start with a folder", "从一个文件夹开始", "從一個資料夾開始")
+        }</h1>
+        <p>${
+          t(
+            "Choose the folder CoBun should work in.",
+            "选择要交给 CoBun 处理的项目目录。",
+            "選擇要交給 CoBun 處理的專案目錄。",
+          )
+        }</p>
+        <button class="primary-button" type="button" id="openTaskFolder">${
+          renderUiIcon("folder")
+        }${copy.browseProject}</button>
+      </section>
       <main class="conversation" id="conversation">
         <div class="message-scroll" id="messageScroll">
           <div class="message-column" id="messages" role="log" aria-live="off" aria-relevant="additions" aria-label="${copy.messages}"></div>
@@ -1048,7 +979,7 @@ export function renderWebUiPage(language: WebUiLanguage, autofocusComposer = tru
           </div>
           <section class="empty-state" id="emptyState">
             <div class="empty-heading">${
-              renderOrbitMark("welcome-mark")
+              renderCoBunMark("welcome-mark")
             }<h1>${copy.emptyTitle}</h1></div>
             <div class="empty-composer-slot" id="emptyComposerSlot">
               ${renderComposer(copy, autofocusComposer, t)}
@@ -1438,8 +1369,8 @@ export function renderWebUiPage(language: WebUiLanguage, autofocusComposer = tru
             process.platform === "win32"
               ? copy.projectPathPlaceholder
               : process.platform === "darwin"
-              ? "/Users/me/Projects/orbit"
-              : "/home/me/projects/orbit"
+              ? "/Users/me/Projects/cobun"
+              : "/home/me/projects/cobun"
           }" />
           <button class="project-dialog-browse" id="projectDialogBrowse" type="button">${copy.browseProject}</button>
         </div>

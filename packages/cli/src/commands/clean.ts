@@ -2,7 +2,7 @@ import readline from "readline";
 import picocolors from "picocolors";
 import { resolve } from "path";
 import { z } from "zod";
-import { CredentialsManager } from "@orbit-build/config";
+import { CredentialsManager } from "@cobun-oven/config";
 import {
   buildCleanupPlan,
   executeCleanupPlan,
@@ -33,7 +33,7 @@ export interface CleanCommandDependencies {
   confirm?: (prompt: string) => Promise<boolean>;
   write?: (text: string) => void;
   interactive?: boolean;
-  purgeUserCredentials?: (orbitDirectory: string) => void;
+  purgeUserCredentials?: (cobunDirectory: string) => void;
 }
 
 export interface CleanCommandResult {
@@ -43,7 +43,7 @@ export interface CleanCommandResult {
   skipped: string[];
 }
 
-/** Preview and optionally remove Orbit-owned data without touching source files. */
+/** Preview and optionally remove CoBun-owned data without touching source files. */
 export async function runClean(
   cwd: string,
   rawOptions: CleanCommandOptions,
@@ -84,7 +84,7 @@ export async function runClean(
     }
     const confirm = dependencies.confirm ?? confirmDeletion;
     confirmed = await confirm(
-      "Type DELETE to permanently remove the listed Orbit data: ",
+      "Type DELETE to permanently remove the listed CoBun data: ",
     );
   }
 
@@ -96,7 +96,7 @@ export async function runClean(
   const userTarget = plan.targets.find((target) => target.scopes.includes("user"));
   if (userTarget?.exists) {
     const purgeUserCredentials = dependencies.purgeUserCredentials
-      ?? ((orbitDirectory: string) => new CredentialsManager({ orbitDir: orbitDirectory }).purge());
+      ?? ((cobunDirectory: string) => new CredentialsManager({ cobunDir: cobunDirectory }).purge());
     purgeUserCredentials(userTarget.path);
   }
 
@@ -113,7 +113,7 @@ export async function runClean(
   } else {
     write(
       picocolors.green(
-        `✔ Removed ${result.removed.length} Orbit data director${
+        `✔ Removed ${result.removed.length} CoBun data director${
           result.removed.length === 1 ? "y" : "ies"
         }.`,
       ),
@@ -152,7 +152,7 @@ function printCleanupPlan(
   }
   write(
     picocolors.gray(
-      "\nOnly .orbit data directories are included. Project source, ORBIT.md, and orbit.config.yaml are preserved.",
+      "\nOnly .cobun data directories are included. Project source, COBUN.md, and cobun.config.yaml are preserved.",
     ),
   );
 }

@@ -1,21 +1,22 @@
+import { dataPath, dataRelativePath } from "@cobun-oven/shared";
 import { createHash } from "crypto";
 import path from "path";
 import {
   DEFAULT_AGENT_MAX_ITERATIONS,
   MAX_AGENT_MAX_ITERATIONS,
-  type OrbitConfig,
-} from "@orbit-build/config";
-import type { ModelProvider, ReasoningEffort } from "@orbit-build/model-providers";
-import { PermissionEngine } from "@orbit-build/permissions";
+  type CoBunConfig,
+} from "@cobun-oven/config";
+import type { ModelProvider, ReasoningEffort } from "@cobun-oven/model-providers";
+import { PermissionEngine } from "@cobun-oven/permissions";
 import {
   CheckpointManager,
   RollbackManager,
   loadOrCreateCheckpointKey,
   type CheckpointManagerOptions,
-} from "@orbit-build/sandbox";
-import { ensurePrivateDirectory } from "@orbit-build/shared";
-import { ContextPackBuilder } from "@orbit-build/context-engine";
-import { SessionManager, type TaskPlanItem } from "@orbit-build/session";
+} from "@cobun-oven/sandbox";
+import { ensurePrivateDirectory } from "@cobun-oven/shared";
+import { ContextPackBuilder } from "@cobun-oven/context-engine";
+import { SessionManager, type TaskPlanItem } from "@cobun-oven/session";
 import {
   BackgroundTaskRuntime,
   createDefaultToolRegistry,
@@ -23,7 +24,7 @@ import {
   type ToolRegistry,
   type ToolRuntimeServices,
   type ToolTaskPlanUpdate,
-} from "@orbit-build/tools";
+} from "@cobun-oven/tools";
 import { ProjectMemoryStore } from "../memory/ProjectMemoryStore.js";
 import { VerificationContractManager } from "../verification/VerificationContractManager.js";
 import { eventBus } from "../events/EventBus.js";
@@ -32,13 +33,15 @@ import { VOLATILE_CONTEXT_MESSAGE_KIND } from "./MessageBuilder.js";
 import { StepRunner } from "./StepRunner.js";
 
 /** Durable session directory for orchestrated children, separate from chats. */
-export const ORCHESTRATED_AGENT_SESSION_PATH = ".orbit/agent-sessions";
+export const ORCHESTRATED_AGENT_SESSION_PATH = ".cobun/agent-sessions";
 
 import type { SharedUsageBudget } from "./SessionUsageLedger.js";
 
 export interface AgentLoopOptions {
   /** Shared admission pool; orchestrated children always create fresh sessions. */
   sharedBudget?: SharedUsageBudget;
+  /** General conversations have no project tools, hooks, or code context. */
+  workspaceMode?: "chat" | "task";
   modelOverride?: string;
   /** Optional profile-level reasoning preference, normalized per model family. */
   thinkingEffort?: ReasoningEffort;
@@ -51,7 +54,7 @@ export interface AgentLoopOptions {
   /** Keep explicit project memory out of the model context for this run. */
   memoryMode?: "project" | "none";
   /** Profile-owned lifecycle hooks, merged before global hooks. */
-  profileHooks?: NonNullable<OrbitConfig["hooks"]["lifecycle"]>;
+  profileHooks?: NonNullable<CoBunConfig["hooks"]["lifecycle"]>;
   /** Named MCP servers allowed for this profile; omitted means all servers. */
   mcpServers?: string[];
   disableMcp?: boolean;
@@ -107,7 +110,7 @@ export interface AgentSessionBootstrapResult {
  */
 export function initializeAgentSession(
   cwd: string,
-  config: OrbitConfig,
+  config: CoBunConfig,
   provider: ModelProvider,
   task: string,
   options: AgentLoopOptions = {},
@@ -118,21 +121,24 @@ export function initializeAgentSession(
   const sessionPath = options.sessionStorage?.path
     ?? (config.session.store === "jsonl"
       ? config.session.path
-      : ".orbit/sessions");
+      : ".cobun/sessions");
   // Lock the workspace state root to the current user before anything writes
   // under it. Windows ACL inheritance then covers sessions, checkpoints,
   // caches, and memory without per-file work.
-  ensurePrivateDirectory(path.join(cwd, ".orbit"));
+  ensurePrivateDirectory(dataPath(cwd));
   if (sessionWorkspaceRoot !== path.resolve(cwd)) {
-    ensurePrivateDirectory(path.join(sessionWorkspaceRoot, ".orbit"));
+    ensurePrivateDirectory(dataPath(sessionWorkspaceRoot));
   }
-  const sessionManager = new SessionManager(sessionWorkspaceRoot, sessionPath);
+  const sessionManager = new SessionManager(
+    sessionWorkspaceRoot,
+    dataRelativePath(sessionWorkspaceRoot, sessionPath),
+  );
   let startedNewSession = false;
   let session = options.sessionId
     ? sessionManager.resumeSession(options.sessionId)
     : undefined;
   if (!session && options.sessionId && options.requireSession) {
-    throw new Error(`Orbit session not found: ${options.sessionId}`);
+    throw new Error(`CoBun session not found: ${options.sessionId}`);
   }
   if (!session) {
     session = sessionManager.startNewSession(
@@ -241,7 +247,7 @@ export function initializeAgentSession(
 export function createSessionCheckpointManager(
   cwd: string,
   sessionId: string,
-  config: OrbitConfig,
+  config: CoBunConfig,
   keyProvider: NonNullable<
     CheckpointManagerOptions["keyProvider"]
   > = loadOrCreateCheckpointKey,
@@ -302,7 +308,7 @@ function restoreSessionHistory(
     .join("");
 }
 
-export function resolveAgentMaxLoopAttempts(config: OrbitConfig): number {
+export function resolveAgentMaxLoopAttempts(config: CoBunConfig): number {
   const raw = config.agent?.maxIterations;
   if (!Number.isFinite(raw)) return DEFAULT_AGENT_MAX_ITERATIONS;
   return Math.max(1, Math.min(MAX_AGENT_MAX_ITERATIONS, Math.floor(raw)));

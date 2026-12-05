@@ -291,7 +291,7 @@ describe("SessionManager audit persistence", () => {
       inputTokens: 12,
     });
 
-    const sessionDir = join(tempDir, ".orbit", "sessions", session.id);
+    const sessionDir = join(tempDir, ".cobun", "sessions", session.id);
     const toolLog = readFileSync(join(sessionDir, "tool_calls.jsonl"), "utf8");
     expect(toolLog).not.toContain("plain-nested-key");
     expect(toolLog).not.toContain("top-secret-token");
@@ -371,7 +371,7 @@ describe("SessionManager audit persistence", () => {
     ).not.toThrow();
 
     const toolLog = readFileSync(
-      join(tempDir, ".orbit", "sessions", session.id, "tool_calls.jsonl"),
+      join(tempDir, ".cobun", "sessions", session.id, "tool_calls.jsonl"),
       "utf8",
     );
     const record = ToolCallRecordSchema.parse(
@@ -453,12 +453,12 @@ describe("SessionManager audit persistence", () => {
   });
 
   it("honors a workspace-safe custom session root", () => {
-    const manager = new SessionManager(tempDir, ".orbit/custom-sessions");
+    const manager = new SessionManager(tempDir, ".cobun/custom-sessions");
     const session = manager.startNewSession("deepseek", "deepseek-flash");
 
     expect(
       existsSync(
-        join(tempDir, ".orbit", "custom-sessions", session.id, "session.json"),
+        join(tempDir, ".cobun", "custom-sessions", session.id, "session.json"),
       ),
     ).toBe(true);
   });

@@ -17,7 +17,7 @@ describe("TuiPromptView", () => {
     );
     expect(output).toContain("*".repeat("private-value".length));
     expect(output).not.toContain("private-value");
-    expect(output).toContain("Orbit Input");
+    expect(output).toContain("CoBun Input");
     expect(output).toContain("°_°");
   });
 
@@ -37,7 +37,7 @@ describe("TuiPromptView", () => {
       ),
     );
 
-    expect(output).toContain("Orbit 选择");
+    expect(output).toContain("CoBun 选择");
     expect(output).toContain("选择");
     expect(output).toContain("/\\ /\\");
     expect(output).toContain("°_°");

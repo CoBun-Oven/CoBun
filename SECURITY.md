@@ -7,7 +7,7 @@ GitHub **Security** tab using a private vulnerability report. Do not open a
 public issue for credentials exposure, workspace-boundary bypasses, command
 execution flaws, authentication weaknesses, or other exploitable behavior.
 
-Include the affected Orbit version, operating system, a minimal reproduction,
+Include the affected CoBun version, operating system, a minimal reproduction,
 the expected security boundary, and the observed impact. Remove API keys,
 customer source code, session histories, and other private data before
 submitting evidence.
@@ -26,7 +26,7 @@ for evaluation and are not supported production releases.
 
 ## Security model
 
-Orbit is local-first, but it can execute commands, modify workspace files, and
+CoBun is local-first, but it can execute commands, modify workspace files, and
 send selected context to configured model or search providers. Keep permission
 mode appropriate to the workspace, review approval prompts, use least-privilege
 provider credentials, and never expose the local Web UI authentication token.

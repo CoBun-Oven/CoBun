@@ -1,10 +1,10 @@
-import { ConfigLoader, type OrbitConfig } from "@orbit-build/config";
+import { ConfigLoader, type CoBunConfig } from "@cobun-oven/config";
 import picocolors from "picocolors";
 import { createHash, randomUUID } from "crypto";
 import { resolve } from "path";
 import { z } from "zod";
-import type { ModelProvider, OrbitMessage } from "@orbit-build/model-providers";
-import { redactSecrets } from "@orbit-build/shared";
+import type { ModelProvider, CoBunMessage } from "@cobun-oven/model-providers";
+import { redactSecrets } from "@cobun-oven/shared";
 import { createProviderFromConfig } from "../runtime/ProviderFactory.js";
 import {
   benchmarkPromptHash,
@@ -33,7 +33,7 @@ const BenchOptionsSchema = z.object({
 
 export type BenchOptions = z.infer<typeof BenchOptionsSchema>;
 
-/** Validates the local and inherited Commander options used by `orbit bench`. */
+/** Validates the local and inherited Commander options used by `cobun bench`. */
 export function parseBenchOptions(value: unknown): BenchOptions {
   return BenchOptionsSchema.parse(value);
 }
@@ -206,7 +206,7 @@ export function buildCacheProfilePrompt(
   instruction?: string,
 ): string {
   const stablePrefix = [
-    "Orbit DeepSeek cache profile stable prefix.",
+    "CoBun DeepSeek cache profile stable prefix.",
     "This block is intentionally repeated to test provider-side context caching.",
     "Keep this prefix byte-stable across benchmark rounds.",
   ].join(" ");
@@ -224,9 +224,9 @@ export function buildCacheProfilePrompt(
 export function buildCacheProfileMessages(
   prompt: string,
   continuationRound = 0,
-): OrbitMessage[] {
+): CoBunMessage[] {
   const createdAt = "2026-01-01T00:00:00.000Z";
-  const messages: OrbitMessage[] = [
+  const messages: CoBunMessage[] = [
     {
       id: "cache-profile-user-0",
       role: "user",
@@ -328,7 +328,7 @@ function printBenchResult(
   index: number,
 ): void {
   const suffix = index > 1 ? ` #${index}` : "";
-  console.log(picocolors.bold(`Orbit Bench${suffix}`));
+  console.log(picocolors.bold(`CoBun Bench${suffix}`));
   console.log(`Provider: ${picocolors.cyan(result.providerId)}`);
   console.log(`Model: ${picocolors.cyan(result.model)}`);
   console.log(`First model delta: ${result.firstDeltaMs ?? "n/a"}ms`);
@@ -490,7 +490,7 @@ export async function runBench(
   ) {
     throw new Error("--min-cache-hit requires --cache-profile.");
   }
-  const overrides: Partial<OrbitConfig> | undefined = options.provider
+  const overrides: Partial<CoBunConfig> | undefined = options.provider
     ? { provider: { default: options.provider } }
     : undefined;
   const config = ConfigLoader.loadSync(cwd, overrides);
@@ -505,7 +505,7 @@ export async function runBench(
   const prompt = options.cacheProfile
     ? buildCacheProfilePrompt(randomUUID(), options.prompt)
     : options.prompt
-      || "Reply with one concise sentence explaining what Orbit is.";
+      || "Reply with one concise sentence explaining what CoBun is.";
   const repeat = options.cacheProfile
     ? Math.max(3, clampRepeat(options.repeat))
     : clampRepeat(options.repeat);

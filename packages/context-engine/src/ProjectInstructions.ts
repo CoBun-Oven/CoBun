@@ -3,19 +3,20 @@ import {
   readBoundedRegularFile,
   resolveSafePath,
   truncateTextToTokenBudget,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 /** Maximum combined bytes that may enter one model context pack. */
 export const PROJECT_INSTRUCTIONS_MAX_BYTES = 1024 * 1024;
 
 /**
- * Ordered instruction conventions understood by Orbit.
+ * Ordered instruction conventions understood by CoBun.
  *
- * Orbit-specific guidance is listed first, followed by compatible agent
+ * CoBun-specific guidance is listed first, followed by compatible agent
  * conventions. Keeping the order explicit makes the resulting prompt
  * deterministic when a workspace contains more than one instruction file.
  */
 export const PROJECT_INSTRUCTION_CANDIDATES = [
+  "COBUN.md",
   "ORBIT.md",
   ".agents/AGENTS.md",
   "AGENTS.md",
@@ -27,6 +28,7 @@ export const PROJECT_INSTRUCTION_CANDIDATES = [
 ] as const;
 
 const SCOPED_INSTRUCTION_CANDIDATES = [
+  "COBUN.md",
   "ORBIT.md",
   ".agents/AGENTS.md",
   "AGENTS.md",
@@ -120,6 +122,12 @@ function readInstructionSources(
     const normalized = relativePath.replace(/\\/g, "/").toLowerCase();
     if (seen.has(normalized)) continue;
     seen.add(normalized);
+    if (
+      normalized.endsWith("orbit.md") && seen.has(normalized.replace(/orbit\.md$/, "cobun.md"))
+      && sources.some((source) =>
+        source.path.toLowerCase() === normalized.replace(/orbit\.md$/, "cobun.md")
+      )
+    ) continue;
     const path = join(cwd, ...relativePath.split("/"));
     try {
       const content = readBoundedRegularFile(
@@ -146,7 +154,7 @@ function renderInstructionSources(
   const rendered = sources
     .map(({ path, content }) => {
       const normalized = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-      return `## Orbit instruction source: ${path}\n${normalized.trim()}`;
+      return `## CoBun instruction source: ${path}\n${normalized.trim()}`;
     })
     .join("\n\n");
   // Headers are tiny, but the final guard keeps future convention additions

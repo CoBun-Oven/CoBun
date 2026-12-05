@@ -1,4 +1,4 @@
-# Orbit Web UI runtime
+# CoBun Web UI runtime
 
 This directory owns the loopback Web UI launched by the interactive `/webui`
 command. Keep browser code here so terminal orchestration in the parent

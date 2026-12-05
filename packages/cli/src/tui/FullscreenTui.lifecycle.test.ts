@@ -1,4 +1,4 @@
-import { ConfigSchema } from "@orbit-build/config";
+import { ConfigSchema } from "@cobun-oven/config";
 import readline from "readline";
 import {
   afterEach,
@@ -126,7 +126,7 @@ describe("FullscreenTui lifecycle", () => {
       .mockImplementation(() => undefined);
 
     tui.isActive = true;
-    tui.addSystemMessage("✔ Orbit Web UI started", false, {
+    tui.addSystemMessage("✔ CoBun Web UI started", false, {
       label: "http://127.0.0.1:6047/",
       url: "http://127.0.0.1:6047/#token=secret",
     });
@@ -134,7 +134,7 @@ describe("FullscreenTui lifecycle", () => {
     expect((tui as unknown as { history: unknown[] }).history).toEqual([
       {
         role: "system",
-        text: "✔ Orbit Web UI started",
+        text: "✔ CoBun Web UI started",
         actionLink: {
           label: "http://127.0.0.1:6047/",
           url: "http://127.0.0.1:6047/#token=secret",
@@ -156,7 +156,7 @@ describe("FullscreenTui lifecycle", () => {
       [
         {
           role: "system",
-          text: "✔ Orbit Web UI started",
+          text: "✔ CoBun Web UI started",
           actionLink: {
             label: "http://127.0.0.1:6047/",
             url: "http://127.0.0.1:6047/#token=secret",
@@ -166,7 +166,7 @@ describe("FullscreenTui lifecycle", () => {
       { prefixUnknown: false, preserveBlank: true },
     );
     expect(stripAnsiCodes(line || "")).toBe(
-      "completed http://127.0.0.1:6047/ · Orbit Web UI started",
+      "completed http://127.0.0.1:6047/ · CoBun Web UI started",
     );
     expect(line).toContain("\x1b]8;;http://127.0.0.1:6047/#token=secret\x07");
     expect(render).toHaveBeenCalledOnce();
@@ -268,7 +268,7 @@ describe("FullscreenTui lifecycle", () => {
     expect(internals.history[0]?.thoughtTime).toBeUndefined();
   });
 
-  it("preserves the Orbit cat mascot in the full-screen header", () => {
+  it("preserves the CoBun cat mascot in the full-screen header", () => {
     const output: string[] = [];
     process.stdout.write = vi.fn((chunk: string | Uint8Array) => {
       output.push(String(chunk));
@@ -282,7 +282,7 @@ describe("FullscreenTui lifecycle", () => {
         modified: number;
         deleted: number;
       };
-      getOrbitUpdateAvailable: () => boolean;
+      getCoBunUpdateAvailable: () => boolean;
     };
     vi.spyOn(internals, "getGitSummary").mockReturnValue({
       branch: "main",
@@ -290,7 +290,7 @@ describe("FullscreenTui lifecycle", () => {
       modified: 0,
       deleted: 0,
     });
-    vi.spyOn(internals, "getOrbitUpdateAvailable").mockReturnValue(false);
+    vi.spyOn(internals, "getCoBunUpdateAvailable").mockReturnValue(false);
 
     tui.isActive = true;
     tui.render(true);
@@ -302,23 +302,23 @@ describe("FullscreenTui lifecycle", () => {
     expect(plain).toContain("♥");
   });
 
-  it("checks the Orbit release once and marks the heart for blinking", async () => {
-    const checkOrbitUpdate = vi.fn().mockResolvedValue(true);
+  it("checks the CoBun release once and marks the heart for blinking", async () => {
+    const checkCoBunUpdate = vi.fn().mockResolvedValue(true);
     const tui = new FullscreenTui(
       "C:/repo",
       "deepseek-flash",
       "v0.1.6",
       undefined,
-      { checkOrbitUpdate },
+      { checkCoBunUpdate },
     );
     const internals = tui as unknown as {
-      getOrbitUpdateAvailable: () => boolean;
+      getCoBunUpdateAvailable: () => boolean;
     };
 
-    expect(internals.getOrbitUpdateAvailable()).toBe(false);
-    await vi.waitFor(() => expect(internals.getOrbitUpdateAvailable()).toBe(true));
-    expect(checkOrbitUpdate).toHaveBeenCalledOnce();
-    expect(checkOrbitUpdate).toHaveBeenCalledWith("0.1.6");
+    expect(internals.getCoBunUpdateAvailable()).toBe(false);
+    await vi.waitFor(() => expect(internals.getCoBunUpdateAvailable()).toBe(true));
+    expect(checkCoBunUpdate).toHaveBeenCalledOnce();
+    expect(checkCoBunUpdate).toHaveBeenCalledWith("0.1.6");
   });
 
   it("renders the update heart with the terminal blink attribute", () => {
@@ -335,7 +335,7 @@ describe("FullscreenTui lifecycle", () => {
         modified: number;
         deleted: number;
       };
-      getOrbitUpdateAvailable: () => boolean;
+      getCoBunUpdateAvailable: () => boolean;
     };
     vi.spyOn(internals, "getGitSummary").mockReturnValue({
       branch: "main",
@@ -343,7 +343,7 @@ describe("FullscreenTui lifecycle", () => {
       modified: 0,
       deleted: 0,
     });
-    vi.spyOn(internals, "getOrbitUpdateAvailable").mockReturnValue(true);
+    vi.spyOn(internals, "getCoBunUpdateAvailable").mockReturnValue(true);
 
     tui.isActive = true;
     tui.render(true);
@@ -374,8 +374,8 @@ describe("FullscreenTui lifecycle", () => {
       deleted: 0,
     });
 
-    tui.setOrbitRestartRequired(true);
-    tui.setOrbitUpdateAvailable(true);
+    tui.setCoBunRestartRequired(true);
+    tui.setCoBunUpdateAvailable(true);
     tui.isActive = true;
     tui.render(true);
 

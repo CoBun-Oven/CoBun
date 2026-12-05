@@ -3,7 +3,7 @@ import type {
   TuiPromptConfig,
   TuiPromptResult,
   TuiPromptType,
-} from "@orbit-build/tui";
+} from "@cobun-oven/tui";
 import {
   filterPromptOptionIndices,
   nextCodePointIndex,
@@ -12,7 +12,7 @@ import {
   previousWordIndex,
 } from "./TuiInputHelpers.js";
 
-export type { TuiPromptConfig, TuiPromptResult } from "@orbit-build/tui";
+export type { TuiPromptConfig, TuiPromptResult } from "@cobun-oven/tui";
 
 export interface TuiPromptState {
   type: TuiPromptType;

@@ -8,8 +8,8 @@ import {
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { ConfigSchema } from "@orbit-build/config";
-import { parseWebUiArgs, startOrbitWebUi, stopOrbitWebUi } from "./WebUiServer.js";
+import { ConfigSchema } from "@cobun-oven/config";
+import { parseWebUiArgs, startCoBunWebUi, stopCoBunWebUi } from "./WebUiServer.js";
 import { WEB_UI_CLIENT_SCRIPT } from "./WebUiClient.js";
 import { renderWebUiPage } from "./WebUiPage.js";
 import { sanitizeWebEventPayload } from "./WebUiSecurity.js";
@@ -113,7 +113,7 @@ async function readSseEvent(
 
 describe("WebUiServer", () => {
   afterEach(async () => {
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
   });
 
   it("opens by default and respects explicit browser launch flags", () => {
@@ -168,10 +168,10 @@ describe("WebUiServer", () => {
     expect(traditionalPage).toContain("接下來想做什麼？");
     expect(traditionalPage).toContain("授予完整 Full Access？");
     expect(traditionalPage).toContain('data-language-value="zh-TW"');
-    expect(localizedPage).toContain('class="orbit-mark brand-mark"');
-    expect(localizedPage).toContain('class="orbit-cat-head"');
-    expect(localizedPage).toContain('id="orbitAvatarTemplate"');
-    expect(localizedPage).toContain('class="orbit-mark message-mark"');
+    expect(localizedPage).toContain('class="cobun-mark brand-mark"');
+    expect(localizedPage).toContain('class="cobun-cat-head"');
+    expect(localizedPage).toContain('id="cobunAvatarTemplate"');
+    expect(localizedPage).toContain('class="cobun-mark message-mark"');
     expect(localizedPage).toContain(
       'id="sidebarCollapseButton" type="button" aria-label="收起导航"',
     );
@@ -215,7 +215,7 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain('id="archiveToggle"');
     expect(localizedPage).toContain('id="sessionDeleteDialog"');
     expect(localizedPage).toContain(
-      'rel="icon" type="image/svg+xml" href="/assets/orbit-mark.svg"',
+      'rel="icon" type="image/svg+xml" href="/assets/cobun-mark.svg"',
     );
     expect(localizedPage).toContain('id="emptyComposerSlot"');
     expect(localizedPage).toContain('id="contextPicker"');
@@ -315,7 +315,7 @@ describe("WebUiServer", () => {
   it("creates versioned Skills and local workflows through the authenticated API", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-capability-"));
     try {
-      const handle = await startOrbitWebUi({
+      const handle = await startCoBunWebUi({
         cwd,
         config: ConfigSchema.parse({
           skills: { directories: [".agents/skills"] },
@@ -428,9 +428,9 @@ describe("WebUiServer", () => {
       expect(undiscoverableScopeResponse.status).toBe(400);
       expect(await undiscoverableScopeResponse.json()).toMatchObject({
         ok: false,
-        message: expect.stringContaining(".orbit/skills"),
+        message: expect.stringContaining(".cobun/skills"),
       });
-      expect(existsSync(join(cwd, ".orbit", "skills", "hidden-local"))).toBe(
+      expect(existsSync(join(cwd, ".cobun", "skills", "hidden-local"))).toBe(
         false,
       );
       for (const directory of ["agents", "references", "scripts", "assets"]) {
@@ -444,7 +444,7 @@ describe("WebUiServer", () => {
         message: expect.stringContaining("missing-skill"),
       });
       expect(
-        existsSync(join(cwd, ".orbit", "commands", "broken-draft.md")),
+        existsSync(join(cwd, ".cobun", "commands", "broken-draft.md")),
       ).toBe(false);
       expect(workflowResponse.status).toBe(201);
       expect(catalog.skills).toEqual([
@@ -458,10 +458,10 @@ describe("WebUiServer", () => {
       ]);
       expect(refreshedCompletions.commands).toContain("/mcm-draft");
       expect(
-        readFileSync(join(cwd, ".orbit", "commands", "mcm-draft.md"), "utf8"),
+        readFileSync(join(cwd, ".cobun", "commands", "mcm-draft.md"), "utf8"),
       ).toContain("Use $data-review.");
       expect(
-        readFileSync(join(cwd, ".orbit", "commands", "mcm-draft.md"), "utf8"),
+        readFileSync(join(cwd, ".cobun", "commands", "mcm-draft.md"), "utf8"),
       ).toContain("argument-hint: <problem.pdf> <data.csv>");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -472,17 +472,17 @@ describe("WebUiServer", () => {
     const cwd = mkdtempSync(join(tmpdir(), "orbit-webui-files-"));
     mkdirSync(join(cwd, "src", "runtime"), { recursive: true });
     mkdirSync(join(cwd, "node_modules", "private"), { recursive: true });
-    mkdirSync(join(cwd, ".orbit", "commands"), { recursive: true });
+    mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
     writeFileSync(join(cwd, "src", "index.ts"), "export {};\n");
     writeFileSync(join(cwd, "src", "runtime", "indexer.ts"), "export {};\n");
     writeFileSync(join(cwd, "node_modules", "private", "index.ts"), "hidden\n");
     writeFileSync(
-      join(cwd, ".orbit", "commands", "release-review.md"),
+      join(cwd, ".cobun", "commands", "release-review.md"),
       "---\ndescription: Review the pending release\nargument-hint: <scope>\n---\nReview this release: $ARGUMENTS\n",
     );
 
     try {
-      const handle = await startOrbitWebUi({
+      const handle = await startCoBunWebUi({
         cwd,
         port: 0,
         open: true,
@@ -535,7 +535,7 @@ describe("WebUiServer", () => {
   });
 
   it("enforces one consistent pending attachment capacity", async () => {
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: process.cwd(),
       config: ConfigSchema.parse({}),
       port: 0,
@@ -623,12 +623,12 @@ describe("WebUiServer", () => {
     ).toBeUndefined();
   });
 
-  it("serves the Orbit graphical page and status API", async () => {
+  it("serves the CoBun graphical page and status API", async () => {
     const submitted: string[] = [];
     const patches: unknown[] = [];
     const sessionActions: unknown[] = [];
     const approvalDecisions: unknown[] = [];
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({
@@ -746,9 +746,9 @@ describe("WebUiServer", () => {
 
     const htmlResponse = await fetch(handle.url);
     const html = await htmlResponse.text();
-    const css = await fetch(`${baseUrl}assets/orbit.css`).then((response) => response.text());
-    const script = await fetch(`${baseUrl}assets/orbit.js`).then((response) => response.text());
-    const faviconResponse = await fetch(`${baseUrl}assets/orbit-mark.svg`);
+    const css = await fetch(`${baseUrl}assets/cobun.css`).then((response) => response.text());
+    const script = await fetch(`${baseUrl}assets/cobun.js`).then((response) => response.text());
+    const faviconResponse = await fetch(`${baseUrl}assets/cobun-mark.svg`);
     const favicon = await faviconResponse.text();
     const status = await fetch(`${baseUrl}api/status`, {
       headers: authHeaders,
@@ -830,8 +830,8 @@ describe("WebUiServer", () => {
     expect(html).toContain('id="exportCapabilityCatalog"');
     expect(html).toContain('id="activityFilters"');
     expect(html).toContain('id="changeFilter"');
-    expect(html).toContain("/assets/orbit.css");
-    expect(html).toContain("/assets/orbit.js");
+    expect(html).toContain("/assets/cobun.css");
+    expect(html).toContain("/assets/cobun.js");
     expect(html).not.toContain("<style>");
     expect(html).not.toContain("<script>");
     expect(css).toContain(".composer-dock");
@@ -1022,7 +1022,7 @@ describe("WebUiServer", () => {
   it("rejects concurrent turns and supports cancellation", async () => {
     let finishTurn: (() => void) | undefined;
     const cancelled: string[] = [];
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1087,7 +1087,7 @@ describe("WebUiServer", () => {
   it("validates and forwards shared input queue mutations while a turn is active", async () => {
     const deferred = createDeferred<{ ok: boolean }>();
     const updateInputQueue = vi.fn(() => ({ ok: true }));
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1184,7 +1184,7 @@ describe("WebUiServer", () => {
 
   it("validates and forwards targeted agent steering", async () => {
     const controlAgent = vi.fn(() => ({ ok: true }));
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1273,7 +1273,7 @@ describe("WebUiServer", () => {
           url: "http://127.0.0.1:6123/#token=abcdefghijklmnopqrstuvwxyz123456",
         }
     );
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1346,7 +1346,7 @@ describe("WebUiServer", () => {
   it("serializes project actions at the server boundary", async () => {
     const firstResult = createDeferred<{ ok: boolean; path?: string }>();
     const openProject = vi.fn(async () => firstResult.promise);
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1380,7 +1380,7 @@ describe("WebUiServer", () => {
 
   it("forwards cancellation for a turn owned by another local surface", async () => {
     const cancelPrompt = vi.fn(() => ({ ok: true }));
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1402,7 +1402,7 @@ describe("WebUiServer", () => {
   });
 
   it("redacts failed turn messages before broadcasting them", async () => {
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1436,7 +1436,7 @@ describe("WebUiServer", () => {
   it("starts only validated Mission Control task recipes and serializes them", async () => {
     const taskResult = createDeferred<{ ok: boolean }>();
     const startTask = vi.fn(async () => taskResult.promise);
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1493,7 +1493,7 @@ describe("WebUiServer", () => {
   });
 
   it("keeps the event stream available when a browser cannot retain its cookie", async () => {
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1520,10 +1520,10 @@ describe("WebUiServer", () => {
       port: 0,
       config: ConfigSchema.parse({}),
     };
-    const first = await startOrbitWebUi(options);
+    const first = await startCoBunWebUi(options);
     await first.close();
 
-    const second = await startOrbitWebUi(options);
+    const second = await startCoBunWebUi(options);
 
     expect(second).not.toBe(first);
     await expect(
@@ -1532,12 +1532,12 @@ describe("WebUiServer", () => {
   });
 
   it("reuses a matching listener while replacing its request options", async () => {
-    const first = await startOrbitWebUi({
+    const first = await startCoBunWebUi({
       cwd: "D:/repo-before",
       port: 0,
       config: ConfigSchema.parse({}),
     });
-    const second = await startOrbitWebUi({
+    const second = await startCoBunWebUi({
       cwd: "D:/repo-after",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1559,7 +1559,7 @@ describe("WebUiServer", () => {
     let firstPromptReturned = false;
     let secondPromptReturned = false;
 
-    const firstHandle = await startOrbitWebUi({
+    const firstHandle = await startCoBunWebUi({
       cwd: "D:/repo-a",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1582,9 +1582,9 @@ describe("WebUiServer", () => {
     });
     expect(firstChat.status).toBe(202);
 
-    await stopOrbitWebUi();
+    await stopCoBunWebUi();
 
-    const secondHandle = await startOrbitWebUi({
+    const secondHandle = await startCoBunWebUi({
       cwd: "D:/repo-b",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1659,7 +1659,7 @@ describe("WebUiServer", () => {
       attachments?: Array<{ name: string; data: string }>;
     }> = [];
     const reviewActions: unknown[] = [];
-    const handle = await startOrbitWebUi({
+    const handle = await startCoBunWebUi({
       cwd: "D:/repo",
       port: 0,
       config: ConfigSchema.parse({}),

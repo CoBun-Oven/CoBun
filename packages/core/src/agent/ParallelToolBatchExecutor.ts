@@ -1,14 +1,14 @@
-import type { OrbitConfig } from "@orbit-build/config";
-import type { OrbitContentBlock, OrbitToolCall } from "@orbit-build/model-providers";
-import type { PermissionEngine } from "@orbit-build/permissions";
-import type { SessionManager } from "@orbit-build/session";
+import type { CoBunConfig } from "@cobun-oven/config";
+import type { CoBunContentBlock, CoBunToolCall } from "@cobun-oven/model-providers";
+import type { PermissionEngine } from "@cobun-oven/permissions";
+import type { SessionManager } from "@cobun-oven/session";
 import {
   isParallelTool,
-  type OrbitTool,
+  type CoBunTool,
   type ToolRegistry,
   type ToolResult,
-} from "@orbit-build/tools";
-import { redactSecrets, redactSensitiveValue } from "@orbit-build/shared";
+} from "@cobun-oven/tools";
+import { redactSecrets, redactSensitiveValue } from "@cobun-oven/shared";
 import picocolors from "picocolors";
 import { eventBus } from "../events/EventBus.js";
 import type { UserInteraction } from "./AgentInteraction.js";
@@ -24,14 +24,14 @@ import {
 const MAX_PARALLEL_TOOL_CALLS = 4;
 
 export interface ParallelToolBatchOptions {
-  toolCalls: OrbitToolCall[];
+  toolCalls: CoBunToolCall[];
   protocolErrors: ReadonlyMap<string, string>;
   finalResponseLocked: boolean;
   abortSignal?: AbortSignal;
   registry: ToolRegistry;
-  getAdmittedTool?: (name: string) => OrbitTool | undefined;
+  getAdmittedTool?: (name: string) => CoBunTool | undefined;
   permissionEngine: PermissionEngine;
-  hooks: OrbitConfig["hooks"];
+  hooks: CoBunConfig["hooks"];
   sessionId: string;
   attempt: number;
   stepRunner: Pick<StepRunner, "run">;
@@ -40,14 +40,14 @@ export interface ParallelToolBatchOptions {
   progressGuard: LoopProgressGuard;
   sessionCostLabel: string;
   onResult?: (
-    call: OrbitToolCall,
+    call: CoBunToolCall,
     result: ToolResult,
-    block: OrbitContentBlock,
+    block: CoBunContentBlock,
   ) => void;
 }
 
 export interface ParallelToolBatchResult {
-  blocks: OrbitContentBlock[];
+  blocks: CoBunContentBlock[];
   interrupted: boolean;
 }
 
@@ -69,8 +69,8 @@ export async function executeParallelToolBatch(
   }
 
   const prepared: Array<{
-    call: OrbitToolCall;
-    tool: OrbitTool<unknown, unknown>;
+    call: CoBunToolCall;
+    tool: CoBunTool<unknown, unknown>;
     input: unknown;
     startedAt: string;
   }> = [];
@@ -136,7 +136,7 @@ export async function executeParallelToolBatch(
   options.interaction.progress?.start(
     `Executing ${prepared.length} independent read tools... | Cost: ${options.sessionCostLabel}`,
   );
-  const blocks: OrbitContentBlock[] = [];
+  const blocks: CoBunContentBlock[] = [];
   try {
     for (
       let offset = 0;
@@ -166,7 +166,7 @@ export async function executeParallelToolBatch(
   function recordResult(
     item: (typeof prepared)[number],
     result: ToolResult,
-  ): OrbitContentBlock {
+  ): CoBunContentBlock {
     options.sessionManager.recordToolExecution(
       item.call.name,
       item.call,
@@ -205,7 +205,7 @@ export async function executeParallelToolBatch(
         repeatCount: guardNudge.repeatCount,
       });
     }
-    const block: OrbitContentBlock = {
+    const block: CoBunContentBlock = {
       type: "tool_result",
       toolResult: {
         toolCallId: item.call.id,
@@ -227,7 +227,7 @@ export async function executeParallelToolBatch(
 }
 
 function hasApplicableToolHook(
-  hooks: OrbitConfig["hooks"],
+  hooks: CoBunConfig["hooks"],
   context: LifecycleHookContext,
 ): boolean {
   return (
@@ -267,7 +267,7 @@ function reportResult(
   );
 }
 
-export function summarizeToolArguments(toolCall: OrbitToolCall): string {
+export function summarizeToolArguments(toolCall: CoBunToolCall): string {
   let summary = toolCall.arguments;
   try {
     const parsed = JSON.parse(toolCall.arguments) as Record<string, unknown>;

@@ -41,7 +41,7 @@ jobs:
       - name: Verify the expected executable exists
         shell: pwsh
         run: |
-          $binary = Join-Path $PWD "build/windows-appcontainer-helper/Release/orbit-windows-sandbox-helper.exe"
+          $binary = Join-Path $PWD "build/windows-appcontainer-helper/Release/cobun-windows-sandbox-helper.exe"
           if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
             throw "Native helper build did not produce the expected executable."
           }
@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 30
     environment: npm-production
     env:
-      ORBIT_MAC_BROWSER_BUNDLE: ${{ github.workspace }}/output/mac-browser/CoBun Browser.app
+      COBUN_MAC_BROWSER_BUNDLE: ${{ github.workspace }}/output/mac-browser/CoBun Browser.app
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -81,9 +81,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name orbit-mac-browser --dir output/mac-browser
-          tar -xzf output/mac-browser/orbit-mac-browser.tar.gz -C output/mac-browser
-          test -x "$ORBIT_MAC_BROWSER_BUNDLE/Contents/MacOS/OrbitBrowser"
+          gh run download "$GITHUB_RUN_ID" --name cobun-mac-browser --dir output/mac-browser
+          tar -xzf output/mac-browser/cobun-mac-browser.tar.gz -C output/mac-browser
+          test -x "$COBUN_MAC_BROWSER_BUNDLE/Contents/MacOS/CoBunBrowser"
       - name: Install an OIDC-capable npm CLI
         run: npm install --global npm@11.18.0 && npm --version
       - run: pnpm install --frozen-lockfile

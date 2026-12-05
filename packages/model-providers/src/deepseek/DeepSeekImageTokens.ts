@@ -1,4 +1,4 @@
-import type { OrbitContentBlock } from "../types.js";
+import type { CoBunContentBlock } from "../types.js";
 
 const MAX_IMAGE_TOKENS = 1024;
 const MAX_HEADER_BYTES = 256 * 1024;
@@ -55,7 +55,7 @@ export function deepSeekImageTokens(width: number, height: number): number {
 
 /** Read bounded image headers only; unknown/truncated encodings retain the full allowance. */
 export function estimateDeepSeekImageTokens(
-  image: Extract<OrbitContentBlock, { type: "image" }>,
+  image: Extract<CoBunContentBlock, { type: "image" }>,
 ): number {
   const bytes = Buffer.from(
     image.data.slice(0, Math.ceil(MAX_HEADER_BYTES / 3) * 4),

@@ -1,5 +1,5 @@
 import { existsSync } from "fs";
-import { normalizePath, resolveSafePath } from "@orbit-build/shared";
+import { normalizePath, resolveSafePath } from "@cobun-oven/shared";
 import type { ToolContext, ToolReadRoot } from "../types.js";
 import { resolveToolPath } from "./toolPaths.js";
 

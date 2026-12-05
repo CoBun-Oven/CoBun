@@ -1,12 +1,12 @@
 import { describe, it, expect, mockTools as vi } from "../../../scripts/testing/support.mjs";
 import { PermissionEngine } from "./PermissionEngine.js";
-import { applyPermissionModePreset, ConfigSchema, OrbitConfig } from "@orbit-build/config";
+import { applyPermissionModePreset, ConfigSchema, CoBunConfig } from "@cobun-oven/config";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "fs";
 import fs from "fs";
 import os from "os";
 import path from "path";
 
-const mockConfig = (mode: "strict" | "normal" | "auto" | "plan"): OrbitConfig =>
+const mockConfig = (mode: "strict" | "normal" | "auto" | "plan"): CoBunConfig =>
   ConfigSchema.parse({
     schemaVersion: 1,
     name: "test",
@@ -44,7 +44,7 @@ const mockConfig = (mode: "strict" | "normal" | "auto" | "plan"): OrbitConfig =>
     session: { store: "sqlite", path: "foo.db" },
   });
 
-const fullAccessConfig = (): OrbitConfig => {
+const fullAccessConfig = (): CoBunConfig => {
   const config = mockConfig("normal");
   applyPermissionModePreset(config, "auto");
   return config;
@@ -131,15 +131,15 @@ describe("PermissionEngine tests", () => {
     const autoEngine = new PermissionEngine(autoConfig);
 
     expect(
-      normalEngine.evaluate("web_search", { query: "Orbit docs" }, "network")
+      normalEngine.evaluate("web_search", { query: "CoBun docs" }, "network")
         .action,
     ).toBe("ask");
     expect(
-      strictEngine.evaluate("web_search", { query: "Orbit docs" }, "network")
+      strictEngine.evaluate("web_search", { query: "CoBun docs" }, "network")
         .action,
     ).toBe("deny");
     expect(
-      autoEngine.evaluate("web_search", { query: "Orbit docs" }, "network")
+      autoEngine.evaluate("web_search", { query: "CoBun docs" }, "network")
         .action,
     ).toBe("allow");
   });
@@ -381,7 +381,7 @@ describe("bash path-boundary and protected-path enforcement", () => {
 
   it("allows active validated Skill roots without weakening other boundaries", () => {
     const engine = new PermissionEngine(autoConfig(), workspaceRoot);
-    const skillRoot = "/home/test/.orbit/skills/cumcm-draft";
+    const skillRoot = "/home/test/.cobun/skills/cumcm-draft";
     engine.setTrustedRoots([skillRoot]);
 
     expect(
@@ -471,13 +471,13 @@ describe("bash path-boundary and protected-path enforcement", () => {
         "C:\\workspace\\project",
       );
       engine.setTrustedRoots([
-        "C:\\Users\\Jiehu Wang\\.orbit\\skills\\cumcm-draft",
+        "C:\\Users\\Jiehu Wang\\.cobun\\skills\\cumcm-draft",
       ]);
 
       expect(
         engine.evaluate("bash", {
           command:
-            'python "/c/Users/Jiehu Wang/.orbit/skills/cumcm-draft/scripts/inspect_inputs.py" .',
+            'python "/c/Users/Jiehu Wang/.cobun/skills/cumcm-draft/scripts/inspect_inputs.py" .',
         }).action,
       ).toBe("allow");
       expect(

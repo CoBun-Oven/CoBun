@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { execa } from "execa";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, LogTruncator, redactSecrets } from "@orbit-build/shared";
-import { OrbitTool, ToolContext, ToolResult } from "../types.js";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, LogTruncator, redactSecrets } from "@cobun-oven/shared";
+import { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { buildToolChildEnvironment } from "../runtime/toolEnvironment.js";
 
 export const GitDiffInputSchema = z.object({
@@ -10,7 +10,7 @@ export const GitDiffInputSchema = z.object({
 
 export type GitDiffInput = z.infer<typeof GitDiffInputSchema>;
 
-export class GitDiffTool implements OrbitTool<GitDiffInput, string> {
+export class GitDiffTool implements CoBunTool<GitDiffInput, string> {
   name = "git_diff";
   description = "Show working tree diff or staged diff in the git repository.";
   inputSchema = GitDiffInputSchema;

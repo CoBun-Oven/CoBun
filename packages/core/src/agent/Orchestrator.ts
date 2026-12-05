@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import path from "path";
 import { existsSync, statSync } from "fs";
 import { z } from "zod";
@@ -5,11 +6,11 @@ import {
   getInstalledExtensionToolContributions,
   setInstalledExtensionToolContributions,
   type AgentProfile,
-  type OrbitConfig,
-} from "@orbit-build/config";
-import type { ModelProvider } from "@orbit-build/model-providers";
-import { WorktreeManager, type WorktreeSession } from "@orbit-build/sandbox";
-import { generateId, redactSecrets, replacePrivateFileAtomically } from "@orbit-build/shared";
+  type CoBunConfig,
+} from "@cobun-oven/config";
+import type { ModelProvider } from "@cobun-oven/model-providers";
+import { WorktreeManager, type WorktreeSession } from "@cobun-oven/sandbox";
+import { generateId, redactSecrets, replacePrivateFileAtomically } from "@cobun-oven/shared";
 import { eventBus } from "../events/EventBus.js";
 import { AgentLoop, type AgentLoopRunOutcome, type UserInteraction } from "./AgentLoop.js";
 import { ORCHESTRATED_AGENT_SESSION_PATH } from "./AgentSessionBootstrap.js";
@@ -20,7 +21,7 @@ import {
   type ParallelWorkPlan,
   type ParallelWriterTask,
 } from "./ParallelWorkPlan.js";
-import type { DurableAgentState } from "@orbit-build/session";
+import type { DurableAgentState } from "@cobun-oven/session";
 import { AgentRunTracker } from "./AgentRunTracker.js";
 import { SessionUsageLedger, type SharedUsageBudget } from "./SessionUsageLedger.js";
 import { resolveAgentTeam, type AgentReviewerPerspective } from "./AgentTeamPresets.js";
@@ -60,7 +61,7 @@ export class Orchestrator {
 
   constructor(
     private cwd: string,
-    private config: OrbitConfig,
+    private config: CoBunConfig,
     private provider: ModelProvider,
     private task: string,
     private interaction: UserInteraction,
@@ -325,7 +326,7 @@ export class Orchestrator {
       {
         modelOverride: this.profile?.model || this.config.models.planner,
         thinkingEffort: this.profile?.effort,
-        systemPromptOverride: `You are the Orbit Planner Agent.
+        systemPromptOverride: `You are the CoBun Planner Agent.
 Analyze the codebase and produce a bounded implementation plan. Do not modify files.
 Return ONLY one JSON object with this shape:
 {"summary":"shared architecture and acceptance criteria","tasks":[{"id":"short-id","task":"self-contained writer assignment","scopes":["workspace-relative/path"]}]}
@@ -391,7 +392,7 @@ Use 2-4 tasks only when their write scopes are provably disjoint and they can be
       `coder:${attempt}`,
       ["workspace"],
       0.45 / maxAttempts,
-      `You are the Orbit Coder Agent.
+      `You are the CoBun Coder Agent.
 Make precise changes in the current isolated workspace. Run focused verification when useful. Do not commit or merge.`,
     );
   }
@@ -417,7 +418,7 @@ Make precise changes in the current isolated workspace. Run focused verification
       `writer:${task.id}`,
       task.scopes,
       0.45 / plan.tasks.length,
-      `You are an Orbit parallel Writer Agent.
+      `You are an CoBun parallel Writer Agent.
 Work only in your assigned isolated worktree and only inside the declared write scopes. Read broader context when necessary, but never edit outside your ownership. Do not commit or merge.`,
       signal,
     );
@@ -753,7 +754,7 @@ Work only in your assigned isolated worktree and only inside the declared write 
       {
         modelOverride: this.config.models.reviewer,
         thinkingEffort: this.profile?.effort,
-        systemPromptOverride: `You are the Orbit Reviewer Agent.
+        systemPromptOverride: `You are the CoBun Reviewer Agent.
 Your assigned perspective is ${perspective}. ${instruction}
 Review the current workspace diff and run tests when useful. Do not edit files.
 Your final response must be one JSON object with this exact shape:
@@ -844,7 +845,7 @@ Use an empty findings array when there are no actionable findings. P0/P1 finding
     };
   }
 
-  private childConfig(fraction: number): OrbitConfig {
+  private childConfig(fraction: number): CoBunConfig {
     const config = {
       ...this.config,
       budgetLimit: this.config.budgetLimit * fraction,
@@ -915,9 +916,9 @@ Use an empty findings array when there are no actionable findings. P0/P1 finding
 
   private persistPlan(plan: string): void {
     try {
-      const planPath = path.join(this.cwd, ".orbit", "task.md");
+      const planPath = dataPath(this.cwd, "task.md");
       replacePrivateFileAtomically(planPath, plan);
-      this.interaction.showText("  ✔ Plan saved to .orbit/task.md");
+      this.interaction.showText("  ✔ Plan saved to .cobun/task.md");
     } catch (error: unknown) {
       this.interaction.showText(
         `  ⚠️ Failed to persist plan: ${errorMessage(error)}`,
@@ -988,7 +989,7 @@ function persistReviewArtifact(
   const safePerspective = perspective.replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 80) || "review";
   try {
     replacePrivateFileAtomically(
-      path.join(cwd, ".orbit", "reviews", `${safePerspective}.json`),
+      dataPath(cwd, "reviews", `${safePerspective}.json`),
       JSON.stringify(
         {
           schemaVersion: 1,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG } from "@orbit-build/config";
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import { resolveAgentTeam } from "./AgentTeamPresets.js";
 
 describe("resolveAgentTeam", () => {

@@ -26,9 +26,9 @@ describe("sanitized child process environment", () => {
         HTTP_PROXY: "https://user:password@proxy.example.com:443",
         DEEPSEEK_API_KEY: "private-key",
         AWS_SECRET_ACCESS_KEY: "private-aws-key",
-        ORBIT_PROVIDER_API_KEY: "private-provider-key",
+        COBUN_PROVIDER_API_KEY: "private-provider-key",
       },
-      extra: { ORBIT_FILE: "src/index.ts" },
+      extra: { COBUN_FILE: "src/index.ts" },
     });
 
     expect(environment).toMatchObject({
@@ -39,12 +39,12 @@ describe("sanitized child process environment", () => {
       JAVA_HOME: "C:\\Java",
       SAFE_BUILD_FLAG: "enabled",
       HTTPS_PROXY: "https://proxy.example.com:443",
-      ORBIT_FILE: "src/index.ts",
-      ORBIT_CHILD_PROCESS: "1",
+      COBUN_FILE: "src/index.ts",
+      COBUN_CHILD_PROCESS: "1",
     });
     expect(environment).not.toHaveProperty("DEEPSEEK_API_KEY");
     expect(environment).not.toHaveProperty("AWS_SECRET_ACCESS_KEY");
-    expect(environment).not.toHaveProperty("ORBIT_PROVIDER_API_KEY");
+    expect(environment).not.toHaveProperty("COBUN_PROVIDER_API_KEY");
     expect(environment).not.toHaveProperty("HTTP_PROXY");
   });
 
@@ -61,15 +61,15 @@ describe("sanitized child process environment", () => {
     const source = {
       PATH: "C:\\tools",
       DEEPSEEK_API_KEY: "private-key",
-      ORBIT_PROVIDER_API_KEY: "provider-key",
+      COBUN_PROVIDER_API_KEY: "provider-key",
     };
     const environment = buildInheritedChildEnvironment({ source });
 
     expect(environment).toMatchObject({
       PATH: "C:\\tools",
       DEEPSEEK_API_KEY: "private-key",
-      ORBIT_PROVIDER_API_KEY: "provider-key",
-      ORBIT_CHILD_PROCESS: "1",
+      COBUN_PROVIDER_API_KEY: "provider-key",
+      COBUN_CHILD_PROCESS: "1",
     });
     expect(environment).not.toBe(source);
   });

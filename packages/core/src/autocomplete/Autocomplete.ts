@@ -3,8 +3,8 @@ import {
   OpenAICompatibleProvider,
   OllamaProvider,
   type ModelProvider,
-} from "@orbit-build/model-providers";
-import type { OrbitConfig } from "@orbit-build/config";
+} from "@cobun-oven/model-providers";
+import type { CoBunConfig } from "@cobun-oven/config";
 
 function isOfficialDeepSeekUrl(value: string | undefined): boolean {
   if (!value) return false;
@@ -18,7 +18,7 @@ function isOfficialDeepSeekUrl(value: string | undefined): boolean {
 
 function getAutocompleteProvider(
   providerId: string,
-  config: OrbitConfig,
+  config: CoBunConfig,
 ): ModelProvider {
   const providerConfig = config.providers?.[providerId];
   if (!providerConfig) {
@@ -125,7 +125,7 @@ export class AutocompleteEngine {
   private debounceTimers = new Map<string, NodeJS.Timeout>();
   private debounceResolvers = new Map<string, (val: string) => void>();
   private providerCache = new WeakMap<
-    OrbitConfig,
+    CoBunConfig,
     Map<string, ModelProvider>
   >();
 
@@ -133,7 +133,7 @@ export class AutocompleteEngine {
 
   private getCachedProvider(
     providerId: string,
-    config: OrbitConfig,
+    config: CoBunConfig,
   ): ModelProvider {
     let providers = this.providerCache.get(config);
     if (!providers) {
@@ -153,7 +153,7 @@ export class AutocompleteEngine {
   public async autocomplete(
     prefix: string,
     suffix: string,
-    config: OrbitConfig,
+    config: CoBunConfig,
     windowId = "default",
   ): Promise<string> {
     if (!config.autocomplete?.enabled) {

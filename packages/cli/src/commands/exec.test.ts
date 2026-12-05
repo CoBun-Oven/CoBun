@@ -12,8 +12,8 @@ const preparedTurns: string[] = [];
 const runLimits: number[] = [];
 
 // Mock AgentLoop to avoid actual provider calls
-await mockModule(import.meta.resolve("@orbit-build/core"), async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@orbit-build/core")>();
+await mockModule(import.meta.resolve("@cobun-oven/core"), async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@cobun-oven/core")>();
 
   class MockAgentLoop {
     static initialize(
@@ -72,14 +72,14 @@ await mockModule(import.meta.resolve("@orbit-build/core"), async (importOriginal
 });
 
 const { exitCodeForOutcome, runAgent } = await import("./run.js");
-const { eventBus } = await import("@orbit-build/core");
-const { ConfigLoader } = await import("@orbit-build/config");
+const { eventBus } = await import("@cobun-oven/core");
+const { ConfigLoader } = await import("@cobun-oven/config");
 const { default: fs } = await import("fs");
 const { default: path } = await import("path");
 const { tmpdir } = await import("os");
-const { ProjectRegistry } = await import("@orbit-build/session");
+const { ProjectRegistry } = await import("@cobun-oven/session");
 
-describe("non-interactive orbit exec tests", () => {
+describe("non-interactive cobun exec tests", () => {
   let cwd: string;
 
   beforeEach(() => {

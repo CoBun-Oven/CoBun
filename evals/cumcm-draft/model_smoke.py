@@ -103,7 +103,7 @@ completed = subprocess.run(
 print(completed.stdout)
 raise SystemExit(completed.returncode)
 '''
-    orbit_dir = root / ".orbit"
+    orbit_dir = root / ".cobun"
     orbit_dir.mkdir(parents=True, exist_ok=True)
     (orbit_dir / "verify_delivery.py").write_text(code, encoding="utf-8")
 
@@ -139,7 +139,7 @@ def write_suite(root: Path) -> None:
                 "verification": [
                     {
                         "name": "strict complete paper verifier",
-                        "command": f'python "{root / ".orbit" / "verify_delivery.py"}" .',
+                        "command": f'python "{root / ".cobun" / "verify_delivery.py"}" .',
                         "timeoutMs": 180000,
                     }
                 ],
@@ -151,7 +151,7 @@ def write_suite(root: Path) -> None:
             }
         ],
     }
-    orbit_dir = root / ".orbit"
+    orbit_dir = root / ".cobun"
     orbit_dir.mkdir(parents=True, exist_ok=True)
     (orbit_dir / "smoke-suite.json").write_text(json.dumps(suite, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -189,9 +189,9 @@ def event_identities(trace: dict[str, Any]) -> tuple[set[str], set[str]]:
 
 def main() -> None:
     node = shutil.which("node.exe") or shutil.which("node")
-    orbit_entry = Path.home() / "AppData" / "Roaming" / "npm" / "node_modules" / "@orbit-build" / "cli" / "dist" / "index.js"
+    orbit_entry = Path.home() / "AppData" / "Roaming" / "npm" / "node_modules" / "@cobun-oven" / "cli" / "dist" / "index.js"
     if not node or not orbit_entry.is_file():
-        raise SystemExit("Could not resolve the installed Orbit CLI runtime")
+        raise SystemExit("Could not resolve the installed CoBun CLI runtime")
     with tempfile.TemporaryDirectory(prefix="cumcm-draft-model-smoke-") as directory:
         root = Path(directory)
         create_problem(root)
@@ -199,16 +199,16 @@ def main() -> None:
         run_checked([sys.executable, str(SKILL_ROOT / "scripts" / "inspect_inputs.py"), str(root)], root)
         write_verifier(root)
         write_suite(root)
-        (root / ".gitignore").write_text(".orbit/\n", encoding="utf-8")
+        (root / ".gitignore").write_text(".cobun/\n", encoding="utf-8")
         run_checked(["git", "init", "-q"], root)
         run_checked(["git", "add", "-A"], root)
-        run_checked(["git", "-c", "user.name=Orbit Smoke", "-c", "user.email=smoke@orbit.local", "commit", "-q", "--no-verify", "-m", "smoke fixture"], root)
+        run_checked(["git", "-c", "user.name=CoBun Smoke", "-c", "user.email=smoke@orbit.local", "commit", "-q", "--no-verify", "-m", "smoke fixture"], root)
 
         command = [
             node,
             str(orbit_entry),
             "eval",
-            ".orbit/smoke-suite.json",
+            ".cobun/smoke-suite.json",
             "--allow-commands",
             "--provider",
             EXPECTED_PROVIDER,
@@ -219,17 +219,17 @@ def main() -> None:
         try:
             completed = subprocess.run(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)
         except subprocess.TimeoutExpired as error:
-            raise SystemExit("Orbit eval exceeded the 15-minute smoke-test limit") from error
+            raise SystemExit("CoBun eval exceeded the 15-minute smoke-test limit") from error
         print(completed.stdout[-12000:])
 
-        reports = sorted((root / ".orbit" / "evaluations").glob("eval-*.json"))
+        reports = sorted((root / ".cobun" / "evaluations").glob("eval-*.json"))
         if not reports:
-            raise SystemExit("Orbit eval did not write an acceptance report")
+            raise SystemExit("CoBun eval did not write an acceptance report")
         report = json.loads(reports[-1].read_text(encoding="utf-8"))
         result = report["results"][0]
         if not isinstance(result.get("traceFile"), str):
             raise SystemExit(
-                "Orbit eval failed before writing a model trace: "
+                "CoBun eval failed before writing a model trace: "
                 + json.dumps(result.get("checks", []), ensure_ascii=False)
             )
         trace_path = root / result["traceFile"]
@@ -240,7 +240,7 @@ def main() -> None:
         if models != {EXPECTED_MODEL}:
             raise SystemExit(f"Unexpected model identities: {sorted(models)}")
         if completed.returncode or not report.get("passed"):
-            worktrees = sorted((root / ".orbit" / "worktrees").glob("eval-*"))
+            worktrees = sorted((root / ".cobun" / "worktrees").glob("eval-*"))
             if worktrees:
                 failed_root = worktrees[-1]
                 print(f"[DEBUG] Failed worktree: {failed_root}")

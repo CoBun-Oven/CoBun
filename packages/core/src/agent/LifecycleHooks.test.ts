@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG, ConfigSchema, applyPermissionModePreset } from "@orbit-build/config";
+import { DEFAULT_CONFIG, ConfigSchema, applyPermissionModePreset } from "@cobun-oven/config";
 import {
   buildLifecycleHookEnvironment,
   matchesLifecycleHook,
@@ -74,8 +74,8 @@ describe("LifecycleHooks", () => {
       promptLength: 42,
       status: "API_KEY=secret-value",
     });
-    expect(environment.ORBIT_HOOK_EVENT).toBe("promptSubmit");
-    expect(environment.ORBIT_HOOK_PAYLOAD).toContain("promptLength");
-    expect(environment.ORBIT_HOOK_PAYLOAD).not.toContain("secret-value");
+    expect(environment.COBUN_HOOK_EVENT).toBe("promptSubmit");
+    expect(environment.COBUN_HOOK_PAYLOAD).toContain("promptLength");
+    expect(environment.COBUN_HOOK_PAYLOAD).not.toContain("secret-value");
   });
 });

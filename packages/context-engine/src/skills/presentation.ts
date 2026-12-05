@@ -1,7 +1,7 @@
 import { dirname, join } from "path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { readBoundedRegularFile } from "@orbit-build/shared";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
 import { MAX_SKILL_PRESENTATION_BYTES, PRESENTATION_SIDECAR_SEGMENTS } from "./constants.js";
 import { normalizePath } from "./discovery.js";
 import type { RegisteredSkill, SkillDiagnostic } from "./types.js";

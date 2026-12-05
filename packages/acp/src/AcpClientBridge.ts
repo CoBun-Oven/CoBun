@@ -6,8 +6,8 @@ import {
   buildSanitizedChildEnvironment,
   HIDDEN_CHILD_PROCESS_OPTIONS,
   redactSecrets,
-} from "@orbit-build/shared";
-import { ExternalAgentConfigSchema } from "@orbit-build/config";
+} from "@cobun-oven/shared";
+import { ExternalAgentConfigSchema } from "@cobun-oven/config";
 
 /** A user-owned ACP process. Provider, model, auth, and billing stay external. */
 export const AcpExternalAgentConfigSchema = ExternalAgentConfigSchema;
@@ -117,9 +117,9 @@ const DEFAULT_MAX_STDERR_BYTES = 256 * 1024;
 /**
  * Run one prompt against a stable ACP v1 agent over NDJSON stdio.
  *
- * Orbit deliberately advertises no client filesystem or terminal capability:
+ * CoBun deliberately advertises no client filesystem or terminal capability:
  * an external Agent may use its native tools, but it cannot silently route
- * host writes or commands through Orbit until an explicit bounded adapter is
+ * host writes or commands through CoBun until an explicit bounded adapter is
  * installed.
  */
 export async function runAcpAgentPrompt(
@@ -199,7 +199,7 @@ export async function probeAcpAgent(
  * List durable sessions exposed by an ACP agent.
  *
  * This is intentionally a separate short-lived control operation: session
- * metadata is never mixed into Orbit's provider catalog or persisted without
+ * metadata is never mixed into CoBun's provider catalog or persisted without
  * an explicit import action. Pagination is bounded so a hostile agent cannot
  * exhaust the client with an opaque cursor chain.
  */
@@ -287,7 +287,7 @@ export async function closeAcpAgentSession(
 
 /**
  * Load one durable ACP session as a bounded, read-only replay snapshot.
- * No prompt is sent and no replayed tool call is executed through Orbit.
+ * No prompt is sent and no replayed tool call is executed through CoBun.
  */
 export async function loadAcpAgentSessionHistory(
   sessionId: string,
@@ -627,7 +627,7 @@ function buildExternalAgentEnvironment(
   }
   return buildSanitizedChildEnvironment({
     mode: "minimal",
-    extra: { ...inherited, ...config.env, ORBIT_EXTERNAL_AGENT: "1" },
+    extra: { ...inherited, ...config.env, COBUN_EXTERNAL_AGENT: "1" },
   });
 }
 
@@ -658,7 +658,7 @@ async function initializeAcpAgent(
       clientCapabilities: {},
       clientInfo: {
         name: "orbit",
-        title: "Orbit",
+        title: "CoBun",
         version: clientVersion,
       },
     },
@@ -666,7 +666,7 @@ async function initializeAcpAgent(
   );
   if (initialized.protocolVersion !== acp.PROTOCOL_VERSION) {
     throw new Error(
-      `Unsupported ACP protocol version ${initialized.protocolVersion}; Orbit supports ${acp.PROTOCOL_VERSION}.`,
+      `Unsupported ACP protocol version ${initialized.protocolVersion}; CoBun supports ${acp.PROTOCOL_VERSION}.`,
     );
   }
   return summarizeCapabilities(initialized);

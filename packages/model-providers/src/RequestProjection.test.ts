@@ -1,9 +1,9 @@
 import { describe, expect, it } from "../../../scripts/testing/support.mjs";
 import { z } from "zod";
 import { projectHistoryTokens, projectModelInputTokens } from "./RequestProjection.js";
-import type { OrbitMessage } from "./types.js";
+import type { CoBunMessage } from "./types.js";
 
-function imageHistory(data: string): OrbitMessage[] {
+function imageHistory(data: string): CoBunMessage[] {
   return [
     {
       id: "image",

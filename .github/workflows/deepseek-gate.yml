@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: orbit-deepseek-gate-${{ github.ref }}
+  group: cobun-deepseek-gate-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -89,6 +89,6 @@ jobs:
         if: always()
         with:
           name: deepseek-gate-${{ matrix.provider }}-${{ github.run_id }}
-          path: .orbit/benchmarks
+          path: .cobun/benchmarks
           if-no-files-found: warn
           retention-days: 30

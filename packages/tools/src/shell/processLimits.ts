@@ -1,4 +1,4 @@
-import { redactSecrets } from "@orbit-build/shared";
+import { redactSecrets } from "@cobun-oven/shared";
 
 export const PROCESS_OUTPUT_MAX_BYTES = 8 * 1024 * 1024;
 

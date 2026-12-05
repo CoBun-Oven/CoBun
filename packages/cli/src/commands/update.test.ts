@@ -106,7 +106,7 @@ describe("runUpdate", () => {
 
     await expect(
       runUpdate("0.1.6", { yes: true }, { manager, write: vi.fn() }),
-    ).rejects.toThrow("Orbit 0.1.6 was restored");
+    ).rejects.toThrow("CoBun 0.1.6 was restored");
     expect(manager.install).toHaveBeenNthCalledWith(1, "0.2.0", true);
     expect(manager.install).toHaveBeenNthCalledWith(2, "0.1.6", true);
   });

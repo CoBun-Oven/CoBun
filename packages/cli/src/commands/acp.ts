@@ -2,7 +2,7 @@ import picocolors from "picocolors";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { existsSync, mkdirSync } from "node:fs";
-import { ConfigLoader } from "@orbit-build/config";
+import { ConfigLoader } from "@cobun-oven/config";
 import {
   AcpRegistryFileSchema,
   closeAcpAgentSession,
@@ -14,8 +14,8 @@ import {
   runAcpAgentPrompt,
   type AcpPermissionRequest,
   type AcpUpdateSnapshot,
-} from "@orbit-build/acp";
-import { Prompt } from "@orbit-build/tui";
+} from "@cobun-oven/acp";
+import { Prompt } from "@cobun-oven/tui";
 import {
   canonicalJsonStringify,
   generateId,
@@ -23,8 +23,8 @@ import {
   redactSecrets,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
-import { SessionManager, type StoredHistoryMessage } from "@orbit-build/session";
+} from "@cobun-oven/shared";
+import { SessionManager, type StoredHistoryMessage } from "@cobun-oven/session";
 
 export interface AcpCommandOptions {
   cwd?: string;
@@ -168,7 +168,7 @@ export async function runAcpRegistryFetchCommand(
   try {
     const outputPath = resolveSafePath(
       cwd,
-      options.out?.trim() || ".orbit/acp/registry.json",
+      options.out?.trim() || ".cobun/acp/registry.json",
     );
     const fetched = await fetchAcpRegistry({
       url,
@@ -223,7 +223,7 @@ export async function runAcpRegistryFetchCommand(
 
 function readExistingRegistry(
   outputPath: string,
-): import("@orbit-build/acp").AcpRegistryFile | undefined {
+): import("@cobun-oven/acp").AcpRegistryFile | undefined {
   if (!existsSync(outputPath)) return undefined;
   const raw = readBoundedRegularFile(outputPath, 512 * 1024, {
     allowSymbolicLink: false,
@@ -369,13 +369,13 @@ export async function runAcpCommand(
       } else if (imported.existing) {
         console.log(
           picocolors.gray(
-            `ACP history is already imported as Orbit session ${imported.sessionId}.`,
+            `ACP history is already imported as CoBun session ${imported.sessionId}.`,
           ),
         );
       } else {
         console.log(
           picocolors.green(
-            `✔ Imported ACP history as Orbit session ${imported.sessionId} (${imported.messageCount} message(s)).`,
+            `✔ Imported ACP history as CoBun session ${imported.sessionId} (${imported.messageCount} message(s)).`,
           ),
         );
       }
@@ -603,7 +603,7 @@ async function importAcpHistory(
   };
 }
 
-/** Convert ACP replay updates to inert, provenance-tagged Orbit history. */
+/** Convert ACP replay updates to inert, provenance-tagged CoBun history. */
 export function mapAcpHistoryToOrbit(
   agentId: string,
   externalSessionId: string,

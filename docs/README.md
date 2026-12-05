@@ -1,8 +1,8 @@
-# Orbit documentation
+# CoBun documentation
 
-Orbit keeps the product overview short and reveals detail by audience and task.
+CoBun keeps the product overview short and reveals detail by audience and task.
 
-## Use Orbit
+## Use CoBun
 
 - [Repository overview](../README.md): product positioning, three-minute start,
   capabilities, and the shortest route to each document.
@@ -37,7 +37,7 @@ For the authoritative command surface, run `orbit --help` or
 `orbit <command> --help`; this prevents static reference pages from drifting
 from the installed version.
 
-## Maintain Orbit
+## Maintain CoBun
 
 - [Maintainer guide](MAINTAINER_GUIDE.md): ownership, change locations, safety
   invariants, verification, release flow, and troubleshooting.

@@ -19,7 +19,7 @@ await mockModule(
     signalProcessTree: vi.fn(async () => undefined),
   }),
 );
-await mockModule(import.meta.resolve("@orbit-build/sandbox"), async (loadOriginal) => ({
+await mockModule(import.meta.resolve("@cobun-oven/sandbox"), async (loadOriginal) => ({
   ...(await loadOriginal()),
   sandboxInvocation: (invocation: unknown) => invocation,
 }));

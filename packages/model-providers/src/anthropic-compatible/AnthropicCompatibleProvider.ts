@@ -360,7 +360,7 @@ export class AnthropicCompatibleProvider implements ModelProvider {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "anthropic-version": "2023-06-01",
-      "User-Agent": "Orbit",
+      "User-Agent": "CoBun",
       [authHeader]: prefix
         ? `${prefix}${prefix.endsWith(" ") ? "" : " "}${key}`
         : key,
@@ -607,7 +607,7 @@ export class AnthropicCompatibleProvider implements ModelProvider {
         .map((b) => (b.type === "text" ? b.text : ""))
         .join("\n");
 
-    // Split system prompt at Orbit's volatile marker for optimal cache breakpoints.
+    // Split system prompt at CoBun's volatile marker for optimal cache breakpoints.
     // Layer 1 (stable prefix): core rules + tool schemas + repo map → cached across turns
     // Layer 2 (dynamic suffix): RAG context + file excerpts → changes per turn
     const cacheBoundaryMarkers = [

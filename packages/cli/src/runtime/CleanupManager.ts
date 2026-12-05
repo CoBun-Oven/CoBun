@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { lstatSync, readdirSync, realpathSync, rmSync, unlinkSync, type Stats } from "fs";
 import { homedir } from "os";
 import { basename, join, parse, resolve } from "path";
@@ -47,13 +48,13 @@ export function buildCleanupPlan(
   const candidates = scopes.map((scope) => ({
     scope,
     path: scope === "user"
-      ? join(homeDirectory, ".orbit")
-      : join(projectDirectory, ".orbit"),
+      ? dataPath(homeDirectory)
+      : dataPath(projectDirectory),
   }));
   const grouped = new Map<string, { path: string; scopes: CleanupScope[] }>();
 
   for (const candidate of candidates) {
-    assertSafeOrbitDataPath(candidate.path);
+    assertSafeCoBunDataPath(candidate.path);
     const key = pathIdentity(candidate.path);
     const existing = grouped.get(key);
     if (existing) {
@@ -86,7 +87,7 @@ export function buildCleanupPlan(
 export function executeCleanupPlan(plan: CleanupPlan): CleanupResult {
   const result: CleanupResult = { removed: [], skipped: [] };
   for (const target of plan.targets) {
-    assertSafeOrbitDataPath(target.path);
+    assertSafeCoBunDataPath(target.path);
     let stat: Stats;
     try {
       stat = lstatSync(target.path);
@@ -173,25 +174,25 @@ function inspectPath(
   return { exists: true, ...totals, warnings };
 }
 
-function assertSafeOrbitDataPath(targetPath: string): void {
+function assertSafeCoBunDataPath(targetPath: string): void {
   const absolutePath = resolve(targetPath);
   if (absolutePath === parse(absolutePath).root) {
     throw new Error("Refusing to clean a filesystem root.");
   }
-  if (basename(absolutePath).toLowerCase() !== ".orbit") {
-    throw new Error("Cleanup targets must be an Orbit data directory.");
+  if (![".cobun", ".orbit"].includes(basename(absolutePath).toLowerCase())) {
+    throw new Error("Cleanup targets must be an CoBun data directory.");
   }
   const parentPath = resolve(absolutePath, "..");
   if (parentPath === parse(absolutePath).root) {
     throw new Error(
-      "Refusing to clean an Orbit directory directly under a filesystem root.",
+      "Refusing to clean an CoBun directory directly under a filesystem root.",
     );
   }
   try {
     const canonicalParent = realpathSync.native(parentPath);
     if (canonicalParent === parse(canonicalParent).root) {
       throw new Error(
-        "Refusing to clean an Orbit directory through a filesystem-root link.",
+        "Refusing to clean an CoBun directory through a filesystem-root link.",
       );
     }
   } catch (error: unknown) {

@@ -1,5 +1,5 @@
 import picocolors from "picocolors";
-import { localizeOrbit, type OrbitLanguage } from "@orbit-build/config";
+import { localizeOrbit, type CoBunLanguage } from "@cobun-oven/config";
 
 export type SlashCommandCategory = "context" | "session" | "settings" | "git" | "system";
 
@@ -818,14 +818,14 @@ const CATEGORY_LABELS: Record<SlashCommandCategory, SlashCommandLocalizedText> =
 /** Selects the closest available translation for slash-command copy. */
 export function localizeSlashText(
   text: SlashCommandLocalizedText,
-  language: OrbitLanguage,
+  language: CoBunLanguage,
 ): string {
   return text[language];
 }
 
 /** Builds built-in completion details for terminal and browser clients. */
 export function buildBuiltinSlashCommandDetails(
-  language: OrbitLanguage,
+  language: CoBunLanguage,
 ): SlashCommandDetail[] {
   return SLASH_COMMAND_DEFINITIONS.map((definition) => ({
     command: definition.command,
@@ -837,7 +837,7 @@ export function buildBuiltinSlashCommandDetails(
 }
 
 /** Builds the localized help screen from the canonical command catalog. */
-export function buildSlashCommandHelp(language: OrbitLanguage): string {
+export function buildSlashCommandHelp(language: CoBunLanguage): string {
   const sections: string[] = [];
   for (const category of Object.keys(
     CATEGORY_LABELS,

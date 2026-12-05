@@ -1,4 +1,4 @@
-import { loadOrbitExtensionManifest, type OrbitExtensionManifest } from "@orbit-build/config";
+import { loadCoBunExtensionManifest, type CoBunExtensionManifest } from "@cobun-oven/config";
 import picocolors from "picocolors";
 import { ExtensionManager } from "../runtime/ExtensionManager.js";
 
@@ -6,8 +6,8 @@ export function validateExtension(
   cwd: string,
   manifestPath: string,
   options: { json?: boolean } = {},
-): OrbitExtensionManifest {
-  const manifest = loadOrbitExtensionManifest(cwd, manifestPath);
+): CoBunExtensionManifest {
+  const manifest = loadCoBunExtensionManifest(cwd, manifestPath);
   if (options.json) {
     console.log(JSON.stringify(manifest, null, 2));
     return manifest;
@@ -58,7 +58,7 @@ export function listExtensions(options: { json?: boolean } = {}): void {
     return;
   }
   if (!extensions.length) {
-    console.log(picocolors.gray("No Orbit extensions are installed."));
+    console.log(picocolors.gray("No CoBun extensions are installed."));
     return;
   }
   for (const extension of extensions) {

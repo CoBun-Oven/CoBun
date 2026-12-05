@@ -62,7 +62,7 @@ export function createWorkflowStageController(runtime: WorkflowStageRuntime) {
           || part === ".."
           || /[. ]$/.test(part)
           || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)
-          || [".git", ".orbit", ".agents", ".codex"].includes(part.toLowerCase()),
+          || [".git", ".cobun", ".orbit", ".agents", ".codex"].includes(part.toLowerCase()),
       );
   }
   function validateWorkflowStages(stages: unknown): string {

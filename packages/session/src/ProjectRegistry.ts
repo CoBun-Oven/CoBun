@@ -1,3 +1,4 @@
+import { dataPath } from "@cobun-oven/shared";
 import { createHash } from "crypto";
 import { closeSync, lstatSync, openSync, realpathSync, statSync, unlinkSync } from "fs";
 import { homedir } from "os";
@@ -9,7 +10,7 @@ import {
   MigrationRegistry,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 
 const MAX_PROJECTS = 200;
 const MAX_PROJECT_REGISTRY_BYTES = 2 * 1024 * 1024;
@@ -74,7 +75,7 @@ export function parseProjectRegistrySnapshot(
 export class ProjectRegistry {
   private readonly filePath: string;
 
-  constructor(rootPath = join(homedir(), ".orbit")) {
+  constructor(rootPath = dataPath(homedir())) {
     const root = resolve(rootPath);
     this.filePath = join(root, "projects.json");
   }
@@ -199,7 +200,7 @@ export class ProjectRegistry {
         if (removeStaleLock(lockPath)) continue;
         if (attempt === PROJECT_REGISTRY_LOCK_RETRIES - 1) {
           throw new Error(
-            "The Orbit project registry is busy. Try the action again.",
+            "The CoBun project registry is busy. Try the action again.",
           );
         }
         Atomics.wait(
@@ -221,7 +222,7 @@ export class ProjectRegistry {
         }
       }
     }
-    throw new Error("The Orbit project registry could not be locked.");
+    throw new Error("The CoBun project registry could not be locked.");
   }
 
   private readSnapshot(strict = false): ProjectRegistrySnapshot {
@@ -286,7 +287,7 @@ function canonicalizeProjectPath(projectPath: string): string {
   const requested = resolve(projectPath);
   if (requested === parse(requested).root) {
     throw new Error(
-      "A filesystem root cannot be registered as an Orbit project.",
+      "A filesystem root cannot be registered as an CoBun project.",
     );
   }
   if (!isDirectory(requested))
@@ -294,7 +295,7 @@ function canonicalizeProjectPath(projectPath: string): string {
   const canonical = realpathSync.native(requested);
   if (canonical === parse(canonical).root) {
     throw new Error(
-      "A filesystem root cannot be registered as an Orbit project.",
+      "A filesystem root cannot be registered as an CoBun project.",
     );
   }
   return canonical;

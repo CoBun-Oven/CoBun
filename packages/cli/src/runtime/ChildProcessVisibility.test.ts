@@ -1,5 +1,5 @@
 import { readFileSync } from "fs";
-import { findMatchingPaths } from "@orbit-build/shared";
+import { findMatchingPaths } from "@cobun-oven/shared";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 
 describe("child process visibility policy", () => {

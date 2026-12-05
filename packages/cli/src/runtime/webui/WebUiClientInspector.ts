@@ -105,7 +105,7 @@ function createInspectorController(runtime: InspectorRuntime) {
         ? document.activeElement
         : null;
     }
-    document.dispatchEvent(new Event("orbit:surface-change"));
+    document.dispatchEvent(new Event("cobun:surface-change"));
     if (open) {
       elements.appShell.classList.remove("sidebar-open");
       elements.menuButton.setAttribute("aria-expanded", "false");

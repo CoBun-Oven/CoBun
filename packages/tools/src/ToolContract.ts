@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { OrbitTool, ToolExecutionContract, ToolFailure, ToolResult } from "./types.js";
+import type { CoBunTool, ToolExecutionContract, ToolFailure, ToolResult } from "./types.js";
 
 export const ToolExecutionContractMetadataSchema = z
   .object({
@@ -74,13 +74,13 @@ const ToolResultEnvelopeSchema = z
 
 /** Resolve legacy tools to conservative execution semantics. */
 export function resolveToolExecutionContract(
-  tool: OrbitTool<unknown, unknown>,
+  tool: CoBunTool<unknown, unknown>,
 ): Readonly<ToolExecutionContract<unknown>> {
   return tool.execution ?? LEGACY_EXECUTION_CONTRACT;
 }
 
 /** Only explicitly read-only and idempotent v2 tools may overlap. */
-export function isParallelTool(tool: OrbitTool<unknown, unknown>): boolean {
+export function isParallelTool(tool: CoBunTool<unknown, unknown>): boolean {
   const contract = resolveToolExecutionContract(tool);
   return (
     contract.version === 2
@@ -92,7 +92,7 @@ export function isParallelTool(tool: OrbitTool<unknown, unknown>): boolean {
 
 /** Validate the result envelope and an optional successful output contract. */
 export function validateToolResult(
-  tool: OrbitTool<unknown, unknown>,
+  tool: CoBunTool<unknown, unknown>,
   value: unknown,
 ): ToolResult<unknown> {
   const envelope = ToolResultEnvelopeSchema.safeParse(value);

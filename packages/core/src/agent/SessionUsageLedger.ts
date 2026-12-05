@@ -1,5 +1,5 @@
-import type { TokenUsage } from "@orbit-build/model-providers";
-import type { OrbitConfig } from "@orbit-build/config";
+import type { TokenUsage } from "@cobun-oven/model-providers";
+import type { CoBunConfig } from "@cobun-oven/config";
 
 export interface UsageSnapshot {
   totalCostEstimate?: number;
@@ -66,7 +66,7 @@ export class SessionUsageLedger {
   /** Record provider token usage using the rate selected for this request. */
   public recordModel(
     usage: TokenUsage,
-    pricing: OrbitConfig["pricing"][string] | undefined,
+    pricing: CoBunConfig["pricing"][string] | undefined,
   ): number {
     const input = validTokens(usage.inputTokens);
     const output = validTokens(usage.outputTokens);

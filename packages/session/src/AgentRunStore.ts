@@ -1,3 +1,4 @@
+import { dataPath, dataDirectoryName } from "@cobun-oven/shared";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, unlinkSync } from "fs";
 import { basename, join, resolve } from "path";
 import { z } from "zod";
@@ -6,7 +7,7 @@ import {
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
-} from "@orbit-build/shared";
+} from "@cobun-oven/shared";
 import { SessionIdSchema, SessionUsageSchema } from "./types.js";
 import {
   AGENT_RUN_STATUS_VALUES,
@@ -32,7 +33,7 @@ const AgentRunIdSchema = z
 const AgentRunOwnerSchema = z.object({
   instanceId: z
     .string()
-    .regex(/^orbit_[a-z0-9-]+$/, "Invalid Orbit instance id."),
+    .regex(/^orbit_[a-z0-9-]+$/, "Invalid CoBun instance id."),
   pid: z.number().int().positive(),
   processStartedAt: z.string().datetime(),
   heartbeatAt: z.string().datetime(),
@@ -124,7 +125,7 @@ export class AgentRunStore {
     private readonly cwd: string,
     options: AgentRunStoreOptions = {},
   ) {
-    this.directory = resolve(cwd, ".orbit", "agent-runs");
+    this.directory = dataPath(cwd, "agent-runs");
     this.now = options.now ?? (() => new Date());
     this.ownerPid = options.ownerPid ?? process.pid;
     this.ownerInstanceId = options.ownerInstanceId ?? generateId("orbit");
@@ -302,7 +303,7 @@ export class AgentRunStore {
 
   /**
    * Convert records owned by dead processes into explicit recoverable states.
-   * A live Orbit process is never interrupted merely because another UI polls.
+   * A live CoBun process is never interrupted merely because another UI polls.
    */
   public recoverInterruptedRuns(): number {
     this.assertInitialized();
@@ -320,7 +321,7 @@ export class AgentRunStore {
               status: "failed",
               endedAt: now,
               error:
-                "The owning Orbit process stopped renewing its lease before this agent finished. "
+                "The owning CoBun process stopped renewing its lease before this agent finished. "
                 + "Its persisted child session can be resumed explicitly.",
             });
           }
@@ -329,7 +330,7 @@ export class AgentRunStore {
               ...agent,
               status: "blocked",
               endedAt: now,
-              error: "The owning Orbit process exited before this agent started.",
+              error: "The owning CoBun process exited before this agent started.",
             });
           }
           return agent;
@@ -347,7 +348,7 @@ export class AgentRunStore {
     return recovered;
   }
 
-  /** Reopen one persisted child session under the current Orbit process. */
+  /** Reopen one persisted child session under the current CoBun process. */
   public resumeAgent(runId: string, agentId: string): DurableAgentState {
     this.assertInitialized();
     AgentIdSchema.parse(agentId);
@@ -453,7 +454,7 @@ export class AgentRunStore {
         try {
           return [
             this.read(
-              resolveSafePath(this.cwd, join(".orbit", "agent-runs", name)),
+              resolveSafePath(this.cwd, join(dataDirectoryName(this.cwd), "agent-runs", name)),
             ),
           ];
         } catch {
@@ -500,7 +501,7 @@ export class AgentRunStore {
     AgentRunIdSchema.parse(runId);
     return resolveSafePath(
       this.cwd,
-      join(".orbit", "agent-runs", `${runId}.json`),
+      join(dataDirectoryName(this.cwd), "agent-runs", `${runId}.json`),
     );
   }
 
@@ -514,21 +515,21 @@ export class AgentRunStore {
     this.assertRunDirectoryWithinWorkspace();
     const stats = lstatSync(this.directory);
     if (stats.isSymbolicLink() || !stats.isDirectory()) {
-      throw new Error("Orbit agent-run directory must be a real directory.");
+      throw new Error("CoBun agent-run directory must be a real directory.");
     }
   }
 
   private assertRunDirectoryWithinWorkspace(): void {
     const safeDirectory = resolveSafePath(
       this.cwd,
-      join(".orbit", "agent-runs"),
+      join(dataDirectoryName(this.cwd), "agent-runs"),
     );
     if (resolve(safeDirectory) !== this.directory) {
-      throw new Error("Orbit agent-run directory escaped the workspace.");
+      throw new Error("CoBun agent-run directory escaped the workspace.");
     }
   }
 
-  /** Serialize read-check-write mutations across Orbit processes. */
+  /** Serialize read-check-write mutations across CoBun processes. */
   private withRunLock<T>(runId: string, operation: () => T): T {
     this.assertInitialized();
     const lockPath = `${this.resolveRunFile(runId)}.lock`;
@@ -585,7 +586,7 @@ export class AgentRunStore {
     if (run.owner) {
       if (run.owner.instanceId !== this.ownerInstanceId) {
         throw new Error(
-          `Agent run ${run.id} is owned by another Orbit instance.`,
+          `Agent run ${run.id} is owned by another CoBun instance.`,
         );
       }
       return;

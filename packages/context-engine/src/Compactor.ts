@@ -1,7 +1,7 @@
-import { OrbitMessage } from "@orbit-build/model-providers";
+import { CoBunMessage } from "@cobun-oven/model-providers";
 
 export class Compactor {
-  public compact(messages: OrbitMessage[]): string {
+  public compact(messages: CoBunMessage[]): string {
     const steps: string[] = [];
 
     for (const msg of messages) {

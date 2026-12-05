@@ -7,8 +7,8 @@ import {
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
 import { StepRunner } from "./StepRunner.js";
-import { toolRegistry } from "@orbit-build/tools";
-import { ToolRegistry } from "@orbit-build/tools";
+import { toolRegistry } from "@cobun-oven/tools";
+import { ToolRegistry } from "@cobun-oven/tools";
 import { z } from "zod";
 
 describe("StepRunner Subprocess Timestamps & Limits", () => {

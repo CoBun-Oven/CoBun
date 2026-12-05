@@ -7,7 +7,7 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 
-await mockModule(import.meta.resolve("@orbit-build/sandbox"), () => ({
+await mockModule(import.meta.resolve("@cobun-oven/sandbox"), () => ({
   sandboxInvocation: (invocation: { file: string; args: string[] }) => ({
     ...invocation,
     backend: "none",
@@ -21,7 +21,7 @@ const { tmpdir } = await import("os");
 const { join } = await import("path");
 const { ExtensionProcessTool } = await import("./ExtensionProcessTool.js");
 
-import type { InstalledExtensionToolContribution } from "@orbit-build/config";
+import type { InstalledExtensionToolContribution } from "@cobun-oven/config";
 
 const roots: string[] = [];
 

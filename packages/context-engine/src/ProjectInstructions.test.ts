@@ -33,7 +33,7 @@ describe("project instruction loading", () => {
     );
     expect(result).toContain("agent rule");
     expect(result).toContain("helix rule");
-    expect(result).toMatch(/^## Orbit instruction source: AGENTS\.md/m);
+    expect(result).toMatch(/^## CoBun instruction source: AGENTS\.md/m);
   });
 
   it("uses README only when no dedicated instruction file exists", () => {

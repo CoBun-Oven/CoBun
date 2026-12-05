@@ -64,11 +64,11 @@ describe("ContextPackBuilder tests", () => {
   });
 
   it("should index skills and load matching skill instructions on demand", async () => {
-    const skillDir = join(tempDir, ".orbit", "skills", "api-tuning");
+    const skillDir = join(tempDir, ".cobun", "skills", "api-tuning");
     mkdirSync(skillDir, { recursive: true });
     writeFileSync(
-      join(tempDir, "orbit.config.yaml"),
-      "skills:\n  directories:\n    - .orbit/skills\n  maxSkillBytes: 512\n",
+      join(tempDir, "cobun.config.yaml"),
+      "skills:\n  directories:\n    - .cobun/skills\n  maxSkillBytes: 512\n",
       "utf8",
     );
     writeFileSync(
@@ -96,11 +96,11 @@ describe("ContextPackBuilder tests", () => {
   });
 
   it("loads auto-triggered skills with a smaller budget", async () => {
-    const skillDir = join(tempDir, ".orbit", "skills", "api-tuning");
+    const skillDir = join(tempDir, ".cobun", "skills", "api-tuning");
     mkdirSync(skillDir, { recursive: true });
     writeFileSync(
-      join(tempDir, "orbit.config.yaml"),
-      "skills:\n  directories:\n    - .orbit/skills\n  maxSkillBytes: 512\n",
+      join(tempDir, "cobun.config.yaml"),
+      "skills:\n  directories:\n    - .cobun/skills\n  maxSkillBytes: 512\n",
       "utf8",
     );
     writeFileSync(
@@ -152,7 +152,7 @@ describe("ContextPackBuilder tests", () => {
   });
 
   it("honors maxAutoSkillBytes when selecting automatic skills", async () => {
-    const skillDir = join(tempDir, ".orbit", "skills", "api-tuning");
+    const skillDir = join(tempDir, ".cobun", "skills", "api-tuning");
     mkdirSync(skillDir, { recursive: true });
     writeFileSync(
       join(skillDir, "SKILL.md"),
@@ -167,7 +167,7 @@ describe("ContextPackBuilder tests", () => {
       "utf8",
     );
     writeFileSync(
-      join(tempDir, "orbit.config.yaml"),
+      join(tempDir, "cobun.config.yaml"),
       "skills:\n  maxAutoSkillBytes: 512\n",
       "utf8",
     );
@@ -182,7 +182,7 @@ describe("ContextPackBuilder tests", () => {
   });
 
   it("keeps drafts out of the index and reports an explicit blocked invocation", async () => {
-    const dir = join(tempDir, ".orbit", "skills", "draft-review");
+    const dir = join(tempDir, ".cobun", "skills", "draft-review");
     mkdirSync(join(dir, "agents"), { recursive: true });
     writeFileSync(
       join(dir, "SKILL.md"),
@@ -203,7 +203,7 @@ describe("ContextPackBuilder tests", () => {
     );
   });
   it("attributes final Skill clipping to the shared context budget", async () => {
-    const dir = join(tempDir, ".orbit", "skills", "long-review");
+    const dir = join(tempDir, ".cobun", "skills", "long-review");
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "SKILL.md"),

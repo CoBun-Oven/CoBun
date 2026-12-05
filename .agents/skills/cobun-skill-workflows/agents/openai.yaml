@@ -1,0 +1,4 @@
+interface:
+  display_name: "CoBun Skill Workflows"
+  short_description: "Create Skills and reusable CoBun workflows"
+  default_prompt: "Use $cobun-skill-workflows to add or improve an CoBun Skill or workflow."

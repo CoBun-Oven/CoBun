@@ -24,7 +24,7 @@ export function runBackupCreate(
   const bundle = createProjectBackup(cwd);
   const fallback = `orbit-${safeFilename(bundle.sourceName)}-${
     bundle.createdAt.slice(0, 10)
-  }.orbit-backup.json`;
+  }.cobun-backup.json`;
   const outputPath = writeProjectBackup(
     resolve(cwd, options.output ?? fallback),
     bundle,

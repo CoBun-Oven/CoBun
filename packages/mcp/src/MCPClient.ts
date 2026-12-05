@@ -5,8 +5,8 @@ import {
   redactSecrets,
   sanitizeExternalErrorMessage,
   type ToolRisk,
-} from "@orbit-build/shared";
-import { type OrbitTool, type ToolContext, type ToolResult } from "@orbit-build/tools";
+} from "@cobun-oven/shared";
+import { type CoBunTool, type ToolContext, type ToolResult } from "@cobun-oven/tools";
 import { z } from "zod";
 import { createMcpInputSchema, createMcpOutputValidator } from "./JsonSchemaInput.js";
 import {
@@ -615,7 +615,7 @@ export class MCPClient {
     return this.clientVersion ?? readRuntimePackageVersion(import.meta.url);
   }
 
-  /** Advertise only server-interaction capabilities for which Orbit has an explicit handler. */
+  /** Advertise only server-interaction capabilities for which CoBun has an explicit handler. */
   private clientCapabilities(): Record<string, unknown> {
     return {
       ...(this.interactionHandlers.onElicitation
@@ -754,7 +754,7 @@ export class MCPClient {
   /**
    * Explicitly recover a crashed stdio server.
    *
-   * Recovery is deliberately caller-triggered: Orbit never starts an
+   * Recovery is deliberately caller-triggered: CoBun never starts an
    * unbounded restart loop for an arbitrary third-party process. Concurrent
    * callers share one bounded handshake and receive the same catalog result.
    */
@@ -1112,7 +1112,7 @@ export class MCPClient {
           return;
         }
         throw new Error(
-          `MCP server "${this.serverName}" has no protocol revision supported by Orbit. `
+          `MCP server "${this.serverName}" has no protocol revision supported by CoBun. `
             + `Server versions: ${versions.join(", ") || "unknown"}.`,
         );
       }
@@ -1135,7 +1135,7 @@ export class MCPClient {
     if (!version) {
       throw new Error(
         `MCP server "${this.serverName}" supports modern versions `
-          + `${discoverResult.supportedVersions.join(", ")}, but Orbit supports `
+          + `${discoverResult.supportedVersions.join(", ")}, but CoBun supports `
           + `${MCP_LATEST_PROTOCOL_VERSION}.`,
       );
     }
@@ -1218,7 +1218,7 @@ export class MCPClient {
         if (this.negotiatedProtocol?.era === "legacy") {
           this.sendNotification("notifications/cancelled", {
             requestId: id,
-            reason: `Orbit request timed out after ${timeoutMs}ms`,
+            reason: `CoBun request timed out after ${timeoutMs}ms`,
           });
         }
         reject(
@@ -1236,7 +1236,7 @@ export class MCPClient {
         if (this.negotiatedProtocol?.era === "legacy") {
           this.sendNotification("notifications/cancelled", {
             requestId: id,
-            reason: "Orbit tool execution cancelled",
+            reason: "CoBun tool execution cancelled",
           });
         }
         pending.reject(
@@ -1424,7 +1424,7 @@ export class MCPClient {
       if (!interaction?.handler) {
         this.sendResponse(request.id, undefined, {
           code: -32601,
-          message: "Orbit has no approved handler for this MCP server interaction.",
+          message: "CoBun has no approved handler for this MCP server interaction.",
         });
         return;
       }
@@ -1540,7 +1540,7 @@ function waitForChildExit(
   });
 }
 
-/** Reject an initialization result that selects a protocol Orbit cannot honor. */
+/** Reject an initialization result that selects a protocol CoBun cannot honor. */
 export function assertSupportedProtocolVersion(
   initializeResult: unknown,
 ): void {
@@ -1607,9 +1607,9 @@ function waitForMcpTaskPoll(
   });
 }
 
-/** Adapt one remote MCP tool to Orbit's validated local tool contract. */
+/** Adapt one remote MCP tool to CoBun's validated local tool contract. */
 export class DynamicMCPTool implements
-  OrbitTool<
+  CoBunTool<
     Record<string, unknown>,
     string
   >
@@ -1684,7 +1684,7 @@ const MCP_RESOURCE_DESCRIPTION_LIMIT = 4_000;
 
 /** One read-only tool per server exposing `resources/read` to the model. */
 export class McpResourceTool implements
-  OrbitTool<
+  CoBunTool<
     Record<string, unknown>,
     string
   >

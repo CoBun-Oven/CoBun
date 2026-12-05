@@ -1,4 +1,4 @@
-import { readResponseJsonWithinLimit, redactSecrets } from "@orbit-build/shared";
+import { readResponseJsonWithinLimit, redactSecrets } from "@cobun-oven/shared";
 import { z } from "zod";
 import {
   FleetSignedEnvelopeSchema,

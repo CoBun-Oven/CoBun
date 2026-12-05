@@ -15,9 +15,9 @@ describe("GitHub inline review comments", () => {
   let cwd: string;
   beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), "orbit-github-comments-"));
-    mkdirSync(join(cwd, ".orbit", "reviews"), { recursive: true });
+    mkdirSync(join(cwd, ".cobun", "reviews"), { recursive: true });
     writeFileSync(
-      join(cwd, ".orbit", "reviews", "security.json"),
+      join(cwd, ".cobun", "reviews", "security.json"),
       JSON.stringify({
         schemaVersion: 1,
         perspective: "security",
@@ -65,7 +65,7 @@ describe("GitHub inline review comments", () => {
     expect(String(write.mock.calls[0][0])).not.toContain("ghs_secret");
   });
 
-  it("skips an existing Orbit marker and does not duplicate comments", async () => {
+  it("skips an existing CoBun marker and does not duplicate comments", async () => {
     const marker = "<!-- orbit-finding:security.json:path-1 -->";
     const fetchImplementation = vi.fn(
       async () =>
@@ -134,7 +134,7 @@ describe("GitHub inline review comments", () => {
 
   it("rejects traversal and absolute paths instead of guessing a basename", async () => {
     writeFileSync(
-      join(cwd, ".orbit", "reviews", "unsafe.json"),
+      join(cwd, ".cobun", "reviews", "unsafe.json"),
       JSON.stringify({
         schemaVersion: 1,
         perspective: "security",

@@ -19,7 +19,7 @@ export function createAuthenticatedApi(runtime: BrowserApiRuntime) {
     options: BrowserApiOptions = {},
   ): Promise<Record<string, unknown> | Blob> {
     if (!url.startsWith("/api/") || url.includes("\\") || /[\r\n]/.test(url)) {
-      throw new Error("Orbit API requests must target a local API route.");
+      throw new Error("CoBun API requests must target a local API route.");
     }
     const { responseType, ...requestOptions } = options;
     const requestApi = (useBearer: boolean): Promise<Response> => {
@@ -59,7 +59,7 @@ export function createAuthenticatedApi(runtime: BrowserApiRuntime) {
     ) {
       const value: unknown = await response.json();
       if (!value || typeof value !== "object" || Array.isArray(value)) {
-        throw new Error("Orbit API returned an invalid response envelope.");
+        throw new Error("CoBun API returned an invalid response envelope.");
       }
       data = value as Record<string, unknown>;
     }

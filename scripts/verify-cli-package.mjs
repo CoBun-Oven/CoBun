@@ -134,7 +134,7 @@ for (const entry of readdirSync(join(repositoryRoot, "packages"), {
   }
 }
 const runtimeVersionLiteral = new RegExp(
-  String.raw`(?:version\s*:\s*|ORBIT_VERSION\s*=\s*)["']\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?["']`,
+  String.raw`(?:version\s*:\s*|COBUN_VERSION\s*=\s*)["']\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?["']`,
 );
 const inspectRuntimeSource = (directory) => {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -199,9 +199,9 @@ for (const requiredPath of [
   "commands/cumcm-draft.md",
   "dist/index.js",
   "dist/index.d.ts",
-  ...(process.platform === "darwin" || process.env.ORBIT_MAC_BROWSER_BUNDLE
+  ...(process.platform === "darwin" || process.env.COBUN_MAC_BROWSER_BUNDLE
     ? [
-      "dist/CoBun Browser.app/Contents/MacOS/OrbitBrowser",
+      "dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser",
       "dist/CoBun Browser.app/Contents/Resources/Targets.js",
       "dist/CoBun Browser.app/Contents/Info.plist",
       "dist/CoBun Browser.app/Contents/_CodeSignature/CodeResources",

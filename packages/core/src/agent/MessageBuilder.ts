@@ -1,5 +1,5 @@
-import { OrbitMessage, type OrbitContentBlock } from "@orbit-build/model-providers";
-import { ContextPack } from "@orbit-build/context-engine";
+import { CoBunMessage, type CoBunContentBlock } from "@cobun-oven/model-providers";
+import { ContextPack } from "@cobun-oven/context-engine";
 import { AgentState } from "./AgentState.js";
 
 export interface MessageBuilderOptions {
@@ -14,7 +14,7 @@ export const VOLATILE_CONTEXT_MESSAGE_KIND = "orbit_volatile_context";
 
 export interface BuiltModelMessages {
   system: string;
-  messages: OrbitMessage[];
+  messages: CoBunMessage[];
   contextMessageAdded: boolean;
 }
 
@@ -22,9 +22,9 @@ export class MessageBuilder {
   /** Preserve the visible user text while carrying turn-only routing metadata. */
   public static userTurn(
     task: string,
-    attachments: Extract<OrbitContentBlock, { type: "image" }>[],
+    attachments: Extract<CoBunContentBlock, { type: "image" }>[],
     metadata?: Record<string, unknown>,
-  ): OrbitMessage {
+  ): CoBunMessage {
     return {
       id: `msg_user_${Date.now()}`,
       role: "user",

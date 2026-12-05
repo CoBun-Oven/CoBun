@@ -1,11 +1,11 @@
 import { projectSnapshot } from "./WebUiProjectState.js";
-import { redactSecrets } from "@orbit-build/shared";
-import { discoverAgentProfiles, isFullAccessEnabled } from "@orbit-build/config";
+import { redactSecrets } from "@cobun-oven/shared";
+import { discoverAgentProfiles, isFullAccessEnabled } from "@cobun-oven/config";
 import {
   discoverSkills,
   hasExplicitMarker,
   validateSkillCatalogBundles,
-} from "@orbit-build/context-engine";
+} from "@cobun-oven/context-engine";
 import { relative } from "path";
 import { isDefaultSessionTitle } from "../SessionTitles.js";
 import { buildCacheDiagnostics } from "../CacheDiagnostics.js";

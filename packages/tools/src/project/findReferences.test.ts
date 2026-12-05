@@ -28,8 +28,8 @@ describe("FindSymbolReferencesTool tests", () => {
   });
 
   it("should find symbol references in actual workspace files", async () => {
-    const orbitDir = join(tempDir, ".orbit");
-    mkdirSync(orbitDir, { recursive: true });
+    const cobunDir = join(tempDir, ".cobun");
+    mkdirSync(cobunDir, { recursive: true });
 
     const indexContent = {
       files: {
@@ -45,7 +45,7 @@ describe("FindSymbolReferencesTool tests", () => {
       indexedAt: "2026-07-13T00:00:00.000Z",
     };
     writeFileSync(
-      join(orbitDir, "symbols.json"),
+      join(cobunDir, "symbols.json"),
       JSON.stringify(indexContent, null, 2),
       "utf8",
     );
@@ -78,12 +78,12 @@ describe("FindSymbolReferencesTool tests", () => {
   });
 
   it("treats regex metacharacters in symbol names literally", async () => {
-    const orbitDir = join(tempDir, ".orbit");
+    const cobunDir = join(tempDir, ".cobun");
     const srcDir = join(tempDir, "src");
-    mkdirSync(orbitDir, { recursive: true });
+    mkdirSync(cobunDir, { recursive: true });
     mkdirSync(srcDir, { recursive: true });
     writeFileSync(
-      join(orbitDir, "symbols.json"),
+      join(cobunDir, "symbols.json"),
       JSON.stringify({
         files: {
           "src/special.ts": {
@@ -116,16 +116,16 @@ describe("FindSymbolReferencesTool tests", () => {
   });
 
   it("does not read indexed paths that traverse outside the workspace", async () => {
-    const orbitDir = join(tempDir, ".orbit");
+    const cobunDir = join(tempDir, ".cobun");
     const srcDir = join(tempDir, "src");
-    mkdirSync(orbitDir, { recursive: true });
+    mkdirSync(cobunDir, { recursive: true });
     mkdirSync(srcDir, { recursive: true });
     const outsideFile = join(tempDir, "..", `${basename(tempDir)}-outside.ts`);
     outsideFiles.push(outsideFile);
     writeFileSync(outsideFile, "dangerousSymbol();", "utf8");
     writeFileSync(join(srcDir, "main.ts"), "dangerousSymbol();", "utf8");
     writeFileSync(
-      join(orbitDir, "symbols.json"),
+      join(cobunDir, "symbols.json"),
       JSON.stringify({
         files: {
           [`../${basename(outsideFile)}`]: {
@@ -158,12 +158,12 @@ describe("FindSymbolReferencesTool tests", () => {
   });
 
   it("uses JavaScript identifier boundaries for Unicode combining marks", async () => {
-    const orbitDir = join(tempDir, ".orbit");
+    const cobunDir = join(tempDir, ".cobun");
     const srcDir = join(tempDir, "src");
-    mkdirSync(orbitDir, { recursive: true });
+    mkdirSync(cobunDir, { recursive: true });
     mkdirSync(srcDir, { recursive: true });
     writeFileSync(
-      join(orbitDir, "symbols.json"),
+      join(cobunDir, "symbols.json"),
       JSON.stringify({
         files: {
           "src/unicode.ts": { mtime: 1, symbols: [] },
@@ -190,12 +190,12 @@ describe("FindSymbolReferencesTool tests", () => {
   });
 
   it("skips indexed directories and degrades gracefully for invalid JSON", async () => {
-    const orbitDir = join(tempDir, ".orbit");
+    const cobunDir = join(tempDir, ".cobun");
     const srcDir = join(tempDir, "src");
-    mkdirSync(orbitDir, { recursive: true });
+    mkdirSync(cobunDir, { recursive: true });
     mkdirSync(srcDir, { recursive: true });
     writeFileSync(
-      join(orbitDir, "symbols.json"),
+      join(cobunDir, "symbols.json"),
       JSON.stringify({
         files: { src: { mtime: 1, symbols: [] } },
         indexedAt: "2026-07-13T00:00:00.000Z",
@@ -211,7 +211,7 @@ describe("FindSymbolReferencesTool tests", () => {
     expect(directoryResult.ok).toBe(true);
     expect(directoryResult.data).toEqual([]);
 
-    writeFileSync(join(orbitDir, "symbols.json"), "{not-json", "utf8");
+    writeFileSync(join(cobunDir, "symbols.json"), "{not-json", "utf8");
     const corruptResult = await tool.execute(
       { symbol: "anything" },
       { cwd: tempDir, sessionId: "test" },

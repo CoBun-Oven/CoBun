@@ -1,8 +1,8 @@
-import type { OrbitMessage } from "@orbit-build/model-providers";
+import type { CoBunMessage } from "@cobun-oven/model-providers";
 
 const VERIFICATION_FAILED_MARKER = "[Verification Failed]";
 
-function messageText(message: OrbitMessage): string {
+function messageText(message: CoBunMessage): string {
   return message.content
     .filter(
       (block): block is Extract<typeof block, { type: "text" }> => block.type === "text",
@@ -21,7 +21,7 @@ function messageText(message: OrbitMessage): string {
  * bookkeeping (has a `metadata.kind`) nor itself repair feedback.
  */
 export function countRepairAttemptsForCurrentTask(
-  history: OrbitMessage[],
+  history: CoBunMessage[],
 ): number {
   let taskStartIndex = -1;
   for (let index = history.length - 1; index >= 0; index--) {
