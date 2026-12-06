@@ -9,7 +9,7 @@ import {
   BUILTIN_SLASH_COMMANDS,
   buildBuiltinSlashCommandDetails,
   type SlashCommandDetail,
-} from "./SlashCommandCatalog.js";
+} from "../commands/SlashCommandCatalog.js";
 import {
   findMatchingPaths,
   readBoundedRegularFileAsync,

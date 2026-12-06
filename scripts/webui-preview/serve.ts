@@ -2,13 +2,20 @@
  * Design-review harness: serves the real CoBun WebUI with rich demo data so
  * every surface can be inspected or screenshotted without a provider key.
  *
- * Run with `pnpm webui:preview` (bundles this file via esbuild, then runs
- * it). Pair with `pnpm webui:shots <url>` to capture the standard set of
- * light/dark/mobile screenshots for design review.
+ * Run with `pnpm webui:preview` for the Task workbench or
+ * `pnpm webui:preview --chat` for an empty Chat workspace.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { DEFAULT_CONFIG } from "../../packages/config/src/defaults.js";
 import { startCoBunWebUi } from "../../packages/cli/src/runtime/webui/WebUiServer.js";
 
+const { values } = parseArgs({ options: { chat: { type: "boolean", default: false } } });
+const cwd = mkdtempSync(join(tmpdir(), "cobun-ui-preview-"));
+process.once("exit", () => rmSync(cwd, { recursive: true, force: true }));
+const workspaceMode = values.chat ? "chat" : "task";
 const now = Date.parse("2026-07-26T09:00:00.000Z");
 const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
 
@@ -234,17 +241,18 @@ let queuedInputs: Array<{
 let previewAgentStatus: "failed" | "running" | "aborted" = "failed";
 
 const handle = await startCoBunWebUi({
-  cwd: process.cwd(),
+  cwd,
+  workspaceMode,
   config: {
     ...DEFAULT_CONFIG,
     language: "en",
   },
-  port: 4599,
+  port: 0,
   open: false,
   loop: {
     getSessionId: () => "design-review",
     getGoal: () => "Harden authentication routes end to end",
-    getHistory: () => history,
+    getHistory: () => values.chat ? [] : history,
     getSessions: () => [
       {
         id: "design-review",
@@ -450,4 +458,7 @@ const handle = await startCoBunWebUi({
   respondToApproval: () => ({ ok: true }),
 });
 
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => void handle.close());
+}
 console.log(`PREVIEW_URL=${handle.url}`);

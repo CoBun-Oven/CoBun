@@ -8,7 +8,7 @@ import { handleWebUiProjectAction } from "../ProjectLauncher.js";
 import { RunCoordinator } from "../RunCoordinator.js";
 import { collectWebUiStatus } from "./WebUiData.js";
 import { archiveBlocksRequest } from "./WebUiProjectState.js";
-import { projectArchiveMarkup } from "./WebUiProjectArchive.js";
+import { projectArchiveMarkup } from "../../workspace-ui/WebUiProjectArchive.js";
 
 describe("project and chat archive", () => {
   it("keeps the archive across re-registration, preserves source and restores individual chat states", async () => {
@@ -39,12 +39,12 @@ describe("project and chat archive", () => {
       new ProjectRegistry(registryRoot).register(cwd);
       expect(status().session.recent).toHaveLength(0);
       expect(status().session.archived.map(s => s.id).sort()).toEqual([active.id, older.id].sort());
-      expect(archiveBlocksRequest("POST", "/api/chat", options)).toBe(true);
-      expect(archiveBlocksRequest("POST", "/api/project", options)).toBe(false);
+      expect(archiveBlocksRequest("sendChat", options)).toBe(true);
+      expect(archiveBlocksRequest("changeProject", options)).toBe(false);
       expect((await change("restore")).ok).toBe(true);
       expect(status().session.recent[0].id).toBe(active.id);
       expect(status().session.archived[0].id).toBe(older.id);
-      expect(archiveBlocksRequest("POST", "/api/chat", options)).toBe(false);
+      expect(archiveBlocksRequest("sendChat", options)).toBe(false);
       expect(readFileSync(join(cwd, "source.js"), "utf8")).toBe("example");
     } finally {
       rmSync(root, { recursive: true, force: true });

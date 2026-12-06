@@ -15,7 +15,7 @@ import { localizeCoBun, type CoBunConfig } from "@cobun-oven/config";
 import type { CoBunMessage } from "@cobun-oven/model-providers";
 import readline from "readline";
 import { Prompt, Renderer } from "@cobun-oven/tui";
-import { type SlashCommandDetail } from "../runtime/SlashCommandCatalog.js";
+import { type SlashCommandDetail } from "../commands/SlashCommandCatalog.js";
 import {
   findPreviousHistoryEntry,
   getSlashSuggestionFooterText,

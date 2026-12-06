@@ -1,20 +1,27 @@
 import type { IncomingMessage, Server, ServerResponse } from "http";
+import { WORKSPACE_ROUTES, type WorkspaceRoute } from "../../workspace-protocol.js";
 import { WebUiRequestError } from "./WebUiErrors.js";
 
 const WEB_UI_BODY_LIMIT_BYTES = 256_000;
+const requestRoutes = new Map(
+  (Object.keys(WORKSPACE_ROUTES) as WorkspaceRoute[]).map(name => {
+    const { method, path } = WORKSPACE_ROUTES[name];
+    return [method + " " + path, name] as const;
+  }),
+);
 
-/** Keep JSON as the default mutation boundary; only two explicit routes take bytes. */
-export function acceptWebRequestContentType(
-  req: IncomingMessage,
-  res: ServerResponse,
+/** Match the HTTP method as well as the path. Read and write routes may share a path. */
+export function matchWorkspaceRoute(
+  method: string | undefined,
   pathname: string,
-): boolean {
-  if (
-    req.method !== "POST"
-    || ["/api/attachment", "/api/browser-upload"].includes(pathname)
-    || req.headers["content-type"]?.startsWith("application/json")
-  )
-    return true;
+): WorkspaceRoute | undefined {
+  return requestRoutes.get(method + " " + pathname);
+}
+
+/** Require the media type declared by a JSON workspace route. */
+export function acceptWebJsonContentType(req: IncomingMessage, res: ServerResponse): boolean {
+  const type = req.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
+  if (type === "application/json") return true;
   sendJson(res, 415, { error: "Content-Type must be application/json." });
   return false;
 }

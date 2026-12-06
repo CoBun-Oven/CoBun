@@ -51,7 +51,7 @@ import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
 } from "@cobun-oven/shared";
 import { RunCoordinator } from "./RunCoordinator.js";
-import { BUILTIN_SLASH_COMMANDS, buildSlashCommandHelp } from "./SlashCommandCatalog.js";
+import { BUILTIN_SLASH_COMMANDS, buildSlashCommandHelp } from "../commands/SlashCommandCatalog.js";
 import {
   getAutocompleteCandidates,
   type AutocompleteCandidates,
@@ -84,7 +84,7 @@ import { copyTextToClipboard } from "./Clipboard.js";
 import { checkWorkflowDependencies } from "./WorkflowPreflight.js";
 
 export { getAutocompleteCandidates } from "./AutocompleteCandidates.js";
-export { BUILTIN_SLASH_COMMANDS } from "./SlashCommandCatalog.js";
+export { BUILTIN_SLASH_COMMANDS } from "../commands/SlashCommandCatalog.js";
 
 function stripAnsi(value: string): string {
   return value.replace(/\u001b\[[0-9;]*m/g, "");
@@ -2052,12 +2052,24 @@ export class CommandRouter {
   private async updateWebUiSettings(
     patch: WebUiSettingsPatch,
   ): Promise<{ ok: boolean; message?: string }> {
-    if (this.runCoordinator.isActive() || this.tui.hasActiveRunnable()) {
+    const release = this.runCoordinator.acquire("web");
+    if (!release || this.tui.hasActiveRunnable()) {
+      release?.();
       return {
         ok: false,
         message: "Wait for the active task to finish before changing settings.",
       };
     }
+    try {
+      return await this.applyWebUiSettings(patch);
+    } finally {
+      release();
+    }
+  }
+
+  private async applyWebUiSettings(
+    patch: WebUiSettingsPatch,
+  ): Promise<{ ok: boolean; message?: string }> {
     let resolvedProfile = this.activeAgentProfile;
     if (patch.agentProfile !== undefined) {
       if (!patch.agentProfile) {

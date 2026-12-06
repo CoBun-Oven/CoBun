@@ -127,6 +127,45 @@ describe("CommandRouter Unit Tests", () => {
     expect(BUILTIN_SLASH_COMMANDS).toContain("/webui");
     expect(BUILTIN_SLASH_COMMANDS).toContain("/language");
   });
+
+  it("holds the shared execution slot while applying settings and releases it on failure", async () => {
+    type Args = ConstructorParameters<typeof CommandRouter>;
+    const router = new CommandRouter(
+      process.cwd(),
+      mockConfig,
+      mockProvider,
+      vi.fn(),
+      mockLoop as unknown as Args[4],
+      mockTui as unknown as Args[5],
+      true,
+      () => emptyCandidates(),
+      vi.fn(),
+      () => localState,
+      vi.fn(),
+      mockInteraction as unknown as Args[11],
+    );
+    let rejectSettings = (error: Error): void => {
+      throw error;
+    };
+    const pending = new Promise<{ ok: boolean }>((_, reject) => {
+      rejectSettings = reject;
+    });
+    const settings = router as unknown as {
+      applyWebUiSettings: () => Promise<{ ok: boolean }>;
+    };
+    const apply = vi.spyOn(settings, "applyWebUiSettings").mockReturnValue(pending);
+    const first = router["updateWebUiSettings"]({ language: "zh" });
+    expect(router.beginTerminalRun()).toBeUndefined();
+    await expect(router["updateWebUiSettings"]({ language: "en" })).resolves.toMatchObject({
+      ok: false,
+    });
+    expect(apply).toHaveBeenCalledOnce();
+    rejectSettings(new Error("settings write failed"));
+    await expect(first).rejects.toThrow("settings write failed");
+    const release = router.beginTerminalRun();
+    expect(release).toBeTypeOf("function");
+    release?.();
+  });
   it.each(["/VERIFIED-CHANGE target", "/WORKFLOW\trun verified-change target"])(
     "rejects workflow images before routing %s",
     async (prompt) => {

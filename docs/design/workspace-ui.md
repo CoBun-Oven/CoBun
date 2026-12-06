@@ -56,7 +56,7 @@
 | 二 · 让结果有固定入口       | 调整工作台内容次序，具体文件、验证与失败事件可直接定位。保留检查点、任务计划、代理、运行日志和导出诊断 | 从会话结果一次点击可看到相关文件或失败检查。关闭详情、切换会话、回到窄窗口后能恢复位置。无验证数据时不会显示成功。          |
 | 三 · 贯通 Safari 和 TUI     | 统一词汇、键盘提示与来源卡片。用简体中文、繁体中文和英语检查布局与朗读                                 | Safari 从网页选文追加至已有草稿，取消后原稿完整。审阅表单、部分回填、拒绝权限和断线均能得到明确反馈。终端同步出现对应状态。 |
 
-实现入口在 Web UI 的 [页面结构](../../packages/cli/src/runtime/webui/WebUiPage.ts)、[审批控制器](../../packages/cli/src/runtime/webui/WebUiClientApproval.ts)、[工作台](../../packages/cli/src/runtime/webui/WebUiClientWorkbench.ts)、[事件路由](../../packages/cli/src/runtime/webui/WebUiClientEventRouting.ts) 和 [Safari 弹窗](../../editors/safari/popup.js)。三阶段分别跑对应的行为契约，同时保留现有设置、权限、队列与恢复能力。最终以系统 Safari 的亮暗模式、键盘、中文输入法、VoiceOver 和窄窗口实测验收。
+实现入口在 Web UI 的 [页面结构](../../packages/cli/src/workspace-ui/WebUiPage.ts)、[审批控制器](../../packages/cli/src/workspace-ui/WebUiClientApproval.ts)、[工作台](../../packages/cli/src/workspace-ui/WebUiClientWorkbench.ts)、[事件路由](../../packages/cli/src/workspace-ui/WebUiClientEventRouting.ts) 和 [Safari 弹窗](../../editors/safari/popup.js)。三阶段分别跑对应的行为契约，同时保留现有设置、权限、队列与恢复能力。最终以系统 Safari 的亮暗模式、键盘、中文输入法、VoiceOver 和窄窗口实测验收。
 
 交互样稿使用一条示例文档改动，可演练查看差异、保留或回退、断线时继续编辑、追加示例选文及折叠队列。底部场景切换器是设计评审工具。真实文件操作、模型执行、扩展通信、系统辅助功能及跨重载恢复在产品实现阶段验证。
 

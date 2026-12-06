@@ -5,7 +5,7 @@ import { redactSecrets } from "@cobun-oven/shared";
 import type { FullscreenTui } from "../../tui/FullscreenTui.js";
 import { loadCustomCommands, type CustomCommand } from "../../commands/customCommands.js";
 import { runWorkflowExport } from "../../commands/workflow.js";
-import { BUILTIN_SLASH_COMMANDS } from "../SlashCommandCatalog.js";
+import { BUILTIN_SLASH_COMMANDS } from "../../commands/SlashCommandCatalog.js";
 import { runStructuredWorkflow } from "./WorkflowRunner.js";
 import { WorkflowStore } from "./WorkflowStore.js";
 

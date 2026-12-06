@@ -1,3 +1,4 @@
+import type { WebUiRuntimeStatusSnapshot } from "../../workspace-protocol.js";
 import { isVolatileContextMessage } from "@cobun-oven/core";
 import { projectSnapshot } from "./WebUiProjectState.js";
 import { redactSecrets } from "@cobun-oven/shared";
@@ -32,7 +33,7 @@ import type {
 import { sanitizeBaseUrl, summarizeWebToolValue } from "./WebUiSecurity.js";
 import { summarizeWebUiAgentRuns } from "./WebUiAgentData.js";
 import { loadCustomCommands } from "../../commands/customCommands.js";
-import { BUILTIN_SLASH_COMMANDS } from "../SlashCommandCatalog.js";
+import { BUILTIN_SLASH_COMMANDS } from "../../commands/SlashCommandCatalog.js";
 import { summarizeWorkflowDependencies } from "./WebUiWorkflowDependencies.js";
 
 type WebMessageBlock =
@@ -342,7 +343,7 @@ export function collectWebUiStatus(
     cacheDiagnostics: redactSecrets(stripAnsi(buildCacheDiagnostics(cwd))),
     updatedAt: new Date().toISOString(),
   };
-  return snapshot satisfies WebUiMissionControlSnapshot;
+  return snapshot satisfies WebUiMissionControlSnapshot & WebUiRuntimeStatusSnapshot;
 }
 
 /** Bound task metadata before it crosses the local browser boundary. */

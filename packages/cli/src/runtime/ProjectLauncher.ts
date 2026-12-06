@@ -10,7 +10,7 @@ import type {
   WebUiProjectErrorCode,
 } from "./webui/WebUiContracts.js";
 import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
-import { sanitizeLocalWebUiUrl } from "./webui/WebUiSecurity.js";
+import { sanitizeLocalWebUiUrl } from "../workspace-protocol.js";
 
 export interface ProjectLaunchOptions {
   entryPoint?: string;

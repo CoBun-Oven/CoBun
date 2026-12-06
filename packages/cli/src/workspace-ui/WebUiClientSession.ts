@@ -1,0 +1,1426 @@
+import { renderRuntimeStatus } from "./WebUiClientRuntimeStatus.js";
+import { renderUiIcon } from "./WebUiIcon.js";
+import { renderReviewResults, verificationSummary } from "./WebUiClientReview.js";
+import { BUILTIN_SLASH_COMMANDS } from "../commands/SlashCommandCatalog.js";
+import {
+  renderModelSelectOptions,
+  renderProviderSelectOptions,
+} from "./WebUiModelSelectOptions.js";
+
+const WEB_UI_CONTROL_COMMANDS = JSON.stringify(BUILTIN_SLASH_COMMANDS);
+
+/** Runtime status, settings mutations, turn lifecycle, and server-sent events. */
+export const WEB_UI_CLIENT_SESSION_SCRIPT = String
+  .raw`  const controlCommands = ${WEB_UI_CONTROL_COMMANDS};
+  const renderReviewResults = ${renderReviewResults.toString()};
+  const verificationSummary = ${verificationSummary.toString()};
+  const renderRuntimeStatus = ${renderRuntimeStatus.toString()};
+  const fillModelSelectOptions = ${renderModelSelectOptions.toString()};
+  const fillProviderSelectOptions = ${renderProviderSelectOptions.toString()};
+
+  function formatPermissionMode(value) {
+    return {
+      strict: copy.modeStrict,
+      normal: copy.modeNormal,
+      auto: copy.modeAuto,
+      plan: copy.modePlan,
+    }[value] || value;
+  }
+
+  function fillRuntime(data) {
+    const context = data.context || {};
+    const metric = (value) => Number(value || 0).toLocaleString();
+    const contextUsage = context.maxContextTokens
+      ? metric(context.estimatedHistoryTokens) + ' / ' + metric(context.maxContextTokens)
+      : '—';
+    const rows = [
+      [copy.models, (data.modelRouting === 'auto' ? 'Auto · ' : '') + (data.activeModel || '—')],
+      [copy.mode, formatPermissionMode(data.permissions && data.permissions.mode || '') || '—'],
+      ...(data.session && data.session.goal ? [[copy.goal, data.session.goal]] : []),
+      [language !== 'en' ? chinese('项目记忆', '專案記憶') : 'Project memory', String(data.memory && data.memory.count || 0) + (data.memory && data.memory.enabled === false ? (language !== 'en' ? chinese(' · 已暂停', ' · 已暫停') : ' · paused') : '')],
+      [language !== 'en' ? chinese('任务计划', '任務計畫') : 'Task plan', String(data.plan && data.plan.completed || 0) + ' / ' + String(data.plan && data.plan.count || 0)],
+      [language !== 'en' ? chinese('智能体团队', '智慧體團隊') : 'Agent team', data.agentTeam ? data.agentTeam.preset + ' · ' + String(data.agentTeam.maxReviewConcurrency || 1) : '—'],
+      [copy.messages, metric(data.session && data.session.historyMessages)],
+      [copy.tokens, metric(data.session && data.session.inputTokens) + ' / ' + metric(data.session && data.session.outputTokens)],
+      [copy.contextWindow, contextUsage],
+      [copy.cache, metric(data.session && data.session.cacheReadTokens)],
+      [copy.cost, data.session && data.session.costKnown === false ? (language === 'en' ? 'unknown' : chinese('未知', '未知')) : '$' + Number(data.session && data.session.cost || 0).toFixed(4)],
+    ];
+    const metrics = data.session && data.session.metrics;
+    if (metrics) {
+      rows.push([
+        language !== 'en' ? chinese('工具可靠性', '工具可靠性') : 'Tool reliability',
+        String(metrics.toolRuns - metrics.toolFailures) + ' / ' + String(metrics.toolRuns),
+      ]);
+      rows.push([
+        language !== 'en' ? chinese('文件修改 / 压缩', '檔案變更 / 壓縮') : 'File changes / compactions',
+        String(metrics.filesChanged) + ' / ' + String(metrics.compactions),
+      ]);
+      rows.push([
+        language !== 'en' ? chinese('路由（快速 / 质量）', '路由（快速 / 品質）') : 'Routes (fast / quality)',
+        String(Number(metrics.fastRoutes || 0)) + ' / ' + String(Number(metrics.qualityRoutes || 0)),
+      ]);
+    }
+    elements.runtime.replaceChildren();
+    for (const row of rows) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'runtime-item';
+      const dt = document.createElement('dt');
+      const dd = document.createElement('dd');
+      dt.textContent = row[0];
+      dd.textContent = String(row[1]);
+      dd.title = String(row[1]);
+      wrapper.append(dt, dd);
+      elements.runtime.append(wrapper);
+    }
+    renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy);
+    renderWorkspaceState(data);
+    renderTaskOverview(data);
+    renderAgentRuns(data.agentRuns);
+    renderChangeReview(data.review || {});
+    renderToolHistory(data.review || {});
+  }
+
+  function renderToolHistory(review) {
+    const tools = Array.isArray(review.toolCalls) ? review.toolCalls : [];
+    elements.toolHistoryCount.textContent = String(tools.length);
+    elements.toolHistory.replaceChildren();
+    if (!tools.length) {
+      const empty = document.createElement('p');
+      empty.className = 'review-empty';
+      empty.textContent = copy.noToolCalls;
+      elements.toolHistory.append(empty);
+      return;
+    }
+    for (const tool of tools) {
+      const row = document.createElement('div');
+      row.className = 'tool-history-row is-' + tool.status;
+      const stateMark = document.createElement('span');
+      stateMark.className = 'tool-history-mark';
+      stateMark.textContent = tool.status === 'success' ? '✓' : tool.status === 'denied' ? '−' : tool.status === 'pending' ? '●' : '×';
+      const content = document.createElement('span');
+      const title = document.createElement('strong');
+      title.textContent = tool.name || 'tool';
+      const meta = document.createElement('small');
+      const timing = Number.isFinite(tool.durationMs) ? (tool.durationMs < 1000 ? tool.durationMs + ' ms' : (tool.durationMs / 1000).toFixed(1) + ' s') : '—';
+      meta.textContent = [tool.status, tool.risk, tool.decision, timing].filter(Boolean).join(' · ');
+      content.append(title, meta);
+      const time = document.createElement('time');
+      time.textContent = relativeSessionTime(tool.startedAt);
+      row.append(stateMark, content, time);
+      elements.toolHistory.append(row);
+    }
+  }
+
+  function renderWorkspaceState(data) {
+    const plan = data.plan || {};
+    const memory = data.memory || {};
+    const render = (container, items, emptyText, kind) => {
+      container.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'review-empty';
+        empty.textContent = emptyText;
+        container.append(empty);
+        return;
+      }
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'review-row' + (item.status ? ' is-' + item.status : '');
+        const marker = document.createElement('span');
+        marker.className = 'review-marker';
+        marker.textContent = item.status === 'completed' ? '✓' : item.status === 'in_progress' ? '●' : '○';
+        const text = document.createElement('span');
+        text.className = 'review-text';
+        text.textContent = item.text || '';
+        text.title = item.text || '';
+        row.append(marker, text);
+        if (kind === 'memory') {
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'review-action';
+          remove.dataset.memoryRemove = item.id;
+          remove.innerHTML = '${renderUiIcon("archive")}';
+          remove.title = language !== 'en' ? chinese('删除记忆', '刪除記憶') : 'Remove memory';
+          remove.setAttribute('aria-label', remove.title);
+          row.append(remove);
+        }
+        container.append(row);
+      }
+    };
+    const planItems = Array.isArray(plan.items) ? plan.items : [];
+    const memoryItems = Array.isArray(memory.entries) ? memory.entries : [];
+    elements.planCount.textContent = String(planItems.length);
+    elements.memoryCount.textContent = String(memoryItems.length) + (memory.enabled === false ? (language !== 'en' ? chinese(' · 已暂停', ' · 已暫停') : ' · paused') : '');
+    render(elements.planReview, planItems, language !== 'en' ? chinese('当前对话暂无计划步骤。', '目前對話尚無計畫步驟。') : 'No plan steps for this chat.', 'plan');
+    render(elements.memoryReview, memoryItems, language !== 'en' ? chinese('暂无显式项目记忆。', '尚無明確的專案記憶。') : 'No explicit project memory.', 'memory');
+  }
+
+  function renderChangeReview(review) {
+    state.changeReview = review;
+    const signature = JSON.stringify([state.status?.session?.activeId, state.changeQuery, review.fileChanges, review.checkpoints, review.verification]);
+    if (state.reviewSignature === signature) return;
+    state.reviewSignature = signature;
+    const rawChanges = Array.isArray(review.fileChanges) ? review.fileChanges : [];
+    const latestByPath = new Map();
+    for (const change of rawChanges) {
+      if (change && change.path && !latestByPath.has(change.path)) latestByPath.set(change.path, change);
+    }
+    const allChanges = Array.from(latestByPath.values());
+    const changesTabCount = byId('changesTabCount');
+    changesTabCount.textContent = String(allChanges.length);
+    changesTabCount.hidden = !allChanges.length;
+    const query = state.changeQuery.trim().toLowerCase();
+    const changes = query
+      ? allChanges.filter((change) => String(change.path || '').toLowerCase().includes(query))
+      : allChanges;
+    elements.changeCount.textContent = query
+      ? String(changes.length) + '/' + String(allChanges.length)
+      : String(allChanges.length);
+    const openPaths = new Set(Array.from(elements.changesList.querySelectorAll('details[open]'), card => card.dataset.path));
+    elements.changesList.replaceChildren();
+    if (!changes.length) {
+      const empty = document.createElement('p');
+      empty.className = 'review-empty';
+      empty.textContent = copy.noChanges;
+      elements.changesList.append(empty);
+    } else {
+      for (const change of changes) {
+        const card = document.createElement('details');
+        card.className = 'change-card';
+        card.dataset.path = change.path;
+        card.open = openPaths.has(change.path);
+        const summary = document.createElement('summary');
+        const path = document.createElement('strong');
+        path.textContent = change.path;
+        path.title = change.path;
+        const time = document.createElement('span');
+        time.textContent = relativeSessionTime(change.createdAt);
+        summary.append(path, time);
+        const diff = document.createElement('pre');
+        diff.className = 'change-diff';
+        for (const line of String(change.diff || '').split('\n')) {
+          const row = document.createElement('span');
+          row.className = 'change-diff-line';
+          if (line.startsWith('+') && !line.startsWith('+++')) row.classList.add('is-added');
+          else if (line.startsWith('-') && !line.startsWith('---')) row.classList.add('is-deleted');
+          else if (line.startsWith('@@')) row.classList.add('is-hunk');
+          row.textContent = line || ' ';
+          diff.append(row);
+        }
+        const actions = document.createElement('div');
+        actions.className = 'change-actions';
+        const restore = document.createElement('button');
+        restore.type = 'button';
+        restore.className = 'secondary-button change-restore';
+        restore.dataset.rollbackFile = change.path;
+        restore.textContent = copy.restoreFile;
+        const copyDiff = document.createElement('button');
+        copyDiff.type = 'button';
+        copyDiff.className = 'secondary-button change-copy';
+        copyDiff.textContent = copy.copyDiff;
+        copyDiff.addEventListener('click', async () => {
+          await navigator.clipboard.writeText(change.diff || '');
+          showToast(copy.diffCopied, 'success');
+        });
+        actions.append(copyDiff, restore);
+        card.append(summary, diff, actions);
+        elements.changesList.append(card);
+      }
+    }
+
+    const checkpoints = Array.isArray(review.checkpoints) ? review.checkpoints : [];
+    elements.checkpointCount.textContent = String(checkpoints.length);
+    elements.checkpointList.replaceChildren();
+    if (!checkpoints.length) {
+      const empty = document.createElement('p');
+      empty.className = 'review-empty';
+      empty.textContent = copy.noCheckpoints;
+      elements.checkpointList.append(empty);
+    } else {
+      for (const checkpoint of checkpoints) {
+        const row = document.createElement('div');
+        row.className = 'checkpoint-row';
+        const content = document.createElement('span');
+        const title = document.createElement('strong');
+        title.textContent = checkpoint.files && checkpoint.files.length
+          ? checkpoint.files.slice(0, 2).join(', ')
+          : checkpoint.id.slice(0, 12);
+        title.title = (checkpoint.files || []).join(', ');
+        const meta = document.createElement('small');
+        meta.textContent = relativeSessionTime(checkpoint.timestamp) + ' · ' + checkpoint.id.slice(0, 12);
+        content.append(title, meta);
+        const rewind = document.createElement('button');
+        rewind.type = 'button';
+        rewind.className = 'secondary-button checkpoint-rewind';
+        rewind.dataset.rewindCheckpoint = checkpoint.id;
+        rewind.textContent = copy.rewindCheckpoint;
+        row.append(content, rewind);
+        elements.checkpointList.append(row);
+      }
+    }
+
+    renderReviewResults(allChanges.length, review.verification || [], (en, zh, tw) => language === 'en' ? en : chinese(zh, tw), relativeSessionTime, verificationSummary);
+  }
+
+  async function applyReviewAction(action, button) {
+    if (state.busy || button.disabled) return;
+    if (button.dataset.confirmReview !== 'true') {
+      button.dataset.confirmReview = 'true';
+      button.textContent = copy.restoreConfirm;
+      window.setTimeout(() => {
+        if (button.isConnected) {
+          delete button.dataset.confirmReview;
+          button.textContent = action.action === 'rewind' ? copy.rewindCheckpoint : copy.restoreFile;
+        }
+      }, 3500);
+      return;
+    }
+    button.disabled = true;
+    const controlId = 'review-' + String(
+      action.action === 'rewind' ? action.checkpointId : action.path,
+    ).replace(/[^a-zA-Z0-9_-]/g, '-');
+    const controlPrompt = action.action === 'rewind'
+      ? '/rewind ' + action.checkpointId
+      : '/rollback ' + action.path;
+    upsertControlTurn(controlId, controlPrompt, 'running', false);
+    try {
+      const result = await api('review', {
+        json: action,
+      });
+      upsertControlTurn(controlId, controlPrompt, 'completed', false);
+      showToast(result.message || copy.restored, 'success');
+      await Promise.all([renderMessages(), loadStatus()]);
+    } catch (error) {
+      upsertControlTurn(controlId, controlPrompt, 'failed', false);
+      showToast(error.message || String(error), 'error');
+    } finally {
+      button.disabled = false;
+      delete button.dataset.confirmReview;
+    }
+  }
+
+  async function exportDiagnostics() {
+    elements.exportTraceButton.disabled = true;
+    try {
+      const trace = await api('trace', { query: { history: '1' } });
+      const blob = new Blob([JSON.stringify(trace, null, 2) + '\n'], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'cobun-diagnostics-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      showToast(copy.traceExported, 'success');
+    } catch (error) {
+      showToast(error.message || String(error), 'error');
+    } finally {
+      elements.exportTraceButton.disabled = false;
+    }
+  }
+
+  function workspaceName(path) {
+    const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean);
+    return parts[parts.length - 1] || 'CoBun';
+  }
+
+  function syncProviderOptions(data) {
+    fillProviderSelectOptions(elements.providerSelect, data.provider || {});
+    syncSelectControl(elements.providerSelect);
+  }
+
+  function syncModelOptions(data) {
+    fillModelSelectOptions([elements.modelSelect, elements.settingsModelSelect], data, language);
+    syncSelectControl(elements.modelSelect);
+  }
+
+  function relativeSessionTime(value) {
+    const timestamp = Date.parse(value || '');
+    if (!Number.isFinite(timestamp)) return '';
+    const delta = Math.max(0, Date.now() - timestamp);
+    const minutes = Math.floor(delta / 60000);
+    if (minutes < 1) return language !== 'en' ? chinese('刚刚', '剛剛') : 'now';
+    if (minutes < 60) return language !== 'en' ? minutes + chinese(' 分钟', ' 分鐘') : minutes + 'm';
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return language !== 'en' ? hours + chinese(' 小时', ' 小時') : hours + 'h';
+    const days = Math.floor(hours / 24);
+    return language !== 'en' ? days + ' 天' : days + 'd';
+  }
+
+  function renderSessionNavigation(sessionData) {
+    state.sessionData = sessionData || {};
+    const sessions = Array.isArray(sessionData && sessionData.recent)
+      ? sessionData.recent
+      : [];
+    const archivedSessions = Array.isArray(sessionData && sessionData.archived)
+      ? sessionData.archived
+      : [];
+    const active = sessions.find((session) => session.active);
+    const activeTitle = state.status?.projectArchivedAt ? byId('archivedWorkspace').querySelector('h2').textContent : active && active.title || copy.untitledTask;
+    byId('workspaceName').textContent = activeTitle;
+    byId('workspaceName').title = activeTitle;
+    const query = state.sessionQuery.trim().toLocaleLowerCase();
+    const matchingSessions = query
+      ? sessions.filter((session) => [session.title, session.model]
+          .filter(Boolean)
+          .some((value) => String(value).toLocaleLowerCase().includes(query)))
+      : sessions;
+    const visibleSessions = matchingSessions.slice(0, state.sessionLimit);
+    const renderList = (container, items, archived) => reconcileNavigation(
+      container, items, session => session.id,
+      session => [session.title, session.model, Boolean(session.active), relativeSessionTime(session.updatedAt)],
+      session => {
+        const isActive = Boolean(session.active);
+        const row = document.createElement('div');
+        row.className = 'session-row'
+          + (archived ? ' is-archived' : '')
+          + (isActive ? ' is-active' : '');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'recent-session';
+        button.dataset.sessionId = session.id;
+        button.setAttribute('aria-label', copy.recentSession + ': ' + (session.title || copy.untitledTask));
+        if (isActive) button.setAttribute('aria-current', 'page');
+        const title = document.createElement('span');
+        title.className = 'recent-session-title';
+        title.textContent = session.title || copy.untitledTask;
+        button.title = title.textContent;
+        const meta = document.createElement('span');
+        meta.className = 'recent-session-meta';
+        meta.textContent = relativeSessionTime(session.updatedAt);
+        meta.title = [meta.textContent, session.model].filter(Boolean).join(' · ');
+        button.setAttribute('aria-description', [meta.textContent, session.model].filter(Boolean).join(' · '));
+        button.append(title, meta);
+        row.append(button);
+        if (!isActive) {
+          const actions = document.createElement('span');
+          actions.className = 'session-actions';
+          const secondaryAction = document.createElement('button');
+          secondaryAction.type = 'button';
+          secondaryAction.className = 'session-action';
+          secondaryAction.dataset.sessionAction = archived ? 'restore' : 'archive';
+          secondaryAction.dataset.sessionId = session.id;
+          secondaryAction.innerHTML = archived ? '${renderUiIcon("restore")}' : '${
+            renderUiIcon("archive")
+          }';
+          secondaryAction.title = archived ? copy.restoreSession : copy.archiveSession;
+          secondaryAction.setAttribute('aria-label', secondaryAction.title);
+          const deleteAction = document.createElement('button');
+          deleteAction.type = 'button';
+          deleteAction.className = 'session-action is-danger';
+          deleteAction.dataset.sessionAction = 'delete';
+          deleteAction.dataset.sessionId = session.id;
+          deleteAction.innerHTML = '${renderUiIcon("delete")}';
+          deleteAction.title = copy.deleteSession;
+          deleteAction.setAttribute('aria-label', copy.deleteSession);
+          actions.append(secondaryAction, deleteAction);
+          row.append(actions);
+        }
+        return row;
+      }
+    );
+    renderList(elements.recentSessions, visibleSessions, false);
+    renderList(elements.archivedSessions, archivedSessions, true);
+    elements.sessionSearchField.hidden = sessions.length < 12 && !query;
+    elements.sessionShowMore.hidden = visibleSessions.length >= matchingSessions.length;
+    elements.recentEmpty.textContent = query ? copy.noMatchingChats : copy.noRecentTasks;
+    elements.recentEmpty.hidden = matchingSessions.length > 0;
+    elements.archivedEmpty.hidden = elements.archivedSessions.childElementCount > 0;
+    elements.archiveCount.textContent = String(archivedSessions.length);
+    elements.archiveToggle.hidden = archivedSessions.length === 0 && elements.archivedPanel.hidden;
+    const sessionCount = Number(sessionData && sessionData.count || sessions.length + archivedSessions.length);
+    elements.projectChatCount.textContent = String(sessionCount);
+    elements.projectChatCount.setAttribute('aria-label', String(sessionCount));
+    syncScrollAffordance(elements.projectChatBody);
+  }
+
+  function renderProjectNavigation(projects, currentWorkspace) {
+    const current = projectPathKey(currentWorkspace || '');
+    const recentProjects = (Array.isArray(projects) ? projects : [])
+      .filter((item) => item.available === true && !item.archivedAt && item.id !== state.status?.workspaceProjectId && projectPathKey(item.path || '') !== current && item.path !== decodeURIComponent(document.body.dataset.chatPath || ''));
+    const hints = projectFolderHints([
+      { name: workspaceName(currentWorkspace), path: currentWorkspace || '' },
+      ...recentProjects.map(p => ({name: p.name || workspaceName(p.path), path: p.path})),
+    ]);
+    reconcileNavigation(elements.projectList, recentProjects, project => project.id || project.path,
+      project => [project.name, project.path, hints.get(project.path)], project => {
+      const row = document.createElement('div');
+      row.className = 'registered-project';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'registered-project-open';
+      button.dataset.projectPath = project.path || '';
+      button.setAttribute('aria-label', (language !== 'en' ? chinese('打开项目：', '開啟專案：') : 'Open project: ') + (project.name || 'CoBun'));
+      const icon = document.createElement('span');
+      icon.className = 'registered-project-icon project-folder-icon';
+      icon.innerHTML = '${renderUiIcon("folder")}';
+      const copyNode = document.createElement('span');
+      copyNode.className = 'project-copy';
+      const name = document.createElement('strong');
+      name.textContent = project.name || workspaceName(project.path);
+      button.title = project.path || ''; button.setAttribute('aria-description', button.title);
+      copyNode.append(name);
+      if (hints.has(project.path)) {
+        const path = document.createElement('small');
+        path.textContent = hints.get(project.path);
+        copyNode.append(path);
+      }
+      button.append(icon, copyNode);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'registered-project-remove';
+      remove.dataset.projectAction = 'archive';
+      remove.dataset.projectId = project.id || '';
+      remove.title = copy.archiveProject;
+      remove.setAttribute('aria-label', copy.archiveProject + ': ' + (project.name || 'CoBun'));
+      remove.innerHTML = '${renderUiIcon("archive")}';
+      row.append(button, remove);
+      return row;
+    });
+    elements.recentProjectsShell.hidden = elements.projectList.childElementCount === 0;
+    syncScrollAffordance(elements.projectList);
+  }
+
+  async function updateSession(action) {
+    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
+    state.sessionChanging = true;
+    const target = Array.from(elements.recentSessions.querySelectorAll('[data-session-id]'))
+      .find(button => button.dataset.sessionId === action.sessionId && button.classList.contains('recent-session'));
+    if (action.action === 'resume' && target) target.setAttribute('aria-busy', 'true');
+    const navigates = action.action === 'new' || action.action === 'resume';
+    updateSendButtonState();
+    try {
+      await api('changeSession', {
+        json: action,
+      });
+      if (action.action === 'delete' && state.status) {
+        const deleted = drafts.key(state.status.workspace || '', action.sessionId);
+        drafts.write(deleted, '');
+        discardAttachmentDraft(deleted);
+      }
+      if (navigates) {
+        const snapshot = await loadStatus();
+        if (!snapshot) connectEvents();
+      } else {
+        await loadStatus();
+      }
+      const notice = {
+        new: copy.sessionCreated,
+        resume: copy.sessionSwitched,
+        archive: copy.sessionArchived,
+        restore: copy.sessionRestored,
+        delete: copy.sessionDeleted,
+      }[action.action] || copy.sessionSwitched;
+      showToast(notice, 'success');
+      if (navigates) {
+        closeSidebar();
+        elements.prompt.focus();
+      }
+    } catch (error) {
+      showToast(error.message || String(error), 'error');
+      connectEvents();
+    } finally {
+      target?.removeAttribute('aria-busy');
+      state.sessionChanging = false;
+      updateSendButtonState();
+    }
+  }
+
+  async function loadStatus() {
+    const epoch = state.statusEpoch, request = ++state.statusRequest;
+    const requestedTurn = state.activeTurnId, data = await api('status');
+    if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
+    const sessionId = data.session?.activeId || '';
+    const previousId = state.status?.session?.activeId;
+    if (previousId !== undefined && previousId !== sessionId) {
+      clearActivity();
+      state.controlTurns.clear();
+      resetConversationHistory();
+    }
+    activateComposerDraft(data.workspace || '', sessionId);
+    state.status = data;
+    state.promptQueue = Array.isArray(data.inputQueue) ? data.inputQueue : [];
+    renderPromptQueue();
+    const recovery = data.session && data.session.recovery;
+    if (recovery) {
+      const recoveryKey = recovery.sessionId + ':' + recovery.recoveryCount;
+      if (state.lastRecoveryKey !== recoveryKey) {
+        state.lastRecoveryKey = recoveryKey;
+        const details = [];
+        if (recovery.repairedToolCalls) details.push(String(recovery.repairedToolCalls) + (language !== 'en' ? chinese(' 个工具调用已封口', ' 個工具呼叫已封口') : ' tool call(s) sealed'));
+        if (recovery.resetPlanItems) details.push(String(recovery.resetPlanItems) + (language !== 'en' ? chinese(' 个计划项已退回待办', ' 個計畫項目已退回待辦') : ' plan item(s) returned to pending'));
+        upsertControlTurn(
+          'recovery-' + recoveryKey.replace(/[^a-zA-Z0-9_-]/g, '-'),
+          copy.sessionRecovered,
+          'completed',
+          false,
+        );
+        showToast(copy.sessionRecovered + (details.length ? ' · ' + details.join(' · ') : ''), 'warning');
+      }
+    }
+    const name = workspaceName(data.workspace);
+    byId('workspacePath').textContent = name;
+    byId('workspaceFolder').textContent = data.workspace || '';
+    byId('sidebarWorkspace').textContent = name;
+    byId('sidebarWorkspace').title = data.workspace || '';
+    elements.projectToggle.title = data.workspace || '';
+    projectArchive.render(data.projects || [], data.workspaceProjectId);
+    renderProjectNavigation(data.projects || [], data.workspace);
+    renderSessionNavigation(data.session || {});
+    syncNavigationControls(true);
+    if (previousId !== undefined && state.messageSessionId !== sessionId) await renderMessages({ forceBottom: true, resetHistory: true });
+    if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
+    elements.runtimeUpdated.textContent = formatTime(data.updatedAt);
+    fillRuntime(data);
+    syncProviderOptions(data);
+    syncModelOptions(data);
+    if (!state.settingsCatalogLoaded) {
+      await loadSettingsCatalog();
+    }
+    elements.settingsAgentProfileSelect.value = data.agent && data.agent.profile || '';
+    const contextCount = Number(data.context && data.context.relevantFiles || 0);
+    elements.contextChipCount.textContent = String(contextCount);
+    elements.contextChipCount.hidden = contextCount === 0;
+    elements.contextChipCount.setAttribute('aria-label', String(contextCount));
+    elements.contextPickerButton.setAttribute(
+      'aria-label',
+      copy.context + (contextCount ? ' · ' + contextCount : ''),
+    );
+    renderContextShelf(data.context || {});
+    if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
+    renderPendingApproval(data.approval);
+    setEmptyState();
+
+    const activeLanguage = data.language || language;
+    elements.languageOptions.querySelectorAll('[data-language-value]').forEach((button) => {
+      const active = button.dataset.languageValue === activeLanguage;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    const permissions = data.permissions || {};
+    const mode = permissions.mode || 'normal';
+    const auto = elements.permissionSelect.querySelector('option[value="auto"]');
+    auto.dataset.displayLabel = mode === 'auto' && !permissions.fullAccess
+      ? stageCopy('Auto (limited)', '自动（受限）', '自動（受限）') : auto.textContent;
+    elements.permissionSelect.value = mode;
+    syncSelectControl(elements.permissionSelect);
+    elements.permissionSegments.querySelectorAll('[data-mode]').forEach((button) => {
+      const active = button.dataset.mode === mode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    const modeSummary = mode === 'auto'
+      ? (permissions.fullAccess ? copy.permissionFullAccess : copy.permissionAutoLimited)
+      : mode === 'strict'
+        ? copy.permissionStrict
+        : mode === 'plan'
+          ? copy.permissionPlan
+          : copy.permissionNormal;
+    const hardGuardsEnabled = permissions.dangerousCommandsBlocked !== false
+      && permissions.secretsProtected !== false
+      && permissions.workspaceBoundary !== false;
+    const permissionSummary = modeSummary + ' ' + (permissions.fullAccess
+      ? copy.permissionNoGuards
+      : hardGuardsEnabled
+        ? copy.permissionGuards
+        : copy.permissionGuardsReduced);
+    if (elements.permissionSummary.textContent !== permissionSummary) {
+      elements.permissionSummary.textContent = permissionSummary;
+    }
+    elements.permissionSummary.classList.toggle('is-full-access', Boolean(permissions.fullAccess));
+    elements.permissionSummary.classList.toggle('is-warning', !hardGuardsEnabled || (mode === 'auto' && !permissions.fullAccess));
+    elements.agentMaxIterations.value = String(data.agent && data.agent.maxIterations || 200);
+    const webSearch = data.tools && data.tools.webSearch || {};
+    elements.searchProvider.value = webSearch.provider || 'auto';
+    syncSelectControl(elements.searchProvider);
+    elements.searchMax.value = webSearch.maxResults || 8;
+    syncSearchSettings(Boolean(webSearch.enabled));
+    const skills = data.skills || {};
+    elements.skillsEnabled.checked = Boolean(skills.enabled);
+    elements.skillsMaxActive.value = String(skills.maxActive == null ? 3 : skills.maxActive);
+    elements.skillActivationSegments.querySelectorAll('[data-skill-activation]').forEach((button) => {
+      const active = button.dataset.skillActivation === (skills.activation || 'auto');
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    syncSkillControls(Boolean(skills.enabled));
+    if (!state.skills) await loadSkills();
+    elements.cache.textContent = data.cacheDiagnostics || '—';
+    const hitTokens = data.session && data.session.cacheReadTokens || 0;
+    elements.cacheSummary.textContent = hitTokens ? String(hitTokens) + ' tokens' : '—';
+
+    if (requestedTurn === state.activeTurnId && data.turn && data.turn.active) {
+      state.activeTurnId = data.turn.id;
+      setBusy(true, copy.working);
+      ensureStreamingTurn(data.turn.id);
+    } else if (requestedTurn === state.activeTurnId && state.busy && !state.submitting && !state.externalTurn) {
+      cancelScheduledStreamFlush();
+      flushStream();
+      state.activeTurnId = null;
+      setBusy(false, '');
+      await renderMessages();
+    }
+    return data;
+  }
+
+  async function loadSettingsCatalog(force) {
+    if (state.settingsCatalogPromise) return state.settingsCatalogPromise;
+    if (state.settingsCatalogLoaded && !force) return;
+    const request = (async () => {
+      const data = await api('settings');
+      const select = elements.settingsAgentProfileSelect;
+      const automaticLabel = select.options[0] && select.options[0].textContent
+        || (language === 'en' ? 'Default · no profile' : chinese('默认 · 不使用配置', '預設 · 不使用設定'));
+      select.replaceChildren();
+      const automatic = document.createElement('option');
+      automatic.value = '';
+      automatic.textContent = automaticLabel;
+      select.append(automatic);
+      for (const profile of data.agentProfileOptions || []) {
+        const option = document.createElement('option');
+        option.value = profile.id;
+        option.textContent = profile.label + (profile.source ? ' · ' + profile.source : '');
+        option.title = [profile.description, profile.provider, profile.model, profile.isolation,
+          profile.mcpServerCount !== null && profile.mcpServerCount !== undefined
+            ? 'MCP ' + profile.mcpServerCount
+            : '',
+          profile.hookEvents && profile.hookEvents.length
+            ? 'hooks: ' + profile.hookEvents.join(', ')
+            : '']
+          .filter(Boolean)
+          .join(' · ');
+        select.append(option);
+      }
+      select.value = data.agentProfile || '';
+      state.settingsCatalogLoaded = true;
+    })();
+    state.settingsCatalogPromise = request;
+    try {
+      await request;
+    } finally {
+      if (state.settingsCatalogPromise === request) state.settingsCatalogPromise = null;
+    }
+  }
+
+  function syncSearchSettings(enabled) {
+    elements.searchEnabled.checked = enabled;
+    elements.searchToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    const disabled = !enabled || state.busy;
+    elements.searchDependencies.classList.toggle('is-disabled', !enabled);
+    elements.searchDependencies.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    elements.searchProvider.disabled = disabled;
+    syncSelectControl(elements.searchProvider);
+    elements.searchMax.disabled = disabled;
+  }
+
+  function reconcileStatus() {
+    if (state.statusRefresh) return state.statusRefresh;
+    const refresh = loadStatus()
+      .catch((error) => showToast(error.message || String(error), 'error'))
+      .finally(() => {
+        if (state.statusRefresh === refresh) state.statusRefresh = null;
+      });
+    state.statusRefresh = refresh;
+    return refresh;
+  }
+
+  function syncActivityControls() {
+    elements.clearActivity.disabled = state.activityRows === 0;
+  }
+
+  function addActivity(message, kind, key) {
+    elements.activityEmpty.hidden = true;
+    if (key) {
+      const existing = key === 'thinking' ? state.currentThinkingRow : state.toolRows.get(key);
+      if (existing) {
+        existing.querySelector('span').textContent = message;
+        existing.className = 'activity-row' + (kind ? ' is-' + kind : '');
+        existing.dataset.activityKind = kind || 'running';
+        applyActivityFilter();
+        return existing;
+      }
+    }
+    const row = document.createElement('div');
+    row.className = 'activity-row' + (kind ? ' is-' + kind : '');
+    row.dataset.activityKind = kind || 'running';
+    const text = document.createElement('span');
+    text.textContent = message;
+    const time = document.createElement('time');
+    time.className = 'activity-time';
+    time.textContent = formatTime();
+    row.append(text, time);
+    elements.events.append(row);
+    state.activityRows += 1;
+    if (key === 'thinking') state.currentThinkingRow = row;
+    else if (key) state.toolRows.set(key, row);
+    while (state.activityRows > 80) {
+      const first = elements.events.querySelector('.activity-row');
+      if (!first) break;
+      if (state.currentThinkingRow === first) state.currentThinkingRow = null;
+      for (const [rowKey, row] of state.toolRows) {
+        if (row === first) state.toolRows.delete(rowKey);
+      }
+      first.remove();
+      state.activityRows -= 1;
+    }
+    syncActivityControls();
+    applyActivityFilter();
+    return row;
+  }
+
+  function applyActivityFilter() {
+    elements.activityFilters.querySelectorAll('[data-activity-filter]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.activityFilter === state.activityFilter));
+    });
+    elements.events.querySelectorAll('.activity-row').forEach((row) => {
+      const kind = row.dataset.activityKind || 'running';
+      row.hidden = state.activityFilter === 'issues'
+        ? !['error', 'warning'].includes(kind)
+        : state.activityFilter === 'running'
+          ? ['success', 'error'].includes(kind)
+          : false;
+    });
+  }
+
+  function clearActivity() {
+    elements.events.querySelectorAll('.activity-row').forEach((row) => row.remove());
+    elements.activityEmpty.hidden = false;
+    state.activityRows = 0;
+    state.currentThinkingRow = null;
+    state.toolRows.clear();
+    syncActivityControls();
+  }
+
+  async function applySettings(patch, quiet) {
+    const previousRequest = state.settingsPromise;
+    const touchesSkills = Object.keys(patch).some((key) => key.startsWith('skills'));
+    if (touchesSkills) changeSkillSettingsPending(1);
+    const request = (async () => {
+      if (previousRequest) await previousRequest.catch(() => {});
+      let settingsSaved = false;
+      try {
+        await api('saveSettings', {
+          json: patch,
+        });
+        settingsSaved = true;
+        await loadStatus();
+        if (Object.prototype.hasOwnProperty.call(patch, 'agentProfile')) {
+          await loadSettingsCatalog(true);
+        }
+        if (touchesSkills) await loadSkills(true);
+        if (!quiet) showToast(copy.settingsSaved, 'success');
+      } catch (error) {
+        error.settingsSaved = settingsSaved;
+        const recovery = [loadStatus().catch(() => {})];
+        if (touchesSkills) recovery.push(loadSkills(true).catch(() => {}));
+        await Promise.all(recovery);
+        showToast(error.message || String(error), 'error');
+        throw error;
+      }
+    })();
+    state.settingsPromise = request;
+    try {
+      await request;
+    } finally {
+      if (state.settingsPromise === request) state.settingsPromise = null;
+      if (touchesSkills) changeSkillSettingsPending(-1);
+    }
+  }
+
+  function isControlCommand(value) {
+    if (value.startsWith('!')) return true;
+    const name = value.split(/\s+/, 1)[0].toLowerCase();
+    return controlCommands.includes(name);
+  }
+
+  function renderPromptQueue() {
+    const activeEditor = document.activeElement && document.activeElement.closest
+      ? document.activeElement.closest('[data-queue-editor]')
+      : null;
+    const restoreEditorFocus = Boolean(
+      activeEditor && activeEditor.dataset.queueEditor === state.queueEditingId,
+    );
+    const selectionStart = restoreEditorFocus ? activeEditor.selectionStart : null;
+    const selectionEnd = restoreEditorFocus ? activeEditor.selectionEnd : null;
+    elements.promptQueueList.replaceChildren();
+    elements.promptQueue.hidden = state.promptQueue.length === 0;
+    byId('queueCount').textContent = String(state.promptQueue.length);
+    if (!state.promptQueue.length) elements.promptQueue.open = false;
+    if (!state.promptQueue.some((item) => item.id === state.queueEditingId)) {
+      state.queueEditingId = null;
+      state.queueEditDraft = '';
+    }
+    for (let index = 0; index < state.promptQueue.length; index += 1) {
+      const row = document.createElement('div');
+      row.className = 'prompt-queue-row';
+      row.dataset.queueId = state.promptQueue[index].id;
+      const number = document.createElement('span');
+      number.className = 'prompt-queue-number';
+      number.textContent = String(index + 1);
+      const item = state.promptQueue[index];
+      if (state.queueEditingId === item.id) {
+        row.classList.add('is-editing');
+        const editor = document.createElement('textarea');
+        editor.className = 'prompt-queue-editor';
+        editor.dataset.queueEditor = item.id;
+        editor.value = state.queueEditDraft;
+        editor.maxLength = 100000;
+        editor.rows = 2;
+        editor.setAttribute('aria-label', copy.editQueued);
+        const editActions = document.createElement('div');
+        editActions.className = 'prompt-queue-edit-actions';
+        const save = document.createElement('button');
+        save.type = 'button';
+        save.dataset.queueAction = 'save';
+        save.dataset.queueId = item.id;
+        save.textContent = copy.saveQueued;
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.dataset.queueAction = 'cancel-edit';
+        cancel.dataset.queueId = item.id;
+        cancel.textContent = copy.cancelQueueEdit;
+        editActions.append(save, cancel);
+        row.append(number, editor, editActions);
+        elements.promptQueueList.append(row);
+        continue;
+      }
+      const text = document.createElement('span');
+      text.className = 'prompt-queue-text';
+      text.textContent = item.text + (item.attachmentCount ? ' · 📎 ' + item.attachmentCount : '') + (item.mode === 'steer' ? ' · ↯' : '');
+      text.title = item.text;
+      const actions = document.createElement('div');
+      actions.className = 'prompt-queue-actions';
+      actions.setAttribute('aria-label', copy.queueActions);
+      const addAction = (action, label, glyph, disabled) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.queueAction = action;
+        button.dataset.queueId = item.id;
+        button.textContent = glyph;
+        button.title = label;
+        button.setAttribute('aria-label', label);
+        button.disabled = Boolean(disabled);
+        actions.append(button);
+      };
+      addAction('edit', copy.editQueued, '✎', false);
+      addAction('move-up', copy.moveQueuedEarlier, '↑', index === 0);
+      addAction('move-down', copy.moveQueuedLater, '↓', index === state.promptQueue.length - 1);
+      addAction('steer', copy.steerQueued, '↯', item.mode === 'steer' || !state.busy);
+      addAction('remove', copy.removeQueued, '×', false);
+      row.append(number, text, actions);
+      elements.promptQueueList.append(row);
+    }
+    if (restoreEditorFocus && state.queueEditingId) {
+      const editor = elements.promptQueueList.querySelector(
+        '[data-queue-editor="' + CSS.escape(state.queueEditingId) + '"]',
+      );
+      if (editor) {
+        editor.focus();
+        if (selectionStart !== null && selectionEnd !== null) {
+          editor.setSelectionRange(selectionStart, selectionEnd);
+        }
+      }
+    }
+  }
+
+  async function queuePrompt(prompt, mode) {
+    const value = String(prompt || '').trim();
+    if (!state.ready || state.sessionChanging || state.projectLaunchPending || state.stopping || state.queueSubmitting || !value || state.promptQueue.length >= 12) return;
+    const attachmentIds = state.attachments.map((attachment) => attachment.id);
+    const scope = drafts.active;
+    const attachments = state.attachments;
+    state.queueSubmitting = true;
+    if (document.activeElement === elements.queueButton || document.activeElement === elements.steerButton)
+      elements.prompt.focus();
+    updateSendButtonState();
+    try {
+      await api('inputQueue', {
+        json: { action: 'enqueue', prompt: value, sessionId: state.status?.session?.activeId || undefined, mode: mode === 'steer' ? 'steer' : 'follow_up', attachmentIds },
+      });
+      consumeAttachments(attachmentIds, attachments);
+      if (drafts.active !== scope && scope && drafts.read(scope) === prompt) drafts.write(scope, '');
+      if (drafts.active === scope && elements.prompt.value === prompt) {
+        elements.prompt.value = '';
+        drafts.save('');
+        autoSizePrompt();
+      }
+      await loadStatus();
+      showToast(mode === 'steer' ? (language === 'en' ? 'Steering accepted' : chinese('引导已接收', '引導已接收')) : copy.queued, 'success');
+    } catch (error) {
+      showToast(error.message || String(error), 'error');
+    } finally {
+      state.queueSubmitting = false;
+      updateSendButtonState();
+    }
+  }
+
+  async function removeQueuedPrompt(inputId) {
+    if (!inputId) return;
+    try {
+      await api('inputQueue', {
+        json: { action: 'remove', inputId },
+      });
+      await loadStatus();
+    } catch (error) {
+      showToast(error.message || String(error), 'error');
+    }
+  }
+
+  async function updateQueuedPrompt(inputId, patch) {
+    if (!inputId) return false;
+    try {
+      await api('inputQueue', {
+        json: { action: 'update', inputId, ...patch },
+      });
+      state.queueEditingId = null;
+      state.queueEditDraft = '';
+      await loadStatus();
+      showToast(patch.mode === 'steer'
+        ? (language === 'en' ? 'Steering accepted' : chinese('引导已接收', '引導已接收'))
+        : copy.queuedUpdated, 'success');
+      return true;
+    } catch (error) {
+      showToast(error.message || String(error), 'error');
+      return false;
+    }
+  }
+
+  async function moveQueuedPrompt(inputId, direction) {
+    if (!inputId) return false;
+    try {
+      await api('inputQueue', {
+        json: { action: 'move', inputId, direction },
+      });
+      await loadStatus();
+      return true;
+    } catch (error) {
+      showToast(error.message || String(error), 'error');
+      return false;
+    }
+  }
+
+  async function clearPromptQueue() {
+    try {
+      await api('inputQueue', {
+        json: { action: 'clear' },
+      });
+      await loadStatus();
+    } catch (error) {
+      showToast(error.message || String(error), 'error');
+    }
+  }
+
+  async function submitTurn(prompt, options) {
+    const value = String(prompt || '').trim();
+    if (!value || state.busy || state.sessionChanging || state.projectLaunchPending) return;
+    if (!state.ready) {
+      showToast(copy.waitForConnection, 'warning');
+      elements.prompt.focus();
+      return;
+    }
+    const sessionId = state.status?.session?.activeId || undefined;
+    if (state.settingsPromise) {
+      setBusy(true, copy.settingsSaving);
+      try {
+        await state.settingsPromise;
+      } catch {
+        setBusy(false, '');
+        elements.prompt.focus();
+        return;
+      }
+      setBusy(false, '');
+    }
+    if (sessionId !== (state.status?.session?.activeId || undefined)) return;
+    closeContextPicker({ skipRestore: true });
+    closeSlashCommands();
+    const turnId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2);
+    const previousDraft = elements.prompt.value;
+    const preserveDraft = options && typeof options.restoreDraft === 'string';
+    const scope = drafts.active;
+    const attachments = state.attachments;
+    const attachmentIds = Array.isArray(options && options.attachmentIds)
+      ? options.attachmentIds.slice(0, 4)
+      : preserveDraft ? [] : attachments.map((attachment) => attachment.id);
+    const controlCommand = isControlCommand(value);
+    state.submitting = true;
+    state.activeTurnId = turnId;
+    state.controlTurnId = controlCommand ? turnId : null;
+    state.controlPrompt = controlCommand ? value : '';
+    state.externalTurn = false;
+    setBusy(true, copy.thinking);
+    if (controlCommand) {
+      upsertControlTurn(turnId, value, 'running', true);
+      addActivity(value + ' · ' + copy.running, '', 'control');
+    } else {
+      createStreamingTurn(value, turnId);
+    }
+    if (!preserveDraft) {
+      elements.prompt.value = '';
+      drafts.save('');
+      autoSizePrompt();
+      updateSendButtonState();
+    }
+    closeSidebar();
+    try {
+      const result = await api('sendChat', {
+        json: { prompt: value, sessionId, turnId, attachmentIds },
+      });
+      if (result.turnId) state.activeTurnId = result.turnId;
+      consumeAttachments(attachmentIds, attachments);
+      state.submitting = false;
+      void reconcileStatus();
+    } catch (error) {
+      state.submitting = false;
+      setBusy(false, '');
+      state.activeTurnId = null;
+      state.controlTurnId = null;
+      state.controlPrompt = '';
+      if (controlCommand) upsertControlTurn(turnId, value, 'failed', false);
+      if (!preserveDraft && scope) {
+        const recovered = drafts.recover(scope, previousDraft || value, elements.prompt.value);
+        if (recovered !== undefined) {
+          elements.prompt.value = recovered;
+          autoSizePrompt();
+          updateSendButtonState();
+        }
+      }
+      await renderMessages().catch(() => {});
+      showToast(error.message || String(error), 'error');
+    }
+  }
+
+  async function startTaskAction(button) {
+    if (state.busy) return;
+    if (!state.ready) {
+      showToast(copy.waitForConnection, 'warning');
+      return;
+    }
+    const action = button && button.dataset.taskAction;
+    const label = button && button.dataset.taskLabel || copy.working;
+    if (!['plan', 'parallel-improve'].includes(action)) return;
+    if (state.settingsPromise) {
+      setBusy(true, copy.settingsSaving);
+      try {
+        await state.settingsPromise;
+      } catch {
+        setBusy(false, '');
+        return;
+      }
+      setBusy(false, '');
+    }
+    const turnId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2);
+    state.submitting = true;
+    state.activeTurnId = turnId;
+    state.controlTurnId = null;
+    state.controlPrompt = '';
+    state.externalTurn = false;
+    setBusy(true, label);
+    createStreamingTurn('', turnId);
+    setStreamingProgress(label, 'running');
+    addActivity(label + ' · ' + copy.running, '', 'task-action');
+    closeSidebar();
+    try {
+      const result = await api('startTask', {
+        json: { action, turnId },
+      });
+      if (result.turnId) state.activeTurnId = result.turnId;
+      state.submitting = false;
+      void reconcileStatus();
+    } catch (error) {
+      state.submitting = false;
+      setBusy(false, '');
+      state.activeTurnId = null;
+      state.controlTurnId = null;
+      state.controlPrompt = '';
+      if (state.streaming) state.streaming.root.remove();
+      state.streaming = null;
+      state.streamingTurnId = null;
+      await renderMessages().catch(() => {});
+      showToast(error.message || String(error), 'error');
+    }
+  }
+
+  async function stopTurn() {
+    if (!state.busy || state.stopping) return;
+    state.stopping = true;
+    setBusy(true, copy.stopping);
+    try {
+      await api('cancelTurn', {
+        json: { turnId: state.activeTurnId },
+      });
+    } catch (error) {
+      state.stopping = false;
+      setBusy(true, copy.working);
+      showToast(error.message || String(error), 'error');
+    }
+  }
+
+  function handleCoBunEvent(event) {
+    const payload = event.payload || {};
+    const activeSessionId = state.status && state.status.session && state.status.session.activeId;
+    if (!shouldHandleCoBunEvent(event, { sessionId: activeSessionId, turnId: state.activeTurnId })) return;
+
+    if (event.type === 'ui_turn_started' && payload.source === 'terminal') {
+      if (state.busy) return;
+      const turnId = payload.turnId || 'terminal-' + Date.now();
+      state.activeTurnId = turnId;
+      state.externalTurn = true;
+      state.controlTurnId = null;
+      setBusy(true, copy.working);
+      createStreamingTurn(payload.prompt || '', turnId);
+      addActivity(copy.terminalTurn + ' · ' + copy.running, '', 'external');
+    } else if (event.type === 'ui_turn_started' && payload.source === 'web') {
+      completeStreamingTurnVisual();
+      createStreamingTurn(payload.prompt || '', payload.turnId || 'queued-' + Date.now());
+      addActivity((language === 'en' ? 'Queued follow-up' : chinese('排队后续', '佇列後續')) + ' · ' + copy.running, '', 'queued-turn');
+    } else if (event.type === 'ui_turn_completed' && payload.source === 'terminal') {
+      if (!state.externalTurn || payload.turnId !== state.activeTurnId) return;
+      void finishTurn({
+        turnId: payload.turnId,
+        status: payload.status,
+        message: payload.message,
+      });
+    } else if (event.type === 'ui_turn_completed' && payload.source === 'web') {
+      completeStreamingTurnVisual();
+      addActivity((language === 'en' ? 'Queued follow-up' : chinese('排队后续', '佇列後續')) + ' · ' + (payload.status === 'completed' ? copy.done : copy.error), payload.status === 'completed' ? 'success' : 'error', 'queued-turn');
+    } else if (event.type === 'model_delta' && state.streaming) {
+      state.pendingDelta += payload.text || '';
+      scheduleStreamFlush();
+    } else if (event.type === 'thinking_delta' && state.streaming) {
+      state.pendingThinking += payload.text || '';
+      addActivity(copy.thinking, '', 'thinking');
+      setStreamingProgress(copy.thinking, 'running');
+      scheduleStreamFlush();
+    } else if (event.type === 'model_routing') {
+      const lane = payload.lane || 'balanced';
+      addActivity((payload.model || copy.models) + ' · ' + lane + ' · ' + (payload.reason || ''), '', 'routing');
+    } else if (event.type === 'model_request') {
+      setStreamingModel(payload.model || '');
+      addActivity((payload.model || copy.models) + ' · ' + copy.running, '', 'model');
+      setStreamingProgress((payload.model || copy.models) + ' · ' + copy.running, 'running');
+      setBusy(true, copy.thinking);
+    } else if (event.type === 'model_response') {
+      addActivity((payload.model || copy.models) + ' · ' + copy.done, 'success', 'model');
+      setStreamingProgress((payload.model || copy.models) + ' · ' + copy.done, 'success');
+    } else if (event.type === 'tool_proposal') {
+      const key = 'tool-' + (payload.toolCallId || payload.toolName || Date.now());
+      addActivity((payload.toolName || copy.tool) + ' · ' + copy.running, 'warning', key);
+      setStreamingProgress((payload.toolName || copy.tool) + ' · ' + copy.running, 'warning');
+      upsertStreamingTool(payload, 'running');
+    } else if (event.type === 'file_diff') {
+      appendStreamingDiff(payload);
+      if (payload.filePath) {
+        addActivity(payload.filePath + ' · diff', '', 'diff-' + payload.filePath);
+      }
+    } else if (event.type === 'skill_activated') {
+      addActivity(
+        skillActivationMessage(payload),
+        payload.truncated ? 'warning' : '',
+        'skill-' + (payload.name || ''),
+      );
+    } else if (event.type === 'web_approval_requested') {
+      addActivity(copy.approvalRequired, 'warning', 'approval');
+      setBusy(true, copy.approvalRequired);
+      void reconcileStatus();
+    } else if (event.type === 'web_approval_resolved') {
+      addActivity(payload.kind === 'change' ? copy.reviewClosed : payload.approved ? copy.approvalApproved : copy.approvalDenied, payload.approved ? 'success' : 'warning', 'approval');
+      void reconcileStatus();
+    } else if (event.type === 'tool_result') {
+      const key = 'tool-' + (payload.toolCallId || payload.toolName || '');
+      addActivity((payload.toolName || copy.tool) + ' · ' + (payload.error ? copy.error : copy.done), payload.error ? 'error' : 'success', key);
+      setStreamingProgress(
+        (payload.toolName || copy.tool) + ' · ' + (payload.error ? copy.error : copy.done),
+        payload.error ? 'error' : 'success',
+      );
+      upsertStreamingTool(payload, payload.error ? 'error' : 'success');
+    } else if (event.type === 'background_task_started') {
+      addActivity(payload.taskId + ' · background · ' + copy.running, 'warning', 'background-' + payload.taskId);
+      setStreamingProgress(payload.taskId + ' · ' + copy.running, 'warning');
+    } else if (event.type === 'background_task_completed') {
+      const failed = !['completed'].includes(payload.status);
+      addActivity(
+        payload.taskId + ' · ' + payload.status + (payload.exitCode === null ? '' : ' · exit ' + payload.exitCode),
+        failed ? (payload.status === 'killed' ? 'warning' : 'error') : 'success',
+        'background-' + payload.taskId,
+      );
+      setStreamingProgress(payload.taskId + ' · ' + payload.status, failed ? 'warning' : 'success');
+    } else if (event.type === 'verification_started') {
+      addActivity('Verification · ' + copy.running, '', 'verification');
+      setStreamingProgress('Verification · ' + copy.running, 'running');
+    } else if (event.type === 'verification_ended') {
+      addActivity('Verification · ' + (payload.success ? copy.done : copy.error), payload.success ? 'success' : 'error', 'verification');
+      setStreamingProgress(
+        'Verification · ' + (payload.success ? copy.done : copy.error),
+        payload.success ? 'success' : 'error',
+      );
+    } else if (['agent_start', 'agent_spawn', 'agent_status', 'agent_completed'].includes(event.type)) {
+      const agentId = payload.childId || payload.taskId || payload.role || 'agent';
+      const role = payload.role || payload.task || agentId;
+      const paused = event.type === 'agent_completed' && payload.status === 'aborted';
+      const status = paused ? 'paused' : (payload.status || (event.type === 'agent_completed' ? (payload.success ? copy.done : copy.error) : copy.running));
+      const kind = event.type === 'agent_completed' ? (paused ? 'warning' : (payload.success ? 'success' : 'error')) : '';
+      addActivity(role + ' · ' + status, kind, 'agent-' + agentId);
+      void reconcileStatus();
+    } else if (['agent_input_queued', 'agent_input_consumed', 'agent_input_removed', 'agent_input_updated', 'agent_input_moved', 'agent_input_queue_cleared'].includes(event.type)) {
+      void loadStatus();
+    } else if (event.type === 'cache_update' || event.type === 'cost_update') {
+      loadStatus().catch(() => {});
+    } else if (event.type === 'warning') {
+      addActivity(payload.message || 'Warning', 'warning');
+      setStreamingProgress(payload.message || 'Warning', 'warning');
+    } else if (event.type === 'error') {
+      addActivity(payload.message || copy.error, 'error');
+      setStreamingProgress(payload.message || copy.error, 'error');
+      showToast(payload.message || copy.failed, 'error');
+    } else if (event.type === 'info' && payload.message) {
+      addActivity(payload.message, '');
+    }
+  }
+
+  async function finishTurn(event) {
+    if (event.turnId && state.activeTurnId && event.turnId !== state.activeTurnId) return;
+    cancelScheduledStreamFlush();
+    flushStream();
+    const status = event.status || (event.ok === false ? 'failed' : 'completed');
+    const failed = status === 'failed';
+    const aborted = status === 'aborted';
+    const activeModel = state.status && state.status.activeModel || copy.models;
+    const resultKind = aborted ? 'warning' : failed ? 'error' : 'success';
+    const resultLabel = aborted ? copy.stopped : failed ? copy.error : copy.done;
+    const completedControlCommand =
+      state.controlTurnId && state.controlTurnId === state.activeTurnId;
+    const completedControlPrompt = state.controlPrompt || 'Command';
+    if (completedControlCommand) {
+      upsertControlTurn(
+        state.controlTurnId,
+        completedControlPrompt,
+        aborted ? 'aborted' : failed ? 'failed' : 'completed',
+        false,
+      );
+      addActivity(completedControlPrompt + ' · ' + resultLabel, resultKind, 'control');
+    } else if (state.externalTurn) {
+      addActivity(copy.terminalTurn + ' · ' + resultLabel, resultKind, 'external');
+    } else {
+      addActivity(activeModel + ' · ' + resultLabel, resultKind, 'model');
+    }
+    addActivity(
+      aborted ? copy.stopped : failed ? copy.failed : copy.completed,
+      aborted ? 'warning' : failed ? 'error' : 'success',
+    );
+    setBusy(false, '');
+    state.activeTurnId = null;
+    state.controlTurnId = null;
+    state.controlPrompt = '';
+    state.externalTurn = false;
+    state.currentThinkingRow = null;
+    // Activity keys only coalesce updates within one turn. Keeping them
+    // across turns rewrites old model/verification rows with new timestamps
+    // and makes the audit trail claim an earlier turn used the new model.
+    state.toolRows.clear();
+    if (event.message && failed) showToast(event.message, 'error');
+    else if (completedControlCommand && !aborted) {
+      showToast(completedControlPrompt + ' · ' + copy.done, 'success');
+    }
+    await Promise.all([renderMessages(), loadStatus()]).catch((error) => {
+      showToast(error.message || String(error), 'error');
+    });
+    elements.prompt.focus();
+  }
+
+  function connectEvents() {
+    if (state.shuttingDown) return;
+    if (state.eventRetryTimer) {
+      window.clearTimeout(state.eventRetryTimer);
+      state.eventRetryTimer = 0;
+    }
+    if (state.eventSource) state.eventSource.close();
+    setConnection('connecting', copy.reconnecting);
+    const eventUrl = state.useBearerTransport && webSessionToken
+      ? workspaceRoutes.events.path + '?access_token=' + encodeURIComponent(webSessionToken)
+      : workspaceRoutes.events.path;
+    state.ready = false;
+    state.statusEpoch++;
+    updateSendButtonState();
+    const source = new EventSource(eventUrl, { withCredentials: true });
+    state.eventSource = source;
+    let synchronizing;
+    const syncConnection = () => {
+      if (synchronizing || state.eventSource !== source) return;
+      const epoch = state.statusEpoch;
+      synchronizing = loadStatus().then((data) => {
+        if (state.eventSource !== source || state.statusEpoch !== epoch) return;
+        if (!data) return;
+        state.eventRetryAttempt = 0;
+        state.ready = true;
+        updateSendButtonState();
+        setConnection('connected', copy.connected);
+      }).catch(() => {
+        if (state.eventSource === source) source.onerror();
+      }).finally(() => {
+        synchronizing = null;
+        if (!state.ready && state.eventSource === source) syncConnection();
+      });
+    };
+    source.onopen = syncConnection;
+    source.onerror = () => {
+      if (state.eventSource !== source) return;
+      state.ready = false;
+      state.statusEpoch++;
+      updateSendButtonState();
+      source.close();
+      state.eventSource = null;
+      const retryAttempt = state.eventRetryAttempt;
+      setConnection(
+        retryAttempt < 2 ? 'connecting' : 'disconnected',
+        retryAttempt < 2 ? copy.reconnecting : copy.disconnected,
+      );
+      const delay = Math.min(8000, 500 * Math.pow(2, state.eventRetryAttempt));
+      state.eventRetryAttempt = Math.min(state.eventRetryAttempt + 1, 5);
+      state.eventRetryTimer = window.setTimeout(async () => {
+        state.eventRetryTimer = 0;
+        try {
+          await recoverAuthenticatedSession();
+        } catch {}
+        connectEvents();
+      }, delay);
+    };
+    source.onmessage = (message) => {
+      const event = parseWebUiStreamEvent(message.data);
+      if (!event) return;
+      if (state.eventSource !== source) return;
+      if (requiresSessionRefresh(event, state.status?.session?.activeId)) {
+        if (!state.sessionChanging) void loadStatus().catch(error => showToast(error.message, 'error'));
+      } else if (event.kind === 'system' || event.kind === 'heartbeat') {
+        if (!state.ready) syncConnection();
+      } else if (event.kind === 'replay_gap') {
+        // The server retained only a bounded replay window. Reconcile the
+        // authoritative snapshot immediately so a reconnect never leaves the
+        // UI presenting a silently incomplete turn or session history.
+        state.ready = false;
+        state.statusEpoch++;
+        updateSendButtonState();
+        setConnection(
+          'connecting',
+          language === 'en'
+            ? 'Some events expired; syncing the latest state…'
+            : chinese('部分事件已过期，正在同步最新状态…', '部分事件已過期，正在同步最新狀態…'),
+        );
+        syncConnection();
+      } else if (event.kind === 'turn_started') {
+        state.activeTurnId = event.turnId;
+        setBusy(true, copy.working);
+        if (state.controlTurnId !== event.turnId) {
+          ensureStreamingTurn(event.turnId);
+          addActivity(copy.working, '');
+        }
+      } else if (event.kind === 'turn_done') {
+        finishTurn(event);
+      } else if (event.kind === 'cobun_event') {
+        handleCoBunEvent(event);
+      }
+    };
+  }
+
+`;

@@ -10,10 +10,10 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { ConfigSchema } from "@cobun-oven/config";
 import { parseWebUiArgs, startCoBunWebUi, stopCoBunWebUi } from "./WebUiServer.js";
-import { WEB_UI_CLIENT_SCRIPT } from "./WebUiClient.js";
-import { renderWebUiPage } from "./WebUiPage.js";
+import { WEB_UI_CLIENT_SCRIPT } from "../../workspace-ui/WebUiClient.js";
+import { renderWebUiPage } from "../../workspace-ui/WebUiPage.js";
 import { sanitizeWebEventPayload } from "./WebUiSecurity.js";
-import { WEB_UI_STYLES } from "./WebUiStyles.js";
+import { WEB_UI_STYLES } from "../../workspace-ui/WebUiStyles.js";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -150,20 +150,45 @@ describe("WebUiServer", () => {
   });
 
   it("leaves initial keyboard focus to the address bar in the native browser", () => {
-    expect(renderWebUiPage("en")).toMatch(/<textarea id="prompt"[^>]* autofocus/);
-    expect(renderWebUiPage("en", false)).not.toMatch(/<textarea id="prompt"[^>]* autofocus/);
+    expect(
+      renderWebUiPage({
+        language: "en",
+        version: "4.0.1",
+        platform: "darwin",
+        nativeBrowserAvailable: true,
+      }),
+    ).toMatch(/<textarea id="prompt"[^>]* autofocus/);
+    expect(
+      renderWebUiPage({
+        language: "en",
+        version: "4.0.1",
+        platform: "darwin",
+        nativeBrowserAvailable: true,
+        autofocusComposer: false,
+      }),
+    ).not.toMatch(/<textarea id="prompt"[^>]* autofocus/);
   });
 
   it("ships valid standalone client assets and localized markup", () => {
     expect(() => new Function(WEB_UI_CLIENT_SCRIPT)).not.toThrow();
     expect(WEB_UI_STYLES).toContain("100dvh");
     expect(WEB_UI_STYLES).toContain("prefers-reduced-motion");
-    const localizedPage = renderWebUiPage("zh");
+    const localizedPage = renderWebUiPage({
+      language: "zh",
+      version: "4.0.1",
+      platform: "darwin",
+      nativeBrowserAvailable: true,
+    });
     expect(localizedPage).toContain('lang="zh-CN"');
     expect(localizedPage).toContain("接下来想做什么？");
     expect(localizedPage).toContain('id="fullAccessDialog"');
     expect(localizedPage).toContain("授予完整 Full Access？");
-    const traditionalPage = renderWebUiPage("zh-TW");
+    const traditionalPage = renderWebUiPage({
+      language: "zh-TW",
+      version: "4.0.1",
+      platform: "darwin",
+      nativeBrowserAvailable: true,
+    });
     expect(traditionalPage).toContain('lang="zh-TW"');
     expect(traditionalPage).toContain("接下來想做什麼？");
     expect(traditionalPage).toContain("授予完整 Full Access？");
@@ -278,7 +303,12 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain('<option value="normal">标准</option>');
     expect(localizedPage).toContain('aria-label="滚动到最新消息"');
     expect(localizedPage).toContain('class="ui-icon"');
-    const englishPage = renderWebUiPage("en");
+    const englishPage = renderWebUiPage({
+      language: "en",
+      version: "4.0.1",
+      platform: "darwin",
+      nativeBrowserAvailable: true,
+    });
     expect(englishPage).toContain(
       'role="alertdialog" aria-modal="true" aria-labelledby="fullAccessTitle"',
     );
@@ -1538,17 +1568,18 @@ describe("WebUiServer", () => {
     ).resolves.toBe(200);
   });
 
-  it("reuses a matching listener while replacing its request options", async () => {
-    const first = await startCoBunWebUi({
+  it("serializes concurrent starts and applies the latest options to the shared listener", async () => {
+    const starting = startCoBunWebUi({
       cwd: "D:/repo-before",
       port: 0,
       config: ConfigSchema.parse({}),
     });
-    const second = await startCoBunWebUi({
+    const updating = startCoBunWebUi({
       cwd: "D:/repo-after",
       port: 0,
       config: ConfigSchema.parse({}),
     });
+    const [first, second] = await Promise.all([starting, updating]);
     const handleUrl = new URL(second.url);
     const token = new URLSearchParams(handleUrl.hash.slice(1)).get("token");
     const status = await fetch(`${handleUrl.origin}/api/status`, {
@@ -1557,6 +1588,20 @@ describe("WebUiServer", () => {
 
     expect(second).toBe(first);
     expect(status.workspace).toBe("D:/repo-after");
+  });
+
+  it("honors stop requested while the local listener is starting", async () => {
+    const started = startCoBunWebUi({
+      cwd: "D:/repo",
+      port: 0,
+      config: ConfigSchema.parse({}),
+    });
+    const [handle] = await Promise.all([started, stopCoBunWebUi()]);
+    try {
+      await expect(fetch(new URL(handle.url).origin)).rejects.toThrow();
+    } finally {
+      await handle.close();
+    }
   });
 
   it("isolates late turn completion events from a replacement runtime", async () => {

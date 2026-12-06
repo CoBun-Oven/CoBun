@@ -13,6 +13,13 @@ export type {
 } from "./WebUiContracts.js";
 
 let activeRuntime: CoBunWebUiRuntime | undefined;
+let lifecycle: Promise<void> = Promise.resolve();
+
+function scheduleLifecycle<T>(action: () => Promise<T>): Promise<T> {
+  const result = lifecycle.then(action);
+  lifecycle = result.then(() => {}, () => {});
+  return result;
+}
 
 /** Parse the local launch request, leaving SSH port forwarding to the client. */
 export function parseWebUiArgs(rawArgs: string, environment: NodeJS.ProcessEnv = {}): {
@@ -64,34 +71,36 @@ export function parseWebUiArgs(rawArgs: string, environment: NodeJS.ProcessEnv =
 }
 
 /** Start or reuse the process-wide loopback Web UI runtime. */
-export async function startCoBunWebUi(
+export function startCoBunWebUi(
   options: WebUiOptions,
 ): Promise<WebUiHandle> {
-  initializeHttpTransport();
-  const current = activeRuntime;
-  if (current?.canReuse(options.port)) {
-    current.updateOptions(options);
-    return current.getHandle();
-  }
-  if (current?.hasActiveTurn) {
-    throw new Error(
-      "Wait for the active Web UI task to finish before restarting it.",
-    );
-  }
-  if (current) {
-    if (activeRuntime === current) activeRuntime = undefined;
-    await current.stop();
-  }
+  return scheduleLifecycle(async () => {
+    initializeHttpTransport();
+    const current = activeRuntime;
+    if (current?.canReuse(options.port)) {
+      current.updateOptions(options);
+      return current.getHandle();
+    }
+    if (current?.hasActiveTurn) {
+      throw new Error(
+        "Wait for the active Web UI task to finish before restarting it.",
+      );
+    }
+    activeRuntime = undefined;
+    await current?.stop();
 
-  const runtime = new CoBunWebUiRuntime(options);
-  const handle = await runtime.start();
-  activeRuntime = runtime;
-  return handle;
+    const runtime = new CoBunWebUiRuntime(options);
+    const handle = await runtime.start();
+    activeRuntime = runtime;
+    return handle;
+  });
 }
 
 /** Stop the active runtime without affecting a subsequently started instance. */
-export async function stopCoBunWebUi(): Promise<void> {
-  const runtime = activeRuntime;
-  if (activeRuntime === runtime) activeRuntime = undefined;
-  await runtime?.stop();
+export function stopCoBunWebUi(): Promise<void> {
+  return scheduleLifecycle(async () => {
+    const runtime = activeRuntime;
+    activeRuntime = undefined;
+    await runtime?.stop();
+  });
 }

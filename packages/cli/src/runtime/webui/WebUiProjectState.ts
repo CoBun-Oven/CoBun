@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { redactSecrets } from "@cobun-oven/shared";
 import type { WebUiOptions } from "./WebUiContracts.js";
-import { projectPathKey } from "./WebUiNavigationRows.js";
+import { projectPathKey, type WorkspaceRoute } from "../../workspace-protocol.js";
 
 type Entry = ReturnType<NonNullable<WebUiOptions["getProjects"]>>[number];
 
@@ -37,23 +37,19 @@ export function projectSnapshot(cwd: string, entries: Entry[]) {
   };
 }
 
-const chatMutations = new Set([
-  "/api/chat",
-  "/api/task",
-  "/api/session",
-  "/api/input-queue",
-  "/api/review",
-  "/api/agent",
-  "/api/attachment",
-  "/api/browser/open",
+const chatMutations = new Set<WorkspaceRoute>([
+  "sendChat",
+  "startTask",
+  "changeSession",
+  "inputQueue",
+  "review",
+  "controlAgent",
+  "uploadAttachment",
+  "openBrowser",
 ]);
 
 /** Enforce the inherited archive on writes from all WebUI tabs, including stale clients. */
-export function archiveBlocksRequest(
-  method: string | undefined,
-  path: string,
-  options: WebUiOptions,
-) {
-  return method === "POST" && chatMutations.has(path)
+export function archiveBlocksRequest(route: WorkspaceRoute, options: WebUiOptions) {
+  return chatMutations.has(route)
     && Boolean(currentProject(options.cwd, options.getProjects?.() ?? [])?.archivedAt);
 }

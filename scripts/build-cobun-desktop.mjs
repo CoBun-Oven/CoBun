@@ -15,6 +15,7 @@ export function buildDesktopApp(app, runtime) {
   mkdirSync(resources, { recursive: true });
   mkdirSync(binaries, { recursive: true });
   copyFileSync(resolve(source, "Info.plist"), info);
+  copyFileSync(resolve(source, "CoBun.icns"), resolve(resources, "CoBun.icns"));
   for (const key of ["CFBundleVersion", "CFBundleShortVersionString"]) {
     execFileSync("/usr/libexec/PlistBuddy", ["-c", `Set :${key} ${version}`, info]);
   }

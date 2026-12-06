@@ -26,6 +26,25 @@ describe("architecture contract", () => {
     );
   });
 
+  it("allows the workspace UI to use the browser contract but rejects runtime imports", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-workspace-boundary-"));
+    try {
+      const cli = join(root, "packages", "cli");
+      const ui = join(cli, "src", "workspace-ui");
+      mkdirSync(ui, { recursive: true });
+      writeFileSync(join(cli, "package.json"), JSON.stringify({ name: "cobun" }));
+      writeFileSync(
+        join(ui, "view.ts"),
+        'import "../workspace-protocol.js";\nimport "../runtime/webui/WebUiRuntime.js";\n',
+      );
+      expect(findArchitectureFailures(root)).toEqual([
+        expect.stringContaining("../runtime/webui/WebUiRuntime.js"),
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("keeps reviewed hotspot files from growing without an extraction review", () => {
     expect(findHotspotBudgetFailures(repositoryRoot)).toEqual([]);
   });
@@ -43,8 +62,7 @@ describe("browser type migration budget", () => {
         "packages",
         "cli",
         "src",
-        "runtime",
-        "webui",
+        "workspace-ui",
       );
       mkdirSync(directory, { recursive: true });
       writeFileSync(

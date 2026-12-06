@@ -4,7 +4,7 @@ import {
   SLASH_COMMAND_DEFINITIONS,
   localizeSlashText,
   type SlashCommandDetail,
-} from "../runtime/SlashCommandCatalog.js";
+} from "../commands/SlashCommandCatalog.js";
 import { getProviderModelCandidates } from "../runtime/ModelCatalog.js";
 import { rankSlashCandidates } from "./TuiInputHelpers.js";
 export interface SlashCompletionContext {

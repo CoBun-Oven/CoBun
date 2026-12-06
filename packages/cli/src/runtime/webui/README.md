@@ -1,8 +1,8 @@
 # CoBun Web UI runtime
 
 This directory owns the loopback Web UI launched by the interactive `/webui`
-command. Keep browser code here so terminal orchestration in the parent
-`runtime/` directory does not accumulate presentation details.
+command. The desktop app and browser share the [workspace presentation](../../workspace-ui/README.md).
+This directory hosts it and implements the authenticated local API.
 
 `/webui` launches the authenticated URL in Safari on macOS;
 `/webui --no-open` displays a terminal hyperlink without launching a browser.
@@ -10,37 +10,31 @@ command. Keep browser code here so terminal orchestration in the parent
 using a bounded native launcher, never invokes a shell, and suppresses native
 errors that could contain the credential. Browser launch failure leaves the
 WebUI server running. `cobun webui --open` provides the same flow from a shell.
-`WebUiClientAuthentication.ts` also handles links delivered to an already-open
+[WebUiClientAuthentication.ts](../../workspace-ui/WebUiClientAuthentication.ts) also handles links delivered to an already-open
 unauthenticated tab: a valid token fragment reloads the same page through its
 existing bootstrap path, preserving the saved draft.
 
 ## File map
 
-| Area                  | Files                                                                                                                                          | Responsibility                                                                                                            |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Public surface        | `index.ts`                                                                                                                                     | Stable imports used by the terminal runtime.                                                                              |
-| Process facade        | `WebUiServer.ts`                                                                                                                               | Public start/stop/argument API and current-instance pointer.                                                              |
-| Server lifecycle      | `WebUiRuntime.ts`                                                                                                                              | Per-instance HTTP routing, authentication, turns, and shutdown.                                                           |
-| Event stream          | `WebUiEventStream.ts`                                                                                                                          | Per-instance SSE clients, heartbeat, and event-bus bridge.                                                                |
-| Server contracts      | `WebUiContracts.ts`                                                                                                                            | Shared loop, settings, handle, and active-turn types.                                                                     |
-| Browser-safe data     | `WebUiData.ts`                                                                                                                                 | Status, settings, and message serialization.                                                                              |
-| HTTP boundary         | `WebUiHttp.ts`                                                                                                                                 | Response headers, bootstrap cookie, and bounded JSON bodies.                                                              |
-| Security boundary     | `WebUiSecurity.ts`                                                                                                                             | Authentication, event allowlisting, and redaction.                                                                        |
-| Desktop layout        | `layout/desktop.html`, `layout/desktop.css`, `WebUiPage.ts`                                                                                    | Shared browser and desktop template, layout rules, and localized slots.                                                   |
-| Client assembly       | `WebUiClient.ts`                                                                                                                               | Ordered composition of the browser script fragments.                                                                      |
-| Client implementation | `WebUiClientFoundation.ts`, `WebUiClientInspector.ts`, `WebUiClientMessages.ts`, `WebUiClientMissionControl.ts`, `WebUiClientSlashCommands.ts` | Shared state, inspector lifecycle, message/stream rendering, task and child-agent controls, and composer slash discovery. |
-| Client orchestration  | `WebUiClientSession.ts`, `WebUiClientBindings.ts`                                                                                              | API/SSE lifecycle, events, shortcuts, and initialization.                                                                 |
-| Style assembly        | `WebUiStyles.ts`                                                                                                                               | Ordered composition of the CSS fragments.                                                                                 |
-| Style implementation  | `styles/*.ts`                                                                                                                                  | Foundation, shell, conversation, composer, inspector, feedback, and responsive rules.                                     |
-| Regression tests      | `*.test.ts`                                                                                                                                    | Assembly order, syntax, API, lifecycle, data, and security.                                                               |
+| Area              | Files                 | Responsibility                                                     |
+| ----------------- | --------------------- | ------------------------------------------------------------------ |
+| Public surface    | `index.ts`            | Stable imports used by the terminal runtime.                       |
+| Process facade    | `WebUiServer.ts`      | Public start/stop/argument API and current-instance pointer.       |
+| Server lifecycle  | `WebUiRuntime.ts`     | Per-instance HTTP routing, authentication, turns, and shutdown.    |
+| Event stream      | `WebUiEventStream.ts` | Per-instance SSE clients, heartbeat, and event-bus bridge.         |
+| Server contracts  | `WebUiContracts.ts`   | Shared loop, settings, handle, and active-turn types.              |
+| Browser-safe data | `WebUiData.ts`        | Status, settings, and message serialization.                       |
+| HTTP boundary     | `WebUiHttp.ts`        | Response headers, bootstrap cookie, and bounded JSON bodies.       |
+| Security boundary | `WebUiSecurity.ts`    | Authentication, event allowlisting, and redaction.                 |
+| Presentation host | `WebUiShell.ts`       | Supplies launch metadata and serves the workspace HTML and assets. |
+| Regression tests  | `*.test.ts`           | Assembly order, syntax, API, lifecycle, data, and security.        |
 
 ## Change boundaries
 
-- Start layout changes in `layout/desktop.html` and `layout/desktop.css` for both
-  the native window and browser. Keep Chat, Task, the composer, workbench,
-  settings, and command palette bound to the existing Web UI routes. Use the
-  WebKit fixtures to design against representative results without calling a
-  model or search provider.
+- Keep layout and keyboard interaction in the [workspace UI](../../workspace-ui/README.md). The UI calls the existing HTTP and event routes.
+- Register new endpoints in [the workspace protocol](../../workspace-protocol.ts).
+  The host matches the method and path, applies authentication and the declared body format,
+  and dispatches the same operation name used by the browser.
 - Browser-facing inputs belong behind strict Zod schemas in `WebUiRequestSchemas.ts`,
   consumed by `WebUiRuntime.ts`.
 - `WebUiClientEventRouting.ts` owns the typed, pure session/turn event filter.
@@ -76,13 +70,16 @@ existing bootstrap path, preserving the saved draft.
 - Runtime instances are single-use. Never move token, turn, SSE client, or
   event-bridge state back to module globals; late work from a stopped instance
   must remain unable to affect its replacement.
+  The process facade serializes starts and stops and only reuses a listening instance.
 - Never expose the launch token, provider credentials, tool arguments, raw tool
   results, internal context messages, stack traces, or credential-bearing URLs.
 - Keep the server bound to `127.0.0.1`; retain host/origin checks, strict CSP,
   the HttpOnly bootstrap cookie, request limits, and the SSE client cap.
 - A turn must finish in exactly one state: `completed`, `failed`, or `aborted`.
+  Chat submissions and Task actions use one admission and completion path.
 - Terminal and browser turns share `../RunCoordinator.ts`, wired through
   `../CommandRouter.ts`; do not create a second execution path around it.
+  Hold that coordinator while applying browser settings that can replace the active provider.
 - Update Chinese and English copy together. Closed mobile drawers and the
   inspector must remain inert and keyboard-safe.
 

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -29,20 +29,30 @@ try {
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.hash.startsWith("#token=")) {
     throw new Error("Desktop runtime did not report an authenticated loopback URL.");
   }
-  const [html, css] = await Promise.all([
+  const statusUrl = new URL("/api/status", url);
+  const token = new URLSearchParams(url.hash.slice(1)).get("token");
+  const [html, css, status] = await Promise.all([
     fetch(url, { headers: { "user-agent": "CoBunDesktop/1" }, signal }),
     fetch(new URL("/assets/cobun.css", url), { signal }),
+    fetch(statusUrl, { headers: { Authorization: `Bearer ${token}` }, signal }),
   ]);
   if (!html.ok || !css.ok) throw new Error("Desktop runtime could not serve its installed assets.");
+  if (!status.ok || (await status.json()).workspace !== realpathSync(workspace))
+    throw new Error(
+      "Desktop runtime could not authenticate against the bundled workspace service.",
+    );
   const page = await html.text();
   if (
     !page.includes(`name="application-version" content="${version}"`)
-    || !page.includes('data-desktop="true"') || !page.includes('id="settingsModels"')
+    || !page.includes('data-desktop="true"') || !page.includes('data-mode="chat"')
+    || !page.includes('id="settingsModels"')
     || !(await css.text()).includes(".settings-sheet")
   ) {
     throw new Error("Desktop runtime served unexpected layout or version information.");
   }
-  console.log(`Verified CoBun ${version} desktop runtime, layout, and CSS.`);
+  console.log(
+    `Verified CoBun ${version} desktop runtime, authenticated workspace, layout, and CSS.`,
+  );
 } finally {
   output.close();
   if (launcher.exitCode === null && launcher.signalCode === null) {

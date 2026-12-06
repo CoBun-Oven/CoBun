@@ -1,0 +1,224 @@
+import { createPreviewGeometry } from "./WebUiBrowserPreviewLayout.js";
+
+type WorkbenchTab = "browser" | "changes" | "run" | "verification";
+
+interface WorkbenchRuntime {
+  geometry: ReturnType<typeof createPreviewGeometry>;
+  readWidth: () => number;
+  saveWidth: (width: number) => void;
+  syncSidebarInteractivity: () => void;
+  closeSidebar: () => void;
+}
+
+/** Owns the nonmodal workspace. Switching surfaces never destroys their DOM or session. */
+export function createWorkbenchController(runtime: WorkbenchRuntime) {
+  const get = (id: string) => document.getElementById(id)!;
+  const workbench = get("workbench");
+  const workspace = workbench.parentElement!;
+  const shell = get("appShell");
+  const conversation = get("conversation");
+  const focus = get("browserPreviewFocus") as HTMLButtonElement;
+  const focusLabel = get("browserPreviewFocusLabel");
+  const hide = get("browserPreviewHide");
+  const divider = get("browserPreviewDivider");
+  const tabs: WorkbenchTab[] = ["changes", "verification", "run", "browser"];
+  const panels = [
+    get("changesPanel"),
+    get("verificationPanel"),
+    get("runPanel"),
+    get("browserPreviewPanel"),
+  ];
+  const buttons = [get("changesTab"), get("verificationTab"), get("runTab"), get("browserTab")];
+  const launchers = [
+    get("changesButton"),
+    get("verificationResultButton"),
+    get("tasksButton"),
+    get("browserPreviewButton"),
+  ];
+  let active: WorkbenchTab = "run";
+  let preferred = runtime.readWidth();
+  let focused = false;
+  let returnFocus: HTMLElement | null = null;
+  let layout = runtime.geometry.dock(workspace.clientWidth, preferred);
+
+  function minimumWorkbenchWidth(): number {
+    return active === "browser" ? 740 : 320;
+  }
+
+  function resize(): void {
+    const sidebarWidth = parseFloat(getComputedStyle(shell).getPropertyValue("--sidebar-width"));
+    const widthWithSidebar = window.innerWidth - sidebarWidth;
+    const minimumWidth = minimumWorkbenchWidth();
+    const autoCollapse = !workbench.hidden && window.innerWidth > 900
+      && runtime.geometry.dock(widthWithSidebar, preferred, minimumWidth).narrow;
+    shell.classList.toggle("sidebar-workbench-collapsed", autoCollapse);
+    runtime.syncSidebarInteractivity();
+    layout = runtime.geometry.dock(
+      workspace.clientWidth,
+      Number.isFinite(preferred)
+        ? preferred
+        : active === "browser"
+        ? 54
+        : (410 / workspace.clientWidth) * 100,
+      minimumWidth,
+    );
+    const solo = !workbench.hidden && (focused || layout.narrow);
+    workspace.style.setProperty("--preview-width", layout.percent + "%");
+    workspace.classList.toggle("is-preview-focus", solo);
+    if (solo && conversation.contains(document.activeElement))
+      buttons[tabs.indexOf(active)].focus();
+    conversation.inert = solo;
+    hide.setAttribute(
+      "aria-label",
+      solo
+        ? hide.dataset.returnLabel || "Back to chat"
+        : hide.dataset.hideLabel || "Hide workspace",
+    );
+    hide.setAttribute(
+      "title",
+      solo
+        ? hide.dataset.returnTitle || "Back to chat · keep tabs open"
+        : hide.dataset.hideTitle || "Hide · keep tabs open",
+    );
+    focus.setAttribute("aria-pressed", String(solo));
+    focusLabel.textContent = solo
+      ? focus.dataset.splitLabel || "Split view"
+      : focus.dataset.focusLabel || "Expand";
+    focus.hidden = layout.narrow;
+    focus.disabled = layout.narrow;
+    divider.hidden = solo;
+    divider.setAttribute("aria-valuemin", String(layout.min));
+    divider.setAttribute("aria-valuemax", String(layout.max));
+    divider.setAttribute("aria-valuenow", String(Math.round(layout.percent)));
+  }
+
+  function setWorkbench(tab: WorkbenchTab | null, moveFocus = true): void {
+    document.dispatchEvent(new Event("cobun:surface-change"));
+    const wasHidden = workbench.hidden;
+    if (tab && wasHidden)
+      returnFocus = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    if (tab) active = tab;
+    workbench.dataset.tab = active;
+    workbench.hidden = !tab;
+    workspace.classList.toggle("is-preview-open", Boolean(tab));
+    for (let index = 0; index < tabs.length; index++) {
+      const selected = tabs[index] === active;
+      panels[index].hidden = !tab || !selected;
+      buttons[index].setAttribute("aria-selected", String(selected));
+      buttons[index].classList.toggle("is-active", selected);
+      buttons[index].tabIndex = selected ? 0 : -1;
+      launchers[index].setAttribute(
+        "aria-expanded",
+        String(Boolean(tab) && selected),
+      );
+    }
+    get("tasksButton").setAttribute("aria-expanded", String(Boolean(tab)));
+    if (tab) runtime.closeSidebar();
+    resize();
+    workbench.dispatchEvent(
+      new CustomEvent("cobun:workbench", { detail: { tab, moveFocus } }),
+    );
+    if (moveFocus && tab)
+      buttons[tabs.indexOf(tab)].focus();
+    if (!tab && !wasHidden && moveFocus) {
+      const target = returnFocus?.isConnected && !returnFocus.closest("[inert], [hidden]")
+        ? returnFocus
+        : get("tasksButton");
+      target.focus();
+      returnFocus = null;
+    }
+  }
+
+  function resizeTo(percent: number): void {
+    preferred = runtime.geometry.dock(
+      workspace.clientWidth,
+      percent,
+      minimumWorkbenchWidth(),
+    ).percent;
+    resize();
+    runtime.saveWidth(preferred);
+  }
+  buttons.forEach((button, index) => {
+    button.addEventListener("click", () => setWorkbench(tabs[index], false));
+    button.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+        return;
+      event.preventDefault();
+      const next = event.key === "Home"
+        ? 0
+        : event.key === "End"
+        ? tabs.length - 1
+        : (index + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+      setWorkbench(tabs[next], false);
+      buttons[next].focus();
+    });
+  });
+  get("browserPreviewButton").addEventListener(
+    "click",
+    () => setWorkbench(!workbench.hidden && active === "browser" ? null : "browser"),
+  );
+  hide.addEventListener("click", () => {
+    const returnToDraft = conversation.inert
+      && !returnFocus?.closest("#approvalPanel, #reviewResults");
+    setWorkbench(null, !returnToDraft);
+    if (returnToDraft) get("prompt").focus();
+  });
+  focus.addEventListener("click", () => {
+    document.dispatchEvent(new Event("cobun:surface-change"));
+    focused = !focused;
+    resize();
+  });
+  divider.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    resizeTo(
+      event.key === "Home"
+        ? 54
+        : event.key === "End"
+        ? layout.max
+        : layout.percent + (event.key === "ArrowLeft" ? 2 : -2),
+    );
+  });
+  divider.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    divider.setPointerCapture(event.pointerId);
+    workspace.classList.add("is-preview-resizing");
+  });
+  divider.addEventListener("pointermove", (event) => {
+    if (!divider.hasPointerCapture(event.pointerId)) return;
+    const rect = workspace.getBoundingClientRect();
+    resizeTo(((rect.right - event.clientX) / rect.width) * 100);
+  });
+  const finishResize = (event: PointerEvent) => {
+    if (divider.hasPointerCapture(event.pointerId))
+      divider.releasePointerCapture(event.pointerId);
+    workspace.classList.remove("is-preview-resizing");
+  };
+  divider.addEventListener("pointerup", finishResize);
+  divider.addEventListener("pointercancel", finishResize);
+  divider.addEventListener(
+    "lostpointercapture",
+    () => workspace.classList.remove("is-preview-resizing"),
+  );
+  divider.addEventListener("dblclick", () => resizeTo(54));
+  const observer = new ResizeObserver(resize);
+  observer.observe(workspace);
+  window.addEventListener("resize", resize, { passive: true });
+  window.addEventListener("beforeunload", () => observer.disconnect());
+  return {
+    setWorkbench,
+    toggleTaskDetails() {
+      setWorkbench(workbench.hidden ? active : null);
+    },
+    showConversation() {
+      focused = false;
+      if (layout.narrow) setWorkbench(null, false);
+      else resize();
+    },
+  };
+}
+
+export const WEB_UI_CLIENT_WORKBENCH_SCRIPT =
+  `const { setWorkbench, toggleTaskDetails, showConversation } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')), saveWidth: (width) => writeLocalStorage('cobun.webui.previewWidth', String(width)), syncSidebarInteractivity, closeSidebar });\n`;

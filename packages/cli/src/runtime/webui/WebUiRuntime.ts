@@ -1,3 +1,4 @@
+import { WORKSPACE_ROUTES } from "../../workspace-protocol.js";
 import { serveWorkspaceShell } from "./WebUiShell.js";
 import { archiveBlocksRequest } from "./WebUiProjectState.js";
 import {
@@ -34,7 +35,8 @@ import {
 } from "./WebUiData.js";
 import { WebUiEventStream } from "./WebUiEventStream.js";
 import {
-  acceptWebRequestContentType,
+  acceptWebJsonContentType,
+  matchWorkspaceRoute,
   listenOnLoopback,
   bootstrapWebSession,
   readBinaryBody,
@@ -260,7 +262,8 @@ export class CoBunWebUiRuntime {
     // Route against a fixed base after Host validation.
     const url = new URL(req.url || "/", "http://127.0.0.1");
     if (serveWorkspaceShell(req, res, url, host, options)) return;
-    if (req.method === "POST" && url.pathname === "/api/bootstrap") {
+    const route = matchWorkspaceRoute(req.method, url.pathname);
+    if (route === "bootstrap") {
       if (!isBearerAuthorizedWebRequest(req, token)) {
         sendJson(res, 401, { error: "Unauthorized." });
         return;
@@ -268,7 +271,7 @@ export class CoBunWebUiRuntime {
       bootstrapWebSession(res, token || "");
       return;
     }
-    const isEventStream = req.method === "GET" && url.pathname === "/api/events";
+    const isEventStream = route === "events";
     const isAuthorized = isEventStream
       ? isAuthorizedWebRequest(req, token)
         || isAuthorizedWebEventRequest(req, token, url)
@@ -277,19 +280,20 @@ export class CoBunWebUiRuntime {
       sendJson(res, 401, { error: "Unauthorized." });
       return;
     }
-    if (!acceptWebRequestContentType(req, res, url.pathname)) return;
-    if (archiveBlocksRequest(req.method, url.pathname, options))
+    if (!route) return sendJson(res, 404, { error: "Not found" });
+    if (WORKSPACE_ROUTES[route].body === "json" && !acceptWebJsonContentType(req, res)) return;
+    if (archiveBlocksRequest(route, options))
       return sendJson(res, 409, {
         ok: false,
         message: "Restore the archived project before changing its chats.",
       });
-    if (req.method === "POST" && url.pathname === "/api/browser/open")
+    if (route === "openBrowser")
       return openBrowserFromPanel(req, res, this.getHandle().url, options);
-    if (req.method === "GET" && url.pathname === "/api/status") {
+    if (route === "status") {
       sendJson(res, 200, collectWebUiStatus(options, this.activeTurn));
       return;
     }
-    if (req.method === "GET" && url.pathname === "/api/messages") {
+    if (route === "messages") {
       const query = MessagePageQuerySchema.safeParse(
         Object.fromEntries(url.searchParams),
       );
@@ -300,11 +304,11 @@ export class CoBunWebUiRuntime {
       sendJson(res, 200, collectWebUiMessagePage(options.loop, query.data));
       return;
     }
-    if (req.method === "GET" && url.pathname === "/api/settings") {
+    if (route === "settings") {
       sendJson(res, 200, collectWebUiSettings(options));
       return;
     }
-    if (req.method === "GET" && url.pathname === "/api/skills") {
+    if (route === "skills") {
       sendJson(
         res,
         200,
@@ -314,7 +318,7 @@ export class CoBunWebUiRuntime {
       );
       return;
     }
-    if (req.method === "GET" && url.pathname === "/api/trace") {
+    if (route === "trace") {
       if (!options.exportTrace) {
         sendJson(res, 409, {
           ok: false,
@@ -333,7 +337,7 @@ export class CoBunWebUiRuntime {
       }
       return;
     }
-    if (req.method === "GET" && url.pathname === "/api/completions") {
+    if (route === "completions") {
       const query = CompletionQuerySchema.safeParse(
         url.searchParams.get("query") || "",
       );
@@ -357,11 +361,11 @@ export class CoBunWebUiRuntime {
       });
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/attachment") {
+    if (route === "uploadAttachment") {
       await this.handleAttachmentUpload(req, res, url);
       return;
     }
-    if (req.method === "DELETE" && url.pathname === "/api/attachment") {
+    if (route === "removeAttachment") {
       const id = WebTurnIdSchema.safeParse(url.searchParams.get("id") || "");
       if (!id.success) {
         sendJson(res, 400, { ok: false, message: "Invalid attachment ID." });
@@ -371,27 +375,27 @@ export class CoBunWebUiRuntime {
       sendJson(res, 200, { ok: true });
       return;
     }
-    if (isEventStream) {
+    if (route === "events") {
       this.events.attach(req, res);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/chat") {
+    if (route === "sendChat") {
       await this.handleChat(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/input-queue") {
+    if (route === "inputQueue") {
       await this.handleInputQueue(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/task") {
+    if (route === "startTask") {
       await this.handleTask(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/settings") {
+    if (route === "saveSettings") {
       await this.handleSettings(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/capability") {
+    if (route === "createCapability") {
       if (options.workspaceMode === "chat")
         return sendJson(res, 409, {
           ok: false,
@@ -400,31 +404,32 @@ export class CoBunWebUiRuntime {
       await this.handleCapability(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/session") {
+    if (route === "changeSession") {
       await this.handleSession(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/project") {
+    if (route === "changeProject") {
       await this.handleProject(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/review") {
+    if (route === "review") {
       await this.handleReview(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/agent") {
+    if (route === "controlAgent") {
       await this.handleAgentAction(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/cancel") {
+    if (route === "cancelTurn") {
       await this.handleCancel(req, res, options);
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/approval") {
+    if (route === "decision") {
       await this.handleApproval(req, res, options);
       return;
     }
-    sendJson(res, 404, { error: "Not found" });
+    const unhandled: never = route;
+    throw new Error("Unhandled workspace route: " + unhandled);
   }
 
   private async handleAttachmentUpload(
@@ -688,24 +693,7 @@ export class CoBunWebUiRuntime {
         });
         return;
       }
-      if (this.projectActionPending) {
-        sendJson(res, 409, { ok: false, message: "A project action is in progress." });
-        return;
-      }
-      if (this.activeTurn) {
-        sendJson(res, 409, {
-          ok: false,
-          message: "CoBun is already processing a request.",
-          turnId: this.activeTurn.id,
-        });
-        return;
-      }
-      const turn: ActiveWebTurn = {
-        id: body.turnId || randomUUID(),
-        sessionId,
-        startedAt: new Date().toISOString(),
-        cancelRequested: false,
-      };
+      if (!this.canStartTurn(res)) return;
       const attachments = (body.attachmentIds || []).map((id) => {
         const attachment = this.attachments.get(id);
         if (!attachment)
@@ -713,15 +701,13 @@ export class CoBunWebUiRuntime {
         return attachment;
       });
       const submit = options.submitPrompt;
-      this.activeTurn = turn;
-      this.events.broadcast({
-        kind: "turn_started",
-        turnId: turn.id,
-        sessionId: turn.sessionId,
-        startedAt: turn.startedAt,
-      });
-      sendJson(res, 202, { ok: true, turnId: turn.id });
-      void this.runWebTurn(turn, () => submit(body.prompt, attachments), attachments);
+      this.startTurn(
+        res,
+        sessionId,
+        body.turnId,
+        () => submit(body.prompt, attachments),
+        attachments,
+      );
     } catch (error) {
       sendJson(res, webRequestErrorStatus(error), {
         ok: false,
@@ -794,7 +780,8 @@ export class CoBunWebUiRuntime {
     res: ServerResponse,
     options: WebUiOptions,
   ): Promise<void> {
-    if (!options.startTask) {
+    const startTask = options.startTask;
+    if (!startTask) {
       sendJson(res, 409, {
         ok: false,
         message: "Task actions are not available.",
@@ -804,33 +791,13 @@ export class CoBunWebUiRuntime {
     try {
       const body = TaskActionSchema.parse(await readJsonBody(req));
       const action: WebUiTaskAction = { action: body.action };
-      if (this.projectActionPending) {
-        sendJson(res, 409, { ok: false, message: "A project action is in progress." });
-        return;
-      }
-      if (this.activeTurn) {
-        sendJson(res, 409, {
-          ok: false,
-          message: "CoBun is already processing a request.",
-          turnId: this.activeTurn.id,
-        });
-        return;
-      }
-      const turn: ActiveWebTurn = {
-        id: body.turnId || randomUUID(),
-        sessionId: safeCall(() => options.loop?.getSessionId?.()) || "",
-        startedAt: new Date().toISOString(),
-        cancelRequested: false,
-      };
-      this.activeTurn = turn;
-      this.events.broadcast({
-        kind: "turn_started",
-        turnId: turn.id,
-        sessionId: turn.sessionId,
-        startedAt: turn.startedAt,
-      });
-      sendJson(res, 202, { ok: true, turnId: turn.id });
-      void this.runWebTurn(turn, () => options.startTask?.(action));
+      if (!this.canStartTurn(res)) return;
+      this.startTurn(
+        res,
+        safeCall(() => options.loop?.getSessionId?.()) || "",
+        body.turnId,
+        () => startTask(action),
+      );
     } catch (error: unknown) {
       sendJson(res, webRequestErrorStatus(error), {
         ok: false,
@@ -839,13 +806,50 @@ export class CoBunWebUiRuntime {
     }
   }
 
+  private canStartTurn(res: ServerResponse): boolean {
+    if (this.projectActionPending) {
+      sendJson(res, 409, { ok: false, message: "A project action is in progress." });
+      return false;
+    }
+    if (this.activeTurn) {
+      sendJson(res, 409, {
+        ok: false,
+        message: "CoBun is already processing a request.",
+        turnId: this.activeTurn.id,
+      });
+      return false;
+    }
+    return true;
+  }
+
+  private startTurn(
+    res: ServerResponse,
+    sessionId: string,
+    turnId: string | undefined,
+    execute: () => Promise<{ ok: boolean; message?: string }>,
+    attachments: WebUiImageAttachment[] = [],
+  ): void {
+    const turn: ActiveWebTurn = {
+      id: turnId || randomUUID(),
+      sessionId,
+      startedAt: new Date().toISOString(),
+      cancelRequested: false,
+    };
+    this.activeTurn = turn;
+    this.events.broadcast({
+      kind: "turn_started",
+      turnId: turn.id,
+      sessionId: turn.sessionId,
+      startedAt: turn.startedAt,
+    });
+    sendJson(res, 202, { ok: true, turnId: turn.id });
+    void this.runWebTurn(turn, execute, attachments);
+  }
+
   private async runWebTurn(
     turn: ActiveWebTurn,
-    execute: () =>
-      | Promise<{ ok: boolean; message?: string } | undefined>
-      | { ok: boolean; message?: string }
-      | undefined,
-    attachments: WebUiImageAttachment[] = [],
+    execute: () => Promise<{ ok: boolean; message?: string }>,
+    attachments: WebUiImageAttachment[],
   ): Promise<void> {
     let status: "completed" | "failed" | "aborted" = "completed";
     let message: string | undefined;
@@ -853,10 +857,10 @@ export class CoBunWebUiRuntime {
       const result = await execute();
       if (turn.cancelRequested) {
         status = "aborted";
-      } else if (!result?.ok) {
+      } else if (!result.ok) {
         status = "failed";
         message = safeWebMessage(
-          result?.message || "CoBun could not complete the request.",
+          result.message || "CoBun could not complete the request.",
         );
       }
     } catch (error: unknown) {
@@ -889,15 +893,15 @@ export class CoBunWebUiRuntime {
       });
       return;
     }
-    if (this.activeTurn) {
-      sendJson(res, 409, {
-        ok: false,
-        message: "Wait for the active task to finish before changing settings.",
-      });
-      return;
-    }
     try {
       const patch = SettingsPatchSchema.parse(await readJsonBody(req));
+      if (this.activeTurn || this.projectActionPending) {
+        sendJson(res, 409, {
+          ok: false,
+          message: "Wait for the current operation before changing settings.",
+        });
+        return;
+      }
       delete patch.fullAccessConfirmed;
       const result = await options.updateSettings(patch);
       sendJson(res, result.ok ? 200 : 400, sanitizeActionResult(result));

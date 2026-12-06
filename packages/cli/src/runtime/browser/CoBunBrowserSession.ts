@@ -4,7 +4,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { sanitizeLocalWebUiUrl } from "../webui/WebUiSecurity.js";
+import { sanitizeLocalWebUiUrl } from "../../workspace-protocol.js";
 
 const Reply = z.object({
   id: z.number().int().positive(),

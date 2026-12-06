@@ -3,7 +3,7 @@ import { createDefaultToolRegistry, type ToolContext } from "@cobun-oven/core";
 import { z } from "zod";
 import { CoBunBrowserSession, PageObservation } from "./CoBunBrowserSession.js";
 import type { WebUiOptions } from "../webui/WebUiContracts.js";
-import { sanitizeLocalWebUiUrl } from "../webui/WebUiSecurity.js";
+import { sanitizeLocalWebUiUrl } from "../../workspace-protocol.js";
 import { readJsonBody, sendJson } from "../webui/WebUiHttp.js";
 
 const OpenInput = z.object({ address: z.string().max(8192).optional() }).strict();

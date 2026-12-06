@@ -49,7 +49,7 @@ if (cli) {
   chmodSync("dist/index.js", 0o755);
   mkdirSync("dist/layout", { recursive: true });
   for (const asset of ["desktop.html", "desktop.css"]) {
-    copyFileSync("src/runtime/webui/layout/" + asset, "dist/layout/" + asset);
+    copyFileSync("src/workspace-ui/layout/" + asset, "dist/layout/" + asset);
   }
   mkdirSync("dist/safari-extension", { recursive: true });
   for (const name of ["manifest.json", "page.js", "popup.js", "popup.html", "popup.css"]) {

@@ -2,13 +2,21 @@ import type { IncomingMessage } from "http";
 import { Readable } from "stream";
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import { WebUiRequestError } from "./WebUiErrors.js";
-import { readBinaryBody, readJsonBody } from "./WebUiHttp.js";
+import { WORKSPACE_ROUTES } from "../../workspace-protocol.js";
+import { matchWorkspaceRoute, readBinaryBody, readJsonBody } from "./WebUiHttp.js";
 
 function requestBody(...chunks: Array<string | Buffer>): IncomingMessage {
   return Readable.from(chunks) as IncomingMessage;
 }
 
 describe("WebUiHttp request boundaries", () => {
+  it("dispatches each registered method and path to exactly one workspace operation", () => {
+    for (const [name, { method, path }] of Object.entries(WORKSPACE_ROUTES)) {
+      expect(matchWorkspaceRoute(method, path)).toBe(name);
+    }
+    expect(matchWorkspaceRoute("DELETE", "/api/settings")).toBeUndefined();
+  });
+
   it("returns a typed client error for malformed JSON", async () => {
     await expect(readJsonBody(requestBody('{"broken":'))).rejects.toEqual(
       expect.objectContaining({

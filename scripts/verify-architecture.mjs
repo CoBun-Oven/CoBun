@@ -88,10 +88,10 @@ export const hotspotLineBudgets = Object.freeze({
   "packages/mcp/src/MCPClient.ts": 1801,
   "packages/mcp/src/StreamableHttpMCPClient.ts": 1580,
   "packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.ts": 1539,
-  "packages/cli/src/runtime/webui/WebUiPage.ts": 1459,
-  "packages/cli/src/runtime/webui/WebUiClientSession.ts": 1454,
-  "packages/cli/src/runtime/webui/WebUiClientBindings.ts": 1276,
-  "packages/cli/src/runtime/webui/styles/WebUiInspectorStyles.ts": 1477,
+  "packages/cli/src/workspace-ui/WebUiPage.ts": 1459,
+  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1454,
+  "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1276,
+  "packages/cli/src/workspace-ui/styles/WebUiInspectorStyles.ts": 1477,
   // owner retains authentication, dispatch, instance binding, and shutdown.
   "packages/cli/src/runtime/webui/WebUiRuntime.ts": 1107,
   "packages/context-engine/src/SymbolIndexer.ts": 1067,
@@ -119,7 +119,7 @@ export const legacyBrowserScriptLineBudgets = Object.freeze({
  * @returns {string[]}
  */
 export function findBrowserScriptBudgetFailures(root) {
-  const directory = join(root, "packages", "cli", "src", "runtime", "webui");
+  const directory = join(root, "packages", "cli", "src", "workspace-ui");
   const failures = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (
@@ -212,8 +212,24 @@ export function findArchitectureFailures(root) {
     for (const sourceFile of listSourceFiles(sourceDirectory)) {
       const source = readFileSync(sourceFile, "utf8");
       const importedFiles = preProcessFile(source, true, true).importedFiles;
+      const sourcePath = relative(sourceDirectory, sourceFile).replaceAll("\\", "/");
       for (const importedFile of importedFiles) {
-        const dependency = importedFilesPackageName(importedFile.fileName);
+        const specifier = importedFile.fileName;
+        if (packageName === "cobun" && sourcePath.startsWith("workspace-ui/")) {
+          const target = relative(sourceDirectory, resolve(sourceFile, "..", specifier))
+            .replaceAll("\\", "/");
+          const sharedContract = target === "workspace-protocol.js"
+            || target === "commands/SlashCommandCatalog.js";
+          if (
+            specifier.startsWith("@cobun-oven/")
+            || (specifier.startsWith(".") && !target.startsWith("workspace-ui/") && !sharedContract)
+          ) {
+            failures.push(
+              `${sourcePath}: workspace presentation may only use the UI and shared browser contracts (${specifier})`,
+            );
+          }
+        }
+        const dependency = importedFilesPackageName(specifier);
         if (!dependency || dependency === packageName) continue;
         if (!allowed.has(dependency)) {
           failures.push(

@@ -90,9 +90,9 @@ test.beforeEach(async () => {
           })),
       getSessions: () => sessionFixtures,
       getRelevantFiles: () => [
-        { path: "packages/cli/src/runtime/webui/WebUiPage.ts" },
+        { path: "packages/cli/src/workspace-ui/WebUiPage.ts" },
         {
-          path: "packages/cli/src/runtime/webui/styles/WebUiContextStyles.ts",
+          path: "packages/cli/src/workspace-ui/styles/WebUiContextStyles.ts",
           readOnly: true,
         },
       ],
@@ -1362,7 +1362,7 @@ test("keeps active files out of the typing area and manages them in the context 
     "WebUiPage.ts",
   );
   await expect(page.locator(".context-file-chip").first()).toContainText(
-    "packages/cli/src/runtime/webui",
+    "packages/cli/src/workspace-ui",
   );
   await page.screenshot({
     path: testInfo.outputPath("context-popover-desktop.png"),
@@ -1371,7 +1371,7 @@ test("keeps active files out of the typing area and manages them in the context 
   await page.locator(".context-file-remove").first().click();
   await expect
     .poll(() => submittedPrompts)
-    .toContain("/drop packages/cli/src/runtime/webui/WebUiPage.ts");
+    .toContain("/drop packages/cli/src/workspace-ui/WebUiPage.ts");
   await expect(page.locator("#contextPicker")).not.toBeVisible();
   await expect(trigger).toBeEnabled();
   await trigger.click();
