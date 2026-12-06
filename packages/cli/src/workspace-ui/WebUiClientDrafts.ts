@@ -68,6 +68,10 @@ export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
     if (value !== undefined) {
       elements.prompt.dataset.cobunDraftTarget = String(++draftRevision);
       switchAttachmentDraft(previousScope, drafts.active);
+      closePastePreview();
+      writePastedSnippets(drafts.active, previousScope === null
+        ? [...readPastedSnippets(drafts.active), ...state.pastedSnippets]
+        : readPastedSnippets(drafts.active));
       elements.prompt.value = value;
       autoSizePrompt();
       updateSendButtonState();

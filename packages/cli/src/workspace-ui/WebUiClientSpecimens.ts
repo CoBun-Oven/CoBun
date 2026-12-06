@@ -222,12 +222,109 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
     tumbleRaf = requestAnimationFrame(tick);
   }
 
+  const headingEl = document.getElementById("emptyStateHeading");
+  const defaultHeadingText = headingEl?.textContent || "";
+  const whispers: Record<string, { en: string; "zh-CN": string; "zh-TW": string }> = {
+    "Balance scale": {
+      en: "Weigh the trade-offs, find the balance",
+      "zh-CN": "权衡取舍，找到平衡点",
+      "zh-TW": "權衡取捨，找到平衡點",
+    },
+    "Fujifilm camera": {
+      en: "Frame this moment, keep the spark",
+      "zh-CN": "定格此刻，留住灵感",
+      "zh-TW": "定格此刻，留住靈感",
+    },
+    Oscilloscope: {
+      en: "Trace the signal, clear the noise",
+      "zh-CN": "理顺脉络，听见信号",
+      "zh-TW": "理順脈絡，聽見訊號",
+    },
+    "Bread bun": {
+      en: "Fresh out of the oven, talk while it’s warm",
+      "zh-CN": "刚出炉的念头，趁热聊",
+      "zh-TW": "剛出爐的念頭，趁熱聊",
+    },
+    Microscope: {
+      en: "Zoom into the details, see it clearly",
+      "zh-CN": "把细节放大，慢慢看清",
+      "zh-TW": "把細節放大，慢慢看清",
+    },
+    Compass: {
+      en: "Set the direction before the next step",
+      "zh-CN": "先定方向，再迈下一步",
+      "zh-TW": "先定方向，再邁下一步",
+    },
+  };
+  let activeHeadingText = defaultHeadingText;
+  let headingSwapTimer: number | undefined;
+  let headingLeaveTimer: number | undefined;
+  const composerEl = document.getElementById("composer");
+
+  function motionDisabled(): boolean {
+    if (readLocalStorage("cobun.webui.specimenMotion", "on") === "off") return true;
+    return Boolean(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    );
+  }
+
+  function renderHeadingChars(text: string, baseDelayMs = 0, fromSpecimen = false) {
+    if (!headingEl) return;
+    activeHeadingText = text;
+    headingEl.classList.remove("leaving");
+    headingEl.classList.toggle("from-specimen", fromSpecimen);
+    headingEl.style.setProperty("--base-delay", baseDelayMs + "ms");
+    headingEl.textContent = "";
+    const units = language === "en" ? text.split(/(\s+)/) : Array.from(text);
+    units.forEach((unit, idx) => {
+      const span = document.createElement("span");
+      span.className = "ch";
+      span.style.setProperty("--i", String(idx));
+      span.textContent = unit;
+      headingEl.append(span);
+    });
+  }
+
+  function morphHeading(nextText: string, fromSpecimen = false) {
+    if (!headingEl || nextText === activeHeadingText) return;
+    clearTimeout(headingSwapTimer);
+    if (motionDisabled()) {
+      headingEl.textContent = nextText;
+      activeHeadingText = nextText;
+      return;
+    }
+    headingEl.classList.add("leaving");
+    headingSwapTimer = window.setTimeout(() => {
+      renderHeadingChars(nextText, 0, fromSpecimen);
+    }, 240);
+  }
+
+  function triggerComposerPopIn() {
+    if (!composerEl || motionDisabled()) return;
+    composerEl.classList.remove("pop-in");
+    void composerEl.offsetWidth;
+    composerEl.classList.add("pop-in");
+  }
+
+  composerEl?.addEventListener("animationend", (event) => {
+    if (event.animationName === "composer-pop-in") composerEl.classList.remove("pop-in");
+  });
+
   function reveal(cell: SVGGElement | null) {
     clearTimeout(closeTimer);
     if (cell) {
       stopTumble();
       clearTimeout(enterEndTimer);
       svg.classList.remove("entering");
+      const key = cell.dataset.specimenKey || "";
+      const whisper = whispers[key]?.[language];
+      if (whisper) {
+        clearTimeout(headingLeaveTimer);
+        headingLeaveTimer = window.setTimeout(() => morphHeading(whisper, true), 80);
+      }
+    } else if (defaultHeadingText) {
+      clearTimeout(headingLeaveTimer);
+      headingLeaveTimer = window.setTimeout(() => morphHeading(defaultHeadingText, false), 420);
     }
     if (active === cell) return;
     if (active) {
@@ -243,14 +340,17 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
   }
 
   function playEntrance() {
-    if (readLocalStorage("cobun.webui.specimenMotion", "on") === "off") return;
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (motionDisabled()) return;
     clearTimeout(enterEndTimer);
+    clearTimeout(headingSwapTimer);
+    clearTimeout(headingLeaveTimer);
     reveal(null);
     svg.classList.remove("entering");
     void svg.getBoundingClientRect();
     svg.classList.add("entering");
     startLeadTumble();
+    if (defaultHeadingText) renderHeadingChars(defaultHeadingText, 120, false);
+    triggerComposerPopIn();
     enterEndTimer = window.setTimeout(() => {
       stopTumble();
       svg.classList.remove("entering");
@@ -265,6 +365,7 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
     cell.setAttribute("role", "button");
     cell.setAttribute("aria-label", s.name[language]);
     cell.setAttribute("aria-pressed", "false");
+    cell.dataset.specimenKey = s.name.en;
     cell.style.setProperty("--specimen-accent", s.color);
     const step = clockwiseStep[idx];
     const [ex, ey] = enterVectors[step];
@@ -361,5 +462,92 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
   }
 }
 
+/** Bind the interactive porcelain tabletop oven on the Task empty canvas. */
+function bindTaskOven(): void {
+  const oven = document.getElementById("taskOvenScene");
+  const heading = document.getElementById("emptyStateHeading");
+  if (!oven) return;
+  const locale = document.documentElement.lang;
+  const lang = locale === "zh-TW" ? "zh-TW" : locale.startsWith("zh") ? "zh-CN" : "en";
+  const defaultTitle = heading?.textContent || "";
+  const copyMap = {
+    baking: {
+      en: "Warming up, dough rising and browning…",
+      "zh-CN": "炉温升起，面团正在膨胀上色…",
+      "zh-TW": "爐溫升起，麵糰正在膨脹上色…",
+    },
+    ding: {
+      en: [
+        "Fresh out of the oven, ready to build",
+        "Just the right heat, hand it to CoBun",
+        "Proofed and warm, ready to start",
+      ],
+      "zh-CN": ["刚出炉，随时可以开工", "炉温正好，交给 CoBun 吧", "面团醒好了，准备落笔"],
+      "zh-TW": ["剛出爐，隨時可以開工", "爐溫正好，交給 CoBun 吧", "麵糰醒好了，準備落筆"],
+    },
+    alreadyBaked: {
+      en: [
+        "Already baked — any longer and it’ll char",
+        "Freshly golden already, no need to re-bake",
+      ],
+      "zh-CN": ["已经烤好啦，再烤就焦了", "这盘刚好出炉，不用再烤啦"],
+      "zh-TW": ["已經烤好啦，再烤就焦了", "這盤剛好出爐，不用再烤啦"],
+    },
+  };
+  let dingIdx = 0;
+  let shakeIdx = 0;
+  let bakeTimer: number | undefined;
+  let resetTimer: number | undefined;
+  let swapTimer: number | undefined;
+
+  const setHeading = (nextText: string) => {
+    if (!heading || heading.textContent === nextText) return;
+    clearTimeout(swapTimer);
+    heading.classList.add("swapping");
+    swapTimer = window.setTimeout(() => {
+      heading.textContent = nextText;
+      heading.classList.remove("swapping");
+    }, 220);
+  };
+
+  const triggerBake = () => {
+    if (oven.classList.contains("is-baking")) return;
+    clearTimeout(bakeTimer);
+    clearTimeout(resetTimer);
+    if (oven.classList.contains("is-toasted")) {
+      oven.classList.remove("is-shaking");
+      void oven.offsetWidth;
+      oven.classList.add("is-shaking");
+      const warn = copyMap.alreadyBaked[lang][shakeIdx % copyMap.alreadyBaked[lang].length];
+      shakeIdx += 1;
+      setHeading(warn);
+      window.setTimeout(() => oven.classList.remove("is-shaking"), 460);
+      resetTimer = window.setTimeout(() => setHeading(defaultTitle), 2200);
+      return;
+    }
+    oven.classList.remove("is-ding");
+    void oven.offsetWidth;
+    oven.classList.add("is-baking");
+    setHeading(copyMap.baking[lang]);
+    bakeTimer = window.setTimeout(() => {
+      oven.classList.remove("is-baking");
+      oven.classList.add("is-toasted", "is-ding");
+      const phrase = copyMap.ding[lang][dingIdx % copyMap.ding[lang].length];
+      dingIdx += 1;
+      setHeading(phrase);
+      window.setTimeout(() => oven.classList.remove("is-ding"), 580);
+      resetTimer = window.setTimeout(() => setHeading(defaultTitle), 3200);
+    }, 1550);
+  };
+
+  oven.addEventListener("click", triggerBake);
+  oven.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      triggerBake();
+    }
+  });
+}
+
 export const WEB_UI_CLIENT_SPECIMENS_SCRIPT =
-  `(${bindSpecimenScene.toString()})(readLocalStorage);\n`;
+  `(${bindSpecimenScene.toString()})(readLocalStorage);\n(${bindTaskOven.toString()})();\n`;

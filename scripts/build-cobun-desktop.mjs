@@ -26,6 +26,7 @@ export function buildDesktopApp(app, runtime) {
     "-parse-as-library",
     "-O",
     resolve(source, "CoBun.swift"),
+    resolve(source, "DesktopUpdater.swift"),
     "-o",
     resolve(binaries, "CoBun"),
   ], { stdio: "inherit" });

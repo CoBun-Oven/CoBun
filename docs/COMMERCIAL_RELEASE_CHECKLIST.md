@@ -20,13 +20,13 @@ REPL/LSP smoke testing, package allowlists, and artifact-size limits. GitHub
 Actions repeats the contract on Node.js 24 and 26 and on Windows, Linux,
 and macOS.
 
-Publishing is intentionally separate from CI. A GitHub release can be published
-without publishing to npm. When npm publication is approved, manually dispatch
-the `Publish npm release` workflow with an existing tag that exactly matches
-`v<package version>`. The protected `npm-production` environment rebuilds and
-verifies the repository, archives the tarball and its SHA-256 checksum, and
-publishes that exact artifact with npm provenance. Keep the environment
-approval rule and npm credentials restricted to release owners.
+Publishing is separate from CI. Dispatch **Build GitHub release assets**
+with a tag matching `v<package version>`. It verifies and signs the CLI archive,
+then builds and smoke-tests the Apple silicon and Intel installers from that exact
+archive. Attach the verified archives, checksums, signature, and SBOM to the
+matching GitHub Release. Publish the release after confirming that both macOS
+installers and the CLI archive are attached. CoBun discovers updates from these
+assets and uses the SHA-256 digest reported by GitHub to verify CLI downloads.
 
 ## Credentialed provider smoke tests
 

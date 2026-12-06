@@ -750,6 +750,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     agentSteeringId: null,
     agentSteeringDraft: '',
     attachments: [],
+    pastedSnippets: [],
     lastRecoveryKey: '',
     capabilityKind: 'skill',
     capabilityPending: false,
@@ -887,8 +888,14 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
   }
 
   function autoSizePrompt() {
+    const expanded = elements.composer.classList.contains('is-expanded');
+    const maxH = expanded ? Math.min(window.innerHeight * 0.5, 400) : 216;
     elements.prompt.style.height = 'auto';
-    elements.prompt.style.height = Math.min(elements.prompt.scrollHeight, 210) + 'px';
+    const nextH = Math.min(elements.prompt.scrollHeight, maxH);
+    elements.prompt.style.height = nextH + 'px';
+    elements.prompt.style.overflowY = elements.prompt.scrollHeight > maxH ? 'auto' : 'hidden';
+    const expandBtn = byId('composerExpandButton');
+    if (expandBtn) expandBtn.hidden = !(expanded || elements.prompt.scrollHeight >= 108);
   }
 
   function syncSidebarInteractivity() {
@@ -1081,7 +1088,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.prompt.readOnly = state.sessionChanging || state.projectLaunchPending;
     syncAttachmentButton();
     elements.prompt.setAttribute('aria-busy', String(!ready));
-    const hasPrompt = Boolean(elements.prompt.value.trim());
+    const hasPrompt = Boolean(elements.prompt.value.trim() || state.pastedSnippets.length);
     elements.contextPickerButton.disabled = state.busy || !ready;
     elements.buildPlanButton.disabled = state.busy || !ready;
     elements.parallelImproveButton.disabled = state.busy || !ready;

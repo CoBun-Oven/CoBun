@@ -1,13 +1,22 @@
-import { execFile, execFileSync } from "child_process";
-import { lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { execFileSync } from "node:child_process";
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
+import { tryAcquireLocalWriterLock } from "@cobun-oven/session";
 import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
+import { stageDesktopArchive } from "./DesktopUpdateArchive.js";
+import {
+  compareSemanticVersions,
+  findReleaseAsset,
+  GitHubReleases,
+  releasePage,
+  releaseVersion,
+  SemanticVersionSchema,
+  type Release,
+  type ReleaseAsset,
+} from "./GitHubReleases.js";
 
-const SemanticVersionSchema = z
-  .string()
-  .trim()
-  .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
 export const UpdateChannelSchema = z.enum(["stable", "beta"]);
 export type UpdateChannel = z.infer<typeof UpdateChannelSchema>;
 
@@ -15,6 +24,10 @@ export const UpdateCheckSchema = z.object({
   currentVersion: SemanticVersionSchema,
   latestVersion: SemanticVersionSchema,
   updateAvailable: z.boolean(),
+  installation: z.enum(["cli", "desktop"]),
+  releaseUrl: z.url(),
+  downloadUrl: z.url().optional(),
+  downloadSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 export type UpdateCheck = z.infer<typeof UpdateCheckSchema>;
 
@@ -31,139 +44,218 @@ export type NpmCommandRunner = (
   options: NpmCommandOptions,
 ) => string;
 
-export type AsyncNpmCommandRunner = (
-  executable: string,
-  args: string[],
-  timeoutMs: number,
-) => Promise<string>;
-
 export interface UpdateManagerOptions {
   platform?: NodeJS.Platform;
   run?: NpmCommandRunner;
-  runAsync?: AsyncNpmCommandRunner;
+  request?: typeof fetch;
   timeoutMs?: number;
   windowsCommandShell?: string;
+  desktopArch?: "arm64" | "x64";
+  entryFile?: string;
 }
 
-/** Check and install published CLI versions through the user's npm runtime. */
+export interface PreparedCliUpdate {
+  install(inheritOutput: boolean): void;
+  restore(inheritOutput: boolean): void;
+  readInstalledVersion(): string;
+  dispose(): void;
+}
+
+/** Discover releases on GitHub and update the installation that is currently running. */
 export class UpdateManager {
   private readonly executable: string;
   private readonly argumentPrefix: string[];
   private readonly run: NpmCommandRunner;
-  private readonly runAsync: AsyncNpmCommandRunner;
+  private readonly releases: GitHubReleases;
   private readonly timeoutMs: number;
+  private readonly platform: NodeJS.Platform;
+  private readonly desktopArch: "arm64" | "x64" | undefined;
+  private readonly entryFile: string | undefined;
 
   constructor(options: UpdateManagerOptions = {}) {
-    const platform = options.platform ?? process.platform;
-    this.executable = platform === "win32"
+    this.platform = options.platform ?? process.platform;
+    this.executable = this.platform === "win32"
       ? (options.windowsCommandShell ?? process.env.ComSpec ?? "cmd.exe")
       : "npm";
-    this.argumentPrefix = platform === "win32" ? ["/d", "/s", "/c", "npm.cmd"] : [];
+    this.argumentPrefix = this.platform === "win32" ? ["/d", "/s", "/c", "npm.cmd"] : [];
     this.run = options.run ?? runNpmCommand;
-    this.runAsync = options.runAsync ?? runNpmCommandAsync;
     this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.releases = new GitHubReleases(options.request ?? fetch, this.timeoutMs);
+    this.desktopArch = options.desktopArch ?? desktopArchitecture(this.platform);
+    this.entryFile = options.entryFile ?? process.argv[1];
   }
 
-  public check(
-    currentVersion: string,
-    channel: UpdateChannel = "stable",
-  ): UpdateCheck {
-    const validatedCurrentVersion = SemanticVersionSchema.parse(currentVersion);
-    const raw = this.run(
-      this.executable,
-      this.latestVersionArguments(channel),
-      {
-        timeoutMs: this.timeoutMs,
-        inheritOutput: false,
-      },
-    );
-    return this.createUpdateCheck(validatedCurrentVersion, raw);
-  }
-
-  public async checkAsync(
+  public async check(
     currentVersion: string,
     channel: UpdateChannel = "stable",
   ): Promise<UpdateCheck> {
-    const validatedCurrentVersion = SemanticVersionSchema.parse(currentVersion);
-    const raw = await this.runAsync(
-      this.executable,
-      this.latestVersionArguments(channel),
-      this.timeoutMs,
-    );
-    return this.createUpdateCheck(validatedCurrentVersion, raw);
+    return (await this.resolveUpdate(currentVersion, channel)).check;
   }
 
-  private latestVersionArguments(channel: UpdateChannel): string[] {
-    const tag = UpdateChannelSchema.parse(channel) === "stable" ? "latest" : "next";
-    return [
-      ...this.argumentPrefix,
-      "view",
-      "cobun",
-      `dist-tags.${tag}`,
-      "--json",
-    ];
-  }
+  private async resolveUpdate(
+    currentVersion: string,
+    channel: UpdateChannel,
+  ): Promise<{ check: UpdateCheck; asset: ReleaseAsset | undefined }> {
+    const current = SemanticVersionSchema.parse(currentVersion);
+    const release = UpdateChannelSchema.parse(channel) === "stable"
+      ? await this.releases.latest()
+      : await this.latestIncludingBeta();
+    const latest = releaseVersion(release);
+    if (
+      !latest
+      || (channel === "stable" && (release.prerelease || latest.split("+")[0].includes("-")))
+    ) {
+      throw new Error("GitHub did not return a published CoBun release for this channel.");
+    }
 
-  private createUpdateCheck(
-    validatedCurrentVersion: string,
-    raw: string,
-  ): UpdateCheck {
-    const latestVersion = SemanticVersionSchema.parse(parseNpmJsonString(raw));
-    return {
-      currentVersion: validatedCurrentVersion,
-      latestVersion,
-      updateAvailable: compareSemanticVersions(latestVersion, validatedCurrentVersion) > 0,
+    const updateAvailable = compareSemanticVersions(latest, current) > 0;
+    const asset = findReleaseAsset(release, this.desktopArch);
+    const releaseUrl = releasePage(latest);
+    if (updateAvailable && !asset) {
+      throw new Error(
+        `CoBun ${latest} has no verified archive for this installation. See ${releaseUrl}.`,
+      );
+    }
+    const check: UpdateCheck = {
+      currentVersion: current,
+      latestVersion: latest,
+      updateAvailable,
+      installation: this.desktopArch ? "desktop" : "cli",
+      releaseUrl,
+      downloadUrl: asset?.url,
+      downloadSha256: asset?.digest,
     };
+    return { check, asset };
   }
 
-  public install(version: string, inheritOutput = true): void {
-    const validatedVersion = SemanticVersionSchema.parse(version);
-    this.run(
-      this.executable,
-      [
-        ...this.argumentPrefix,
-        "install",
-        "--global",
-        `cobun@${validatedVersion}`,
-        "--no-audit",
-        "--no-fund",
-      ],
-      { timeoutMs: Math.max(this.timeoutMs, 120_000), inheritOutput },
+  private async latestIncludingBeta(): Promise<Release> {
+    const releases = await this.releases.recent();
+    const versions = releases.flatMap(release => {
+      const version = releaseVersion(release);
+      return version && findReleaseAsset(release, this.desktopArch) ? [{ version, release }] : [];
+    });
+    versions.sort((left, right) => compareSemanticVersions(right.version, left.version));
+    const release = versions[0]?.release;
+    if (!release)
+      throw new Error("GitHub did not return a published CoBun archive for this installation.");
+    return release;
+  }
+
+  /** Prepare the verified installer for a later, explicit user action. */
+  public async stageDesktopInstaller(
+    currentVersion: string,
+    cacheDirectory = join(homedir(), "Library", "Caches", "CoBunDesktopUpdates"),
+  ): Promise<{ check: UpdateCheck; installerPath?: string }> {
+    if (!this.desktopArch) throw new Error("Open CoBun Desktop to download a macOS update.");
+    const { check, asset } = await this.resolveUpdate(currentVersion, "stable");
+    if (!check.updateAvailable || !asset) return { check };
+    const installerPath = await stageDesktopArchive(
+      cacheDirectory,
+      asset,
+      () => this.releases.download(asset),
     );
+    return { check, installerPath };
+  }
+
+  /** Read the version on disk behind this executable, even if the live process is older. */
+  public readInstalledVersion(): string {
+    if (!this.entryFile) throw new Error("The running CoBun installation could not be located.");
+    return readPackageVersion(dirname(dirname(realpathSync.native(this.entryFile))));
+  }
+
+  /** Verify both archives before allowing any changes to the global install. */
+  public async prepareInstall(check: UpdateCheck): Promise<PreparedCliUpdate> {
+    if (this.desktopArch)
+      throw new Error("Update the desktop app and its CLI together using the macOS installer.");
+    const installation = this.globalInstall();
+    this.verifyEntry(installation.entry, this.entryFile);
+    const [target, previous] = await Promise.all([
+      this.releases.forVersion(check.latestVersion),
+      this.releases.forVersion(check.currentVersion),
+    ]);
+    const archive = findReleaseAsset(target);
+    const backup = findReleaseAsset(previous);
+    if (
+      !archive || !backup || archive.url !== check.downloadUrl
+      || archive.digest !== check.downloadSha256
+    ) {
+      throw new Error(
+        "A verified update and rollback archive are required. See " + check.releaseUrl + ".",
+      );
+    }
+
+    const [upgradeBytes, rollbackBytes] = await Promise.all([
+      this.releases.download(archive),
+      this.releases.download(backup),
+    ]);
+    const directory = mkdtempSync(join(tmpdir(), "cobun-update-"));
+    let unlock: (() => void) | undefined;
+    const dispose = () => {
+      try {
+        unlock?.();
+      } finally {
+        rmSync(directory, { force: true, recursive: true });
+      }
+    };
+    try {
+      writeFileSync(join(directory, archive.name), upgradeBytes, { mode: 0o600 });
+      writeFileSync(join(directory, backup.name), rollbackBytes, { mode: 0o600 });
+      unlock = tryAcquireLocalWriterLock(
+        join(dirname(installation.directory), ".cobun-update.lock"),
+      );
+      if (!unlock) throw new Error("Another CoBun update is already in progress.");
+      this.verifyEntry(installation.entry, this.entryFile);
+      if (readPackageVersion(installation.directory) !== check.currentVersion) {
+        throw new Error("CoBun changed on disk during the update check. Restart it and try again.");
+      }
+      const apply = (name: string, inheritOutput: boolean) =>
+        this.run(this.executable, [
+          ...this.argumentPrefix,
+          "install",
+          "--global",
+          "--ignore-scripts",
+          "--no-audit",
+          "--no-fund",
+          "./" + name,
+        ], {
+          cwd: directory,
+          npmPrefix: installation.prefix,
+          timeoutMs: Math.max(this.timeoutMs, 120_000),
+          inheritOutput,
+        });
+      return {
+        install: inheritOutput => {
+          apply(archive.name, inheritOutput);
+        },
+        restore: inheritOutput => {
+          apply(backup.name, inheritOutput);
+        },
+        readInstalledVersion: () => {
+          const version = readPackageVersion(installation.directory);
+          const reportedVersion = this.run(process.execPath, [installation.entry, "--version"], {
+            timeoutMs: this.timeoutMs,
+            inheritOutput: false,
+          }).trim();
+          if (version !== reportedVersion)
+            throw new Error("The installed CoBun CLI reported a different version.");
+          return version;
+        },
+        dispose,
+      };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
   }
 
   /** Select the global install containing this executable and pin npm to its prefix. */
   public prepareUninstall(entryFile: string): { directory: string; remove: () => void } {
-    const cwd = dirname(process.execPath);
-    const prefix = z.string().trim().refine(isAbsolute, "expected an absolute npm prefix").parse(
-      this.run(this.executable, [...this.argumentPrefix, "prefix", "--global"], {
-        cwd,
-        timeoutMs: this.timeoutMs,
-        inheritOutput: false,
-      }),
-    );
-    const directory = join(
-      prefix,
-      process.platform === "win32" ? "" : "lib",
-      "node_modules",
-      "cobun",
-    );
-    const expected = join(directory, "dist", "index.js");
-    const verifyEntry = () => {
-      if (
-        !lstatSync(expected, { throwIfNoEntry: false })
-        || relative(realpathSync.native(entryFile), realpathSync.native(expected)) !== ""
-      ) {
-        throw new Error(
-          "Run the cobun executable from the npm global installation you want to uninstall. For a project dependency, use its package manager.",
-        );
-      }
-    };
-    verifyEntry();
+    const { prefix, directory, entry } = this.globalInstall();
+    this.verifyEntry(entry, entryFile);
     return {
       directory,
       remove: () => {
-        verifyEntry();
+        this.verifyEntry(entry, entryFile);
         this.run(this.executable, [
           ...this.argumentPrefix,
           "uninstall",
@@ -173,97 +265,57 @@ export class UpdateManager {
           "--no-fund",
           "cobun",
         ], {
-          cwd,
+          cwd: dirname(process.execPath),
           npmPrefix: prefix,
           timeoutMs: Math.max(this.timeoutMs, 120_000),
           inheritOutput: false,
         });
-        if (lstatSync(directory, { throwIfNoEntry: false }))
+        if (lstatSync(directory, { throwIfNoEntry: false })) {
           throw new Error("npm left the CoBun installation in place.");
+        }
       },
     };
   }
 
-  /** Read the version npm currently exposes from the global CoBun install. */
-  public readInstalledVersion(): string {
-    const raw = this.run(
-      this.executable,
-      [
-        ...this.argumentPrefix,
-        "list",
-        "--global",
-        "cobun",
-        "--depth=0",
-        "--json",
-      ],
-      { timeoutMs: this.timeoutMs, inheritOutput: false },
+  private globalInstall() {
+    const prefix = z.string().trim().refine(isAbsolute, "expected an absolute npm prefix").parse(
+      this.run(this.executable, [...this.argumentPrefix, "prefix", "--global"], {
+        cwd: dirname(process.execPath),
+        timeoutMs: this.timeoutMs,
+        inheritOutput: false,
+      }),
     );
-    const parsed = z
-      .object({
-        dependencies: z.object({
-          "cobun": z.object({ version: SemanticVersionSchema }),
-        }),
-      })
-      .parse(JSON.parse(raw) as unknown);
-    return parsed.dependencies["cobun"].version;
+    const directory = join(prefix, this.platform === "win32" ? "" : "lib", "node_modules", "cobun");
+    return { prefix, directory, entry: join(directory, "dist", "index.js") };
   }
-}
 
-function parseNpmJsonString(raw: string): unknown {
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch (error) {
-    throw new Error("npm returned an invalid latest-version response.", {
-      cause: error,
-    });
-  }
-}
-
-function compareSemanticVersions(left: string, right: string): number {
-  const parse = (version: string): { core: number[]; prerelease: string[] } => {
-    const withoutBuild = version.split("+", 1)[0] ?? version;
-    const prereleaseSeparator = withoutBuild.indexOf("-");
-    const corePart = prereleaseSeparator === -1
-      ? withoutBuild
-      : withoutBuild.slice(0, prereleaseSeparator);
-    const prereleasePart = prereleaseSeparator === -1
-      ? undefined
-      : withoutBuild.slice(prereleaseSeparator + 1);
-    return {
-      core: corePart.split(".").map(Number),
-      prerelease: prereleasePart ? prereleasePart.split(".") : [],
-    };
-  };
-  const leftVersion = parse(left);
-  const rightVersion = parse(right);
-  for (let index = 0; index < 3; index++) {
-    const difference = (leftVersion.core[index] ?? 0) - (rightVersion.core[index] ?? 0);
-    if (difference !== 0) return Math.sign(difference);
-  }
-  if (leftVersion.prerelease.length === 0) {
-    return rightVersion.prerelease.length === 0 ? 0 : 1;
-  }
-  if (rightVersion.prerelease.length === 0) return -1;
-  const length = Math.max(
-    leftVersion.prerelease.length,
-    rightVersion.prerelease.length,
-  );
-  for (let index = 0; index < length; index++) {
-    const leftPart = leftVersion.prerelease[index];
-    const rightPart = rightVersion.prerelease[index];
-    if (leftPart === undefined) return -1;
-    if (rightPart === undefined) return 1;
-    if (leftPart === rightPart) continue;
-    const leftNumber = /^\d+$/.test(leftPart) ? Number(leftPart) : null;
-    const rightNumber = /^\d+$/.test(rightPart) ? Number(rightPart) : null;
-    if (leftNumber !== null && rightNumber !== null) {
-      return Math.sign(leftNumber - rightNumber);
+  private verifyEntry(expected: string, running: string | undefined): void {
+    if (
+      !running || !lstatSync(running, { throwIfNoEntry: false })
+      || !lstatSync(expected, { throwIfNoEntry: false })
+      || relative(realpathSync.native(running), realpathSync.native(expected)) !== ""
+    ) {
+      throw new Error(
+        "Run the cobun executable from the npm global installation you want to manage. "
+          + "For other installations, use your package manager or download from the CoBun GitHub release.",
+      );
     }
-    if (leftNumber !== null) return -1;
-    if (rightNumber !== null) return 1;
-    return leftPart.localeCompare(rightPart);
   }
-  return 0;
+}
+
+function desktopArchitecture(platform: NodeJS.Platform): "arm64" | "x64" | undefined {
+  if (platform !== "darwin" || (process.arch !== "arm64" && process.arch !== "x64")) return;
+  const macOS = dirname(process.execPath);
+  const contents = dirname(macOS);
+  const packaged = basename(macOS) === "MacOS" && basename(contents) === "Contents"
+    && basename(dirname(contents)) === "CoBun.app";
+  if (packaged || process.env.COBUN_DESKTOP_RUNTIME === "1") return process.arch;
+}
+
+function readPackageVersion(directory: string): string {
+  const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as unknown;
+  return z.object({ name: z.literal("cobun"), version: SemanticVersionSchema }).parse(manifest)
+    .version;
 }
 
 function runNpmCommand(
@@ -280,31 +332,5 @@ function runNpmCommand(
     stdio: options.inheritOutput
       ? ["ignore", "inherit", "inherit"]
       : ["ignore", "pipe", "pipe"],
-  });
-}
-
-function runNpmCommandAsync(
-  executable: string,
-  args: string[],
-  timeoutMs: number,
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      executable,
-      args,
-      {
-        ...HIDDEN_CHILD_PROCESS_OPTIONS,
-        encoding: "utf8",
-        timeout: timeoutMs,
-        windowsHide: true,
-      },
-      (error, stdout) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(stdout);
-      },
-    );
   });
 }

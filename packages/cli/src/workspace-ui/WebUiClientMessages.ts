@@ -463,19 +463,6 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
     container.replaceChildren(output);
   }
 
-  function createThinkingBlock(text, open) {
-    const details = document.createElement('details');
-    details.className = 'thinking-block';
-    details.open = Boolean(open);
-    const summary = document.createElement('summary');
-    summary.textContent = copy.reasoning;
-    const body = document.createElement('div');
-    body.className = 'thinking-body';
-    body.textContent = text || copy.thinking;
-    details.append(summary, body);
-    return { root: details, body };
-  }
-
   function displayToolName(name) {
     const normalized = String(name || copy.tool).trim();
     if (normalized === 'bash') return 'Shell';
@@ -844,6 +831,9 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
     state.streaming.root.querySelectorAll('.is-streaming').forEach((node) => {
       node.classList.remove('is-streaming');
     });
+    state.streaming.root.querySelectorAll('.thinking-block.is-thinking').forEach((node) => {
+      node.classList.remove('is-thinking');
+    });
     state.streaming = null;
     state.streamingTurnId = null;
     state.streamingTools.clear();
@@ -876,12 +866,16 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
       state.pendingDelta = '';
       state.streaming.textBody.hidden = false;
       state.streaming.progress.hidden = true;
+      state.streaming.root.querySelectorAll('.thinking-block.is-thinking').forEach((node) => {
+        node.classList.remove('is-thinking');
+      });
       renderRichText(state.streaming.textBody, state.streamText, true);
       state.lastStreamRenderAt = performance.now();
     }
     if (state.pendingThinking) {
       if (!state.streaming.thinkingBody) {
         const thinking = createThinkingBlock('', false);
+        thinking.root.classList.add('is-thinking');
         state.streaming.content.insertBefore(thinking.root, state.streaming.textBody);
         state.streaming.thinkingBody = thinking.body;
       }

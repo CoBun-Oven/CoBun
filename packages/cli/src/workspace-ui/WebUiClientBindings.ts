@@ -5,7 +5,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   .raw`  elements.composer.addEventListener('submit', (event) => {
     event.preventDefault();
     if (state.busy) stopTurn();
-    else submitTurn(elements.prompt.value);
+    else submitComposer();
   });
   function focusPendingApproval() {
     if (!state.pendingApproval) return;
@@ -24,7 +24,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     focusPendingApproval();
   });
   byId('browserPreviewButton').addEventListener('click', () => closeContextPicker({ skipRestore: true }));
-  elements.steerButton.addEventListener('click', () => void queuePrompt(elements.prompt.value, 'steer'));
+  elements.steerButton.addEventListener('click', () => void submitComposer('steer'));
   elements.denyApprovalButton.addEventListener('click', () => void respondToApproval(false));
   elements.approveApprovalButton.addEventListener('click', () => void respondToApproval(true));
   elements.buildPlanButton.addEventListener('click', () => void startTaskAction(elements.buildPlanButton));
@@ -49,7 +49,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (!state.busy) elements.composer.requestSubmit();
-      else if (document.body.dataset.mode !== 'chat') void queuePrompt(elements.prompt.value, event.ctrlKey || event.metaKey ? 'steer' : 'follow_up');
+      else if (document.body.dataset.mode !== 'chat') void submitComposer(event.ctrlKey || event.metaKey ? 'steer' : 'follow_up');
     }
   });
   elements.attachmentButton.addEventListener('click', () => elements.attachmentInput.click());
@@ -61,9 +61,12 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   elements.prompt.addEventListener('paste', (event) => {
     const files = Array.from(event.clipboardData && event.clipboardData.files || [])
       .filter((file) => file.type.startsWith('image/'));
-    if (!files.length) return;
-    event.preventDefault();
-    void addAttachmentFiles(files);
+    if (files.length) {
+      event.preventDefault();
+      void addAttachmentFiles(files);
+      return;
+    }
+    foldPastedText(event);
   });
   elements.composer.addEventListener('dragover', (event) => {
     if (!Array.from(event.dataTransfer && event.dataTransfer.items || []).some((item) => item.type.startsWith('image/'))) return;
@@ -79,7 +82,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     event.preventDefault();
     void addAttachmentFiles(files);
   });
-  elements.queueButton.addEventListener('click', () => void queuePrompt(elements.prompt.value, 'follow_up'));
+  elements.queueButton.addEventListener('click', () => void submitComposer('follow_up'));
   elements.clearQueueButton.addEventListener('click', () => void clearPromptQueue());
   elements.promptQueueList.addEventListener('click', (event) => {
     const button = event.target.closest('[data-queue-action]');

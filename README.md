@@ -8,7 +8,6 @@ CoBun is one agent runtime for your terminal, browser, and editor. It can inspec
 a repository, make changes, run verification, recover checkpoints, and keep the
 entire task understandable while it works.
 
-[![npm](https://img.shields.io/npm/v/cobun?label=npm&color=276a5f)](https://www.npmjs.com/package/cobun)
 [![CI](https://github.com/CoBun-Oven/CoBun/actions/workflows/ci.yml/badge.svg)](https://github.com/CoBun-Oven/CoBun/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-43853d)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
@@ -25,7 +24,7 @@ Windows · macOS · Linux · English · 简体中文 · 繁體中文
 
 ## Quick start
 
-Install from [the CoBun GitHub release](https://github.com/CoBun-Oven/CoBun/releases/latest) while npm reviews the package name. To install a development build, [build from source](#develop) and run `node scripts/install-global.mjs`.
+Install from [the CoBun GitHub release](https://github.com/CoBun-Oven/CoBun/releases/latest). To install a development build, [build from source](#develop) and run `node scripts/install-global.mjs`.
 
 The macOS installer preview installs the CoBun app and `cobun` command together.
 It includes Node.js and is a separate download for Apple silicon or Intel.
@@ -37,7 +36,7 @@ isolated agent work; CoBun degrades to filesystem recovery and the main
 workspace when Git is unavailable. Then:
 
 ```bash
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.1/cobun-4.0.1.tgz
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.1.0/cobun-4.1.0.tgz
 cobun login
 cd path/to/your/project
 cobun init
@@ -306,8 +305,8 @@ vulnerability-reporting channel.
 
 ```bash
 cobun doctor                 # local configuration and runtime checks
-cobun update --check         # check npm without installing
-cobun update                 # confirm before installing an update
+cobun update --check         # check GitHub Releases without installing
+cobun update                 # confirm before updating a standalone CLI
 cobun uninstall              # choose whether to erase all local CoBun data for registered projects
 cobun backup create          # portable chats, memory, commands, and skills
 cobun backup inspect <file>  # validate paths, sizes, and SHA-256 integrity

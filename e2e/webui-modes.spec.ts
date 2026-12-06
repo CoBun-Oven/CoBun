@@ -26,7 +26,7 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
       await page.goto(handle.url);
       const prompt = page.getByTestId("composer-input");
       await expect(prompt).toBeEnabled();
-      await expect(page.getByRole("heading", { name: "Let’s talk." }))
+      await expect(page.getByRole("heading", { name: "Where shall we begin?" }))
         .toBeVisible();
       await expect(page.locator("#contextPickerButton")).toBeHidden();
       if (viewport.width > 900)

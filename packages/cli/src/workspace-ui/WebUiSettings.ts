@@ -52,6 +52,40 @@ export function renderWebUiSettings(
   const toggle = (id: string, label: string) =>
     `<label class="switch"><input id="${id}" type="checkbox" role="switch" aria-label="${label}" /><span class="switch-track" aria-hidden="true"></span></label>`;
 
+  const automaticUpdates = t(
+    "Automatically check and download updates",
+    "自动检查并下载更新",
+    "自動檢查並下載更新",
+  );
+  const updates = desktop
+    ? `<section id="desktopUpdateSettings" class="settings-update-section" tabindex="-1" hidden>${
+      card(
+        t("Software Updates", "软件更新", "軟體更新"),
+        row(
+          '<span id="desktopUpdateStatus" role="status" aria-live="polite"></span>',
+          `<span id="desktopUpdateSub">${
+            t(
+              `Current version v${version} · Verified locally with SHA-256`,
+              `当前版本 v${version} · 由原生客户端通过 SHA-256 校验安装包`,
+              `目前版本 v${version} · 由原生用戶端透過 SHA-256 驗證安裝套件`,
+            )
+          }</span>`,
+          `<button id="desktopUpdateAction" class="secondary-button update-action-btn" type="button"><span class="update-spinner" aria-hidden="true"></span><span class="update-action-label">${
+            t("Check for updates", "检查更新", "檢查更新")
+          }</span></button>`,
+        ) + row(
+          automaticUpdates,
+          t(
+            "Download in the background. Install when you choose, then reopen CoBun.",
+            "在后台静默下载安装包。由你决定何时安装，装完后重新打开 CoBun。",
+            "在背景靜默下載安裝套件。由你決定何時安裝，安裝後重新開啟 CoBun。",
+          ),
+          toggle("settingsAutomaticUpdates", automaticUpdates),
+        ),
+      )
+    }</section>`
+    : "";
+
   const general = card(
     t("Appearance", "界面外观", "介面外觀"),
     row(
@@ -116,7 +150,7 @@ export function renderWebUiSettings(
         t("3D specimen entrance", "标本盒 3D 入场动效", "標本盒 3D 進場動效"),
       ),
     ),
-  );
+  ) + updates;
 
   const models = card(
     t("Default profile", "默认主力配置", "預設主要設定"),
@@ -330,7 +364,13 @@ export function renderWebUiSettings(
         <p class="settings-row-desc">Apache-2.0 · ${
           t("Local loopback", "仅监听本地回环", "僅監聽本機迴路")
         } 127.0.0.1</p></div>
-      </div>
+      </div>${
+        desktop
+          ? `<button class="settings-badge settings-badge-btn" id="aboutUpdateBadge" type="button" title="${
+            t("Open software update settings", "前往软件更新设置", "前往軟體更新設定")
+          }" hidden>${t("Up to date", "已是最新", "已是最新")}</button>`
+          : ""
+      }
     </div>`,
   );
 

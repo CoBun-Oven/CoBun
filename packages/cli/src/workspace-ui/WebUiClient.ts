@@ -7,7 +7,9 @@ import {
   projectFolderHints,
 } from "./WebUiNavigationRows.js";
 import { WEB_UI_CLIENT_DRAFTS_SCRIPT } from "./WebUiClientDrafts.js";
+import { WEB_UI_CLIENT_COMPOSER_INTERACTIONS_SCRIPT } from "./WebUiClientComposerInteractions.js";
 import { WEB_UI_CLIENT_BINDINGS_SCRIPT } from "./WebUiClientBindings.js";
+import { WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT } from "./WebUiClientDesktopUpdate.js";
 import {
   WEB_UI_CLIENT_EVENT_ROUTING_SCRIPT,
   WEB_UI_CLIENT_STREAM_PARSER_SCRIPT,
@@ -25,6 +27,7 @@ import {
 import { WEB_UI_CLIENT_HISTORY_SCRIPT } from "./WebUiClientHistory.js";
 import { WEB_UI_CLIENT_INSPECTOR_SCRIPT } from "./WebUiClientInspector.js";
 import { WEB_UI_CLIENT_WORKBENCH_SCRIPT } from "./WebUiClientWorkbench.js";
+import { WEB_UI_CLIENT_THINKING_SCRIPT } from "./WebUiClientThinking.js";
 import { WEB_UI_CLIENT_MESSAGES_SCRIPT } from "./WebUiClientMessages.js";
 import { WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT } from "./WebUiClientMissionControl.js";
 import { WEB_UI_CLIENT_PALETTE_SCRIPT } from "./WebUiClientPalette.js";
@@ -56,6 +59,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_APPROVAL_SCRIPT,
   WEB_UI_CLIENT_ATTACHMENTS_SCRIPT,
   WEB_UI_CLIENT_CONTEXT_SCRIPT,
+  WEB_UI_CLIENT_THINKING_SCRIPT,
   WEB_UI_CLIENT_MESSAGES_SCRIPT,
   WEB_UI_CLIENT_HISTORY_SCRIPT,
   WEB_UI_CLIENT_CAPABILITIES_SCRIPT,
@@ -81,6 +85,8 @@ export const WEB_UI_CLIENT_SCRIPT = [
   `(${bindWorkspaceLocation.toString()})(byId('workspaceLocation'));`,
   WEB_UI_CLIENT_BROWSER_SCRIPT,
   WEB_UI_CLIENT_SPECIMENS_SCRIPT,
+  WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT,
+  WEB_UI_CLIENT_COMPOSER_INTERACTIONS_SCRIPT,
   WEB_UI_CLIENT_BINDINGS_SCRIPT,
   WEB_UI_CLIENT_EPILOGUE,
 ].join("");

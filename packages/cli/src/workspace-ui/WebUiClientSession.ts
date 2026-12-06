@@ -243,9 +243,16 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         row.className = 'checkpoint-row';
         const content = document.createElement('span');
         const title = document.createElement('strong');
-        title.textContent = checkpoint.files && checkpoint.files.length
+        title.className = 'checkpoint-title';
+        const seal = document.createElement('span');
+        seal.className = 'checkpoint-seal-wrap';
+        seal.setAttribute('aria-hidden', 'true');
+        seal.innerHTML = '<svg class="checkpoint-seal" width="15" height="15" viewBox="0 0 20 20" fill="none"><circle class="seal-ring" cx="10" cy="10" r="7.5"/><path class="seal-cut" d="M7.2 7.4l2.4 2.8m1.6-3l2.4 2.8"/></svg>';
+        const titleText = document.createElement('span');
+        titleText.textContent = checkpoint.files && checkpoint.files.length
           ? checkpoint.files.slice(0, 2).join(', ')
           : checkpoint.id.slice(0, 12);
+        title.append(seal, titleText);
         title.title = (checkpoint.files || []).join(', ');
         const meta = document.createElement('small');
         meta.textContent = relativeSessionTime(checkpoint.timestamp) + ' · ' + checkpoint.id.slice(0, 12);
@@ -925,7 +932,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
   }
 
-  async function queuePrompt(prompt, mode) {
+  async function queuePrompt(prompt, mode, composer) {
     const value = String(prompt || '').trim();
     if (!state.ready || state.sessionChanging || state.projectLaunchPending || state.stopping || state.queueSubmitting || !value || state.promptQueue.length >= 12) return;
     const attachmentIds = state.attachments.map((attachment) => attachment.id);
@@ -940,8 +947,10 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         json: { action: 'enqueue', prompt: value, sessionId: state.status?.session?.activeId || undefined, mode: mode === 'steer' ? 'steer' : 'follow_up', attachmentIds },
       });
       consumeAttachments(attachmentIds, attachments);
-      if (drafts.active !== scope && scope && drafts.read(scope) === prompt) drafts.write(scope, '');
-      if (drafts.active === scope && elements.prompt.value === prompt) {
+      const rawText = composer ? composer.rawText : prompt;
+      if (composer) changeSubmittedSnippets(scope, composer.snippets);
+      if (drafts.active !== scope && scope && drafts.read(scope) === rawText) drafts.write(scope, '');
+      if (drafts.active === scope && elements.prompt.value === rawText) {
         elements.prompt.value = '';
         drafts.save('');
         autoSizePrompt();
@@ -1037,6 +1046,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     closeSlashCommands();
     const turnId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2);
     const previousDraft = elements.prompt.value;
+    const snippets = options?.snippets || [];
     const preserveDraft = options && typeof options.restoreDraft === 'string';
     const scope = drafts.active;
     const attachments = state.attachments;
@@ -1057,6 +1067,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       createStreamingTurn(value, turnId);
     }
     if (!preserveDraft) {
+      changeSubmittedSnippets(scope, snippets);
+      if (options?.snippets) setComposerExpanded(false);
       elements.prompt.value = '';
       drafts.save('');
       autoSizePrompt();
@@ -1078,7 +1090,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       state.controlTurnId = null;
       state.controlPrompt = '';
       if (controlCommand) upsertControlTurn(turnId, value, 'failed', false);
-      if (!preserveDraft && scope) {
+      if (!preserveDraft) changeSubmittedSnippets(scope, snippets, true);
+      if (!preserveDraft && scope && (previousDraft || !snippets.length)) {
         const recovered = drafts.recover(scope, previousDraft || value, elements.prompt.value);
         if (recovered !== undefined) {
           elements.prompt.value = recovered;

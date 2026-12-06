@@ -325,6 +325,40 @@ test("keeps input method confirmation separate from sending a draft", async ({ p
   await expect.poll(() => submittedPrompts).toEqual(["中文草稿"]);
 });
 
+test("retains a folded paste if sending fails and includes it once on retry", async ({ page }) => {
+  const paste = Array.from({ length: 8 }, (_, index) => "Clipboard detail " + (index + 1)).join(
+    "\n",
+  );
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  const prompt = page.getByTestId("composer-input");
+  await prompt.fill("Review these notes");
+  await prompt.evaluate((element, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    element.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, paste);
+  await expect(page.locator(".chip-pasted")).toBeVisible();
+
+  await page.route(
+    "**/api/chat",
+    route => route.fulfill({ status: 400, json: { error: "Rejected for test" } }),
+    { times: 1 },
+  );
+  const rejected = page.waitForResponse(response =>
+    response.url().endsWith("/api/chat") && response.status() === 400
+  );
+  await prompt.press("Enter");
+  await rejected;
+  await expect(prompt).toHaveValue("Review these notes");
+  await expect(page.locator(".chip-pasted")).toBeVisible();
+  await prompt.press("Enter");
+  await expect.poll(() => submittedPrompts).toEqual(["Review these notes\n\n" + paste]);
+  await expect(page.locator(".chip-pasted")).toHaveCount(0);
+});
+
 test("keeps the browser desktop-sized and restores the chat at narrower widths", async ({
   page,
 }, testInfo) => {
@@ -2084,6 +2118,68 @@ test("discovers terminal-style slash commands and argument suggestions", async (
   expect(browserErrors).toEqual([]);
 });
 
+test.describe("desktop update settings", () => {
+  test.use({ userAgent: "Mozilla/5.0 AppleWebKit/605.1.15 CoBunDesktop/1" });
+
+  test("prepares updates in the background and leaves installation to the user", async ({ page }) => {
+    await page.addInitScript(() => {
+      const key = "test.automatic-updates";
+      let automatic = localStorage.getItem(key) === "true";
+      let phase = automatic ? "ready" : "idle";
+      let revision = 0;
+      const state = () => ({
+        automatic,
+        phase,
+        revision,
+        version: phase === "ready" ? "4.0.2" : "",
+      });
+      const postMessage = async (message: { action: string; enabled?: boolean }) => {
+        if (message.action === "setAutomatic") {
+          automatic = message.enabled === true;
+          localStorage.setItem(key, String(automatic));
+          phase = automatic ? "downloading" : "idle";
+          revision++;
+        } else if (message.action === "update") {
+          document.body.dataset.installerOpened = "true";
+        }
+        return state();
+      };
+      Object.defineProperty(window, "webkit", {
+        value: { messageHandlers: { cobunDesktopUpdate: { postMessage } } },
+      });
+      window.addEventListener("test:download-complete", () => {
+        phase = "ready";
+        revision++;
+        window.dispatchEvent(new CustomEvent("cobun:desktop-update", { detail: state() }));
+      });
+    });
+
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.evaluate(() => window.dispatchEvent(new Event("cobun:show-update-settings")));
+    const toggle = page.locator("#settingsAutomaticUpdates");
+    const action = page.locator("#desktopUpdateAction");
+    await expect(toggle).toBeVisible();
+    await expect(toggle).not.toBeChecked();
+    await toggle.focus();
+    await toggle.press("Space");
+    await expect(toggle).toBeChecked();
+    await expect(action).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("test:download-complete")));
+    await expect(page.locator("#desktopUpdateStatus")).toContainText("4.0.2");
+    await expect(action).toBeEnabled();
+    await expect(page.locator("body")).not.toHaveAttribute("data-installer-opened", "true");
+
+    await page.reload();
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.evaluate(() => window.dispatchEvent(new Event("cobun:show-update-settings")));
+    await expect(toggle).toBeChecked();
+    await expect(page.locator("#desktopUpdateStatus")).toContainText("4.0.2");
+    await action.click();
+    await expect(page.locator("body")).toHaveAttribute("data-installer-opened", "true");
+  });
+});
+
 test("keeps polished settings readable, contained, and keyboard accessible", async ({
   page,
 }, testInfo) => {
@@ -2093,6 +2189,7 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
   await page.keyboard.press("Control+,");
   await expect(page.locator("#inspectorClose")).toBeFocused();
+  await expect(page.locator("#desktopUpdateSettings")).toHaveCount(0);
 
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });

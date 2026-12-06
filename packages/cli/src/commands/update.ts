@@ -5,9 +5,11 @@ import { redactSecrets } from "@cobun-oven/shared";
 import {
   UpdateChannelSchema,
   UpdateManager,
+  type PreparedCliUpdate,
   type UpdateChannel,
   type UpdateCheck,
 } from "../runtime/UpdateManager.js";
+import { releasePage } from "../runtime/GitHubReleases.js";
 
 const UpdateCommandOptionsSchema = z
   .object({
@@ -26,7 +28,7 @@ export interface UpdateCommandOptions {
 }
 
 export interface UpdateCommandDependencies {
-  manager?: Pick<UpdateManager, "check" | "install" | "readInstalledVersion">;
+  manager?: Pick<UpdateManager, "check" | "prepareInstall" | "readInstalledVersion">;
   interactive?: boolean;
   confirm?: (prompt: string) => Promise<boolean>;
   write?: (text: string) => void;
@@ -43,7 +45,7 @@ export interface UpdateCommandResult {
   rollback?: "not-needed" | "succeeded" | "failed";
 }
 
-/** Check the published npm version and explicitly install an available update. */
+/** Check GitHub Releases and update the running CLI installation after confirmation. */
 export async function runUpdate(
   currentVersion: string,
   rawOptions: UpdateCommandOptions,
@@ -52,7 +54,7 @@ export async function runUpdate(
   const options = UpdateCommandOptionsSchema.parse(rawOptions);
   const manager = dependencies.manager ?? new UpdateManager();
   const write = dependencies.write ?? ((text: string) => console.log(text));
-  const check = manager.check(currentVersion, options.channel);
+  const check = await manager.check(currentVersion, options.channel);
 
   if (!check.updateAvailable) {
     const result = {
@@ -79,7 +81,7 @@ export async function runUpdate(
     latestAlreadyInstalled = manager.readInstalledVersion() === check.latestVersion;
   } catch {
     // npx and project-local invocations might not have a global package yet.
-    // In that case the normal install flow remains the safe recovery path.
+    // Installation will verify the running executable before replacing anything.
   }
   if (latestAlreadyInstalled) {
     const result = {
@@ -98,7 +100,7 @@ export async function runUpdate(
     return result;
   }
 
-  if (options.check || (options.json && !options.yes)) {
+  if (check.installation === "desktop" || options.check || (options.json && !options.yes)) {
     const result = {
       check,
       installed: false,
@@ -108,11 +110,7 @@ export async function runUpdate(
     write(
       options.json
         ? JSON.stringify({ schemaVersion: 1, ...result })
-        : `${
-          picocolors.yellow("● Update available:")
-        } ${check.currentVersion} → ${check.latestVersion}\n  Run ${
-          picocolors.cyan("cobun update --yes")
-        } in a terminal, then restart CoBun and reopen ${picocolors.cyan("/webui")}.`,
+        : availableMessage(check),
     );
     return result;
   }
@@ -141,40 +139,16 @@ export async function runUpdate(
     };
   }
 
-  dependencies.beforeInstall?.();
+  const prepared = await manager.prepareInstall(check);
   try {
-    manager.install(check.latestVersion, !options.json);
-    const installedVersion = manager.readInstalledVersion();
-    if (installedVersion !== check.latestVersion) {
-      throw new Error(
-        `npm reported CoBun ${installedVersion} after installing ${check.latestVersion}.`,
-      );
-    }
-  } catch (error: unknown) {
-    let rollback: "succeeded" | "failed";
-    try {
-      manager.install(check.currentVersion, !options.json);
-      rollback = manager.readInstalledVersion() === check.currentVersion
-        ? "succeeded"
-        : "failed";
-    } catch {
-      rollback = "failed";
-    }
-    const detail = redactSecrets(
-      error instanceof Error ? error.message : String(error),
-    )
-      .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 2_000);
-    const recovery = rollback === "succeeded"
-      ? `CoBun ${check.currentVersion} was restored.`
-      : `Automatic rollback failed. Run npm install --global cobun@${check.currentVersion}.`;
-    throw new Error(`CoBun update did not complete: ${detail} ${recovery}`, {
-      cause: error,
-    });
+    dependencies.beforeInstall?.();
+    installAndVerify(prepared, check, !options.json);
   } finally {
-    dependencies.afterInstall?.();
+    try {
+      prepared.dispose();
+    } finally {
+      dependencies.afterInstall?.();
+    }
   }
   const result = {
     check,
@@ -191,6 +165,54 @@ export async function runUpdate(
       ),
   );
   return result;
+}
+
+function installAndVerify(
+  prepared: PreparedCliUpdate,
+  check: UpdateCheck,
+  inheritOutput: boolean,
+): void {
+  try {
+    prepared.install(inheritOutput);
+    const installedVersion = prepared.readInstalledVersion();
+    if (installedVersion !== check.latestVersion) {
+      throw new Error(
+        `The local CLI reported CoBun ${installedVersion} after installing ${check.latestVersion}.`,
+      );
+    }
+  } catch (error: unknown) {
+    let restored = false;
+    try {
+      prepared.restore(inheritOutput);
+      restored = prepared.readInstalledVersion() === check.currentVersion;
+    } catch {
+      // The release URL below gives the user a manual recovery path.
+    }
+    const detail = redactSecrets(error instanceof Error ? error.message : String(error))
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 2_000);
+    const recovery = restored
+      ? `CoBun ${check.currentVersion} was restored.`
+      : `Automatic rollback failed. Reinstall the CLI archive from ${
+        releasePage(check.currentVersion)
+      }.`;
+    throw new Error(`CoBun update did not complete: ${detail} ${recovery}`, { cause: error });
+  }
+}
+
+function availableMessage(check: UpdateCheck): string {
+  const heading = picocolors.yellow("● Update available:")
+    + ` ${check.currentVersion} → ${check.latestVersion}`;
+  const next = check.installation === "desktop"
+    ? `Download ${
+      check.downloadUrl ?? check.releaseUrl
+    } and open the macOS installer. It updates both CoBun.app and cobun.`
+    : `Run ${picocolors.cyan("cobun update")} in a terminal, then restart CoBun and reopen ${
+      picocolors.cyan("/webui")
+    }.`;
+  return heading + "\n  " + next;
 }
 
 async function confirmUpdate(prompt: string): Promise<boolean> {

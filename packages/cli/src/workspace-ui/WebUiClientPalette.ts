@@ -69,6 +69,15 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
       { icon: '›', label: copy.focusComposer, detail: language !== 'en' ? chinese('发送消息', '傳送訊息') : 'Message CoBun', keywords: 'focus prompt message composer', run: focusMessageComposer },
       { icon: '◫', label: copy.openActivity, detail: language !== 'en' ? chinese('运行状态与工具', '執行狀態與工具') : 'Runtime and tools', keywords: 'activity details runtime tools', run: () => setInspector(true, 'activity') },
       { icon: '⚙', label: copy.openSettings, detail: controlShortcut(','), keywords: 'settings preferences configuration', run: () => setInspector(true, 'settings') },
+      ...(document.body.dataset.desktop === 'true'
+        ? [{
+          icon: '↻',
+          label: stageCopy('Check for updates…', '检查桌面端更新…', '檢查桌面版更新…'),
+          detail: 'Update',
+          keywords: 'update desktop check version software 更新 检查更新',
+          run: () => window.dispatchEvent(new Event('cobun:show-update-settings')),
+        }]
+        : []),
       { icon: '◧', label: language !== 'en' ? chinese('切换导航栏', '切換導覽列') : 'Toggle navigation', detail: controlShortcut('B'), keywords: 'toggle sidebar navigation focus', run: toggleNavigation },
       { icon: '＋', label: language !== 'en' ? chinese('添加文件上下文', '加入檔案上下文') : 'Add file context', detail: language !== 'en' ? chinese('搜索工作区文件', '搜尋工作區檔案') : 'Search workspace files', keywords: 'add context file', idle: true, run: openContextPicker },
     ];

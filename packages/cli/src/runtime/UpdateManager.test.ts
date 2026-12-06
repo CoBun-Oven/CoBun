@@ -1,8 +1,9 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { UpdateManager } from "./UpdateManager.js";
+import { UpdateManager, type NpmCommandRunner } from "./UpdateManager.js";
 
 describe("UpdateManager", () => {
   it("uninstalls only the running npm installation and verifies removal", () => {
@@ -35,117 +36,250 @@ describe("UpdateManager", () => {
     }
   });
 
-  it("checks the published latest tag with a bounded npm command", () => {
-    const run = vi.fn().mockReturnValue('"0.2.0"');
+  it("checks GitHub's stable release without running npm", async () => {
+    const release = fixtureRelease("4.0.2");
+    const request = vi.fn(async () => Response.json(release));
+    const run = vi.fn();
+    const manager = new UpdateManager({ platform: "win32", request, run });
+
+    await expect(manager.check("4.0.1")).resolves.toMatchObject({
+      currentVersion: "4.0.1",
+      latestVersion: "4.0.2",
+      updateAvailable: true,
+      installation: "cli",
+      downloadUrl: releaseUrl + "/download/v4.0.2/cobun-4.0.2.tgz",
+    });
+    expect(request).toHaveBeenCalledWith(
+      apiUrl + "/latest",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("chooses the highest published prerelease or stable version for beta", async () => {
+    const request = vi.fn(async () => Response.json([
+      { ...fixtureRelease("5.0.0"), draft: true },
+      { ...fixtureRelease("4.0.3-beta.12"), prerelease: true },
+      fixtureRelease("4.0.2"),
+      { ...fixtureRelease("4.0.3-beta.2"), prerelease: true },
+    ]));
+    const manager = new UpdateManager({ request });
+
+    await expect(manager.check("4.0.2", "beta")).resolves.toMatchObject({
+      latestVersion: "4.0.3-beta.12",
+      updateAvailable: true,
+    });
+    expect(request).toHaveBeenCalledWith(apiUrl + "?per_page=30", expect.any(Object));
+  });
+
+  it("uses the package matching the desktop runtime architecture", async () => {
+    const release = fixtureRelease("4.0.2");
     const manager = new UpdateManager({
-      platform: "win32",
-      run,
-      timeoutMs: 1234,
-      windowsCommandShell: "C:\\Windows\\System32\\cmd.exe",
-    });
-
-    expect(manager.check("0.1.6")).toEqual({
-      currentVersion: "0.1.6",
-      latestVersion: "0.2.0",
-      updateAvailable: true,
-    });
-    expect(run).toHaveBeenCalledWith(
-      "C:\\Windows\\System32\\cmd.exe",
-      [
-        "/d",
-        "/s",
-        "/c",
-        "npm.cmd",
-        "view",
-        "cobun",
-        "dist-tags.latest",
-        "--json",
-      ],
-      { timeoutMs: 1234, inheritOutput: false },
-    );
-  });
-
-  it("handles stable and prerelease ordering", () => {
-    expect(
-      new UpdateManager({ run: () => '"0.1.6"' }).check("0.1.6-beta.2"),
-    ).toMatchObject({ updateAvailable: true });
-    expect(
-      new UpdateManager({ run: () => '"0.1.6-beta.1"' }).check("0.1.6"),
-    ).toMatchObject({ updateAvailable: false });
-  });
-
-  it("supports a non-blocking latest-version check for the TUI", async () => {
-    const runAsync = vi.fn().mockResolvedValue('"0.2.0"');
-    const manager = new UpdateManager({
-      platform: "linux",
-      runAsync,
-      timeoutMs: 2500,
-    });
-
-    await expect(manager.checkAsync("0.1.6")).resolves.toMatchObject({
-      latestVersion: "0.2.0",
-      updateAvailable: true,
-    });
-    expect(runAsync).toHaveBeenCalledWith(
-      "npm",
-      ["view", "cobun", "dist-tags.latest", "--json"],
-      2500,
-    );
-  });
-
-  it("maps the beta channel to npm's next dist-tag", () => {
-    const run = vi.fn().mockReturnValue('"0.3.0-beta.1"');
-    const manager = new UpdateManager({ platform: "linux", run });
-
-    expect(manager.check("0.2.0", "beta")).toMatchObject({
-      latestVersion: "0.3.0-beta.1",
-      updateAvailable: true,
-    });
-    expect(run).toHaveBeenCalledWith(
-      "npm",
-      ["view", "cobun", "dist-tags.next", "--json"],
-      { timeoutMs: 15000, inheritOutput: false },
-    );
-  });
-
-  it("installs only a validated exact package version", () => {
-    const run = vi.fn().mockReturnValue("");
-    const manager = new UpdateManager({ platform: "linux", run });
-
-    manager.install("0.2.0", false);
-
-    expect(run).toHaveBeenCalledWith(
-      "npm",
-      [
-        "install",
-        "--global",
-        "cobun@0.2.0",
-        "--no-audit",
-        "--no-fund",
-      ],
-      { timeoutMs: 120000, inheritOutput: false },
-    );
-    expect(() => manager.install("latest;echo unsafe")).toThrow();
-  });
-
-  it("rejects malformed registry output", () => {
-    const manager = new UpdateManager({ run: () => "not-json" });
-    expect(() => manager.check("0.1.6")).toThrow("invalid latest-version");
-  });
-
-  it("reads and validates the installed global version", () => {
-    const run = vi.fn().mockReturnValue(
-      JSON.stringify({
-        dependencies: { "cobun": { version: "0.2.0" } },
+      desktopArch: "x64",
+      request: async () => Response.json({
+        ...release,
+        assets: [
+          ...release.assets,
+          metadata("CoBun-4.0.2-macOS-arm64-preview.pkg"),
+          metadata("CoBun-4.0.2-macOS-x64-preview.pkg"),
+        ],
       }),
-    );
-    const manager = new UpdateManager({ platform: "linux", run });
+    });
+    const check = await manager.check("4.0.1");
+    expect(check).toMatchObject({
+      installation: "desktop",
+      downloadUrl: releaseUrl + "/download/v4.0.2/CoBun-4.0.2-macOS-x64-preview.pkg",
+    });
+    await expect(manager.prepareInstall(check)).rejects.toThrow("desktop app and its CLI together");
+  });
 
-    expect(manager.readInstalledVersion()).toBe("0.2.0");
-    expect(run).toHaveBeenCalledWith(
-      "npm",
-      ["list", "--global", "cobun", "--depth=0", "--json"],
-      { timeoutMs: 15000, inheritOutput: false },
-    );
+  it("reuses a verified desktop installer and replaces an invalid cache without installing it", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "cobun-desktop-updates-"));
+    try {
+      const release = {
+        ...fixtureRelease("4.0.2"),
+        assets: [metadata("CoBun-4.0.2-macOS-arm64.pkg")],
+      };
+      const request = vi.fn(async (url: URL | RequestInfo) =>
+        String(url).endsWith(".pkg") ? new Response("4.0.2") : Response.json(release)
+      );
+      const run = vi.fn();
+      const manager = new UpdateManager({ request, run, desktopArch: "arm64" });
+      const installer = join(directory, "CoBun.pkg");
+      const result = await manager.stageDesktopInstaller("4.0.1", directory);
+      expect(result.installerPath).toBe(installer);
+      expect(readFileSync(installer, "utf8")).toBe("4.0.2");
+      expect((await manager.stageDesktopInstaller("4.0.1", directory)).installerPath).toBe(
+        installer,
+      );
+      expect(request.mock.calls.filter(call => String(call[0]).endsWith(".pkg"))).toHaveLength(1);
+      writeFileSync(installer, "wrong");
+      await manager.stageDesktopInstaller("4.0.1", directory);
+      expect(readFileSync(installer, "utf8")).toBe("4.0.2");
+      expect(request.mock.calls.filter(call => String(call[0]).endsWith(".pkg"))).toHaveLength(2);
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a missing platform archive and a rate limit as errors", async () => {
+    await expect(new UpdateManager({
+      desktopArch: "arm64",
+      request: async () => Response.json(fixtureRelease("4.0.2")),
+    }).check("4.0.1")).rejects.toThrow("no verified archive");
+    await expect(new UpdateManager({
+      request: async () => new Response(null, { status: 403 }),
+    }).check("4.0.1")).rejects.toThrow("HTTP 403");
+  });
+
+  it("refuses to replace a different npm install or download a project-local update", async () => {
+    const fixture = fakeGlobalInstall();
+    try {
+      const request = vi.fn(async () => Response.json(fixtureRelease("4.0.2")));
+      const manager = new UpdateManager({
+        entryFile: join(fixture.prefix, "source.js"),
+        request,
+        run: fixture.run,
+      });
+      const check = await manager.check("4.0.1");
+      await expect(manager.prepareInstall(check)).rejects.toThrow("npm global installation");
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  it("prepares a byte-verified update and rollback, pins the prefix, and serializes installs", async () => {
+    const fixture = fakeGlobalInstall();
+    try {
+      const manager = new UpdateManager({
+        request: requestArchives,
+        run: fixture.run,
+        entryFile: fixture.entry,
+      });
+      const check = await manager.check("4.0.1");
+      const prepared = await manager.prepareInstall(check);
+      try {
+        await expect(manager.prepareInstall(check)).rejects.toThrow("Another CoBun update");
+        expect(fixture.installs).toEqual([]);
+        prepared.install(false);
+        expect(prepared.readInstalledVersion()).toBe("4.0.2");
+        prepared.restore(false);
+        expect(prepared.readInstalledVersion()).toBe("4.0.1");
+        expect(fixture.installs).toEqual(["4.0.2", "4.0.1"]);
+      } finally {
+        prepared.dispose();
+      }
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  it("rejects a corrupted archive before running npm install", async () => {
+    const fixture = fakeGlobalInstall();
+    try {
+      const manager = new UpdateManager({
+        request: (url, options) =>
+          String(url).endsWith("cobun-4.0.2.tgz")
+            ? Promise.resolve(new Response("wrong"))
+            : requestArchives(url, options),
+        run: fixture.run,
+        entryFile: fixture.entry,
+      });
+      const check = await manager.check("4.0.1");
+      await expect(manager.prepareInstall(check)).rejects.toThrow("SHA-256");
+      expect(fixture.installs).toEqual([]);
+      expect(manager.readInstalledVersion()).toBe("4.0.1");
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  it("stops an archive redirect before contacting a host outside GitHub", async () => {
+    const fixture = fakeGlobalInstall();
+    try {
+      const request = vi.fn((url: URL | RequestInfo, options?: RequestInit) =>
+        String(url).endsWith("cobun-4.0.2.tgz")
+          ? Promise.resolve(Response.redirect("https://outside.example/archive.tgz"))
+          : requestArchives(url, options)
+      );
+      const manager = new UpdateManager({ request, run: fixture.run, entryFile: fixture.entry });
+      const check = await manager.check("4.0.1");
+      await expect(manager.prepareInstall(check)).rejects.toThrow("unexpected host");
+      expect(request.mock.calls.map(call => String(call[0]))).not.toContain(
+        "https://outside.example/archive.tgz",
+      );
+      expect(fixture.installs).toEqual([]);
+    } finally {
+      fixture.dispose();
+    }
   });
 });
+
+const apiUrl = "https://api.github.com/repos/CoBun-Oven/CoBun/releases";
+const releaseUrl = "https://github.com/CoBun-Oven/CoBun/releases";
+
+function metadata(name: string, bytes = "4.0.2") {
+  return {
+    name,
+    size: Buffer.byteLength(bytes),
+    digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+  };
+}
+
+function fixtureRelease(version: string) {
+  return {
+    tag_name: "v" + version,
+    draft: false,
+    prerelease: false,
+    assets: [metadata(`cobun-${version}.tgz`, version)],
+  };
+}
+
+const requestArchives: typeof fetch = async url => {
+  const value = String(url);
+  if (value.endsWith("/latest")) return Response.json(fixtureRelease("4.0.2"));
+  const version = value.match(/\/tags\/v(4\.0\.[12])$/)?.[1];
+  if (version) return Response.json(fixtureRelease(version));
+  const archive = value.match(/\/cobun-(4\.0\.[12])\.tgz$/)?.[1];
+  return archive ? new Response(archive) : new Response(null, { status: 404 });
+};
+
+function fakeGlobalInstall() {
+  const prefix = mkdtempSync(join(tmpdir(), "cobun-npm-prefix-"));
+  const directory = join(
+    prefix,
+    process.platform === "win32" ? "" : "lib",
+    "node_modules",
+    "cobun",
+  );
+  const entry = join(directory, "dist", "index.js");
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(entry, "");
+  const manifest = join(directory, "package.json");
+  const setVersion = (version: string) =>
+    writeFileSync(manifest, JSON.stringify({ name: "cobun", version }));
+  setVersion("4.0.1");
+  const installs: string[] = [];
+  const run: NpmCommandRunner = (executable, args, options) => {
+    if (args.includes("prefix")) return prefix;
+    if (executable === process.execPath) {
+      expect(args).toEqual([entry, "--version"]);
+      return JSON.parse(readFileSync(manifest, "utf8")).version;
+    }
+    expect(args).toContain("--ignore-scripts");
+    expect(options.npmPrefix).toBe(prefix);
+    const version = readFileSync(join(options.cwd!, args.at(-1)!), "utf8");
+    installs.push(version);
+    setVersion(version);
+    return "";
+  };
+  return {
+    prefix,
+    entry,
+    installs,
+    run,
+    dispose: () => rmSync(prefix, { force: true, recursive: true }),
+  };
+}

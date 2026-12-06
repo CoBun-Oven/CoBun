@@ -276,6 +276,14 @@ test("switches drafts and in-flight images with the active chat", async ({ page 
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
     const prompt = page.locator("#prompt");
     await prompt.fill("First chat notes");
+    await prompt.evaluate(element => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "First chat clipboard\n".repeat(8));
+      element.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    await expect(page.locator(".chip-pasted")).toBeVisible();
     const upload = page.waitForResponse("**/api/attachment?name=first.png");
     await page.getByTestId("attachment-input").setInputFiles({
       name: "first.png",
@@ -288,6 +296,7 @@ test("switches drafts and in-flight images with the active chat", async ({ page 
     await prompt.press("Enter");
     finishSwitch();
     await expect(prompt).toHaveValue("");
+    await expect(page.locator(".chip-pasted")).toHaveCount(0);
     await prompt.fill("Second chat notes");
     releaseUpload();
     await expect(page.locator("#attachmentShelf")).toBeHidden();
@@ -296,6 +305,7 @@ test("switches drafts and in-flight images with the active chat", async ({ page 
     await expect(page.locator(".attachment-card")).toContainText("first.png");
     await page.reload();
     await expect(prompt).toHaveValue("First chat notes");
+    await expect(page.locator(".chip-pasted")).toBeVisible();
     await page.locator('.recent-session[data-session-id="second"]').click();
     await expect(prompt).toHaveValue("Second chat notes");
   } finally {

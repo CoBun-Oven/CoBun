@@ -15,7 +15,7 @@ terminal, and verify the runtime before installing CoBun:
 ```bash
 node --version
 npm --version
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.1/cobun-4.0.1.tgz
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.1.0/cobun-4.1.0.tgz
 cobun --version
 cobun login
 ```
@@ -757,7 +757,7 @@ short description, default prompt, and explicit-only policy:
 ```yaml
 interface:
   display_name: "Release Readiness"
-  short_description: "Prepare a safe GitHub and npm release"
+  short_description: "Prepare a safe GitHub release"
   default_prompt: "Use $release-readiness to prepare this version."
 policy:
   allow_implicit_invocation: true
@@ -876,23 +876,29 @@ increase. Baselines must be bounded regular files inside the active workspace.
 
 ## Updates, backup, cleanup, and uninstall
 
-CoBun checks for a newer npm release once per interactive process without
+CoBun checks GitHub Releases once per interactive terminal process without
 blocking startup or installing anything. A blinking cat heart indicates an
 available update.
 
 ```bash
 cobun update --check
-cobun update                 # asks before installation
-cobun update --yes           # explicit non-interactive installation
+cobun update                 # asks before installing a standalone CLI update
+cobun update --yes           # explicit non-interactive standalone CLI installation
 cobun update --channel beta --check
 ```
 
-The terminal `/update` flow can install after confirmation and verifies the
-version exposed by npm. The Web UI flow is check-only so the running local
-server never replaces itself. After a successful installation, the current TUI
-and Web UI deliberately keep showing their immutable running version; exit and
-relaunch `cobun`, then run `/webui` again. A green blinking heart means the
-package is installed but this process still needs that restart.
+In the macOS app, open **Settings → General & Appearance → Software Updates**.
+Turn on **Automatically check and download updates** to prepare the installer
+in the background when the app opens and every 24 hours while it runs.
+Choose **Install update** when ready to open the installer, quit CoBun before
+proceeding, and reopen it after installation. The app and its bundled terminal
+command update together. The same settings are available from **CoBun → 检查更新…**.
+
+For a global standalone CLI, CoBun verifies the GitHub archive's SHA-256 digest
+before using npm to install the downloaded file into the same prefix. The
+terminal `/update` flow can install after confirmation. The Web UI flow checks
+only. If installation verification fails, CoBun restores the previous verified
+archive. Restart the CLI and reopen `/webui` after updating.
 
 Back up durable project state before moving a codebase or clearing CoBun data:
 

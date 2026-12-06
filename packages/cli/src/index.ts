@@ -34,6 +34,7 @@ import { runEval } from "./commands/eval.js";
 import { runClean } from "./commands/clean.js";
 import { runUninstall } from "./commands/uninstall.js";
 import { runUpdate } from "./commands/update.js";
+import { UpdateManager } from "./runtime/UpdateManager.js";
 import { runDaemonCommand } from "./commands/daemon.js";
 import { runBackupCreate, runBackupInspect, runBackupRestore } from "./commands/backup.js";
 import {
@@ -258,12 +259,18 @@ backupCommand
 
 program
   .command("update")
-  .description("check for and install the latest published CoBun CLI")
+  .description("check GitHub Releases and update CoBun")
   .option("--check", "check for an update without installing it")
   .option("--channel <channel>", "update channel: stable or beta", "stable")
   .option("--yes", "install an available update without prompting")
   .option("--json", "print a versioned machine-readable result")
+  .addOption(new Option("--stage-desktop", "prepare a verified macOS installer").hideHelp())
   .action(async (options, command: Command) => {
+    if (options.stageDesktop) {
+      const result = await new UpdateManager().stageDesktopInstaller(readCliVersion());
+      console.log(JSON.stringify({ schemaVersion: 1, ...result }));
+      return;
+    }
     await runUpdate(readCliVersion(), {
       check: !!options.check,
       yes: !!command.optsWithGlobals().yes,

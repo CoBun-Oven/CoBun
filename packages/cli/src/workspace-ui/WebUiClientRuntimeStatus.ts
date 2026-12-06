@@ -46,6 +46,15 @@ export function renderRuntimeStatus(
     percent.textContent = limit ? Math.round(usage) + "%" : "—";
     meter.classList.toggle("is-warm", usage >= 72 && usage < 90);
     meter.classList.toggle("is-hot", usage >= 90);
+    const ticks = document.getElementById("runtimeHeatTicks");
+    if (ticks) {
+      const lit = usage <= 0 ? 1 : Math.min(5, Math.max(1, Math.ceil(usage / 20)));
+      ticks.classList.toggle("warm", usage >= 72 && usage < 90);
+      ticks.classList.toggle("hot", usage >= 90);
+      Array.from(ticks.children).forEach((bar, index) => {
+        bar.classList.toggle("on", index < lit);
+      });
+    }
     meter.title = limit
       ? estimated.toLocaleString() + " / " + limit.toLocaleString() + " tokens"
       : translate("Limit unavailable", "暂无上限数据", "暫無上限資料");

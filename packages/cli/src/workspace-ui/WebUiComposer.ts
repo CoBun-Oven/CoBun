@@ -18,12 +18,38 @@ export function renderComposer(
     </details>
 
     <form class="composer" id="composer">
+      <div class="paste-preview-popover" id="pastePreviewPopover" role="dialog" aria-label="${
+        t("Pasted text preview", "粘贴文本预览", "貼上文字預覽")
+      }" hidden>
+        <div class="paste-preview-head">
+          <span class="paste-preview-title" id="pastePreviewTitle">${
+            t("Pasted text", "粘贴文本", "貼上文字")
+          }</span>
+          <div class="paste-preview-actions">
+            <button class="secondary-button paste-preview-btn" id="pastePreviewRestore" type="button">${
+              t("Restore to input", "还原到输入框", "還原至輸入框")
+            }</button>
+            <button class="secondary-button paste-preview-btn" id="pastePreviewClose" type="button">${copy.close}</button>
+          </div>
+        </div>
+        <pre class="paste-preview-body" id="pastePreviewBody"></pre>
+      </div>
+      <div class="pasted-chips" id="pastedChips" hidden></div>
       <label class="sr-only" for="prompt">${copy.inputLabel}</label>
-      <textarea id="prompt" data-testid="composer-input" rows="1" maxlength="100000" autocomplete="off"${
-        autofocus ? " autofocus" : ""
-      } placeholder="${
-        generalChat ? t("Message…", "输入消息…", "輸入訊息…") : copy.inputPlaceholder
-      }" aria-autocomplete="list" aria-controls="slashCommandResults" aria-expanded="false"></textarea>
+      <div class="composer-input-wrap">
+        <textarea id="prompt" data-testid="composer-input" rows="1" maxlength="100000" autocomplete="off"${
+          autofocus ? " autofocus" : ""
+        } placeholder="${
+          generalChat ? t("Message…", "输入消息…", "輸入訊息…") : copy.inputPlaceholder
+        }" aria-autocomplete="list" aria-controls="slashCommandResults" aria-expanded="false"></textarea>
+        <button class="composer-expand-btn" id="composerExpandButton" type="button" title="${
+          t("Expand editor", "展开编辑框", "展開編輯框")
+        }" aria-label="${
+          t("Expand editor", "展开编辑框", "展開編輯框")
+        }" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        </button>
+      </div>
       <section class="slash-command-menu" id="slashCommandMenu" aria-label="${copy.slashCommands}" aria-hidden="true" hidden>
         <div class="slash-command-heading"><strong>${copy.slashCommands}</strong><span>/</span></div>
         <div class="slash-command-results" id="slashCommandResults" role="listbox"></div>

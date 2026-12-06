@@ -4,7 +4,6 @@
 
 **The terminal, browser, and editor runtime for CoBun.**
 
-[![npm](https://img.shields.io/npm/v/cobun?label=npm&color=426b63)](https://www.npmjs.com/package/cobun)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-43853d)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
 
@@ -24,7 +23,7 @@ Git is recommended for richer rollback and isolated agent work, but CoBun keeps
 a filesystem-checkpoint fallback when Git is unavailable.
 
 ```bash
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.0.1/cobun-4.0.1.tgz
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.1.0/cobun-4.1.0.tgz
 cobun login
 cd path/to/project
 cobun init

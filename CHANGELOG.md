@@ -3,6 +3,12 @@
 All notable user-facing changes are recorded here. CoBun follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
+## 4.1.0 - 2026-12-06
+
+- Refine the shared workspace UI with a larger composer, folded long pastes, interactive Chat specimens, and a Task oven animation.
+- Check for new versions on GitHub Releases. The macOS app can download a verified installer in the background and lets you choose when to install it.
+- Update the standalone CLI from the verified GitHub archive. The macOS installer updates the app and its bundled CLI together.
+
 ## 4.0.1 - 2026-12-06
 
 - Share the desktop HTML layout and theme across the local browser and macOS app. Settings has five keyboard-accessible categories for appearance, models, security, Skills and MCP, and shortcuts.

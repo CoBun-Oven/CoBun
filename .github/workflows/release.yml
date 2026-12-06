@@ -1,22 +1,22 @@
-name: Publish npm release
+name: Build GitHub release assets
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to verify and publish
+        description: Version tag for the release artifacts
         required: true
         type: string
-      prepare_only:
-        description: Verify and sign the package for a maintainer's first npm publish
-        default: false
-        type: boolean
+      source_ref:
+        description: Candidate commit to build before creating the release tag
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: cobun-npm-release
+  group: cobun-github-release-assets
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: ${{ inputs.source_ref || inputs.tag }}
       - name: Configure the native helper
         run: >-
           cmake -S native/windows-appcontainer-helper
@@ -54,10 +54,10 @@ jobs:
   safari:
     uses: ./.github/workflows/safari.yml
     with:
-      ref: ${{ inputs.tag }}
+      ref: ${{ inputs.source_ref || inputs.tag }}
 
-  publish:
-    name: Verify and publish cobun
+  cli-archive:
+    name: Verify and sign CoBun CLI archive
     needs: [native-windows-helper, safari]
     permissions:
       contents: read
@@ -65,21 +65,19 @@ jobs:
       id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: npm-production
     env:
       COBUN_MAC_BROWSER_BUNDLE: ${{ github.workspace }}/output/mac-browser/CoBun Browser.app
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: ${{ inputs.source_ref || inputs.tag }}
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           version: 10.34.5
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Restore the macOS build from this run
         env:
@@ -88,7 +86,7 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name cobun-mac-browser --dir output/mac-browser
           tar -xzf output/mac-browser/cobun-mac-browser.tar.gz -C output/mac-browser
           test -x "$COBUN_MAC_BROWSER_BUNDLE/Contents/MacOS/CoBunBrowser"
-      - name: Install an OIDC-capable npm CLI
+      - name: Install the npm CLI used for artifact signing
         run: npm install --global npm@11.18.0 && npm --version
       - run: pnpm install --frozen-lockfile
       - name: Match the release tag to the package version
@@ -112,8 +110,7 @@ jobs:
           node scripts/generate-release-sbom.mjs
           --package packages/cli/package.json
           --output cobun-cli-${{ env.RELEASE_TAG }}.cdx.json
-      - name: Sign the verified tarball for interactive npm publishing
-        if: ${{ inputs.prepare_only }}
+      - name: Sign the verified GitHub release tarball
         shell: bash
         env:
           NPM_TARBALL: ${{ steps.pack.outputs.filename }}
@@ -150,99 +147,10 @@ jobs:
             cobun-cli-${{ env.RELEASE_TAG }}.cdx.json
           if-no-files-found: error
           retention-days: 90
-      - name: Publish the exact verified tarball with provenance
-        if: ${{ !inputs.prepare_only }}
-        shell: bash
-        run: |
-          version="$(node -p "require('./packages/cli/package.json').version")"
-          filename="${{ steps.pack.outputs.filename }}"
-          registry="https://registry.npmjs.org/"
-          lookup_cache="$(mktemp -d)"
-          trap 'rm -rf -- "${lookup_cache}"' EXIT
-          published="$(
-            npm view "cobun@${version}" version \
-              --registry="${registry}" \
-              --cache="${lookup_cache}" \
-              --prefer-online \
-              2>/dev/null || true
-          )"
-          if [[ "${published}" == "${version}" ]]; then
-            expected_shasum="$(
-              npm view "cobun@${version}" dist.shasum \
-                --registry="${registry}" \
-                --cache="${lookup_cache}" \
-                --prefer-online
-            )"
-            actual_shasum="$(sha1sum "${filename}" | cut -d ' ' -f 1)"
-            expected_integrity="$(
-              npm view "cobun@${version}" dist.integrity \
-                --registry="${registry}" \
-                --cache="${lookup_cache}" \
-                --prefer-online
-            )"
-            actual_integrity="$(
-              node -e \
-                "const { createHash } = require('node:crypto'); const { readFileSync } = require('node:fs'); console.log('sha512-' + createHash('sha512').update(readFileSync(process.argv[1])).digest('base64'));" \
-                "${filename}"
-            )"
-            test "${actual_shasum}" = "${expected_shasum}"
-            test "${actual_integrity}" = "${expected_integrity}"
-            echo "cobun@${version} already exists with the exact verified artifact; skipping republish."
-          else
-            npm publish "${filename}" --access public --provenance
-          fi
-      - name: Verify the public registry artifact
-        if: ${{ !inputs.prepare_only }}
-        shell: bash
-        run: |
-          version="$(node -p "require('./packages/cli/package.json').version")"
-          registry="https://registry.npmjs.org/"
-          verify_cache="$(mktemp -d)"
-          install_root="$(mktemp -d)"
-          trap 'rm -rf -- "${verify_cache}" "${install_root}"' EXIT
-          published=""
-          for attempt in {1..60}; do
-            published="$(
-              npm view "cobun@${version}" version \
-                --registry="${registry}" \
-                --cache="${verify_cache}" \
-                --prefer-online \
-                2>/dev/null || true
-            )"
-            if [[ "${published}" == "${version}" ]]; then
-              tarball="$(npm view "cobun@${version}" dist.tarball --registry="${registry}" --cache="${verify_cache}" --prefer-online)"
-              if curl --fail --silent --show-error --proto '=https' --max-time 30 --output "${verify_cache}/public.tgz" "${tarball}"; then
-                cmp "${verify_cache}/public.tgz" "${{ steps.pack.outputs.filename }}"
-                break
-              fi
-              published=""
-            fi
-            if [[ "${attempt}" -lt 60 ]]; then
-              echo "Waiting for npm registry processing (${attempt}/60)..."
-              sleep 10
-            fi
-          done
-          test "${published}" = "${version}"
-          integrity="$(
-            npm view "cobun@${version}" dist.integrity \
-              --registry="${registry}" \
-              --cache="${verify_cache}" \
-              --prefer-online
-          )"
-          test -n "${integrity}"
-          npm install \
-            --prefix "${install_root}" \
-            --ignore-scripts \
-            --registry="${registry}" \
-            --cache="${verify_cache}" \
-            --prefer-online \
-            "cobun@${version}"
-          node "${install_root}/node_modules/cobun/dist/index.js" --version
 
   desktop-installer:
     name: Build and install macOS package · ${{ matrix.arch }}
-    needs: publish
-    if: inputs.prepare_only
+    needs: cli-archive
     permissions:
       contents: read
       actions: read
@@ -259,7 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.source_ref || inputs.tag }}
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 24

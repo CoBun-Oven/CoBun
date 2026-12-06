@@ -347,7 +347,7 @@ export class FullscreenTui {
     this.keymapMode = config?.tui?.keymap ?? "standard";
     this.checkCoBunUpdate = dependencies.checkCoBunUpdate
       ?? (async (currentVersion) =>
-        (await new UpdateManager().checkAsync(currentVersion)).updateAvailable);
+        (await new UpdateManager().check(currentVersion)).updateAvailable);
   }
 
   /**

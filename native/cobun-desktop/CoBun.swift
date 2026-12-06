@@ -4,10 +4,21 @@ import WebKit
 private struct Runtime: Decodable { let node: String; let cli: String }
 
 @main
-final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     private var window: NSWindow!
     private let web = WKWebView()
     private var service: Process?
+    private var workspacePort: Int?
+    private lazy var updater = DesktopUpdater(runtime: { [unowned self] in
+        let (_, node, cli) = try runtimeLocations()
+        return (node, cli)
+    }, onChange: { [weak self] state in
+        guard let self, isWorkspaceURL(web.url) else { return }
+        web.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('cobun:desktop-update', { detail: state }));",
+            arguments: ["state": state], in: nil, in: .page, completionHandler: nil
+        )
+    })
 
     static func main() {
         let app = NSApplication.shared
@@ -19,6 +30,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         web.customUserAgent = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 CoBunDesktop/1"
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopUpdate")
         web.navigationDelegate = self
         web.uiDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
@@ -37,6 +49,9 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         NSApp.mainMenu = menu
         let appMenu = NSMenu()
         menu.addItem(withTitle: "CoBun", action: nil, keyEquivalent: "").submenu = appMenu
+        let update = appMenu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        update.target = self
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "退出 CoBun", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let edit = NSMenu(title: "编辑")
         menu.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
@@ -45,13 +60,13 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             edit.addItem(withTitle: label, action: Selector(action), keyEquivalent: key)
         }
         NSApp.activate(ignoringOtherApps: true)
+        updater.start()
         Task { await start() }
     }
 
     @MainActor private func start() async {
         do {
-            let resources = Bundle.main.resourceURL!
-            let runtime = try JSONDecoder().decode(Runtime.self, from: Data(contentsOf: resources.appendingPathComponent("runtime.json")))
+            let (resources, node, cli) = try runtimeLocations()
             let files = FileManager.default
             let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             let desktop = support.appendingPathComponent("CoBun Desktop", isDirectory: true)
@@ -60,8 +75,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                                                    attributes: [.posixPermissions: 0o700])
             let output = Pipe()
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: runtime.node, relativeTo: resources).standardizedFileURL
-            let cli = URL(fileURLWithPath: runtime.cli, relativeTo: resources).standardizedFileURL
+            process.executableURL = node
             process.arguments = [resources.appendingPathComponent("launch.mjs").path, cli.path]
             process.currentDirectoryURL = directory
             process.standardOutput = output
@@ -71,6 +85,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             for try await line in output.fileHandleForReading.bytes.lines {
                 guard let url = try? JSONDecoder().decode(URL.self, from: Data(line.utf8)),
                       local(url), url.fragment?.hasPrefix("token=") == true else { continue }
+                workspacePort = url.port
                 web.load(URLRequest(url: url))
                 return
             }
@@ -80,6 +95,54 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         alert.informativeText = "请检查 CoBun 安装，再重新打开。"
         alert.runModal()
         NSApp.terminate(nil)
+    }
+
+    private func runtimeLocations() throws -> (resources: URL, node: URL, cli: URL) {
+        guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
+        let manifest = resources.appendingPathComponent("runtime.json")
+        let runtime = try JSONDecoder().decode(Runtime.self, from: Data(contentsOf: manifest))
+        return (
+            resources,
+            URL(fileURLWithPath: runtime.node, relativeTo: resources).standardizedFileURL,
+            URL(fileURLWithPath: runtime.cli, relativeTo: resources).standardizedFileURL
+        )
+    }
+
+    @MainActor @objc private func checkForUpdates() {
+        guard isWorkspaceURL(web.url) else { return }
+        web.evaluateJavaScript("window.dispatchEvent(new Event('cobun:show-update-settings'));")
+        updater.checkFromMenu()
+    }
+
+    private func isWorkspaceURL(_ url: URL?) -> Bool {
+        guard let url, let workspacePort else { return false }
+        return local(url) && url.port == workspacePort
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.name == "cobunDesktopUpdate", message.frameInfo.isMainFrame,
+              message.webView === web, isWorkspaceURL(message.frameInfo.request.url), isWorkspaceURL(web.url),
+              let body = message.body as? [String: Any], let action = body["action"] as? String else {
+            replyHandler(nil, "Invalid CoBun desktop update request.")
+            return
+        }
+        switch action {
+        case "read":
+            break
+        case "setAutomatic":
+            guard let enabled = body["enabled"] as? Bool else {
+                replyHandler(nil, "Invalid CoBun desktop update setting.")
+                return
+            }
+            updater.setAutomatic(enabled)
+        case "update":
+            updater.performAction()
+        default:
+            replyHandler(nil, "Unknown CoBun desktop update action.")
+            return
+        }
+        replyHandler(updater.state, nil)
     }
 
     private func local(_ url: URL) -> Bool {
@@ -111,6 +174,8 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
+        updater.stop()
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopUpdate", contentWorld: .page)
         if let service, service.isRunning { service.terminate() }
     }
 }

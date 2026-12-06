@@ -763,9 +763,9 @@ export const SLASH_COMMAND_DEFINITIONS: readonly SlashCommandDefinition[] = [
     usage: "",
     category: "settings",
     description: {
-      en: "Check npm; terminal sessions can install and verify updates",
-      zh: "检查 npm；终端会话可安装并验证更新",
-      "zh-TW": "檢查 npm；終端工作階段可安裝並驗證更新",
+      en: "Check GitHub Releases for CoBun updates",
+      zh: "从 GitHub Releases 检查 CoBun 更新",
+      "zh-TW": "從 GitHub Releases 檢查 CoBun 更新",
     },
     webSuggested: true,
   },

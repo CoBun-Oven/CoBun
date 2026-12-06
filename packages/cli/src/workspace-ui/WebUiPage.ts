@@ -39,8 +39,8 @@ export function renderWebUiPage({
   const copy = generalChat
     ? {
       ...COPY[language],
-      emptyTitle: t("Let’s talk.", "今天想先聊什么？", "今天想先聊什麼？"),
-      inputPlaceholder: t("Message CoBun…", "给 CoBun 发消息…", "給 CoBun 發訊息…"),
+      emptyTitle: t("Where shall we begin?", "先从哪个念头开始", "先從哪個念頭開始"),
+      inputPlaceholder: t("Message CoBun…", "输入消息…", "輸入訊息…"),
     }
     : COPY[language];
   const suggestions: Array<[UiIcon, string, string]> = generalChat ? [] : [
@@ -116,6 +116,25 @@ export function renderWebUiPage({
       ${projectArchive.list}
       <div class="sidebar-spacer"></div>
       <footer class="sidebar-footer">
+        <button class="sidebar-update-row" id="sidebarUpdateRow" type="button" aria-live="polite" title="${
+          t("Open software update settings", "打开软件更新设置", "開啟軟體更新設定")
+        }" hidden>
+          <span class="sidebar-update-left">
+            <svg class="sidebar-bun-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path class="s-bun-steam s-bun-steam-1" d="M9.2 5.4c0-1.1.9-1.6.9-2.6"/>
+              <path class="s-bun-steam s-bun-steam-2" d="M14.6 5.4c0-1.1.9-1.6.9-2.6"/>
+              <path class="s-bun-dome" d="M3.5 16.4C3.5 10.8 7.3 7.5 12 7.5s8.5 3.3 8.5 8.9c0 1.8-1.4 3-3.5 3H7c-2.1 0-3.5-1.2-3.5-3Z"/>
+              <path class="s-bun-score" d="M8.7 11.1l2.1 2.3m2.7-2.5 2.1 2.3"/>
+            </svg>
+            <span class="sidebar-update-text" id="sidebarUpdateText">${
+              t("Fresh update ready", "新版本已出炉", "新版本已出爐")
+            }</span>
+          </span>
+          <span class="sidebar-update-meta">
+            <span id="sidebarUpdateVer"></span>
+            <svg class="sidebar-update-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M6 4.2 9.8 8 6 11.8"/></svg>
+          </span>
+        </button>
         <button class="nav-button" aria-keyshortcuts="Control+k Meta+k" id="commandsButton" type="button" aria-label="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">${
           renderUiIcon("commands")
         }<span>${
@@ -147,9 +166,8 @@ export function renderWebUiPage({
         <div class="topbar-actions">
           <details class="runtime-status" id="runtimeStatus">
             <summary class="context-meter" id="contextMeter">
-              <span class="runtime-ready-dot" aria-hidden="true"></span>
-              <span>${t("Local ready", "本地就绪", "本機就緒")}</span>
-              <span class="runtime-context">· <strong id="contextPercent">0%</strong></span>
+              <span class="heat-ticks" id="runtimeHeatTicks" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></span>
+              <span class="runtime-context"><strong id="contextPercent">0%</strong></span>
             </summary>
             <div class="runtime-popover">
               <p><span>${copy.model}</span><strong id="runtimeModel">—</strong></p>
@@ -226,8 +244,14 @@ export function renderWebUiPage({
                 ? `<svg id="specimen-scene" class="welcome-specimens" viewBox="-118 -121 228 238" role="group" aria-label="${
                   t("CoBun interactive specimen boxes", "CoBun 标本盒", "CoBun 標本盒")
                 }"></svg>`
-                : renderCoBunMark("welcome-mark")
-            }<h1>${copy.emptyTitle}</h1></div>
+                : `<div class="task-oven-scene" id="taskOvenScene" role="button" tabindex="0" aria-label="${
+                  t(
+                    "CoBun porcelain tabletop oven",
+                    "CoBun 暖瓷台式小烤箱",
+                    "CoBun 暖瓷桌上型小烤箱",
+                  )
+                }"><svg class="task-oven-svg" viewBox="0 0 216 164" width="216" height="164" fill="none" aria-hidden="true"><defs><radialGradient id="oven-hearth-grad" cx="52%" cy="62%" r="64%"><stop offset="0%" stop-color="#f7ce8e" stop-opacity="0.72"/><stop offset="52%" stop-color="#d89248" stop-opacity="0.38"/><stop offset="100%" stop-color="#8c5324" stop-opacity="0.16"/></radialGradient><linearGradient id="oven-bun-grad" x1="25%" y1="8%" x2="82%" y2="95%"><stop offset="0%" stop-color="#ebb975"/><stop offset="56%" stop-color="#c9823d"/><stop offset="100%" stop-color="#965721"/></linearGradient><linearGradient id="oven-glass-glint" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/><stop offset="48%" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient><clipPath id="oven-window-clip"><polygon points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/></clipPath></defs><polygon class="iso-shadow" points="29,129 148,152 190,126 71,103"/><path class="oven-wisp oven-wisp-1" d="M98 42c0-5.5 3.2-7.5 3.2-13"/><path class="oven-wisp oven-wisp-2" d="M108 39c0-6 3.2-8.2 3.2-14.5"/><path class="oven-wisp oven-wisp-3" d="M118 44c0-5.2 3-7.2 3-12.5"/><g class="oven-ding-arcs"><path d="M184 30c4 2.5 6.5 6.5 7 11"/><path d="M188 26c5.5 3.4 8.8 8.8 9.5 14.8"/></g><path class="iso-foot" d="M39 125.5v4.6c0 1.2 2 1.8 4 1.2v-5Z"/><path class="iso-foot" d="M137 144v4.8c0 1.3 2.6 1.8 4.4 1v-5Z"/><path class="iso-foot" d="M174 127.5v4.2c1.8 0.5 3.6-0.3 3.6-1.5v-4.8Z"/><polygon class="iso-face-top" points="69,18 185,40 147,64 31,42"/><polygon class="iso-face-right" points="147,64 185,40 185,122 147,146"/><polygon class="iso-face-front" points="31,42 147,64 147,146 31,124"/><g class="iso-vents"><line x1="93" y1="39.5" x2="115" y2="43.7"/><line x1="99" y1="35.8" x2="121" y2="40.0"/><line x1="105" y1="32.1" x2="127" y2="36.3"/></g><g class="iso-louvers"><line x1="157" y1="92" x2="176" y2="80"/><line x1="157" y1="99.5" x2="176" y2="87.5"/><line x1="157" y1="107" x2="176" y2="95"/></g><line class="iso-hairline" x1="31" y1="61" x2="147" y2="83"/><g class="iso-dial iso-dial-temp"><ellipse cx="47.5" cy="54.6" rx="4.3" ry="4.6"/><line class="iso-dial-tick iso-temp-tick" x1="47.5" y1="54.6" x2="47.5" y2="51.2"/></g><g class="iso-dial iso-dial-active"><ellipse cx="62.5" cy="57.4" rx="4.3" ry="4.6"/><line class="iso-dial-tick iso-timer-tick" x1="62.5" y1="57.4" x2="64.8" y2="54.6"/></g><circle class="iso-pilot" cx="131.5" cy="70.5" r="2.5"/><line class="iso-handle" x1="45" y1="70.2" x2="133" y2="86.8"/><g clip-path="url(#oven-window-clip)"><polygon class="iso-cavity-bg" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/><polygon class="iso-hearth-glow" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/><polygon class="iso-cavity-wall" points="42.6,76.2 52.5,70.2 52.5,110.4 42.6,116.4"/><line class="iso-heater-tube" x1="51" y1="81.4" x2="129" y2="96.2"/><line class="iso-rack" x1="45" y1="109.2" x2="133" y2="125.9"/><g class="iso-bun-wrap"><g transform="translate(89, 113.5) skewY(10.7)"><ellipse class="iso-bun-shadow" cx="0" cy="4.2" rx="18" ry="2.2"/><path class="iso-bun-body" d="M-19.5 0.5C-19.5 -10.8 -11 -17.5 0 -17.5S19.5 -10.8 19.5 0.5C19.5 3.4 16.2 5 11.5 5H-11.5C-16.2 5 -19.5 3.4 -19.5 0.5Z"/><path class="iso-bun-cut" d="M-7.5 -10.8l4.5 5.6M1.8 -11.2l4.5 5.6"/></g></g><polygon class="iso-glass-glint" points="42.6,76.2 76,82.5 58,119.3 42.6,116.4"/></g><polygon class="iso-window-frame" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/></svg></div>`
+            }<h1 id="emptyStateHeading">${copy.emptyTitle}</h1></div>
             <div class="empty-composer-slot" id="emptyComposerSlot">
               ${renderComposer(copy, autofocusComposer, t, generalChat)}
             </div>
