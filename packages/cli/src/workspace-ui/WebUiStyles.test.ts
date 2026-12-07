@@ -362,9 +362,6 @@ describe("WEB_UI_STYLES", () => {
       /@media \(max-height: 760px\) and \(min-width: 561px\)[\s\S]*?\.approval-preview \{[^}]*max-height: min\(128px, 18dvh\);/s,
     );
     expect(WEB_UI_STYLES).toMatch(
-      /@media \(max-height: 760px\) and \(min-width: 561px\)[\s\S]*?\.composer-hint \{\s*display: none;/,
-    );
-    expect(WEB_UI_STYLES).toMatch(
       /@media \(max-height: 640px\)[\s\S]*?\.approval-preview \{\s*max-height: min\(80px, 14dvh\);/,
     );
   });
@@ -377,7 +374,7 @@ describe("WEB_UI_STYLES", () => {
       /\.empty-state h1 \{[^}]*max-width: 24ch;[^}]*font-size: clamp\(36px, 2\.75vw, 48px\);/s,
     );
     expect(WEB_UI_STYLES).toMatch(
-      /\.empty-composer-slot #prompt \{[^}]*min-height: clamp\(46px, 5vh, 58px\);/s,
+      /\.empty-composer-slot #prompt \{[^}]*min-height: clamp\(28px, 3\.2vh, 34px\);/s,
     );
     expect(WEB_UI_STYLES).toMatch(
       /@media \(max-width: 420px\) \{[\s\S]*?\.suggestion-grid \{\s*grid-template-columns: minmax\(0, 1fr\);/,
@@ -394,13 +391,25 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toContain(".suggestion-icon .ui-icon");
   });
 
-  it("keeps conversation metadata and composer guidance readable", () => {
+  it("keeps conversation metadata readable without a cluttered footer hint", () => {
     expect(WEB_UI_STYLES).toMatch(
       /\.message\.assistant \.message-content \{\s*max-width: min\(100%, 800px\);/,
     );
     expect(WEB_UI_STYLES).toMatch(
       /\.rich-text \{[^}]*font-size: 15\.25px;[^}]*line-height: 1\.7;/s,
     );
-    expect(WEB_UI_STYLES).toMatch(/\.composer-hint \{[^}]*font-size: 10px;/s);
+    expect(WEB_UI_STYLES).not.toContain(".composer-hint");
+  });
+
+  it("keeps Task context picker visible, scopes pointer focus suppression, and covers reduced-motion thinking labels", () => {
+    expect(WEB_UI_STYLES).toMatch(/\[data-mode="chat"\] :is\([^)]*#contextPickerButton/);
+    expect(WEB_UI_STYLES).not.toMatch(
+      /#composerCommands,\s*#contextPickerButton\s*\{\s*display:\s*none/s,
+    );
+    expect(WEB_UI_STYLES).toContain(':root[data-input-mode="pointer"] button:focus-visible');
+    expect(WEB_UI_STYLES).not.toContain(':root:not([data-input-mode="keyboard"])');
+    expect(WEB_UI_STYLES).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.thinking-block\.is-thinking \.thinking-label\s*\{[^}]*background:\s*none;[^}]*color:\s*var\(--muted\);/s,
+    );
   });
 });

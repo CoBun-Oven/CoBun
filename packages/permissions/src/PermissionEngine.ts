@@ -87,7 +87,6 @@ export class PermissionEngine {
     const protectedPaths = this.config.permissions.protectedPaths;
 
     let risk: ToolRisk = declaredRisk || "read";
-    let targetPath: string | undefined;
     let cmdString: string | undefined;
 
     const readTools = new Set([
@@ -105,6 +104,7 @@ export class PermissionEngine {
     const writeTools = new Set([
       "write_file",
       "edit_file",
+      "apply_patch",
       "replace_file_content",
       "multi_replace_file_content",
     ]);
@@ -119,13 +119,18 @@ export class PermissionEngine {
       };
     }
 
-    if (readTools.has(toolName) || writeTools.has(toolName)) {
-      targetPath = firstString(
+    let targetPaths: string[] = [];
+    if (toolName === "apply_patch") {
+      risk = "write";
+      targetPaths = extractPatchTargetPaths(firstString(safeArgs.patch) ?? "");
+    } else if (readTools.has(toolName) || writeTools.has(toolName)) {
+      const targetPath = firstString(
         safeArgs.path,
         safeArgs.TargetFile,
         safeArgs.filePath,
         safeArgs.file,
       );
+      if (targetPath) targetPaths = [targetPath];
       risk = readTools.has(toolName) ? "read" : "write";
     } else if (toolName === "bash") {
       cmdString = firstString(safeArgs.command);
@@ -149,23 +154,56 @@ export class PermissionEngine {
       };
     }
 
-    if (
-      this.config.permissions.protectSecrets
-      && targetPath
-      && RiskClassifier.isProtectedPath(targetPath, protectedPaths)
-    ) {
-      if (mode === "strict") {
+    if (this.config.permissions.protectSecrets && targetPaths.length > 0) {
+      const protectedHit = targetPaths.find((candidate) =>
+        RiskClassifier.isProtectedPath(candidate, protectedPaths)
+      );
+      if (protectedHit) {
+        if (mode === "strict") {
+          return {
+            action: "deny",
+            reason: `Access to protected path "${protectedHit}" is blocked under strict mode.`,
+            risk,
+          };
+        }
         return {
-          action: "deny",
-          reason: `Access to protected path "${targetPath}" is blocked under strict mode.`,
+          action: "ask",
+          reason: `Tool requested access to protected path "${protectedHit}".`,
           risk,
         };
       }
-      return {
-        action: "ask",
-        reason: `Tool requested access to protected path "${targetPath}".`,
-        risk,
-      };
+    }
+
+    if (toolName === "apply_patch" && this.workspaceRoot && targetPaths.length > 0) {
+      const workspaceRoot = this.workspaceRoot;
+      const outsideTarget = targetPaths.find((candidate) => {
+        if (!checkWorkspaceBoundary(workspaceRoot, path.resolve(workspaceRoot, candidate))) {
+          return true;
+        }
+        if (fs.existsSync(workspaceRoot)) {
+          try {
+            resolveSafePath(workspaceRoot, candidate);
+          } catch {
+            return true;
+          }
+        }
+        return false;
+      });
+      if (outsideTarget) {
+        if (mode === "strict") {
+          return {
+            action: "deny",
+            reason:
+              `Patch references "${outsideTarget}" outside the workspace, blocked under strict mode.`,
+            risk,
+          };
+        }
+        return {
+          action: "ask",
+          reason: `Patch references "${outsideTarget}" outside the workspace.`,
+          risk,
+        };
+      }
     }
 
     if (risk === "read" && !this.config.permissions.allowRead) {
@@ -425,4 +463,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function firstString(...values: unknown[]): string | undefined {
   return values.find((value): value is string => typeof value === "string");
+}
+
+/** Extract candidate target file paths from Codex or unified diff patches. */
+export function extractPatchTargetPaths(patch: string): string[] {
+  const paths = new Set<string>();
+  const lines = patch.replace(/\r\n/g, "\n").split("\n");
+  for (const line of lines) {
+    const codexMatch = /^\*\*\*\s+(?:Update File|Add File|Delete File|Move to):\s*(.+)$/.exec(
+      line,
+    );
+    if (codexMatch) {
+      const candidate = codexMatch[1]?.trim();
+      if (candidate) paths.add(candidate);
+      continue;
+    }
+    const unifiedMatch = /^(?:---|\+\+\+)\s+(.+)$/.exec(line);
+    if (unifiedMatch) {
+      let candidate = unifiedMatch[1]?.trim() ?? "";
+      candidate = candidate.split("\t")[0]?.trim() ?? "";
+      if (!candidate || candidate === "/dev/null") continue;
+      if (candidate.startsWith("a/") || candidate.startsWith("b/")) {
+        candidate = candidate.slice(2);
+      }
+      if (candidate) paths.add(candidate);
+    }
+  }
+  return Array.from(paths);
 }

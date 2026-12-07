@@ -2,6 +2,7 @@ import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { DEFAULT_CONFIG, ConfigSchema, applyPermissionModePreset } from "@cobun-oven/config";
 import {
   buildLifecycleHookEnvironment,
+  executeLifecycleHooks,
   matchesLifecycleHook,
   resolveLifecycleHookSandboxMode,
   selectLifecycleHooks,
@@ -77,5 +78,41 @@ describe("LifecycleHooks", () => {
     expect(environment.COBUN_HOOK_EVENT).toBe("promptSubmit");
     expect(environment.COBUN_HOOK_PAYLOAD).toContain("promptLength");
     expect(environment.COBUN_HOOK_PAYLOAD).not.toContain("secret-value");
+  });
+
+  it("enforces deterministic exitCode 2 / JSON decision blocking even when onFailure is warn and includes apply_patch", async () => {
+    const config = ConfigSchema.parse({
+      ...DEFAULT_CONFIG,
+      hooks: {
+        preEdit: "node pre.mjs",
+        lifecycle: {
+          preToolUse: [{ command: "node guard.mjs", onFailure: "warn" }],
+        },
+      },
+    });
+    expect(
+      selectLifecycleHooks(config.hooks, "preToolUse", {
+        sessionId: "s1",
+        toolName: "apply_patch",
+        filePath: "src/app.ts",
+      }).some((hook) => hook.legacy),
+    ).toBe(true);
+
+    const reports: string[] = [];
+    const blocked = await executeLifecycleHooks({
+      hooks: config.hooks,
+      event: "preToolUse",
+      context: { sessionId: "s1", toolName: "bash" },
+      execute: async () => ({
+        ok: false,
+        exitCode: 2,
+        output: "Denied by deterministic policy hook",
+      }),
+      report: (msg) => reports.push(msg),
+    });
+    expect(blocked).toEqual({
+      ok: false,
+      output: "Denied by deterministic policy hook",
+    });
   });
 });

@@ -26,13 +26,14 @@ import {
   type WebUiTaskAction,
 } from "./WebUiContracts.js";
 import {
-  safeCall,
   collectWebUiMessagePage,
   collectWebUiSettings,
   collectWebUiSkills,
   collectWebUiStatus,
   filterWebUiCompletionFiles,
+  safeCall,
 } from "./WebUiData.js";
+import { collectBrowserPorts } from "./WebUiBrowserPorts.js";
 import { WebUiEventStream } from "./WebUiEventStream.js";
 import {
   acceptWebJsonContentType,
@@ -289,6 +290,16 @@ export class CoBunWebUiRuntime {
       });
     if (route === "openBrowser")
       return openBrowserFromPanel(req, res, this.getHandle().url, options);
+    if (route === "browserPorts") {
+      const ownPort = Number(new URL(this.getHandle().url).port) || 0;
+      const ports = await collectBrowserPorts({
+        cwd: options.cwd,
+        workspaceMode: options.workspaceMode,
+        excludePorts: ownPort ? [ownPort] : [],
+      });
+      sendJson(res, 200, { ports });
+      return;
+    }
     if (route === "status") {
       sendJson(res, 200, collectWebUiStatus(options, this.activeTurn));
       return;
@@ -588,13 +599,6 @@ export class CoBunWebUiRuntime {
     res: ServerResponse,
     options: WebUiOptions,
   ): Promise<void> {
-    if (!options.openProject) {
-      sendJson(res, 409, {
-        ok: false,
-        message: "Project launcher is not available.",
-      });
-      return;
-    }
     try {
       const action = ProjectActionSchema.parse(await readJsonBody(req));
       if (this.activeTurn) {
@@ -608,6 +612,35 @@ export class CoBunWebUiRuntime {
         sendJson(res, 409, {
           ok: false,
           message: "Another project action is already in progress.",
+        });
+        return;
+      }
+      if (action.action === "mode") {
+        if (!options.switchWorkspaceMode) {
+          sendJson(res, 409, {
+            ok: false,
+            message: "In-place mode switch is not available.",
+          });
+          return;
+        }
+        this.projectActionPending = true;
+        try {
+          const result = await options.switchWorkspaceMode(action.mode);
+          if (result.ok) this.events.broadcast({ kind: "sessions_changed" });
+          sendJson(res, result.ok ? 200 : 409, {
+            ok: result.ok,
+            inPlace: true,
+            ...(result.message ? { message: safeWebErrorMessage(result.message) } : {}),
+          });
+        } finally {
+          this.projectActionPending = false;
+        }
+        return;
+      }
+      if (!options.openProject) {
+        sendJson(res, 409, {
+          ok: false,
+          message: "Project launcher is not available.",
         });
         return;
       }

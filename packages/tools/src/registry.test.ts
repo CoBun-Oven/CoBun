@@ -2,6 +2,7 @@ import { describe, expect, it } from "../../../scripts/testing/support.mjs";
 import { createDefaultToolRegistry, isParallelTool, ToolRegistry, toolRegistry } from "./index.js";
 
 const BUILT_IN_MODEL_TOOLS = [
+  "apply_patch",
   "bash",
   "detect_project",
   "edit_file",

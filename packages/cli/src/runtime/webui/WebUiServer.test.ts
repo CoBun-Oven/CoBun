@@ -9,7 +9,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "os";
 import { join } from "path";
 import { ConfigSchema } from "@cobun-oven/config";
-import { parseWebUiArgs, startCoBunWebUi, stopCoBunWebUi } from "./WebUiServer.js";
+import {
+  parseWebUiArgs,
+  startCoBunWebUi,
+  stopCoBunWebUi,
+  updateCoBunWebUiOptions,
+} from "./WebUiServer.js";
 import { WEB_UI_CLIENT_SCRIPT } from "../../workspace-ui/WebUiClient.js";
 import { renderWebUiPage } from "../../workspace-ui/WebUiPage.js";
 import { sanitizeWebEventPayload } from "./WebUiSecurity.js";
@@ -180,7 +185,7 @@ describe("WebUiServer", () => {
       nativeBrowserAvailable: true,
     });
     expect(localizedPage).toContain('lang="zh-CN"');
-    expect(localizedPage).toContain("接下来想做什么？");
+    expect(localizedPage).toContain("准备从哪里开始");
     expect(localizedPage).toContain('id="fullAccessDialog"');
     expect(localizedPage).toContain("授予完整 Full Access？");
     const traditionalPage = renderWebUiPage({
@@ -190,7 +195,7 @@ describe("WebUiServer", () => {
       nativeBrowserAvailable: true,
     });
     expect(traditionalPage).toContain('lang="zh-TW"');
-    expect(traditionalPage).toContain("接下來想做什麼？");
+    expect(traditionalPage).toContain("準備從哪裡開始");
     expect(traditionalPage).toContain("授予完整 Full Access？");
     expect(traditionalPage).toContain('data-language-value="zh-TW"');
     expect(localizedPage).toContain('class="cobun-mark workspace-mark"');
@@ -838,6 +843,11 @@ describe("WebUiServer", () => {
       headers: { ...authHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ action: "archive", sessionId: "sess-test" }),
     }).then((response) => response.json());
+    const forkedSession = await fetch(`${baseUrl}api/session`, {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "fork" }),
+    }).then((response) => response.json());
 
     expect(html).toContain('class="app-workspace app-shell"');
     expect(html).toContain('class="titlebar topbar"');
@@ -1003,9 +1013,11 @@ describe("WebUiServer", () => {
     ]);
     expect(session.ok).toBe(true);
     expect(archivedSession.ok).toBe(true);
+    expect(forkedSession.ok).toBe(true);
     expect(sessionActions).toEqual([
       { action: "resume", sessionId: "sess-test" },
       { action: "archive", sessionId: "sess-test" },
+      { action: "fork" },
     ]);
 
     const unauthorized = await fetch(`${baseUrl}api/status`);
@@ -1413,6 +1425,84 @@ describe("WebUiServer", () => {
 
     firstResult.resolve({ ok: true, path: "C:/work/selected" });
     expect((await first).status).toBe(200);
+  });
+
+  it("switches between chat and task modes in-place without restarting the server", async () => {
+    const taskLoop = {
+      getSessionId: () => "task-1",
+      getHistory: () => [],
+      getSessions: () => [{
+        id: "task-1",
+        title: "Task work",
+        updatedAt: new Date().toISOString(),
+      }],
+    };
+    const chatLoop = {
+      getSessionId: () => "chat-1",
+      getHistory: () => [],
+      getSessions: () => [{
+        id: "chat-1",
+        title: "General chat",
+        updatedAt: new Date().toISOString(),
+      }],
+    };
+    const switchWorkspaceMode = vi.fn(async (mode: "chat" | "task") => {
+      updateCoBunWebUiOptions({
+        cwd: mode === "chat" ? "D:/chats" : "D:/repo",
+        workspaceMode: mode,
+        config: ConfigSchema.parse({}),
+        loop: mode === "chat" ? chatLoop : taskLoop,
+        switchWorkspaceMode,
+      });
+      return { ok: true };
+    });
+
+    const handle = await startCoBunWebUi({
+      cwd: "D:/repo",
+      workspaceMode: "task",
+      port: 0,
+      config: ConfigSchema.parse({}),
+      loop: taskLoop,
+      switchWorkspaceMode,
+    });
+    const handleUrl = new URL(handle.url);
+    const token = new URLSearchParams(handleUrl.hash.slice(1)).get("token");
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    };
+
+    const initialStatus = await fetch(`${handleUrl.origin}/api/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.json());
+    expect(initialStatus.canSwitchWorkspaceMode).toBe(true);
+    expect(initialStatus.workspace).toBe("D:/repo");
+
+    const toChat = await fetch(`${handleUrl.origin}/api/project`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action: "mode", mode: "chat" }),
+    });
+    expect(toChat.status).toBe(200);
+    await expect(toChat.json()).resolves.toEqual({ ok: true, inPlace: true });
+
+    const chatStatus = await fetch(`${handleUrl.origin}/api/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.json());
+    expect(chatStatus.workspace).toBe("D:/chats");
+    expect(chatStatus.session.activeId).toBe("chat-1");
+
+    const toTask = await fetch(`${handleUrl.origin}/api/project`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action: "mode", mode: "task" }),
+    });
+    expect(toTask.status).toBe(200);
+    const taskStatus = await fetch(`${handleUrl.origin}/api/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.json());
+    expect(taskStatus.workspace).toBe("D:/repo");
+    expect(taskStatus.session.activeId).toBe("task-1");
   });
 
   it("forwards cancellation for a turn owned by another local surface", async () => {

@@ -1,9 +1,10 @@
 <div align="center">
 
-# cobun
+# @cobun-oven/cobun
 
-**The terminal, browser, and editor runtime for CoBun.**
+**The terminal, browser, and editor runtime for CoBun (CLI command: `cobun`).**
 
+[![npm](https://img.shields.io/npm/v/%40cobun-oven%2Fcobun?color=cb3837)](https://www.npmjs.com/package/@cobun-oven/cobun)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-43853d)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
 
@@ -23,7 +24,7 @@ Git is recommended for richer rollback and isolated agent work, but CoBun keeps
 a filesystem-checkpoint fallback when Git is unavailable.
 
 ```bash
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.1.0/cobun-4.1.0.tgz
+npm install --global @cobun-oven/cobun
 cobun login
 cd path/to/project
 cobun init
@@ -207,6 +208,9 @@ final `agent_completed` event.
 
 ## What is included
 
+- **KV-cache-first prompt architecture**: byte-stable prompt slabs, deterministically sorted tool schemas, append-only mid-turn task state deltas, Anthropic 4-breakpoint caching across system/tools/history, OpenAI `prompt_cache_key`, and DeepSeek `user_id` cache routing.
+- **Hybrid context compaction**: stale thinking block clearing, superseded file-read deduplication, error-preserving observation masking, anchored 5-section iterative summarization, and a deterministic verified artifact ledger.
+- **Dual-mode Chat & Task runtime**: switch in place between lightweight web-enabled Chat and full project Task execution across TUI, synchronized Web UI (`/webui`), and macOS Desktop (`CoBun.app`).
 - Project-scoped chats with model-aware context compaction and conservative
   crash recovery.
 - Validated file, search, symbol, shell, test, Git, web, fetch, plan, and MCP

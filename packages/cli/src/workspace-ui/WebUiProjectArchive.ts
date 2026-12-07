@@ -10,15 +10,17 @@ export function projectArchiveMarkup(language: WebUiLanguage) {
     language === "en" ? en : language === "zh-TW" ? tw : zh;
   const archive = t("Archive project", "归档项目", "封存專案");
   const restore = t("Restore project", "恢复项目", "還原專案");
+  const restoreShort = t("Restore", "恢复", "還原");
   const archived = t("Archived projects", "已归档项目", "已封存專案");
   return {
     currentAction:
       `<button type="button" id="archiveCurrentProject" class="registered-project-remove" title="${archive}" aria-label="${archive}" hidden>${
         renderUiIcon("archive")
       }</button>`,
-    list: `<details class="project-archive-list" id="projectArchiveList" hidden><summary>${
-      renderUiIcon("archive")
-    } ${archived} <span id="projectArchiveCount"></span></summary><div id="projectArchiveRows"></div></details>`,
+    list:
+      `<details class="project-archive-list" id="projectArchiveList" hidden data-restore-short="${restoreShort}"><summary>${
+        renderUiIcon("archive")
+      } ${archived} <span id="projectArchiveCount"></span></summary><div id="projectArchiveRows"></div></details>`,
     landing: `<section class="archived-workspace" id="archivedWorkspace" hidden>${
       renderUiIcon("archive")
     }<h2>${t("This project is archived", "这个项目已归档", "這個專案已封存")}</h2><p>${
@@ -162,7 +164,7 @@ export function bindProjectArchive(
         path.textContent = project.path;
         label.append(name, path);
         const action = document.createElement("span");
-        action.textContent = restore.textContent;
+        action.textContent = list.dataset.restoreShort || restore.textContent;
         button.append(label, action);
         return button;
       }));

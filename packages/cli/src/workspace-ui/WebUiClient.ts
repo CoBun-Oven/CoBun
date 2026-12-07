@@ -36,6 +36,8 @@ import { WEB_UI_CLIENT_SESSION_SCRIPT } from "./WebUiClientSession.js";
 import { WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT } from "./WebUiClientSlashCommands.js";
 import { WEB_UI_CLIENT_AUTHENTICATION_SCRIPT } from "./WebUiClientAuthentication.js";
 import { WEB_UI_CLIENT_SPECIMENS_SCRIPT } from "./WebUiClientSpecimens.js";
+import { WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT } from "./WebUiClientDesktopPolish.js";
+import { WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT } from "./WebUiClientWorkspacePicker.js";
 
 const WEB_UI_CLIENT_PREAMBLE = String.raw`(() => {
   'use strict';
@@ -51,6 +53,8 @@ export const WEB_UI_CLIENT_SCRIPT = [
   `const workspaceRoutes = ${JSON.stringify(WORKSPACE_ROUTES)};`,
   `const onShortcutKeydown = ${onShortcutKeydown.toString()};`,
   `document.addEventListener("mousedown", ${focusActivatedButton.toString()});`,
+  `document.addEventListener("pointerdown", () => { document.documentElement.dataset.inputMode = "pointer"; }, true);`,
+  `document.addEventListener("keydown", (event) => { if (!event.altKey && event.key !== "Shift" && event.key !== "Control" && event.key !== "Meta") document.documentElement.dataset.inputMode = "keyboard"; }, true);`,
   WEB_UI_CLIENT_FOUNDATION_SCRIPT,
   WEB_UI_CLIENT_DRAFTS_SCRIPT,
   WEB_UI_CLIENT_WORKBENCH_SCRIPT,
@@ -87,6 +91,8 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_SPECIMENS_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT,
   WEB_UI_CLIENT_COMPOSER_INTERACTIONS_SCRIPT,
+  WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT,
+  WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT,
   WEB_UI_CLIENT_BINDINGS_SCRIPT,
   WEB_UI_CLIENT_EPILOGUE,
 ].join("");

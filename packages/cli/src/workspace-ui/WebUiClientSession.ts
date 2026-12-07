@@ -33,31 +33,34 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const contextUsage = context.maxContextTokens
       ? metric(context.estimatedHistoryTokens) + ' / ' + metric(context.maxContextTokens)
       : '—';
+    const sessionGoal = data.session && typeof data.session.goal === 'string'
+      ? data.session.goal.trim()
+      : '';
+    const hasMeaningfulGoal = Boolean(sessionGoal) && sessionGoal !== 'REPL Interactive Shell Started';
     const rows = [
       [copy.models, (data.modelRouting === 'auto' ? 'Auto · ' : '') + (data.activeModel || '—')],
       [copy.mode, formatPermissionMode(data.permissions && data.permissions.mode || '') || '—'],
-      ...(data.session && data.session.goal ? [[copy.goal, data.session.goal]] : []),
-      [language !== 'en' ? chinese('项目记忆', '專案記憶') : 'Project memory', String(data.memory && data.memory.count || 0) + (data.memory && data.memory.enabled === false ? (language !== 'en' ? chinese(' · 已暂停', ' · 已暫停') : ' · paused') : '')],
+      ...(hasMeaningfulGoal ? [[copy.goal, sessionGoal]] : []),
+      [copy.contextWindow, contextUsage],
+      [copy.tokens, metric(data.session && data.session.inputTokens) + ' / ' + metric(data.session && data.session.outputTokens)],
+      [copy.cost, data.session && data.session.costKnown === false ? (language === 'en' ? 'unknown' : chinese('未知', '未知')) : '$' + Number(data.session && data.session.cost || 0).toFixed(4)],
+      [copy.messages, metric(data.session && data.session.historyMessages)],
+      [copy.cache, metric(data.session && data.session.cacheReadTokens)],
       [language !== 'en' ? chinese('任务计划', '任務計畫') : 'Task plan', String(data.plan && data.plan.completed || 0) + ' / ' + String(data.plan && data.plan.count || 0)],
       [language !== 'en' ? chinese('智能体团队', '智慧體團隊') : 'Agent team', data.agentTeam ? data.agentTeam.preset + ' · ' + String(data.agentTeam.maxReviewConcurrency || 1) : '—'],
-      [copy.messages, metric(data.session && data.session.historyMessages)],
-      [copy.tokens, metric(data.session && data.session.inputTokens) + ' / ' + metric(data.session && data.session.outputTokens)],
-      [copy.contextWindow, contextUsage],
-      [copy.cache, metric(data.session && data.session.cacheReadTokens)],
-      [copy.cost, data.session && data.session.costKnown === false ? (language === 'en' ? 'unknown' : chinese('未知', '未知')) : '$' + Number(data.session && data.session.cost || 0).toFixed(4)],
     ];
     const metrics = data.session && data.session.metrics;
     if (metrics) {
       rows.push([
-        language !== 'en' ? chinese('工具可靠性', '工具可靠性') : 'Tool reliability',
+        language !== 'en' ? chinese('工具成功率', '工具成功率') : 'Tool reliability',
         String(metrics.toolRuns - metrics.toolFailures) + ' / ' + String(metrics.toolRuns),
       ]);
       rows.push([
-        language !== 'en' ? chinese('文件修改 / 压缩', '檔案變更 / 壓縮') : 'File changes / compactions',
+        language !== 'en' ? chinese('文件 / 压缩', '檔案 / 壓縮') : 'Files / compactions',
         String(metrics.filesChanged) + ' / ' + String(metrics.compactions),
       ]);
       rows.push([
-        language !== 'en' ? chinese('路由（快速 / 质量）', '路由（快速 / 品質）') : 'Routes (fast / quality)',
+        language !== 'en' ? chinese('路由 (快 / 质)', '路由 (快 / 質)') : 'Routes (fast / quality)',
         String(Number(metrics.fastRoutes || 0)) + ' / ' + String(Number(metrics.qualityRoutes || 0)),
       ]);
     }
@@ -169,7 +172,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const allChanges = Array.from(latestByPath.values());
     const changesTabCount = byId('changesTabCount');
     changesTabCount.textContent = String(allChanges.length);
-    changesTabCount.hidden = !allChanges.length;
+    changesTabCount.classList.toggle('is-nonzero', allChanges.length > 0);
     const query = state.changeQuery.trim().toLowerCase();
     const changes = query
       ? allChanges.filter((change) => String(change.path || '').toLowerCase().includes(query))
@@ -404,25 +407,18 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         if (!isActive) {
           const actions = document.createElement('span');
           actions.className = 'session-actions';
-          const secondaryAction = document.createElement('button');
-          secondaryAction.type = 'button';
-          secondaryAction.className = 'session-action';
-          secondaryAction.dataset.sessionAction = archived ? 'restore' : 'archive';
-          secondaryAction.dataset.sessionId = session.id;
-          secondaryAction.innerHTML = archived ? '${renderUiIcon("restore")}' : '${
-            renderUiIcon("archive")
-          }';
-          secondaryAction.title = archived ? copy.restoreSession : copy.archiveSession;
-          secondaryAction.setAttribute('aria-label', secondaryAction.title);
-          const deleteAction = document.createElement('button');
-          deleteAction.type = 'button';
-          deleteAction.className = 'session-action is-danger';
-          deleteAction.dataset.sessionAction = 'delete';
-          deleteAction.dataset.sessionId = session.id;
-          deleteAction.innerHTML = '${renderUiIcon("delete")}';
-          deleteAction.title = copy.deleteSession;
-          deleteAction.setAttribute('aria-label', copy.deleteSession);
-          actions.append(secondaryAction, deleteAction);
+          const menuTrigger = document.createElement('button');
+          menuTrigger.type = 'button';
+          menuTrigger.className = 'session-action session-menu-trigger';
+          menuTrigger.dataset.sessionMenu = archived ? 'archived' : 'active';
+          menuTrigger.dataset.sessionId = session.id;
+          menuTrigger.setAttribute('aria-haspopup', 'menu');
+          menuTrigger.setAttribute('aria-expanded', 'false');
+          const moreLabel = language === 'en' ? 'More actions' : '更多操作';
+          menuTrigger.title = moreLabel;
+          menuTrigger.setAttribute('aria-label', moreLabel);
+          menuTrigger.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18" cy="12" r="1.35"/></svg>';
+          actions.append(menuTrigger);
           row.append(actions);
         }
         return row;
@@ -488,6 +484,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     });
     elements.recentProjectsShell.hidden = elements.projectList.childElementCount === 0;
     syncScrollAffordance(elements.projectList);
+    window.dispatchEvent(new Event('cobun:projects-updated'));
   }
 
   async function updateSession(action) {
@@ -496,7 +493,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const target = Array.from(elements.recentSessions.querySelectorAll('[data-session-id]'))
       .find(button => button.dataset.sessionId === action.sessionId && button.classList.contains('recent-session'));
     if (action.action === 'resume' && target) target.setAttribute('aria-busy', 'true');
-    const navigates = action.action === 'new' || action.action === 'resume';
+    const navigates = action.action === 'new' || action.action === 'resume' || action.action === 'fork';
     updateSendButtonState();
     try {
       await api('changeSession', {
@@ -515,6 +512,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       }
       const notice = {
         new: copy.sessionCreated,
+        fork: language !== 'en' ? chinese('已分叉创建新会话', '已分支建立新對話') : 'Forked into new session',
         resume: copy.sessionSwitched,
         archive: copy.sessionArchived,
         restore: copy.sessionRestored,
@@ -541,13 +539,34 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
     const sessionId = data.session?.activeId || '';
     const previousId = state.status?.session?.activeId;
-    if (previousId !== undefined && previousId !== sessionId) {
+    const previousWorkspace = state.status?.workspace;
+    const workspaceChanged = previousWorkspace !== undefined && previousWorkspace !== (data.workspace || '');
+    const sessionOrWorkspaceChanged =
+      (previousId !== undefined && previousId !== sessionId)
+      || workspaceChanged;
+    if (sessionOrWorkspaceChanged) {
       clearActivity();
       state.controlTurns.clear();
       resetConversationHistory();
     }
     activateComposerDraft(data.workspace || '', sessionId);
     state.status = data;
+    if (workspaceChanged) {
+      const home = decodeURIComponent(document.body.dataset.chatPath || '');
+      const activeMode = document.body.dataset.mode === 'chat' ? 'chat' : 'task';
+      const noProject = activeMode === 'task'
+        && !document.body.classList.contains('choosing-project')
+        && Boolean(home)
+        && (data.workspace || '') === home;
+      document.body.classList.toggle('task-no-project', noProject);
+      const nextPlaceholder = activeMode === 'chat'
+        ? elements.prompt.dataset.chatPlaceholder
+        : noProject
+        ? (elements.prompt.dataset.taskNoProjectPlaceholder || elements.prompt.dataset.taskPlaceholder)
+        : elements.prompt.dataset.taskPlaceholder;
+      if (nextPlaceholder) elements.prompt.placeholder = nextPlaceholder;
+      window.dispatchEvent(new Event('cobun:workspace-mode-changed'));
+    }
     state.promptQueue = Array.isArray(data.inputQueue) ? data.inputQueue : [];
     renderPromptQueue();
     const recovery = data.session && data.session.recovery;
@@ -577,7 +596,9 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     renderProjectNavigation(data.projects || [], data.workspace);
     renderSessionNavigation(data.session || {});
     syncNavigationControls(true);
-    if (previousId !== undefined && state.messageSessionId !== sessionId) await renderMessages({ forceBottom: true, resetHistory: true });
+    if (sessionOrWorkspaceChanged || (previousId !== undefined && state.messageSessionId !== sessionId)) {
+      await renderMessages({ forceBottom: true, resetHistory: true });
+    }
     if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
     elements.runtimeUpdated.textContent = formatTime(data.updatedAt);
     fillRuntime(data);
@@ -712,7 +733,13 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   }
 
   function syncSearchSettings(enabled) {
+    const supportsTools = !(
+      state.status
+      && state.status.provider
+      && state.status.provider.toolCalls === false
+    );
     elements.searchEnabled.checked = enabled;
+    elements.searchToggle.hidden = !supportsTools;
     elements.searchToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
     const disabled = !enabled || state.busy;
     elements.searchDependencies.classList.toggle('is-disabled', !enabled);
@@ -1021,9 +1048,61 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
   }
 
+  function exportConversationMarkdown() {
+    const active = state.status && state.status.session || {};
+    const title = active.title || copy.untitledTask || 'CoBun Session';
+    const rows = ['# ' + title, '', '- Session: ' + (active.activeId || 'local'), '- Exported: ' + new Date().toISOString(), ''];
+    for (const msgEl of elements.messages.querySelectorAll('.message')) {
+      if (msgEl.classList.contains('is-control')) continue;
+      const role = msgEl.classList.contains('user') ? 'User' : 'CoBun';
+      const text = (msgEl.querySelector('.message-content')?.textContent || '').trim();
+      if (!text) continue;
+      rows.push('## ' + role, '', text, '');
+    }
+    const blob = new Blob([rows.join('\n').trimEnd() + '\n'], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = (title.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'cobun-session') + '.md';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(language !== 'en' ? chinese('已导出 Markdown 对话记录', '已匯出 Markdown 對話記錄') : 'Exported Markdown transcript', 'success');
+  }
+
   async function submitTurn(prompt, options) {
     const value = String(prompt || '').trim();
     if (!value || state.busy || state.sessionChanging || state.projectLaunchPending) return;
+    if (/^\/diff$/i.test(value) && document.body.dataset.mode === 'task' && !document.body.classList.contains('task-no-project')) {
+      closeSlashCommands();
+      elements.prompt.value = '';
+      drafts.save('');
+      autoSizePrompt();
+      updateSendButtonState();
+      setWorkbench('changes', false);
+      return;
+    }
+    if (/^\/export(?:\s+(?:md|markdown))?$/i.test(value)) {
+      closeSlashCommands();
+      elements.prompt.value = '';
+      drafts.save('');
+      autoSizePrompt();
+      updateSendButtonState();
+      exportConversationMarkdown();
+      return;
+    }
+    const forkMatch = value.match(/^\/fork(?:\s+(.*))?$/i);
+    if (forkMatch) {
+      closeSlashCommands();
+      elements.prompt.value = '';
+      drafts.save('');
+      autoSizePrompt();
+      updateSendButtonState();
+      const titleArg = forkMatch[1] ? forkMatch[1].trim() : '';
+      await updateSession(titleArg ? { action: 'fork', title: titleArg } : { action: 'fork' });
+      return;
+    }
     if (!state.ready) {
       showToast(copy.waitForConnection, 'warning');
       elements.prompt.focus();

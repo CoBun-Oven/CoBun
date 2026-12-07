@@ -859,6 +859,30 @@ describe("WebSearchTool", () => {
       expect(fetchMock).toHaveBeenCalledOnce();
     });
 
+    it("allows Chat mode to use taskProvider deepseek when provider is auto", async () => {
+      vi.stubEnv("DEEPSEEK_API_KEY", "fixture-only");
+      const fetchMock = vi.fn(async () => Response.json({
+        results: [{
+          title: query.query,
+          url: "https://nodejs.org/api/globals.html",
+          snippet: "See Node.js documentation for details.",
+        }],
+      }));
+      global.fetch = fetchMock;
+
+      const result = await new WebSearchTool("chat").execute(
+        query,
+        taskContext({ provider: "auto", taskProvider: "deepseek" }),
+      );
+
+      expect(result.ok).toBe(true);
+      expect(result.display).toContain("DeepSeek search completed");
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://api.deepseek.com/v1/tools/search",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+
     it("falls back when the first backend only returns results with unusable links", async () => {
       const fetchMock = vi.fn()
         .mockResolvedValueOnce(Response.json({

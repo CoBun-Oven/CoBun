@@ -13,6 +13,7 @@ describe("UpdateManager", () => {
         prefix,
         process.platform === "win32" ? "" : "lib",
         "node_modules",
+        "@cobun-oven",
         "cobun",
         "dist",
         "index.js",
@@ -28,7 +29,7 @@ describe("UpdateManager", () => {
       expect(() => manager.prepareUninstall(entry).remove()).toThrow("left the CoBun installation");
       expect(run.mock.calls.at(-1)).toEqual([
         expect.any(String),
-        expect.arrayContaining(["uninstall", "--global", "--ignore-scripts", "cobun"]),
+        expect.arrayContaining(["uninstall", "--global", "--ignore-scripts", "@cobun-oven/cobun"]),
         expect.objectContaining({ npmPrefix: prefix }),
       ]);
     } finally {
@@ -118,6 +119,40 @@ describe("UpdateManager", () => {
       expect(readFileSync(installer, "utf8")).toBe("4.0.2");
       expect(request.mock.calls.filter(call => String(call[0]).endsWith(".pkg"))).toHaveLength(2);
       expect(run).not.toHaveBeenCalled();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("cleans stale temp downloads while staging and deletes cached installers once current", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "cobun-desktop-cleanup-"));
+    try {
+      const staleDir = join(directory, "download-abandoned");
+      const strayPkg = join(directory, "CoBun-4.0.1-macOS-arm64.pkg");
+      mkdirSync(staleDir, { recursive: true });
+      writeFileSync(join(staleDir, "partial.pkg"), "partial");
+      writeFileSync(strayPkg, "stray");
+
+      let currentLatest = "4.2.1";
+      const request = vi.fn(async (url: URL | RequestInfo) => {
+        if (String(url).endsWith(".pkg")) return new Response(currentLatest);
+        return Response.json({
+          ...fixtureRelease(currentLatest),
+          assets: [metadata(`CoBun-${currentLatest}-macOS-arm64.pkg`, currentLatest)],
+        });
+      });
+      const manager = new UpdateManager({ request, run: vi.fn(), desktopArch: "arm64" });
+
+      const staged = await manager.stageDesktopInstaller("4.2.0", directory);
+      expect(staged.installerPath).toBe(join(directory, "CoBun.pkg"));
+      expect(readFileSync(staged.installerPath!, "utf8")).toBe("4.2.1");
+      expect(() => readFileSync(strayPkg)).toThrow();
+      expect(() => readFileSync(join(staleDir, "partial.pkg"))).toThrow();
+
+      currentLatest = "4.2.1";
+      const upToDate = await manager.stageDesktopInstaller("4.2.1", directory);
+      expect(upToDate.installerPath).toBeUndefined();
+      expect(() => readFileSync(join(directory, "CoBun.pkg"))).toThrow();
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -252,6 +287,7 @@ function fakeGlobalInstall() {
     prefix,
     process.platform === "win32" ? "" : "lib",
     "node_modules",
+    "@cobun-oven",
     "cobun",
   );
   const entry = join(directory, "dist", "index.js");
@@ -259,7 +295,7 @@ function fakeGlobalInstall() {
   writeFileSync(entry, "");
   const manifest = join(directory, "package.json");
   const setVersion = (version: string) =>
-    writeFileSync(manifest, JSON.stringify({ name: "cobun", version }));
+    writeFileSync(manifest, JSON.stringify({ name: "@cobun-oven/cobun", version }));
   setVersion("4.0.1");
   const installs: string[] = [];
   const run: NpmCommandRunner = (executable, args, options) => {

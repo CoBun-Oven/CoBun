@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import type { CoBunConfig } from "@cobun-oven/config";
 import type { PermissionEngine } from "@cobun-oven/permissions";
 import { sandboxInvocation } from "@cobun-oven/sandbox";
@@ -20,6 +21,22 @@ export interface AgentHookExecutionContext {
   buildChildEnvironment(extra: Record<string, string>): NodeJS.ProcessEnv;
 }
 
+const HookStructuredOutputSchema = z
+  .object({
+    decision: z.enum(["allow", "block"]).optional(),
+    reason: z.string().max(4_000).optional(),
+    additionalContext: z.string().max(8_000).optional(),
+  })
+  .passthrough();
+
+export interface AgentHookExecutionOutput {
+  ok: boolean;
+  output: string;
+  exitCode?: number;
+  decision?: "allow" | "block";
+  additionalContext?: string;
+}
+
 /** Execute a lifecycle hook with explicit approval, environment and cancellation authority. */
 export async function executeAgentHook(
   context: AgentHookExecutionContext,
@@ -28,7 +45,7 @@ export async function executeAgentHook(
   timeoutMs: number,
   abortable = true,
   extension?: { id: string; root: string },
-): Promise<{ ok: boolean; output: string }> {
+): Promise<AgentHookExecutionOutput> {
   if (hookCommand.includes("{file}")) {
     return {
       ok: false,
@@ -128,26 +145,62 @@ export async function executeAgentHook(
         sessionId: context.sessionId,
         cwd: extension?.root ?? context.cwd,
         environment: childEnvironment,
+        stdin: environment.COBUN_HOOK_PAYLOAD
+          ? `${environment.COBUN_HOOK_PAYLOAD}\n`
+          : undefined,
         timeoutMs: Math.min(timeoutMs, context.config.tools.bash.timeoutMs),
         sandbox: { mode: "off", network: "inherit" }, // Already sandboxed above.
       },
       abortable ? context.signal : undefined,
     );
+    const trimmedStdout = stdout.trim();
+    let structured: z.infer<typeof HookStructuredOutputSchema> | undefined;
+    if (trimmedStdout.startsWith("{")) {
+      try {
+        const parsedJson: unknown = JSON.parse(trimmedStdout);
+        const parsed = HookStructuredOutputSchema.safeParse(parsedJson);
+        if (parsed.success) structured = parsed.data;
+      } catch {
+        // Non-JSON stdout falls through cleanly as plain output.
+      }
+    }
+    if (structured?.decision === "block") {
+      const reason = safeHookOutput(
+        structured.reason || trimmedStdout || "Blocked by lifecycle hook.",
+      );
+      eventBus.emitEvent("tool_result", {
+        toolCallId,
+        toolName: "hook",
+        error: reason,
+      });
+      return { ok: false, output: reason, exitCode: 2, decision: "block" };
+    }
     const output = safeHookOutput(stdout + stderr);
     eventBus.emitEvent("tool_result", {
       toolCallId,
       toolName: "hook",
       result: { ok: true },
     });
+    if (structured?.additionalContext?.trim()) {
+      return {
+        ok: true,
+        output,
+        additionalContext: redactSecrets(structured.additionalContext.trim()),
+      };
+    }
     return { ok: true, output };
   } catch (error: unknown) {
     const output = safeHookOutput(hookErrorOutput(error));
+    const rawExitCode = typeof error === "object" && error !== null
+      ? (error as { exitCode?: unknown }).exitCode
+      : undefined;
+    const exitCode = typeof rawExitCode === "number" ? rawExitCode : undefined;
     eventBus.emitEvent("tool_result", {
       toolCallId,
       toolName: "hook",
       error: output,
     });
     if (error instanceof Error && error.name === "AbortError") throw error;
-    return { ok: false, output };
+    return { ok: false, output, ...(exitCode !== undefined ? { exitCode } : {}) };
   }
 }

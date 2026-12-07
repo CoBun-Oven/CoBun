@@ -47,6 +47,47 @@ describe("portable Chat runtime", () => {
     expect(calls).toEqual(["buns"]);
   });
 
+  it("forwards bounded error messages from failing host tools", async () => {
+    const provider: Pick<ModelProvider, "chat"> = {
+      async *chat(input) {
+        if (input.messages.at(-1)?.role === "tool") {
+          expect(input.messages.at(-1)?.content[0]).toMatchObject({
+            toolResult: {
+              content: "DeepSeek search failed (HTTP 429).",
+              isError: true,
+            },
+          });
+          yield { type: "text_delta", text: "Handled error." };
+        } else {
+          yield {
+            type: "tool_call",
+            toolCall: { id: "search-1", name: "web_search", arguments: '{"query":"news"}' },
+          };
+        }
+        yield { type: "done" };
+      },
+    };
+    const text: string[] = [];
+    await runChatTurn({
+      provider,
+      model: "test",
+      history: [],
+      signal: new AbortController().signal,
+      onText: chunk => text.push(chunk),
+      tools: [{
+        definition: {
+          name: "web_search",
+          description: "Search the web",
+          inputSchema: z.object({ query: z.string() }),
+        },
+        execute: async () => {
+          throw new Error("DeepSeek search failed (HTTP 429).");
+        },
+      }],
+    });
+    expect(text).toEqual(["Handled error."]);
+  });
+
   it("stops emitting text when the host cancels a turn", async () => {
     const controller = new AbortController();
     const seen: string[] = [];
@@ -67,5 +108,28 @@ describe("portable Chat runtime", () => {
       },
     })).rejects.toThrow();
     expect(seen).toEqual(["First."]);
+  });
+
+  it("forwards userId and promptCacheKey to the provider for KV cache routing", async () => {
+    let observedUserId: string | undefined;
+    let observedCacheKey: string | undefined;
+    await runChatTurn({
+      provider: {
+        async *chat(input) {
+          observedUserId = input.userId;
+          observedCacheKey = input.promptCacheKey;
+          yield { type: "text_delta", text: "ok" };
+          yield { type: "done" };
+        },
+      },
+      model: "test",
+      history: [],
+      signal: new AbortController().signal,
+      userId: "cobun-chat-user-1",
+      promptCacheKey: "cobun:chat:session-1",
+      onText: () => {},
+    });
+    expect(observedUserId).toBe("cobun-chat-user-1");
+    expect(observedCacheKey).toBe("cobun:chat:session-1");
   });
 });

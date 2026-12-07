@@ -1647,6 +1647,7 @@ test("adds an existing project and reports handoff failures", async ({
 
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.keyboard.press("Control+,");
+  await page.locator("#settingsAppearanceTab").click();
   await page.locator('[data-theme-value="dark"]').click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.locator("#inspectorClose").click();
@@ -2089,9 +2090,7 @@ test("discovers terminal-style slash commands and argument suggestions", async (
 
   await page.goto(handle.url);
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await expect(page.locator(".composer-hint")).toContainText(
-    "Type / for commands",
-  );
+  await expect(page.locator("#composerHint")).toHaveCount(0);
 
   const composer = page.getByTestId("composer-input");
   await composer.fill("/");
@@ -2302,13 +2301,14 @@ test("keeps timeline navigation above an expanding composer and skips hidden but
   expect(browserErrors).toEqual([]);
 });
 
-test("switches between the five settings panes and restores their scroll positions", async ({ page }) => {
+test("switches between the settings panes and restores their scroll positions", async ({ page }) => {
   const browserErrors: string[] = [];
   page.on("pageerror", error => browserErrors.push(error.message));
   await page.goto(handle.url);
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
   await page.keyboard.press("Control+,");
   const general = page.locator("#settingsGeneralTab");
+  const appearance = page.locator("#settingsAppearanceTab");
   const capabilities = page.locator("#settingsCapabilitiesTab");
   const about = page.locator("#settingsAboutTab");
   const content = page.locator("#inspectorContent");
@@ -2334,6 +2334,10 @@ test("switches between the five settings panes and restores their scroll positio
   await expect.poll(() => content.evaluate(el => el.scrollTop)).toBe(scrollTop);
   await general.click();
   await expect(page.locator("#settingsGeneral")).toBeFocused();
+  await navigateTab(page);
+  await expect(page.locator('[data-language-value="zh"]')).toBeFocused();
+  await appearance.click();
+  await expect(page.locator("#settingsAppearance")).toBeFocused();
   await navigateTab(page);
   await expect(page.locator('[data-theme-value="system"]')).toBeFocused();
   expect(browserErrors).toEqual([]);
@@ -2791,8 +2795,8 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     await expect(applyModel).toBeDisabled();
     await page.locator('[data-settings-target="settingsCapabilities"]').click();
     await expect(page.locator("#settingsCapabilities")).toBeInViewport();
-    await page.locator('[data-settings-target="settingsGeneral"]').click();
-    await expect(page.locator("#settingsGeneral")).toBeInViewport();
+    await page.locator('[data-settings-target="settingsAppearance"]').click();
+    await expect(page.locator("#settingsAppearance")).toBeInViewport();
     await page.locator('[data-theme-value="dark"]').click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.locator("#inspectorClose").click();
@@ -2828,6 +2832,8 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
       )
       .toBe(true);
     await page.locator("#settingsGeneral").scrollIntoViewIfNeeded();
+    await expect(page.locator("#languageOptions").getByRole("button").first()).toBeVisible();
+    await page.locator('[data-settings-target="settingsAppearance"]').click();
     await expect(page.locator('[data-theme-value="dark"]')).toBeVisible();
 
     await page.emulateMedia({

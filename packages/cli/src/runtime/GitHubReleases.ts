@@ -56,7 +56,7 @@ export function findReleaseAsset(release: Release, desktopArch?: string): Releas
       `CoBun-${version}-macOS-${desktopArch}.pkg`,
       `CoBun-${version}-macOS-${desktopArch}-preview.pkg`,
     ]
-    : [`cobun-${version}.tgz`];
+    : [`cobun-oven-cobun-${version}.tgz`, `cobun-${version}.tgz`];
   for (const name of names) {
     const asset = release.assets.find(candidate => candidate.name === name);
     const digest = asset?.digest?.match(sha256)?.[1];

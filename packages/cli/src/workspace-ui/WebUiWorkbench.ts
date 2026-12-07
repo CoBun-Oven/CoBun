@@ -14,13 +14,15 @@ export function renderWorkbench(
   }" aria-controls="workbench" aria-valuemin="0" aria-valuemax="100" aria-valuenow="54"></div>
         <header class="workbench-header">
           <div class="workbench-tabs" role="tablist" aria-label="${copy.details}">
-            <button class="inspector-tab" id="changesTab" type="button" role="tab" aria-selected="false" aria-controls="changesPanel" tabindex="-1">${copy.changes}<span class="workbench-tab-count" id="changesTabCount" hidden>0</span></button>
+            <button class="inspector-tab" id="changesTab" type="button" role="tab" aria-selected="false" aria-controls="changesPanel" tabindex="-1">${
+              t("Changes", "改动", "變動")
+            }<span class="workbench-tab-count" id="changesTabCount">0</span></button>
             <button class="inspector-tab" id="verificationTab" type="button" role="tab" aria-selected="false" aria-controls="verificationPanel" tabindex="-1">${
               t("Verify", "验证", "驗證")
-            }</button>
+            }<span class="workbench-tab-dot" id="verificationTabDot" aria-hidden="true"></span></button>
             <button class="inspector-tab" id="runTab" type="button" role="tab" aria-selected="false" aria-controls="runPanel" tabindex="-1">${
               t("Run", "运行", "執行")
-            }</button>
+            }<span class="workbench-tab-dot" id="runTabDot" aria-hidden="true"></span></button>
             <button class="inspector-tab" id="browserTab" type="button" role="tab" aria-selected="false" aria-controls="browserPreviewPanel" tabindex="-1">${
               t("Browser", "浏览器", "瀏覽器")
             }</button>
@@ -29,7 +31,7 @@ export function renderWorkbench(
             t("Expand", "展开", "展開")
           }" data-split-label="${t("Split view", "并排", "並排")}" title="${
             t("Expand / split workspace", "展开 / 并排工作区", "展開 / 並排工作區")
-          }">${renderUiIcon("panel")}<span id="browserPreviewFocusLabel">${
+          }"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" focusable="false"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><span id="browserPreviewFocusLabel">${
             t("Expand", "展开", "展開")
           }</span></button>
           <button type="button" class="icon-button workbench-hide-button" id="browserPreviewHide" aria-label="${
@@ -59,11 +61,6 @@ export function renderWorkbench(
 
       <div class="inspector-content" id="runContent">
         <section class="tab-panel" id="tasksPanel" role="tabpanel" aria-labelledby="tasksTab">
-          <header class="task-center-heading">
-            <span class="inspector-kicker">MISSION CONTROL</span>
-            <h3>${copy.taskCenter}</h3>
-            <p>${copy.taskCenterDescription}</p>
-          </header>
           <section class="task-overview" id="taskOverview"></section>
           <section class="task-actions" aria-labelledby="taskActionsTitle">
             <div class="section-heading"><h3 id="taskActionsTitle">${copy.taskActions}</h3></div>
@@ -79,7 +76,9 @@ export function renderWorkbench(
             </div>
           </section>
           <section class="detail-section review-launcher">
-            <div class="section-heading"><h3>${copy.reviewProject}</h3><span>READ ONLY</span></div>
+            <div class="section-heading"><h3>${copy.reviewProject}</h3><span>${
+              t("Read-only", "只读", "唯讀")
+            }</span></div>
             <p>${copy.reviewProjectBody}</p>
             <div class="review-preset-grid" id="reviewPresets">
               <button type="button" data-review-preset="comprehensive">${copy.reviewComprehensive}</button>
@@ -127,6 +126,9 @@ export function renderWorkbench(
             <summary>${copy.promptCache}<span id="cacheSummary">—</span></summary>
             <pre id="cache">—</pre>
           </details>
+          <section class="detail-section workbench-diagnostics-section">
+            <button class="secondary-button export-trace-button" id="exportTraceButton" type="button">${copy.exportTrace}</button>
+          </section>
         </section>
 
       </div>
@@ -148,7 +150,6 @@ export function renderWorkbench(
             <div class="section-heading"><h3>${copy.checkpoints}</h3><span id="checkpointCount">0</span></div>
             <div class="checkpoint-list" id="checkpointList"><p class="review-empty">—</p></div>
           </section>
-          <button class="secondary-button export-trace-button" id="exportTraceButton" type="button">${copy.exportTrace}</button>
         </section>
 
         <section class="tab-panel inspector-content" id="verificationPanel" role="tabpanel" aria-labelledby="verificationTab" hidden>

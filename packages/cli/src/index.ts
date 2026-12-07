@@ -4,7 +4,13 @@ import { initializeHttpTransport } from "@cobun-oven/core";
 import { Command, Option } from "commander";
 import picocolors from "picocolors";
 import { redactSecrets } from "@cobun-oven/shared";
-import { parseExecMaxTurns, readExecPrompt } from "./commands/execInput.js";
+import {
+  parseExecMaxTurns,
+  parseOutputFormat,
+  parseToolList,
+  readExecPrompt,
+} from "./commands/execInput.js";
+import { runLocalCodeReview } from "./commands/reviewRun.js";
 import { runLocalChat } from "./runtime/LocalChat.js";
 import { chatDirectory } from "./runtime/ChatWorkspace.js";
 import { runInit } from "./commands/init.js";
@@ -64,6 +70,10 @@ function addDaemonRemoteOptions(command: Command): Command {
     );
 }
 
+function collectRepeatableFlag(value: string, previous: string[] = []): string[] {
+  return [...previous, value];
+}
+
 function applyOutcomeExitCode(
   outcome: Awaited<ReturnType<typeof runAgent>>,
 ): void {
@@ -88,6 +98,35 @@ program
   )
   .option("--multi", "run in multi-agent planning/coding/review mode")
   .option("--direct", "run interactive REPL in direct console streaming mode")
+  .option("-c, --continue", "continue the most recent session in this workspace")
+  .option("--resume <session>", "resume an interactive session by ID or prefix")
+  .option("-p, --print", "run headlessly without entering the interactive TUI")
+  .option(
+    "--output-format <format>",
+    "headless output format: plain, json, or jsonl",
+    "plain",
+  )
+  .option(
+    "-o, --output-last-message <file>",
+    "write the final redacted assistant message to a workspace file",
+  )
+  .option("--max-turns <count>", "cap loop iterations for this invocation", parseExecMaxTurns)
+  .option(
+    "--allowed-tools <tools>",
+    "restrict active tools (comma-separated or repeatable)",
+    collectRepeatableFlag,
+  )
+  .option(
+    "--disallowed-tools <tools>",
+    "exclude specific tools (comma-separated or repeatable)",
+    collectRepeatableFlag,
+  )
+  .option(
+    "--rules <text>",
+    "append inline instructions for this run (repeatable)",
+    collectRepeatableFlag,
+  )
+  .option("-w, --worktree [name]", "run inside an isolated temporary git worktree")
   .action(async (task, options) => {
     const cwd = process.cwd();
     const overrides = createCliRunOverrides({
@@ -96,8 +135,53 @@ program
       direct: !!options.direct,
       fullAccess: !!options.yes,
     });
-    const outcome = await runAgent(cwd, task, overrides, !!options.multi, {
+    const outputFormat = parseOutputFormat(options.outputFormat);
+    const nonInteractive = Boolean(options.print || outputFormat !== "plain");
+    const effectiveTask = nonInteractive
+      ? await readExecPrompt(
+        task,
+        process.stdin,
+        Boolean(options.resume || options.continue),
+        true,
+      )
+      : task;
+    const outcome = await runAgent(cwd, effectiveTask, overrides, !!options.multi, {
       agentProfile: options.agentProfile,
+      continueLastSession: !!options.continue,
+      resumeSessionId: typeof options.resume === "string" ? options.resume : undefined,
+      nonInteractive,
+      outputFormat,
+      outputLastMessagePath: options.outputLastMessage,
+      maxTurns: options.maxTurns,
+      allowedTools: parseToolList(options.allowedTools),
+      disallowedTools: parseToolList(options.disallowedTools),
+      extraRules: options.rules,
+      worktree: options.worktree,
+    });
+    applyOutcomeExitCode(outcome);
+  });
+
+program
+  .command("resume [session]")
+  .description("resume the latest or specified workspace session")
+  .option("--provider <provider>", "specify model provider")
+  .option("--model <model>", "specify model name")
+  .option("--direct", "run interactive REPL in direct console streaming mode")
+  .option(
+    "--yes",
+    "enable unrestricted Full Access and approve every enabled tool action",
+  )
+  .action(async (session, options) => {
+    const cwd = process.cwd();
+    const overrides = createCliRunOverrides({
+      provider: options.provider,
+      model: options.model,
+      direct: !!options.direct,
+      fullAccess: !!options.yes,
+    });
+    const outcome = await runAgent(cwd, undefined, overrides, false, {
+      continueLastSession: !session,
+      resumeSessionId: typeof session === "string" ? session : undefined,
     });
     applyOutcomeExitCode(outcome);
   });
@@ -545,7 +629,33 @@ acpCommand
 
 const reviewCommand = program
   .command("review")
-  .description("inspect persisted review findings and dispositions");
+  .description("inspect persisted review findings and run local read-only AI code reviews");
+reviewCommand
+  .command("run")
+  .description(
+    "run a local read-only AI code review on staged, branch-diff, or working-tree changes",
+  )
+  .option("--staged", "review staged changes only")
+  .option("--base <ref>", "review diff from <ref>...HEAD")
+  .option("--provider <provider>", "specify model provider")
+  .option("--model <model>", "specify model name")
+  .option("--agent-profile <name>", "select a validated Agent Profile")
+  .option("--max-turns <count>", "cap reviewer loop iterations", parseExecMaxTurns)
+  .option("--save [name]", "save structured findings into .cobun/reviews/")
+  .option("--json", "print machine-readable JSON output")
+  .action(async (localOptions, command) => {
+    const options = { ...command.optsWithGlobals(), ...localOptions };
+    process.exitCode = await runLocalCodeReview(process.cwd(), {
+      staged: !!localOptions.staged,
+      base: localOptions.base,
+      provider: options.provider,
+      model: options.model,
+      agentProfile: options.agentProfile,
+      maxTurns: localOptions.maxTurns,
+      save: localOptions.save,
+      json: !!localOptions.json,
+    });
+  });
 reviewCommand
   .command("list")
   .description("list reviewer artifacts from the current project")
@@ -1260,7 +1370,7 @@ for (const action of ["cancel", "resume", "remove"] as const) {
 
 program
   .command("exec")
-  .description("run a task in non-interactive mode and stream events as JSONL")
+  .description("run a task in non-interactive mode and stream events or JSON")
   .argument("[prompt]", "task to execute (omit or use - to read a UTF-8 pipe)")
   .option("--max-turns <count>", "cap loop iterations for this invocation", parseExecMaxTurns)
   .option("--provider <provider>", "specify model provider")
@@ -1269,7 +1379,29 @@ program
     "--agent-profile <name>",
     "select a validated Agent Profile for this task",
   )
+  .option("-c, --continue", "continue the most recent session in this workspace")
   .option("--resume <session>", "continue a paused or interrupted task, or pass a new instruction")
+  .option("--output-format <format>", "output format: plain, json, or jsonl")
+  .option(
+    "-o, --output-last-message <file>",
+    "write the final redacted assistant message to a workspace file",
+  )
+  .option(
+    "--allowed-tools <tools>",
+    "restrict active tools (comma-separated or repeatable)",
+    collectRepeatableFlag,
+  )
+  .option(
+    "--disallowed-tools <tools>",
+    "exclude specific tools (comma-separated or repeatable)",
+    collectRepeatableFlag,
+  )
+  .option(
+    "--rules <text>",
+    "append inline instructions for this run (repeatable)",
+    collectRepeatableFlag,
+  )
+  .option("-w, --worktree [name]", "run inside an isolated temporary git worktree")
   .option("--jsonl", "output event logs in JSONL format")
   .action(async (prompt, localOptions, command) => {
     // Commander may store options shared with the root command on the parent
@@ -1281,15 +1413,30 @@ program
       model: options.model,
       fullAccess: !!options.yes,
     });
+    const outputFormat = options.jsonl
+      ? "jsonl"
+      : parseOutputFormat(localOptions.outputFormat ?? options.outputFormat);
     const outcome = await runAgent(
       cwd,
-      await readExecPrompt(prompt, process.stdin, Boolean(options.resume)),
+      await readExecPrompt(
+        prompt,
+        process.stdin,
+        Boolean(options.resume || options.continue),
+        true,
+      ),
       overrides,
       false,
       {
         nonInteractive: true,
         maxTurns: options.maxTurns,
-        jsonl: !!options.jsonl,
+        jsonl: outputFormat === "jsonl",
+        outputFormat,
+        outputLastMessagePath: localOptions.outputLastMessage ?? options.outputLastMessage,
+        allowedTools: parseToolList(localOptions.allowedTools ?? options.allowedTools),
+        disallowedTools: parseToolList(localOptions.disallowedTools ?? options.disallowedTools),
+        extraRules: localOptions.rules ?? options.rules,
+        worktree: localOptions.worktree ?? options.worktree,
+        continueLastSession: !!(localOptions.continue || options.continue),
         resumeSessionId: options.resume,
         agentProfile: options.agentProfile,
       },

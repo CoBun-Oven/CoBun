@@ -51,13 +51,14 @@ export class ContextPackBuilder {
   public async build(
     relevantFiles: Array<{ path: string; reason: string; readOnly?: boolean }>,
     userQuery?: string,
-    options: { maxTokens?: number; forcedSkills?: string[] } = {},
+    options: { maxTokens?: number; forcedSkills?: string[]; extraRules?: string[] } = {},
   ): Promise<ContextPack> {
     const projectIndexPromise = this.indexer.index();
     const projectInstructionsPromise = Promise.resolve(
       loadProjectInstructions(
         this.cwd,
         relevantFiles.map((file) => file.path),
+        { extraRules: options.extraRules },
       ),
     );
     const config = ConfigLoader.loadSync(this.cwd);

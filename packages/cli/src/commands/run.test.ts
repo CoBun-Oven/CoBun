@@ -6,6 +6,7 @@ import {
   nextCodePointIndex,
   parseMouseWheelDirection,
   previousCodePointIndex,
+  resolveRunToolFilters,
   shouldUseStoredProvider,
   shouldUseStoredModel,
   shouldUseStoredPermissionMode,
@@ -571,5 +572,26 @@ describe("input history search", () => {
     expect(
       findPreviousHistoryEntry(history, "missing", history.length),
     ).toBeNull();
+  });
+
+  it("intersects CLI allowedTools with profile allowlist and merges disallowedTools", () => {
+    expect(
+      resolveRunToolFilters(
+        ["read_file", "grep", "edit_file"],
+        ["bash"],
+        ["read_file", "grep", "apply_patch"],
+        ["write_file"],
+      ),
+    ).toEqual({
+      allowedTools: ["read_file", "grep"],
+      disallowedTools: ["bash", "write_file"],
+    });
+
+    expect(
+      resolveRunToolFilters(undefined, ["bash"], ["read_file"], undefined),
+    ).toEqual({
+      allowedTools: ["read_file"],
+      disallowedTools: ["bash"],
+    });
   });
 });

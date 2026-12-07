@@ -37,6 +37,7 @@ import {
   resolveSafePath,
 } from "@cobun-oven/shared";
 import { readCliVersion } from "./CliVersion.js";
+import { SessionOwnershipError } from "@cobun-oven/session";
 import { ensureSessionTitle } from "./SessionTitles.js";
 import { handleInputQueueCommand } from "./commands/InputQueueCommandHandler.js";
 import {
@@ -175,6 +176,10 @@ export class ReplController {
     },
     private agentProfile?: RegisteredAgentProfile,
     private modelOverride?: string,
+    private initialSession?: {
+      resumeSessionId?: string;
+      continueLastSession?: boolean;
+    },
   ) {}
 
   private handleTerminalAttachmentCommand(
@@ -451,9 +456,6 @@ export class ReplController {
       webUiOnly: this.webUiOnly !== undefined,
       accessibility: this.config.tui?.accessibility ?? "standard",
     });
-    this.autocompleteServer = this.config.autocomplete?.enabled
-      ? this.startAutocompleteServer()
-      : null;
 
     const tui = new FullscreenTui(
       this.cwd,
@@ -537,7 +539,11 @@ export class ReplController {
     };
 
     let resumeSessionId: string | undefined;
-    if (localState.lastSessionId) {
+    if (this.initialSession?.resumeSessionId) {
+      resumeSessionId = this.initialSession.resumeSessionId;
+    } else if (this.initialSession?.continueLastSession && localState.lastSessionId) {
+      resumeSessionId = localState.lastSessionId;
+    } else if (localState.lastSessionId) {
       if (this.webUiOnly) {
         resumeSessionId = localState.lastSessionId;
       } else {
@@ -550,30 +556,46 @@ export class ReplController {
       }
     }
 
-    const loop = AgentLoop.initialize(
-      this.cwd,
-      this.config,
-      this.providerInstance,
-      "REPL Interactive Shell Started",
-      tuiInteraction,
-      {
-        toolRegistry: process.platform === "darwin" ? createBrowserToolRegistry() : undefined,
-        disableStatusBar: useFullscreenTui || screenReaderMode,
-        sessionId: resumeSessionId,
-        // Full Access is an explicit request for uninterrupted autonomous work.
-        // Budget, cancellation, progress, and the configured hard ceiling remain.
-        autoContinueRunaway: isFullAccessEnabled(this.config),
-        thinkingEffort: this.agentProfile?.effort,
-        allowedTools: this.agentProfile?.allowedTools,
-        disallowedTools: this.agentProfile?.disallowedTools,
-        forcedSkills: this.agentProfile?.skills,
-        memoryMode: this.agentProfile?.memory,
-        systemPromptOverride: this.agentProfile?.systemPrompt,
-        modelOverride: this.modelOverride ?? this.agentProfile?.model,
-        profileHooks: this.agentProfile?.hooks,
-        mcpServers: this.agentProfile?.mcpServers,
-      },
-    );
+    const initLoop = (sessionId: string | undefined) =>
+      AgentLoop.initialize(
+        this.cwd,
+        this.config,
+        this.providerInstance,
+        "REPL Interactive Shell Started",
+        tuiInteraction,
+        {
+          toolRegistry: process.platform === "darwin" ? createBrowserToolRegistry() : undefined,
+          disableStatusBar: useFullscreenTui || screenReaderMode,
+          sessionId,
+          // Full Access is an explicit request for uninterrupted autonomous work.
+          // Budget, cancellation, progress, and the configured hard ceiling remain.
+          autoContinueRunaway: isFullAccessEnabled(this.config),
+          thinkingEffort: this.agentProfile?.effort,
+          allowedTools: this.agentProfile?.allowedTools,
+          disallowedTools: this.agentProfile?.disallowedTools,
+          forcedSkills: this.agentProfile?.skills,
+          memoryMode: this.agentProfile?.memory,
+          systemPromptOverride: this.agentProfile?.systemPrompt,
+          modelOverride: this.modelOverride ?? this.agentProfile?.model,
+          profileHooks: this.agentProfile?.hooks,
+          mcpServers: this.agentProfile?.mcpServers,
+        },
+      );
+
+    let loop!: AgentLoop;
+    try {
+      loop = initLoop(resumeSessionId);
+    } catch (error) {
+      if (this.webUiOnly && resumeSessionId && error instanceof SessionOwnershipError) {
+        const message = this.config.language !== "en"
+          ? `⚠️ 上次会话 ${resumeSessionId} 正被其他窗口占用，已为当前 Task 窗口开启新会话。`
+          : `⚠️ Previous session ${resumeSessionId} is open elsewhere; starting a fresh session.`;
+        tuiInteraction.showText(terminalColors.yellow(message));
+        loop = initLoop(undefined);
+      } else {
+        throw error;
+      }
+    }
 
     tui.setActiveInputHandler((submitted) => {
       try {
@@ -878,6 +900,9 @@ export class ReplController {
       this.agentProfile,
     );
 
+    this.autocompleteServer = this.config.autocomplete?.enabled
+      ? this.startAutocompleteServer()
+      : null;
     screenReaderOutputGuard?.start();
     try {
       if (this.webUiOnly) {
@@ -895,12 +920,25 @@ export class ReplController {
           throw new Error("CoBun Web UI could not be started.");
         }
         let resolveSignal: (() => void) | undefined;
+        let hostWatcher: ReturnType<typeof setInterval> | undefined;
         const signal = new Promise<void>((resolveStop) => {
           resolveSignal = resolveStop;
           process.once("SIGINT", resolveStop);
           process.once("SIGTERM", resolveStop);
+          const hostPid = Number.parseInt(process.env.COBUN_DESKTOP_HOST_PID || "", 10);
+          if (Number.isInteger(hostPid) && hostPid > 1 && hostPid !== process.pid) {
+            hostWatcher = setInterval(() => {
+              try {
+                process.kill(hostPid, 0);
+              } catch (err) {
+                if ((err as NodeJS.ErrnoException)?.code === "ESRCH") resolveStop();
+              }
+            }, 3000);
+            hostWatcher.unref();
+          }
         });
         await Promise.race([signal, projectHandoff]);
+        if (hostWatcher) clearInterval(hostWatcher);
         if (resolveSignal) {
           process.off("SIGINT", resolveSignal);
           process.off("SIGTERM", resolveSignal);

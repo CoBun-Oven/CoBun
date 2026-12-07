@@ -200,6 +200,7 @@ interface OpenAIChatRequestBody {
   messages: OpenAIRequestMessage[];
   stream: boolean;
   user_id?: string;
+  prompt_cache_key?: string;
   max_tokens?: number;
   max_completion_tokens?: number;
   reasoning_effort?: string;
@@ -733,6 +734,17 @@ export class OpenAICompatibleProvider implements ModelProvider {
       body.user_id = input.userId;
     } else {
       delete body.user_id;
+    }
+
+    if (this.id === "openai" && !isOfficialDeepSeek) {
+      const cacheKey = (input.promptCacheKey || input.userId)?.trim();
+      if (cacheKey) {
+        body.prompt_cache_key = cacheKey.slice(0, 64);
+      } else {
+        delete body.prompt_cache_key;
+      }
+    } else {
+      delete body.prompt_cache_key;
     }
 
     if (isOpenAIReasoner) {

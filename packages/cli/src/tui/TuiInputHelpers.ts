@@ -1,4 +1,5 @@
 import type { PromptOption } from "@cobun-oven/tui";
+import { extractTrailingAtMention } from "../runtime/AtFileMentions.js";
 import { stripAnsiCodes } from "./TerminalText.js";
 
 /** Returns the UTF-16 index immediately before the previous Unicode code point. */
@@ -55,9 +56,16 @@ export function selectActiveSlashSuggestion(
   matches: string[],
   activeIndex: number,
 ): string {
-  if (!input.startsWith("/") || matches.length === 0) return input;
+  if (matches.length === 0) return input;
   const idx = Math.min(Math.max(0, activeIndex), matches.length - 1);
-  return matches[idx] || input;
+  const chosen = matches[idx];
+  if (!chosen) return input;
+  if (input.startsWith("/")) return chosen;
+  const mention = extractTrailingAtMention(input);
+  if (mention && chosen.startsWith("@")) {
+    return `${input.slice(0, mention.start)}${chosen} `;
+  }
+  return input;
 }
 
 export function getSlashSuggestionFooterText(

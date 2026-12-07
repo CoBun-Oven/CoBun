@@ -5,6 +5,7 @@ import { renderWorkflowForm } from "./WebUiWorkflowForm.js";
 
 type SettingsPane =
   | "settingsGeneral"
+  | "settingsAppearance"
   | "settingsModels"
   | "settingsSecurity"
   | "settingsCapabilities"
@@ -12,7 +13,9 @@ type SettingsPane =
 
 const paneIcons: Record<SettingsPane, string> = {
   settingsGeneral:
-    '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+    '<circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v2.2m0 14.6v2.2M5.28 5.28l1.56 1.56m10.32 10.32 1.56 1.56M2.5 12h2.2m14.6 0h2.2M6.84 17.16l-1.56 1.56M18.72 5.28l-1.56 1.56"/>',
+  settingsAppearance:
+    '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/>',
   settingsModels: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z M12 12 4 7.5M12 12l8-4.5M12 12v9"/>',
   settingsSecurity: '<path d="M12 3 5 6v6c0 5 3.5 8 7 9 3.5-1 7-4 7-9V6l-7-3Z"/>',
   settingsCapabilities:
@@ -29,7 +32,8 @@ export function renderWebUiSettings(
   t: (en: string, zh: string, tw: string) => string,
 ): string {
   const titles: Record<SettingsPane, string> = {
-    settingsGeneral: t("General & Appearance", "通用与外观", "一般與外觀"),
+    settingsGeneral: t("General", "通用", "一般"),
+    settingsAppearance: t("Appearance", "外观", "外觀"),
     settingsModels: t("Models & Reasoning", "模型与推理", "模型與推理"),
     settingsSecurity: t("Sandbox & Security", "沙箱与安全", "沙箱與安全"),
     settingsCapabilities: t("Skills & MCP", "Skills 与 MCP", "Skills 與 MCP"),
@@ -86,8 +90,8 @@ export function renderWebUiSettings(
     }</section>`
     : "";
 
-  const general = card(
-    t("Appearance", "界面外观", "介面外觀"),
+  const appearance = card(
+    t("Theme & Surface", "主题与界面", "主題與介面"),
     row(
       t("Theme", "主题色温", "主題色溫"),
       t(
@@ -115,7 +119,9 @@ export function renderWebUiSettings(
         ),
       badge(desktop ? "macOS" : t("Browser", "浏览器", "瀏覽器")),
     ),
-  ) + card(
+  );
+
+  const general = card(
     t("Language & Interaction", "语言与交互", "語言與互動"),
     row(
       copy.language,
@@ -376,6 +382,7 @@ export function renderWebUiSettings(
 
   const panes: Record<SettingsPane, string> = {
     settingsGeneral: general,
+    settingsAppearance: appearance,
     settingsModels: models,
     settingsSecurity: security,
     settingsCapabilities: extensions,

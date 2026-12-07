@@ -25,6 +25,17 @@ export function renderReviewResults(
   get("verificationResultButton").hidden = !verification.length;
   get("resultVerification").textContent = summarize(verification, t);
   get("verificationCount").textContent = String(verification.length);
+  const verificationTabDot = document.getElementById("verificationTabDot");
+  if (verificationTabDot) {
+    verificationTabDot.className = "workbench-tab-dot"
+      + (verification.some((check) => check.success === false)
+        ? " is-error"
+        : verification.length && verification.every((check) => check.success === true)
+        ? " is-done"
+        : verification.length
+        ? " is-pending"
+        : "");
+  }
   get("verificationList").replaceChildren();
   if (!verification.length) {
     const empty = document.createElement("p");

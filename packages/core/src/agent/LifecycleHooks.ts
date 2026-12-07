@@ -41,6 +41,9 @@ export interface SelectedLifecycleHook extends LifecycleHookCommand {
 export interface LifecycleHookExecutionResult {
   ok: boolean;
   output: string;
+  exitCode?: number;
+  decision?: "allow" | "block";
+  additionalContext?: string;
 }
 
 /** Extension hooks retain required isolation; Full Access disables it only for project hooks. */
@@ -66,6 +69,7 @@ export interface ExecuteLifecycleHooksOptions {
 const WRITE_TOOLS = new Set([
   "write_file",
   "edit_file",
+  "apply_patch",
   "replace_file_content",
   "multi_replace_file_content",
 ]);
@@ -150,12 +154,13 @@ export function buildLifecycleHookEnvironment(
 /** Execute selected hooks sequentially so blocking order stays deterministic. */
 export async function executeLifecycleHooks(
   options: ExecuteLifecycleHooksOptions,
-): Promise<{ ok: boolean; output?: string }> {
+): Promise<{ ok: boolean; output?: string; additionalContext?: string }> {
   const hooks = selectLifecycleHooks(
     options.hooks,
     options.event,
     options.context,
   );
+  const contexts: string[] = [];
   for (const hook of hooks) {
     const hookId = `hook_${randomUUID()}`;
     const startedAt = Date.now();
@@ -170,6 +175,9 @@ export async function executeLifecycleHooks(
       buildLifecycleHookEnvironment(options.event, options.context),
     );
     if (result.ok) {
+      if (result.additionalContext?.trim()) {
+        contexts.push(result.additionalContext.trim());
+      }
       eventBus.emitEvent("hook_completed", {
         hookId,
         event: options.event,
@@ -181,7 +189,10 @@ export async function executeLifecycleHooks(
       continue;
     }
 
-    const action = hook.onFailure === "block"
+    const hardBlocked = result.exitCode === 2
+      || result.decision === "block"
+      || hook.onFailure === "block";
+    const action = hardBlocked
       ? "blocked"
       : hook.onFailure === "ignore"
       ? "ignored"
@@ -194,7 +205,7 @@ export async function executeLifecycleHooks(
       action,
       error: result.output,
     });
-    if (hook.onFailure === "block") {
+    if (hardBlocked) {
       options.report(`✖ ${options.event} hook blocked: ${result.output}`);
       return { ok: false, output: result.output };
     }
@@ -202,7 +213,9 @@ export async function executeLifecycleHooks(
       options.report(`⚠️ ${options.event} hook warning: ${result.output}`);
     }
   }
-  return { ok: true };
+  return contexts.length > 0
+    ? { ok: true, additionalContext: contexts.join("\n") }
+    : { ok: true };
 }
 
 /** Merge profile hooks before global hooks without mutating either layer. */

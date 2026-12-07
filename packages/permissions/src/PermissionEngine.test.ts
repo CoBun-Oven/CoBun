@@ -514,3 +514,82 @@ describe("bash path-boundary and protected-path enforcement", () => {
     );
   });
 });
+
+describe("apply_patch multi-path inspection", () => {
+  const workspaceRoot = "/workspace/project";
+  const patchSafe = [
+    "*** Begin Patch",
+    "*** Update File: src/index.ts",
+    "@@",
+    "-const a = 1;",
+    "+const a = 2;",
+    "*** Add File: src/new.ts",
+    "+export const ok = true;",
+    "*** End Patch",
+  ].join("\n");
+
+  const patchProtected = [
+    "*** Begin Patch",
+    "*** Update File: src/index.ts",
+    "@@",
+    "-const a = 1;",
+    "+const a = 2;",
+    "*** Update File: .env",
+    "@@",
+    "-API_KEY=old",
+    "+API_KEY=new",
+    "*** End Patch",
+  ].join("\n");
+
+  const patchEscape = [
+    "*** Begin Patch",
+    "*** Update File: ../outside.ts",
+    "@@",
+    "-export {};",
+    "+export const hacked = true;",
+    "*** End Patch",
+  ].join("\n");
+
+  it("treats safe apply_patch payloads as write operations across modes", () => {
+    expect(
+      new PermissionEngine(mockConfig("strict"), workspaceRoot).evaluate(
+        "apply_patch",
+        { patch: patchSafe },
+      ),
+    ).toMatchObject({ action: "ask", risk: "write" });
+
+    const autoCfg = mockConfig("auto");
+    autoCfg.permissions.requireApprovalForWrite = false;
+    expect(
+      new PermissionEngine(autoCfg, workspaceRoot).evaluate(
+        "apply_patch",
+        { patch: patchSafe },
+      ),
+    ).toMatchObject({ action: "allow", risk: "write" });
+
+    expect(
+      new PermissionEngine(mockConfig("plan"), workspaceRoot).evaluate(
+        "apply_patch",
+        { patch: patchSafe },
+      ),
+    ).toMatchObject({ action: "deny", risk: "write" });
+  });
+
+  it("blocks protected paths and workspace escapes in any patch hunk under strict mode", () => {
+    const strict = new PermissionEngine(mockConfig("strict"), workspaceRoot);
+    const auto = new PermissionEngine(mockConfig("auto"), workspaceRoot);
+
+    expect(strict.evaluate("apply_patch", { patch: patchProtected }).action).toBe(
+      "deny",
+    );
+    expect(auto.evaluate("apply_patch", { patch: patchProtected }).action).toBe(
+      "ask",
+    );
+    expect(strict.evaluate("apply_patch", { patch: patchEscape }).action).toBe(
+      "deny",
+    );
+    expect(auto.evaluate("apply_patch", { patch: patchEscape }).action).toBe(
+      "ask",
+    );
+  });
+});

@@ -123,6 +123,8 @@ export interface ModelChatInput {
   stopSequences?: string[];
   abortSignal?: AbortSignal;
   userId?: string;
+  /** Optional sticky cache routing key (e.g. OpenAI prompt_cache_key, max 64 chars). */
+  promptCacheKey?: string;
   /** Optional caller-owned retry budget. Providers retain their defaults when omitted. */
   retryBudget?: number;
 }

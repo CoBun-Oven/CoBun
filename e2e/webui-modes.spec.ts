@@ -1,5 +1,9 @@
 import { chatDirectory } from "../packages/cli/src/runtime/ChatWorkspace.js";
-import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
+import {
+  startCoBunWebUi,
+  stopCoBunWebUi,
+  updateCoBunWebUiOptions,
+} from "../packages/cli/src/runtime/webui/WebUiServer.js";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
 import { expect, test } from "./screenshot-fixture.js";
 
@@ -41,14 +45,33 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
 
       await revealSidebar();
       await page.locator("#taskMode").click();
-      await expect(page.getByRole("heading", { name: "Start with a folder" })).toBeVisible();
-      await expect(prompt).toBeHidden();
+      await expect(page.locator("#taskOvenScene")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
+      await expect(page.locator("#taskLanding")).toBeHidden();
+      await expect(prompt).toBeVisible();
+      await expect(prompt).toBeEnabled();
+      await expect(page.locator("#taskWorkspaceTrigger")).toContainText("Work without a project");
       if (viewport.width > 900) {
+        const toolbarMetrics = await page.evaluate(() => {
+          const composer = document.querySelector("#emptyComposerSlot .composer");
+          const send = document.getElementById("sendButton")?.getBoundingClientRect();
+          const search = document.getElementById("searchToggle")?.getBoundingClientRect();
+          return {
+            scrollWidth: composer?.scrollWidth ?? 0,
+            clientWidth: composer?.clientWidth ?? 0,
+            verticalDelta: send && search
+              ? Math.abs((send.top + send.height / 2) - (search.top + search.height / 2))
+              : 999,
+          };
+        });
+        expect(toolbarMetrics.scrollWidth).toBeLessThanOrEqual(toolbarMetrics.clientWidth);
+        expect(toolbarMetrics.verticalDelta).toBeLessThanOrEqual(6);
         await page.emulateMedia({ colorScheme: "dark" });
         await page.screenshot({ path: testInfo.outputPath("task-dark.png") });
       }
 
-      await page.locator("#openTaskFolder").click();
+      await page.locator("#taskWorkspaceTrigger").click();
+      await page.locator("#taskWorkspaceOpenFolder").click();
       await page.locator("#projectDialogBrowse").click();
       await expect(page.locator("#projectPathInput")).toHaveValue("/fixture/CoBun project");
       await page.locator("#projectDialogCancel").click();
@@ -172,8 +195,10 @@ test("applies the saved startup view and specimen motion preference", async ({ p
     await expect(motion).not.toBeChecked();
     await page.locator('[data-startup-view="task"]').click();
     await page.reload();
-    await expect(page.locator("#taskLanding")).toBeVisible();
+    await expect(page.locator("#taskOvenScene")).toBeVisible();
+    await expect(page.locator("#taskLanding")).toBeHidden();
     await expect(page.locator("#taskMode")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#taskWorkspaceTrigger")).toBeVisible();
 
     await page.keyboard.press("Control+,");
     await expect(motion).not.toBeChecked();
@@ -185,4 +210,138 @@ test("applies the saved startup view and specimen motion preference", async ({ p
   } finally {
     await stopCoBunWebUi();
   }
+});
+
+test.describe("desktop task workbench layout", () => {
+  test.use({ userAgent: "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 CoBunDesktop/1" });
+
+  test("keeps right workbench closed by default and composer toolbar single-row at 1120px", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1120, height: 760 });
+    const handle = await startCoBunWebUi({
+      cwd: process.cwd(),
+      config: { ...DEFAULT_CONFIG, language: "zh" },
+      port: 0,
+      open: false,
+      loop: {
+        getHistory: () => [],
+        getSessionId: () => "task-desktop-preview",
+      },
+      submitPrompt: async () => ({ ok: true }),
+    });
+
+    try {
+      await page.goto(handle.url);
+      await expect(page.locator("#appShell")).toHaveClass(/is-connected/);
+      await expect(page.locator("body")).toHaveAttribute("data-mode", "task");
+      await expect(page.locator("body")).toHaveAttribute("data-desktop", "true");
+      await expect(page.locator("#workbench")).toBeHidden();
+
+      await page.locator("#tasksButton").click();
+      await expect(page.locator("#workbench")).toBeVisible();
+      await expect(page.locator("#runTab")).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator("#runPanel")).toBeVisible();
+      await expect(page.locator("#changesPanel")).toBeHidden();
+      await expect(page.locator("#verificationPanel")).toBeHidden();
+      await expect(page.locator("#changesTabCount")).toHaveText("0");
+
+      const metrics = await page.evaluate(() => {
+        const composer = document.querySelector("#emptyComposerSlot .composer");
+        const search = document.getElementById("searchToggle")?.getBoundingClientRect();
+        const context = document.getElementById("contextPickerButton")?.getBoundingClientRect();
+        const perm = document.getElementById("permissionSelectTrigger")?.getBoundingClientRect();
+        const send = document.getElementById("sendButton")?.getBoundingClientRect();
+        const wb = document.getElementById("workbench")?.getBoundingClientRect();
+        return {
+          docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+          composerOverflow: (composer?.scrollWidth ?? 0) - (composer?.clientWidth ?? 0),
+          wbWidth: wb?.width ?? 0,
+          deltas: [search, context, perm].map((rect) =>
+            rect && send
+              ? Math.abs((rect.top + rect.height / 2) - (send.top + send.height / 2))
+              : 999
+          ),
+        };
+      });
+      expect(metrics.docOverflow).toBeLessThanOrEqual(0);
+      expect(metrics.composerOverflow).toBeLessThanOrEqual(0);
+      expect(metrics.wbWidth).toBeGreaterThanOrEqual(320);
+      expect(metrics.wbWidth).toBeLessThanOrEqual(380);
+      for (const delta of metrics.deltas) {
+        expect(delta).toBeLessThanOrEqual(6);
+      }
+
+      await page.screenshot({ path: testInfo.outputPath("desktop-task-light.png") });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      await page.screenshot({ path: testInfo.outputPath("desktop-task-dark.png") });
+    } finally {
+      await stopCoBunWebUi();
+    }
+  });
+
+  test("restores project header and controls without auto-opening workbench after Task -> Chat -> Task switch", async ({ page }) => {
+    await page.setViewportSize({ width: 1320, height: 820 });
+    const config = { ...DEFAULT_CONFIG, language: "en" as const };
+    const taskLoop = {
+      getHistory: () => [],
+      getSessionId: () => "task-roundtrip",
+      getSessions: () => [
+        { id: "task-roundtrip", title: "Untitled chat 2", updatedAt: new Date().toISOString() },
+      ],
+    };
+    const chatLoop = {
+      getHistory: () => [],
+      getSessionId: () => "chat-roundtrip",
+      getSessions: () => [
+        { id: "chat-roundtrip", title: "General chat", updatedAt: new Date().toISOString() },
+      ],
+    };
+    const switchWorkspaceMode = async (mode: "chat" | "task") => {
+      updateCoBunWebUiOptions({
+        cwd: mode === "chat" ? chatDirectory() : process.cwd(),
+        workspaceMode: mode,
+        config,
+        loop: mode === "chat" ? chatLoop : taskLoop,
+        switchWorkspaceMode,
+      });
+      return { ok: true };
+    };
+    const handle = await startCoBunWebUi({
+      cwd: process.cwd(),
+      workspaceMode: "task",
+      config,
+      port: 0,
+      open: false,
+      loop: taskLoop,
+      switchWorkspaceMode,
+    });
+    try {
+      await page.goto(handle.url);
+      await expect(page.locator("#appShell")).toHaveClass(/is-connected/);
+      await expect(page.locator("#workbench")).toBeHidden();
+
+      await page.locator("#tasksButton").click();
+      await expect(page.locator("#workbench")).toBeVisible();
+
+      await page.locator("#chatMode").click();
+      await expect(page.locator("body")).toHaveAttribute("data-mode", "chat");
+      await expect(page.locator("#workbench")).toBeHidden();
+      await expect(page.locator("#recentSessions")).toContainText("General chat");
+
+      await page.locator("#taskMode").click();
+      await expect(page.locator("body")).toHaveAttribute("data-mode", "task");
+      await expect(page.locator("body")).not.toHaveClass(/task-no-project/);
+      await expect(page.locator("#workbench")).toBeHidden();
+      await expect(page.locator("#workspacePath")).toContainText("CoBun");
+      await expect(page.locator("#contextPickerButton")).toBeVisible();
+      await expect(page.locator("#permissionSelectTrigger")).toBeVisible();
+
+      await page.locator("#tasksButton").click();
+      await expect(page.locator("#workbench")).toBeVisible();
+    } finally {
+      await stopCoBunWebUi();
+    }
+  });
 });

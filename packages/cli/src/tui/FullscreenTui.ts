@@ -1,5 +1,6 @@
 import { dataPath } from "@cobun-oven/shared";
 import { getActiveSlashMatches, getSlashMatchHint } from "./TuiSlashCompletion.js";
+import { extractTrailingAtMention } from "../runtime/AtFileMentions.js";
 import { formatSystemStatusLine, formatSystemLinesForDisplay } from "./TuiSystemStatusView.js";
 import { join } from "path";
 import { homedir } from "os";
@@ -1473,6 +1474,13 @@ export class FullscreenTui {
           }
 
           if (key && (key.name === "return" || key.name === "enter")) {
+            if (!this.inputBuffer.startsWith("/") && extractTrailingAtMention(this.inputBuffer)) {
+              const accepted = this.acceptActiveSlashSuggestion();
+              if (accepted) {
+                this.render();
+                return;
+              }
+            }
             const submitted = this.acceptActiveSlashSuggestion() || this.inputBuffer;
             this.historySearchQuery = null;
 
@@ -1602,14 +1610,12 @@ export class FullscreenTui {
 
           if (key && key.name === "up") {
             this.historySearchQuery = null;
-            if (this.inputBuffer.startsWith("/")) {
-              const matches = this.getActiveMatches();
-              if (matches.length > 0) {
-                this.activeCommandIndex = (this.activeCommandIndex - 1 + matches.length)
-                  % matches.length;
-                this.render();
-                return;
-              }
+            const matches = this.getActiveMatches();
+            if (matches.length > 0) {
+              this.activeCommandIndex = (this.activeCommandIndex - 1 + matches.length)
+                % matches.length;
+              this.render();
+              return;
             }
             if (this.inputHistory.length > 0) {
               if (this.historyIndex === -1) {
@@ -1628,13 +1634,11 @@ export class FullscreenTui {
 
           if (key && key.name === "down") {
             this.historySearchQuery = null;
-            if (this.inputBuffer.startsWith("/")) {
-              const matches = this.getActiveMatches();
-              if (matches.length > 0) {
-                this.activeCommandIndex = (this.activeCommandIndex + 1) % matches.length;
-                this.render();
-                return;
-              }
+            const matches = this.getActiveMatches();
+            if (matches.length > 0) {
+              this.activeCommandIndex = (this.activeCommandIndex + 1) % matches.length;
+              this.render();
+              return;
             }
             if (this.historyIndex !== -1) {
               if (this.historyIndex < this.inputHistory.length - 1) {
@@ -1683,12 +1687,10 @@ export class FullscreenTui {
 
           if (key && key.name === "tab") {
             this.historySearchQuery = null;
-            if (this.inputBuffer.startsWith("/")) {
-              const accepted = this.acceptActiveSlashSuggestion();
-              if (accepted) {
-                this.render();
-                return;
-              }
+            const accepted = this.acceptActiveSlashSuggestion();
+            if (accepted) {
+              this.render();
+              return;
             }
             const sug = this.getSuggestion();
             if (sug) {

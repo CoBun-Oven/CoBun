@@ -20,6 +20,8 @@ export interface ChatTurn {
   system?: string;
   tools?: readonly ChatTool[];
   signal: AbortSignal;
+  userId?: string;
+  promptCacheKey?: string;
   onText(text: string): void;
   onUsage?(usage: TokenUsage): void;
 }
@@ -46,14 +48,17 @@ async function runTool(
       type: "tool_result",
       toolResult: { toolCallId: call.id, name: call.name, content, isError: false },
     };
-  } catch {
+  } catch (error) {
     signal.throwIfAborted();
+    const detail = error instanceof Error && error.message.trim()
+      ? error.message.trim().slice(0, 500)
+      : "The requested tool could not run.";
     return {
       type: "tool_result",
       toolResult: {
         toolCallId: call.id,
         name: call.name,
-        content: "The requested tool could not run.",
+        content: detail,
         isError: true,
       },
     };
@@ -77,6 +82,8 @@ export async function runChatTurn(turn: ChatTurn): Promise<void> {
       messages: [...messages],
       tools: round < MAX_TOOL_ROUNDS ? definitions : [],
       abortSignal: turn.signal,
+      ...(turn.userId ? { userId: turn.userId } : {}),
+      ...(turn.promptCacheKey ? { promptCacheKey: turn.promptCacheKey } : {}),
       stream: true,
     })) {
       turn.signal.throwIfAborted();

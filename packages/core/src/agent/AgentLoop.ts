@@ -57,6 +57,7 @@ import {
   type QueuedAgentInput,
 } from "@cobun-oven/session";
 import {
+  extractApplyPatchPaths,
   type BackgroundTaskRuntime,
   type BackgroundTaskSnapshot,
   type CoBunTool,
@@ -872,7 +873,9 @@ export class AgentLoop {
 
     try {
       if (isNewSession) {
-        const initPack = await this.contextBuilder.build([]);
+        const initPack = await this.contextBuilder.build([], undefined, {
+          extraRules: this.options?.extraRules,
+        });
         this.interaction.showText(
           `● Workspace profiles: ${
             initPack.projectIndex.detectedLanguages.join(", ")
@@ -1042,7 +1045,8 @@ export class AgentLoop {
                 (block) =>
                   block.type === "tool_call"
                   && (block.toolCall.name === "write_file"
-                    || block.toolCall.name === "edit_file"),
+                    || block.toolCall.name === "edit_file"
+                    || block.toolCall.name === "apply_patch"),
               )
               : []
           );
@@ -1121,6 +1125,7 @@ export class AgentLoop {
                 ),
               ),
               forcedSkills: this.options?.forcedSkills,
+              extraRules: this.options?.extraRules,
             },
           );
           this.reportSkillContext(this.cachedContextPack);
@@ -1252,6 +1257,9 @@ export class AgentLoop {
           stream: true,
           maxTokens: this.getContextWindowStatus(activeModel).reservedOutputTokens,
           userId: this.userId,
+          promptCacheKey: `cobun:${cacheSlab.hash.slice(0, 16)}:${
+            this.state.sessionId.slice(0, 24)
+          }`,
           abortSignal: this.abortController.signal,
           // The Agent owns the retry budget and fallback policy. Prevent a
           // provider transport from nesting its own retries inside the loop.
@@ -2151,27 +2159,33 @@ ${errLog}`;
             if (
               tc.name === "write_file"
               || tc.name === "edit_file"
+              || tc.name === "apply_patch"
               || tc.name === "replace_file_content"
               || tc.name === "multi_replace_file_content"
             ) {
-              const targetPath = firstStringValue(
-                evalArgsRecord.path,
-                evalArgsRecord.TargetFile,
-                evalArgsRecord.filePath,
-                evalArgsRecord.file,
-              );
-              if (targetPath && !isFullAccessEnabled(this.config)) {
-                const relPath = path
-                  .relative(this.cwd, path.resolve(this.cwd, targetPath))
-                  .replace(/\\/g, "/");
-                const foundFile = this.state.relevantFiles.find(
-                  (f) => f.path === relPath,
-                );
-                if (foundFile && foundFile.readOnly) {
+              const candidatePaths = tc.name === "apply_patch"
+                ? extractApplyPatchPaths(firstStringValue(evalArgsRecord.patch) ?? "")
+                : [
+                  firstStringValue(
+                    evalArgsRecord.path,
+                    evalArgsRecord.TargetFile,
+                    evalArgsRecord.filePath,
+                    evalArgsRecord.file,
+                  ),
+                ].filter((p): p is string => Boolean(p));
+              if (candidatePaths.length > 0 && !isFullAccessEnabled(this.config)) {
+                const blockedReadOnly = candidatePaths
+                  .map((p) =>
+                    path.relative(this.cwd, path.resolve(this.cwd, p)).replace(/\\/g, "/")
+                  )
+                  .find((relPath) =>
+                    this.state.relevantFiles.find((f) => f.path === relPath)?.readOnly
+                  );
+                if (blockedReadOnly) {
                   decision = {
                     action: "deny",
                     reason:
-                      `File "${relPath}" is marked as READ-ONLY reference and cannot be modified.`,
+                      `File "${blockedReadOnly}" is marked as READ-ONLY reference and cannot be modified.`,
                     risk: "write",
                   };
                 }
@@ -2916,7 +2930,21 @@ ${errLog}`;
               if (targetPath && workspaceTargetPath) {
                 this.addRelevantFile(targetPath, `Modified by ${tc.name}`);
               }
-              if (tc.name === "write_file" || tc.name === "edit_file") {
+              if (tc.name === "apply_patch") {
+                for (const patchedPath of extractApplyPatchPaths(
+                  firstStringValue(evalArgsRecord.patch) ?? "",
+                )) {
+                  try {
+                    resolveSafePath(this.cwd, patchedPath);
+                    this.addRelevantFile(patchedPath, "Modified by apply_patch");
+                  } catch {
+                    // Ignore paths outside workspace boundary unless valid.
+                  }
+                }
+              }
+              if (
+                tc.name === "write_file" || tc.name === "edit_file" || tc.name === "apply_patch"
+              ) {
                 this.contextBuilder.invalidateCodebaseRetrieval();
                 void this.contextBuilder
                   .warmCodebaseRetrieval()
@@ -3579,6 +3607,21 @@ ${errLog}`;
     return this.state.history;
   }
 
+  /** Return concatenated text from the most recent assistant message, if any. */
+  public getLastAssistantText(): string {
+    for (let i = this.state.history.length - 1; i >= 0; i--) {
+      const msg = this.state.history[i];
+      if (msg?.role !== "assistant") continue;
+      const text = msg.content
+        .filter((block) => block.type === "text")
+        .map((block) => (block.type === "text" ? block.text : ""))
+        .join("\n")
+        .trim();
+      if (text) return text;
+    }
+    return "";
+  }
+
   public getRelevantFiles(): Array<{ path: string; reason: string }> {
     return this.state.relevantFiles;
   }
@@ -3717,6 +3760,31 @@ ${errLog}`;
     this.unknownPricingModels.clear();
     this.sessionManager.saveHistory(this.state.history);
     return session.id;
+  }
+
+  /** Branch the active conversation into a fresh durable session retaining history and active context files. */
+  public forkSession(
+    title?: string,
+  ): { id: string; title: string } | undefined {
+    this.runLifecycle.assertIdle();
+    this.stepRunner.assertIdle();
+    this.sessionManager.saveHistory(this.state.history);
+    const forked = this.sessionManager.forkCurrentSession(title);
+    if (!forked) return undefined;
+    this.state = {
+      ...createInitialState(
+        forked.id,
+        this.state.task,
+        resolveAgentMaxLoopAttempts(this.config),
+      ),
+      history: structuredClone(this.state.history),
+      relevantFiles: this.state.relevantFiles.map((file) => ({ ...file })),
+    };
+    this.rebindSessionRuntime(forked.id);
+    this.usageLedger.restore(forked);
+    this.unknownPricingModels.clear();
+    this.sessionManager.saveHistory(this.state.history);
+    return { id: forked.id, title: forked.title };
   }
 
   /** Atomically move every session-bound service to one durable session. */
@@ -4191,7 +4259,14 @@ ${errLog}`;
     }
     const status = this.getContextWindowStatus(model);
     const imageTokens = modelImageTokenEstimator(this.provider, status.model);
-    const { history, droppedHistory, summaryMessageId, ...result } = compactHistoryMessages(
+    const {
+      history,
+      droppedHistory,
+      previousSummary,
+      newlyDroppedHistory,
+      summaryMessageId,
+      ...result
+    } = compactHistoryMessages(
       this.state.history,
       {
         mode,
@@ -4203,21 +4278,27 @@ ${errLog}`;
     if (result.changed) {
       const summary = history.find((message) => message.id === summaryMessageId)
         ?.content.find((block) => block.type === "text");
-      if (droppedHistory?.length && summary) {
+      const messagesToSummarize = newlyDroppedHistory ?? droppedHistory;
+      if ((messagesToSummarize?.length || previousSummary) && summary) {
+        const providerModels = this.config.providers[this.provider.id]?.models;
+        const preferredSummarizer = this.config.models.summarizer;
         const fast = this.config.models.fast;
-        const summaryModel = this.config.providers[this.provider.id]?.models?.includes(fast)
+        const summaryModel = preferredSummarizer && providerModels?.includes(preferredSummarizer)
+          ? preferredSummarizer
+          : providerModels?.includes(fast)
           ? fast
           : status.model;
         const summaryWindow = this.getContextWindowStatus(summaryModel);
-        const maxOutputTokens = Math.min(1024, summaryWindow.reservedOutputTokens);
+        const maxOutputTokens = Math.min(1200, summaryWindow.reservedOutputTokens);
         const semantic = await buildSemanticCompactionSummary(
-          droppedHistory,
+          messagesToSummarize ?? [],
           { chat: (input) => this.chatModel(input) },
           summaryModel,
           {
             abortSignal: this.abortController?.signal,
             digestTokenBudget: summaryWindow.maxContextTokens - maxOutputTokens - 512,
             maxOutputTokens,
+            previousSummary,
           },
         );
         if (semantic) {
@@ -4306,8 +4387,16 @@ ${errLog}`;
 
   private showAutomaticCompactionResult(result: HistoryCompactionResult): void {
     if (!result.changed) return;
+    const extras: string[] = [];
+    if ((result.strippedThinkingBlocks ?? 0) > 0) {
+      extras.push(`cleared ${result.strippedThinkingBlocks} thinking blocks`);
+    }
+    if ((result.deduplicatedReads ?? 0) > 0) {
+      extras.push(`deduped ${result.deduplicatedReads} re-reads`);
+    }
+    const suffix = extras.length > 0 ? `, ${extras.join(", ")}` : "";
     this.interaction.showText(
-      `✔ Context compacted for ${result.model}: ${result.beforeTokens.toLocaleString()} → ${result.afterTokens.toLocaleString()} estimated tokens; truncated ${result.truncatedToolResults} tool outputs and ${result.truncatedContextMessages} context blocks, summarized ${result.droppedMessages} older messages.`,
+      `✔ Context compacted for ${result.model}: ${result.beforeTokens.toLocaleString()} → ${result.afterTokens.toLocaleString()} estimated tokens; truncated ${result.truncatedToolResults} tool outputs and ${result.truncatedContextMessages} context blocks, summarized ${result.droppedMessages} older messages${suffix}.`,
     );
   }
 

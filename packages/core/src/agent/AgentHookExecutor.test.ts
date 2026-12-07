@@ -56,6 +56,7 @@ describe("Agent hook executor", () => {
     vi.mocked(executeManagedHookProcess).mockResolvedValueOnce({
       stdout: "ok",
       stderr: "",
+      exitCode: 0,
     });
     await expect(
       executeAgentHook(port, "echo hello", {}, 1_000_000),
@@ -67,5 +68,58 @@ describe("Agent hook executor", () => {
       }),
       port.signal,
     );
+  });
+
+  it("delivers JSON payload on stdin, parses structured block/context JSON, and preserves exitCode 2", async () => {
+    const port = context("allow");
+    vi.mocked(executeManagedHookProcess).mockResolvedValueOnce({
+      stdout: JSON.stringify({
+        decision: "allow",
+        additionalContext: "Follow strict ESM rules",
+      }),
+      stderr: "",
+      exitCode: 0,
+    });
+    const okResult = await executeAgentHook(
+      port,
+      "node hook.mjs",
+      { COBUN_HOOK_PAYLOAD: '{"toolName":"apply_patch"}' },
+      5_000,
+    );
+    expect(okResult).toMatchObject({
+      ok: true,
+      additionalContext: "Follow strict ESM rules",
+    });
+    expect(executeManagedHookProcess).toHaveBeenCalledWith(
+      expect.objectContaining({ stdin: '{"toolName":"apply_patch"}\n' }),
+      undefined,
+    );
+
+    vi.mocked(executeManagedHookProcess).mockResolvedValueOnce({
+      stdout: JSON.stringify({
+        decision: "block",
+        reason: "Protected secret touched",
+      }),
+      stderr: "",
+      exitCode: 0,
+    });
+    await expect(executeAgentHook(port, "node hook.mjs", {}, 5_000)).resolves.toMatchObject({
+      ok: false,
+      exitCode: 2,
+      decision: "block",
+      output: "Protected secret touched",
+    });
+
+    vi.mocked(executeManagedHookProcess).mockRejectedValueOnce(
+      Object.assign(new Error("Hook process failed (exit 2)."), {
+        exitCode: 2,
+        stdout: "",
+        stderr: "Blocked by exit 2",
+      }),
+    );
+    await expect(executeAgentHook(port, "node hook.mjs", {}, 5_000)).resolves.toMatchObject({
+      ok: false,
+      exitCode: 2,
+    });
   });
 });

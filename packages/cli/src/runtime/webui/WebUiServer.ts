@@ -96,6 +96,13 @@ export function startCoBunWebUi(
   });
 }
 
+/** Replace active Web UI callbacks in-place without restarting the loopback server. */
+export function updateCoBunWebUiOptions(options: WebUiOptions): boolean {
+  if (!activeRuntime?.isRunning) return false;
+  activeRuntime.updateOptions(options);
+  return true;
+}
+
 /** Stop the active runtime without affecting a subsequently started instance. */
 export function stopCoBunWebUi(): Promise<void> {
   return scheduleLifecycle(async () => {

@@ -54,6 +54,48 @@ describe("SessionManager audit persistence", () => {
     expect(manager.getActiveSession()).toEqual(active);
   });
 
+  it("forks the active session into an independent branch with preserved history and goal", () => {
+    const owner = new SessionManager(tempDir, ".cobun/sessions", true);
+    try {
+      const source = owner.startNewSession("deepseek", "deepseek-flash");
+      owner.setTitle("Auth refactor");
+      owner.setGoal("Keep tokens short-lived");
+      owner.saveHistory([
+        {
+          id: "msg-1",
+          createdAt: "2026-12-07T00:00:00.000Z",
+          role: "user",
+          content: [{ type: "text", text: "Inspect login flow" }],
+        },
+      ]);
+
+      const forked = owner.forkCurrentSession("Auth refactor · Redis");
+      expect(forked).toBeDefined();
+      expect(forked!.id).not.toBe(source.id);
+      expect(forked!.title).toBe("Auth refactor · Redis");
+      expect(forked!.goal).toBe("Keep tokens short-lived");
+      expect(owner.getHistory()).toHaveLength(1);
+
+      owner.saveHistory([
+        {
+          id: "msg-1",
+          createdAt: "2026-12-07T00:00:00.000Z",
+          role: "user",
+          content: [{ type: "text", text: "Inspect login flow" }],
+        },
+        {
+          id: "msg-2",
+          createdAt: "2026-12-07T00:00:01.000Z",
+          role: "assistant",
+          content: [{ type: "text", text: "Branched answer" }],
+        },
+      ]);
+      expect(owner.getSessionStore().getHistory(source.id)).toHaveLength(1);
+    } finally {
+      owner.releaseOwnership();
+    }
+  });
+
   it("serializes writable session ownership and leaves a live run journal intact", () => {
     const owner = new SessionManager(tempDir, ".cobun/sessions", true);
     const contender = new SessionManager(tempDir, ".cobun/sessions", true);

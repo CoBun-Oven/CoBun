@@ -100,7 +100,7 @@ jobs:
         shell: bash
         run: |
           version="$(node -p "require('./packages/cli/package.json').version")"
-          filename="cobun-${version}.tgz"
+          filename="cobun-oven-cobun-${version}.tgz"
           npm pack ./packages/cli --silent
           test -f "${filename}"
           sha256sum "${filename}" > "${filename}.sha256"
@@ -179,8 +179,8 @@ jobs:
       - name: Build the installer from the verified archive
         run: |
           version="${RELEASE_TAG#v}"
-          (cd output/cli-release && shasum -a 256 -c "cobun-${version}.tgz.sha256")
-          node scripts/build-cobun-installer.mjs "output/cli-release/cobun-${version}.tgz"
+          (cd output/cli-release && shasum -a 256 -c "cobun-oven-cobun-${version}.tgz.sha256")
+          node scripts/build-cobun-installer.mjs "output/cli-release/cobun-oven-cobun-${version}.tgz"
       - name: Install the app and exercise both entry points
         run: |
           version="${RELEASE_TAG#v}"

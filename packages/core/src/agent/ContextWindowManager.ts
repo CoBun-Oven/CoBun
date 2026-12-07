@@ -34,6 +34,8 @@ export interface HistoryCompactionStats {
   truncatedToolResults: number;
   truncatedContextMessages: number;
   droppedMessages: number;
+  strippedThinkingBlocks?: number;
+  deduplicatedReads?: number;
   changed: boolean;
 }
 
@@ -41,6 +43,10 @@ export interface CompactedHistory extends HistoryCompactionStats {
   history: CoBunMessage[];
   /** Messages removed by Phase 2, available for semantic summarization. */
   droppedHistory?: CoBunMessage[];
+  /** Previous compaction summary extracted from dropped messages, if any. */
+  previousSummary?: string;
+  /** Newly dropped non-summary messages to merge into previousSummary. */
+  newlyDroppedHistory?: CoBunMessage[];
   /** Id of the inserted summary message so callers can refine its text. */
   summaryMessageId?: string;
 }
@@ -170,26 +176,75 @@ export function compactHistoryMessages(
     Math.max(4, Math.floor(history.length / 3)),
   );
   const compactBoundary = Math.max(0, history.length - protectedTailSize);
-  const maxToolResultLength = 300;
+  const toolCallIndex = indexToolCalls(history);
+  const latestTouchIndexByPath = indexLatestFileTouches(history, toolCallIndex);
+  let strippedThinkingBlocks = 0;
+  let deduplicatedReads = 0;
   let truncatedToolResults = 0;
 
   for (let index = 0; index < compactBoundary; index++) {
     const message = history[index];
+    if (
+      message.role === "assistant"
+      && message.content.some((block) => block.type !== "thinking")
+    ) {
+      const nextContent = message.content.filter((block) => block.type !== "thinking");
+      const removed = message.content.length - nextContent.length;
+      if (removed > 0) {
+        message.content = nextContent;
+        strippedThinkingBlocks += removed;
+      }
+    }
+
     for (const block of message.content) {
-      if (
-        block.type === "tool_result"
-        && block.toolResult.content.length > maxToolResultLength
-      ) {
-        block.toolResult.content = `${
-          block.toolResult.content.slice(0, maxToolResultLength)
-        }\n... [truncated]`;
-        truncatedToolResults++;
+      if (block.type === "tool_result") {
+        const call = toolCallIndex.get(block.toolResult.toolCallId);
+        const content = block.toolResult.content;
+        if (
+          !block.toolResult.isError
+          && call?.filePath
+          && isReadTool(call.name)
+          && (latestTouchIndexByPath.get(call.filePath) ?? -1) > index
+          && content.length > 200
+        ) {
+          block.toolResult.content =
+            `[Superseded observation: ${call.name}(${call.filePath}) — file was later re-read or modified; ${content.length} chars omitted]`;
+          deduplicatedReads++;
+          truncatedToolResults++;
+          continue;
+        }
+        if (block.toolResult.isError) {
+          if (content.length > 860) {
+            const headChars = 240;
+            const tailChars = 560;
+            const omitted = Math.max(0, content.length - headChars - tailChars);
+            block.toolResult.content = compactHeadTail(
+              content,
+              headChars,
+              tailChars,
+              `... [${omitted} chars omitted; error head & tail preserved] ...`,
+            );
+            truncatedToolResults++;
+          }
+          continue;
+        }
+        if (content.length > 400) {
+          const label = call?.target
+            ? `${block.toolResult.name}(${call.target})`
+            : block.toolResult.name;
+          const preview = content.slice(0, 160).replace(/\s+/g, " ").trim();
+          block.toolResult.content =
+            `[Observation masked: ${label} — ${content.length} chars omitted; re-fetch if needed]\n${preview}`;
+          truncatedToolResults++;
+        }
       } else if (
         block.type === "text"
         && message.role === "tool"
-        && block.text.length > maxToolResultLength
+        && block.text.length > 400
       ) {
-        block.text = `${block.text.slice(0, maxToolResultLength)}\n... [truncated]`;
+        const preview = block.text.slice(0, 160).replace(/\s+/g, " ").trim();
+        block.text =
+          `[Observation masked: tool output — ${block.text.length} chars omitted]\n${preview}`;
         truncatedToolResults++;
       }
     }
@@ -221,6 +276,8 @@ export function compactHistoryMessages(
       : tokensAfterTruncation > targetTokens);
   let droppedMessages = 0;
   let droppedHistory: CoBunMessage[] | undefined;
+  let previousSummary: string | undefined;
+  let newlyDroppedHistory: CoBunMessage[] | undefined;
   let summaryMessageId: string | undefined;
 
   if (shouldSummarize) {
@@ -255,6 +312,9 @@ export function compactHistoryMessages(
     if (dropped.length > 0) {
       droppedMessages = dropped.length;
       droppedHistory = dropped;
+      const extracted = extractPreviousSummary(dropped);
+      previousSummary = extracted.previousSummary;
+      newlyDroppedHistory = extracted.newlyDropped;
       const retained = [...prefix.filter(preserve), ...history.slice(cutIndex)];
       const summaryMessage: CoBunMessage = {
         id: `msg_compaction_summary_${Date.now()}`,
@@ -264,7 +324,7 @@ export function compactHistoryMessages(
           {
             type: "text",
             text: truncateTextToTokenBudget(
-              buildCompactionSummary(droppedHistory),
+              buildCompactionSummary(newlyDroppedHistory, previousSummary),
               Math.max(64, targetTokens - estimate(retained) - 32),
             ),
           },
@@ -286,7 +346,8 @@ export function compactHistoryMessages(
   const afterTokens = estimate(history);
   const changed = truncatedToolResults > 0
     || contextResult.truncated > 0
-    || droppedMessages > 0;
+    || droppedMessages > 0
+    || strippedThinkingBlocks > 0;
 
   if (changed && afterTokens >= beforeTokens) {
     return {
@@ -297,6 +358,8 @@ export function compactHistoryMessages(
       truncatedToolResults: 0,
       truncatedContextMessages: 0,
       droppedMessages: 0,
+      strippedThinkingBlocks: 0,
+      deduplicatedReads: 0,
       changed: false,
     };
   }
@@ -304,18 +367,22 @@ export function compactHistoryMessages(
   return {
     history,
     ...(droppedHistory ? { droppedHistory, summaryMessageId } : {}),
+    ...(previousSummary ? { previousSummary } : {}),
+    ...(newlyDroppedHistory ? { newlyDroppedHistory } : {}),
     mode,
     beforeTokens,
     afterTokens,
     truncatedToolResults,
     truncatedContextMessages: contextResult.truncated,
     droppedMessages,
+    strippedThinkingBlocks,
+    deduplicatedReads,
     changed,
   };
 }
 
 const SEMANTIC_SUMMARY_MIN_DIGEST_CHARS = 400;
-const SEMANTIC_SUMMARY_DIGEST_TOKEN_BUDGET = 6_000;
+const SEMANTIC_SUMMARY_DIGEST_TOKEN_BUDGET = 8_000;
 
 export interface SemanticCompactionOptions {
   /** Cancel the summarizer when the owning Agent run is interrupted. */
@@ -324,6 +391,8 @@ export interface SemanticCompactionOptions {
   onUsage?: (usage: TokenUsage) => void;
   digestTokenBudget?: number;
   maxOutputTokens?: number;
+  /** Prior compaction summary to merge with newly dropped turns. */
+  previousSummary?: string;
 }
 
 /**
@@ -337,30 +406,52 @@ export async function buildSemanticCompactionSummary(
   fastModel: string,
   options: SemanticCompactionOptions = {},
 ): Promise<string | null> {
-  if (!fastModel || dropped.length === 0 || (options.digestTokenBudget ?? 6000) < 256) return null;
+  const { previousSummary: extractedPrior, newlyDropped } = extractPreviousSummary(dropped);
+  const priorSummary = options.previousSummary?.trim() || extractedPrior;
+  if (!fastModel || newlyDropped.length === 0 || (options.digestTokenBudget ?? 6000) < 256) {
+    return null;
+  }
   const digest = buildDroppedHistoryDigest(
-    dropped,
+    newlyDropped,
     Math.min(
       options.digestTokenBudget ?? SEMANTIC_SUMMARY_DIGEST_TOKEN_BUDGET,
       SEMANTIC_SUMMARY_DIGEST_TOKEN_BUDGET,
     ),
   );
-  if (digest.length < SEMANTIC_SUMMARY_MIN_DIGEST_CHARS) return null;
+  if (!priorSummary && digest.length < SEMANTIC_SUMMARY_MIN_DIGEST_CHARS) return null;
+  if (!digest) return null;
 
-  const prompt = [
-    "Summarize this compacted conversation history for a coding agent that must continue the task.",
-    "Preserve, densely and factually:",
-    "1. The user's objectives and constraints.",
-    "2. Decisions made and approaches chosen or rejected.",
-    "3. Files created or modified, with exact paths.",
-    "4. Key findings, errors, and their resolutions.",
-    "5. Current task state and unfinished steps.",
-    "Output plain text under 400 words. No preamble.",
-    "",
-    "--- HISTORY START ---",
-    digest,
-    "--- HISTORY END ---",
-  ].join("\n");
+  const sectionsSpec = [
+    "Format with these exact sections:",
+    "## Session Intent & Constraints",
+    "## Files & Artifacts",
+    "## Decisions & Rejected Approaches",
+    "## Errors & Resolutions",
+    "## Current State & Next Steps",
+    "Output plain markdown under 500 words. Be concrete and factual; preserve exact file paths, identifiers, and error messages. No preamble.",
+  ];
+  const prompt = priorSummary
+    ? [
+      "Incrementally merge NEWLY COMPACTED TURNS into PRIOR SUMMARY for a coding agent continuing this task.",
+      "Retain all still-relevant goals, constraints, exact file paths, decisions, errors, and unresolved steps while marking completed work as done.",
+      ...sectionsSpec,
+      "",
+      "--- PRIOR SUMMARY ---",
+      stripArtifactSection(priorSummary),
+      "--- END PRIOR SUMMARY ---",
+      "",
+      "--- NEWLY COMPACTED TURNS ---",
+      digest,
+      "--- END NEWLY COMPACTED TURNS ---",
+    ].join("\n")
+    : [
+      "Summarize this compacted conversation history for a coding agent that must continue the task.",
+      ...sectionsSpec,
+      "",
+      "--- HISTORY START ---",
+      digest,
+      "--- HISTORY END ---",
+    ].join("\n");
 
   try {
     let text = "";
@@ -377,7 +468,7 @@ export async function buildSemanticCompactionSummary(
       ],
       tools: [],
       thinking: { enabled: false },
-      maxTokens: Math.min(options.maxOutputTokens ?? 1024, 1024),
+      maxTokens: Math.min(options.maxOutputTokens ?? 1200, 1200),
       abortSignal: options.abortSignal,
       retryBudget: 0,
     })) {
@@ -395,7 +486,15 @@ export async function buildSemanticCompactionSummary(
     const body = cleaned.startsWith("[Conversation Summary]")
       ? cleaned
       : `[Conversation Summary]\n${cleaned}`;
-    return `${body}\nRely on recent turns for exact current instructions.`;
+    const artifactBlock = formatCompactionArtifacts(
+      extractCompactionArtifacts(newlyDropped, priorSummary),
+    );
+    const parts = [body];
+    if (artifactBlock && !cleaned.includes("[Compacted Artifacts]")) {
+      parts.push(artifactBlock);
+    }
+    parts.push("Rely on recent turns for exact current instructions.");
+    return parts.join("\n");
   } catch {
     return null;
   }
@@ -404,15 +503,30 @@ export async function buildSemanticCompactionSummary(
 function buildDroppedHistoryDigest(dropped: CoBunMessage[], tokenBudget: number): string {
   const lines: string[] = [];
   for (const message of dropped) {
+    if (isCompactionSummaryMessage(message)) continue;
+    const charLimit = message.role === "user"
+      ? 1_200
+      : message.role === "assistant"
+      ? 900
+      : 600;
     const text = message.content
       .map((block) => {
         if (block.type === "text") return block.text;
-        if (block.type === "tool_call")
-          return `[tool_call ${block.toolCall.name} ${block.toolCall.arguments.slice(0, 200)}]`;
+        if (block.type === "tool_call") {
+          return `[tool_call ${block.toolCall.name} ${block.toolCall.arguments.slice(0, 240)}]`;
+        }
         if (block.type === "tool_result") {
+          const preview = block.toolResult.isError
+            ? compactHeadTail(
+              block.toolResult.content,
+              180,
+              280,
+              "... [error middle omitted] ...",
+            )
+            : block.toolResult.content.slice(0, 220);
           return `[tool_result ${block.toolResult.name} ${
             block.toolResult.isError ? "error" : "ok"
-          }: ${block.toolResult.content.slice(0, 300)}]`;
+          }: ${preview}]`;
         }
         return "";
       })
@@ -420,7 +534,7 @@ function buildDroppedHistoryDigest(dropped: CoBunMessage[], tokenBudget: number)
       .join(" ")
       .replace(/\s+/g, " ")
       .trim();
-    if (text) lines.push(`${message.role}: ${text.slice(0, 600)}`);
+    if (text) lines.push(`${message.role}: ${text.slice(0, charLimit)}`);
   }
   return truncateTextToTokenBudget(
     lines.join("\n"),
@@ -430,14 +544,28 @@ function buildDroppedHistoryDigest(dropped: CoBunMessage[], tokenBudget: number)
 }
 
 /** Produces the stable summary inserted before the retained recent tail. */
-export function buildCompactionSummary(messages: CoBunMessage[]): string {
+export function buildCompactionSummary(
+  messages: CoBunMessage[],
+  previousSummary?: string,
+): string {
   const lines = [
     "[Conversation Summary]",
     "Older conversation turns were compacted to preserve context budget. Use this stable summary as background; rely on recent turns for exact current instructions.",
   ];
-  const snippets: string[] = [];
+  const { previousSummary: extractedPrior, newlyDropped } = extractPreviousSummary(messages);
+  const prior = previousSummary?.trim() || extractedPrior;
+  if (prior) {
+    const cleanPrior = stripArtifactSection(prior)
+      .replace(/^\[Conversation Summary\]\s*/i, "")
+      .replace(/Rely on recent turns for exact current instructions\.?\s*$/i, "")
+      .trim();
+    if (cleanPrior) {
+      lines.push("Previous compacted state:", cleanPrior.slice(0, 1_200));
+    }
+  }
 
-  for (const message of messages.slice(-24)) {
+  const snippets: string[] = [];
+  for (const message of newlyDropped.slice(-24)) {
     const text = message.content
       .map((block) => {
         if (block.type === "text") return block.text;
@@ -460,8 +588,15 @@ export function buildCompactionSummary(messages: CoBunMessage[]): string {
   lines.push(
     ...(snippets.length > 0
       ? snippets.slice(-12)
+      : prior
+      ? []
       : ["- No compactable text content was found."]),
   );
+
+  const artifactBlock = formatCompactionArtifacts(
+    extractCompactionArtifacts(newlyDropped, prior),
+  );
+  if (artifactBlock) lines.push(artifactBlock);
   return lines.join("\n");
 }
 
@@ -546,13 +681,309 @@ function truncateToolResultsToBudget(
     if (currentTokens <= targetTokens) break;
     const target = Math.max(256, tokens - (currentTokens - targetTokens) - 64);
     if (target >= tokens) continue;
-    result.content = truncateTextToTokenBudget(
-      result.content,
-      target,
-      "\n... [tool result compacted to fit the model window] ...\n",
-    );
+    if (result.isError) {
+      const charBudget = Math.max(300, target * 3);
+      const headChars = Math.floor(charBudget * 0.3);
+      const tailChars = Math.floor(charBudget * 0.7);
+      const compacted = compactHeadTail(
+        result.content,
+        headChars,
+        tailChars,
+        "\n... [tool error compacted; head & tail preserved] ...\n",
+      );
+      result.content = compacted.length < result.content.length
+        ? compacted
+        : truncateTextToTokenBudget(
+          result.content,
+          target,
+          "\n... [tool result compacted to fit the model window] ...\n",
+        );
+    } else {
+      result.content = truncateTextToTokenBudget(
+        result.content,
+        target,
+        "\n... [tool result compacted to fit the model window] ...\n",
+      );
+    }
     currentTokens = estimate(history);
     truncated++;
   }
   return truncated;
+}
+
+interface IndexedToolCall {
+  name: string;
+  target?: string;
+  filePath?: string;
+  command?: string;
+}
+
+interface CompactionArtifacts {
+  modifiedFiles: string[];
+  inspectedFiles: string[];
+  commands: string[];
+}
+
+const READ_TOOL_NAMES = new Set([
+  "read_file",
+  "view_file",
+  "read",
+  "cat",
+  "get_file",
+  "open_file",
+]);
+
+const WRITE_TOOL_NAMES = new Set([
+  "write_file",
+  "edit_file",
+  "patch_file",
+  "apply_patch",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "delete_file",
+  "remove_file",
+  "create_file",
+  "str_replace",
+]);
+
+const COMMAND_TOOL_NAMES = new Set([
+  "run_command",
+  "bash",
+  "shell",
+  "exec",
+  "terminal",
+  "run_shell",
+]);
+
+function isReadTool(name: string): boolean {
+  return READ_TOOL_NAMES.has(name.trim().toLowerCase());
+}
+
+function isWriteTool(name: string): boolean {
+  return WRITE_TOOL_NAMES.has(name.trim().toLowerCase());
+}
+
+function isCommandTool(name: string): boolean {
+  return COMMAND_TOOL_NAMES.has(name.trim().toLowerCase());
+}
+
+function isCompactionSummaryMessage(message: CoBunMessage): boolean {
+  return message.metadata?.kind === "history_compaction_summary";
+}
+
+function safeParseToolArgs(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractStringArg(
+  record: Record<string, unknown>,
+  keys: readonly string[],
+): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return undefined;
+}
+
+function indexToolCalls(history: readonly CoBunMessage[]): Map<string, IndexedToolCall> {
+  const index = new Map<string, IndexedToolCall>();
+  for (const message of history) {
+    for (const block of message.content) {
+      if (block.type !== "tool_call") continue;
+      const args = safeParseToolArgs(block.toolCall.arguments);
+      const filePath = args
+        ? extractStringArg(args, [
+          "path",
+          "filePath",
+          "file_path",
+          "targetFile",
+          "TargetFile",
+          "filename",
+          "AbsolutePath",
+        ])
+        : undefined;
+      const command = args
+        ? extractStringArg(args, ["command", "cmd", "CommandLine"])
+        : undefined;
+      const rawTarget = filePath
+        ?? command
+        ?? (args ? extractStringArg(args, ["query", "pattern", "url", "Url"]) : undefined);
+      index.set(block.toolCall.id, {
+        name: block.toolCall.name,
+        ...(filePath ? { filePath } : {}),
+        ...(command ? { command } : {}),
+        ...(rawTarget ? { target: rawTarget.replace(/\s+/g, " ").slice(0, 80) } : {}),
+      });
+    }
+  }
+  return index;
+}
+
+function indexLatestFileTouches(
+  history: readonly CoBunMessage[],
+  toolCallIndex: ReadonlyMap<string, IndexedToolCall>,
+): Map<string, number> {
+  const latest = new Map<string, number>();
+  for (let index = 0; index < history.length; index++) {
+    for (const block of history[index].content) {
+      if (block.type === "tool_call") {
+        const call = toolCallIndex.get(block.toolCall.id);
+        if (call?.filePath && (isReadTool(call.name) || isWriteTool(call.name))) {
+          latest.set(call.filePath, index);
+        }
+      } else if (block.type === "tool_result" && !block.toolResult.isError) {
+        const call = toolCallIndex.get(block.toolResult.toolCallId);
+        if (call?.filePath && (isReadTool(call.name) || isWriteTool(call.name))) {
+          latest.set(call.filePath, Math.max(latest.get(call.filePath) ?? -1, index));
+        }
+      }
+    }
+  }
+  return latest;
+}
+
+function compactHeadTail(
+  text: string,
+  headChars: number,
+  tailChars: number,
+  marker: string,
+): string {
+  if (text.length <= headChars + tailChars + marker.length + 16) {
+    return text;
+  }
+  const head = text.slice(0, Math.max(1, headChars)).trimEnd();
+  const tail = text.slice(-Math.max(1, tailChars)).trimStart();
+  return `${head}\n${marker}\n${tail}`;
+}
+
+function extractPreviousSummary(dropped: readonly CoBunMessage[]): {
+  previousSummary?: string;
+  newlyDropped: CoBunMessage[];
+} {
+  let previousSummary: string | undefined;
+  const newlyDropped: CoBunMessage[] = [];
+  for (const message of dropped) {
+    if (isCompactionSummaryMessage(message)) {
+      const text = message.content
+        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+        .join("\n")
+        .trim();
+      if (text) previousSummary = text;
+    } else {
+      newlyDropped.push(message);
+    }
+  }
+  return {
+    ...(previousSummary ? { previousSummary } : {}),
+    newlyDropped,
+  };
+}
+
+function stripArtifactSection(summaryText: string): string {
+  return summaryText
+    .replace(
+      /\n?\[Compacted Artifacts\][\s\S]*?(?=\nRely on recent turns for exact current instructions\.|$)/m,
+      "",
+    )
+    .trim();
+}
+
+function extractCompactionArtifacts(
+  messages: readonly CoBunMessage[],
+  previousSummary?: string,
+): CompactionArtifacts {
+  const modifiedSet = new Set<string>();
+  const inspectedSet = new Set<string>();
+  const commandList: string[] = [];
+
+  if (previousSummary) {
+    const match = previousSummary.match(/\[Compacted Artifacts\]\s*([\s\S]*?)(?=\n\[|$)/);
+    if (match) {
+      for (const line of match[1].split("\n")) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("- Modified files:")) {
+          for (const item of trimmed.slice("- Modified files:".length).split(",")) {
+            const cleaned = item.trim();
+            if (cleaned) modifiedSet.add(cleaned);
+          }
+        } else if (trimmed.startsWith("- Inspected files:")) {
+          for (const item of trimmed.slice("- Inspected files:".length).split(",")) {
+            const cleaned = item.trim();
+            if (cleaned) inspectedSet.add(cleaned);
+          }
+        } else if (trimmed.startsWith("- Commands:")) {
+          for (const item of trimmed.slice("- Commands:".length).split(";")) {
+            const cleaned = item.trim();
+            if (cleaned && !commandList.includes(cleaned)) commandList.push(cleaned);
+          }
+        }
+      }
+    }
+  }
+
+  const callIndex = indexToolCalls(messages);
+  const errorByCallId = new Map<string, boolean>();
+  for (const message of messages) {
+    for (const block of message.content) {
+      if (block.type === "tool_result") {
+        errorByCallId.set(block.toolResult.toolCallId, Boolean(block.toolResult.isError));
+      }
+    }
+  }
+
+  for (const message of messages) {
+    for (const block of message.content) {
+      if (block.type !== "tool_call") continue;
+      const call = callIndex.get(block.toolCall.id);
+      if (!call) continue;
+      if (call.filePath && isWriteTool(call.name)) {
+        modifiedSet.delete(call.filePath);
+        modifiedSet.add(call.filePath);
+        inspectedSet.delete(call.filePath);
+      } else if (call.filePath && isReadTool(call.name) && !modifiedSet.has(call.filePath)) {
+        inspectedSet.delete(call.filePath);
+        inspectedSet.add(call.filePath);
+      } else if (call.command && isCommandTool(call.name)) {
+        const compactCmd = call.command.replace(/\s+/g, " ").slice(0, 90);
+        const status = errorByCallId.get(block.toolCall.id) ? "error" : "ok";
+        const entry = `${compactCmd} (${status})`;
+        const existingIndex = commandList.indexOf(entry);
+        if (existingIndex >= 0) commandList.splice(existingIndex, 1);
+        commandList.push(entry);
+      }
+    }
+  }
+
+  return {
+    modifiedFiles: Array.from(modifiedSet).slice(-20),
+    inspectedFiles: Array.from(inspectedSet)
+      .filter((path) => !modifiedSet.has(path))
+      .slice(-15),
+    commands: commandList.slice(-8),
+  };
+}
+
+function formatCompactionArtifacts(artifacts: CompactionArtifacts): string {
+  const lines: string[] = [];
+  if (artifacts.modifiedFiles.length > 0) {
+    lines.push(`- Modified files: ${artifacts.modifiedFiles.join(", ")}`);
+  }
+  if (artifacts.inspectedFiles.length > 0) {
+    lines.push(`- Inspected files: ${artifacts.inspectedFiles.join(", ")}`);
+  }
+  if (artifacts.commands.length > 0) {
+    lines.push(`- Commands: ${artifacts.commands.join("; ")}`);
+  }
+  return lines.length > 0 ? `[Compacted Artifacts]\n${lines.join("\n")}` : "";
 }

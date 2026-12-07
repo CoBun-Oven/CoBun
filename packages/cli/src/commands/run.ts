@@ -27,7 +27,14 @@ import {
 } from "../tui/FullscreenTui.js";
 import { ReplController } from "../runtime/ReplController.js";
 import { createProviderFromConfig } from "../runtime/ProviderFactory.js";
-import { redactSecrets } from "@cobun-oven/shared";
+import {
+  generateId,
+  redactSecrets,
+  replacePrivateFileAtomically,
+  resolveSafePath,
+} from "@cobun-oven/shared";
+import { WorktreeManager, type WorktreeSession } from "@cobun-oven/sandbox";
+import type { ExecOutputFormat } from "./execInput.js";
 import type { ModelProvider } from "@cobun-oven/model-providers";
 import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
 import { readLocalRuntimeState, type LocalRuntimeState } from "../runtime/LocalRuntimeState.js";
@@ -193,7 +200,23 @@ export interface RunAgentOptions {
   /** Continue periodic loop checkpoints; Full Access enables this implicitly. */
   autoContinueRunaway?: boolean;
   jsonl?: boolean;
+  /** Structured output mode for headless executions. */
+  outputFormat?: ExecOutputFormat;
+  /** Write the redacted final assistant answer inside the workspace. */
+  outputLastMessagePath?: string;
+  /** Restrict or further narrow tools permitted in this run. */
+  allowedTools?: string[];
+  /** Explicitly block named tools for this run. */
+  disallowedTools?: string[];
+  /** Additional inline rules (from --rules flags). */
+  extraRules?: string[];
+  /** Run in an isolated managed git worktree (boolean or explicit suffix). */
+  worktree?: boolean | string;
+  /** Optional callback receiving redacted final assistant text. */
+  onResultText?: (text: string) => void;
   resumeSessionId?: string;
+  /** Continue the most recent workspace session without an interactive prompt. */
+  continueLastSession?: boolean;
   /** Select a validated user/project Agent Profile for one task run. */
   agentProfile?: string;
   webUi?: {
@@ -202,6 +225,36 @@ export interface RunAgentOptions {
     /** Open the authenticated URL only when explicitly requested. */
     open?: boolean;
   };
+}
+
+/** Combine profile and CLI tool allow/deny lists cleanly. */
+export function resolveRunToolFilters(
+  profileAllowed?: string[],
+  profileDisallowed?: string[],
+  cliAllowed?: string[],
+  cliDisallowed?: string[],
+): { allowedTools?: string[]; disallowedTools?: string[] } {
+  let allowedTools: string[] | undefined;
+  if (cliAllowed && cliAllowed.length > 0) {
+    if (profileAllowed && profileAllowed.length > 0) {
+      const cliSet = new Set(cliAllowed);
+      allowedTools = profileAllowed.filter((name) => cliSet.has(name));
+    } else {
+      allowedTools = [...cliAllowed];
+    }
+  } else if (profileAllowed) {
+    allowedTools = [...profileAllowed];
+  }
+
+  const disallowedSet = new Set([
+    ...(profileDisallowed ?? []),
+    ...(cliDisallowed ?? []),
+  ]);
+  const disallowedTools = disallowedSet.size > 0
+    ? Array.from(disallowedSet)
+    : undefined;
+
+  return { allowedTools, disallowedTools };
 }
 
 /** Resolve non-blocking loop checkpoints without approving individual tools. */
@@ -219,8 +272,46 @@ export async function runAgent(
   multi?: boolean,
   options?: RunAgentOptions,
 ): Promise<AgentLoopRunOutcome | undefined> {
-  const cleanupJsonl = options?.jsonl ? configureJsonlOutput() : () => {};
+  const effectiveOutputFormat: ExecOutputFormat = options?.jsonl
+    ? "jsonl"
+    : (options?.outputFormat ?? "plain");
+  const jsonEnvelopeLogger = effectiveOutputFormat === "json"
+    ? configureJsonBufferedOutput()
+    : undefined;
+  const cleanupJsonl = effectiveOutputFormat === "jsonl"
+    ? configureJsonlOutput()
+    : () => {};
+
+  let worktreeManager: WorktreeManager | undefined;
+  let worktreeSession: WorktreeSession | undefined;
+  let lastAssistantText = "";
+
   try {
+    let effectiveCwd = cwd;
+    if (options?.worktree) {
+      worktreeManager = new WorktreeManager(cwd);
+      if (!worktreeManager.isGitRepo()) {
+        throw new Error(
+          "--worktree requires a Git repository in the current workspace.",
+        );
+      }
+      const rawId = typeof options.worktree === "string" && options.worktree.trim()
+        ? options.worktree.trim().replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 48)
+        : `cli-${generateId("wt").slice(0, 8)}`;
+      const worktreeId = /^[a-zA-Z0-9]/.test(rawId) ? rawId : `wt-${rawId}`;
+      worktreeSession = worktreeManager.createWorktree(worktreeId, {
+        snapshotWorkingTree: true,
+      });
+      effectiveCwd = worktreeSession.path;
+      if (effectiveOutputFormat === "plain") {
+        console.error(
+          picocolors.cyan(
+            `● Isolated worktree: ${worktreeSession.path} (branch ${worktreeSession.branchName})`,
+          ),
+        );
+      }
+    }
+
     try {
       new ProjectRegistry().register(cwd);
     } catch (error: unknown) {
@@ -331,15 +422,46 @@ export async function runAgent(
       config.agent.maxIterations = Math.min(config.agent.maxIterations, options.maxTurns);
     }
 
-    const resumeSessionId = options?.resumeSessionId;
-    const continueSavedTask = !task && Boolean(resumeSessionId);
+    const sessionRoot = config.session.store === "jsonl" ? config.session.path : undefined;
+    let resumeSessionId = options?.resumeSessionId?.trim() || undefined;
+    if (resumeSessionId) {
+      const store = new SessionStore(cwd, sessionRoot);
+      const exact = store.getSession(resumeSessionId);
+      if (exact) {
+        resumeSessionId = exact.id;
+      } else {
+        const prefixMatches = store
+          .listSessions()
+          .filter((session) => session.id.startsWith(resumeSessionId!));
+        if (prefixMatches.length === 1) {
+          resumeSessionId = prefixMatches[0]!.id;
+        } else if (prefixMatches.length > 1) {
+          throw new Error(
+            `Multiple CoBun sessions match "${resumeSessionId}": ${
+              prefixMatches.slice(0, 4).map((s) => s.id).join(", ")
+            }`,
+          );
+        }
+      }
+    } else if (options?.continueLastSession) {
+      const store = new SessionStore(cwd, sessionRoot);
+      const lastId = readLocalRuntimeState(cwd).lastSessionId;
+      if (lastId && store.getSession(lastId)) {
+        resumeSessionId = lastId;
+      } else {
+        resumeSessionId = store.listSessions()[0]?.id;
+      }
+    }
+
+    const interactiveResume = !options?.nonInteractive && effectiveOutputFormat === "plain";
+    const continueSavedTask = !task && !interactiveResume && Boolean(resumeSessionId);
     let providerInstance: ModelProvider;
     try {
-      if (resumeSessionId && continueSavedTask) {
-        const root = config.session.store === "jsonl" ? config.session.path : undefined;
-        const session = new SessionStore(cwd, root).getSession(resumeSessionId);
+      if (resumeSessionId && (continueSavedTask || interactiveResume)) {
+        const session = new SessionStore(cwd, sessionRoot).getSession(resumeSessionId);
         if (!session) throw new Error(`CoBun session not found: ${resumeSessionId}`);
-        const provider = explicitProviderOverride || selectedProfile?.provider || session.provider;
+        const provider = explicitProviderOverride || selectedProfile?.provider
+          || session.provider;
         const model = explicitModelOverride || selectedProfile?.model
           || (provider === session.provider ? session.model : config.models.default);
         const forbidden = validateManagedRuntimeChange(config, { provider, model });
@@ -429,10 +551,18 @@ export async function runAgent(
         formatMarkdown: Renderer.formatMarkdown,
       };
 
+    const toolFilters = resolveRunToolFilters(
+      selectedProfile?.allowedTools,
+      selectedProfile?.disallowedTools,
+      options?.allowedTools,
+      options?.disallowedTools,
+    );
     const activeTask = task ?? "";
+    let finalOutcome: AgentLoopRunOutcome | undefined;
+
     if (!activeTask && !continueSavedTask) {
       const controller = new ReplController(
-        cwd,
+        effectiveCwd,
         config,
         providerInstance,
         interaction,
@@ -441,6 +571,12 @@ export async function runAgent(
         options?.webUi,
         selectedProfile,
         explicitModelOverride,
+        resumeSessionId || options?.continueLastSession
+          ? {
+            resumeSessionId,
+            continueLastSession: options?.continueLastSession,
+          }
+          : undefined,
       );
       await controller.start();
       return;
@@ -448,19 +584,19 @@ export async function runAgent(
 
     if (multi) {
       const orchestrator = new Orchestrator(
-        cwd,
+        effectiveCwd,
         config,
         providerInstance,
         activeTask,
         interaction,
         selectedProfile,
       );
-      return await orchestrator.run();
+      finalOutcome = await orchestrator.run();
     } else {
       let loop: AgentLoop | undefined;
       try {
         loop = AgentLoop.initialize(
-          cwd,
+          effectiveCwd,
           config,
           providerInstance,
           activeTask,
@@ -468,46 +604,117 @@ export async function runAgent(
           {
             modelOverride: explicitModelOverride,
             thinkingEffort: selectedProfile?.effort,
-            sessionId: options?.resumeSessionId,
-            requireSession: Boolean(options?.resumeSessionId),
+            sessionId: resumeSessionId,
+            requireSession: Boolean(resumeSessionId),
             continueSavedTask,
-            disableStatusBar: !!options?.nonInteractive || !!options?.jsonl,
+            disableStatusBar: !!options?.nonInteractive || effectiveOutputFormat !== "plain",
             nonInteractive: !!options?.nonInteractive,
             autoContinueRunaway: shouldAutoContinueRunaway(config, options),
-            allowedTools: selectedProfile?.allowedTools,
-            disallowedTools: selectedProfile?.disallowedTools,
+            allowedTools: toolFilters.allowedTools,
+            disallowedTools: toolFilters.disallowedTools,
             forcedSkills: selectedProfile?.skills,
             memoryMode: selectedProfile?.memory,
             systemPromptOverride: selectedProfile?.systemPrompt,
             profileHooks: selectedProfile?.hooks,
             mcpServers: selectedProfile?.mcpServers,
+            extraRules: options?.extraRules,
+            ...(worktreeSession
+              ? {
+                sessionStorage: {
+                  workspaceRoot: cwd,
+                  path: sessionRoot ?? ".cobun/sessions",
+                },
+              }
+              : {}),
           },
         );
-        if (options?.resumeSessionId && activeTask) loop.prepareUserTurn(activeTask);
-        return await loop.run();
+        if (resumeSessionId && activeTask) loop.prepareUserTurn(activeTask);
+        finalOutcome = await loop.run();
+        lastAssistantText = typeof loop.getLastAssistantText === "function"
+          ? loop.getLastAssistantText()
+          : "";
       } catch (error: unknown) {
         const message = redactSecrets(
           error instanceof Error ? error.message : String(error),
         );
         const outcome: AgentLoopRunOutcome = {
           status: "failed",
-          sessionId: options?.resumeSessionId || "",
+          sessionId: resumeSessionId || "",
           attempts: 0,
           error: { code: "execution_error", message },
         };
-        if (!options?.jsonl) interaction.showText(message);
+        if (effectiveOutputFormat === "plain") interaction.showText(message);
         eventBus.emitEvent("agent_completed", {
-          taskId: options?.resumeSessionId || "startup",
+          taskId: resumeSessionId || "startup",
           success: false,
           result: outcome,
           error: message,
         });
-        return outcome;
+        finalOutcome = outcome;
       } finally {
         await loop?.dispose();
       }
     }
+
+    const sanitizedText = redactSecrets(lastAssistantText);
+    if (options?.onResultText) {
+      options.onResultText(sanitizedText);
+    }
+    if (options?.outputLastMessagePath && sanitizedText) {
+      const outputPath = resolveSafePath(cwd, options.outputLastMessagePath);
+      replacePrivateFileAtomically(outputPath, `${sanitizedText}\n`);
+    }
+
+    let worktreeResult:
+      | { path: string; branchName: string; changedFiles: string[] }
+      | undefined;
+    if (worktreeManager && worktreeSession) {
+      const changedFiles = worktreeManager.listChangedFiles(worktreeSession);
+      if (changedFiles.length === 0) {
+        worktreeManager.discardWorktree(worktreeSession);
+      } else {
+        worktreeResult = {
+          path: worktreeSession.path,
+          branchName: worktreeSession.branchName,
+          changedFiles,
+        };
+        if (effectiveOutputFormat === "plain") {
+          console.log(
+            picocolors.green(
+              `✔ Worktree preserved (${changedFiles.length} changed files): ${worktreeSession.path} [${worktreeSession.branchName}]`,
+            ),
+          );
+        }
+      }
+      worktreeSession = undefined;
+    }
+
+    if (jsonEnvelopeLogger && finalOutcome) {
+      jsonEnvelopeLogger.emit({
+        ok: finalOutcome.status === "completed",
+        status: finalOutcome.status,
+        sessionId: finalOutcome.sessionId,
+        attempts: finalOutcome.attempts,
+        text: sanitizedText,
+        ...(finalOutcome.receipt ? { receipt: finalOutcome.receipt } : {}),
+        ...(finalOutcome.status === "failed" ? { error: finalOutcome.error } : {}),
+        ...(worktreeResult ? { worktree: worktreeResult } : {}),
+      });
+    }
+
+    return finalOutcome;
   } finally {
+    if (worktreeManager && worktreeSession) {
+      try {
+        const changedFiles = worktreeManager.listChangedFiles(worktreeSession);
+        if (changedFiles.length === 0) {
+          worktreeManager.discardWorktree(worktreeSession);
+        }
+      } catch {
+        // Best-effort cleanup of empty temporary worktrees on abort/error.
+      }
+    }
+    jsonEnvelopeLogger?.restore();
     cleanupJsonl();
   }
 }
@@ -529,6 +736,29 @@ export function exitCodeForOutcome(
   if (outcome.status === "aborted") return 130;
   if (outcome.error.code === "provider_error") return 4;
   return 2;
+}
+
+function configureJsonBufferedOutput(): {
+  emit: (payload: Record<string, unknown>) => void;
+  restore: () => void;
+} {
+  const originalLog = console.log;
+  console.log = (...args: unknown[]) => {
+    console.error(...args);
+  };
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    console.log = originalLog;
+  };
+  return {
+    emit: (payload) => {
+      restore();
+      originalLog(JSON.stringify(redactJsonValue(payload)));
+    },
+    restore,
+  };
 }
 
 function configureJsonlOutput(): () => void {

@@ -1,5 +1,4 @@
 import { dataPath } from "@cobun-oven/shared";
-import path from "path";
 import { existsSync, statSync } from "fs";
 import { z } from "zod";
 import {

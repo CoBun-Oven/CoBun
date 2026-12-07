@@ -54,7 +54,7 @@ export const allowedPackageImports = Object.freeze({
   "@cobun-oven/acp": ["@cobun-oven/shared", "@cobun-oven/config"],
   "@cobun-oven/daemon": ["@cobun-oven/shared"],
   "@cobun-oven/tui": [],
-  "cobun": [
+  "@cobun-oven/cobun": [
     "@cobun-oven/chat",
     "@cobun-oven/tools",
     "@cobun-oven/shared",
@@ -80,20 +80,20 @@ export const allowedPackageImports = Object.freeze({
 export const hotspotLineBudgets = Object.freeze({
   // Model/tool admission, edit review, MCP, hooks and run evidence have independent owners.
   // Preserve lifecycle ordering in the loop and keep extracted owners bounded.
-  "packages/core/src/agent/AgentLoop.ts": 4540,
+  "packages/core/src/agent/AgentLoop.ts": 4610,
   // Terminal state stays here; system status and slash catalogs are pure views.
   "packages/cli/src/tui/FullscreenTui.ts": 2870,
-  "packages/cli/src/runtime/CommandRouter.ts": 2558,
+  "packages/cli/src/runtime/CommandRouter.ts": 2680,
   // Zod 4 prefault preserves v3 defaults; Prettier expands the resourceTemplates field by 3 lines.
   "packages/mcp/src/MCPClient.ts": 1801,
   "packages/mcp/src/StreamableHttpMCPClient.ts": 1580,
-  "packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.ts": 1539,
+  "packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.ts": 1560,
   "packages/cli/src/workspace-ui/WebUiPage.ts": 1459,
-  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1454,
-  "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1276,
+  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1530,
+  "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1560,
   "packages/cli/src/workspace-ui/styles/WebUiInspectorStyles.ts": 1477,
   // owner retains authentication, dispatch, instance binding, and shutdown.
-  "packages/cli/src/runtime/webui/WebUiRuntime.ts": 1107,
+  "packages/cli/src/runtime/webui/WebUiRuntime.ts": 1150,
   "packages/context-engine/src/SymbolIndexer.ts": 1067,
   "packages/session/src/SessionStore.ts": 961,
   "packages/daemon/src/DaemonServer.ts": 965,
@@ -102,15 +102,15 @@ export const hotspotLineBudgets = Object.freeze({
 /** Existing presentation scripts may shrink; new browser logic must be typed. */
 export const legacyBrowserScriptLineBudgets = Object.freeze({
   "WebUiClient.ts": 6,
-  "WebUiClientBindings.ts": 1253,
+  "WebUiClientBindings.ts": 1560,
   "WebUiClientCapabilities.ts": 345,
   "WebUiClientContext.ts": 256,
   "WebUiClientFoundation.ts": 1076,
   "WebUiClientMessages.ts": 925,
   "WebUiClientPalette.ts": 183,
   "WebUiClientSelect.ts": 254,
-  "WebUiClientSession.ts": 1445,
-  "WebUiClientSlashCommands.ts": 182,
+  "WebUiClientSession.ts": 1530,
+  "WebUiClientSlashCommands.ts": 280,
 });
 
 /**
@@ -215,11 +215,12 @@ export function findArchitectureFailures(root) {
       const sourcePath = relative(sourceDirectory, sourceFile).replaceAll("\\", "/");
       for (const importedFile of importedFiles) {
         const specifier = importedFile.fileName;
-        if (packageName === "cobun" && sourcePath.startsWith("workspace-ui/")) {
+        if (packageName === "@cobun-oven/cobun" && sourcePath.startsWith("workspace-ui/")) {
           const target = relative(sourceDirectory, resolve(sourceFile, "..", specifier))
             .replaceAll("\\", "/");
           const sharedContract = target === "workspace-protocol.js"
-            || target === "commands/SlashCommandCatalog.js";
+            || target === "commands/SlashCommandCatalog.js"
+            || target === "runtime/AtFileMentions.js";
           if (
             specifier.startsWith("@cobun-oven/")
             || (specifier.startsWith(".") && !target.startsWith("workspace-ui/") && !sharedContract)

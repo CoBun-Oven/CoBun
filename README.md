@@ -9,6 +9,7 @@ a repository, make changes, run verification, recover checkpoints, and keep the
 entire task understandable while it works.
 
 [![CI](https://github.com/CoBun-Oven/CoBun/actions/workflows/ci.yml/badge.svg)](https://github.com/CoBun-Oven/CoBun/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/%40cobun-oven%2Fcobun?color=cb3837)](https://www.npmjs.com/package/@cobun-oven/cobun)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-43853d)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3b82f6)](LICENSE)
 
@@ -24,19 +25,14 @@ Windows · macOS · Linux · English · 简体中文 · 繁體中文
 
 ## Quick start
 
-Install from [the CoBun GitHub release](https://github.com/CoBun-Oven/CoBun/releases/latest). To install a development build, [build from source](#develop) and run `node scripts/install-global.mjs`.
+Install the CLI globally from [npm](https://www.npmjs.com/package/@cobun-oven/cobun) (requires Node.js 24 or newer — the installed executable command is `cobun`), or download the macOS Desktop `.pkg` preview from [GitHub Releases](https://github.com/CoBun-Oven/CoBun/releases/latest). To install from source, [build locally](#develop) and run `node scripts/install-global.mjs`.
 
-The macOS installer preview installs the CoBun app and `cobun` command together.
-It includes Node.js and is a separate download for Apple silicon or Intel.
-The preview packages are not notarized.
+The macOS installer preview installs the native CoBun Desktop app and `cobun` CLI together (separate Apple silicon and Intel downloads, bundled Node.js, not notarized).
 
-For the CLI archive below, you need Node.js 24 or newer and an account or local endpoint for your chosen
-model provider. Git is recommended for richer checkpoints, rollback, and
-isolated agent work; CoBun degrades to filesystem recovery and the main
-workspace when Git is unavailable. Then:
+For the npm CLI below, Git is recommended for richer checkpoints, rollback, and isolated agent work; CoBun degrades cleanly to filesystem recovery and the main workspace when Git is unavailable. Then:
 
 ```bash
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.1.0/cobun-4.1.0.tgz
+npm install --global @cobun-oven/cobun
 cobun login
 cd path/to/your/project
 cobun init
@@ -72,11 +68,9 @@ events, and sessions.
 
 User and project data live under `~/.cobun` and `.cobun`, respectively.
 
-### Standalone Chat
+### Chat & Task Dual-Mode Workspace
 
-Run `cobun webui --chat` for a local conversation page that starts without a
-project. The macOS desktop app uses the same Chat runtime and also offers a
-Task workspace for projects. Both use your configured model provider.
+Run `cobun webui` (or `cobun webui --chat`) for a synchronized browser workspace alongside the terminal UI, or use the macOS Desktop app. Switch instantly in place between **Chat** (lightweight conversation with live web search enabled by default when supported) and **Task** (full project engineering runtime with Changes, Verification, Run telemetry, and an embedded smart browser workbench).
 
 ## One runtime, four ways to work
 
@@ -103,11 +97,16 @@ On macOS, [CoBun for Safari](editors/safari/README.md) can draft a form from the
 
 ## Why CoBun feels different
 
-### Context stays deliberate
+### Context stays deliberate and cache-aligned
 
 CoBun combines repository maps, symbols, references, BM25 and vector retrieval,
 selected files, project instructions, and opt-in memory into a bounded context
-pack. It does not solve relevance by dumping the repository into every prompt.
+pack. It keeps prompt prefixes byte-stable (`PromptCacheSlab`), canonicalizes
+and sorts tool catalogs deterministically (`CanonicalRequest`), and appends
+mid-turn plan or goal updates as tail deltas rather than mutating earlier turns.
+Provider transports apply Anthropic 4-breakpoint caching across system
+instructions, tool schemas, and rolling conversation history, OpenAI
+`prompt_cache_key` routing, and DeepSeek `user_id` isolation out of the box.
 
 ### Changes stay reviewable
 
@@ -126,9 +125,12 @@ while cancellation remains responsive during bounded waits.
 
 ### Long tasks survive reality
 
-Accepted prompts use durable atomic snapshots. Automatic compaction respects
-the active model's context window, and crash recovery does not silently replay
-unfinished side effects.
+Accepted prompts use durable atomic snapshots and hybrid context compaction:
+CoBun clears stale thinking blocks before pruning boundaries, deduplicates
+superseded file reads, masks large non-error tool outputs while keeping error
+heads and tails, incrementally merges prior summaries into a 5-section
+anchored structure, and tracks touched files and commands in a deterministic
+artifact ledger. Crash recovery never silently replays unfinished side effects.
 
 ### Execution stays observable
 

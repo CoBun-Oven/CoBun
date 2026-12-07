@@ -3,9 +3,19 @@ import { describe, expect, it, mockTools as vi } from "../../../../scripts/testi
 import { createWorkbenchController } from "./WebUiClientWorkbench.js";
 import { createPreviewGeometry } from "./WebUiBrowserPreviewLayout.js";
 
-function harness(width = 1440) {
+function harness(width = 1440, bodyInit?: { desktop?: string; mode?: string; classes?: string[] }) {
   const nodes = new Map<string, ElementStub>();
   let activeElement: ElementStub | null = null;
+  const windowListeners = new Map<string, Array<() => void>>();
+  const bodyClasses = new Set<string>(bodyInit?.classes ?? []);
+  const body = {
+    dataset: { desktop: bodyInit?.desktop ?? "", mode: bodyInit?.mode ?? "chat" },
+    classList: {
+      contains: (key: string) => bodyClasses.has(key),
+      add: (key: string) => bodyClasses.add(key),
+      remove: (key: string) => bodyClasses.delete(key),
+    },
+  };
   const focusElement = (element: ElementStub) => {
     activeElement = element;
   };
@@ -69,13 +79,21 @@ function harness(width = 1440) {
       runtime,
       HTMLElement: ElementStub,
       document: {
+        body,
         getElementById: get,
         dispatchEvent: vi.fn(),
         get activeElement() {
           return activeElement;
         },
       },
-      window: { innerWidth: width, addEventListener: vi.fn() },
+      window: {
+        innerWidth: width,
+        addEventListener: (type: string, listener: () => void) => {
+          const list = windowListeners.get(type) ?? [];
+          list.push(listener);
+          windowListeners.set(type, list);
+        },
+      },
       getComputedStyle: () => ({ getPropertyValue: () => "244px" }),
       Event: class {
         constructor(public type: string) {}
@@ -92,7 +110,16 @@ function harness(width = 1440) {
       },
     },
   ) as ReturnType<typeof createWorkbenchController>;
-  return { get, controller, runtime, active: () => activeElement };
+  return {
+    get,
+    body,
+    controller,
+    runtime,
+    active: () => activeElement,
+    dispatchWindow: (type: string) => {
+      for (const listener of windowListeners.get(type) ?? []) listener();
+    },
+  };
 }
 
 describe("nonmodal workbench", () => {
@@ -217,5 +244,29 @@ describe("nonmodal workbench", () => {
     expect(ui.runtime.saveWidth).toHaveBeenCalledWith(percent);
     ui.controller.setWorkbench("run");
     expect(ui.runtime.saveWidth).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the desktop Task workbench collapsed until explicitly opened", () => {
+    const ui = harness(1120, { desktop: "true", mode: "task" });
+    ui.dispatchWindow("cobun:workspace-mode-changed");
+    ui.dispatchWindow("cobun:projects-updated");
+    expect(ui.get("workbench").hidden).toBe(true);
+
+    ui.controller.toggleTaskDetails();
+    expect(ui.get("workbench").hidden).toBe(false);
+    expect(ui.get("runTab").attributes.get("aria-selected")).toBe("true");
+
+    ui.get("browserPreviewHide").events.get("click")!({});
+    expect(ui.get("workbench").hidden).toBe(true);
+    ui.dispatchWindow("cobun:workspace-mode-changed");
+    expect(ui.get("workbench").hidden).toBe(true);
+  });
+
+  it("keeps the sidebar and conversation open beside the embedded desktop browser at 1120px", () => {
+    const ui = harness(1120, { desktop: "true", mode: "task" });
+    ui.controller.setWorkbench("browser");
+    expect(ui.get("appShell").classes.has("sidebar-workbench-collapsed")).toBe(false);
+    expect(ui.get("conversation").inert).toBe(false);
+    expect(ui.get("workbench").hidden).toBe(false);
   });
 });

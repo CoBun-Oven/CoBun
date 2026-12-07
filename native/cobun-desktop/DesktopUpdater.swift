@@ -123,6 +123,7 @@ final class DesktopUpdater {
                 if result.check.updateAvailable {
                     phase = download ? .ready : .available
                 } else {
+                    Self.cleanupCachedInstallers(removeInstaller: true)
                     phase = .current
                 }
             } catch {
@@ -185,6 +186,27 @@ final class DesktopUpdater {
                 phase = .ready
             } catch {
                 phase = .failed
+            }
+        }
+    }
+
+    private nonisolated static func cleanupCachedInstallers(removeInstaller: Bool) {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            return
+        }
+        let directory = caches.appendingPathComponent("CoBunDesktopUpdates", isDirectory: true)
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil
+        ) else {
+            return
+        }
+        for entry in entries {
+            let name = entry.lastPathComponent
+            if name.hasPrefix("download-") || (name.hasSuffix(".pkg") && name != "CoBun.pkg") {
+                try? FileManager.default.removeItem(at: entry)
+            } else if removeInstaller && name == "CoBun.pkg" {
+                try? FileManager.default.removeItem(at: entry)
             }
         }
     }

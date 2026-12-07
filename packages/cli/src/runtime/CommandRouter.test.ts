@@ -2269,4 +2269,124 @@ describe("CommandRouter Unit Tests", () => {
       expect.objectContaining({ suppressCloseRenderOnDelete: true }),
     );
   });
+
+  it("handles /fork, /diff, /export, WebUI fork, and @file auto-context binding", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-router-features-"));
+    try {
+      execFileSync("git", ["init", "-q"], { cwd });
+      execFileSync("git", ["config", "user.email", "test@cobun.dev"], { cwd });
+      execFileSync("git", ["config", "user.name", "CoBun Test"], { cwd });
+      mkdirSync(join(cwd, "src"), { recursive: true });
+      writeFileSync(join(cwd, "src", "app.ts"), "export const v = 1;\n", "utf8");
+      execFileSync("git", ["add", "."], { cwd });
+      execFileSync("git", ["commit", "-q", "-m", "init"], { cwd });
+      writeFileSync(join(cwd, "src", "app.ts"), "export const v = 2;\n", "utf8");
+
+      const addReadOnlyFilePublic = vi.fn();
+      const forkSession = vi.fn((title?: string) => ({
+        id: "forked-session-1",
+        title: title || "Forked Chat",
+      }));
+      const loop = {
+        ...mockLoop,
+        getSessionId: () => "base-session-1",
+        getSessions: () => [
+          {
+            id: "base-session-1",
+            title: "Base Chat",
+            createdAt: "2026-12-07T00:00:00.000Z",
+          },
+        ],
+        getHistory: () => [
+          {
+            id: "u1",
+            role: "user" as const,
+            createdAt: "2026-12-07T00:00:00.000Z",
+            content: [{ type: "text" as const, text: "Check @src/app.ts please" }],
+          },
+        ],
+        addReadOnlyFilePublic,
+        forkSession,
+        run: vi.fn(async (): Promise<AgentLoopRunOutcome> => ({
+          status: "completed",
+          sessionId: "base-session-1",
+          attempts: 1,
+        })),
+        prepareUserTurn: vi.fn(),
+        state: { sessionId: "base-session-1" },
+      };
+      const tui = {
+        ...mockTui,
+        isActive: true,
+        start: vi.fn(),
+        stop: vi.fn(),
+        loadHistory: vi.fn(),
+        addSystemMessage: vi.fn(),
+        setActiveRunnable: vi.fn(),
+        finishAttempt: vi.fn(),
+      };
+      const interaction = {
+        askApproval: vi.fn(),
+        showText: vi.fn(),
+        showDiff: vi.fn(),
+      };
+      const router = new CommandRouter(
+        cwd,
+        mockConfig,
+        mockProvider,
+        vi.fn(),
+        loop as any,
+        tui as any,
+        true,
+        () => ({ ...emptyCandidates(), files: ["src/app.ts"] }),
+        vi.fn(),
+        () => localState,
+        vi.fn(),
+        interaction as any,
+        false,
+      );
+
+      await expect(router.route("/fork Feature branch")).resolves.toEqual({
+        shouldExit: false,
+        processed: true,
+      });
+      expect(forkSession).toHaveBeenCalledWith("Feature branch");
+
+      const webFork = await (
+        router as unknown as {
+          updateWebUiSession(action: { action: "fork"; sessionId?: string }): Promise<{
+            ok: boolean;
+            message?: string;
+          }>;
+        }
+      ).updateWebUiSession({ action: "fork" });
+      expect(webFork.ok).toBe(true);
+      expect(forkSession).toHaveBeenCalledTimes(2);
+
+      await expect(router.route("/diff")).resolves.toEqual({
+        shouldExit: false,
+        processed: true,
+      });
+      expect(tui.stop).toHaveBeenCalled();
+      expect(tui.start).toHaveBeenCalled();
+
+      await expect(router.route("/export markdown")).resolves.toEqual({
+        shouldExit: false,
+        processed: true,
+      });
+      expect(tui.addSystemMessage).toHaveBeenCalledWith(
+        expect.stringContaining(".cobun/exports/"),
+        false,
+      );
+
+      const promptResult = await router.route("Inspect @src/app.ts now");
+      expect(promptResult.processed).toBe(false);
+      expect(addReadOnlyFilePublic).toHaveBeenCalledWith(
+        "src/app.ts",
+        "Mentioned with @file",
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
 });

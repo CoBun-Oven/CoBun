@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { parseExecMaxTurns, readExecPrompt } from "./execInput.js";
+import {
+  parseExecMaxTurns,
+  parseOutputFormat,
+  parseToolList,
+  readExecPrompt,
+} from "./execInput.js";
 
 test("preserves multiline UTF-8 across chunk boundaries and leaves unrelated stdin unread", async () => {
   const text = "检查\n  two\n";
@@ -40,4 +45,31 @@ test("continues saved tasks on omitted input without treating an explicit empty 
   );
   assert.equal(await readExecPrompt(undefined, Readable.from(["follow-up"]), true), "follow-up");
   await assert.rejects(readExecPrompt("-", Readable.from([]), true));
+});
+
+test("combines inline prompt with piped stdin when requested, and validates format/tool filters", async () => {
+  const combined = await readExecPrompt(
+    "Review this patch",
+    Readable.from(["diff --git a/x b/x\n+line\n"]),
+    false,
+    true,
+  );
+  assert.equal(
+    combined,
+    "Review this patch\n\n<stdin>\ndiff --git a/x b/x\n+line\n</stdin>",
+  );
+  assert.equal(
+    await readExecPrompt("Explain only", Readable.from([]), false, true),
+    "Explain only",
+  );
+  assert.equal(parseOutputFormat(undefined), "plain");
+  assert.equal(parseOutputFormat("JSON"), "json");
+  assert.equal(parseOutputFormat("jsonl"), "jsonl");
+  assert.throws(() => parseOutputFormat("yaml"));
+  assert.deepEqual(parseToolList(["read_file, grep", "glob", "grep"]), [
+    "read_file",
+    "grep",
+    "glob",
+  ]);
+  assert.throws(() => parseToolList(["bad tool"]));
 });

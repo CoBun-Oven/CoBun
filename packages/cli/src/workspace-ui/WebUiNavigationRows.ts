@@ -41,7 +41,9 @@ export function createNavigationRows() {
       ? document.activeElement as HTMLElement
       : null;
     const focusedRow = focused?.closest<HTMLElement>("[data-navigation-id]");
-    const action = focused?.dataset.sessionAction || focused?.dataset.projectAction;
+    const action = focused?.dataset.sessionAction
+      || focused?.dataset.projectAction
+      || (focused?.dataset.sessionMenu ? "menu" : undefined);
 
     for (const [index, item] of items.entries()) {
       const key = id(item);
@@ -66,7 +68,9 @@ export function createNavigationRows() {
       ?? rows[Math.min(old.indexOf(focusedRow), rows.length - 1)];
     const buttons = target?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
     const equivalent = Array.from(buttons ?? []).find(button =>
-      (button.dataset.sessionAction || button.dataset.projectAction) === action
+      (button.dataset.sessionAction
+        || button.dataset.projectAction
+        || (button.dataset.sessionMenu ? "menu" : undefined)) === action
     );
     (equivalent ?? buttons?.[0])?.focus({ preventScroll: true });
   };

@@ -52,7 +52,7 @@ export function renderWebUiPage({
 
   const sidebar = `      <div class="brand-row">
         <button class="new-task-button" aria-keyshortcuts="Control+n Meta+n" id="newTaskButton" data-testid="new-chat" type="button">
-          <span class="new-task-icon">${renderUiIcon("add")}</span>
+          <span class="new-task-icon">${renderUiIcon("compose")}</span>
           <span class="sr-only chat-label">${copy.newTask}</span><span class="sr-only task-label">${
             t("New task", "新任务", "新任務")
           }</span>
@@ -112,6 +112,13 @@ export function renderWebUiPage({
       <section class="recent-projects-shell" id="recentProjectsShell" aria-label="${copy.recentProjects}" hidden>
         <div class="project-list" id="projectList" role="region" aria-label="${copy.recentProjects}" tabindex="0"></div>
       </section>
+      <button class="drop-folder-hint task-label" id="dropFolderHint" type="button">${
+        t(
+          "+ Drop or open a local folder",
+          "+ 拖入本地文件夹以打开项目",
+          "+ 拖入本機資料夾以開啟專案",
+        )
+      }</button>
 
       ${projectArchive.list}
       <div class="sidebar-spacer"></div>
@@ -127,7 +134,7 @@ export function renderWebUiPage({
               <path class="s-bun-score" d="M8.7 11.1l2.1 2.3m2.7-2.5 2.1 2.3"/>
             </svg>
             <span class="sidebar-update-text" id="sidebarUpdateText">${
-              t("Fresh update ready", "新版本已出炉", "新版本已出爐")
+              t("Update ready", "新版本已出炉", "新版本已出爐")
             }</span>
           </span>
           <span class="sidebar-update-meta">
@@ -164,6 +171,15 @@ export function renderWebUiPage({
           </div>
         </div>
         <div class="topbar-actions">
+          <button class="runtime-pill promote-pill" id="promoteTaskButton" type="button" title="${
+            t(
+              "Move this conversation to the Task workbench",
+              "带着当前对话上下文转入项目 Task 工作台",
+              "帶著目前對話脈絡轉入專案 Task 工作臺",
+            )
+          }" hidden><span>${
+            t("Move to Task", "转为 Task", "轉為 Task")
+          }</span><span aria-hidden="true">→</span></button>
           <details class="runtime-status" id="runtimeStatus">
             <summary class="context-meter" id="contextMeter">
               <span class="heat-ticks" id="runtimeHeatTicks" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></span>
@@ -172,7 +188,7 @@ export function renderWebUiPage({
             <div class="runtime-popover">
               <p><span>${copy.model}</span><strong id="runtimeModel">—</strong></p>
               <p class="task-label"><span>${copy.permission}</span><strong id="runtimePermission">—</strong></p>
-              <p><span>${copy.context}</span><strong id="runtimeContextUsage">—</strong></p>
+              <p><span>${copy.context}</span><span class="oven-meter-wrap"><strong id="runtimeContextUsage">—</strong><span class="oven-meter" id="runtimeOvenMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></span></p>
               <button class="text-button task-label" id="openRuntimeActivity" type="button">${copy.activity}</button>
             </div>
           </details>
@@ -185,8 +201,8 @@ export function renderWebUiPage({
     }" hidden>${t("Pending review", "待确认", "待確認")}</button>
           <nav class="workspace-tools" aria-label="${copy.details}">
             <button class="workspace-tool" id="tasksButton" title="${copy.inspectorTitle}" data-testid="tasks" type="button" aria-expanded="false" aria-controls="workbench">${
-              renderUiIcon("tasks")
-            }<span>${copy.inspectorTitle}</span></button>
+              renderUiIcon("panel")
+            }<span>${copy.inspectorTitle}</span><span class="workspace-tool-badge" id="workbenchToggleBadge" hidden>0</span></button>
           </nav>
         </div>`;
 
@@ -198,7 +214,18 @@ export function renderWebUiPage({
 
       ${projectArchive.landing}
       <section id="taskLanding" aria-labelledby="taskLandingTitle" hidden>
-        ${renderUiIcon("folder")}
+        <div class="task-landing-emblem" aria-hidden="true">
+          <svg viewBox="0 0 112 88" width="112" height="88" fill="none">
+            <ellipse class="tl-shadow" cx="56" cy="79" rx="38" ry="5.5"/>
+            <path class="tl-back" d="M18 27a6 6 0 0 1 6-6h20.5a5 5 0 0 1 3.8 1.8l3.7 4.4A5 5 0 0 0 55.8 29H88a6 6 0 0 1 6 6v33a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V27Z"/>
+            <rect class="tl-sheet" x="28" y="25" width="56" height="36" rx="4.5"/>
+            <path class="tl-lines" d="M36 34h18m-18 6h28m-28 6h20"/>
+            <path class="tl-front" d="M14 40.5A5.5 5.5 0 0 1 19.5 35h73a5.5 5.5 0 0 1 5.4 6.4l-4.2 27.2A6.5 6.5 0 0 1 87.3 74H24.7a6.5 6.5 0 0 1-6.4-5.4L14 40.5Z"/>
+            <path class="tl-highlight" d="M20.5 36.5h71"/>
+            <path class="tl-bun-dome" d="M47 59.8c0-5 3.6-8.2 9-8.2s9 3.2 9 8.2c0 1.8-1.4 3-3.6 3H50.6c-2.2 0-3.6-1.2-3.6-3Z"/>
+            <path class="tl-bun-cut" d="M52.4 55.2l2.1 2.2m3.1-2.4 2.1 2.2"/>
+          </svg>
+        </div>
         <h1 id="taskLandingTitle" tabindex="-1">${
           t("Start with a folder", "从一个文件夹开始", "從一個資料夾開始")
         }</h1>
@@ -239,19 +266,17 @@ export function renderWebUiPage({
             <button class="text-button" id="verificationResultButton" aria-controls="verificationList" type="button">${copy.verification} · <span id="resultVerification"></span></button>
           </div>
           <section class="empty-state" id="emptyState">
-            <div class="empty-heading">${
-              generalChat
-                ? `<svg id="specimen-scene" class="welcome-specimens" viewBox="-118 -121 228 238" role="group" aria-label="${
-                  t("CoBun interactive specimen boxes", "CoBun 标本盒", "CoBun 標本盒")
-                }"></svg>`
-                : `<div class="task-oven-scene" id="taskOvenScene" role="button" tabindex="0" aria-label="${
-                  t(
-                    "CoBun porcelain tabletop oven",
-                    "CoBun 暖瓷台式小烤箱",
-                    "CoBun 暖瓷桌上型小烤箱",
-                  )
-                }"><svg class="task-oven-svg" viewBox="0 0 216 164" width="216" height="164" fill="none" aria-hidden="true"><defs><radialGradient id="oven-hearth-grad" cx="52%" cy="62%" r="64%"><stop offset="0%" stop-color="#f7ce8e" stop-opacity="0.72"/><stop offset="52%" stop-color="#d89248" stop-opacity="0.38"/><stop offset="100%" stop-color="#8c5324" stop-opacity="0.16"/></radialGradient><linearGradient id="oven-bun-grad" x1="25%" y1="8%" x2="82%" y2="95%"><stop offset="0%" stop-color="#ebb975"/><stop offset="56%" stop-color="#c9823d"/><stop offset="100%" stop-color="#965721"/></linearGradient><linearGradient id="oven-glass-glint" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/><stop offset="48%" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient><clipPath id="oven-window-clip"><polygon points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/></clipPath></defs><polygon class="iso-shadow" points="29,129 148,152 190,126 71,103"/><path class="oven-wisp oven-wisp-1" d="M98 42c0-5.5 3.2-7.5 3.2-13"/><path class="oven-wisp oven-wisp-2" d="M108 39c0-6 3.2-8.2 3.2-14.5"/><path class="oven-wisp oven-wisp-3" d="M118 44c0-5.2 3-7.2 3-12.5"/><g class="oven-ding-arcs"><path d="M184 30c4 2.5 6.5 6.5 7 11"/><path d="M188 26c5.5 3.4 8.8 8.8 9.5 14.8"/></g><path class="iso-foot" d="M39 125.5v4.6c0 1.2 2 1.8 4 1.2v-5Z"/><path class="iso-foot" d="M137 144v4.8c0 1.3 2.6 1.8 4.4 1v-5Z"/><path class="iso-foot" d="M174 127.5v4.2c1.8 0.5 3.6-0.3 3.6-1.5v-4.8Z"/><polygon class="iso-face-top" points="69,18 185,40 147,64 31,42"/><polygon class="iso-face-right" points="147,64 185,40 185,122 147,146"/><polygon class="iso-face-front" points="31,42 147,64 147,146 31,124"/><g class="iso-vents"><line x1="93" y1="39.5" x2="115" y2="43.7"/><line x1="99" y1="35.8" x2="121" y2="40.0"/><line x1="105" y1="32.1" x2="127" y2="36.3"/></g><g class="iso-louvers"><line x1="157" y1="92" x2="176" y2="80"/><line x1="157" y1="99.5" x2="176" y2="87.5"/><line x1="157" y1="107" x2="176" y2="95"/></g><line class="iso-hairline" x1="31" y1="61" x2="147" y2="83"/><g class="iso-dial iso-dial-temp"><ellipse cx="47.5" cy="54.6" rx="4.3" ry="4.6"/><line class="iso-dial-tick iso-temp-tick" x1="47.5" y1="54.6" x2="47.5" y2="51.2"/></g><g class="iso-dial iso-dial-active"><ellipse cx="62.5" cy="57.4" rx="4.3" ry="4.6"/><line class="iso-dial-tick iso-timer-tick" x1="62.5" y1="57.4" x2="64.8" y2="54.6"/></g><circle class="iso-pilot" cx="131.5" cy="70.5" r="2.5"/><line class="iso-handle" x1="45" y1="70.2" x2="133" y2="86.8"/><g clip-path="url(#oven-window-clip)"><polygon class="iso-cavity-bg" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/><polygon class="iso-hearth-glow" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/><polygon class="iso-cavity-wall" points="42.6,76.2 52.5,70.2 52.5,110.4 42.6,116.4"/><line class="iso-heater-tube" x1="51" y1="81.4" x2="129" y2="96.2"/><line class="iso-rack" x1="45" y1="109.2" x2="133" y2="125.9"/><g class="iso-bun-wrap"><g transform="translate(89, 113.5) skewY(10.7)"><ellipse class="iso-bun-shadow" cx="0" cy="4.2" rx="18" ry="2.2"/><path class="iso-bun-body" d="M-19.5 0.5C-19.5 -10.8 -11 -17.5 0 -17.5S19.5 -10.8 19.5 0.5C19.5 3.4 16.2 5 11.5 5H-11.5C-16.2 5 -19.5 3.4 -19.5 0.5Z"/><path class="iso-bun-cut" d="M-7.5 -10.8l4.5 5.6M1.8 -11.2l4.5 5.6"/></g></g><polygon class="iso-glass-glint" points="42.6,76.2 76,82.5 58,119.3 42.6,116.4"/></g><polygon class="iso-window-frame" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/></svg></div>`
-            }<h1 id="emptyStateHeading">${copy.emptyTitle}</h1></div>
+            <div class="empty-heading"><svg id="specimen-scene" class="welcome-specimens" viewBox="-118 -121 228 238" role="group" aria-label="${
+              t("CoBun interactive specimen boxes", "CoBun 标本盒", "CoBun 標本盒")
+            }"></svg><div class="task-oven-scene" id="taskOvenScene" role="button" tabindex="0" aria-label="${
+              t(
+                "CoBun porcelain tabletop oven",
+                "CoBun 暖瓷台式小烤箱",
+                "CoBun 暖瓷桌上型小烤箱",
+              )
+            }"><svg class="task-oven-svg" viewBox="0 0 216 164" width="216" height="164" fill="none" aria-hidden="true"><defs><radialGradient id="oven-hearth-grad" cx="52%" cy="62%" r="64%"><stop offset="0%" stop-color="#f7ce8e" stop-opacity="0.72"/><stop offset="52%" stop-color="#d89248" stop-opacity="0.38"/><stop offset="100%" stop-color="#8c5324" stop-opacity="0.16"/></radialGradient><linearGradient id="oven-bun-grad" x1="25%" y1="8%" x2="82%" y2="95%"><stop offset="0%" stop-color="#ebb975"/><stop offset="56%" stop-color="#c9823d"/><stop offset="100%" stop-color="#965721"/></linearGradient><linearGradient id="oven-glass-glint" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/><stop offset="48%" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient><clipPath id="oven-window-clip"><polygon points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/></clipPath></defs><polygon class="iso-shadow" points="29,129 148,152 190,126 71,103"/><path class="oven-wisp oven-wisp-1" d="M98 42c0-5.5 3.2-7.5 3.2-13"/><path class="oven-wisp oven-wisp-2" d="M108 39c0-6 3.2-8.2 3.2-14.5"/><path class="oven-wisp oven-wisp-3" d="M118 44c0-5.2 3-7.2 3-12.5"/><g class="oven-ding-arcs"><path d="M184 30c4 2.5 6.5 6.5 7 11"/><path d="M188 26c5.5 3.4 8.8 8.8 9.5 14.8"/></g><path class="iso-foot" d="M39 125.5v4.6c0 1.2 2 1.8 4 1.2v-5Z"/><path class="iso-foot" d="M137 144v4.8c0 1.3 2.6 1.8 4.4 1v-5Z"/><path class="iso-foot" d="M174 127.5v4.2c1.8 0.5 3.6-0.3 3.6-1.5v-4.8Z"/><polygon class="iso-face-top" points="69,18 185,40 147,64 31,42"/><polygon class="iso-face-right" points="147,64 185,40 185,122 147,146"/><polygon class="iso-face-front" points="31,42 147,64 147,146 31,124"/><g class="iso-vents"><line x1="93" y1="39.5" x2="115" y2="43.7"/><line x1="99" y1="35.8" x2="121" y2="40.0"/><line x1="105" y1="32.1" x2="127" y2="36.3"/></g><g class="iso-louvers"><line x1="157" y1="92" x2="176" y2="80"/><line x1="157" y1="99.5" x2="176" y2="87.5"/><line x1="157" y1="107" x2="176" y2="95"/></g><line class="iso-hairline" x1="31" y1="61" x2="147" y2="83"/><g class="iso-dial iso-dial-temp"><ellipse cx="47.5" cy="54.6" rx="4.3" ry="4.6"/><line class="iso-dial-tick iso-temp-tick" x1="47.5" y1="54.6" x2="47.5" y2="51.2"/></g><g class="iso-dial iso-dial-active"><ellipse cx="62.5" cy="57.4" rx="4.3" ry="4.6"/><line class="iso-dial-tick iso-timer-tick" x1="62.5" y1="57.4" x2="64.8" y2="54.6"/></g><circle class="iso-pilot" cx="131.5" cy="70.5" r="2.5"/><line class="iso-handle" x1="45" y1="70.2" x2="133" y2="86.8"/><g clip-path="url(#oven-window-clip)"><polygon class="iso-cavity-bg" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/><polygon class="iso-hearth-glow" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/><polygon class="iso-cavity-wall" points="42.6,76.2 52.5,70.2 52.5,110.4 42.6,116.4"/><line class="iso-heater-tube" x1="51" y1="81.4" x2="129" y2="96.2"/><line class="iso-rack" x1="45" y1="109.2" x2="133" y2="125.9"/><g class="iso-bun-wrap"><g transform="translate(89, 113.5) skewY(10.7)"><ellipse class="iso-bun-shadow" cx="0" cy="4.2" rx="18" ry="2.2"/><path class="iso-bun-body" d="M-19.5 0.5C-19.5 -10.8 -11 -17.5 0 -17.5S19.5 -10.8 19.5 0.5C19.5 3.4 16.2 5 11.5 5H-11.5C-16.2 5 -19.5 3.4 -19.5 0.5Z"/><path class="iso-bun-cut" d="M-7.5 -10.8l4.5 5.6M1.8 -11.2l4.5 5.6"/></g></g><polygon class="iso-glass-glint" points="42.6,76.2 76,82.5 58,119.3 42.6,116.4"/></g><polygon class="iso-window-frame" points="42.6,76.2 135.4,93.8 135.4,134.0 42.6,116.4"/></svg></div><h1 id="emptyStateHeading" data-chat-title="${
+              t("Where shall we begin?", "先从哪个念头开始", "先從哪個念頭開始")
+            }" data-task-title="${COPY[language].emptyTitle}">${copy.emptyTitle}</h1></div>
             <div class="empty-composer-slot" id="emptyComposerSlot">
               ${renderComposer(copy, autofocusComposer, t, generalChat)}
             </div>

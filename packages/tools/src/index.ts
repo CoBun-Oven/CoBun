@@ -10,6 +10,7 @@ export {
 export * from "./fs/readFile.js";
 export * from "./fs/writeFile.js";
 export * from "./fs/editFile.js";
+export * from "./fs/applyPatch.js";
 export * from "./fs/listFiles.js";
 export * from "./fs/glob.js";
 export * from "./fs/grep.js";

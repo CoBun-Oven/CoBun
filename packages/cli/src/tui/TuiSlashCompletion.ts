@@ -6,6 +6,7 @@ import {
   type SlashCommandDetail,
 } from "../commands/SlashCommandCatalog.js";
 import { getProviderModelCandidates } from "../runtime/ModelCatalog.js";
+import { extractTrailingAtMention, rankAtFileCandidates } from "../runtime/AtFileMentions.js";
 import { rankSlashCandidates } from "./TuiInputHelpers.js";
 export interface SlashCompletionContext {
   input: string;
@@ -23,8 +24,13 @@ export interface SlashCompletionContext {
 export function getActiveSlashMatches(
   context: SlashCompletionContext,
 ): string[] {
-  if (!context.input.startsWith("/")) return [];
   if (context.hidden) return [];
+  if (!context.input.startsWith("/")) {
+    const mention = extractTrailingAtMention(context.input);
+    if (!mention) return [];
+    return rankAtFileCandidates(context.candidates?.files || [], mention.query, 10)
+      .map((file) => `@${file}`);
+  }
 
   const line = context.input;
   const parts = line.split(/\s+/);
@@ -154,6 +160,14 @@ export function getSlashMatchHint(
       "Switch to this chat",
       "切换到该聊天",
       "切換到該聊天",
+    );
+  }
+  if (match.startsWith("@")) {
+    return localizeCoBun(
+      language,
+      "Attach file via @mention",
+      "通过 @引用 加入上下文",
+      "透過 @引用 加入上下文",
     );
   }
   if (definition) {

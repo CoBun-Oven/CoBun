@@ -27,6 +27,7 @@ export function buildDesktopApp(app, runtime) {
     "-O",
     resolve(source, "CoBun.swift"),
     resolve(source, "DesktopUpdater.swift"),
+    resolve(source, "DesktopBrowserHost.swift"),
     "-o",
     resolve(binaries, "CoBun"),
   ], { stdio: "inherit" });

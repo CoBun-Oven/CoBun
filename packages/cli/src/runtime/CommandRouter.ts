@@ -7,7 +7,7 @@ import {
   type AgentLoopRunOutcome,
   UserInteraction,
 } from "@cobun-oven/core";
-import { FullscreenTui } from "../tui/FullscreenTui.js";
+import { FullscreenTui, pageText } from "../tui/FullscreenTui.js";
 import {
   applyPermissionModePreset,
   ConfigSchema,
@@ -34,12 +34,15 @@ import { buildDoctorReport } from "../commands/doctor.js";
 import {
   parseWebUiArgs,
   startCoBunWebUi,
+  updateCoBunWebUiOptions,
+  type WebUiOptions,
   type WebUiSessionAction,
   type WebUiSettingsPatch,
   type WebUiImageAttachment,
   type WebUiInputQueueAction,
   type WebUiTaskAction,
 } from "./webui/index.js";
+import { createLocalChatOptions } from "./LocalChat.js";
 import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import { resolveWebUiPromptMode } from "./webui/WebUiPromptMode.js";
 import { openAuthenticatedWebUi } from "./webui/WebUiBrowserLauncher.js";
@@ -82,6 +85,9 @@ import { randomUUID } from "crypto";
 import { buildCommitDiffForModel, normalizeCommitMessage } from "./CommitSafety.js";
 import { copyTextToClipboard } from "./Clipboard.js";
 import { checkWorkflowDependencies } from "./WorkflowPreflight.js";
+import { extractReferencedWorkspaceFiles } from "./AtFileMentions.js";
+import { collectWorkspaceDiff } from "./WorkspaceDiffSummary.js";
+import { exportSessionTranscript } from "./SessionTranscriptExport.js";
 
 export { getAutocompleteCandidates } from "./AutocompleteCandidates.js";
 export { BUILTIN_SLASH_COMMANDS } from "../commands/SlashCommandCatalog.js";
@@ -424,10 +430,30 @@ export class CommandRouter {
           const preferredPort = savedPort ?? (process.connected
             ? 16000 + createHash("sha256").update(cwd).digest().readUInt16BE() % 32000
             : undefined);
-          const handle = await startCoBunWebUi({
+          let chatOptions: WebUiOptions | undefined;
+          const openProject = (
+            action: Parameters<NonNullable<WebUiOptions["openProject"]>>[0],
+          ) => handleWebUiProjectAction(action, this.runCoordinator);
+          const switchWorkspaceMode = async (mode: "chat" | "task") => {
+            if (mode === "chat") {
+              chatOptions ??= createLocalChatOptions({
+                port,
+                allowProjects: true,
+                openProject,
+                onProjectHandoff: this.onProjectHandoff,
+                switchWorkspaceMode,
+              });
+              updateCoBunWebUiOptions(chatOptions);
+              return { ok: true };
+            }
+            updateCoBunWebUiOptions(taskOptions);
+            return { ok: true };
+          };
+          const taskOptions: WebUiOptions = {
             cwd,
             config,
             loop,
+            workspaceMode: "task",
             port,
             preferredPort,
             getProjects: () => new ProjectRegistry().list({ includeArchived: true }),
@@ -510,11 +536,13 @@ export class CommandRouter {
             },
             exportTrace: (includeHistory) => loop.exportSessionTrace(includeHistory),
             onProjectHandoff: this.onProjectHandoff,
-            openProject: action => handleWebUiProjectAction(action, this.runCoordinator),
+            openProject,
+            switchWorkspaceMode,
             getPendingApproval: () => this.webApprovalBroker.getPending(),
             respondToApproval: (decision) => this.webApprovalBroker.respond(decision),
             invalidateSkills: () => loop.invalidateSkillsCache(),
-          });
+          };
+          const handle = await startCoBunWebUi(taskOptions);
           if (handle.port >= 1024) {
             const used = new Set(savedState.webUiPorts ?? []);
             if (savedPort) used.add(savedPort);
@@ -1462,12 +1490,100 @@ export class CommandRouter {
         return { shouldExit: false, processed: true };
       }
 
+      if (command === "/fork") {
+        const titleArg = parts.slice(1).join(" ").trim() || undefined;
+        const forked = loop.forkSession(titleArg);
+        if (!forked) {
+          this.printOutput(
+            picocolors.red(
+              config.language !== "en"
+                ? "✖ 无法从当前会话创建分支。"
+                : "✖ Unable to branch the active session.",
+            ),
+          );
+          return { shouldExit: false, processed: true };
+        }
+        tui.loadHistory(loop.getHistory());
+        tui.syncFromLoop(loop);
+        this.saveLocalState({
+          lastSessionId: forked.id,
+          lastProvider: this.currentProviderId(),
+          lastModel: loop.getModelOverride() || config.models.default,
+        });
+        tui.setCandidates(await getAutocompleteCandidates(cwd, config));
+        this.printOutput(
+          picocolors.green(
+            config.language !== "en"
+              ? `✔ 已分支为独立会话: ${forked.title} (${forked.id})`
+              : `✔ Forked conversation -> ${forked.title} (${forked.id})`,
+          ),
+        );
+        return { shouldExit: false, processed: true };
+      }
+
+      if (command === "/diff") {
+        const result = collectWorkspaceDiff(
+          cwd,
+          parts.slice(1).join(" "),
+          config.language,
+        );
+        if (source !== "web" && useFullscreenTui && tui.isActive && result.ok) {
+          tui.stop();
+          await pageText(result.output);
+          tui.start(config.budgetLimit);
+        } else {
+          this.printOutput(source === "web" ? result.plainOutput : result.output);
+        }
+        return { shouldExit: false, processed: true };
+      }
+
+      if (command === "/export") {
+        const activeId = loop.getSessionId();
+        const activeMeta = loop.getSessions().find((s) => s.id === activeId);
+        try {
+          const exported = exportSessionTranscript(
+            cwd,
+            parts.slice(1).join(" "),
+            {
+              sessionId: activeId,
+              title: activeMeta?.title,
+              provider: this.currentProviderId(),
+              model: loop.getModelOverride() || config.models.default,
+            },
+            loop.getHistory(),
+          );
+          this.printOutput(
+            picocolors.green(
+              config.language !== "en"
+                ? `✔ 已导出对话记录 (${exported.format}): ${exported.path}`
+                : `✔ Exported ${exported.format} transcript: ${exported.path}`,
+            ),
+          );
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          this.printOutput(picocolors.red(`✖ ${msg}`));
+        }
+        return { shouldExit: false, processed: true };
+      }
+
       this.printOutput(
         picocolors.red(
           `Unknown command: ${trimmed}. Type /help for available commands.`,
         ),
       );
       return { shouldExit: false, processed: true };
+    }
+
+    if (trimmed.includes("@")) {
+      const candidateFiles = this.getCandidates()?.files
+        || (await getAutocompleteCandidates(cwd, config)).files;
+      const mentionedFiles = extractReferencedWorkspaceFiles(trimmed, candidateFiles);
+      if (mentionedFiles.length > 0) {
+        for (const filePath of mentionedFiles) {
+          loop.addReadOnlyFilePublic(filePath, "Mentioned with @file");
+        }
+        tui.syncFromLoop(loop);
+      }
     }
 
     return { shouldExit: false, processed: false, input: trimmed };
@@ -2454,6 +2570,21 @@ export class CommandRouter {
           lastModel: this.loop.getModelOverride() || this.config.models.default,
         });
         this.printOutput(`✔ Switched to session: ${action.sessionId}`);
+      } else if (action.action === "fork") {
+        const forked = this.loop.forkSession(action.title);
+        if (!forked) {
+          return {
+            ok: false,
+            message: "Unable to fork the active conversation.",
+          };
+        }
+        this.tui.loadHistory(this.loop.getHistory());
+        this.saveLocalState({
+          lastSessionId: forked.id,
+          lastProvider: this.currentProviderId(),
+          lastModel: this.loop.getModelOverride() || this.config.models.default,
+        });
+        this.printOutput(`✔ Forked session -> ${forked.title} (${forked.id})`);
       } else {
         const activeSessionId = this.loop.getSessionId();
         if (activeSessionId === action.sessionId) {

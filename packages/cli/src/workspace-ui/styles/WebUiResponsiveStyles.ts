@@ -238,7 +238,7 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   }
 
   .empty-composer-slot #prompt {
-    min-height: 42px;
+    min-height: 28px;
   }
 
   .suggestion-grid {
@@ -266,10 +266,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
 
   .prompt-queue-list {
     max-height: 76px;
-  }
-
-  .composer-hint {
-    display: none;
   }
 }
 
@@ -474,10 +470,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   .prompt-queue-actions button {
     width: 24px;
     height: 24px;
-  }
-
-  .composer-hint {
-    display: none;
   }
 
   .composer-chip {

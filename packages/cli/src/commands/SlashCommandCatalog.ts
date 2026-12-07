@@ -139,6 +139,46 @@ export const SLASH_COMMAND_DEFINITIONS: readonly SlashCommandDefinition[] = [
     webSuggested: true,
   },
   {
+    command: "/fork",
+    usage: "[title]",
+    category: "session",
+    description: {
+      en: "Branch this conversation into a new independent session",
+      zh: "从当前对话分叉出独立的新会话",
+      "zh-TW": "從目前對話分支出獨立的新工作階段",
+    },
+    webSuggested: true,
+  },
+  {
+    command: "/export",
+    usage: "[markdown|json] [path]",
+    category: "session",
+    description: {
+      en: "Export this conversation as redacted Markdown or JSON",
+      zh: "将当前会话导出为脱敏的 Markdown 或 JSON 文件",
+      "zh-TW": "將目前工作階段匯出為脫敏的 Markdown 或 JSON 檔案",
+    },
+    suggestions: [
+      {
+        value: "markdown",
+        description: {
+          en: "Export a clean Markdown transcript",
+          zh: "导出为干净的 Markdown 对话记录",
+          "zh-TW": "匯出為乾淨的 Markdown 對話記錄",
+        },
+      },
+      {
+        value: "json",
+        description: {
+          en: "Export structured JSON history",
+          zh: "导出为结构化 JSON 历史",
+          "zh-TW": "匯出為結構化 JSON 歷史",
+        },
+      },
+    ],
+    webSuggested: true,
+  },
+  {
     command: "/memory",
     usage: "[action]",
     category: "session",
@@ -499,6 +539,27 @@ export const SLASH_COMMAND_DEFINITIONS: readonly SlashCommandDefinition[] = [
           en: "Switch to a saved chat",
           zh: "切换到已保存聊天",
           "zh-TW": "切換到已儲存聊天",
+        },
+      },
+    ],
+    webSuggested: true,
+  },
+  {
+    command: "/diff",
+    usage: "[--staged] [path]",
+    category: "git",
+    description: {
+      en: "Inspect uncommitted or staged git changes in the workspace",
+      zh: "查看当前工作区或暂存区的 Git 变更",
+      "zh-TW": "查看目前工作區或暫存區的 Git 變更",
+    },
+    suggestions: [
+      {
+        value: "--staged ",
+        description: {
+          en: "Show staged changes ready to commit",
+          zh: "仅显示暂存区中待提交的变更",
+          "zh-TW": "僅顯示暫存區中待提交的變更",
         },
       },
     ],

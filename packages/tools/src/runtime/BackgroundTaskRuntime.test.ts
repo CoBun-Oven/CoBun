@@ -336,6 +336,26 @@ describe("BackgroundTaskRuntime", () => {
     expect(runtime.drainNotifications("session-a")).toHaveLength(1);
     expect(runtime.drainNotifications("session-a")).toHaveLength(0);
   });
+
+  it("delivers bounded UTF-8 stdin when requested", async () => {
+    const runtime = track(
+      new BackgroundTaskRuntime({ workspaceRoot: process.cwd() }),
+    );
+    const started = await runtime.startCommand({
+      command: nodeCommand(
+        "const fs = require('fs'); process.stdout.write(fs.readFileSync(0, 'utf8'));",
+      ),
+      cwd: process.cwd(),
+      sessionId: "session-stdin",
+      stdin: JSON.stringify({ event: "preToolUse", tool: "apply_patch" }),
+    });
+    const [done] = await runtime.getTasks("session-stdin", {
+      taskIds: [started.id],
+      waitMs: 5_000,
+    });
+    expect(done?.status).toBe("completed");
+    expect(done?.stdout).toBe('{"event":"preToolUse","tool":"apply_patch"}');
+  });
 });
 
 function track(runtime: BackgroundTaskRuntime): BackgroundTaskRuntime {

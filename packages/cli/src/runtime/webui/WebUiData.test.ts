@@ -621,6 +621,41 @@ describe("WebUiData", () => {
     expect(config.models.default).toBe("deepseek-v4-flash");
   });
 
+  it("omits Auto model routing in Chat mode", () => {
+    const config = ConfigSchema.parse({
+      provider: { default: "deepseek" },
+      providers: {
+        deepseek: {
+          type: "deepseek",
+          models: ["deepseek-flash", "deepseek-v4-pro"],
+        },
+      },
+      models: { default: "deepseek-flash" },
+    });
+
+    const settings = collectWebUiSettings({
+      cwd: "D:/repo",
+      config,
+      workspaceMode: "chat",
+    });
+    const status = collectWebUiStatus(
+      {
+        cwd: "D:/repo",
+        config,
+        workspaceMode: "chat",
+      },
+      undefined,
+    );
+
+    expect(settings.modelOptions).toEqual([
+      { id: "deepseek-flash", label: "deepseek-flash" },
+      { id: "deepseek-v4-pro", label: "deepseek-v4-pro" },
+    ]);
+    expect(status.modelOptions).toEqual(settings.modelOptions);
+    expect(status.modelSelection).toBe("deepseek-flash");
+    expect(status.modelRouting).toBe("locked");
+  });
+
   it("exposes provider choices with catalog sizes but never credentials", () => {
     const config = ConfigSchema.parse({
       provider: { default: "tokendance" },
@@ -655,6 +690,36 @@ describe("WebUiData", () => {
       ]),
     });
     expect(JSON.stringify(status)).not.toContain("must-not-reach-the-browser");
+  });
+
+  it("reports provider toolCalls support for the active model", () => {
+    const unsupportedConfig = ConfigSchema.parse({
+      provider: { default: "custom" },
+      providers: {
+        custom: {
+          type: "openai-compatible",
+          baseUrl: "https://example.test/v1",
+          models: ["plain-chat"],
+          capabilities: { toolCalls: false },
+        },
+      },
+      models: { default: "plain-chat" },
+    });
+    const unsupportedStatus = collectWebUiStatus(
+      { cwd: "D:/repo", config: unsupportedConfig, workspaceMode: "chat" },
+      undefined,
+    );
+    expect(unsupportedStatus.provider.toolCalls).toBe(false);
+
+    const deepseekConfig = ConfigSchema.parse({
+      provider: { default: "deepseek" },
+      providers: { deepseek: { type: "deepseek" } },
+    });
+    const deepseekStatus = collectWebUiStatus(
+      { cwd: "D:/repo", config: deepseekConfig, workspaceMode: "chat" },
+      undefined,
+    );
+    expect(deepseekStatus.provider.toolCalls).toBe(true);
   });
 
   it("reports model-aware context usage without exposing prompt data", () => {
@@ -911,5 +976,13 @@ describe("WebUiData", () => {
         archived: true,
       }),
     ]);
+  });
+
+  it("hides OS metadata junk files by default unless explicitly searched", () => {
+    const files = [".DS_Store", ".localized", "nested/Thumbs.db", "src/index.ts", "README.md"];
+    expect(filterWebUiCompletionFiles(files, "")).toEqual(["README.md", "src/index.ts"]);
+    expect(filterWebUiCompletionFiles(files, "index")).toEqual(["src/index.ts"]);
+    expect(filterWebUiCompletionFiles(files, "DS_Store")).toEqual([".DS_Store"]);
+    expect(filterWebUiCompletionFiles(files, "thumbs")).toEqual(["nested/Thumbs.db"]);
   });
 });

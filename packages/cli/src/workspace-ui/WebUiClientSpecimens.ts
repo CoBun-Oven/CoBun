@@ -6,7 +6,7 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
   if (!scene) return;
   const svg = scene;
   const locale = document.documentElement.lang;
-  const language = locale === "zh-CN" || locale === "zh-TW" ? locale : "en";
+  const language = locale === "zh-TW" ? "zh-TW" : locale.startsWith("zh") ? "zh-CN" : "en";
 
   const outline = "M0 -44 38 -25 38 18 0 37 -38 18 -38 -25Z";
   const seam = "M-38 -25 0 -6 38 -25";
@@ -223,7 +223,8 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
   }
 
   const headingEl = document.getElementById("emptyStateHeading");
-  const defaultHeadingText = headingEl?.textContent || "";
+  const isChatMode = () => document.body.dataset.mode === "chat";
+  const defaultHeadingText = headingEl?.dataset.chatTitle || headingEl?.textContent || "";
   const whispers: Record<string, { en: string; "zh-CN": string; "zh-TW": string }> = {
     "Balance scale": {
       en: "Weigh the trade-offs, find the balance",
@@ -269,16 +270,37 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
   }
 
   function renderHeadingChars(text: string, baseDelayMs = 0, fromSpecimen = false) {
-    if (!headingEl) return;
+    if (!headingEl || !isChatMode()) return;
     activeHeadingText = text;
     headingEl.classList.remove("leaving");
     headingEl.classList.toggle("from-specimen", fromSpecimen);
     headingEl.style.setProperty("--base-delay", baseDelayMs + "ms");
+    headingEl.setAttribute("aria-label", text);
     headingEl.textContent = "";
-    const units = language === "en" ? text.split(/(\s+)/) : Array.from(text);
-    units.forEach((unit, idx) => {
+    if (language === "en") {
+      let charIndex = 0;
+      for (const unit of text.split(/(\s+)/)) {
+        if (!unit) continue;
+        if (/^\s+$/.test(unit)) {
+          headingEl.append(document.createTextNode(unit));
+          continue;
+        }
+        const word = document.createElement("span");
+        word.className = "ch-word";
+        for (const ch of Array.from(unit)) {
+          const span = document.createElement("span");
+          span.className = "ch";
+          span.style.setProperty("--i", String(charIndex++));
+          span.textContent = ch;
+          word.append(span);
+        }
+        headingEl.append(word);
+      }
+      return;
+    }
+    Array.from(text).forEach((unit, idx) => {
       const span = document.createElement("span");
-      span.className = "ch";
+      span.className = /[，。、；：？！]/u.test(unit) ? "ch ch-punct" : "ch";
       span.style.setProperty("--i", String(idx));
       span.textContent = unit;
       headingEl.append(span);
@@ -286,7 +308,7 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
   }
 
   function morphHeading(nextText: string, fromSpecimen = false) {
-    if (!headingEl || nextText === activeHeadingText) return;
+    if (!headingEl || !isChatMode() || nextText === activeHeadingText) return;
     clearTimeout(headingSwapTimer);
     if (motionDisabled()) {
       headingEl.textContent = nextText;
@@ -313,6 +335,7 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
   function reveal(cell: SVGGElement | null) {
     clearTimeout(closeTimer);
     if (cell) {
+      if (!isChatMode()) return;
       stopTumble();
       clearTimeout(enterEndTimer);
       svg.classList.remove("entering");
@@ -322,7 +345,7 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
         clearTimeout(headingLeaveTimer);
         headingLeaveTimer = window.setTimeout(() => morphHeading(whisper, true), 80);
       }
-    } else if (defaultHeadingText) {
+    } else if (isChatMode() && defaultHeadingText && activeHeadingText !== defaultHeadingText) {
       clearTimeout(headingLeaveTimer);
       headingLeaveTimer = window.setTimeout(() => morphHeading(defaultHeadingText, false), 420);
     }
@@ -340,7 +363,7 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
   }
 
   function playEntrance() {
-    if (motionDisabled()) return;
+    if (!isChatMode() || motionDisabled()) return;
     clearTimeout(enterEndTimer);
     clearTimeout(headingSwapTimer);
     clearTimeout(headingLeaveTimer);
@@ -437,11 +460,30 @@ function bindSpecimenScene(readLocalStorage: ReadPreference): void {
       ? ev.target.closest<SVGGElement>("#specimen-scene .cell")
       : null;
     touchedOpenCell = ev.pointerType === "touch" && active === target ? target : null;
-    if (!target) reveal(null);
+    if (!target && (active !== null || isChatMode())) reveal(null);
   });
   svg.addEventListener("keydown", ev => {
     if (ev.key === "Escape") reveal(null);
   });
+
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => {
+      if (!isChatMode()) {
+        clearTimeout(closeTimer);
+        clearTimeout(enterEndTimer);
+        clearTimeout(headingSwapTimer);
+        clearTimeout(headingLeaveTimer);
+        stopTumble();
+        svg.classList.remove("entering", "exploring");
+        if (active) {
+          active.classList.remove("active");
+          active.setAttribute("aria-pressed", "false");
+          active = null;
+        }
+        activeHeadingText = defaultHeadingText;
+      }
+    }).observe(document.body, { attributes: true, attributeFilter: ["data-mode"] });
+  }
 
   document.addEventListener("cobun:specimen-motion", () => {
     if (readLocalStorage("cobun.webui.specimenMotion", "on") === "off") {
@@ -467,9 +509,10 @@ function bindTaskOven(): void {
   const oven = document.getElementById("taskOvenScene");
   const heading = document.getElementById("emptyStateHeading");
   if (!oven) return;
+  const isTaskMode = () => document.body.dataset.mode === "task";
   const locale = document.documentElement.lang;
   const lang = locale === "zh-TW" ? "zh-TW" : locale.startsWith("zh") ? "zh-CN" : "en";
-  const defaultTitle = heading?.textContent || "";
+  const defaultTitle = heading?.dataset.taskTitle || heading?.textContent || "";
   const copyMap = {
     baking: {
       en: "Warming up, dough rising and browning…",
@@ -499,46 +542,65 @@ function bindTaskOven(): void {
   let bakeTimer: number | undefined;
   let resetTimer: number | undefined;
   let swapTimer: number | undefined;
+  let shakeTimer: number | undefined;
+  let dingTimer: number | undefined;
 
   const setHeading = (nextText: string) => {
-    if (!heading || heading.textContent === nextText) return;
+    if (!heading || !isTaskMode() || heading.textContent === nextText) return;
     clearTimeout(swapTimer);
     heading.classList.add("swapping");
     swapTimer = window.setTimeout(() => {
+      if (!isTaskMode()) return;
       heading.textContent = nextText;
       heading.classList.remove("swapping");
     }, 220);
   };
 
   const triggerBake = () => {
-    if (oven.classList.contains("is-baking")) return;
+    if (!isTaskMode() || oven.classList.contains("is-baking")) return;
     clearTimeout(bakeTimer);
     clearTimeout(resetTimer);
     if (oven.classList.contains("is-toasted")) {
+      clearTimeout(shakeTimer);
       oven.classList.remove("is-shaking");
       void oven.offsetWidth;
       oven.classList.add("is-shaking");
       const warn = copyMap.alreadyBaked[lang][shakeIdx % copyMap.alreadyBaked[lang].length];
       shakeIdx += 1;
       setHeading(warn);
-      window.setTimeout(() => oven.classList.remove("is-shaking"), 460);
+      shakeTimer = window.setTimeout(() => oven.classList.remove("is-shaking"), 460);
       resetTimer = window.setTimeout(() => setHeading(defaultTitle), 2200);
       return;
     }
+    clearTimeout(dingTimer);
     oven.classList.remove("is-ding");
     void oven.offsetWidth;
     oven.classList.add("is-baking");
     setHeading(copyMap.baking[lang]);
     bakeTimer = window.setTimeout(() => {
+      if (!isTaskMode()) return;
       oven.classList.remove("is-baking");
       oven.classList.add("is-toasted", "is-ding");
       const phrase = copyMap.ding[lang][dingIdx % copyMap.ding[lang].length];
       dingIdx += 1;
       setHeading(phrase);
-      window.setTimeout(() => oven.classList.remove("is-ding"), 580);
+      dingTimer = window.setTimeout(() => oven.classList.remove("is-ding"), 580);
       resetTimer = window.setTimeout(() => setHeading(defaultTitle), 3200);
     }, 1550);
   };
+
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => {
+      if (!isTaskMode()) {
+        clearTimeout(bakeTimer);
+        clearTimeout(resetTimer);
+        clearTimeout(swapTimer);
+        clearTimeout(shakeTimer);
+        clearTimeout(dingTimer);
+        oven.classList.remove("is-baking", "is-ding", "is-shaking");
+      }
+    }).observe(document.body, { attributes: true, attributeFilter: ["data-mode"] });
+  }
 
   oven.addEventListener("click", triggerBake);
   oven.addEventListener("keydown", (event) => {

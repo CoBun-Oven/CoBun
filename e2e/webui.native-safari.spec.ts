@@ -102,6 +102,7 @@ test("system Safari captures the Web UI and handles real keyboard input", async 
           "return document.querySelector('#inspector').classList.contains('is-open')",
         )
       ).toBe(true);
+      await clickSafari(safari, "#settingsAppearanceTab");
       await clickSafari(safari, '[data-theme-value="dark"]');
       expect(await readSafari(safari, "return document.documentElement.dataset.theme")).toBe(
         "dark",
@@ -113,7 +114,7 @@ test("system Safari captures the Web UI and handles real keyboard input", async 
           "return [document.querySelector('#settingsGeneral').hidden, document.querySelector('#settingsModels').hidden]",
         ),
       ).toEqual([true, false]);
-      await clickSafari(safari, "#settingsGeneralTab");
+      await clickSafari(safari, "#settingsAppearanceTab");
       await clickSafari(safari, '[data-theme-value="system"]');
       await expect.poll(() =>
         readSafari(

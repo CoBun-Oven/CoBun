@@ -1,5 +1,4 @@
 import { dataPath } from "@cobun-oven/shared";
-import { join } from "path";
 import { homedir } from "os";
 import { z } from "zod";
 import { readBoundedRegularFile, replacePrivateFileAtomically } from "@cobun-oven/shared";

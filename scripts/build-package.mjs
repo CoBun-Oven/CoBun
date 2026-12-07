@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync
 
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const entry = "src/index.ts";
-const cli = manifest.name === "cobun";
+const cli = manifest.name === "@cobun-oven/cobun";
 const dependencies = Object.keys(manifest.dependencies ?? {});
 if (
   cli && process.argv.includes("--pack") && process.platform !== "darwin"

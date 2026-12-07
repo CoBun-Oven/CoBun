@@ -11,7 +11,7 @@ const manifestPath = join(cliRoot, "package.json");
 
 const ManifestSchema = z
   .object({
-    name: z.literal("cobun"),
+    name: z.literal("@cobun-oven/cobun"),
     version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/),
     license: z.literal("Apache-2.0"),
     description: z.string().min(20),
@@ -37,7 +37,7 @@ const PackFileSchema = z.object({
 const PackResultSchema = z
   .array(
     z.object({
-      name: z.literal("cobun"),
+      name: z.literal("@cobun-oven/cobun"),
       version: z.string(),
       size: z.number().int().positive(),
       unpackedSize: z.number().int().positive(),

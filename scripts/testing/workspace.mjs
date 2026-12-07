@@ -8,7 +8,7 @@ function workspaceSource(relativePath) {
 export const workspaceAliases = {
   "@cobun-oven/acp": workspaceSource("../../packages/acp/src/index.ts"),
   "@cobun-oven/chat": workspaceSource("../../packages/chat/src/index.ts"),
-  "cobun": workspaceSource("../../packages/cli/src/index.ts"),
+  "@cobun-oven/cobun": workspaceSource("../../packages/cli/src/index.ts"),
   "@cobun-oven/config": workspaceSource("../../packages/config/src/index.ts"),
   "@cobun-oven/context-engine": workspaceSource(
     "../../packages/context-engine/src/index.ts",

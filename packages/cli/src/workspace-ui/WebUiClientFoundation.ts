@@ -104,7 +104,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
         draftRestored: '已恢复上次未发送的内容',
         waitForConnection: '正在重连 CoBun，内容已保留，请稍后重试。',
         terminalTurn: '终端任务',
-        untitledTask: '未命名任务',
+        untitledTask: chinese('未命名任务', '未命名任務'),
         sessionSwitched: '会话已切换',
         sessionCreated: '已新建任务',
         sessionArchived: '对话已归档',
@@ -124,8 +124,8 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
         focusComposer: '聚焦输入框',
         useSkill: '使用技能',
         useWorkflow: '使用工作流',
-        skillExplicit: '显式激活',
-        skillAuto: '自动激活',
+        skillExplicit: chinese('显式激活', '顯式啟用'),
+        skillAuto: chinese('自动激活', '自動啟用'),
         copyDiff: '复制补丁',
         diffCopied: '补丁已复制',
         catalogExported: '能力清单已导出',
@@ -374,6 +374,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
       waitingApproval: '等待審批',
       cancelling: '正在取消',
       thinking: 'CoBun 正在思考…',
+      sendAction: '傳送訊息',
       stopping: '正在停止…',
       stopped: '已停止產生',
       working: '正在處理任務…',
@@ -385,8 +386,35 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
       copiedShort: '已複製',
       expandCode: '展開程式碼',
       collapseCode: '收合程式碼',
+      table: '資料表格',
+      reasoning: '思考過程',
+      toolBatch: '工具步驟',
+      running: '執行中',
+      error: '失敗',
+      noReply: 'CoBun 未傳回文字內容。',
+      accessExpired: 'WebUI 存取憑證無效，請在 CoBun 終端執行 /webui --open。',
       settingsSaved: '設定已更新',
       settingsSaving: '正在套用設定…',
+      nothingRunning: '目前沒有正在執行的任務。',
+      approvalRequired: '等待你的確認',
+      approvalApproved: '已允許操作',
+      approvalDenied: '已拒絕操作',
+      mode: '權限',
+      messages: '訊息',
+      goal: '目標',
+      activeContext: '作用中上下文',
+      clearContext: '全部清除',
+      removeContext: '從上下文移除',
+      readOnlyContext: '唯讀',
+      contextAdded: '已加入',
+      contextMore: '個更多檔案',
+      workspace: '工作區',
+      tokens: '輸入 / 輸出',
+      cache: '快取讀取',
+      cost: '費用',
+      draftRestored: '已恢復上次未傳送的內容',
+      waitForConnection: '正在重新連線 CoBun，內容已保留，請稍後重試。',
+      terminalTurn: '終端任務',
       sessionSwitched: '工作階段已切換',
       sessionCreated: '已新增任務',
       sessionArchived: '對話已封存',
@@ -403,16 +431,25 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
       archiveSession: '封存',
       restoreSession: '復原',
       deleteSession: '刪除',
+      focusComposer: '聚焦輸入框',
       openActivity: '開啟任務活動',
       openChanges: '開啟變更檢視',
       openSettings: '開啟設定',
       restoreFile: '復原檔案',
+      rewindCheckpoint: '回到此檢查點',
+      restoreConfirm: '再次點擊確認復原',
+      restored: '已復原工作區',
       traceExported: '診斷包已匯出',
       noChanges: '目前對話尚未有檔案變更。',
       noActivity: 'CoBun 工作時，步驟和工具狀態會顯示在這裡。',
       noToolCalls: '目前對話尚未有工具呼叫。',
       noMatchingChats: '沒有相符的對話',
       noRecentTasks: '尚未有對話',
+      noCheckpoints: '暫無可復原檢查點。',
+      noVerification: '暫無驗證結果。',
+      noAgents: '目前工作區尚無委派智慧體。',
+      abortAgent: '終止智慧體',
+      agentAborted: '已傳送智慧體終止請求',
       queued: '已加入待傳送佇列',
       queueMessage: '加入佇列',
       removeQueued: '移除待傳送訊息',
@@ -424,6 +461,14 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
       moveQueuedLater: '延後一位',
       steerQueued: '提升為目前引導',
       queuedUpdated: '待傳送訊息已更新',
+      attachmentAdded: '圖片已加入',
+      attachmentRemoved: '圖片已移除',
+      removeAttachment: '移除圖片',
+      attachmentLimit: '每次最多加入 4 張圖片，每張不超過 5 MB。',
+      sessionRecovered: '已安全恢復上次異常中斷的工作階段',
+      compactContext: '壓縮目前上下文',
+      switchModel: '切換模型',
+      switchMode: '切換權限模式',
       close: '關閉',
       openNavigation: '開啟導覽',
       collapseNavigation: '收合導覽',
@@ -463,7 +508,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
       }
     : {
         absolute_path_required: 'Enter an absolute project folder path.',
-        filesystem_root: 'A filesystem root cannot be used as an CoBun project.',
+        filesystem_root: 'A filesystem root cannot be used as a CoBun project.',
         entrypoint_unavailable: 'The CoBun CLI entry point is unavailable. Restart CoBun and try again.',
         project_missing: 'The project folder does not exist.',
         project_not_directory: 'The selected path is not a folder.',
@@ -479,7 +524,14 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     error && error.message ||
     String(error);
 
-  const suggestionPrompts = isChinese
+  const suggestionPrompts = language === 'zh-TW'
+    ? [
+        '全面檢視這個專案，找出影響最大的問題並直接修正，最後執行完整驗證。',
+        '診斷目前專案中最可能導致建置失敗或執行異常的問題，並完成修正。',
+        '先閱讀專案結構，然後用清楚的語言解釋核心架構、資料流與主要入口。',
+        '全面最佳化目前專案的效能、安全性與可維護性，並用測試驗證所有變更。',
+      ]
+    : isChinese
     ? [
         '全面审查这个项目，找出影响最大的问题并直接修复，最后运行完整验证。',
         '诊断当前项目中最可能导致构建失败或运行异常的问题，并完成修复。',
@@ -995,9 +1047,11 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
   function syncScrollAffordance(element) {
     if (!element) return;
     const maxTop = Math.max(0, element.scrollHeight - element.clientHeight);
-    const maxLeft = Math.max(0, element.scrollWidth - element.clientWidth);
-    element.classList.toggle('has-scroll-before', element.scrollTop > 4 || element.scrollLeft > 4);
-    element.classList.toggle('has-scroll-after', maxTop - element.scrollTop > 4 || maxLeft - element.scrollLeft > 4);
+    const horizontalScrollable = getComputedStyle(element).overflowX !== 'hidden';
+    const maxLeft = horizontalScrollable ? Math.max(0, element.scrollWidth - element.clientWidth) : 0;
+    const scrollLeft = horizontalScrollable ? element.scrollLeft : 0;
+    element.classList.toggle('has-scroll-before', element.scrollTop > 4 || scrollLeft > 4);
+    element.classList.toggle('has-scroll-after', maxTop - element.scrollTop > 4 || maxLeft - scrollLeft > 4);
   }
 
   function syncAllScrollAffordances() {
@@ -1051,9 +1105,6 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     ));
     syncCustomModelAction();
     elements.turnStatus.classList.toggle('is-working', busy);
-    const hint = byId('composerHint');
-    const keys = busy ? hint.dataset.running.replace('{steer}', appleKeyboard ? '⌘↩' : 'Ctrl+Enter') : hint.dataset.idle;
-    if (hint.textContent !== keys) hint.textContent = keys;
     const statusLabel = label || (busy ? copy.thinking : '');
     if (elements.turnStatus.textContent !== statusLabel) elements.turnStatus.textContent = statusLabel;
     updateSendButtonState();

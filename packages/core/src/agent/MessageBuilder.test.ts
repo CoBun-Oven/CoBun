@@ -1,5 +1,9 @@
 import { describe, it, expect } from "../../../../scripts/testing/support.mjs";
-import { MessageBuilder } from "./MessageBuilder.js";
+import {
+  isVolatileContextMessage,
+  MessageBuilder,
+  TASK_STATE_DELTA_MESSAGE_KIND,
+} from "./MessageBuilder.js";
 import { createInitialState } from "./AgentState.js";
 import type { ContextPack } from "@cobun-oven/context-engine";
 import type { CoBunMessage } from "@cobun-oven/model-providers";
@@ -320,5 +324,57 @@ describe("MessageBuilder prompt caching", () => {
     expect(repeated.messages).toHaveLength(4);
     expect(repeated.contextChanged).toBe(false);
     expect(repeated.messages).toEqual(build.messages);
+  });
+
+  it("appends mid-turn task state deltas at the tail after tool turns so the KV prefix stays byte-identical", () => {
+    const state = createInitialState("session-kv", "Implement caching");
+    const user = MessageBuilder.userTurn(state.task, []);
+    const context: ContextPack = {
+      projectIndex: createProjectIndex(),
+      projectInstructions: "",
+      relevantFiles: [],
+      recentChanges: "",
+      currentDiff: "",
+      previousErrors: "",
+      codebaseContext: "Stable repo excerpts",
+      tokenBudget: { max: 2000, usedEstimate: 100 },
+    };
+    state.history = [user];
+    const initial = MessageBuilder.build("System", state, context, {
+      now: new Date(2026, 5, 29, 10, 0, 0),
+      sessionGoal: "Keep cache hit rate high",
+      taskPlan: ["[in_progress] Audit cache"],
+    });
+    const assistant: CoBunMessage = {
+      id: "assistant-1",
+      role: "assistant",
+      createdAt: new Date().toISOString(),
+      content: [{ type: "text", text: "Running tool." }],
+    };
+    state.history = [...initial.messages, assistant];
+
+    const updated = MessageBuilder.build("System", state, context, {
+      now: new Date(2026, 5, 29, 10, 1, 0),
+      sessionGoal: "Keep cache hit rate high",
+      taskPlan: ["[completed] Audit cache", "[in_progress] Add tests"],
+    });
+
+    expect(updated.contextChanged).toBe(true);
+    expect(updated.messages).toHaveLength(initial.messages.length + 2);
+    // Prefix before the tail delta must remain byte-identical!
+    expect(updated.messages.slice(0, initial.messages.length)).toEqual(initial.messages);
+    const delta = updated.messages.at(-1)!;
+    expect(delta.metadata?.kind).toBe(TASK_STATE_DELTA_MESSAGE_KIND);
+    expect(isVolatileContextMessage(delta)).toBe(true);
+    expect(textAt(delta)).toContain("[in_progress] Add tests");
+
+    state.history = updated.messages;
+    const repeated = MessageBuilder.build("System", state, context, {
+      now: new Date(2026, 5, 29, 10, 2, 0),
+      sessionGoal: "Keep cache hit rate high",
+      taskPlan: ["[completed] Audit cache", "[in_progress] Add tests"],
+    });
+    expect(repeated.contextChanged).toBe(false);
+    expect(repeated.messages).toEqual(updated.messages);
   });
 });

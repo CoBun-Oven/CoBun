@@ -11,6 +11,7 @@ export const WORKSPACE_ROUTES = {
   uploadAttachment: { method: "POST", path: "/api/attachment", body: "binary" },
   removeAttachment: { method: "DELETE", path: "/api/attachment", body: "none" },
   openBrowser: { method: "POST", path: "/api/browser/open", body: "json" },
+  browserPorts: { method: "GET", path: "/api/browser/ports", body: "none" },
   sendChat: { method: "POST", path: "/api/chat", body: "json" },
   inputQueue: { method: "POST", path: "/api/input-queue", body: "json" },
   startTask: { method: "POST", path: "/api/task", body: "json" },
@@ -118,6 +119,13 @@ export interface WebUiRuntimeStatusSnapshot {
     compactAtTokens: number;
     maxContextTokens: number;
   };
+}
+
+export interface WebUiListeningPortSnapshot {
+  port: number;
+  url: string;
+  label: string;
+  tag: string;
 }
 
 /** Accept only the exact loopback handoff URL shape emitted by CoBun WebUI. */

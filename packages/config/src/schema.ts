@@ -693,7 +693,9 @@ export function resolveWebSearchProvider(
   const override = WebSearchProviderSchema.safeParse(process.env.COBUN_WEB_SEARCH_PROVIDER);
   if (override.success) return override.data;
   const search = config?.tools.webSearch;
-  return (mode === "task" ? search?.taskProvider : undefined) ?? search?.provider ?? "auto";
+  if (mode === "task") return search?.taskProvider ?? search?.provider ?? "auto";
+  if (search?.provider && search.provider !== "auto") return search.provider;
+  return search?.taskProvider ?? search?.provider ?? "auto";
 }
 
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>;

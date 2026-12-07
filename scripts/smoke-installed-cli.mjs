@@ -60,6 +60,7 @@ function runInstalledCoBun(args) {
         join(
           installRoot,
           "node_modules",
+          "@cobun-oven",
           "cobun",
           "dist",
           "index.js",
@@ -156,7 +157,7 @@ try {
   if (process.platform === "darwin") {
     const host = join(
       installRoot,
-      "node_modules/cobun/dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser",
+      "node_modules/@cobun-oven/cobun/dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser",
     );
     const probe = spawnSync(host, ["--version"], { encoding: "utf8", timeout: 5000 });
     if (probe.status !== 0 || probe.stdout?.trim() !== "CoBun Browser 1")
@@ -165,7 +166,7 @@ try {
   const safariPath = runInstalledCoBun(["webui", "--safari-extension-path"]).trim();
   if (
     realpathSync(safariPath)
-      !== realpathSync(join(installRoot, "node_modules/cobun/dist/safari-extension"))
+      !== realpathSync(join(installRoot, "node_modules/@cobun-oven/cobun/dist/safari-extension"))
     || !existsSync(join(safariPath, "manifest.json"))
   ) {
     throw new Error("Installed CLI did not locate its bundled Safari extension.");
@@ -204,7 +205,7 @@ try {
     "uninstall",
     "--prefix",
     installRoot,
-    "cobun",
+    "@cobun-oven/cobun",
     "--ignore-scripts",
     "--no-audit",
     "--no-fund",
@@ -212,6 +213,7 @@ try {
   const installedPackage = join(
     installRoot,
     "node_modules",
+    "@cobun-oven",
     "cobun",
   );
   const installedExecutable = join(
@@ -241,6 +243,7 @@ try {
     globalPrefix,
     process.platform === "win32" ? "" : "lib",
     "node_modules",
+    "@cobun-oven",
     "cobun",
   );
   const globalBin = join(globalPrefix, process.platform === "win32" ? "cobun.cmd" : "bin/cobun");

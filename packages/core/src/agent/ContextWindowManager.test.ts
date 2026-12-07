@@ -3,9 +3,10 @@ import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import type { ModelProvider, CoBunMessage } from "@cobun-oven/model-providers";
 import {
-  estimateHistoryTokens,
+  buildCompactionSummary,
   buildSemanticCompactionSummary,
   compactHistoryMessages,
+  estimateHistoryTokens,
   resolveContextWindowStatus,
 } from "./ContextWindowManager.js";
 
@@ -325,5 +326,250 @@ describe("image context estimates", () => {
     expect(image.data).toHaveLength(1_000_000);
     history[0].content.push({ ...image });
     expect(estimateHistoryTokens(history)).toBeGreaterThan(short + 4096);
+  });
+});
+
+describe("deep compaction optimizations", () => {
+  it("strips stale thinking blocks before compactBoundary while preserving tail thinking", () => {
+    const history: CoBunMessage[] = [];
+    for (let index = 0; index < 14; index++) {
+      history.push(message("user", `Request ${index}: inspect module ${index}`, index * 2));
+      history.push({
+        id: `msg_assistant_${index}`,
+        role: "assistant",
+        createdAt: new Date(2026, 0, 1, 0, index * 2 + 1).toISOString(),
+        content: [
+          { type: "thinking", text: `Long internal chain of thought ${index} `.repeat(30) },
+          { type: "text", text: `Done step ${index}.` },
+        ],
+      });
+    }
+
+    const result = compactHistoryMessages(history, {
+      mode: "automatic",
+      compactAtTokens: 500_000,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(result.strippedThinkingBlocks).toBeGreaterThan(0);
+    const earlyAssistant = result.history.find((entry) => entry.id === "msg_assistant_0");
+    expect(earlyAssistant?.content.some((block) => block.type === "thinking")).toBe(false);
+    expect(earlyAssistant?.content.some((block) => block.type === "text")).toBe(true);
+    const tailAssistant = result.history.find((entry) => entry.id === "msg_assistant_13");
+    expect(tailAssistant?.content.some((block) => block.type === "thinking")).toBe(true);
+  });
+
+  it("deduplicates superseded file reads when the same file is later edited or re-read", () => {
+    const history: CoBunMessage[] = [
+      message("user", "Inspect and update src/app.ts", 0),
+      {
+        id: "call_read_1",
+        role: "assistant",
+        createdAt: new Date(2026, 0, 1, 0, 1).toISOString(),
+        content: [{
+          type: "tool_call",
+          toolCall: {
+            id: "r1",
+            name: "read_file",
+            arguments: JSON.stringify({ path: "src/app.ts" }),
+          },
+        }],
+      },
+      {
+        id: "res_read_1",
+        role: "tool",
+        createdAt: new Date(2026, 0, 1, 0, 2).toISOString(),
+        content: [{
+          type: "tool_result",
+          toolResult: {
+            toolCallId: "r1",
+            name: "read_file",
+            content: "old file content\n".repeat(40),
+          },
+        }],
+      },
+    ];
+    for (let i = 0; i < 6; i++) {
+      history.push(message("user", `intermediate ${i}`, 10 + i * 2));
+      history.push(message("assistant", `ack ${i}`, 11 + i * 2));
+    }
+    history.push({
+      id: "call_edit_1",
+      role: "assistant",
+      createdAt: new Date(2026, 0, 1, 0, 30).toISOString(),
+      content: [{
+        type: "tool_call",
+        toolCall: {
+          id: "w1",
+          name: "edit_file",
+          arguments: JSON.stringify({ path: "src/app.ts" }),
+        },
+      }],
+    });
+    history.push({
+      id: "res_edit_1",
+      role: "tool",
+      createdAt: new Date(2026, 0, 1, 0, 31).toISOString(),
+      content: [{
+        type: "tool_result",
+        toolResult: { toolCallId: "w1", name: "edit_file", content: "ok" },
+      }],
+    });
+
+    const result = compactHistoryMessages(history, {
+      mode: "automatic",
+      compactAtTokens: 500_000,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(result.deduplicatedReads).toBe(1);
+    const superseded = result.history.find((entry) => entry.id === "res_read_1");
+    expect(
+      superseded?.content[0].type === "tool_result" ? superseded.content[0].toolResult.content : "",
+    )
+      .toContain("[Superseded observation: read_file(src/app.ts)");
+  });
+
+  it("preserves error head and tail while masking large non-error observations", () => {
+    const errorContent = `FAIL package/test.ts\n${
+      "verbose setup line\n".repeat(80)
+    }AssertionError: expected true to be false at src/core.ts:42`;
+    const okContent = `OK ${"verbose output ".repeat(80)}END_OK`;
+    const history: CoBunMessage[] = [
+      message("user", "Run build and inspect logs", 0),
+      {
+        id: "calls",
+        role: "assistant",
+        createdAt: new Date(2026, 0, 1, 0, 1).toISOString(),
+        content: [
+          {
+            type: "tool_call",
+            toolCall: {
+              id: "e1",
+              name: "run_command",
+              arguments: JSON.stringify({ command: "pnpm test" }),
+            },
+          },
+          {
+            type: "tool_call",
+            toolCall: {
+              id: "o1",
+              name: "read_file",
+              arguments: JSON.stringify({ path: "src/big.ts" }),
+            },
+          },
+        ],
+      },
+      {
+        id: "res_err",
+        role: "tool",
+        createdAt: new Date(2026, 0, 1, 0, 2).toISOString(),
+        content: [{
+          type: "tool_result",
+          toolResult: {
+            toolCallId: "e1",
+            name: "run_command",
+            content: errorContent,
+            isError: true,
+          },
+        }],
+      },
+      {
+        id: "res_ok",
+        role: "tool",
+        createdAt: new Date(2026, 0, 1, 0, 3).toISOString(),
+        content: [{
+          type: "tool_result",
+          toolResult: { toolCallId: "o1", name: "read_file", content: okContent },
+        }],
+      },
+    ];
+    for (let i = 0; i < 8; i++) {
+      history.push(message("user", `follow-up ${i}`, 10 + i * 2));
+      history.push(message("assistant", `reply ${i}`, 11 + i * 2));
+    }
+
+    const result = compactHistoryMessages(history, {
+      mode: "automatic",
+      compactAtTokens: 500_000,
+    });
+
+    const errMsg = result.history.find((entry) => entry.id === "res_err")?.content[0];
+    const okMsg = result.history.find((entry) => entry.id === "res_ok")?.content[0];
+    if (errMsg?.type !== "tool_result" || okMsg?.type !== "tool_result") throw new Error("fixture");
+    expect(errMsg.toolResult.content).toContain("FAIL package/test.ts");
+    expect(errMsg.toolResult.content).toContain(
+      "AssertionError: expected true to be false at src/core.ts:42",
+    );
+    expect(okMsg.toolResult.content).toContain("[Observation masked: read_file(src/big.ts)");
+  });
+
+  it("extracts a deterministic artifact ledger and merges prior summaries incrementally", async () => {
+    const priorText = [
+      "[Conversation Summary]",
+      "## Session Intent & Constraints\nImplement OAuth flow without changing database schema.",
+      "## Decisions & Rejected Approaches\nChose PKCE over implicit grant. ".repeat(15),
+      "[Compacted Artifacts]",
+      "- Modified files: src/auth/pkce.ts",
+      "- Inspected files: src/auth/config.ts",
+      "- Commands: pnpm test:auth (ok)",
+    ].join("\n");
+    const priorMsg: CoBunMessage = {
+      id: "msg_prior_summary",
+      role: "user",
+      createdAt: new Date(2026, 0, 1, 0, 0).toISOString(),
+      content: [{ type: "text", text: priorText }],
+      metadata: { kind: "history_compaction_summary" },
+    };
+    const editCall: CoBunMessage = {
+      id: "msg_edit",
+      role: "assistant",
+      createdAt: new Date(2026, 0, 1, 0, 1).toISOString(),
+      content: [{
+        type: "tool_call",
+        toolCall: {
+          id: "w2",
+          name: "edit_file",
+          arguments: JSON.stringify({ path: "src/auth/token.ts" }),
+        },
+      }],
+    };
+    const editResult: CoBunMessage = {
+      id: "msg_edit_res",
+      role: "tool",
+      createdAt: new Date(2026, 0, 1, 0, 2).toISOString(),
+      content: [{
+        type: "tool_result",
+        toolResult: { toolCallId: "w2", name: "edit_file", content: "ok" },
+      }],
+    };
+
+    const mechanical = buildCompactionSummary([priorMsg, editCall, editResult]);
+    expect(mechanical).toContain("src/auth/pkce.ts");
+    expect(mechanical).toContain("src/auth/token.ts");
+    expect(mechanical).toContain("[Compacted Artifacts]");
+
+    let capturedPrompt = "";
+    const provider = {
+      chat: async function*(input: { messages: CoBunMessage[] }) {
+        const block = input.messages[0].content[0];
+        capturedPrompt = block.type === "text" ? block.text : "";
+        yield { type: "text_delta" as const, text: "## Session Intent & Constraints\nMerged." };
+        yield { type: "done" as const };
+      },
+    } as unknown as ModelProvider;
+
+    const merged = await buildSemanticCompactionSummary(
+      [priorMsg, editCall, editResult],
+      provider,
+      "fast-model",
+    );
+
+    expect(capturedPrompt).toContain("--- PRIOR SUMMARY ---");
+    expect(capturedPrompt).toContain("Chose PKCE over implicit grant.");
+    expect(capturedPrompt).not.toContain("[Compacted Artifacts]");
+    expect(merged).toContain("[Conversation Summary]");
+    expect(merged).toContain("src/auth/pkce.ts, src/auth/token.ts");
+    expect(merged).toContain("pnpm test:auth (ok)");
   });
 });

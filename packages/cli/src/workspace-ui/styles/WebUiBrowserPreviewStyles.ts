@@ -21,10 +21,38 @@ export const WEB_UI_BROWSER_PREVIEW_STYLES = String.raw`
 .browser-address input { flex: 1; min-width: 0; height: 34px; background: transparent; border: 0; padding: 0 9px; font: inherit; font-size: 13px; color: var(--ink); outline: none; }
 .browser-address button { padding: 0 9px; color: var(--accent-strong); font-size: 12px; font-weight: 600; }
 .browser-address button:hover { background: var(--accent-soft); }
+.browser-external-button { display: inline-flex; justify-content: center; align-items: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 6px; color: var(--muted); text-decoration: none; cursor: pointer; }
+.browser-external-button:hover { background: var(--surface); color: var(--ink); }
+.browser-external-button[hidden] { display: none; }
+.browser-external-button .ui-icon { width: 13px; height: 13px; }
+.browser-address .browser-inline-tool { width: 26px; min-height: 26px; height: 26px; padding: 0; border-radius: 6px; color: var(--muted); background: transparent; flex: 0 0 auto; }
+.browser-address .browser-inline-tool .ui-icon { width: 13px; height: 13px; }
+.browser-address .browser-inline-tool:disabled { opacity: .35; cursor: default; }
+.browser-address .browser-inline-tool:enabled:hover { background: var(--surface); color: var(--ink); }
 .browser-start { flex: 1; display: grid; padding: 24px; overflow: auto; }
 .browser-intro { margin: auto; width: min(100%, 340px); text-align: center; }
-.browser-mark { display: inline-grid; place-items: center; color: var(--accent-strong); }
-.browser-mark .ui-icon { width: 34px; height: 34px; }
+.browser-hero-search, .browser-bookmark-bar, .browser-oven-stage { display: none; }
+.browser-split-stage { display: inline-flex; align-items: center; justify-content: center; }
+.browser-slate-svg, .browser-oven-svg { display: block; overflow: visible; }
+@media (min-width: 760px) {
+  .workspace-view.is-preview-focus .browser-split-stage { display: none; }
+  .workspace-view.is-preview-focus .browser-oven-stage { display: inline-flex; align-items: center; justify-content: center; }
+  .workspace-view.is-preview-focus .browser-intro { width: min(100%, 600px); }
+  .workspace-view.is-preview-focus .safari-workspace:has(#browserStart:not([hidden])) .browser-navigation { justify-content: space-between; }
+  .workspace-view.is-preview-focus .safari-workspace:has(#browserStart:not([hidden])) .browser-address { display: none; }
+  .workspace-view.is-preview-focus .browser-hero-search { display: flex; align-items: center; gap: 8px; width: min(100%, 520px); margin: 8px auto 0; }
+  .workspace-view.is-preview-focus .browser-bookmark-bar { display: flex; flex-direction: column; align-items: center; margin-top: 12px; }
+  .workspace-view.is-preview-focus .browser-shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(100%, 560px); max-width: none; margin-top: 14px; }
+}
+.browser-hero-search input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font: inherit; color: var(--ink); }
+.browser-add-bookmark-form[hidden], .browser-add-bookmark-trigger[hidden], .browser-shortcuts[hidden], .browser-ports-empty[hidden] { display: none; }
+.browser-ports-empty { margin: 12px auto 0; font-size: 12px; color: var(--faint); }
+.browser-shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px auto 0; width: min(100%, 340px); max-width: none; }
+.browser-shortcut { position: relative; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 13px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.browser-shortcut-glyph { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; font-size: 10.5px; font-weight: 650; flex: none; }
+.browser-shortcut-copy { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex: 1; }
+.browser-shortcut-tag { font-size: 10.5px; color: var(--muted); }
+.browser-shortcut-tag:empty { display: none; }
 .browser-intro h2 { margin: 10px 0 6px; font-size: 20px; line-height: 1.3; }
 .browser-intro p, .browser-error, .browser-footer { font-size: 13px; line-height: 1.5; }
 .browser-intro p { margin: 0; color: var(--muted); }

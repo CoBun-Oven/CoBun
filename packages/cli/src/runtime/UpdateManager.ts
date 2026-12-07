@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import { tryAcquireLocalWriterLock } from "@cobun-oven/session";
 import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
-import { stageDesktopArchive } from "./DesktopUpdateArchive.js";
+import { cleanupStaleDesktopUpdateCache, stageDesktopArchive } from "./DesktopUpdateArchive.js";
 import {
   compareSemanticVersions,
   findReleaseAsset,
@@ -148,7 +148,10 @@ export class UpdateManager {
   ): Promise<{ check: UpdateCheck; installerPath?: string }> {
     if (!this.desktopArch) throw new Error("Open CoBun Desktop to download a macOS update.");
     const { check, asset } = await this.resolveUpdate(currentVersion, "stable");
-    if (!check.updateAvailable || !asset) return { check };
+    if (!check.updateAvailable || !asset) {
+      await cleanupStaleDesktopUpdateCache(cacheDirectory, { removeInstaller: true });
+      return { check };
+    }
     const installerPath = await stageDesktopArchive(
       cacheDirectory,
       asset,
@@ -263,7 +266,7 @@ export class UpdateManager {
           "--ignore-scripts",
           "--no-audit",
           "--no-fund",
-          "cobun",
+          "@cobun-oven/cobun",
         ], {
           cwd: dirname(process.execPath),
           npmPrefix: prefix,
@@ -285,7 +288,13 @@ export class UpdateManager {
         inheritOutput: false,
       }),
     );
-    const directory = join(prefix, this.platform === "win32" ? "" : "lib", "node_modules", "cobun");
+    const directory = join(
+      prefix,
+      this.platform === "win32" ? "" : "lib",
+      "node_modules",
+      "@cobun-oven",
+      "cobun",
+    );
     return { prefix, directory, entry: join(directory, "dist", "index.js") };
   }
 
@@ -314,7 +323,9 @@ function desktopArchitecture(platform: NodeJS.Platform): "arm64" | "x64" | undef
 
 function readPackageVersion(directory: string): string {
   const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as unknown;
-  return z.object({ name: z.literal("cobun"), version: SemanticVersionSchema }).parse(manifest)
+  return z.object({ name: z.literal("@cobun-oven/cobun"), version: SemanticVersionSchema }).parse(
+    manifest,
+  )
     .version;
 }
 

@@ -42,6 +42,9 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   let layout = runtime.geometry.dock(workspace.clientWidth, preferred);
 
   function minimumWorkbenchWidth(): number {
+    if (document.body?.dataset?.desktop === "true") {
+      return active === "browser" ? 380 : 320;
+    }
     return active === "browser" ? 740 : 320;
   }
 
@@ -58,8 +61,8 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       Number.isFinite(preferred)
         ? preferred
         : active === "browser"
-        ? 54
-        : (410 / workspace.clientWidth) * 100,
+        ? (document.body?.dataset?.desktop === "true" ? 44 : 54)
+        : (344 / workspace.clientWidth) * 100,
       minimumWidth,
     );
     const solo = !workbench.hidden && (focused || layout.narrow);
@@ -210,7 +213,8 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   return {
     setWorkbench,
     toggleTaskDetails() {
-      setWorkbench(workbench.hidden ? active : null);
+      const open = Boolean(workbench.hidden);
+      setWorkbench(open ? active : null);
     },
     showConversation() {
       focused = false;

@@ -47,12 +47,19 @@ export function renderRuntimeStatus(
     meter.classList.toggle("is-warm", usage >= 72 && usage < 90);
     meter.classList.toggle("is-hot", usage >= 90);
     const ticks = document.getElementById("runtimeHeatTicks");
+    const lit = usage <= 0 ? 1 : Math.min(5, Math.max(1, Math.ceil(usage / 20)));
     if (ticks) {
-      const lit = usage <= 0 ? 1 : Math.min(5, Math.max(1, Math.ceil(usage / 20)));
       ticks.classList.toggle("warm", usage >= 72 && usage < 90);
       ticks.classList.toggle("hot", usage >= 90);
       Array.from(ticks.children).forEach((bar, index) => {
         bar.classList.toggle("on", index < lit);
+      });
+    }
+    const ovenMeter = document.getElementById("runtimeOvenMeter");
+    if (ovenMeter) {
+      const tone = usage >= 90 ? "hot" : usage >= 72 ? "crust" : "sage";
+      Array.from(ovenMeter.children).forEach((bar, index) => {
+        bar.className = index < lit ? `lit ${tone}` : "";
       });
     }
     meter.title = limit

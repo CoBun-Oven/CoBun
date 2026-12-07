@@ -74,8 +74,8 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       expect(Math.abs(activeTitle!.width - previousTitle!.width)).toBeLessThan(
         1,
       );
-      const archive = page.locator(
-        '[data-session-action="archive"][data-session-id="previous"]',
+      const sessionMenu = page.locator(
+        '[data-session-menu][data-session-id="previous"]',
       );
       const location = page.locator("#workspaceLocation summary");
       await location.click();
@@ -102,18 +102,23 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       await expect(previous).toHaveAttribute("data-retained-focus", "yes");
       await expect(previous).toBeFocused();
       await navigateTab(page);
-      await expect(archive).toBeFocused();
+      await expect(sessionMenu).toBeFocused();
       previousLabel = "Renamed chat";
       refresh();
       await expect(previous).toHaveAttribute("title", previousLabel);
-      await expect(archive).toBeFocused();
-      await expect(archive.locator("..")).toHaveCSS("opacity", "1");
-      const actionBox = await archive.boundingBox();
+      await expect(sessionMenu).toBeFocused();
+      await expect(sessionMenu.locator("..")).toHaveCSS("opacity", "1");
+      const actionBox = await sessionMenu.boundingBox();
       const focusedTitle = await previous.locator(".recent-session-title").boundingBox();
       expect(focusedTitle!.x + focusedTitle!.width).toBeLessThanOrEqual(actionBox!.x);
       expect(
         Math.abs(focusedTitle!.y + focusedTitle!.height / 2 - actionBox!.y - actionBox!.height / 2),
       ).toBeLessThan(2);
+      await page.keyboard.press("Enter");
+      const archiveItem = page.locator(
+        '#sessionPopoverMenu [data-session-action="archive"][data-session-id="previous"]',
+      );
+      await expect(archiveItem).toBeFocused();
       await page.keyboard.press("Enter");
       await expect.poll(() => actions).toEqual(["archive"]);
 
@@ -133,10 +138,10 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         /is-connected/,
       );
       const automatic = language === "en"
-        ? "Automatic"
+        ? "Auto"
         : language === "zh"
-        ? "自动选择"
-        : "自動選擇";
+        ? "自动"
+        : "自動";
       for (const width of [390, 320, 600]) {
         await touchPage.setViewportSize({ width, height: 844 });
         await touchPage.evaluate(
@@ -211,13 +216,18 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         });
       }
       await touchPage.locator("#menuButton").click();
-      const touchArchive = touchPage.locator(
-        '[data-session-action="archive"][data-session-id="previous"]',
+      const touchMenu = touchPage.locator(
+        '[data-session-menu][data-session-id="previous"]',
       );
-      await expect(touchArchive.locator("..")).toHaveCSS("opacity", "1");
-      const touchBox = await touchArchive.boundingBox();
+      await expect(touchMenu.locator("..")).toHaveCSS("opacity", "1");
+      const touchBox = await touchMenu.boundingBox();
       expect(Math.round(touchBox!.width * 100) / 100).toBeGreaterThanOrEqual(32);
       expect(Math.round(touchBox!.height * 100) / 100).toBeGreaterThanOrEqual(32);
+      await touchMenu.tap();
+      const touchArchive = touchPage.locator(
+        '#sessionPopoverMenu [data-session-action="archive"][data-session-id="previous"]',
+      );
+      await expect(touchArchive).toBeVisible();
       await touchArchive.tap();
       await expect.poll(() => actions).toEqual(["archive", "archive"]);
       expect(errors).toEqual([]);

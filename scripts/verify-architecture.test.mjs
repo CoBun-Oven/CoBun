@@ -22,7 +22,7 @@ describe("architecture contract", () => {
     expect(allowedPackageImports["@cobun-oven/shared"]).toEqual([]);
     expect(allowedPackageImports["@cobun-oven/tui"]).toEqual([]);
     expect(allowedPackageImports["@cobun-oven/core"]).not.toContain(
-      "cobun",
+      "@cobun-oven/cobun",
     );
   });
 
@@ -32,7 +32,7 @@ describe("architecture contract", () => {
       const cli = join(root, "packages", "cli");
       const ui = join(cli, "src", "workspace-ui");
       mkdirSync(ui, { recursive: true });
-      writeFileSync(join(cli, "package.json"), JSON.stringify({ name: "cobun" }));
+      writeFileSync(join(cli, "package.json"), JSON.stringify({ name: "@cobun-oven/cobun" }));
       writeFileSync(
         join(ui, "view.ts"),
         'import "../workspace-protocol.js";\nimport "../runtime/webui/WebUiRuntime.js";\n',

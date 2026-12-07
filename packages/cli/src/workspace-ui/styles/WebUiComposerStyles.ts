@@ -211,17 +211,17 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 #prompt {
   display: block;
   width: 100%;
-  min-height: 34px;
+  min-height: 26px;
   max-height: 210px;
   resize: none;
   overflow-y: auto;
-  padding: 3px 4px 10px;
+  padding: 1px 4px 4px;
   color: var(--ink-strong);
   background: transparent;
   border: 0;
   outline: 0;
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 14.5px;
+  line-height: 1.5;
 }
 
 @media (max-width: 620px) {
@@ -232,12 +232,12 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 }
 
 .empty-composer-slot #prompt {
-  min-height: clamp(46px, 5vh, 58px);
-  font-size: 15px;
+  min-height: clamp(28px, 3.2vh, 34px);
+  font-size: 14.5px;
 }
 
 #prompt::placeholder {
-  color: color-mix(in srgb, var(--muted) 72%, transparent);
+  color: color-mix(in srgb, var(--muted) 46%, transparent);
 }
 
 
@@ -247,7 +247,7 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  padding-top: 5px;
+  padding-top: 4px;
   border-top: 1px solid var(--border);
 }
 
@@ -563,17 +563,6 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   background: var(--danger-soft);
   border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
   font-size: 11px;
-}
-
-.composer-hint {
-  margin: 7px 4px 0 0;
-  color: color-mix(in srgb, var(--muted) 84%, transparent);
-  font-size: 10px;
-  text-align: right;
-}
-
-.empty-composer-slot .composer-hint {
-  text-align: right;
 }
 
 .app-shell.is-disconnected .composer {

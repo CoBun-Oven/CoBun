@@ -70,7 +70,10 @@ function createMissionControl(runtime: MissionControlRuntime) {
         : chinese("已阻塞", "已阻塞")
       : copy.ready;
     const titleText = activeSession?.title || copy.untitledTask;
-    const goalText = session.goal
+    const meaningfulGoal = session.goal && session.goal !== "REPL Interactive Shell Started"
+      ? session.goal
+      : "";
+    const goalText = meaningfulGoal
       || (language === "en"
         ? "Add a durable goal with /goal so CoBun can keep long work aligned."
         : chinese(
@@ -94,10 +97,14 @@ function createMissionControl(runtime: MissionControlRuntime) {
     heading.append(title, status);
     const goal = document.createElement("p");
     goal.textContent = goalText;
-    if (data.task.reason) {
+    const meaningfulReason =
+      data.task.reason && data.task.reason !== "REPL Interactive Shell Started"
+        ? data.task.reason
+        : "";
+    if (meaningfulReason) {
       const reason = document.createElement("small");
       reason.className = "task-overview-reason";
-      reason.textContent = data.task.reason;
+      reason.textContent = meaningfulReason;
       card.append(heading, goal, reason);
     } else {
       card.append(heading, goal);
@@ -141,6 +148,18 @@ function createMissionControl(runtime: MissionControlRuntime) {
     }
     card.append(stats);
     elements.taskOverview.replaceChildren(card);
+    const runTabDot = document.getElementById("runTabDot");
+    if (runTabDot) {
+      const blocked = agents.some((agent) => agent.status === "blocked");
+      runTabDot.className = "workbench-tab-dot"
+        + (workActive
+          ? " is-running"
+          : data.task.status === "waiting_approval" || blocked
+          ? " is-pending"
+          : Number(plan.count) > 0 || agents.length > 0
+          ? " is-done"
+          : "");
+    }
   }
 
   function renderAgentRuns(

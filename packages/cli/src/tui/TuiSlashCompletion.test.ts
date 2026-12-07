@@ -5,6 +5,7 @@ import {
   getSlashMatchHint,
   type SlashCompletionContext,
 } from "./TuiSlashCompletion.js";
+import { selectActiveSlashSuggestion } from "./TuiInputHelpers.js";
 function context(input: string): SlashCompletionContext {
   return {
     input,
@@ -37,5 +38,15 @@ describe("terminal slash completion", () => {
     expect(getSlashMatchHint(ctx, "/chat switch session-one")).toBe(
       "切换到该聊天",
     );
+  });
+
+  it("completes inline @file mentions cleanly without disturbing plain text", () => {
+    const matches = getActiveSlashMatches(context("inspect @main"));
+    expect(matches).toEqual(["@src/main.ts"]);
+    expect(getSlashMatchHint(context("inspect @main"), "@src/main.ts")).toContain("@mention");
+    expect(selectActiveSlashSuggestion("inspect @main", matches, 0)).toBe(
+      "inspect @src/main.ts ",
+    );
+    expect(getActiveSlashMatches(context("mail me@main"))).toEqual([]);
   });
 });

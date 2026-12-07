@@ -1,6 +1,6 @@
 import { dataPath } from "@cobun-oven/shared";
 import { existsSync, promises as fsPromises } from "fs";
-import { dirname, resolve } from "path";
+import { dirname } from "path";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { readBoundedRegularFileAsync } from "@cobun-oven/shared";

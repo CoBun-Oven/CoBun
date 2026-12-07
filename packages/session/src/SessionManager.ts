@@ -61,6 +61,39 @@ export class SessionManager {
     });
   }
 
+  /** Branch the active session into an independent copy with its history, title, and goal. */
+  public forkCurrentSession(title?: string): Session | undefined {
+    const source = this.currentSession;
+    if (!source) return undefined;
+    const sourceHistory = this.store.getHistory(source.id);
+    const created = this.store.createSession(
+      source.provider,
+      source.model,
+      this.claimOwnership,
+    );
+    const customTitle = title?.trim();
+    const baseTitle = source.title && source.title !== "New CoBun Session"
+      ? source.title
+      : "Session";
+    const forkedTitle = (customTitle || `${baseTitle} (fork)`).slice(0, 120);
+    const forkedSession: Session = {
+      ...created,
+      title: forkedTitle,
+      goal: source.goal,
+    };
+    this.store.updateSession(forkedSession);
+    this.store.saveHistory(created.id, sourceHistory);
+    return this.switchToSession(created.id, () => {
+      this.currentSession = forkedSession;
+      this.recoveryReport = undefined;
+      this.logEvent("session_fork", {
+        sourceSessionId: source.id,
+        title: forkedSession.title,
+      });
+      return forkedSession;
+    });
+  }
+
   public resumeSession(id: string, activate = true): Session | undefined {
     if (!this.store.getSession(id)) return undefined;
     if (this.claimOwnership) {

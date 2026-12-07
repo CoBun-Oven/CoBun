@@ -63,13 +63,13 @@ function runNpm(args, cwd = repositoryRoot) {
 export function resolvePnpmBuildInvocation(options) {
   return resolvePnpmInvocation({
     ...options,
-    args: ["--filter", "cobun...", "build"],
+    args: ["--filter", "@cobun-oven/cobun...", "build"],
   });
 }
 
 function buildCliDependencyGraph() {
   const invocation = resolvePinnedPnpmCommand(
-    ["--filter", "cobun...", "build"],
+    ["--filter", "@cobun-oven/cobun...", "build"],
     repositoryRoot,
   );
   run(invocation.command, invocation.args, repositoryRoot);
@@ -80,8 +80,8 @@ export function resolveGlobalPackageDirectory(
   platform = process.platform,
 ) {
   return platform === "win32"
-    ? join(globalPrefix, "node_modules", "cobun")
-    : join(globalPrefix, "lib", "node_modules", "cobun");
+    ? join(globalPrefix, "node_modules", "@cobun-oven", "cobun")
+    : join(globalPrefix, "lib", "node_modules", "@cobun-oven", "cobun");
 }
 
 export function assertStandalonePackageDirectory(

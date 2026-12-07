@@ -81,6 +81,8 @@ export interface AgentLoopOptions {
   toolRegistry?: ToolRegistry;
   /** Override secure checkpoint key lookup for embedded runtimes and tests. */
   checkpointKeyProvider?: NonNullable<CheckpointManagerOptions["keyProvider"]>;
+  /** Extra inline instructions injected at prompt build time (e.g., CLI --rules). */
+  extraRules?: string[];
 }
 
 export interface AgentSessionBootstrapResult {

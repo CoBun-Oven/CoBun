@@ -37,9 +37,9 @@ describe("model selection presentation", () => {
 
   it.each(
     [
-      ["en", "Automatic"],
-      ["zh", "自动选择"],
-      ["zh-TW", "自動選擇"],
+      ["en", "Auto"],
+      ["zh", "自动"],
+      ["zh-TW", "自動"],
     ] as const,
   )(
     "preserves the full menu and selection in %s",

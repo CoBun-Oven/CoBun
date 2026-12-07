@@ -1,5 +1,6 @@
 export type UiIcon =
   | "add"
+  | "compose"
   | "tasks"
   | "diagnostics"
   | "settings"
@@ -11,6 +12,8 @@ export type UiIcon =
   | "panel"
   | "back"
   | "forward"
+  | "home"
+  | "newWindow"
   | "compass"
   | "external"
   | "close"
@@ -30,6 +33,8 @@ export type UiIcon =
 export function renderUiIcon(name: UiIcon): string {
   const paths: Record<UiIcon, string> = {
     add: '<path d="M12 5v14M5 12h14" />',
+    compose:
+      '<path d="M12 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V12" /><path d="M18.2 4.3a1.5 1.5 0 0 1 2.1 2.1l-8.1 8.1-3.1.8.8-3.1 8.3-7.9Z" />',
     tasks:
       '<rect x="5" y="4.5" width="14" height="15" rx="2" /><path d="m8 9 1.5 1.5L12 8M13.5 10h2.5M8 14h8M8 17h5" />',
     diagnostics: '<path d="M4.5 12h3l1.7-4 3.1 8 1.7-4h5.5" /><path d="M6 5.5h12v13H6z" />',
@@ -45,6 +50,10 @@ export function renderUiIcon(name: UiIcon): string {
     panel: '<rect x="4.5" y="5" width="15" height="14" rx="2" /><path d="M14 5v14" />',
     close: '<path d="m7 7 10 10M17 7 7 17" />',
     forward: '<path d="m14 6 6 6-6 6M20 12H4" />',
+    home:
+      '<path d="M4.5 10.5 12 4l7.5 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-4v-5h-4v5H6A1.5 1.5 0 0 1 4.5 19Z" />',
+    newWindow:
+      '<rect x="4" y="7" width="12" height="12" rx="2" /><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h8A1.5 1.5 0 0 1 20 5.5v8a1.5 1.5 0 0 1-1.5 1.5H16" />',
     compass: '<circle cx="12" cy="12" r="8.5" /><path d="m15.8 8.2-2.3 5.3-5.3 2.3 2.3-5.3z" />',
     external:
       '<path d="M13 5h6v6M19 5l-9 9M10 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4" />',
@@ -53,7 +62,8 @@ export function renderUiIcon(name: UiIcon): string {
     down: '<path d="m7 10 5 5 5-5" />',
     archive: '<path d="M5.5 8.5h13v10h-13zM4.5 5h15v3.5h-15zM9.5 12h5" />',
     restore: '<path d="M8 8H4V4M4.5 8a8 8 0 1 1-.2 7" />',
-    delete: '<path d="M8 7v11M12 7v11M16 7v11M5 5h14M9 5V3h6v2M6.5 5l1 16h9l1-16" />',
+    delete:
+      '<path d="M5 6.5h14M9.5 6.5V5.25A1.25 1.25 0 0 1 10.75 4h2.5A1.25 1.25 0 0 1 14.5 5.25V6.5M7 6.5l.7 11.2a1.8 1.8 0 0 0 1.8 1.7h5a1.8 1.8 0 0 0 1.8-1.7l.7-11.2M10.25 10.25v5.25M13.75 10.25v5.25" />',
     search: '<circle cx="10.5" cy="10.5" r="5.5" /><path d="m14.7 14.7 4.3 4.3" />',
     chat:
       '<path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-8L5 20v-3.5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5Z" />',

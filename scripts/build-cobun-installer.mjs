@@ -62,7 +62,7 @@ try {
   }
   buildDesktopApp(app, {
     node: "../MacOS/node",
-    cli: "runtime/node_modules/cobun/dist/index.js",
+    cli: "runtime/node_modules/@cobun-oven/cobun/dist/index.js",
   });
   copyFileSync(node, nodePath);
   chmodSync(nodePath, 0o755);

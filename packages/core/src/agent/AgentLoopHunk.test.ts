@@ -18,7 +18,7 @@ await mockModule(import.meta.resolve("./WorkspaceMutationTracker.js"), () => ({
   compareWorkspaceMutationSnapshots: vi.fn().mockReturnValue(undefined),
 }));
 
-const { AgentLoop, extractFilePathFromLine } = await import("./AgentLoop.js");
+const { extractFilePathFromLine } = await import("./AgentLoop.js");
 const { DEFAULT_CONFIG } = await import("@cobun-oven/config");
 import type { ModelProvider } from "@cobun-oven/model-providers";
 const { Prompt } = await import("@cobun-oven/tui");

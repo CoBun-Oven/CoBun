@@ -11,6 +11,7 @@ export interface MessageBuilderOptions {
 }
 
 export const VOLATILE_CONTEXT_MESSAGE_KIND = "cobun_volatile_context";
+export const TASK_STATE_DELTA_MESSAGE_KIND = "cobun_task_state_delta";
 
 /** Context records have a reserved ID and must stay out of the visible transcript. */
 export function isVolatileContextMessage(message: {
@@ -18,6 +19,7 @@ export function isVolatileContextMessage(message: {
   metadata?: Record<string, unknown>;
 }): boolean {
   return message.metadata?.kind === VOLATILE_CONTEXT_MESSAGE_KIND
+    || message.metadata?.kind === TASK_STATE_DELTA_MESSAGE_KIND
     || (typeof message.id === "string" && message.id.startsWith("msg_context_"));
 }
 
@@ -74,15 +76,25 @@ export class MessageBuilder {
     if (!targetUser) return { system: systemPrompt, messages, contextChanged: false };
 
     const contextIndex = messages.findIndex((message) =>
-      isVolatileContextMessage(message) && message.metadata?.forMessageId === targetUser.id
+      (message.metadata?.kind === VOLATILE_CONTEXT_MESSAGE_KIND
+        || (isVolatileContextMessage(message)
+          && message.metadata?.kind !== TASK_STATE_DELTA_MESSAGE_KIND))
+      && message.metadata?.forMessageId === targetUser.id
     );
     const existing = messages[contextIndex];
+    const deltaIndex = messages
+      .map((message) =>
+        message.metadata?.kind === TASK_STATE_DELTA_MESSAGE_KIND
+        && message.metadata?.forMessageId === targetUser.id
+      )
+      .lastIndexOf(true);
     const taskState = this.buildTaskState(options);
     const keptDetails = existing?.metadata?.layoutVersion === VOLATILE_CONTEXT_LAYOUT_VERSION
         && existing.content[0]?.type === "text"
       ? existing.content[0]
       : undefined;
-    const previousTaskState = existing?.content[1];
+    const previousTaskState = (deltaIndex >= 0 ? messages[deltaIndex]?.content[0] : undefined)
+      ?? existing?.content[1];
     if (
       keptDetails && (
         (previousTaskState?.type === "text" && previousTaskState.text === taskState)
@@ -90,6 +102,23 @@ export class MessageBuilder {
       )
     ) {
       return { system: systemPrompt, messages, contextChanged: false };
+    }
+
+    const hasActiveToolHistory = messages
+      .slice(targetUserIndex + 1)
+      .some((message) => message.role === "assistant" || message.role === "tool");
+    if (keptDetails && hasActiveToolHistory && taskState) {
+      messages.push({
+        id: `msg_task_state_${targetUser.id}_${messages.length}`,
+        role: "user",
+        createdAt: options.now?.toISOString() ?? new Date().toISOString(),
+        content: [{ type: "text", text: taskState }],
+        metadata: {
+          kind: TASK_STATE_DELTA_MESSAGE_KIND,
+          forMessageId: targetUser.id,
+        },
+      });
+      return { system: systemPrompt, messages, contextChanged: true };
     }
 
     const details = keptDetails ?? {

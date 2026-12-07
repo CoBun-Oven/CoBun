@@ -162,6 +162,18 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         path: testInfo.outputPath("context-short.png"),
         animations: "disabled",
       });
+      await page.setViewportSize({ width: 844, height: 640 });
+      const hintBox = await page.locator(".context-picker-hint").boundingBox();
+      const safariBox = await page.locator("#browserPreviewButton").boundingBox();
+      expect(hintBox).not.toBeNull();
+      expect(safariBox).not.toBeNull();
+      expect(
+        hintBox!.x + hintBox!.width <= safariBox!.x + 1
+          || safariBox!.x + safariBox!.width <= hintBox!.x + 1
+          || hintBox!.y + hintBox!.height <= safariBox!.y + 1
+          || safariBox!.y + safariBox!.height <= hintBox!.y + 1,
+      ).toBe(true);
+      await page.setViewportSize({ width: 320, height: 360 });
       await page.keyboard.press("Escape");
       await expect(page.locator("#contextPickerButton")).toBeFocused();
       await expect(page.locator("#prompt")).toHaveValue(
@@ -193,16 +205,22 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
             .evaluate((node) => node.scrollWidth <= node.clientWidth),
         ).toBe(true);
         await page.keyboard.press("Escape");
-        const deleteButton = page.locator(
-          '[data-session-action="delete"][data-session-id="previous"]',
+        const menuButton = page.locator(
+          '[data-session-menu][data-session-id="previous"]',
         );
         await page
           .locator(".session-row")
-          .filter({ has: deleteButton })
+          .filter({ has: menuButton })
           .hover();
         await page.screenshot({
           path: testInfo.outputPath(`sidebar-${colorScheme}.png`),
         });
+        await reachable(menuButton);
+        await menuButton.click();
+        const deleteButton = page.locator(
+          '#sessionPopoverMenu [data-session-action="delete"][data-session-id="previous"]',
+        );
+        await expect(deleteButton).toBeVisible();
         await reachable(deleteButton);
         await deleteButton.click();
         await contained(page.locator(".session-delete-card"));
@@ -245,7 +263,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         await page.keyboard.press("Escape");
         await expect(
           page.locator(
-            '[data-session-action="delete"][data-session-id="previous"]',
+            '[data-session-menu][data-session-id="previous"]',
           ),
         ).toBeFocused();
         await page.keyboard.press("Escape");

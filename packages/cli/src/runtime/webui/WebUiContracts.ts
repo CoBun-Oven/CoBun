@@ -153,6 +153,7 @@ export interface WebUiSettingsPatch {
 /** A session navigation request made by the local Web UI. */
 export type WebUiSessionAction =
   | { action: "new" }
+  | { action: "fork"; title?: string }
   | {
     action: "resume" | "archive" | "restore" | "delete";
     sessionId: string;
@@ -179,7 +180,8 @@ export type WebUiProjectErrorCode = (typeof WEB_UI_PROJECT_ERROR_CODES)[number];
 export type WebUiProjectAction =
   | { action: "pick" }
   | { action: "open" | "create"; path: string }
-  | { action: "remove" | "archive" | "restore"; projectId: string };
+  | { action: "remove" | "archive" | "restore"; projectId: string }
+  | { action: "mode"; mode: "chat" | "task" };
 
 /** A reversible review action initiated from the browser changes surface. */
 export type WebUiReviewAction =
@@ -223,6 +225,7 @@ export interface WebUiProjectActionResult {
   path?: string;
   url?: string;
   cancelled?: boolean;
+  inPlace?: boolean;
 }
 
 /** A browser decision for one currently pending approval request. */
@@ -279,6 +282,10 @@ export interface WebUiOptions {
   openProject?: (
     action: WebUiProjectAction,
   ) => Promise<WebUiProjectActionResult>;
+  /** Switch between general Chat and active Task workspace inside this runtime when supported. */
+  switchWorkspaceMode?: (
+    mode: "chat" | "task",
+  ) => Promise<{ ok: boolean; message?: string }> | { ok: boolean; message?: string };
   updateReview?: (
     action: WebUiReviewAction,
   ) => Promise<{ ok: boolean; message?: string }>;

@@ -44,8 +44,17 @@ function addMessage(role: CoBunMessage["role"], content: CoBunContentBlock[]): C
   return { id: randomUUID(), role, content, createdAt: new Date().toISOString() };
 }
 
-/** Local storage, settings and transport adapter for the standalone conversation engine. */
-export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHandle> {
+export interface LocalChatWebUiOptionsInput {
+  port?: number;
+  allowProjects: boolean;
+  overrides?: Record<string, unknown>;
+  openProject?: WebUiOptions["openProject"];
+  onProjectHandoff?: WebUiOptions["onProjectHandoff"];
+  switchWorkspaceMode?: WebUiOptions["switchWorkspaceMode"];
+}
+
+/** Build reusable Web UI options backed by the standalone conversation engine (`~/.cobun/chats`). */
+export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): WebUiOptions {
   const cwd = chatDirectory();
   ensurePrivateDirectory(cwd, { windowsAcl: false });
   const config = ConfigLoader.loadSync(cwd, options.overrides);
@@ -74,8 +83,10 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
   let session = active;
   const getHistory = () => store.getHistory(session.id);
   let controller: AbortController | undefined;
-  let runtime: WebUiHandle | undefined;
-  const projectCoordinator = options.allowProjects ? new RunCoordinator() : undefined;
+  const chatUserId = `cobun-chat-${createHash("sha256").update(cwd).digest("hex").slice(0, 24)}`;
+  const projectCoordinator = options.allowProjects && !options.openProject
+    ? new RunCoordinator()
+    : undefined;
 
   function select(id: string) {
     const candidate = store.getSession(id);
@@ -86,7 +97,7 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
   }
   select(session.id);
 
-  const callbacks: WebUiOptions = {
+  return {
     cwd,
     config,
     workspaceMode: "chat",
@@ -140,7 +151,9 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
           sessionId,
           config: { ...config, permissions: { ...config.permissions, protectSecrets: true } },
         };
-        const tools = config.tools.webSearch.enabled && provider.capabilities.toolCalls
+        const supportsTools = provider.getModelCapabilities?.(model)?.toolCalls
+          ?? provider.capabilities.toolCalls;
+        const tools = config.tools.webSearch.enabled && supportsTools
           ? [webTool(new WebSearchTool(), context), webTool(new WebFetchTool(), context)]
           : [];
         await eventBus.runWithRunContext({ sessionId, runId: message.id }, () => runChatTurn({
@@ -150,6 +163,8 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
           system: "You are CoBun, a helpful conversational assistant.",
           tools,
           signal,
+          userId: chatUserId,
+          promptCacheKey: `cobun:chat:${sessionId.slice(0, 32)}`,
           onText(delta) {
             reply += delta;
             eventBus.emitEvent("model_delta", { text: delta });
@@ -180,6 +195,14 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
     async updateSession(action) {
       if (action.action === "new") {
         select(store.createSession(config.provider.default, config.models.default).id);
+        return { ok: true };
+      }
+      if (action.action === "fork") {
+        const created = store.createSession(session.provider, session.model);
+        const title = action.title?.trim() || `${session.title || "Chat"} (fork)`;
+        store.updateSession({ ...created, title: title.slice(0, 120), goal: session.goal });
+        store.saveHistory(created.id, store.getHistory(session.id));
+        select(created.id);
         return { ok: true };
       }
       const candidate = store.getSession(action.sessionId);
@@ -225,23 +248,51 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
       Object.assign(config.tools.webSearch, search);
       return { ok: true };
     },
-    ...(projectCoordinator
+    ...(options.allowProjects
       ? {
         getProjects: () => new ProjectRegistry().list({ includeArchived: true }),
-        openProject: action => handleWebUiProjectAction(action, projectCoordinator),
-        onProjectHandoff: () => {
-          void runtime?.close();
-        },
+        openProject: options.openProject
+          ?? (action => handleWebUiProjectAction(action, projectCoordinator!)),
+        ...(options.onProjectHandoff ? { onProjectHandoff: options.onProjectHandoff } : {}),
       }
       : {}),
+    ...(options.switchWorkspaceMode ? { switchWorkspaceMode: options.switchWorkspaceMode } : {}),
   };
-  runtime = await startCoBunWebUi(callbacks);
-  writeLocalRuntimeState(cwd, { webUiPort: runtime.port });
+}
+
+/** Local storage, settings and transport adapter for the standalone conversation engine. */
+export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHandle> {
+  const runtimeRef: { current?: WebUiHandle } = {};
+  const callbacks = createLocalChatOptions({
+    port: options.port,
+    allowProjects: options.allowProjects,
+    overrides: options.overrides,
+    onProjectHandoff: () => {
+      void runtimeRef.current?.close();
+    },
+  });
+  const runtime = await startCoBunWebUi(callbacks);
+  runtimeRef.current = runtime;
+  writeLocalRuntimeState(callbacks.cwd, { webUiPort: runtime.port });
   return runtime;
 }
 
 export async function runLocalChat(options: LocalChatOptions): Promise<void> {
   const handle = await startLocalChat(options);
+  const hostPid = Number.parseInt(process.env.COBUN_DESKTOP_HOST_PID || "", 10);
+  if (Number.isInteger(hostPid) && hostPid > 1 && hostPid !== process.pid) {
+    const watcher = setInterval(() => {
+      try {
+        process.kill(hostPid, 0);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === "ESRCH") {
+          clearInterval(watcher);
+          void handle.close().finally(() => process.exit(0));
+        }
+      }
+    }, 3000);
+    watcher.unref();
+  }
   if (process.connected) process.send?.({ type: PROJECT_WEB_UI_READY_MESSAGE, url: handle.url });
   console.log(createWebUiLaunchNotice(handle.url, false).terminalLine);
   if (options.open && options.browser) await handle.openBrowser?.();

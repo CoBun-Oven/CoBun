@@ -1,4 +1,5 @@
 import { sanitizeLocalWebUiUrl } from "../workspace-protocol.js";
+import { renderUiIcon } from "./WebUiIcon.js";
 
 /** DOM event bindings, accessibility shortcuts, and client bootstrap. */
 export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
@@ -447,7 +448,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     elements.projectPathInput.focus();
     elements.projectPathInput.select();
   };
-  async function launchProject(path, trigger, create = false) {
+  async function launchProject(path, trigger, create = false, silent = false) {
     if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending || state.projectPickerPending) return;
     const fromDialog = !trigger;
     path = String(fromDialog ? elements.projectPathInput.value : path).trim();
@@ -472,7 +473,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       elements.projectDialogCreate.textContent = copy.projectCreating;
     } else {
       button.classList.add('is-switching');
-      showToast(copy.projectOpening);
+      if (!silent) showToast(copy.projectOpening);
     }
     try {
       const result = await api('changeProject', {
@@ -482,6 +483,10 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       if (!url) throw new Error(copy.projectSwitchFailed);
       window.location.replace(url);
     } catch (error) {
+      document.body.classList.remove('is-mode-switching');
+      const currentMode = document.body.dataset.mode === 'chat' ? 'chat' : 'task';
+      chatMode.setAttribute('aria-pressed', String(currentMode === 'chat'));
+      taskMode.setAttribute('aria-pressed', String(currentMode === 'task'));
       state.projectLaunchPending = false;
       elements.projectPathInput.readOnly = false;
       elements.projectDialog.removeAttribute('aria-busy');
@@ -529,13 +534,46 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   };
   const chatMode = byId('chatMode');
   const taskMode = byId('taskMode');
+  let modeEnterTimer = 0;
+  function finishModeEnter() {
+    document.body.classList.remove('is-mode-switching');
+    document.body.classList.remove('is-mode-entering');
+    void document.body.offsetWidth;
+    document.body.classList.add('is-mode-entering');
+    if (modeEnterTimer) window.clearTimeout(modeEnterTimer);
+    modeEnterTimer = window.setTimeout(() => {
+      document.body.classList.remove('is-mode-entering');
+      modeEnterTimer = 0;
+    }, 180);
+  }
   function showWorkspaceMode(mode, landing, moveFocus = true) {
+    const home = decodeURIComponent(document.body.dataset.chatPath || '');
+    const noProject = mode === 'task'
+      && !landing
+      && Boolean(state.status)
+      && !state.status.canSwitchWorkspaceMode
+      && state.status.workspace === home;
     document.body.dataset.mode = mode;
     byId('taskLanding').hidden = !landing;
     document.body.classList.toggle('choosing-project', landing);
+    document.body.classList.toggle('task-no-project', noProject);
     chatMode.setAttribute('aria-pressed', String(mode === 'chat'));
     taskMode.setAttribute('aria-pressed', String(mode === 'task'));
+    const heading = byId('emptyStateHeading');
+    if (heading) {
+      heading.classList.remove('from-specimen', 'swapping', 'leaving');
+      heading.removeAttribute('aria-label');
+      const nextTitle = mode === 'chat' ? heading.dataset.chatTitle : heading.dataset.taskTitle;
+      if (nextTitle) heading.textContent = nextTitle;
+    }
+    const nextPlaceholder = mode === 'chat'
+      ? elements.prompt.dataset.chatPlaceholder
+      : noProject
+      ? (elements.prompt.dataset.taskNoProjectPlaceholder || elements.prompt.dataset.taskPlaceholder)
+      : elements.prompt.dataset.taskPlaceholder;
+    if (nextPlaceholder) elements.prompt.placeholder = nextPlaceholder;
     setWorkbench(null, false);
+    window.dispatchEvent(new Event('cobun:workspace-mode-changed'));
     if (!moveFocus) {
       if (landing && elements.prompt === document.activeElement) byId('openTaskFolder').focus();
       return;
@@ -544,16 +582,65 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if (landing) byId('openTaskFolder').focus();
     else elements.prompt.focus();
   }
+  async function switchWorkspaceModeInPlace(mode) {
+    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
+    const previousMode = document.body.dataset.mode === 'chat' ? 'chat' : 'task';
+    if (previousMode === mode) return;
+    const previousLanding = document.body.classList.contains('choosing-project');
+    drafts.save(elements.prompt.value);
+    state.sessionChanging = true;
+    updateSendButtonState();
+    chatMode.setAttribute('aria-pressed', String(mode === 'chat'));
+    taskMode.setAttribute('aria-pressed', String(mode === 'task'));
+    document.body.classList.add('is-mode-switching');
+    try {
+      const result = await api('changeProject', { json: { action: 'mode', mode } });
+      if (!result || !result.ok) {
+        throw new Error(result && result.message || copy.projectSwitchFailed);
+      }
+      await Promise.all([loadStatus(), loadSlashCommands()]);
+      showWorkspaceMode(mode, false);
+      finishModeEnter();
+    } catch (error) {
+      document.body.classList.remove('is-mode-switching');
+      showWorkspaceMode(previousMode, previousLanding, false);
+      showToast(projectErrorMessage(error), 'error');
+    } finally {
+      state.sessionChanging = false;
+      updateSendButtonState();
+    }
+  }
   function selectDesktopMode(mode) {
     if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
     if (document.body.dataset.mode === mode) return;
-    const home = decodeURIComponent(document.body.dataset.chatPath);
-    if (mode === 'chat' && state.status.workspace !== home) {
-      void launchProject(home, chatMode, true);
+    if (state.status && state.status.canSwitchWorkspaceMode) {
+      void switchWorkspaceModeInPlace(mode);
       return;
     }
-    const landing = mode === 'task' && state.status.workspace === home;
-    showWorkspaceMode(mode, landing);
+    const home = decodeURIComponent(document.body.dataset.chatPath);
+    if (mode === 'chat' && state.status.workspace !== home) {
+      try { window.sessionStorage.removeItem('cobun.webui.pendingMode'); } catch {}
+      chatMode.setAttribute('aria-pressed', 'true');
+      taskMode.setAttribute('aria-pressed', 'false');
+      document.body.classList.add('is-mode-switching');
+      void launchProject(home, chatMode, true, true);
+      return;
+    }
+    if (mode === 'task' && state.status.workspace === home) {
+      const firstProject = elements.projectList.querySelector('[data-project-path]');
+      if (firstProject && firstProject.dataset.projectPath) {
+        chatMode.setAttribute('aria-pressed', 'false');
+        taskMode.setAttribute('aria-pressed', 'true');
+        document.body.classList.add('is-mode-switching');
+        void launchProject(firstProject.dataset.projectPath, taskMode, false, true);
+        return;
+      }
+      showWorkspaceMode(mode, false);
+      finishModeEnter();
+      return;
+    }
+    showWorkspaceMode(mode, false);
+    finishModeEnter();
   }
   byId('composerCommands').addEventListener('click', () => elements.commandsButton.click());
   chatMode.addEventListener('click', () => selectDesktopMode('chat'));
@@ -612,20 +699,208 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     syncApplicationModalState();
     elements.sessionDeleteConfirm.focus();
   };
-  const handleSessionListClick = (event) => {
-    const actionButton = event.target.closest('[data-session-action]');
-    if (actionButton) {
-      if (state.busy) return;
-      const action = actionButton.dataset.sessionAction;
-      const sessionId = actionButton.dataset.sessionId;
-      if (!action || !sessionId) return;
-      if (action === 'delete') {
-        openSessionDeleteDialog(actionButton, sessionId);
-        return;
+  const sessionPopoverMenu = document.createElement('div');
+  sessionPopoverMenu.id = 'sessionPopoverMenu';
+  sessionPopoverMenu.className = 'session-popover-menu';
+  sessionPopoverMenu.setAttribute('role', 'menu');
+  sessionPopoverMenu.hidden = true;
+  document.body.append(sessionPopoverMenu);
+  let activeSessionMenuTrigger = null;
+  let sessionPopoverCloseTimer = 0;
+  function cancelSessionPopoverClose() {
+    if (sessionPopoverCloseTimer) {
+      window.clearTimeout(sessionPopoverCloseTimer);
+      sessionPopoverCloseTimer = 0;
+    }
+  }
+  function scheduleSessionPopoverClose() {
+    cancelSessionPopoverClose();
+    if (sessionPopoverMenu.hidden) return;
+    sessionPopoverCloseTimer = window.setTimeout(() => {
+      sessionPopoverCloseTimer = 0;
+      if (!sessionPopoverMenu.hidden) {
+        closeSessionPopover({ restoreFocus: false });
       }
-      void updateSession({ action, sessionId });
+    }, 260);
+  }
+  function closeSessionPopover({ restoreFocus = false } = {}) {
+    cancelSessionPopoverClose();
+    const trigger = activeSessionMenuTrigger;
+    activeSessionMenuTrigger = null;
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', 'false');
+      const row = trigger.closest('.session-row');
+      if (row) row.classList.remove('is-menu-open');
+    }
+    sessionPopoverMenu.hidden = true;
+    sessionPopoverMenu.replaceChildren();
+    if (restoreFocus && trigger && trigger.isConnected) {
+      trigger.focus({ preventScroll: true });
+    }
+  }
+  function openSessionPopover(trigger, sessionId, archived, focusFirst = false) {
+    if (activeSessionMenuTrigger === trigger && !sessionPopoverMenu.hidden) {
+      closeSessionPopover({ restoreFocus: false });
       return;
     }
+    closeSessionPopover({ restoreFocus: false });
+    activeSessionMenuTrigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    const row = trigger.closest('.session-row');
+    if (row) row.classList.add('is-menu-open');
+
+    const primaryItem = document.createElement('button');
+    primaryItem.type = 'button';
+    primaryItem.className = 'session-popover-item';
+    primaryItem.setAttribute('role', 'menuitem');
+    primaryItem.dataset.sessionAction = archived ? 'restore' : 'archive';
+    primaryItem.dataset.sessionId = sessionId;
+    primaryItem.innerHTML = (archived ? '${renderUiIcon("restore")}' : '${
+      renderUiIcon("archive")
+    }') + '<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">A</span>';
+    primaryItem.querySelector('.session-popover-label').textContent = archived
+      ? copy.restoreSession
+      : copy.archiveSession;
+
+    const deleteItem = document.createElement('button');
+    deleteItem.type = 'button';
+    deleteItem.className = 'session-popover-item is-danger';
+    deleteItem.setAttribute('role', 'menuitem');
+    deleteItem.dataset.sessionAction = 'delete';
+    deleteItem.dataset.sessionId = sessionId;
+    deleteItem.innerHTML = '${renderUiIcon("delete")}<span class="session-popover-label"></span>';
+    deleteItem.querySelector('.session-popover-label').textContent = copy.deleteSession;
+
+    sessionPopoverMenu.replaceChildren(primaryItem, deleteItem);
+    sessionPopoverMenu.hidden = false;
+    const rect = trigger.getBoundingClientRect();
+    const sidebarRect = trigger.closest('.sidebar')?.getBoundingClientRect();
+    const menuRect = sessionPopoverMenu.getBoundingClientRect();
+    const preferredLeft = sidebarRect ? sidebarRect.right + 8 : rect.right + 10;
+    const left = preferredLeft + menuRect.width <= window.innerWidth - 8
+      ? preferredLeft
+      : Math.max(8, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+    const preferredTop = rect.top - 4;
+    const top = preferredTop + menuRect.height <= window.innerHeight - 8
+      ? Math.max(8, preferredTop)
+      : Math.max(8, rect.bottom - menuRect.height + 4);
+    sessionPopoverMenu.style.left = Math.round(left) + 'px';
+    sessionPopoverMenu.style.top = Math.round(top) + 'px';
+    if (focusFirst) primaryItem.focus({ preventScroll: true });
+  }
+  function runSessionActionButton(actionButton, trigger) {
+    if (!actionButton || state.busy) return;
+    const action = actionButton.dataset.sessionAction;
+    const sessionId = actionButton.dataset.sessionId;
+    if (!action || !sessionId) return;
+    if (action === 'delete') {
+      openSessionDeleteDialog(trigger || actionButton, sessionId);
+      return;
+    }
+    void updateSession({ action, sessionId });
+  }
+  sessionPopoverMenu.addEventListener('click', (event) => {
+    const actionButton = event.target.closest('[data-session-action]');
+    if (!actionButton || state.busy) return;
+    const trigger = activeSessionMenuTrigger;
+    closeSessionPopover({ restoreFocus: false });
+    runSessionActionButton(actionButton, trigger);
+  });
+  sessionPopoverMenu.addEventListener('pointerenter', () => {
+    cancelSessionPopoverClose();
+  });
+  sessionPopoverMenu.addEventListener('pointerleave', (event) => {
+    if (event.pointerType !== 'mouse' || sessionPopoverMenu.hidden) return;
+    const related = event.relatedTarget;
+    if (
+      activeSessionMenuTrigger &&
+      related instanceof Element &&
+      related.closest('[data-session-menu]') === activeSessionMenuTrigger
+    ) {
+      return;
+    }
+    scheduleSessionPopoverClose();
+  });
+  document.addEventListener('pointerover', (event) => {
+    if (event.pointerType !== 'mouse' || !activeSessionMenuTrigger || sessionPopoverMenu.hidden) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('[data-session-menu]') === activeSessionMenuTrigger) {
+      cancelSessionPopoverClose();
+    }
+  });
+  document.addEventListener('pointerout', (event) => {
+    if (event.pointerType !== 'mouse' || !activeSessionMenuTrigger || sessionPopoverMenu.hidden) return;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest('[data-session-menu]') !== activeSessionMenuTrigger) return;
+    const related = event.relatedTarget;
+    if (
+      related instanceof Element &&
+      (sessionPopoverMenu.contains(related) || related.closest('[data-session-menu]') === activeSessionMenuTrigger)
+    ) {
+      return;
+    }
+    scheduleSessionPopoverClose();
+  });
+  sessionPopoverMenu.addEventListener('keydown', (event) => {
+    const items = Array.from(sessionPopoverMenu.querySelectorAll('.session-popover-item'));
+    if (!items.length) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSessionPopover({ restoreFocus: true });
+      return;
+    }
+    if (event.key === 'Tab') {
+      closeSessionPopover({ restoreFocus: false });
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const index = Math.max(0, items.indexOf(document.activeElement));
+      const nextIndex = event.key === 'ArrowDown'
+        ? (index + 1) % items.length
+        : (index - 1 + items.length) % items.length;
+      items[nextIndex].focus({ preventScroll: true });
+      return;
+    }
+    if (event.key === 'a' || event.key === 'A') {
+      event.preventDefault();
+      items[0].click();
+    }
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (sessionPopoverMenu.hidden) return;
+    if (
+      sessionPopoverMenu.contains(event.target)
+      || event.target.closest('[data-session-menu]')
+    ) {
+      return;
+    }
+    closeSessionPopover({ restoreFocus: false });
+  });
+  elements.projectChatBody.addEventListener('scroll', () => {
+    if (!sessionPopoverMenu.hidden) closeSessionPopover({ restoreFocus: false });
+  }, { passive: true });
+  const handleSessionListClick = (event) => {
+    const menuButton = event.target.closest('[data-session-menu]');
+    if (menuButton) {
+      if (state.busy) return;
+      const sessionId = menuButton.dataset.sessionId;
+      if (!sessionId) return;
+      openSessionPopover(
+        menuButton,
+        sessionId,
+        menuButton.dataset.sessionMenu === 'archived',
+        event.detail === 0,
+      );
+      return;
+    }
+    const actionButton = event.target.closest('[data-session-action]');
+    if (actionButton) {
+      runSessionActionButton(actionButton, actionButton);
+      return;
+    }
+    if (!sessionPopoverMenu.hidden) closeSessionPopover({ restoreFocus: false });
     const button = event.target.closest('.recent-session[data-session-id]');
     if (!button || state.busy || button.closest('.is-archived')) return;
     if (button.closest('.is-active')) {
@@ -1174,6 +1449,28 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       event.preventDefault();
       toggleNavigation();
     }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l'
+      && document.body.dataset.mode === 'task'
+      && !document.body.classList.contains('choosing-project')
+      && !document.body.classList.contains('project-is-archived')
+      && elements.fullAccessDialog.hidden
+      && elements.projectDialog.hidden
+      && elements.sessionDeleteDialog.hidden
+      && elements.commandPalette.hidden
+      && !elements.inspector.classList.contains('is-open')) {
+      event.preventDefault();
+      setWorkbench('browser', false);
+      const heroForm = document.getElementById('browserHeroForm');
+      const heroInput = document.getElementById('browserHeroInput');
+      const address = document.getElementById('browserAddress');
+      const target = heroForm && heroForm.offsetParent !== null && heroInput instanceof HTMLInputElement
+        ? heroInput
+        : address;
+      if (target instanceof HTMLInputElement) {
+        target.focus();
+        target.select();
+      }
+    }
   });
 
   window.addEventListener('beforeunload', () => {
@@ -1204,11 +1501,16 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     try {
       await bootstrapSession();
       await Promise.all([renderMessages({ forceBottom: true }), loadStatus(), loadSlashCommands()]);
+      let pendingMode = '';
+      try {
+        pendingMode = window.sessionStorage.getItem('cobun.webui.pendingMode') || '';
+        window.sessionStorage.removeItem('cobun.webui.pendingMode');
+      } catch {}
       if (!appliedStartupView
         && document.body.dataset.mode === 'chat'
         && document.body.dataset.chatOnly !== 'true'
-        && readLocalStorage('cobun.webui.startupView', 'chat') === 'task') {
-        showWorkspaceMode('task', true, false);
+        && (pendingMode === 'task' || readLocalStorage('cobun.webui.startupView', 'chat') === 'task')) {
+        showWorkspaceMode('task', false, false);
       }
       appliedStartupView = true;
       connectEvents();
@@ -1233,5 +1535,8 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
   }
 
+  byId('dropFolderHint')?.addEventListener('click', openProjectDialog);
+  initTaskWorkspacePicker();
+  initDesktopPolish();
   initialize();
 `;

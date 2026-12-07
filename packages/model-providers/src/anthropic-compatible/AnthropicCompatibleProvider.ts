@@ -153,10 +153,21 @@ interface AnthropicSystemBlock extends AnthropicCacheControl {
   text: string;
 }
 
-interface AnthropicToolDefinition {
+interface AnthropicToolDefinition extends AnthropicCacheControl {
   name: string;
   description: string;
   input_schema: unknown;
+}
+
+function attachCacheControlToMessage(message: AnthropicRequestMessage): boolean {
+  for (let index = message.content.length - 1; index >= 0; index--) {
+    const block = message.content[index];
+    if (block.type !== "thinking") {
+      block.cache_control = { type: "ephemeral" as const };
+      return true;
+    }
+  }
+  return false;
 }
 
 interface AnthropicRequestBody {
@@ -648,14 +659,23 @@ export class AnthropicCompatibleProvider implements ModelProvider {
       ];
     }
 
-    if (
-      this.getModelCapabilities(input.model).promptCaching
-      && anthropicMessages.length > 0
-    ) {
-      const lastMsg = anthropicMessages[anthropicMessages.length - 1];
-      if (lastMsg.content.length > 0) {
-        const lastBlock = lastMsg.content[lastMsg.content.length - 1];
-        lastBlock.cache_control = { type: "ephemeral" as const };
+    const cachingEnabled = this.getModelCapabilities(input.model).promptCaching;
+    let breakpointsUsed = systemParam
+      ? systemParam.filter((block) => Boolean(block.cache_control)).length
+      : 0;
+
+    if (cachingEnabled && tools && tools.length > 0 && breakpointsUsed < 4) {
+      tools[tools.length - 1].cache_control = { type: "ephemeral" as const };
+      breakpointsUsed++;
+    }
+
+    if (cachingEnabled && anthropicMessages.length > 0) {
+      const remaining = Math.max(0, 4 - breakpointsUsed);
+      if (remaining >= 2 && anthropicMessages.length >= 2) {
+        attachCacheControlToMessage(anthropicMessages[anthropicMessages.length - 2]);
+      }
+      if (remaining >= 1) {
+        attachCacheControlToMessage(anthropicMessages[anthropicMessages.length - 1]);
       }
     }
 
@@ -714,6 +734,7 @@ export class AnthropicCompatibleProvider implements ModelProvider {
           body.temperature = input.temperature;
         else delete body.temperature;
       }
+      for (const tool of body.tools ?? []) delete tool.cache_control;
       for (const block of body.system ?? []) delete block.cache_control;
       for (const message of body.messages) {
         for (const block of message.content) delete block.cache_control;

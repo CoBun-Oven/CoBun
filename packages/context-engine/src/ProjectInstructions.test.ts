@@ -66,4 +66,50 @@ describe("project instruction loading", () => {
     expect(result).not.toContain("readme guidance");
     expect(result).toContain("packages/billing/AGENTS.md");
   });
+
+  it("loads modular rules directories, honors frontmatter path globs, user-global rules, and CLI extraRules", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-instructions-modular-"));
+    const fakeHome = mkdtempSync(join(tmpdir(), "cobun-instructions-home-"));
+    roots.push(root, fakeHome);
+
+    mkdirSync(join(fakeHome, ".cobun"), { recursive: true });
+    writeFileSync(join(fakeHome, ".cobun", "AGENTS.md"), "user global style", "utf8");
+
+    mkdirSync(join(root, ".cobun", "rules"), { recursive: true });
+    mkdirSync(join(root, ".claude", "rules"), { recursive: true });
+    writeFileSync(
+      join(root, ".cobun", "rules", "01-always.md"),
+      "always active rule",
+      "utf8",
+    );
+    writeFileSync(
+      join(root, ".claude", "rules", "ts-only.md"),
+      [
+        "---",
+        "paths:",
+        '  - "src/**/*.ts"',
+        "---",
+        "strict typescript rule",
+      ].join("\n"),
+      "utf8",
+    );
+    writeFileSync(
+      join(root, ".cobun", "rules", "py-only.md"),
+      '---\nglobs: ["**/*.py"]\n---\npython formatting rule',
+      "utf8",
+    );
+
+    const rendered = loadProjectInstructions(root, ["src/app.ts"], {
+      userHomeDir: fakeHome,
+      extraRules: ["Always prefer atomic writes"],
+    });
+    expect(rendered).toContain("user global style");
+    expect(rendered).toContain("always active rule");
+    expect(rendered).toContain("strict typescript rule");
+    expect(rendered).not.toContain("python formatting rule");
+    expect(rendered).toContain("Always prefer atomic writes");
+    expect(rendered).toContain("user:~/.cobun/AGENTS.md");
+    expect(rendered).toContain(".cobun/rules/01-always.md");
+    expect(rendered).toContain("cli-rule-#1");
+  });
 });

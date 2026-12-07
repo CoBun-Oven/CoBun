@@ -708,6 +708,7 @@ describe("AnthropicCompatibleProvider", () => {
             id: "call-1",
             name: "read_file",
             input: { path: "README.md" },
+            cache_control: { type: "ephemeral" },
           },
         ],
       },
@@ -814,5 +815,153 @@ describe("AnthropicCompatibleProvider", () => {
       expect.objectContaining({ method: "HEAD" }),
     );
     expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("places cache breakpoints on tools, system prefix, and dual rolling messages without tagging thinking blocks", async () => {
+    const provider = new AnthropicCompatibleProvider(
+      "test-key",
+      "https://api.anthropic.com",
+      {
+        id: "anthropic",
+        capabilities: { promptCaching: true },
+        disablePreheat: true,
+        maxRetries: 0,
+      },
+    );
+    for await (const event of provider.chat({
+      model: "claude-sonnet-4-5",
+      system: "Static system prefix\n<!-- VOLATILE_CONTEXT -->Dynamic tail",
+      tools: [
+        { name: "read_file", description: "Read", inputSchema: z.object({ path: z.string() }) },
+        { name: "edit_file", description: "Edit", inputSchema: z.object({ path: z.string() }) },
+      ],
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          createdAt: new Date().toISOString(),
+          content: [{ type: "text", text: "First turn" }],
+        },
+        {
+          id: "a1",
+          role: "assistant",
+          createdAt: new Date().toISOString(),
+          content: [
+            { type: "thinking", text: "Internal reasoning", signature: "sig-1" },
+            { type: "text", text: "Answer 1" },
+          ],
+        },
+        {
+          id: "u2",
+          role: "user",
+          createdAt: new Date().toISOString(),
+          content: [{ type: "text", text: "Second turn" }],
+        },
+      ],
+      stream: false,
+    })) {
+      void event;
+    }
+
+    const body = JSON.parse((global.fetch as any).mock.calls[0][1].body);
+    expect(body.system).toHaveLength(2);
+    expect(body.system[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(body.tools[0].cache_control).toBeUndefined();
+    expect(body.tools[1].cache_control).toEqual({ type: "ephemeral" });
+    expect(body.messages[0].content[0].cache_control).toBeUndefined();
+    // Dual rolling message breakpoints? System used 2 + tools used 1 = 3, leaving 1 for the last message,
+    // while with a single system block it gets both N-2 and N-1!
+    expect(body.messages[2].content[0].cache_control).toEqual({ type: "ephemeral" });
+
+    // Verify N-2 + N-1 dual rolling breakpoints when system uses 1 block (1 + 1 + 2 = 4) and thinking is skipped.
+    (global.fetch as any).mockClear();
+    for await (const event of provider.chat({
+      model: "claude-sonnet-4-5",
+      system: "Single system block",
+      tools: [{
+        name: "read_file",
+        description: "Read",
+        inputSchema: z.object({ path: z.string() }),
+      }],
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          createdAt: new Date().toISOString(),
+          content: [{ type: "text", text: "First" }],
+        },
+        {
+          id: "a1",
+          role: "assistant",
+          createdAt: new Date().toISOString(),
+          content: [
+            { type: "text", text: "Reply" },
+            { type: "thinking", text: "Tail thinking", signature: "sig-2" },
+          ],
+        },
+        {
+          id: "u2",
+          role: "user",
+          createdAt: new Date().toISOString(),
+          content: [{ type: "text", text: "Follow up" }],
+        },
+      ],
+      stream: false,
+    })) {
+      void event;
+    }
+    const body2 = JSON.parse((global.fetch as any).mock.calls[0][1].body);
+    expect(body2.messages[1].content[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(body2.messages[1].content[1].cache_control).toBeUndefined();
+    expect(body2.messages[2].content[0].cache_control).toEqual({ type: "ephemeral" });
+
+    // Verify DeepSeek Anthropic profile strips cache_control from tools too.
+    global.fetch = vi.fn().mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        headers: new Headers(),
+        json: () =>
+          Promise.resolve({
+            content: [{ type: "text", text: "ok" }],
+            usage: { input_tokens: 10, output_tokens: 5 },
+            stop_reason: "end_turn",
+          }),
+      })
+    ) as any;
+    const dsProvider = new AnthropicCompatibleProvider(
+      "test-key",
+      "https://api.deepseek.com/anthropic",
+      {
+        id: "deepseek",
+        anthropicDialect: "deepseek",
+        capabilities: { promptCaching: true },
+        disablePreheat: true,
+        maxRetries: 0,
+      },
+    );
+    for await (const event of dsProvider.chat({
+      model: "deepseek-flash",
+      system: "Static",
+      tools: [{
+        name: "read_file",
+        description: "Read",
+        inputSchema: z.object({ path: z.string() }),
+      }],
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          createdAt: new Date().toISOString(),
+          content: [{ type: "text", text: "Hi" }],
+        },
+      ],
+      stream: false,
+    })) {
+      void event;
+    }
+    const dsBody = JSON.parse((global.fetch as any).mock.calls[0][1].body);
+    expect(dsBody.tools[0].cache_control).toBeUndefined();
+    expect(dsBody.system[0].cache_control).toBeUndefined();
+    expect(dsBody.messages[0].content[0].cache_control).toBeUndefined();
   });
 });

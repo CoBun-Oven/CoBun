@@ -1676,4 +1676,58 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
     expect(cancel).toHaveBeenCalledOnce();
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("sends bounded prompt_cache_key for official OpenAI without sending it to DeepSeek", async () => {
+    const openai = new OpenAICompatibleProvider("test-key", "https://api.openai.com/v1", {
+      id: "openai",
+      disablePreheat: true,
+      maxRetries: 0,
+    });
+    const longKey = "cobun:" + "x".repeat(80);
+    for await (const event of openai.chat({
+      model: "gpt-4o",
+      userId: "user-1",
+      promptCacheKey: longKey,
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          createdAt: new Date().toISOString(),
+          content: [{ type: "text", text: "hello" }],
+        },
+      ],
+      stream: false,
+    })) {
+      void event;
+    }
+    const openAiBody = JSON.parse((global.fetch as any).mock.calls[0][1].body);
+    expect(openAiBody.prompt_cache_key).toBe(longKey.slice(0, 64));
+    expect(openAiBody.prompt_cache_key).toHaveLength(64);
+
+    (global.fetch as any).mockClear();
+    const deepseek = new OpenAICompatibleProvider("test-key", "https://api.deepseek.com", {
+      id: "deepseek",
+      disablePreheat: true,
+      maxRetries: 0,
+    });
+    for await (const event of deepseek.chat({
+      model: "deepseek-flash",
+      userId: "ds-user",
+      promptCacheKey: "should-not-forward",
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          createdAt: new Date().toISOString(),
+          content: [{ type: "text", text: "hello" }],
+        },
+      ],
+      stream: false,
+    })) {
+      void event;
+    }
+    const dsBody = JSON.parse((global.fetch as any).mock.calls[0][1].body);
+    expect(dsBody.prompt_cache_key).toBeUndefined();
+    expect(dsBody.user_id).toBe("ds-user");
+  });
 });

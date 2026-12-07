@@ -2,6 +2,7 @@ import {
   BUILTIN_SLASH_COMMANDS,
   SLASH_COMMAND_DEFINITIONS,
 } from "../commands/SlashCommandCatalog.js";
+import { extractTrailingAtMention } from "../runtime/AtFileMentions.js";
 
 const WEB_UI_SLASH_COMMANDS = JSON.stringify(
   SLASH_COMMAND_DEFINITIONS.filter(({ webSuggested }) => webSuggested).map(
@@ -30,6 +31,10 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
   }));
   let slashCommandMatches = [];
   let slashCommandSelection = 0;
+  let mentionCompletionSeq = 0;
+  let mentionCompletionTimer = 0;
+  let cachedWorkspaceFiles = [];
+  const extractMentionToken = ${extractTrailingAtMention.toString()};
 
   function slashCommandQuery() {
     const value = elements.prompt.value.trimStart();
@@ -37,9 +42,18 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
       return { kind: 'command', value: value.toLowerCase() };
     }
     const argumentMatch = value.match(/^(\/[a-z0-9_-]+)\s+(.*)$/i);
-    return argumentMatch
-      ? { kind: 'argument', command: argumentMatch[1].toLowerCase(), value: argumentMatch[2].toLowerCase() }
-      : null;
+    if (argumentMatch) {
+      return { kind: 'argument', command: argumentMatch[1].toLowerCase(), value: argumentMatch[2].toLowerCase() };
+    }
+    if (!value.startsWith('/')) {
+      const raw = elements.prompt.value;
+      const cursor = typeof elements.prompt.selectionStart === 'number' ? elements.prompt.selectionStart : raw.length;
+      const mention = extractMentionToken(raw.slice(0, cursor));
+      if (mention && document.body.dataset.mode === 'task' && !document.body.classList.contains('task-no-project')) {
+        return { kind: 'mention', start: mention.start, end: cursor, query: mention.query };
+      }
+    }
+    return null;
   }
 
   function closeSlashCommands() {
@@ -65,7 +79,17 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
   function chooseSlashCommand(index) {
     const definition = slashCommandMatches[index];
     if (!definition) return;
-    elements.prompt.value = definition.insertValue || (definition.command + (definition.usage ? ' ' : ''));
+    if (definition.insertRange) {
+      const raw = elements.prompt.value;
+      const { start, end, text } = definition.insertRange;
+      elements.prompt.value = raw.slice(0, start) + text + raw.slice(end);
+      const nextCursor = start + text.length;
+      if (typeof elements.prompt.setSelectionRange === 'function') {
+        elements.prompt.setSelectionRange(nextCursor, nextCursor);
+      }
+    } else {
+      elements.prompt.value = definition.insertValue || (definition.command + (definition.usage ? ' ' : ''));
+    }
     drafts.save(elements.prompt.value);
     autoSizePrompt();
     updateSendButtonState();
@@ -73,36 +97,22 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
     elements.prompt.focus();
   }
 
-  function renderSlashCommands() {
-    const query = slashCommandQuery();
-    if (query === null || state.busy) {
-      closeSlashCommands();
-      return;
-    }
-    if (query.kind === 'argument') {
-      const definition = slashCommands.find((candidate) => candidate.command === query.command);
-      slashCommandMatches = definition
-        ? (definition.suggestions || [])
-            .filter((suggestion) => suggestion.value.toLowerCase().startsWith(query.value))
-            .map((suggestion) => ({
-              command: definition.command + ' ' + suggestion.value.trimEnd(),
-              usage: '',
-              description: suggestion.description[language] || suggestion.description.zh,
-              insertValue: definition.command + ' ' + suggestion.value,
-              custom: false,
-            }))
-            .slice(0, 10)
-        : [];
-    } else {
-      slashCommandMatches = slashCommands
-        .filter((definition) => definition.command.startsWith(query.value))
-        .sort((left, right) => {
-          const leftExact = left.command === query.value ? 0 : 1;
-          const rightExact = right.command === query.value ? 0 : 1;
-          return leftExact - rightExact || left.command.localeCompare(right.command);
-        })
-        .slice(0, 50);
-    }
+  function applyMentionMatches(queryInfo, files) {
+    const queryLower = String(queryInfo.query || '').toLowerCase();
+    const list = (Array.isArray(files) ? files : [])
+      .filter((file) => !queryLower || String(file).toLowerCase().includes(queryLower))
+      .slice(0, 10);
+    slashCommandMatches = list.map((filePath) => ({
+      command: '@' + filePath,
+      usage: '',
+      description: language !== 'en' ? chinese('附加上下文', '附加上下文') : 'Attach context',
+      insertRange: { start: queryInfo.start, end: queryInfo.end, text: '@' + filePath + ' ' },
+      custom: false,
+    }));
+    renderSlashMenuNodes();
+  }
+
+  function renderSlashMenuNodes() {
     slashCommandSelection = Math.max(0, Math.min(slashCommandSelection, slashCommandMatches.length - 1));
     elements.slashCommandResults.replaceChildren();
     slashCommandMatches.forEach((definition, index) => {
@@ -138,9 +148,63 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
     syncSlashCommandSelection();
   }
 
+  function renderSlashCommands() {
+    const query = slashCommandQuery();
+    if (query === null || state.busy) {
+      closeSlashCommands();
+      return;
+    }
+    if (query.kind === 'mention') {
+      if (cachedWorkspaceFiles.length) applyMentionMatches(query, cachedWorkspaceFiles);
+      const seq = ++mentionCompletionSeq;
+      if (mentionCompletionTimer) window.clearTimeout(mentionCompletionTimer);
+      mentionCompletionTimer = window.setTimeout(async () => {
+        try {
+          const result = await api('completions', { query: { query: query.query } });
+          if (seq !== mentionCompletionSeq) return;
+          const active = slashCommandQuery();
+          if (!active || active.kind !== 'mention' || state.busy) return;
+          if (Array.isArray(result.files)) {
+            if (!query.query) cachedWorkspaceFiles = result.files;
+            applyMentionMatches(active, result.files);
+          }
+        } catch {
+          // Ignore transient completion errors
+        }
+      }, cachedWorkspaceFiles.length ? 80 : 10);
+      return;
+    }
+    if (query.kind === 'argument') {
+      const definition = slashCommands.find((candidate) => candidate.command === query.command);
+      slashCommandMatches = definition
+        ? (definition.suggestions || [])
+            .filter((suggestion) => suggestion.value.toLowerCase().startsWith(query.value))
+            .map((suggestion) => ({
+              command: definition.command + ' ' + suggestion.value.trimEnd(),
+              usage: '',
+              description: suggestion.description[language] || suggestion.description.zh,
+              insertValue: definition.command + ' ' + suggestion.value,
+              custom: false,
+            }))
+            .slice(0, 10)
+        : [];
+    } else {
+      slashCommandMatches = slashCommands
+        .filter((definition) => definition.command.startsWith(query.value))
+        .sort((left, right) => {
+          const leftExact = left.command === query.value ? 0 : 1;
+          const rightExact = right.command === query.value ? 0 : 1;
+          return leftExact - rightExact || left.command.localeCompare(right.command);
+        })
+        .slice(0, 50);
+    }
+    renderSlashMenuNodes();
+  }
+
   async function loadSlashCommands() {
     try {
       const result = await api('completions');
+      if (Array.isArray(result.files)) cachedWorkspaceFiles = result.files;
       const available = new Set(Array.isArray(result.commands) ? result.commands : []);
       const customDetails = new Map(
         (Array.isArray(result.commandDetails) ? result.commandDetails : [])

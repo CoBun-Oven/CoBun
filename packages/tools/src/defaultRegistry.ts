@@ -1,4 +1,5 @@
 import { EditFileTool } from "./fs/editFile.js";
+import { ApplyPatchTool } from "./fs/applyPatch.js";
 import { GlobTool } from "./fs/glob.js";
 import { GrepTool } from "./fs/grep.js";
 import { ListFilesTool } from "./fs/listFiles.js";
@@ -48,6 +49,7 @@ export function registerDefaultTools(registry: ToolRegistry): ToolRegistry {
     new ReadFileTool(),
     new WriteFileTool(),
     new EditFileTool(),
+    new ApplyPatchTool(),
     new ListFilesTool(),
     new GlobTool(),
     new GrepTool(),

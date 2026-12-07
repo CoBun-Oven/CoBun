@@ -1,6 +1,7 @@
 /** Workspace file context picker and composer context indicators. */
 export const WEB_UI_CONTEXT_STYLES = String.raw`
 .context-shelf {
+  flex: 0 0 auto;
   display: grid;
   gap: 7px;
   padding: 8px 9px;
@@ -175,8 +176,8 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
   left: 12px;
   width: min(560px, calc(100% - 24px));
   max-height: min(440px, 58vh);
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   padding: 10px;
   overflow-x: hidden;
@@ -197,6 +198,7 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 }
 
 .context-picker-header {
+  flex: 0 0 auto;
   min-width: 0;
   min-height: 30px;
   display: grid;
@@ -246,6 +248,7 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 }
 
 .context-picker-search {
+  flex: 0 0 auto;
   height: 38px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -289,6 +292,7 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 }
 
 .context-results {
+  flex: 1 1 auto;
   min-height: 0;
   max-height: 300px;
   display: grid;
@@ -381,6 +385,7 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 }
 
 .context-empty {
+  flex: 0 0 auto;
   min-height: 84px;
   display: grid;
   place-items: center;
@@ -395,12 +400,24 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
   display: none;
 }
 
-.context-picker-hint {
-  margin: 0;
-  padding: 2px 3px 0;
-  color: var(--faint);
+.context-picker-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
   border-top: 1px solid var(--border);
-  font: 9px/1.7 var(--font-mono);
+}
+
+.context-picker-hint {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  color: var(--faint);
+  font: 9px/1.45 var(--font-mono);
 }
 
 .context-picker.is-loading .context-results {

@@ -65,6 +65,8 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
   function buildPaletteActions() {
     const actions = [
       { icon: '+', label: language !== 'en' ? chinese('新建任务', '新增任務') : 'New task', detail: controlShortcut('N'), keywords: 'new session task', idle: true, run: () => updateSession({ action: 'new' }) },
+      { icon: '⑂', label: language !== 'en' ? chinese('分支当前会话', '分支目前工作階段') : 'Fork conversation', detail: '/fork', keywords: 'fork branch session copy duplicate 分支', idle: true, run: () => updateSession({ action: 'fork' }) },
+      { icon: '↓', label: language !== 'en' ? chinese('导出 Markdown 对话记录', '匯出 Markdown 對話記錄') : 'Export Markdown transcript', detail: '/export', keywords: 'export markdown save transcript 导出 匯出', run: exportConversationMarkdown },
       { icon: '▣', label: language !== 'en' ? chinese('添加或创建项目', '加入或建立專案') : 'Add or create project', detail: language !== 'en' ? chinese('选择项目文件夹', '選擇專案資料夾') : 'Choose a project folder', keywords: 'add new open create project workspace folder', idle: true, run: openProjectDialog },
       { icon: '›', label: copy.focusComposer, detail: language !== 'en' ? chinese('发送消息', '傳送訊息') : 'Message CoBun', keywords: 'focus prompt message composer', run: focusMessageComposer },
       { icon: '◫', label: copy.openActivity, detail: language !== 'en' ? chinese('运行状态与工具', '執行狀態與工具') : 'Runtime and tools', keywords: 'activity details runtime tools', run: () => setInspector(true, 'activity') },
@@ -73,8 +75,8 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
         ? [{
           icon: '↻',
           label: stageCopy('Check for updates…', '检查桌面端更新…', '檢查桌面版更新…'),
-          detail: 'Update',
-          keywords: 'update desktop check version software 更新 检查更新',
+          detail: stageCopy('Software updates', '软件更新', '軟體更新'),
+          keywords: 'update desktop check version software 更新 检查更新 檢查更新 软件更新 軟體更新',
           run: () => window.dispatchEvent(new Event('cobun:show-update-settings')),
         }]
         : []),

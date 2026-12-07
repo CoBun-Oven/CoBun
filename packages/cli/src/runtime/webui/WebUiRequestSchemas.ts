@@ -158,6 +158,12 @@ export const CapabilityCreateSchema = z.discriminatedUnion("kind", [
 ]);
 export const SessionActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("new") }).strict(),
+  z
+    .object({
+      action: z.literal("fork"),
+      title: z.string().trim().min(1).max(120).optional(),
+    })
+    .strict(),
   ...(["resume", "archive", "restore", "delete"] as const).map((action) =>
     z
       .object({
@@ -182,6 +188,7 @@ export const ProjectPathSchema = z
   });
 export const ProjectActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pick") }).strict(),
+  z.object({ action: z.literal("mode"), mode: z.enum(["chat", "task"]) }).strict(),
   z
     .object({
       action: z.enum(["open", "create"]),

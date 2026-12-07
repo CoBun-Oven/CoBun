@@ -329,4 +329,66 @@ describe("AgentLoop model-aware context compaction", () => {
     );
     expect(loop.getHistory().at(-1)?.id).toBe("current-user");
   });
+
+  it("incrementally merges prior compaction summaries and preserves touched file artifacts across passes", async () => {
+    const prompts: string[] = [];
+    const { loop } = createLoop();
+    loop.getProvider().chat = vi.fn(async function*(input: { messages: CoBunMessage[] }) {
+      const first = input.messages[0]?.content[0];
+      if (first?.type === "text") prompts.push(first.text);
+      yield { type: "text_delta", text: "## Session Intent & Constraints\nContinued work." };
+      yield { type: "done" };
+    }) as unknown as ModelProvider["chat"];
+    const state = (loop as unknown as { state: { history: CoBunMessage[] } }).state;
+    state.history = [
+      {
+        id: "prior-summary",
+        role: "user",
+        createdAt: new Date(2026, 0, 1, 0, 0).toISOString(),
+        content: [{
+          type: "text",
+          text: [
+            "[Conversation Summary]",
+            "Keep API compatibility with v1.",
+            "[Compacted Artifacts]",
+            "- Modified files: src/legacy.ts",
+          ].join("\n"),
+        }],
+        metadata: { kind: "history_compaction_summary" },
+      },
+      {
+        id: "edit-call",
+        role: "assistant",
+        createdAt: new Date(2026, 0, 1, 0, 1).toISOString(),
+        content: [{
+          type: "tool_call",
+          toolCall: {
+            id: "edit-1",
+            name: "edit_file",
+            arguments: JSON.stringify({ path: "src/next.ts" }),
+          },
+        }],
+      },
+      {
+        id: "edit-res",
+        role: "tool",
+        createdAt: new Date(2026, 0, 1, 0, 2).toISOString(),
+        content: [{
+          type: "tool_result",
+          toolResult: { toolCallId: "edit-1", name: "edit_file", content: "updated src/next.ts" },
+        }],
+      },
+      ...Array.from({ length: 12 }, (_, index) => message(index)),
+    ];
+
+    const result = await loop.compactHistoryPublic();
+
+    expect(result.changed).toBe(true);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Keep API compatibility with v1.");
+    const summaryText = loop.getHistory()[0]?.content[0];
+    expect(summaryText?.type === "text" ? summaryText.text : "").toContain(
+      "src/legacy.ts, src/next.ts",
+    );
+  });
 });

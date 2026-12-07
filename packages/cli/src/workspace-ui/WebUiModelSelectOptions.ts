@@ -43,10 +43,10 @@ export function renderModelSelectOptions(
       node.textContent = option.label;
       if (option.id === "__auto__") {
         node.dataset.displayLabel = language === "en"
-          ? "Automatic"
+          ? "Auto"
           : language === "zh-TW"
-          ? "自動選擇"
-          : "自动选择";
+          ? "自動"
+          : "自动";
       }
       select.append(node);
     }

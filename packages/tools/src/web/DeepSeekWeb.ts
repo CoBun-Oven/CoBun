@@ -82,10 +82,13 @@ export async function executeDeepSeekWeb(
   const timer = setTimeout(abort, timeoutMs);
   let dispatched = false;
   try {
-    const keyName = context.config?.tools.webSearch.deepseekApiKeyEnv ?? "DEEPSEEK_API_KEY";
+    const configuredKeyName = context.config?.tools.webSearch.deepseekApiKeyEnv;
+    const keyName = configuredKeyName ?? "DEEPSEEK_API_KEY";
     const readSecret = dependencies.readSecret
       ?? ((name: string) => new CredentialsManager().getSecret(name));
-    const key = process.env[keyName] || readSecret(keyName);
+    const key = process.env[keyName]
+      || readSecret(keyName)
+      || (!configuredKeyName ? context.config?.providers?.deepseek?.apiKey : undefined);
     if (!key)
       return failure(
         "unavailable",

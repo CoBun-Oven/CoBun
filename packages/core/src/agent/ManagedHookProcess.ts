@@ -8,7 +8,7 @@ import {
 export async function executeManagedHookProcess(
   request: StartBackgroundCommandRequest,
   signal?: AbortSignal,
-): Promise<{ stdout: string; stderr: string }> {
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   signal?.throwIfAborted();
   const runtime = new BackgroundTaskRuntime({ workspaceRoot: request.cwd });
   let task: BackgroundTaskSnapshot | undefined;
@@ -32,10 +32,11 @@ export async function executeManagedHookProcess(
         {
           stdout: task.stdout,
           stderr: task.stderr,
+          exitCode: task.exitCode ?? undefined,
         },
       );
     }
-    return { stdout: task.stdout, stderr: task.stderr };
+    return { stdout: task.stdout, stderr: task.stderr, exitCode: task.exitCode };
   } finally {
     try {
       if (task?.status === "running")

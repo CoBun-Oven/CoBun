@@ -2,7 +2,7 @@ import { dataPath } from "@cobun-oven/shared";
 import { createHash, createPublicKey, verify as verifySignature } from "node:crypto";
 import { homedir } from "node:os";
 import { existsSync, lstatSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { z } from "zod";
 import { ExternalAgentConfigSchema } from "@cobun-oven/config";
 import { canonicalJsonStringify, readBoundedRegularFile, redactSecrets } from "@cobun-oven/shared";

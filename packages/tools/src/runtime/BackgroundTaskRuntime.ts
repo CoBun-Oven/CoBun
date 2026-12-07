@@ -44,6 +44,8 @@ export interface StartBackgroundCommandRequest {
   invocation?: { file: string; args: string[] };
   /** Foreground callers already consume completion; lifecycle events remain enabled. */
   notifyOnCompletion?: boolean;
+  /** Optional bounded UTF-8 text delivered on standard input (used by hooks). */
+  stdin?: string;
   cwd: string;
   sessionId: string;
   timeoutMs?: number;
@@ -197,6 +199,10 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
     if (!request.sessionId.trim() || request.sessionId.length > 256) {
       throw new Error("Background task session id is invalid.");
     }
+    const stdinPayload = request.stdin;
+    if (stdinPayload !== undefined && Buffer.byteLength(stdinPayload, "utf8") > 65_536) {
+      throw new Error("Background command stdin exceeds 64 KiB.");
+    }
     const safeCwd = resolveSafePath(this.workspaceRoot, request.cwd);
     this.pruneRetainedTasks();
 
@@ -219,8 +225,12 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
           ? { ...request.environment }
           : buildSanitizedChildEnvironment(),
         detached: process.platform !== "win32",
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: stdinPayload !== undefined ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"],
       });
+      if (stdinPayload !== undefined) {
+        child.stdin?.on("error", () => {});
+        child.stdin?.end(stdinPayload, "utf8");
+      }
     } catch (error: unknown) {
       throw new Error(
         `Unable to start background command: ${errorMessage(error)}`,

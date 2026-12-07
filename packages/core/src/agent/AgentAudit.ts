@@ -6,6 +6,7 @@ export function isFileMutationTool(toolName: string): boolean {
   return [
     "write_file",
     "edit_file",
+    "apply_patch",
     "replace_file_content",
     "multi_replace_file_content",
   ].includes(toolName);

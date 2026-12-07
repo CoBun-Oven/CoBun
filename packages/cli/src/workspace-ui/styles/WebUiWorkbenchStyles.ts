@@ -46,6 +46,5 @@ export const WEB_UI_WORKBENCH_STYLES = String.raw`
   .composer-tools { flex-wrap: wrap; gap: 3px; }
   .composer-chip { padding-inline: 6px; gap: 4px; }
   .composer-toolbar { align-items: flex-end; }
-  .composer-hint { text-wrap: balance; }
 }
 `;

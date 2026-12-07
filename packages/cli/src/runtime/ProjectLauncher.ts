@@ -246,6 +246,12 @@ export async function handleWebUiProjectAction(
       ? { ok: true, path }
       : { ok: true, cancelled: true };
   }
+  if (action.action === "mode") {
+    return {
+      ok: false,
+      message: "Mode switch is handled by the active Web UI runtime.",
+    };
+  }
   const release = coordinator.acquire("web");
   if (!release)
     return {

@@ -70,7 +70,7 @@ function bindDesktopUpdate(
     automatic = state.automatic;
     toggle.checked = automatic;
     const version = state.version;
-    const verTag = version ? `v${version}` : "";
+    const verTag = version ? (version.startsWith("v") ? version : `v${version}`) : "";
     const busy = ["checking", "downloading", "opening"].includes(state.phase);
     const messages: Record<UpdatePhase, string> = {
       idle: t("Desktop software updates", "桌面端软件更新", "桌面版軟體更新"),
@@ -83,16 +83,20 @@ function bindDesktopUpdate(
         )
         : t("Checking and downloading…", "正在检查并下载…", "正在檢查並下載…"),
       current: t("CoBun is up to date.", "CoBun 已是最新版本。", "CoBun 已是最新版本。"),
-      available: t(
-        `CoBun ${version} is available.`,
-        `CoBun ${version} 可更新。`,
-        `CoBun ${version} 可更新。`,
-      ),
-      ready: t(
-        `CoBun ${version} is ready to install.`,
-        `CoBun ${version} 已下载。`,
-        `CoBun ${version} 已下載。`,
-      ),
+      available: verTag
+        ? t(
+          `CoBun ${verTag} is available.`,
+          `CoBun ${verTag} 可更新。`,
+          `CoBun ${verTag} 可更新。`,
+        )
+        : t("A new version of CoBun is available.", "发现 CoBun 新版本。", "發現 CoBun 新版本。"),
+      ready: verTag
+        ? t(
+          `CoBun ${verTag} is ready to install.`,
+          `CoBun ${verTag} 已下载。`,
+          `CoBun ${verTag} 已下載。`,
+        )
+        : t("An update is ready to install.", "更新已下载，可以安装。", "更新已下載，可以安裝。"),
       opening: t("Opening the installer…", "正在打开安装器…", "正在開啟安裝程式…"),
       failed: errorLabel,
     };
@@ -105,7 +109,7 @@ function bindDesktopUpdate(
       checking: t(
         "Checking GitHub Releases for the latest desktop build…",
         "正在连接 GitHub Releases 检查最新桌面端发布…",
-        "正在連線 GitHub Releases 檢查最新桌面版發佈…",
+        "正在連線 GitHub Releases 檢查最新桌面版發布…",
       ),
       downloading: t(
         "Staging the installer in the background without interrupting your session.",
@@ -176,7 +180,7 @@ function bindDesktopUpdate(
         sidebarText.textContent = t("Update available", "发现新版本", "發現新版本");
         sidebarVer.textContent = verTag;
       } else if (state.phase === "ready") {
-        sidebarText.textContent = t("Fresh update ready", "新版本已出炉", "新版本已出爐");
+        sidebarText.textContent = t("Update ready", "新版本已出炉", "新版本已出爐");
         sidebarVer.textContent = verTag;
       } else if (state.phase === "opening") {
         sidebarText.textContent = t("Opening installer…", "正在打开安装器…", "正在開啟安裝程式…");

@@ -20,17 +20,17 @@ describe("install-global", () => {
     expect(source).toContain('"install",');
     expect(source).toContain('"--global",');
     expect(source).toContain('"--ignore-scripts",');
-    expect(source).toContain('"cobun..."');
+    expect(source).toContain('"@cobun-oven/cobun..."');
     expect(source).not.toContain('"link",');
     expect(source).not.toContain("shell: true");
   });
 
   it("resolves platform-specific global package directories", () => {
     expect(resolveGlobalPackageDirectory("C:\\npm", "win32")).toBe(
-      join("C:\\npm", "node_modules", "cobun"),
+      join("C:\\npm", "node_modules", "@cobun-oven", "cobun"),
     );
     expect(resolveGlobalPackageDirectory("/opt/npm", "linux")).toBe(
-      join("/opt/npm", "lib", "node_modules", "cobun"),
+      join("/opt/npm", "lib", "node_modules", "@cobun-oven", "cobun"),
     );
   });
 
@@ -86,7 +86,7 @@ describe("global install build runner", () => {
       }),
     ).toEqual({
       command: "pnpm",
-      args: ["--filter", "cobun...", "build"],
+      args: ["--filter", "@cobun-oven/cobun...", "build"],
     });
   });
   it("does not silently use a mismatched manager", () => {
@@ -115,7 +115,7 @@ describe("global install build runner", () => {
         "corepack",
         "pnpm",
         "--filter",
-        "cobun...",
+        "@cobun-oven/cobun...",
         "build",
       ],
     });

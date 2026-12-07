@@ -20,6 +20,7 @@ import {
   getProviderModelCandidates,
   isOfficialDeepSeekProvider,
 } from "../ModelCatalog.js";
+import { createProviderFromConfig } from "../ProviderFactory.js";
 import type {
   ActiveWebTurn,
   WebUiBackgroundTaskSnapshot,
@@ -50,6 +51,8 @@ type WebMessageBlock =
     isError?: boolean;
   };
 
+const OS_METADATA_BASENAMES = new Set([".ds_store", ".localized", "thumbs.db"]);
+
 /** Filter and rank workspace-relative file paths for the Web UI picker. */
 export function filterWebUiCompletionFiles(
   files: string[],
@@ -69,6 +72,13 @@ export function filterWebUiCompletionFiles(
   return normalized
     .filter((file) => {
       const lower = file.toLocaleLowerCase();
+      const basename = lower.split("/").pop() ?? lower;
+      if (
+        OS_METADATA_BASENAMES.has(basename)
+        && !(query && terms.some((term) => basename.includes(term)))
+      ) {
+        return false;
+      }
       return terms.every((term) => lower.includes(term));
     })
     .sort((left, right) => {
@@ -195,9 +205,16 @@ export function collectWebUiStatus(
     safeCall(() => options.getAgentRuns?.()) || [],
   );
 
+  const supportsToolCalls = safeCall(() => {
+    const instance = createProviderFromConfig(config);
+    return instance.getModelCapabilities?.(activeModel)?.toolCalls
+      ?? instance.capabilities.toolCalls;
+  }) ?? true;
+
   const snapshot = {
     language: config.language,
     workspace: cwd,
+    canSwitchWorkspaceMode: Boolean(options.switchWorkspaceMode),
     ...project,
     agentRuns,
     task: {
@@ -219,6 +236,7 @@ export function collectWebUiStatus(
       id: providerId,
       type: provider.type || "unknown",
       baseUrl: sanitizeBaseUrl(provider.baseUrl),
+      toolCalls: supportsToolCalls,
       options: Object.entries(config.providers).map(([id, candidate]) => ({
         id,
         label: id,
@@ -228,8 +246,10 @@ export function collectWebUiStatus(
     },
     models: config.models,
     activeModel,
-    modelSelection: modelOverride || "__auto__",
-    modelRouting: modelOverride ? "locked" : "auto",
+    modelSelection: options.workspaceMode === "chat"
+      ? (modelOverride || activeModel)
+      : (modelOverride || "__auto__"),
+    modelRouting: options.workspaceMode === "chat" || modelOverride ? "locked" : "auto",
     modelOptions: buildModelOptions(options, activeModel),
     permissions: {
       shellSandbox: fullAccess ? "off" : config.tools.bash.sandbox,
@@ -832,6 +852,7 @@ function buildModelOptions(options: WebUiOptions, activeModel: string) {
     .map((model) => model?.trim())
     .filter((model): model is string => Boolean(model))
     .map((model) => ({ id: model, label: formatModelOptionLabel(model) }));
+  if (options.workspaceMode === "chat") return discovered;
   const automatic = {
     id: "__auto__",
     label: isOfficialDeepSeekProvider(config, providerId)

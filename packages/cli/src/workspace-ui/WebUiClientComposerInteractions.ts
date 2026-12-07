@@ -146,7 +146,11 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
         }
         activePastePreviewId = snippet.id;
         if (pastePreviewTitle)
-          pastePreviewTitle.textContent = snippet.label + "（" + snippet.meta + "）";
+          pastePreviewTitle.textContent = stageCopy(
+            snippet.label + " (" + snippet.meta + ")",
+            snippet.label + "（" + snippet.meta + "）",
+            snippet.label + "（" + snippet.meta + "）",
+          );
         if (pastePreviewBody) pastePreviewBody.textContent = snippet.text;
         if (pastePreviewPopover) pastePreviewPopover.hidden = false;
       };
