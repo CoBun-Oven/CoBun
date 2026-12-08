@@ -115,11 +115,11 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         Math.abs(focusedTitle!.y + focusedTitle!.height / 2 - actionBox!.y - actionBox!.height / 2),
       ).toBeLessThan(2);
       await page.keyboard.press("Enter");
-      const archiveItem = page.locator(
-        '#sessionPopoverMenu [data-session-action="archive"][data-session-id="previous"]',
+      const pinItem = page.locator(
+        '#sessionPopoverMenu [data-session-action="pin"][data-session-id="previous"]',
       );
-      await expect(archiveItem).toBeFocused();
-      await page.keyboard.press("Enter");
+      await expect(pinItem).toBeFocused();
+      await page.keyboard.press("a");
       await expect.poll(() => actions).toEqual(["archive"]);
 
       await page.setViewportSize({ width: 960, height: 540 });

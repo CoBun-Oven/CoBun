@@ -24,6 +24,8 @@ export interface ChatTurn {
   promptCacheKey?: string;
   onText(text: string): void;
   onUsage?(usage: TokenUsage): void;
+  onToolStart?(call: CoBunToolCall): void;
+  onToolEnd?(call: CoBunToolCall, result: { ok: boolean; content: string }): void;
 }
 
 const MAX_TOOL_ROUNDS = 8;
@@ -103,7 +105,17 @@ export async function runChatTurn(turn: ChatTurn): Promise<void> {
     for (const toolCall of calls.values()) content.push({ type: "tool_call", toolCall });
     messages.push(message("assistant", content));
     const results: CoBunContentBlock[] = [];
-    for (const call of calls.values()) results.push(await runTool(call, tools, turn.signal));
+    for (const call of calls.values()) {
+      turn.onToolStart?.(call);
+      const block = await runTool(call, tools, turn.signal);
+      if (block.type === "tool_result") {
+        turn.onToolEnd?.(call, {
+          ok: !block.toolResult.isError,
+          content: block.toolResult.content,
+        });
+      }
+      results.push(block);
+    }
     messages.push(message("tool", results));
   }
 }

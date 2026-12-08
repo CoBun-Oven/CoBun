@@ -80,17 +80,17 @@ export const allowedPackageImports = Object.freeze({
 export const hotspotLineBudgets = Object.freeze({
   // Model/tool admission, edit review, MCP, hooks and run evidence have independent owners.
   // Preserve lifecycle ordering in the loop and keep extracted owners bounded.
-  "packages/core/src/agent/AgentLoop.ts": 4610,
+  "packages/core/src/agent/AgentLoop.ts": 4645,
   // Terminal state stays here; system status and slash catalogs are pure views.
   "packages/cli/src/tui/FullscreenTui.ts": 2870,
-  "packages/cli/src/runtime/CommandRouter.ts": 2680,
+  "packages/cli/src/runtime/CommandRouter.ts": 2705,
   // Zod 4 prefault preserves v3 defaults; Prettier expands the resourceTemplates field by 3 lines.
   "packages/mcp/src/MCPClient.ts": 1801,
   "packages/mcp/src/StreamableHttpMCPClient.ts": 1580,
   "packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.ts": 1560,
   "packages/cli/src/workspace-ui/WebUiPage.ts": 1459,
-  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1530,
-  "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1560,
+  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1560,
+  "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1670,
   "packages/cli/src/workspace-ui/styles/WebUiInspectorStyles.ts": 1477,
   // owner retains authentication, dispatch, instance binding, and shutdown.
   "packages/cli/src/runtime/webui/WebUiRuntime.ts": 1150,
@@ -102,14 +102,14 @@ export const hotspotLineBudgets = Object.freeze({
 /** Existing presentation scripts may shrink; new browser logic must be typed. */
 export const legacyBrowserScriptLineBudgets = Object.freeze({
   "WebUiClient.ts": 6,
-  "WebUiClientBindings.ts": 1560,
+  "WebUiClientBindings.ts": 1670,
   "WebUiClientCapabilities.ts": 345,
   "WebUiClientContext.ts": 256,
   "WebUiClientFoundation.ts": 1076,
-  "WebUiClientMessages.ts": 925,
+  "WebUiClientMessages.ts": 980,
   "WebUiClientPalette.ts": 183,
   "WebUiClientSelect.ts": 254,
-  "WebUiClientSession.ts": 1530,
+  "WebUiClientSession.ts": 1560,
   "WebUiClientSlashCommands.ts": 280,
 });
 

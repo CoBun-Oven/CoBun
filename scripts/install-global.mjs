@@ -159,6 +159,20 @@ export function main() {
   try {
     buildCliDependencyGraph();
     const archivePath = packCli(temporaryRoot);
+    const currentPrefix = runNpm(["prefix", "--global"]);
+    const legacyPackageDirectory = process.platform === "win32"
+      ? join(currentPrefix, "node_modules", "cobun")
+      : join(currentPrefix, "lib", "node_modules", "cobun");
+    if (existsSync(legacyPackageDirectory)) {
+      runNpm([
+        "uninstall",
+        "--global",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "cobun",
+      ]);
+    }
     runNpm([
       "install",
       "--global",

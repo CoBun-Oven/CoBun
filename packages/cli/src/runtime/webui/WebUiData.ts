@@ -660,12 +660,19 @@ function normalizeSessions(
       ? session.createdAt
       : "",
     active: !projectArchivedAt && session.id === activeId,
+    pinned: typeof session.pinnedAt === "string",
+    pinnedAt: typeof session.pinnedAt === "string" ? session.pinnedAt : "",
     archived: !!projectArchivedAt || typeof session.archivedAt === "string",
     archivedAt: typeof session.archivedAt === "string"
       ? session.archivedAt
       : projectArchivedAt ?? "",
   }))
     .sort((left, right) => {
+      if (left.pinned !== right.pinned) return left.pinned ? -1 : 1;
+      if (left.pinned && right.pinned) {
+        const pinDelta = Date.parse(right.pinnedAt || "") - Date.parse(left.pinnedAt || "");
+        if (pinDelta !== 0 && Number.isFinite(pinDelta)) return pinDelta;
+      }
       if (left.active !== right.active) return left.active ? -1 : 1;
       return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
     });

@@ -19,6 +19,8 @@ export type UiIcon =
   | "close"
   | "up"
   | "down"
+  | "pin"
+  | "edit"
   | "restore"
   | "delete"
   | "archive"
@@ -61,6 +63,9 @@ export function renderUiIcon(name: UiIcon): string {
     up: '<path d="m7 14 5-5 5 5" />',
     down: '<path d="m7 10 5 5 5-5" />',
     archive: '<path d="M5.5 8.5h13v10h-13zM4.5 5h15v3.5h-15zM9.5 12h5" />',
+    pin:
+      '<path d="m14.5 4.5 5 5-2 2-3.5-1-3.5 3.5v3l-1.5 1.5-2.5-2.5L4 18.5 6.5 16 4 13.5 5.5 12h3l3.5-3.5-1-3.5z" />',
+    edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />',
     restore: '<path d="M8 8H4V4M4.5 8a8 8 0 1 1-.2 7" />',
     delete:
       '<path d="M5 6.5h14M9.5 6.5V5.25A1.25 1.25 0 0 1 10.75 4h2.5A1.25 1.25 0 0 1 14.5 5.25V6.5M7 6.5l.7 11.2a1.8 1.8 0 0 0 1.8 1.7h5a1.8 1.8 0 0 0 1.8-1.7l.7-11.2M10.25 10.25v5.25M13.75 10.25v5.25" />',

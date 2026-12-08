@@ -155,7 +155,12 @@ export type WebUiSessionAction =
   | { action: "new" }
   | { action: "fork"; title?: string }
   | {
-    action: "resume" | "archive" | "restore" | "delete";
+    action: "rename";
+    sessionId: string;
+    title: string;
+  }
+  | {
+    action: "resume" | "archive" | "restore" | "delete" | "pin" | "unpin";
     sessionId: string;
   };
 

@@ -132,4 +132,41 @@ describe("portable Chat runtime", () => {
     expect(observedUserId).toBe("cobun-chat-user-1");
     expect(observedCacheKey).toBe("cobun:chat:session-1");
   });
+
+  it("emits onToolStart and onToolEnd lifecycle callbacks for host tools", async () => {
+    const started: string[] = [];
+    const ended: Array<{ name: string; ok: boolean; content: string }> = [];
+    await runChatTurn({
+      provider: {
+        async *chat(input) {
+          if (input.messages.at(-1)?.role === "tool") {
+            yield { type: "text_delta", text: "Done." };
+          } else {
+            yield {
+              type: "tool_call",
+              toolCall: { id: "t-1", name: "web_search", arguments: '{"query":"cobun"}' },
+            };
+          }
+          yield { type: "done" };
+        },
+      },
+      model: "test",
+      history: [],
+      signal: new AbortController().signal,
+      tools: [{
+        definition: {
+          name: "web_search",
+          description: "Search",
+          inputSchema: z.object({ query: z.string() }),
+        },
+        execute: async () => "search results",
+      }],
+      onText: () => {},
+      onToolStart: (call) => started.push(`${call.id}:${call.name}`),
+      onToolEnd: (call, result) =>
+        ended.push({ name: call.name, ok: result.ok, content: result.content }),
+    });
+    expect(started).toEqual(["t-1:web_search"]);
+    expect(ended).toEqual([{ name: "web_search", ok: true, content: "search results" }]);
+  });
 });

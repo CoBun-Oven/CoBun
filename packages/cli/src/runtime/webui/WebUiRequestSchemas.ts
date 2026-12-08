@@ -164,7 +164,19 @@ export const SessionActionSchema = z.discriminatedUnion("action", [
       title: z.string().trim().min(1).max(120).optional(),
     })
     .strict(),
-  ...(["resume", "archive", "restore", "delete"] as const).map((action) =>
+  z
+    .object({
+      action: z.literal("rename"),
+      sessionId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .regex(/^[a-zA-Z0-9_-]+$/),
+      title: z.string().trim().min(1).max(120),
+    })
+    .strict(),
+  ...(["resume", "archive", "restore", "delete", "pin", "unpin"] as const).map((action) =>
     z
       .object({
         action: z.literal(action),

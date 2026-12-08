@@ -4,7 +4,7 @@ import { ConfigLoader, validateManagedRuntimeChange } from "@cobun-oven/config";
 import { eventBus, isVolatileContextMessage } from "@cobun-oven/core";
 import type { CoBunContentBlock, CoBunMessage } from "@cobun-oven/model-providers";
 import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
-import { ensurePrivateDirectory } from "@cobun-oven/shared";
+import { ensurePrivateDirectory, estimateTokenCount } from "@cobun-oven/shared";
 import { WebFetchTool, WebSearchTool, type CoBunTool, type ToolContext } from "@cobun-oven/tools";
 import { chatDirectory } from "./ChatWorkspace.js";
 import { readLocalRuntimeState, writeLocalRuntimeState } from "./LocalRuntimeState.js";
@@ -38,6 +38,31 @@ function webTool<Input>(
       return result.data ?? "";
     },
   };
+}
+
+function trimChatTranscriptToBudget(
+  messages: readonly CoBunMessage[],
+  maxTokens: number,
+): CoBunMessage[] {
+  const estimateMessage = (entry: CoBunMessage) =>
+    estimateTokenCount(
+      JSON.stringify({
+        role: entry.role,
+        content: entry.content.map((block) =>
+          block.type === "text" ? block.text : `[${block.type}]`
+        ),
+      }),
+    ) + 8;
+  const kept: CoBunMessage[] = [];
+  let used = 0;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const entry = messages[index];
+    const cost = estimateMessage(entry);
+    if (kept.length > 0 && used + cost > maxTokens) break;
+    kept.push(entry);
+    used += cost;
+  }
+  return kept.reverse();
 }
 
 function addMessage(role: CoBunMessage["role"], content: CoBunContentBlock[]): CoBunMessage {
@@ -156,10 +181,20 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         const tools = config.tools.webSearch.enabled && supportsTools
           ? [webTool(new WebSearchTool(), context), webTool(new WebFetchTool(), context)]
           : [];
+        const maxContextTokens = provider.getModelCapabilities?.(model)?.maxContextTokens
+          ?? 128_000;
+        const messageTokens = estimateTokenCount(
+          JSON.stringify({ role: message.role, text }),
+        ) + 64;
+        const transcriptBudget = Math.max(
+          1024,
+          Math.floor(maxContextTokens * 0.7) - messageTokens,
+        );
+        const boundedTranscript = trimChatTranscriptToBudget(transcript, transcriptBudget);
         await eventBus.runWithRunContext({ sessionId, runId: message.id }, () => runChatTurn({
           model,
           provider,
-          history: [...transcript, message],
+          history: [...boundedTranscript, message],
           system: "You are CoBun, a helpful conversational assistant.",
           tools,
           signal,
@@ -168,6 +203,37 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
           onText(delta) {
             reply += delta;
             eventBus.emitEvent("model_delta", { text: delta });
+          },
+          onToolStart(call) {
+            let argsObj: Record<string, unknown> = {};
+            try {
+              const parsed = JSON.parse(call.arguments) as unknown;
+              if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                argsObj = parsed as Record<string, unknown>;
+              }
+            } catch {
+              // Ignore malformed partial arguments.
+            }
+            const explanation = typeof argsObj.query === "string"
+              ? argsObj.query.trim().slice(0, 120)
+              : typeof argsObj.url === "string"
+              ? argsObj.url.trim().slice(0, 120)
+              : undefined;
+            eventBus.emitEvent("tool_proposal", {
+              toolCallId: call.id,
+              toolName: call.name,
+              arguments: argsObj,
+              ...(explanation ? { explanation } : {}),
+            });
+          },
+          onToolEnd(call, result) {
+            eventBus.emitEvent("tool_result", {
+              toolCallId: call.id,
+              toolName: call.name,
+              ...(result.ok
+                ? { display: result.content.slice(0, 240) }
+                : { error: result.content.slice(0, 400) }),
+            });
           },
           onUsage(usage) {
             session.totalInputTokens += usage.inputTokens;
@@ -208,6 +274,23 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       const candidate = store.getSession(action.sessionId);
       if (!candidate) return { ok: false, message: "Chat no longer exists." };
       if (action.action === "resume") return { ok: select(candidate.id) };
+      if (action.action === "pin" || action.action === "unpin") {
+        const updated = {
+          ...candidate,
+          pinnedAt: action.action === "pin" ? new Date().toISOString() : undefined,
+        };
+        store.updateSession(updated);
+        if (updated.id === session.id) session = updated;
+        return { ok: true };
+      }
+      if (action.action === "rename") {
+        const trimmed = action.title.trim().slice(0, 120);
+        if (!trimmed) return { ok: false, message: "Title cannot be empty." };
+        const updated = { ...candidate, title: trimmed };
+        store.updateSession(updated);
+        if (updated.id === session.id) session = updated;
+        return { ok: true };
+      }
       if (action.action === "delete") store.deleteSession(candidate.id);
       else
         store.updateSession({

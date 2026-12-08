@@ -3856,6 +3856,36 @@ ${errLog}`;
     });
   }
 
+  public setSessionPinned(sessionId: string, pinned: boolean): boolean {
+    const store = this.sessionManager.getSessionStore();
+    if (!store.getSession(sessionId)) return false;
+    return store.ownership.withSessionOwnership(sessionId, () => {
+      const session = store.getSession(sessionId);
+      if (!session) return false;
+      store.updateSession({
+        ...session,
+        pinnedAt: pinned ? new Date().toISOString() : undefined,
+      });
+      return true;
+    });
+  }
+
+  public renameSession(sessionId: string, title: string): boolean {
+    const trimmed = title.trim().slice(0, 120);
+    if (!trimmed) return false;
+    const store = this.sessionManager.getSessionStore();
+    if (!store.getSession(sessionId)) return false;
+    return store.ownership.withSessionOwnership(sessionId, () => {
+      const session = store.getSession(sessionId);
+      if (!session) return false;
+      store.updateSession({
+        ...session,
+        title: trimmed,
+      });
+      return true;
+    });
+  }
+
   public getSessionCost(): number {
     return this.usageLedger.costUsd;
   }

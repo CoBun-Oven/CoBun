@@ -726,8 +726,52 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
             showToast(String(error), 'error');
           }
         });
-        actions.append(copyResponse);
+        const regenerateResponse = document.createElement('button');
+        regenerateResponse.type = 'button';
+        regenerateResponse.className = 'message-action';
+        regenerateResponse.setAttribute('aria-label', copy.regenerate);
+        regenerateResponse.title = copy.regenerate;
+        regenerateResponse.innerHTML = '<span aria-hidden="true">\u21BB</span><span>' + copy.regenerate + '</span>';
+        regenerateResponse.addEventListener('click', () => {
+          if (state.busy) return;
+          let cursor = root.previousElementSibling;
+          while (cursor && !cursor.classList.contains('user')) {
+            cursor = cursor.previousElementSibling;
+          }
+          const promptText = cursor && cursor.dataset && cursor.dataset.rawText;
+          if (promptText && typeof submitTurn === 'function') {
+            void submitTurn(promptText);
+          }
+        });
+        actions.append(copyResponse, regenerateResponse);
         content.append(actions);
+      }
+    }
+    if (role === 'user') {
+      const userText = blocks
+        .filter((block) => block.type === 'text' && block.text)
+        .map((block) => block.text)
+        .join('\n\n')
+        .trim();
+      if (userText) {
+        root.dataset.rawText = userText;
+        if (!streaming) {
+          const editButton = document.createElement('button');
+          editButton.type = 'button';
+          editButton.className = 'message-action user-edit-action';
+          editButton.setAttribute('aria-label', copy.editResend);
+          editButton.title = copy.editResend;
+          editButton.textContent = '\u270E';
+          editButton.addEventListener('click', () => {
+            if (state.busy) return;
+            elements.prompt.value = userText;
+            drafts.save(userText);
+            autoSizePrompt();
+            updateSendButtonState();
+            elements.prompt.focus();
+          });
+          content.append(editButton);
+        }
       }
     }
     if (!textBody && streaming) {

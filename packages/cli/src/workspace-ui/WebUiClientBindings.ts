@@ -748,30 +748,65 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     trigger.setAttribute('aria-expanded', 'true');
     const row = trigger.closest('.session-row');
     if (row) row.classList.add('is-menu-open');
+    const isActive = trigger.dataset.sessionActive === 'true';
+    const isPinned = trigger.dataset.sessionPinned === 'true';
+    const menuItems = [];
 
-    const primaryItem = document.createElement('button');
-    primaryItem.type = 'button';
-    primaryItem.className = 'session-popover-item';
-    primaryItem.setAttribute('role', 'menuitem');
-    primaryItem.dataset.sessionAction = archived ? 'restore' : 'archive';
-    primaryItem.dataset.sessionId = sessionId;
-    primaryItem.innerHTML = (archived ? '${renderUiIcon("restore")}' : '${
-      renderUiIcon("archive")
-    }') + '<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">A</span>';
-    primaryItem.querySelector('.session-popover-label').textContent = archived
-      ? copy.restoreSession
-      : copy.archiveSession;
+    if (!archived) {
+      const pinItem = document.createElement('button');
+      pinItem.type = 'button';
+      pinItem.className = 'session-popover-item';
+      pinItem.setAttribute('role', 'menuitem');
+      pinItem.dataset.sessionAction = isPinned ? 'unpin' : 'pin';
+      pinItem.dataset.sessionId = sessionId;
+      pinItem.innerHTML = '${
+        renderUiIcon("pin")
+      }<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">P</span>';
+      pinItem.querySelector('.session-popover-label').textContent = isPinned
+        ? copy.unpinSession
+        : copy.pinSession;
+      menuItems.push(pinItem);
 
-    const deleteItem = document.createElement('button');
-    deleteItem.type = 'button';
-    deleteItem.className = 'session-popover-item is-danger';
-    deleteItem.setAttribute('role', 'menuitem');
-    deleteItem.dataset.sessionAction = 'delete';
-    deleteItem.dataset.sessionId = sessionId;
-    deleteItem.innerHTML = '${renderUiIcon("delete")}<span class="session-popover-label"></span>';
-    deleteItem.querySelector('.session-popover-label').textContent = copy.deleteSession;
+      const renameItem = document.createElement('button');
+      renameItem.type = 'button';
+      renameItem.className = 'session-popover-item';
+      renameItem.setAttribute('role', 'menuitem');
+      renameItem.dataset.sessionAction = 'rename';
+      renameItem.dataset.sessionId = sessionId;
+      renameItem.innerHTML = '${
+        renderUiIcon("edit")
+      }<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">R</span>';
+      renameItem.querySelector('.session-popover-label').textContent = copy.renameSession;
+      menuItems.push(renameItem);
+    }
 
-    sessionPopoverMenu.replaceChildren(primaryItem, deleteItem);
+    if (!isActive || archived) {
+      const primaryItem = document.createElement('button');
+      primaryItem.type = 'button';
+      primaryItem.className = 'session-popover-item';
+      primaryItem.setAttribute('role', 'menuitem');
+      primaryItem.dataset.sessionAction = archived ? 'restore' : 'archive';
+      primaryItem.dataset.sessionId = sessionId;
+      primaryItem.innerHTML = (archived ? '${renderUiIcon("restore")}' : '${
+        renderUiIcon("archive")
+      }') + '<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">A</span>';
+      primaryItem.querySelector('.session-popover-label').textContent = archived
+        ? copy.restoreSession
+        : copy.archiveSession;
+      menuItems.push(primaryItem);
+
+      const deleteItem = document.createElement('button');
+      deleteItem.type = 'button';
+      deleteItem.className = 'session-popover-item is-danger';
+      deleteItem.setAttribute('role', 'menuitem');
+      deleteItem.dataset.sessionAction = 'delete';
+      deleteItem.dataset.sessionId = sessionId;
+      deleteItem.innerHTML = '${renderUiIcon("delete")}<span class="session-popover-label"></span>';
+      deleteItem.querySelector('.session-popover-label').textContent = copy.deleteSession;
+      menuItems.push(deleteItem);
+    }
+
+    sessionPopoverMenu.replaceChildren(...menuItems);
     sessionPopoverMenu.hidden = false;
     const rect = trigger.getBoundingClientRect();
     const sidebarRect = trigger.closest('.sidebar')?.getBoundingClientRect();
@@ -786,13 +821,72 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       : Math.max(8, rect.bottom - menuRect.height + 4);
     sessionPopoverMenu.style.left = Math.round(left) + 'px';
     sessionPopoverMenu.style.top = Math.round(top) + 'px';
-    if (focusFirst) primaryItem.focus({ preventScroll: true });
+    if (focusFirst && menuItems[0]) menuItems[0].focus({ preventScroll: true });
+  }
+  function startInlineSessionRename(row, sessionId, currentTitle) {
+    if (!row || state.busy) return;
+    const button = row.querySelector('.recent-session');
+    const titleEl = row.querySelector('.recent-session-title');
+    if (!button || !titleEl || row.querySelector('.session-rename-input')) return;
+    const labelEl = titleEl.querySelector('.recent-session-title-text') || titleEl;
+    const initial = String(currentTitle || labelEl.textContent || '').trim();
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'session-rename-input';
+    input.value = initial;
+    input.maxLength = 120;
+    input.setAttribute('aria-label', copy.renameSession);
+    titleEl.hidden = true;
+    titleEl.after(input);
+    let finished = false;
+    const cleanup = () => {
+      if (input.isConnected) input.remove();
+      titleEl.hidden = false;
+    };
+    const commit = () => {
+      if (finished) return;
+      finished = true;
+      const nextTitle = input.value.trim().slice(0, 120);
+      cleanup();
+      if (nextTitle && nextTitle !== initial) {
+        void updateSession({ action: 'rename', sessionId, title: nextTitle });
+      }
+    };
+    const cancel = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      button.focus({ preventScroll: true });
+    };
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        commit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancel();
+      }
+    });
+    input.addEventListener('blur', commit);
+    input.focus();
+    input.select();
   }
   function runSessionActionButton(actionButton, trigger) {
     if (!actionButton || state.busy) return;
     const action = actionButton.dataset.sessionAction;
     const sessionId = actionButton.dataset.sessionId;
     if (!action || !sessionId) return;
+    if (action === 'rename') {
+      startInlineSessionRename(
+        trigger ? trigger.closest('.session-row') : null,
+        sessionId,
+        trigger ? trigger.dataset.sessionTitle : '',
+      );
+      return;
+    }
     if (action === 'delete') {
       openSessionDeleteDialog(trigger || actionButton, sessionId);
       return;
@@ -863,9 +957,18 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       items[nextIndex].focus({ preventScroll: true });
       return;
     }
-    if (event.key === 'a' || event.key === 'A') {
-      event.preventDefault();
-      items[0].click();
+    const lowerKey = event.key.toLowerCase();
+    if (lowerKey === 'p' || lowerKey === 'r' || lowerKey === 'a') {
+      const selector = lowerKey === 'p'
+        ? '[data-session-action="pin"], [data-session-action="unpin"]'
+        : lowerKey === 'r'
+        ? '[data-session-action="rename"]'
+        : '[data-session-action="archive"], [data-session-action="restore"]';
+      const target = sessionPopoverMenu.querySelector(selector);
+      if (target) {
+        event.preventDefault();
+        target.click();
+      }
     }
   });
   document.addEventListener('pointerdown', (event) => {
@@ -1448,6 +1551,14 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
       event.preventDefault();
       toggleNavigation();
+    }
+    if ((event.ctrlKey || event.metaKey) && (event.key === '1' || event.key === '2')
+      && elements.fullAccessDialog.hidden
+      && elements.projectDialog.hidden
+      && elements.sessionDeleteDialog.hidden
+      && elements.commandPalette.hidden) {
+      event.preventDefault();
+      void selectDesktopMode(event.key === '1' ? 'chat' : 'task');
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l'
       && document.body.dataset.mode === 'task'

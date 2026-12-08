@@ -2585,6 +2585,25 @@ export class CommandRouter {
           lastModel: this.loop.getModelOverride() || this.config.models.default,
         });
         this.printOutput(`✔ Forked session -> ${forked.title} (${forked.id})`);
+      } else if (action.action === "pin" || action.action === "unpin") {
+        const pinned = action.action === "pin";
+        if (!this.loop.setSessionPinned(action.sessionId, pinned)) {
+          return {
+            ok: false,
+            message: `Session not found: ${action.sessionId}`,
+          };
+        }
+        this.printOutput(
+          `✔ ${pinned ? "Pinned" : "Unpinned"} session: ${action.sessionId}`,
+        );
+      } else if (action.action === "rename") {
+        if (!this.loop.renameSession(action.sessionId, action.title)) {
+          return {
+            ok: false,
+            message: `Session not found: ${action.sessionId}`,
+          };
+        }
+        this.printOutput(`✔ Renamed session: ${action.title}`);
       } else {
         const activeSessionId = this.loop.getSessionId();
         if (activeSessionId === action.sessionId) {

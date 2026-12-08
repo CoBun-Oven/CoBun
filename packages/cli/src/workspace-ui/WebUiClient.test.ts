@@ -214,7 +214,8 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "button.setAttribute('aria-current', 'page')",
     );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("if (!isActive)");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("data-session-menu");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("startInlineSessionRename");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("data-session-action");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("openSessionDeleteDialog");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("pendingSessionDeleteId");

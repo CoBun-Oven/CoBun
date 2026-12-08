@@ -380,12 +380,14 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const visibleSessions = matchingSessions.slice(0, state.sessionLimit);
     const renderList = (container, items, archived) => reconcileNavigation(
       container, items, session => session.id,
-      session => [session.title, session.model, Boolean(session.active), relativeSessionTime(session.updatedAt)],
+      session => [session.title, session.model, Boolean(session.active), Boolean(session.pinned), relativeSessionTime(session.updatedAt)],
       session => {
         const isActive = Boolean(session.active);
+        const isPinned = Boolean(session.pinned);
         const row = document.createElement('div');
         row.className = 'session-row'
           + (archived ? ' is-archived' : '')
+          + (isPinned ? ' is-pinned' : '')
           + (isActive ? ' is-active' : '');
         const button = document.createElement('button');
         button.type = 'button';
@@ -395,8 +397,18 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         if (isActive) button.setAttribute('aria-current', 'page');
         const title = document.createElement('span');
         title.className = 'recent-session-title';
-        title.textContent = session.title || copy.untitledTask;
-        button.title = title.textContent;
+        if (isPinned && !archived) {
+          const pinGlyph = document.createElement('span');
+          pinGlyph.className = 'session-pin-indicator';
+          pinGlyph.setAttribute('aria-hidden', 'true');
+          pinGlyph.textContent = '\u2022';
+          title.append(pinGlyph);
+        }
+        const titleLabel = document.createElement('span');
+        titleLabel.className = 'recent-session-title-text';
+        titleLabel.textContent = session.title || copy.untitledTask;
+        title.append(titleLabel);
+        button.title = titleLabel.textContent;
         const meta = document.createElement('span');
         meta.className = 'recent-session-meta';
         meta.textContent = relativeSessionTime(session.updatedAt);
@@ -404,23 +416,24 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         button.setAttribute('aria-description', [meta.textContent, session.model].filter(Boolean).join(' · '));
         button.append(title, meta);
         row.append(button);
-        if (!isActive) {
-          const actions = document.createElement('span');
-          actions.className = 'session-actions';
-          const menuTrigger = document.createElement('button');
-          menuTrigger.type = 'button';
-          menuTrigger.className = 'session-action session-menu-trigger';
-          menuTrigger.dataset.sessionMenu = archived ? 'archived' : 'active';
-          menuTrigger.dataset.sessionId = session.id;
-          menuTrigger.setAttribute('aria-haspopup', 'menu');
-          menuTrigger.setAttribute('aria-expanded', 'false');
-          const moreLabel = language === 'en' ? 'More actions' : '更多操作';
-          menuTrigger.title = moreLabel;
-          menuTrigger.setAttribute('aria-label', moreLabel);
-          menuTrigger.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18" cy="12" r="1.35"/></svg>';
-          actions.append(menuTrigger);
-          row.append(actions);
-        }
+        const actions = document.createElement('span');
+        actions.className = 'session-actions';
+        const menuTrigger = document.createElement('button');
+        menuTrigger.type = 'button';
+        menuTrigger.className = 'session-action session-menu-trigger';
+        menuTrigger.dataset.sessionMenu = archived ? 'archived' : 'active';
+        menuTrigger.dataset.sessionId = session.id;
+        menuTrigger.dataset.sessionActive = isActive ? 'true' : 'false';
+        menuTrigger.dataset.sessionPinned = isPinned ? 'true' : 'false';
+        menuTrigger.dataset.sessionTitle = titleLabel.textContent;
+        menuTrigger.setAttribute('aria-haspopup', 'menu');
+        menuTrigger.setAttribute('aria-expanded', 'false');
+        const moreLabel = language === 'en' ? 'More actions' : '更多操作';
+        menuTrigger.title = moreLabel;
+        menuTrigger.setAttribute('aria-label', moreLabel);
+        menuTrigger.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18" cy="12" r="1.35"/></svg>';
+        actions.append(menuTrigger);
+        row.append(actions);
         return row;
       }
     );
@@ -1048,6 +1061,17 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
   }
 
+  function formatActionableError(raw) {
+    const text = String(raw || '').trim() || copy.failed;
+    if (/(?:401|unauthorized|invalid.*api.?key|api.?key.*(?:missing|required|invalid)|not configured)/i.test(text)) {
+      const hint = language === 'en'
+        ? 'Press \u2318, to configure your API key in Settings.'
+        : chinese('按 \u2318, 打开设置配置 API Key。', '按 \u2318, 開啟設定配置 API Key。');
+      return text + ' · ' + hint;
+    }
+    return text;
+  }
+
   function exportConversationMarkdown() {
     const active = state.status && state.status.session || {};
     const title = active.title || copy.untitledTask || 'CoBun Session';
@@ -1179,7 +1203,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         }
       }
       await renderMessages().catch(() => {});
-      showToast(error.message || String(error), 'error');
+      showToast(formatActionableError(error.message || String(error)), 'error');
     }
   }
 
@@ -1230,7 +1254,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       state.streaming = null;
       state.streamingTurnId = null;
       await renderMessages().catch(() => {});
-      showToast(error.message || String(error), 'error');
+      showToast(formatActionableError(error.message || String(error)), 'error');
     }
   }
 
@@ -1365,7 +1389,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     } else if (event.type === 'error') {
       addActivity(payload.message || copy.error, 'error');
       setStreamingProgress(payload.message || copy.error, 'error');
-      showToast(payload.message || copy.failed, 'error');
+      showToast(formatActionableError(payload.message || copy.failed), 'error');
     } else if (event.type === 'info' && payload.message) {
       addActivity(payload.message, '');
     }
@@ -1411,7 +1435,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     // across turns rewrites old model/verification rows with new timestamps
     // and makes the audit trail claim an earlier turn used the new model.
     state.toolRows.clear();
-    if (event.message && failed) showToast(event.message, 'error');
+    if (event.message && failed) showToast(formatActionableError(event.message), 'error');
     else if (completedControlCommand && !aborted) {
       showToast(completedControlPrompt + ' · ' + copy.done, 'success');
     }

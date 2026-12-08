@@ -83,6 +83,7 @@ export const SessionSchema = z.object({
   updatedAt: z.string().datetime(),
   provider: z.string().min(1),
   model: z.string().min(1),
+  pinnedAt: z.string().datetime().optional(),
   archivedAt: z.string().datetime().optional(),
 });
 
