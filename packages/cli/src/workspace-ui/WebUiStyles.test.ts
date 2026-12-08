@@ -411,5 +411,8 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.thinking-block\.is-thinking \.thinking-label\s*\{[^}]*background:\s*none;[^}]*color:\s*var\(--muted\);/s,
     );
+    expect(WEB_UI_STYLES).toMatch(
+      /\.user-edit-action\s*\{[^}]*right:\s*calc\(100% \+ 6px\);[^}]*min-width:\s*0;/s,
+    );
   });
 });

@@ -523,21 +523,12 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       } else {
         await loadStatus();
       }
-      const notice = {
-        new: copy.sessionCreated,
-        fork: language !== 'en' ? chinese('已分叉创建新会话', '已分支建立新對話') : 'Forked into new session',
-        resume: copy.sessionSwitched,
-        archive: copy.sessionArchived,
-        restore: copy.sessionRestored,
-        delete: copy.sessionDeleted,
-      }[action.action] || copy.sessionSwitched;
-      showToast(notice, 'success');
       if (navigates) {
         closeSidebar();
         elements.prompt.focus();
       }
     } catch (error) {
-      showToast(error.message || String(error), 'error');
+      showToast(formatActionableError(error.message || String(error)), 'error');
       connectEvents();
     } finally {
       target?.removeAttribute('aria-busy');
@@ -857,7 +848,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           await loadSettingsCatalog(true);
         }
         if (touchesSkills) await loadSkills(true);
-        if (!quiet) showToast(copy.settingsSaved, 'success');
       } catch (error) {
         error.settingsSaved = settingsSaved;
         const recovery = [loadStatus().catch(() => {})];
@@ -996,7 +986,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         autoSizePrompt();
       }
       await loadStatus();
-      showToast(mode === 'steer' ? (language === 'en' ? 'Steering accepted' : chinese('引导已接收', '引導已接收')) : copy.queued, 'success');
     } catch (error) {
       showToast(error.message || String(error), 'error');
     } finally {
@@ -1026,9 +1015,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       state.queueEditingId = null;
       state.queueEditDraft = '';
       await loadStatus();
-      showToast(patch.mode === 'steer'
-        ? (language === 'en' ? 'Steering accepted' : chinese('引导已接收', '引導已接收'))
-        : copy.queuedUpdated, 'success');
       return true;
     } catch (error) {
       showToast(error.message || String(error), 'error');
@@ -1063,6 +1049,11 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   function formatActionableError(raw) {
     const text = String(raw || '').trim() || copy.failed;
+    if (/is already open in another Task instance/i.test(text)) {
+      return language === 'en'
+        ? 'This session is already open in another window. Close it there before switching.'
+        : chinese('该会话已在另一个窗口中打开，请先关闭后再切换。', '該工作階段已在另一個視窗中開啟，請先關閉後再切換。');
+    }
     if (/(?:401|unauthorized|invalid.*api.?key|api.?key.*(?:missing|required|invalid)|not configured)/i.test(text)) {
       const hint = language === 'en'
         ? 'Press \u2318, to configure your API key in Settings.'
@@ -1436,9 +1427,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     // and makes the audit trail claim an earlier turn used the new model.
     state.toolRows.clear();
     if (event.message && failed) showToast(formatActionableError(event.message), 'error');
-    else if (completedControlCommand && !aborted) {
-      showToast(completedControlPrompt + ' · ' + copy.done, 'success');
-    }
     await Promise.all([renderMessages(), loadStatus()]).catch((error) => {
       showToast(error.message || String(error), 'error');
     });

@@ -188,6 +188,7 @@ export class FleetHttpServer {
       this.server = undefined;
       this.address = undefined;
       if (!server) return resolveStop();
+      server.closeIdleConnections?.();
       server.close(() => resolveStop());
     });
     return this.stopping;

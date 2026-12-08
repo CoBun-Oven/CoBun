@@ -886,6 +886,9 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     const text = String(message || '');
     const existing = Array.from(elements.toasts.children).find((item) => item.dataset.message === text);
     if (existing) return;
+    while (elements.toasts.children.length >= 2) {
+      elements.toasts.firstElementChild?.remove();
+    }
     const toast = document.createElement('div');
     toast.className = 'toast' + (kind ? ' is-' + kind : '');
     toast.dataset.message = text;
@@ -900,7 +903,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     close.addEventListener('click', () => toast.remove());
     toast.append(body, close);
     elements.toasts.append(toast);
-    window.setTimeout(() => toast.remove(), kind === 'error' ? 8000 : 3600);
+    window.setTimeout(() => toast.remove(), kind === 'error' ? 5000 : 2400);
   }
 
   async function bootstrapSession() {

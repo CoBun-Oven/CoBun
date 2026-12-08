@@ -243,24 +243,27 @@ export class DaemonClient {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
-      const frames = buffer.split("\n\n");
-      buffer = done ? "" : (frames.pop() ?? "");
-      if (Buffer.byteLength(buffer, "utf8") > MAX_CLIENT_SSE_FRAME_BYTES) {
-        await reader.cancel();
-        throw new Error("Daemon SSE frame exceeds the client limit.");
-      }
-      for (const frame of frames) {
-        if (Buffer.byteLength(frame, "utf8") > MAX_CLIENT_SSE_FRAME_BYTES) {
-          await reader.cancel();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
+        const frames = buffer.split("\n\n");
+        buffer = done ? "" : (frames.pop() ?? "");
+        if (Buffer.byteLength(buffer, "utf8") > MAX_CLIENT_SSE_FRAME_BYTES) {
           throw new Error("Daemon SSE frame exceeds the client limit.");
         }
-        const parsed = parseSseFrame(frame);
-        if (parsed) await onEvent(parsed);
+        for (const frame of frames) {
+          if (Buffer.byteLength(frame, "utf8") > MAX_CLIENT_SSE_FRAME_BYTES) {
+            throw new Error("Daemon SSE frame exceeds the client limit.");
+          }
+          const parsed = parseSseFrame(frame);
+          if (parsed) await onEvent(parsed);
+        }
+        if (done) return;
       }
-      if (done) return;
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
     }
   }
 

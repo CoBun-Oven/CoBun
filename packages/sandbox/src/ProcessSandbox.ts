@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify as verifySignature } from "crypto";
-import { existsSync, lstatSync, readFileSync } from "fs";
-import { dirname, resolve, win32 } from "path";
+import { accessSync, constants, existsSync, lstatSync, readFileSync } from "fs";
+import { delimiter, dirname, join, resolve, win32 } from "path";
 import { z } from "zod";
 import { resolveSafePath } from "@cobun-oven/shared";
 import { createMacOsSeatbeltProfile } from "./MacOsSeatbeltPolicy.js";
@@ -79,10 +79,11 @@ export function detectProcessSandbox(
   // parent process still owns the explicit helper contract variables; merging
   // them here never forwards credentials to the child process.
   const environment = { ...process.env, ...(options.environment ?? {}) };
+  const customPathExists = Boolean(options.pathExists);
   const pathExists = options.pathExists ?? existsSync;
   if (platform === "darwin") {
     const executable = environment.COBUN_SANDBOX_EXEC_PATH ?? "/usr/bin/sandbox-exec";
-    const available = pathExists(executable);
+    const available = isExecutablePath(executable, pathExists, customPathExists);
     return {
       platform,
       backends: available ? ["macos-sandbox-exec"] : ["none"],
@@ -95,13 +96,21 @@ export function detectProcessSandbox(
     };
   }
   if (platform === "linux") {
-    const bubblewrap = environment.COBUN_BWRAP_PATH ?? "bwrap";
-    const firejail = environment.COBUN_FIREJAIL_PATH ?? "firejail";
-    const bubblewrapAvailable = pathExists(bubblewrap);
-    const firejailAvailable = pathExists(firejail);
+    const bubblewrap = resolveExecutableOnPath(
+      environment.COBUN_BWRAP_PATH ?? "bwrap",
+      environment,
+      pathExists,
+      customPathExists,
+    );
+    const firejail = resolveExecutableOnPath(
+      environment.COBUN_FIREJAIL_PATH ?? "firejail",
+      environment,
+      pathExists,
+      customPathExists,
+    );
     const backends: ProcessSandboxBackend[] = [];
-    if (bubblewrapAvailable) backends.push("linux-bubblewrap");
-    if (firejailAvailable) backends.push("linux-firejail");
+    if (bubblewrap) backends.push("linux-bubblewrap");
+    if (firejail) backends.push("linux-firejail");
     if (backends.length === 0) backends.push("none");
     return {
       platform,
@@ -200,8 +209,11 @@ export function sandboxInvocation(
     boundaryRoots,
   );
   const selected = capabilities.selectedBackend;
+  const effectiveEnvironment = { ...process.env, ...(request.environment ?? {}) };
+  const customPathExists = Boolean(request.pathExists);
+  const pathExists = request.pathExists ?? existsSync;
   if (selected === "macos-sandbox-exec") {
-    const executable = request.environment?.COBUN_SANDBOX_EXEC_PATH ?? "/usr/bin/sandbox-exec";
+    const executable = effectiveEnvironment.COBUN_SANDBOX_EXEC_PATH ?? "/usr/bin/sandbox-exec";
     const profile = createMacOsSeatbeltProfile({
       invocation,
       cwd,
@@ -219,7 +231,12 @@ export function sandboxInvocation(
     };
   }
   if (selected === "linux-bubblewrap") {
-    const executable = request.environment?.COBUN_BWRAP_PATH ?? "bwrap";
+    const executable = resolveExecutableOnPath(
+      effectiveEnvironment.COBUN_BWRAP_PATH ?? "bwrap",
+      effectiveEnvironment,
+      pathExists,
+      customPathExists,
+    ) ?? effectiveEnvironment.COBUN_BWRAP_PATH ?? "bwrap";
     return {
       file: executable,
       args: createBubblewrapArgs(
@@ -235,8 +252,7 @@ export function sandboxInvocation(
     };
   }
   if (selected === "windows-appcontainer-helper") {
-    const executable = request.environment?.COBUN_WINDOWS_SANDBOX_HELPER
-      ?? process.env.COBUN_WINDOWS_SANDBOX_HELPER;
+    const executable = effectiveEnvironment.COBUN_WINDOWS_SANDBOX_HELPER;
     if (
       !executable
       || !capabilities.helperDigest
@@ -262,7 +278,12 @@ export function sandboxInvocation(
       helperKeyId: capabilities.helperKeyId,
     };
   }
-  const executable = request.environment?.COBUN_FIREJAIL_PATH ?? "firejail";
+  const executable = resolveExecutableOnPath(
+    effectiveEnvironment.COBUN_FIREJAIL_PATH ?? "firejail",
+    effectiveEnvironment,
+    pathExists,
+    customPathExists,
+  ) ?? effectiveEnvironment.COBUN_FIREJAIL_PATH ?? "firejail";
   return {
     file: executable,
     args: createFirejailArgs(
@@ -276,6 +297,42 @@ export function sandboxInvocation(
     networkIsolation: network === "deny",
     degraded: false,
   };
+}
+
+function isExecutablePath(
+  candidate: string,
+  pathExists: (path: string) => boolean,
+  customPathExists: boolean,
+): boolean {
+  if (!pathExists(candidate)) return false;
+  if (customPathExists) return true;
+  try {
+    accessSync(candidate, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveExecutableOnPath(
+  command: string,
+  environment: NodeJS.ProcessEnv,
+  pathExists: (path: string) => boolean,
+  customPathExists: boolean,
+): string | undefined {
+  if (!command) return undefined;
+  if (command.includes("/") || command.includes("\\")) {
+    return isExecutablePath(command, pathExists, customPathExists) ? command : undefined;
+  }
+  const pathEntries = (environment.PATH ?? "")
+    .split(delimiter)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  for (const directory of pathEntries) {
+    const candidate = join(directory, command);
+    if (isExecutablePath(candidate, pathExists, customPathExists)) return candidate;
+  }
+  return undefined;
 }
 
 function normalizeRoots(

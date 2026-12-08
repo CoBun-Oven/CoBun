@@ -1,5 +1,5 @@
-import { dirname, isAbsolute, normalize, relative, resolve } from "path";
-import { execSync } from "child_process";
+import { dirname, isAbsolute, normalize, relative, resolve, sep } from "path";
+import { execFileSync } from "child_process";
 import { HIDDEN_CHILD_PROCESS_OPTIONS } from "./childProcess.js";
 import { existsSync, realpathSync } from "fs";
 
@@ -78,7 +78,7 @@ function isSameOrDescendant(rootPath: string, targetPath: string): boolean {
   const relativePath = relative(normalizedRoot, normalizedTarget);
   return (
     relativePath === ""
-    || (!relativePath.startsWith("..") && !isAbsolute(relativePath))
+    || (relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath))
   );
 }
 
@@ -93,7 +93,7 @@ export function getGitBranch(cwd: string): string {
     return "";
   }
   try {
-    const branch = execSync("git rev-parse --abbrev-ref HEAD", {
+    const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
       cwd,
       stdio: ["ignore", "pipe", "ignore"],

@@ -883,8 +883,7 @@ export class SessionStore {
   public deleteSession(id: string): void {
     SessionIdSchema.parse(id);
     const dir = this.resolveSessionDirectory(id);
-    if (existsSync(dir))
-      this.ownership.withSessionOwnership(id, () => rmSync(dir, { recursive: true, force: true }));
+    this.ownership.deleteSessionDirectory(id, dir);
     this.eventCache.delete(id);
     this.historyCache.invalidate(join(dir, "history.json"));
     this.historyJournalWrites.delete(id);

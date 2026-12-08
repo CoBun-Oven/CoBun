@@ -187,6 +187,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
     (elicitationId: string) => void
   >();
   private readonly rootsListChangedListeners = new Set<() => void>();
+  private lifecycleAbort = new AbortController();
 
   public constructor(
     public readonly serverName: string,
@@ -197,6 +198,9 @@ export class StreamableHttpMCPClient implements MCPToolClient {
   public async start(): Promise<MCPToolDefinition[]> {
     if (this.started) {
       throw new Error(`MCP client "${this.serverName}" has already started.`);
+    }
+    if (this.lifecycleAbort.signal.aborted) {
+      this.lifecycleAbort = new AbortController();
     }
     assertSecureMcpUrl(this.url, "MCP server");
     if (this.options.oauth) {
@@ -618,6 +622,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
   }
 
   public async stop(): Promise<void> {
+    this.lifecycleAbort.abort(new Error(`MCP client "${this.serverName}" stopped.`));
     try {
       if (
         this.started
@@ -949,8 +954,10 @@ export class StreamableHttpMCPClient implements MCPToolClient {
         this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
       );
       const onAbort = () => controller.abort();
+      const lifecycleSignal = this.lifecycleAbort.signal;
+      lifecycleSignal.addEventListener("abort", onAbort, { once: true });
       externalSignal?.addEventListener("abort", onAbort, { once: true });
-      if (externalSignal?.aborted) onAbort();
+      if (lifecycleSignal.aborted || externalSignal?.aborted) onAbort();
       try {
         const authorization = await this.authorizationHeader(controller.signal);
         const response = await fetch(this.url, {
@@ -1017,8 +1024,10 @@ export class StreamableHttpMCPClient implements MCPToolClient {
           }
           this.sessionId = parsedSessionId.data;
         }
-        if (response.status === 202 || response.status === 204)
+        if (response.status === 202 || response.status === 204) {
+          await response.body?.cancel().catch(() => undefined);
           return undefined;
+        }
         const body = await readResponseTextWithinLimit(
           response,
           MAX_RESPONSE_BYTES,
@@ -1074,6 +1083,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
         );
       } finally {
         clearTimeout(timeout);
+        lifecycleSignal.removeEventListener("abort", onAbort);
         externalSignal?.removeEventListener("abort", onAbort);
       }
     }

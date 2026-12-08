@@ -1,3 +1,4 @@
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ensurePrivateDirectory } from "@cobun-oven/shared";
 import { tryAcquireLocalWriterLock } from "./localWriterLock.js";
@@ -48,6 +49,27 @@ export class SessionOwnership {
       return operation();
     } finally {
       this.releaseSession(id);
+    }
+  }
+
+  /** Delete a session directory under lock and remove its `.ownership` lock files. */
+  public deleteSessionDirectory(id: string, dir: string): void {
+    if (existsSync(dir)) {
+      this.withSessionOwnership(id, () => rmSync(dir, { recursive: true, force: true }));
+    }
+    this.deleteLockFiles(id);
+  }
+
+  /** Remove stale lock files left behind after a session directory is deleted. */
+  public deleteLockFiles(id: string): void {
+    const sessionId = SessionIdSchema.parse(id);
+    const lockBase = join(this.sessionRoot(), ".ownership", `${sessionId}.sqlite`);
+    for (const suffix of ["", "-wal", "-shm"]) {
+      try {
+        rmSync(`${lockBase}${suffix}`, { force: true });
+      } catch {
+        // Lock cleanup is best-effort after session removal.
+      }
     }
   }
 }

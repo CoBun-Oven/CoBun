@@ -2,7 +2,7 @@
   "name": "cobun-autocomplete",
   "displayName": "CoBun Autocomplete",
   "description": "VS Code inline completions provider powered by local CoBun Autocomplete server",
-  "version": "4.2.1",
+  "version": "4.2.2",
   "license": "Apache-2.0",
   "publisher": "cobun-oven",
   "engines": {

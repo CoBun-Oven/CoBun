@@ -237,7 +237,6 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
     const path = contextPickerFiles[index];
     if (!path || state.busy) return;
     if (isActiveContextFile(path)) {
-      showToast(copy.contextAdded);
       return;
     }
     const draft = elements.prompt.value;

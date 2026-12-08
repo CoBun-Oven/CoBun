@@ -216,7 +216,7 @@ const EMBEDDING_CACHE_MAX_ENTRIES = 50_000;
 const SYMBOL_INDEX_VERSION = 2;
 
 class EmbeddingCache {
-  private cache: Record<string, number[]> = {};
+  private cache = new Map<string, number[]>();
   private cachePath: string | undefined;
 
   constructor(
@@ -239,13 +239,13 @@ class EmbeddingCache {
         if (raw === undefined) return;
         const parsed = EmbeddingCacheFileSchema.safeParse(JSON.parse(raw));
         if (parsed.success && parsed.data.model === this.modelName) {
-          this.cache = parsed.data.cache;
+          this.cache = new Map(Object.entries(parsed.data.cache));
           this.trim();
         } else {
-          this.cache = {};
+          this.cache = new Map();
         }
       } catch {
-        this.cache = {};
+        this.cache = new Map();
       }
     }
   }
@@ -260,10 +260,10 @@ class EmbeddingCache {
       }
       const data = {
         model: this.modelName,
-        cache: this.cache,
+        cache: Object.fromEntries(this.cache),
       };
       tmpPath = `${this.cachePath}.${process.pid}.${randomUUID()}.tmp`;
-      writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf8");
+      writeFileSync(tmpPath, JSON.stringify(data), "utf8");
       renameSync(tmpPath, this.cachePath);
     } catch {
       // Ignore
@@ -280,10 +280,10 @@ class EmbeddingCache {
 
   public get(text: string): number[] | undefined {
     const hash = createHash("sha256").update(text).digest("hex");
-    const vector = this.cache[hash];
+    const vector = this.cache.get(hash);
     if (vector) {
-      delete this.cache[hash];
-      this.cache[hash] = vector;
+      this.cache.delete(hash);
+      this.cache.set(hash, vector);
     }
     return vector;
   }
@@ -297,16 +297,16 @@ class EmbeddingCache {
       return;
     }
     const hash = createHash("sha256").update(text).digest("hex");
-    delete this.cache[hash];
-    this.cache[hash] = vector;
+    this.cache.delete(hash);
+    this.cache.set(hash, vector);
     this.trim();
   }
 
   private trim(): void {
-    const hashes = Object.keys(this.cache);
-    const excess = hashes.length - EMBEDDING_CACHE_MAX_ENTRIES;
-    for (let index = 0; index < excess; index += 1) {
-      delete this.cache[hashes[index]];
+    while (this.cache.size > EMBEDDING_CACHE_MAX_ENTRIES) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) break;
+      this.cache.delete(oldest);
     }
   }
 }

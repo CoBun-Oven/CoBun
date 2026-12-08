@@ -3,7 +3,6 @@ import { AsyncLocalStorage } from "async_hooks";
 import {
   COBUN_EVENT_SCHEMA_VERSION,
   type CoBunEvent,
-  CoBunEventEnvelopeSchema,
   CoBunEventSchema,
   CoBunEventContextSchema,
   type CoBunEventContext,
@@ -20,6 +19,11 @@ export class EventBus extends EventEmitter {
     identity: Readonly<CoBunEventContext>;
     isActive: () => boolean;
   }>();
+
+  public constructor() {
+    super();
+    this.setMaxListeners(64);
+  }
 
   /** Scope every asynchronous producer without sharing mutable current-session state. */
   public runWithContext<T>(context: CoBunEventContext, run: () => T): T {
@@ -88,13 +92,13 @@ export class EventBus extends EventEmitter {
     if (!validation.success) {
       return false;
     }
-    const envelope = CoBunEventEnvelopeSchema.parse({
+    const envelope: CoBunEventEnvelope = {
       ...validation.data,
       schemaVersion: COBUN_EVENT_SCHEMA_VERSION,
       eventId: `${process.pid}:${Date.now()}:${++this.sequence}`,
       timestamp: new Date().toISOString(),
       ...(scope ? { context: scope.identity } : {}),
-    });
+    };
     if (envelope.type !== "error" || this.listenerCount("error") > 0) {
       this.emit(envelope.type, envelope.payload);
     }

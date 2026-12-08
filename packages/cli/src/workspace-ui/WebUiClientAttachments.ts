@@ -154,7 +154,6 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       });
       if (group === state.attachments) {
         renderAttachments();
-        showToast(copy.attachmentAdded, "success");
       }
     } catch (error: unknown) {
       showToast(
@@ -183,7 +182,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
     }
   }
 
-  async function removeAttachment(id: string, notify: boolean): Promise<void> {
+  async function removeAttachment(id: string): Promise<void> {
     const group = state.attachments;
     const index = group.findIndex(
       (attachment) => attachment.id === id,
@@ -202,7 +201,6 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       if (currentIndex !== -1) group.splice(currentIndex, 1);
       if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
       renderAttachments();
-      if (notify && group === state.attachments) showToast(copy.attachmentRemoved);
     } catch (error: unknown) {
       if (removeButton) removeButton.disabled = false;
       showToast(

@@ -353,6 +353,7 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
   }
 
   public cancelSession(sessionId: string): void {
+    this.notifications.delete(sessionId);
     for (const task of this.tasks.values()) {
       if (task.sessionId === sessionId && task.status === "running") {
         void this.terminateTask(task, "killed").catch(() => {
@@ -494,12 +495,13 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
     task.endedAt = Date.now();
     if (task.timeout) clearTimeout(task.timeout);
     task.resolveCompletion();
+    const snapshot = this.snapshot(task);
     if (task.notifyOnCompletion) {
       const pending = this.notifications.get(task.sessionId) ?? [];
-      pending.push(this.snapshot(task));
+      pending.push(snapshot);
       this.notifications.set(task.sessionId, pending.slice(-64));
     }
-    this.emitLifecycle({ type: "completed", task: this.snapshot(task) });
+    this.emitLifecycle({ type: "completed", task: snapshot });
   }
 
   private terminateTask(

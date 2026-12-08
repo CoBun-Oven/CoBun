@@ -1,3 +1,4 @@
+import { isAllowedDaemonHost, writeSseHeartbeat } from "./DaemonHttpGuards.js";
 import { daemonRequestError } from "./DaemonRequestError.js";
 import {
   createServer as createHttpServer,
@@ -216,6 +217,7 @@ export class DaemonServer {
       this.clients.clear();
       await new Promise<void>((resolve) => {
         if (!this.server) return resolve();
+        this.server.closeIdleConnections?.();
         this.server.close(() => resolve());
       });
       this.server = undefined;
@@ -230,6 +232,10 @@ export class DaemonServer {
     response: ServerResponse,
   ): Promise<void> {
     try {
+      if (!isAllowedDaemonHost(request.headers.host, this.host)) {
+        this.sendError(response, 403, "invalid_host", "Invalid Host header.");
+        return;
+      }
       const principal = await this.authorized(request);
       if (!principal) {
         const audited = this.audit(request, undefined, "auth", "denied");
@@ -731,7 +737,7 @@ export class DaemonServer {
       if (clients.size === 0) this.clients.delete(taskId);
     };
     const heartbeat = setInterval(() => {
-      if (!response.write(": heartbeat\n\n")) response.end();
+      writeSseHeartbeat(response, cleanup);
     }, SSE_HEARTBEAT_INTERVAL_MS);
     heartbeat.unref();
     request.once("aborted", cleanup);

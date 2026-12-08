@@ -197,7 +197,7 @@ export class JSVectorStore implements VectorStore {
       try {
         await fsPromises.writeFile(
           tmpPath,
-          JSON.stringify(dataToSave, null, 2),
+          JSON.stringify(dataToSave),
           "utf8",
         );
         await fsPromises.rename(tmpPath, this.dbPath);

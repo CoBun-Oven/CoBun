@@ -170,27 +170,54 @@ export class McpRuntimeManager {
       failures: [],
     };
 
-    for (const [serverName, serverConfig] of Object.entries(servers)) {
-      let client: McpRuntimeClient | undefined;
-      let runtime: McpServerRuntime | undefined;
+    const startedConnections = await Promise.all(
+      Object.entries(servers).map(async ([serverName, serverConfig]) => {
+        let client: McpRuntimeClient | undefined;
+        let runtime: McpServerRuntime | undefined;
+        try {
+          client = this.createClient(
+            serverName,
+            serverConfig,
+            this.interactionHandlersFor(serverName, serverConfig),
+          );
+          runtime = {
+            serverName,
+            config: serverConfig,
+            client,
+            report,
+            toolNames: new Set(),
+            recoveryAttempts: [],
+            recoveryAbortController: new AbortController(),
+          };
+          const toolClient = this.createResilientClient(runtime);
+          const tools = await client.start();
+          return {
+            ok: true as const,
+            serverName,
+            serverConfig,
+            client,
+            runtime,
+            toolClient,
+            tools,
+          };
+        } catch (error: unknown) {
+          return {
+            ok: false as const,
+            serverName,
+            client,
+            runtime,
+            error,
+          };
+        }
+      }),
+    );
+
+    for (const connection of startedConnections) {
+      const { serverName } = connection;
       const registeredForClient: string[] = [];
       try {
-        client = this.createClient(
-          serverName,
-          serverConfig,
-          this.interactionHandlersFor(serverName, serverConfig),
-        );
-        runtime = {
-          serverName,
-          config: serverConfig,
-          client,
-          report,
-          toolNames: new Set(),
-          recoveryAttempts: [],
-          recoveryAbortController: new AbortController(),
-        };
-        const toolClient = this.createResilientClient(runtime);
-        const tools = await client.start();
+        if (!connection.ok) throw connection.error;
+        const { serverConfig, client, runtime, toolClient, tools } = connection;
         const protocol = client.getNegotiatedProtocol?.();
         if (protocol) {
           report(
@@ -275,8 +302,8 @@ export class McpRuntimeManager {
           result.registeredTools -= 1;
         }
         this.promptsByServer.delete(serverName);
-        runtime?.recoveryAbortController.abort();
-        await client?.stop().catch(() => undefined);
+        connection.runtime?.recoveryAbortController.abort();
+        await connection.client?.stop().catch(() => undefined);
         const message = safeMcpRuntimeMessage(error);
         this.healthByServer.set(serverName, {
           serverName,

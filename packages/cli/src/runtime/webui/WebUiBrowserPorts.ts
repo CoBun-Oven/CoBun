@@ -197,6 +197,7 @@ async function execQuiet(file: string, args: string[]): Promise<string> {
     const { stdout } = await execFileAsync(file, args, {
       timeout: 1200,
       maxBuffer: 512 * 1024,
+      windowsHide: true,
     });
     return stdout;
   } catch {

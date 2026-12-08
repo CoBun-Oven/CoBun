@@ -76,7 +76,6 @@ export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
       autoSizePrompt();
       updateSendButtonState();
       closeSlashCommands();
-      if (value && previousScope === null) showToast(copy.draftRestored);
     }
   }
 `;

@@ -152,7 +152,7 @@ export async function inspectAccessibilityTree(
         error: "Accessibility tree exceeded its bounded output limit.",
       };
     const parsed: unknown = JSON.parse(result.stdout);
-    const root = AccessibilityNodeSchema.parse(parsed);
+    const root = redactAccessibilityNode(AccessibilityNodeSchema.parse(parsed));
     const nodeCount = countNodes(root);
     return {
       ok: true,
@@ -243,11 +243,20 @@ function windowsScript(): string {
 }
 
 function macosScript(): string {
-  return "ObjC.import('Foundation'); const app=Application('System Events'); const title=String($.NSProcessInfo.processInfo.arguments.objectAtIndex(4)); const limit=Number($.NSProcessInfo.processInfo.arguments.objectAtIndex(5)); let count=0; function walk(e){if(count++>=limit)return null; const n={role:String(e.role()),name:String(e.name()),children:[]}; try{if(e.value()!==undefined)n.value=String(e.value())}catch(_){}; for(const c of e.uiElements()) {const v=walk(c);if(v)n.children.push(v)} return n}; JSON.stringify(walk(title ? app.processes.whose({name:title})[0] : app.processes()[0]));";
+  return "ObjC.import('Foundation'); const app=Application('System Events'); const title=String($.NSProcessInfo.processInfo.arguments.objectAtIndex(4)); const limit=Number($.NSProcessInfo.processInfo.arguments.objectAtIndex(5)); let count=0; function walk(e){if(count++>=limit)return null; const n={role:String(e.role()),name:String(e.name()),children:[]}; let secure=false; try{secure=String(e.subrole())==='AXSecureTextField'}catch(_){}; if(!secure){try{if(e.value()!==undefined)n.value=String(e.value())}catch(_){}} for(const c of e.uiElements()) {const v=walk(c);if(v)n.children.push(v)} return n}; JSON.stringify(walk(title ? app.processes.whose({name:title})[0] : app.processes()[0]));";
 }
 
 function linuxScript(): string {
-  return "import json,sys\ntry:\n import pyatspi\nexcept Exception as e:\n raise SystemExit('pyatspi is required: '+str(e))\nlimit=int(sys.argv[2]); count=0\ndef walk(o):\n global count\n if count>=limit:return None\n count+=1\n role=o.getRoleName() or ''\n name=o.name or ''\n n={'role':role,'name':name,'children':[]}\n try:\n  if getattr(o,'getState',lambda:None)(): n['enabled']=not o.getState().contains(pyatspi.STATE_SENSITIVE)\n except Exception: pass\n for i in range(o.childCount):\n  c=walk(o.getChildAtIndex(i))\n  if c:n['children'].append(c)\n return n\nprint(json.dumps(walk(pyatspi.Registry.getDesktop(0)),ensure_ascii=False))";
+  return "import json,sys\ntry:\n import pyatspi\nexcept Exception as e:\n raise SystemExit('pyatspi is required: '+str(e))\ntarget=(sys.argv[1] or '').strip().lower()\nlimit=int(sys.argv[2]); count=0\ndef walk(o):\n global count\n if count>=limit:return None\n count+=1\n role=o.getRoleName() or ''\n name=o.name or ''\n n={'role':role,'name':name,'children':[]}\n try:\n  if getattr(o,'getState',lambda:None)(): n['enabled']=o.getState().contains(pyatspi.STATE_SENSITIVE)\n except Exception: pass\n for i in range(o.childCount):\n  c=walk(o.getChildAtIndex(i))\n  if c:n['children'].append(c)\n return n\ndesktop=pyatspi.Registry.getDesktop(0)\nroot=desktop\nif target:\n root=None\n for i in range(desktop.childCount):\n  child=desktop.getChildAtIndex(i)\n  if target in (child.name or '').lower():\n   root=child\n   break\n if root is None:\n  raise SystemExit('Window not found: '+sys.argv[1])\nprint(json.dumps(walk(root),ensure_ascii=False))";
+}
+
+function redactAccessibilityNode(node: AccessibilityNode): AccessibilityNode {
+  return {
+    ...node,
+    name: redactSecrets(node.name),
+    ...(node.value !== undefined ? { value: redactSecrets(node.value) } : {}),
+    children: node.children.map(redactAccessibilityNode),
+  };
 }
 
 function countNodes(root: AccessibilityNode): number {

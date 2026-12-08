@@ -1,11 +1,11 @@
 const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
   {
-    pattern: /\bsk-[a-zA-Z0-9]{32,}\b/g,
-    replacement: "sk-***REDACTED***",
-  },
-  {
     pattern: /\bsk-ant-[a-z0-9]+-[a-zA-Z0-9_\-]{40,}\b/gi,
     replacement: "sk-ant-***REDACTED***",
+  },
+  {
+    pattern: /\bsk-(?:(?:proj|svcacct|live|test)-)?[A-Za-z0-9_-]{20,}\b/g,
+    replacement: "sk-***REDACTED***",
   },
   {
     pattern: /Bearer\s+([a-zA-Z0-9_\-\.~+\/]+=*)/gi,
@@ -16,7 +16,8 @@ const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
     replacement: "***PRIVATE_KEY_REDACTED***",
   },
   {
-    pattern: /(mongodb(?:\+srv)?:\/\/[a-zA-Z0-9_.-]+:)([^@]+)(@)/g,
+    pattern:
+      /\b((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|amqps?|https?):\/\/[^:\s/@]+:)([^@\s]+)(@)/gi,
     replacement: "$1***REDACTED***$3",
   },
   {
@@ -68,6 +69,13 @@ const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
 
 const REGISTERED_SECRET_LIMIT = 256;
 const registeredSecrets = new Map<string, number>();
+let sortedRegisteredSecrets: string[] = [];
+
+function refreshSortedSecrets(): void {
+  sortedRegisteredSecrets = [...registeredSecrets.keys()].sort(
+    (left, right) => right.length - left.length,
+  );
+}
 
 /** Register an opaque credential so redaction does not depend on its format. */
 export function registerSecretForRedaction(secret: string): void {
@@ -83,6 +91,7 @@ export function registerSecretForRedaction(secret: string): void {
     if (typeof oldest === "string") registeredSecrets.delete(oldest);
   }
   registeredSecrets.set(normalized, 1);
+  refreshSortedSecrets();
 }
 
 /** Forget an opaque credential after it is deleted or the credential cache closes. */
@@ -90,16 +99,18 @@ export function unregisterSecretForRedaction(secret: string): void {
   const normalized = secret.trim();
   const references = registeredSecrets.get(normalized);
   if (references === undefined) return;
-  if (references <= 1) registeredSecrets.delete(normalized);
-  else registeredSecrets.set(normalized, references - 1);
+  if (references <= 1) {
+    registeredSecrets.delete(normalized);
+    refreshSortedSecrets();
+  } else {
+    registeredSecrets.set(normalized, references - 1);
+  }
 }
 
 export function redactSecrets(text: string): string {
   if (!text) return text;
   let redacted = text;
-  for (const secret of [...registeredSecrets.keys()].sort(
-    (left, right) => right.length - left.length,
-  )) {
+  for (const secret of sortedRegisteredSecrets) {
     redacted = redacted.split(secret).join("***REDACTED***");
   }
   for (const { pattern, replacement } of SECRET_PATTERNS) {

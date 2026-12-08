@@ -57,7 +57,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   elements.attachmentInput.addEventListener('change', () => void addAttachmentFiles(elements.attachmentInput.files));
   elements.attachmentList.addEventListener('click', (event) => {
     const button = event.target.closest('[data-attachment-remove]');
-    if (button) void removeAttachment(button.dataset.attachmentRemove, true);
+    if (button) void removeAttachment(button.dataset.attachmentRemove);
   });
   elements.prompt.addEventListener('paste', (event) => {
     const files = Array.from(event.clipboardData && event.clipboardData.files || [])
@@ -473,7 +473,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       elements.projectDialogCreate.textContent = copy.projectCreating;
     } else {
       button.classList.add('is-switching');
-      if (!silent) showToast(copy.projectOpening);
     }
     try {
       const result = await api('changeProject', {
@@ -1473,7 +1472,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
   elements.refreshSkills.addEventListener('click', () => {
     loadSkills(true)
-      .then(() => showToast(copy.skillsRefreshed, 'success'))
       .catch((error) => showToast(error.message || String(error), 'error'));
   });
 

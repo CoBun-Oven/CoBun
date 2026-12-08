@@ -126,4 +126,15 @@ describe("API keys and secrets redaction", () => {
     }
     expect(redactSecrets(samples[4])).toBe(samples[4]);
   });
+
+  it("should redact OpenAI project keys and URI connection credentials", () => {
+    const projectKey = ["sk", "proj", "AbCdEfGhIjKlMnOpQrStUvWxYz123456"].join("-");
+    expect(redactSecrets(`key=${projectKey}`)).toBe("key=sk-***REDACTED***");
+    expect(
+      redactSecrets("postgres://admin:supersecret99@db.example.com:5432/prod"),
+    ).toBe("postgres://admin:***REDACTED***@db.example.com:5432/prod");
+    expect(redactSecrets("redis://default:tok12345@cache.internal:6379/0")).toBe(
+      "redis://default:***REDACTED***@cache.internal:6379/0",
+    );
+  });
 });

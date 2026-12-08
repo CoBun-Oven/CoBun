@@ -19,6 +19,19 @@ export function activate(context: vscode.ExtensionContext): void {
     ): Promise<vscode.InlineCompletionItem[]> {
       if (cancellation.isCancellationRequested) return [];
 
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          sub.dispose();
+          resolve();
+        }, 200);
+        const sub = cancellation.onCancellationRequested(() => {
+          clearTimeout(timer);
+          sub.dispose();
+          resolve();
+        });
+      });
+      if (cancellation.isCancellationRequested) return [];
+
       const endpoint = await readAutocompleteEndpoint(document.uri);
       if (!endpoint || cancellation.isCancellationRequested) return [];
       const documentVersion = document.version;

@@ -100,6 +100,7 @@ export class PermissionEngine {
       "find_symbol_references",
       "git_status",
       "git_diff",
+      "inspect_document",
     ]);
     const writeTools = new Set([
       "write_file",

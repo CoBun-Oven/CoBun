@@ -592,4 +592,19 @@ describe("apply_patch multi-path inspection", () => {
       "ask",
     );
   });
+
+  it("applies protected path checks to inspect_document", () => {
+    const strict = new PermissionEngine(mockConfig("strict"), workspaceRoot);
+    const auto = new PermissionEngine(mockConfig("auto"), workspaceRoot);
+
+    expect(strict.evaluate("inspect_document", { path: ".env.json" }).action).toBe(
+      "deny",
+    );
+    expect(auto.evaluate("inspect_document", { path: ".env.json" }).action).toBe(
+      "ask",
+    );
+    expect(auto.evaluate("inspect_document", { path: "docs/report.csv" }).action).toBe(
+      "allow",
+    );
+  });
 });

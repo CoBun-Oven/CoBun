@@ -428,4 +428,35 @@ describe("ProcessSandbox", () => {
     });
     expect(wrapped.reason).toContain("Windows OS sandbox");
   });
+
+  it("resolves Linux bwrap across PATH instead of matching CWD", () => {
+    const detected = detectProcessSandbox({
+      platform: "linux",
+      environment: { PATH: "/usr/local/bin:/usr/bin" },
+      pathExists: (candidate) => candidate === "bwrap",
+    });
+    expect(detected.selectedBackend).toBe("none");
+
+    const fromPath = detectProcessSandbox({
+      platform: "linux",
+      environment: { PATH: "/usr/local/bin:/usr/bin" },
+      pathExists: (candidate) => candidate === "/usr/bin/bwrap",
+    });
+    expect(fromPath.selectedBackend).toBe("linux-bubblewrap");
+
+    const cwd = temporaryDirectory("cobun-sandbox-linux-path-");
+    const wrapped = sandboxInvocation(
+      { file: "/usr/bin/node", args: ["--version"] },
+      {
+        cwd,
+        mode: "required",
+        network: "deny",
+        platform: "linux",
+        environment: { PATH: "/usr/local/bin:/usr/bin" },
+        pathExists: (candidate) => candidate === "/usr/bin/bwrap",
+        writableRoots: [cwd],
+      },
+    );
+    expect(wrapped.file).toBe("/usr/bin/bwrap");
+  });
 });

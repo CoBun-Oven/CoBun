@@ -79,7 +79,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
       ready: () => state.ready && !state.busy && !state.sessionChanging && !state.projectLaunchPending,
       pending: value => { state.projectLaunchPending = value; updateSendButtonState(); },
       reload: () => loadStatus(),
-      success: action => showToast(action === 'archive' ? copy.projectArchived : copy.projectRestored, 'success'),
+      success: () => {},
       error: message => showToast(message, 'error'),
     });`,
   WEB_UI_CLIENT_SESSION_SCRIPT,

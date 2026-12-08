@@ -23,7 +23,7 @@ rag-test-temp/
 scratch_git_test/
 *.log
 scripts/webui-preview/.shots/
-packages/cli/.webui-preview.bundle.mjs
+*.preview.bundle.mjs
 # Keep legacy private project state out of source control.
 .orbit/
 /cobun-runs-*/

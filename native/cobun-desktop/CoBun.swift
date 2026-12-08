@@ -49,6 +49,7 @@ private final class DesktopTitlebarDragView: NSView {
 
 @main
 final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
+    private let isChineseLanguage = Locale.preferredLanguages.first?.hasPrefix("zh") == true
     private var window: NSWindow!
     private let rootView = NSView(frame: .zero)
     private let web = WKWebView()
@@ -111,55 +112,83 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         dragOverlay.autoresizingMask = [.width, .minYMargin]
         rootView.addSubview(dragOverlay, positioned: .above, relativeTo: nil)
         window.contentView = rootView
-        window.center()
+        if !window.setFrameAutosaveName("CoBunDesktopMainWindow") {
+            window.center()
+        }
         window.makeKeyAndOrderFront(nil)
+        let zh = isChineseLanguage
         let menu = NSMenu()
         NSApp.mainMenu = menu
         let appMenu = NSMenu()
         menu.addItem(withTitle: "CoBun", action: nil, keyEquivalent: "").submenu = appMenu
-        let prefs = appMenu.addItem(withTitle: "偏好设置…", action: #selector(openPreferences), keyEquivalent: ",")
+        let prefs = appMenu.addItem(withTitle: zh ? "偏好设置…" : "Settings…", action: #selector(openPreferences), keyEquivalent: ",")
         prefs.target = self
-        let update = appMenu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        let update = appMenu.addItem(withTitle: zh ? "检查更新…" : "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         update.target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出 CoBun", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: zh ? "退出 CoBun" : "Quit CoBun", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
-        let fileMenu = NSMenu(title: "文件")
-        menu.addItem(withTitle: "文件", action: nil, keyEquivalent: "").submenu = fileMenu
-        let newChat = fileMenu.addItem(withTitle: "新建对话", action: #selector(newConversation), keyEquivalent: "n")
+        let fileMenu = NSMenu(title: zh ? "文件" : "File")
+        menu.addItem(withTitle: zh ? "文件" : "File", action: nil, keyEquivalent: "").submenu = fileMenu
+        let newChat = fileMenu.addItem(withTitle: zh ? "新建对话" : "New Chat", action: #selector(newConversation), keyEquivalent: "n")
         newChat.target = self
-        let palette = fileMenu.addItem(withTitle: "命令与 Skills…", action: #selector(openCommandPalette), keyEquivalent: "k")
+        let palette = fileMenu.addItem(withTitle: zh ? "命令与 Skills…" : "Commands & Skills…", action: #selector(openCommandPalette), keyEquivalent: "k")
         palette.target = self
 
-        let edit = NSMenu(title: "编辑")
-        menu.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
-        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = edit.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        let edit = NSMenu(title: zh ? "编辑" : "Edit")
+        menu.addItem(withTitle: zh ? "编辑" : "Edit", action: nil, keyEquivalent: "").submenu = edit
+        edit.addItem(withTitle: zh ? "撤销" : "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: zh ? "重做" : "Redo", action: Selector(("redo:")), keyEquivalent: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(.separator())
-        for (label, action, key) in [("剪切", "cut:", "x"), ("复制", "copy:", "c"),
-                                     ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+        for (label, action, key) in [
+            (zh ? "剪切" : "Cut", "cut:", "x"),
+            (zh ? "复制" : "Copy", "copy:", "c"),
+            (zh ? "粘贴" : "Paste", "paste:", "v"),
+            (zh ? "全选" : "Select All", "selectAll:", "a"),
+        ] {
             edit.addItem(withTitle: label, action: Selector(action), keyEquivalent: key)
         }
 
-        let viewMenu = NSMenu(title: "视图")
-        menu.addItem(withTitle: "视图", action: nil, keyEquivalent: "").submenu = viewMenu
-        let sidebarItem = viewMenu.addItem(withTitle: "展开 / 折叠左侧栏", action: #selector(toggleSidebar), keyEquivalent: "b")
+        let viewMenu = NSMenu(title: zh ? "视图" : "View")
+        menu.addItem(withTitle: zh ? "视图" : "View", action: nil, keyEquivalent: "").submenu = viewMenu
+        let sidebarItem = viewMenu.addItem(withTitle: zh ? "展开 / 折叠左侧栏" : "Toggle Sidebar", action: #selector(toggleSidebar), keyEquivalent: "b")
         sidebarItem.target = self
-        let workbenchItem = viewMenu.addItem(withTitle: "展开 / 收起工作台", action: #selector(toggleWorkbench), keyEquivalent: "\\")
+        let workbenchItem = viewMenu.addItem(withTitle: zh ? "展开 / 收起工作台" : "Toggle Workbench", action: #selector(toggleWorkbench), keyEquivalent: "\\")
         workbenchItem.target = self
 
-        let windowMenu = NSMenu(title: "窗口")
-        menu.addItem(withTitle: "窗口", action: nil, keyEquivalent: "").submenu = windowMenu
-        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        let windowMenu = NSMenu(title: zh ? "窗口" : "Window")
+        menu.addItem(withTitle: zh ? "窗口" : "Window", action: nil, keyEquivalent: "").submenu = windowMenu
+        windowMenu.addItem(withTitle: zh ? "最小化" : "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: zh ? "缩放" : "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windowMenu
         NSApp.activate(ignoringOtherApps: true)
         updater.start()
         Task { await start() }
     }
 
+    private func prepareDesktopLogURL() -> (url: URL, handle: FileHandle?) {
+        let files = FileManager.default
+        let library = files.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        let logDir = library.appendingPathComponent("Logs/CoBun", isDirectory: true)
+        let logFile = logDir.appendingPathComponent("desktop.log")
+        try? files.createDirectory(at: logDir, withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+        if let attrs = try? files.attributesOfItem(atPath: logFile.path),
+           let size = attrs[.size] as? NSNumber, size.intValue > 1_048_576 {
+            try? Data().write(to: logFile)
+        }
+        if !files.fileExists(atPath: logFile.path) {
+            files.createFile(atPath: logFile.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        let handle = try? FileHandle(forWritingTo: logFile)
+        _ = try? handle?.seekToEnd()
+        return (logFile, handle)
+    }
+
     @MainActor private func start() async {
+        let (logURL, logHandle) = prepareDesktopLogURL()
+        var failureDetail = ""
         do {
             let (resources, node, cli) = try runtimeLocations()
             let files = FileManager.default
@@ -177,7 +206,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             env["COBUN_DESKTOP_HOST_PID"] = String(ProcessInfo.processInfo.processIdentifier)
             process.environment = env
             process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+            process.standardError = logHandle ?? FileHandle.nullDevice
             service = process
             try process.run()
             for try await line in output.fileHandleForReading.bytes.lines {
@@ -190,10 +219,18 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                 web.load(URLRequest(url: url))
                 return
             }
-        } catch {}
+        } catch {
+            failureDetail = error.localizedDescription
+        }
+        if failureDetail.isEmpty, let tail = try? String(contentsOf: logURL, encoding: .utf8).split(separator: "\n").last {
+            failureDetail = String(tail)
+        }
         let alert = NSAlert()
-        alert.messageText = "无法启动本地 CoBun WebUI"
-        alert.informativeText = "请检查 CoBun 安装，再重新打开。"
+        alert.messageText = isChineseLanguage ? "无法启动本地 CoBun WebUI" : "Failed to start local CoBun WebUI"
+        let detailLine = failureDetail.isEmpty ? "" : "\n\n\(failureDetail)"
+        alert.informativeText = (isChineseLanguage
+            ? "请检查 CoBun 安装或查看日志：\(logURL.path)"
+            : "Please check your CoBun installation or inspect log: \(logURL.path)") + detailLine
         alert.runModal()
         NSApp.terminate(nil)
     }
@@ -315,8 +352,8 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.messageText = message
-        alert.addButton(withTitle: "继续")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: isChineseLanguage ? "继续" : "Continue")
+        alert.addButton(withTitle: isChineseLanguage ? "取消" : "Cancel")
         alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
     }
     func webView(_ view: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
@@ -332,6 +369,15 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopUpdate", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopBrowser", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopWindowDrag", contentWorld: .page)
-        if let service, service.isRunning { service.terminate() }
+        if let service, service.isRunning {
+            service.terminate()
+            let deadline = Date().addingTimeInterval(1.2)
+            while service.isRunning && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            if service.isRunning {
+                kill(service.processIdentifier, SIGKILL)
+            }
+        }
     }
 }
