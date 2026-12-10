@@ -53,7 +53,7 @@ jobs:
 
   build-mac-browser:
     name: Build universal CoBun Browser bundle
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -186,7 +186,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, runner: macos-latest }
+          - { arch: arm64, runner: macos-14 }
           - { arch: x64, runner: macos-15-intel }
     env:
       RELEASE_TAG: ${{ inputs.tag }}
