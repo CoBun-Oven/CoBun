@@ -90,7 +90,7 @@ export interface WebUiMcpServerSnapshot {
 }
 
 export interface WebUiIndexStatusSnapshot {
-  state: "ready" | "stale" | "unavailable" | "refreshing";
+  state: "idle" | "ready" | "stale" | "unavailable" | "refreshing";
   lastOutcome: "published" | "unchanged" | "skipped" | "aborted" | "failed" | "none";
   generation: number;
   publishedGenerationId?: string;

@@ -136,7 +136,7 @@ export const DoctorSnapshotSchema = z.object({
     signedExtensions: z.boolean(),
   }),
   indexStatus: z.object({
-    state: z.enum(["ready", "stale", "unavailable", "refreshing"]),
+    state: z.enum(["idle", "ready", "stale", "unavailable", "refreshing"]),
     lastOutcome: z.enum(["published", "unchanged", "skipped", "aborted", "failed", "none"]),
     generation: z.number().int().nonnegative(),
     publishedGenerationId: z.string().optional(),

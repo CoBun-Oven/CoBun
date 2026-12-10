@@ -166,6 +166,14 @@ describe("WorkspaceRetrievalService", () => {
       createSearch: () => fakeSearch("ready"),
     });
 
+    expect(service.getIndexStatus()).toMatchObject({
+      state: "idle",
+      lastOutcome: "none",
+      consecutiveFailures: 0,
+      hasSnapshot: false,
+    });
+    expect(service.getIndexStatus().degradedReason).toBeUndefined();
+
     await expect(service.prepare()).rejects.toThrow("Workspace index is unavailable");
     expect(service.getIndexStatus()).toMatchObject({
       state: "unavailable",

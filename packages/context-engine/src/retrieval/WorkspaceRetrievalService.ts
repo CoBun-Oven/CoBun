@@ -35,7 +35,7 @@ export interface RetrievalSearch {
   ): Promise<SearchResult[]>;
 }
 
-export type WorkspaceIndexState = "ready" | "stale" | "unavailable" | "refreshing";
+export type WorkspaceIndexState = "idle" | "ready" | "stale" | "unavailable" | "refreshing";
 
 export interface WorkspaceIndexStatus {
   state: WorkspaceIndexState;
@@ -141,7 +141,11 @@ export class WorkspaceRetrievalService {
 
     let state: WorkspaceIndexState;
     if (!hasSnapshot) {
-      state = refreshing ? "refreshing" : "unavailable";
+      state = refreshing
+        ? "refreshing"
+        : hasFailure || this.lastOutcome === "aborted"
+        ? "unavailable"
+        : "idle";
     } else if (hasFailure && (pendingChanges || this.consecutiveFailures > 0)) {
       state = "stale";
     } else if (refreshing) {

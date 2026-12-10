@@ -137,7 +137,12 @@ export function renderRuntimeStatus(
   }
   const indexStatus = data.indexStatus;
   const isDegradedIndex = Boolean(
-    indexStatus && (indexStatus.state === "stale" || indexStatus.state === "unavailable"),
+    indexStatus
+      && (indexStatus.state === "unavailable"
+        || (indexStatus.state === "stale"
+          && (indexStatus.consecutiveFailures > 0
+            || indexStatus.lastOutcome === "failed"
+            || indexStatus.lastOutcome === "skipped"))),
   );
   const indexPill = document.getElementById("indexFreshnessPill");
   if (indexPill) {
@@ -157,8 +162,8 @@ export function renderRuntimeStatus(
   const indexRow = document.getElementById("runtimeIndexRow");
   const indexState = document.getElementById("runtimeIndexState");
   if (indexRow && indexState) {
-    indexRow.hidden = !indexStatus;
-    if (indexStatus) {
+    indexRow.hidden = !indexStatus || indexStatus.state === "idle";
+    if (indexStatus && indexStatus.state !== "idle") {
       indexState.textContent = indexStatus.state === "unavailable"
         ? translate("Unavailable", "不可用", "不可用")
         : indexStatus.state === "stale"
