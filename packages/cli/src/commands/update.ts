@@ -54,7 +54,7 @@ export async function runUpdate(
   const options = UpdateCommandOptionsSchema.parse(rawOptions);
   const manager = dependencies.manager ?? new UpdateManager();
   const write = dependencies.write ?? ((text: string) => console.log(text));
-  const check = await manager.check(currentVersion, options.channel);
+  const check = await withMirrorHint(() => manager.check(currentVersion, options.channel));
 
   if (!check.updateAvailable) {
     const result = {
@@ -139,7 +139,7 @@ export async function runUpdate(
     };
   }
 
-  const prepared = await manager.prepareInstall(check);
+  const prepared = await withMirrorHint(() => manager.prepareInstall(check));
   try {
     dependencies.beforeInstall?.();
     installAndVerify(prepared, check, !options.json);
@@ -227,5 +227,21 @@ async function confirmUpdate(prompt: string): Promise<boolean> {
     return /^(?:y|yes)$/i.test(answer.trim());
   } finally {
     interfaceInstance.close();
+  }
+}
+
+const GITHUB_NETWORK_ERROR =
+  /fetch failed|timeout|timed out|abort|econn|enotfound|ehostunreach|network|socket|could not read the cobun github release/i;
+
+async function withMirrorHint<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error);
+    if (!GITHUB_NETWORK_ERROR.test(detail)) throw error;
+    throw new Error(
+      `${detail} If GitHub is slow or unreachable, update the CLI via an npm mirror: npm install --global @cobun-oven/cobun@latest --registry=https://registry.npmmirror.com`,
+      { cause: error },
+    );
   }
 }

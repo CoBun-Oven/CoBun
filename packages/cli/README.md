@@ -25,6 +25,8 @@ a filesystem-checkpoint fallback when Git is unavailable.
 
 ```bash
 npm install --global @cobun-oven/cobun
+# Mainland China mirror (fast npmmirror acceleration):
+# npm install --global @cobun-oven/cobun --registry=https://registry.npmmirror.com
 cobun login
 cd path/to/project
 cobun init

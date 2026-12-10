@@ -32,13 +32,6 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
   margin: 0 auto 14px;
 }
 .approval-jump[hidden], #approvalDiffButton[hidden] { display: none; }
-.approval-panel::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--warning);
-}
 
 .approval-panel-head {
   display: flex;

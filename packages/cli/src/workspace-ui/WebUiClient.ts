@@ -6,6 +6,15 @@ import { bindProjectArchive } from "./WebUiProjectArchive.js";
 import { createPinnedSidebar } from "./WebUiPinnedSidebar.js";
 import { createProviderAuthController } from "./WebUiClientProviderAuth.js";
 import { createForkUi } from "./WebUiForkUi.js";
+import { bindMessageOutline } from "./WebUiMessageOutline.js";
+import {
+  formatToolRowContext,
+  isBatchableToolBlock,
+  isWebSearchToolName,
+  mountStreamingToolCard,
+  renderToolStatusIcon,
+  shouldFoldToolSequence,
+} from "./WebUiToolTimeline.js";
 import { WEB_UI_CLIENT_BROWSER_SCRIPT } from "./browser-preview/BrowserController.js";
 import {
   bindSidebarTooltips,
@@ -72,6 +81,12 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_ATTACHMENTS_SCRIPT,
   WEB_UI_CLIENT_CONTEXT_SCRIPT,
   WEB_UI_CLIENT_THINKING_SCRIPT,
+  `const isWebSearchToolName = ${isWebSearchToolName.toString()};\n`
+  + `const isBatchableToolBlock = ${isBatchableToolBlock.toString()};\n`
+  + `const shouldFoldToolSequence = ${shouldFoldToolSequence.toString()};\n`
+  + `const renderToolStatusIcon = ${renderToolStatusIcon.toString()};\n`
+  + `const formatToolRowContext = ${formatToolRowContext.toString()};\n`
+  + `const mountStreamingToolCard = ${mountStreamingToolCard.toString()};\n`,
   WEB_UI_CLIENT_MESSAGES_SCRIPT,
   WEB_UI_CLIENT_HISTORY_SCRIPT,
   WEB_UI_CLIENT_CAPABILITIES_SCRIPT,
@@ -91,7 +106,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT,
   WEB_UI_CLIENT_PALETTE_SCRIPT,
   WEB_UI_CLIENT_AUTHENTICATION_SCRIPT,
-  `const bindHoverCard = (${bindWorkspaceLocation.toString()}); const wl = byId('workspaceLocation'); if (wl) bindHoverCard(wl); const rs = byId('runtimeStatus'); if (rs) bindHoverCard(rs); (${bindSidebarTooltips.toString()})(byId('sidebar'));`,
+  `const bindHoverCard = (${bindWorkspaceLocation.toString()}); const wl = byId('workspaceLocation'); if (wl) bindHoverCard(wl); const rs = byId('runtimeStatus'); if (rs) bindHoverCard(rs); (${bindSidebarTooltips.toString()})(byId('sidebar')); (${bindMessageOutline.toString()})();`,
   WEB_UI_CLIENT_BROWSER_SCRIPT,
   WEB_UI_CLIENT_SPECIMENS_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT,

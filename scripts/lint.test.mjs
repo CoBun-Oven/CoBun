@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { expect, it } from "./testing/support.mjs";
 
@@ -26,5 +26,10 @@ it("rejects syntax, core rules, and TypeScript-specific diagnostics through the 
     expect(output).toContain("no-non-null-asserted-optional-chain");
   } finally {
     rmSync(directory, { recursive: true, force: true });
+    try {
+      rmdirSync("rag-test-temp");
+    } catch {
+      // Ignore if sibling tests still occupy the shared scratch directory.
+    }
   }
 });

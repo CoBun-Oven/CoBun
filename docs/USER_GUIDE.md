@@ -15,9 +15,17 @@ terminal, and verify the runtime before installing CoBun:
 ```bash
 node --version
 npm --version
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.1.0/cobun-4.1.0.tgz
+npm install --global @cobun-oven/cobun
+# In Mainland China (npmmirror acceleration):
+# npm install --global @cobun-oven/cobun --registry=https://registry.npmmirror.com
 cobun --version
 cobun login
+```
+
+To install directly from a GitHub Release tarball instead of npm:
+
+```bash
+npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.3.0/cobun-oven-cobun-4.3.0.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:
@@ -252,7 +260,7 @@ direct fetching). Both reuse `DEEPSEEK_API_KEY` from the environment or CoBun's
 credential store; `tools.webSearch.deepseekApiKeyEnv` can select another stored
 key name. Successful non-empty search/fetch requests have an estimated charge
 of $0.00075 each, separately recorded in the session budget. See
-[DeepSeek verification and configuration](DEEPSEEK_OPTIMIZATION_2026-11-16.md).
+[DeepSeek adaptation](DEEPSEEK_ADAPTATION.md).
 
 Both official lanes expose a 1,000,000-token advertised context window,
 384,000-token maximum output, JSON, tools, and low/high/max reasoning. CoBun's

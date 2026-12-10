@@ -1250,11 +1250,8 @@ test("reviews earlier messages and keeps slash-command progress in the timeline"
 
   await messageScroll.hover();
   await page.mouse.wheel(0, 420);
-  await expect(page.locator("#jumpEarlier")).toHaveClass(/is-visible/);
-  await page.locator("#jumpEarlier").click();
-  await expect
-    .poll(() => messageScroll.evaluate((element) => element.scrollTop))
-    .toBe(0);
+  await expect(page.locator("#jumpEarlier")).not.toHaveClass(/is-visible/);
+  await expect(page.locator("#jumpBottom")).toHaveClass(/is-visible/);
 
   const composer = page.getByTestId("composer-input");
   await composer.fill("/compact");

@@ -1084,9 +1084,8 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
   function updateMessageNavigation() {
     elements.jumpEarlier.disabled = state.loadingEarlierMessages;
     const overflow = elements.messageScroll.scrollHeight > elements.messageScroll.clientHeight + 8;
-    const awayFromTop = elements.messageScroll.scrollTop > 72;
     const hasEarlierPage = state.earliestMessagePosition > 0;
-    elements.jumpEarlier.classList.toggle('is-visible', hasEarlierPage || (overflow && awayFromTop));
+    elements.jumpEarlier.classList.toggle('is-visible', hasEarlierPage);
     elements.jumpBottom.classList.toggle('is-visible', overflow && !nearBottom());
     syncScrollAffordance(elements.messageScroll);
   }

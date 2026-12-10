@@ -48,4 +48,4 @@ against the compiled binary before signing it.
 
 CoBun does not automatically download, trust, or sign this binary. The
 administrator must still configure the path, digest, signature, key id, and
-trust root described in [HARNESS_AUDIT_1.6.md](../../docs/HARNESS_AUDIT_1.6.md).
+trust root described in [ARCHITECTURE.md](../../docs/ARCHITECTURE.md).

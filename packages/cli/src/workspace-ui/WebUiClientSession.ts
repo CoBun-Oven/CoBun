@@ -1345,7 +1345,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     } else if (event.type === 'tool_proposal') {
       const key = 'tool-' + (payload.toolCallId || payload.toolName || Date.now());
       addActivity((payload.toolName || copy.tool) + ' · ' + copy.running, '', key);
-      setStreamingProgress((payload.toolName || copy.tool) + ' · ' + copy.running, 'running');
       upsertStreamingTool(payload, 'running');
     } else if (event.type === 'file_diff') {
       appendStreamingDiff(payload);
@@ -1363,10 +1362,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     } else if (event.type === 'tool_result') {
       const key = 'tool-' + (payload.toolCallId || payload.toolName || '');
       addActivity((payload.toolName || copy.tool) + ' · ' + (payload.error ? copy.error : copy.done), payload.error ? 'error' : 'success', key);
-      setStreamingProgress(
-        (payload.toolName || copy.tool) + ' · ' + (payload.error ? copy.error : copy.done),
-        payload.error ? 'error' : 'success',
-      );
       upsertStreamingTool(payload, payload.error ? 'error' : 'success');
     } else if (event.type === 'background_task_started') {
       addActivity(payload.taskId + ' · ' + copy.running, '', 'background-' + payload.taskId);

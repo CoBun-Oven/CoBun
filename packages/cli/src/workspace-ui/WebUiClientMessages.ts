@@ -470,31 +470,33 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
   function displayToolName(name) {
     const normalized = String(name || copy.tool).trim();
     if (normalized === 'bash') return 'Shell';
+    if (normalized === 'web_search') return language === 'en' ? 'Web search' : chinese('网页搜索', '網頁搜尋');
+    if (normalized === 'web_fetch') return language === 'en' ? 'Web fetch' : chinese('网页抓取', '網頁擷取');
     if (normalized === 'run_tests') return language === 'en' ? 'Verification' : chinese('验证', '驗證');
     return normalized.replace(/_/g, ' ');
   }
 
   function isBatchableTool(block) {
-    return block
-      && block.type === 'tool'
-      && block.status === 'success'
-      && !block.isError
-      && ['read_file', 'grep', 'glob', 'bash', 'get_background_task_output'].includes(block.name);
+    return isBatchableToolBlock(block);
   }
 
   function createToolBatch(blocks) {
+    const isSearch = blocks.every((block) => isWebSearchToolName(block.name));
     const root = document.createElement('details');
-    root.className = 'tool-batch is-success';
+    root.className = 'tool-batch is-success' + (isSearch ? ' is-search-group' : '');
     const summary = document.createElement('summary');
     summary.className = 'tool-batch-summary';
     const status = document.createElement('span');
     status.className = 'tool-status';
+    status.innerHTML = renderToolStatusIcon(isSearch ? 'web_search' : blocks[0]?.name, false, true);
     const label = document.createElement('strong');
-    label.textContent = copy.toolBatch;
-    const names = [...new Set(blocks.map((block) => displayToolName(block.name)))];
+    label.textContent = isSearch ? displayToolName('web_search') : copy.toolBatch;
+    const names = isSearch
+      ? [...new Set(blocks.map((block) => formatToolRowContext(block)).filter(Boolean))]
+      : [...new Set(blocks.map((block) => displayToolName(block.name)))];
     const context = document.createElement('span');
     context.className = 'tool-context';
-    context.textContent = names.slice(0, 3).join(' · ');
+    context.textContent = names.slice(0, isSearch ? 2 : 3).join(' · ');
     const count = document.createElement('span');
     count.className = 'tool-batch-count';
     count.textContent = '×' + blocks.length;
@@ -507,7 +509,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
     body.className = 'tool-batch-body';
     blocks.forEach((block) => body.append(createToolCard(block)));
     root.append(summary, body);
-    summary.setAttribute('aria-label', copy.toolBatch + ' · ' + blocks.length);
+    summary.setAttribute('aria-label', label.textContent + ' · ' + blocks.length);
     summary.setAttribute('aria-expanded', 'false');
     root.addEventListener('toggle', () => {
       summary.setAttribute('aria-expanded', String(root.open));
@@ -549,54 +551,39 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
   function updateToolCard(root, block) {
     const isError = Boolean(block.isError);
     const isDone = block.status === 'success' || block.type === 'tool_result';
-    root.className = 'tool-card' + (isError ? ' is-error' : isDone ? ' is-success' : '');
+    const isSearch = isWebSearchToolName(block.name);
+    root.className = 'tool-card' + (isSearch ? ' is-search-tool' : '') + (isError ? ' is-error' : isDone ? ' is-success' : '');
     root.dataset.toolId = block.id || '';
+    const status = root.querySelector('.tool-status');
     const label = root.querySelector('.tool-name');
     const context = root.querySelector('.tool-context');
     const outcome = root.querySelector('.tool-outcome');
     const detail = root.querySelector('.tool-detail');
+    if (status) status.innerHTML = renderToolStatusIcon(block.name, isError, isDone);
     label.textContent = displayToolName(block.name);
-    const summaryText = String(block.summary || '').trim();
     const detailText = String(block.detail || '').trim();
-    context.textContent = summaryText || detailText.split('\n', 1)[0] || '';
+    context.textContent = formatToolRowContext(block);
     context.hidden = !context.textContent;
     outcome.textContent = isError ? copy.error : isDone ? copy.done : copy.running;
     detail.textContent = detailText;
     detail.hidden = !detailText;
     root.classList.toggle('has-detail', Boolean(detailText));
-    root.open = Boolean(detailText) && (isError || !isDone);
+    root.open = Boolean(detailText) && (isError || (!isDone && !isSearch));
     const summary = root.querySelector('summary');
     summary.setAttribute('aria-expanded', String(root.open));
-    summary.setAttribute(
-      'aria-label',
-      (block.name || copy.tool) + ' · ' + outcome.textContent,
-    );
+    summary.setAttribute('aria-label', (block.name || copy.tool) + ' · ' + outcome.textContent);
   }
 
   function upsertStreamingTool(payload, status) {
     if (!state.streaming) return;
+    if (state.streaming.progress) state.streaming.progress.hidden = true;
     const id = String(payload.toolCallId || payload.toolName || 'tool');
-    const block = {
-      type: 'tool',
-      id,
-      name: payload.toolName || copy.tool,
-      status,
-      detail: payload.error || payload.detail || payload.explanation || '',
-      summary: payload.display || '',
-      isError: status === 'error',
-    };
+    const block = { type: 'tool', id, name: payload.toolName || copy.tool, status, detail: payload.error || payload.detail || payload.explanation || '', summary: payload.display || '', isError: status === 'error' };
     let card = state.streamingTools.get(id);
-    if (card) {
-      updateToolCard(card, block);
-    } else {
+    if (card) { updateToolCard(card, block); } else {
       card = createToolCard(block);
       state.streamingTools.set(id, card);
-      const textBody = state.streaming.textBody;
-      if (textBody && textBody.parentNode === state.streaming.content) {
-        state.streaming.content.insertBefore(card, textBody);
-      } else {
-        state.streaming.content.append(card);
-      }
+      mountStreamingToolCard(state.streaming, card, block, createToolBatch);
     }
     if (state.stickToBottom) scrollToBottom();
   }
@@ -656,6 +643,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         progress.setAttribute('aria-live', 'polite');
         const indicator = document.createElement('span');
         indicator.className = 'message-progress-indicator';
+        indicator.innerHTML = renderOvenThinkSvg();
         progressLabel = document.createElement('span');
         progressLabel.textContent = copy.thinking;
         progress.append(indicator, progressLabel);
@@ -681,7 +669,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
           sequence.push(blocks[blockIndex + 1]);
           blockIndex += 1;
         }
-        if (sequence.length >= 3) {
+        if (shouldFoldToolSequence(sequence)) {
           content.append(createToolBatch(sequence));
           continue;
         }

@@ -168,6 +168,15 @@ describe("runUpdate", () => {
     expect(result.installed).toBe(false);
     expect(manager.prepared.install).not.toHaveBeenCalled();
   });
+
+  it("suggests an npm mirror when GitHub release checks fail due to network errors", async () => {
+    const manager = createManager(true);
+    manager.check.mockRejectedValueOnce(new Error("fetch failed (ETIMEDOUT)"));
+
+    await expect(
+      runUpdate("0.1.6", { check: true }, { manager, write: vi.fn() }),
+    ).rejects.toThrow("registry.npmmirror.com");
+  });
 });
 
 function createManager(
