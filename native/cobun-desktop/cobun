@@ -2,4 +2,4 @@
 set -eu
 
 contents="$(CDPATH= cd -- "$(dirname "$0")/../../../Applications/CoBun.app/Contents" && pwd)"
-exec "$contents/MacOS/node" "$contents/Resources/runtime/node_modules/cobun/dist/index.js" "$@"
+exec "$contents/MacOS/node" "$contents/Resources/runtime/node_modules/@cobun-oven/cobun/dist/index.js" "$@"
