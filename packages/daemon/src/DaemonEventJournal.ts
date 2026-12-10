@@ -8,7 +8,7 @@ import {
   lstatSync,
   openSync,
   readFileSync,
-  writeFileSync,
+  writeSync,
 } from "node:fs";
 import { readBoundedRegularFileBuffer } from "@cobun-oven/shared";
 import { DaemonEventSchema, type DaemonEvent, type DaemonEventPage } from "./DaemonProtocol.js";
@@ -43,7 +43,7 @@ export function appendJournalEvent(
     throw new Error("Daemon event journal must be a regular file.");
   const fd = openSync(
     path,
-    constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0),
+    constants.O_RDWR | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0),
     0o600,
   );
   try {
@@ -55,7 +55,10 @@ export function appendJournalEvent(
     const line = Buffer.from(JSON.stringify(event) + "\n");
     if (start + line.length > MAX_JOURNAL_BYTES) return undefined;
     if (stat.size !== start) ftruncateSync(fd, start);
-    writeFileSync(fd, line);
+    let written = 0;
+    while (written < line.length) {
+      written += writeSync(fd, line, written, line.length - written, start + written);
+    }
     fsyncSync(fd);
     return start + line.length;
   } finally {

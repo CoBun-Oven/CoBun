@@ -133,6 +133,7 @@ describe("P0 crash recovery, permission boundary, and redacted diagnostics basel
   it("enforces permission denial without mutations and keeps secrets/locks out of backups and doctor snapshots", () => {
     const cwd = mkdtempSync(join(tmpdir(), "cobun-security-baseline-"));
     const restoreDir = mkdtempSync(join(tmpdir(), "cobun-restore-baseline-"));
+    let sessionMgr: SessionManager | undefined;
     try {
       const protectedEnv = join(cwd, ".env");
       writeFileSync(protectedEnv, "API_KEY=sk-cobun-synthetic-test-secret-9999\n");
@@ -162,7 +163,7 @@ describe("P0 crash recovery, permission boundary, and redacted diagnostics basel
         "API_KEY=sk-cobun-synthetic-test-secret-9999\n",
       );
 
-      const sessionMgr = new SessionManager(cwd, ".cobun/sessions", true);
+      sessionMgr = new SessionManager(cwd, ".cobun/sessions", true);
       const session = sessionMgr.startNewSession("deepseek", "deepseek-flash");
       sessionMgr.logEvent("provider_error", {
         detail: "Upstream rejected Bearer sk-cobun-synthetic-test-secret-9999",
@@ -193,6 +194,7 @@ describe("P0 crash recovery, permission boundary, and redacted diagnostics basel
       expect(JSON.stringify(doctor)).not.toContain("sk-cobun-synthetic-test-secret-9999");
       expect(session.id).toBeTruthy();
     } finally {
+      sessionMgr?.releaseOwnership();
       rmSync(cwd, { recursive: true, force: true });
       rmSync(restoreDir, { recursive: true, force: true });
     }

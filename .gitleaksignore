@@ -10,3 +10,8 @@ d6a31685d951b3ee994cd9ab17c4eaf7d8061526:packages/core/src/memory/ProjectMemoryS
 317c790c812e23daec4ed1c9fd107a95d058fe94:packages/shared/src/redaction.test.ts:private-key:23
 1300d1b5bdd63810a1e45f7201baa00eb2b0b62e:packages/config/src/Credentials.test.ts:generic-api-key:27
 1300d1b5bdd63810a1e45f7201baa00eb2b0b62e:packages/shared/src/redaction.test.ts:private-key:21
+e044fe4d44dbe60150567215e019d14a6f9c46a1:packages/cli/src/runtime/SessionTranscriptExport.test.ts:generic-api-key:25
+655347222ea35aa9acc4b416da1257957b545a26:packages/cli/src/runtime/CrashRecoveryBaseline.test.ts:generic-api-key:138
+655347222ea35aa9acc4b416da1257957b545a26:packages/cli/src/runtime/CrashRecoveryBaseline.test.ts:generic-api-key:145
+655347222ea35aa9acc4b416da1257957b545a26:packages/cli/src/runtime/CrashRecoveryBaseline.test.ts:generic-api-key:162
+655347222ea35aa9acc4b416da1257957b545a26:packages/cli/src/runtime/CrashRecoveryBaseline.test.ts:generic-api-key:175

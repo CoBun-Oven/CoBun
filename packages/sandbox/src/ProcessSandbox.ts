@@ -1,6 +1,7 @@
+import { execFileSync } from "child_process";
 import { createHash, createPublicKey, verify as verifySignature } from "crypto";
 import { accessSync, constants, existsSync, lstatSync, readFileSync } from "fs";
-import { delimiter, dirname, join, resolve, win32 } from "path";
+import { dirname, posix, resolve, win32 } from "path";
 import { z } from "zod";
 import { resolveSafePath } from "@cobun-oven/shared";
 import { createMacOsSeatbeltProfile } from "./MacOsSeatbeltPolicy.js";
@@ -96,20 +97,25 @@ export function detectProcessSandbox(
     };
   }
   if (platform === "linux") {
-    const bubblewrap = resolveExecutableOnPath(
+    const bubblewrapPath = resolveExecutableOnPath(
       environment.COBUN_BWRAP_PATH ?? "bwrap",
       environment,
       pathExists,
       customPathExists,
+      platform,
     );
+    const bubblewrapUsable = bubblewrapPath
+      ? (customPathExists || process.platform !== "linux" || canRunBubblewrap(bubblewrapPath))
+      : false;
     const firejail = resolveExecutableOnPath(
       environment.COBUN_FIREJAIL_PATH ?? "firejail",
       environment,
       pathExists,
       customPathExists,
+      platform,
     );
     const backends: ProcessSandboxBackend[] = [];
-    if (bubblewrap) backends.push("linux-bubblewrap");
+    if (bubblewrapUsable) backends.push("linux-bubblewrap");
     if (firejail) backends.push("linux-firejail");
     if (backends.length === 0) backends.push("none");
     return {
@@ -119,7 +125,11 @@ export function detectProcessSandbox(
       native: backends[0] !== "none",
       networkIsolation: backends[0] !== "none",
       ...(backends[0] === "none"
-        ? { reason: "Neither bubblewrap nor firejail is installed." }
+        ? {
+          reason: bubblewrapPath && !bubblewrapUsable
+            ? "bubblewrap is installed but blocked by host user-namespace policy."
+            : "Neither bubblewrap nor firejail is installed.",
+        }
         : {}),
     };
   }
@@ -236,6 +246,7 @@ export function sandboxInvocation(
       effectiveEnvironment,
       pathExists,
       customPathExists,
+      capabilities.platform,
     ) ?? effectiveEnvironment.COBUN_BWRAP_PATH ?? "bwrap";
     return {
       file: executable,
@@ -283,6 +294,7 @@ export function sandboxInvocation(
     effectiveEnvironment,
     pathExists,
     customPathExists,
+    capabilities.platform,
   ) ?? effectiveEnvironment.COBUN_FIREJAIL_PATH ?? "firejail";
   return {
     file: executable,
@@ -314,22 +326,44 @@ function isExecutablePath(
   }
 }
 
+const bubblewrapProbeCache = new Map<string, boolean>();
+
+function canRunBubblewrap(executable: string): boolean {
+  const cached = bubblewrapProbeCache.get(executable);
+  if (cached !== undefined) return cached;
+  let usable: boolean;
+  try {
+    execFileSync(executable, ["--ro-bind", "/", "/", "--", "/bin/true"], {
+      stdio: "ignore",
+      timeout: 1_500,
+    });
+    usable = true;
+  } catch {
+    usable = false;
+  }
+  bubblewrapProbeCache.set(executable, usable);
+  return usable;
+}
+
 function resolveExecutableOnPath(
   command: string,
   environment: NodeJS.ProcessEnv,
   pathExists: (path: string) => boolean,
   customPathExists: boolean,
+  platform: NodeJS.Platform = process.platform,
 ): string | undefined {
   if (!command) return undefined;
   if (command.includes("/") || command.includes("\\")) {
     return isExecutablePath(command, pathExists, customPathExists) ? command : undefined;
   }
+  const pathDelimiter = platform === "win32" ? ";" : ":";
+  const joinPath = platform === "win32" ? win32.join : posix.join;
   const pathEntries = (environment.PATH ?? "")
-    .split(delimiter)
+    .split(pathDelimiter)
     .map((entry) => entry.trim())
     .filter(Boolean);
   for (const directory of pathEntries) {
-    const candidate = join(directory, command);
+    const candidate = joinPath(directory, command);
     if (isExecutablePath(candidate, pathExists, customPathExists)) return candidate;
   }
   return undefined;
@@ -547,7 +581,7 @@ function createBubblewrapArgs(
   ];
   if (network === "deny") args.push("--unshare-net");
   for (const root of runtimeReadOnlyRoots(invocation.file)) {
-    args.push("--ro-bind", root, root);
+    args.push("--ro-bind-try", root, root);
   }
   for (const root of readOnlyRoots) args.push("--ro-bind", root, root);
   for (const root of writableRoots) args.push("--bind", root, root);
@@ -574,7 +608,17 @@ function createFirejailArgs(
 
 function runtimeReadOnlyRoots(command: string): string[] {
   const roots = [dirname(resolve(command))];
-  for (const root of ["/usr", "/bin", "/lib", "/lib64", "/etc"]) {
+  const nodeDir = dirname(resolve(process.execPath));
+  if (!roots.includes(nodeDir)) roots.push(nodeDir);
+  const nodeParent = dirname(nodeDir);
+  if (
+    nodeParent
+    && !["/", "/usr", "/opt", "/home", "/Users"].includes(nodeParent)
+    && !roots.includes(nodeParent)
+  ) {
+    roots.push(nodeParent);
+  }
+  for (const root of ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"]) {
     if (!roots.includes(root)) roots.push(root);
   }
   return roots;
