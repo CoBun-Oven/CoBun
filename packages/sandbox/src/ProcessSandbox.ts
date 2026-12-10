@@ -3,7 +3,7 @@ import { createHash, createPublicKey, verify as verifySignature } from "crypto";
 import { accessSync, constants, existsSync, lstatSync, readFileSync } from "fs";
 import { dirname, posix, resolve, win32 } from "path";
 import { z } from "zod";
-import { resolveSafePath } from "@cobun-oven/shared";
+import { HIDDEN_CHILD_PROCESS_OPTIONS, resolveSafePath } from "@cobun-oven/shared";
 import { createMacOsSeatbeltProfile } from "./MacOsSeatbeltPolicy.js";
 
 /** Process-level isolation policy. `required` never silently degrades. */
@@ -334,6 +334,7 @@ function canRunBubblewrap(executable: string): boolean {
   let usable: boolean;
   try {
     execFileSync(executable, ["--ro-bind", "/", "/", "--", "/bin/true"], {
+      ...HIDDEN_CHILD_PROCESS_OPTIONS,
       stdio: "ignore",
       timeout: 1_500,
     });
@@ -573,7 +574,6 @@ function createBubblewrapArgs(
 ): string[] {
   const args = [
     "--die-with-parent",
-    "--new-session",
     "--proc",
     "/proc",
     "--dev",

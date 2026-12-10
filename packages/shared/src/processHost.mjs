@@ -25,23 +25,8 @@ function stop() {
   }
   // Our own group ID cannot be reused while this host is alive. Keep the grace timer
   // alive even if the direct worker exits and its descendants have closed their pipes.
-  // Also signal the worker directly in case a sandbox wrapper (e.g. bwrap --new-session)
-  // placed itself in a new session outside our process group.
-  try {
-    worker.kill("SIGTERM");
-  } catch { /* already exited */ }
-  try {
-    process.kill(-process.pid, "SIGTERM");
-  } catch { /* already exited */ }
-  setTimeout(() => {
-    try {
-      worker.kill("SIGKILL");
-    } catch { /* already exited */ }
-    try {
-      process.kill(-process.pid, "SIGKILL");
-    } catch { /* already exited */ }
-    process.exit(1);
-  }, graceMs);
+  process.kill(-process.pid, "SIGTERM");
+  setTimeout(() => process.kill(-process.pid, "SIGKILL"), graceMs);
 }
 
 if (!file || !process.connected) process.exit(1);
