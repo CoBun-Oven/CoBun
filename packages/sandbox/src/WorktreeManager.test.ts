@@ -244,6 +244,19 @@ describe("WorktreeManager Tests", () => {
     manager.discardWorktree(second);
     manager.discardWorktree(integration);
   });
+
+  it("excludes .cobun runtime artifacts when committing and merging worktree changes", () => {
+    initializeRepository(cwd);
+    const manager = new WorktreeManager(cwd);
+    const session = manager.createWorktree("exclude-cobun", { snapshotWorkingTree: true });
+    fs.mkdirSync(path.join(session.path, ".cobun"), { recursive: true });
+    fs.writeFileSync(path.join(session.path, ".cobun", "state.json"), '{"secret":1}', "utf8");
+    fs.writeFileSync(path.join(session.path, "feature.txt"), "kept", "utf8");
+
+    expect(manager.mergeAndCleanup(session).success).toBe(true);
+    expect(fs.readFileSync(path.join(cwd, "feature.txt"), "utf8")).toBe("kept");
+    expect(fs.existsSync(path.join(cwd, ".cobun", "state.json"))).toBe(false);
+  });
 });
 
 function initializeRepository(cwd: string): void {

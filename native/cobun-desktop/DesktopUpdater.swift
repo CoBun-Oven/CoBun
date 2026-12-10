@@ -53,11 +53,32 @@ final class DesktopUpdater {
         }
     }
 
+    private func terminateChild(waitSync: Bool) {
+        guard let child, child.isRunning else { return }
+        let pid = child.processIdentifier
+        child.terminate()
+        if waitSync {
+            let deadline = Date().addingTimeInterval(0.6)
+            while child.isRunning && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            if child.isRunning {
+                kill(pid, SIGKILL)
+            }
+        } else {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.5) {
+                if child.isRunning {
+                    kill(pid, SIGKILL)
+                }
+            }
+        }
+    }
+
     func stop() {
         scheduledCheck?.cancel()
         scheduledCheck = nil
         operation?.cancel()
-        if let child, child.isRunning { child.terminate() }
+        terminateChild(waitSync: true)
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -71,7 +92,7 @@ final class DesktopUpdater {
             scheduledCheck = nil
             if backgroundOperation {
                 operation?.cancel()
-                if let child, child.isRunning { child.terminate() }
+                terminateChild(waitSync: false)
             }
         }
         publish()
@@ -98,7 +119,8 @@ final class DesktopUpdater {
     private func check(download: Bool, background: Bool = false) {
         guard operation == nil else { return }
         let previousPhase = phase
-        phase = download ? .downloading : .checking
+        let alreadyKnownAvailable = previousPhase == .available && download
+        phase = alreadyKnownAvailable ? .downloading : .checking
         backgroundOperation = background
         publish()
         operation = Task {
@@ -113,11 +135,23 @@ final class DesktopUpdater {
             }
             do {
                 try Task.checkCancellation()
-                let result = try await query(download: download)
+                var result = try await query(download: alreadyKnownAvailable)
                 try Task.checkCancellation()
                 guard result.check.installation == "desktop" else { throw CocoaError(.fileReadCorruptFile) }
-                if result.check.updateAvailable && download && result.installerPath == nil {
-                    throw CocoaError(.fileNoSuchFile)
+                if result.check.updateAvailable && download && !alreadyKnownAvailable {
+                    update = result
+                    phase = .downloading
+                    publish()
+                    result = try await query(download: true)
+                    try Task.checkCancellation()
+                    guard result.check.installation == "desktop" else { throw CocoaError(.fileReadCorruptFile) }
+                }
+                if result.check.updateAvailable && download {
+                    guard result.installerPath != nil,
+                          let digest = result.check.downloadSha256,
+                          !digest.isEmpty else {
+                        throw CocoaError(.fileNoSuchFile)
+                    }
                 }
                 update = result
                 if result.check.updateAvailable {
@@ -127,7 +161,7 @@ final class DesktopUpdater {
                     phase = .current
                 }
             } catch {
-                phase = Task.isCancelled ? previousPhase : .failed
+                phase = (Task.isCancelled || background) ? previousPhase : .failed
             }
         }
     }

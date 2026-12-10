@@ -15,7 +15,7 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   width: min(var(--composer-width), calc(100% - 32px));
   margin: 0 auto;
   padding: 0 16px calc(12px + env(safe-area-inset-bottom));
-  z-index: 10;
+  z-index: 14;
 }
 
 .composer-anchor {
@@ -134,7 +134,7 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 }
 
 .slash-command-heading {
-  padding: 9px 11px 7px;
+  padding: 6px 10px 5px;
   border-bottom: 1px solid var(--border);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -146,23 +146,23 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 }
 
 .slash-command-results {
-  max-height: min(318px, 46vh);
+  max-height: min(300px, 44vh);
   overflow-y: auto;
-  padding: 5px;
+  padding: 4px;
 }
 
 .slash-command-option {
   width: 100%;
-  min-height: 45px;
+  min-height: 30px;
   display: grid;
   grid-template-columns: minmax(145px, 0.38fr) minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
-  padding: 6px 9px;
+  gap: 10px;
+  padding: 4px 9px;
   color: var(--ink);
   background: transparent;
   border: 0;
-  border-radius: 9px;
+  border-radius: 7px;
   text-align: left;
 }
 
@@ -227,7 +227,9 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 @media (max-width: 620px) {
   .slash-command-option {
     grid-template-columns: 1fr;
+    min-height: 36px;
     gap: 2px;
+    padding: 5px 9px;
   }
 }
 

@@ -275,6 +275,7 @@ describe("DaemonServer", () => {
     );
     roots.push(root, workspace);
     const store = new DaemonStore(join(root, "state"));
+    let cleanedUp = false;
     server = new DaemonServer({
       store,
       tokenStore: new DaemonTokenStore(join(root, "token")),
@@ -285,6 +286,8 @@ describe("DaemonServer", () => {
             if (signal.aborted) return resolve();
             signal.addEventListener("abort", () => resolve(), { once: true });
           });
+          await new Promise(resolve => setTimeout(resolve, 50));
+          cleanedUp = true;
           return { state: "aborted", error: "shutdown" };
         },
       },
@@ -311,7 +314,7 @@ describe("DaemonServer", () => {
       .id;
     await new Promise((resolve) => setTimeout(resolve, 20));
     await server.stop();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(cleanedUp).toBe(true);
     expect(store.getTask(taskId)).toMatchObject({
       state: "aborted",
       eventCount: 1,

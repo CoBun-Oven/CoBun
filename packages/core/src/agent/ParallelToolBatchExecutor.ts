@@ -143,6 +143,7 @@ export async function executeParallelToolBatch(
       offset < prepared.length;
       offset += MAX_PARALLEL_TOOL_CALLS
     ) {
+      if (options.abortSignal?.aborted) break;
       const chunk = prepared.slice(offset, offset + MAX_PARALLEL_TOOL_CALLS);
       blocks.push(
         ...(await Promise.all(

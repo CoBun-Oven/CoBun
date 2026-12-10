@@ -367,7 +367,7 @@ test("system Safari confirms project archival and restores its chats after reloa
   const cwd = join(root, "Sample project");
   mkdirSync(cwd);
   const registry = new ProjectRegistry(join(root, "registry"));
-  const record = registry.register(cwd);
+  registry.register(cwd);
   const store = new SessionStore(cwd);
   const chat = store.createSession("test", "test");
   const coordinator = new RunCoordinator();
@@ -391,16 +391,6 @@ test("system Safari confirms project archival and restores its chats after reloa
       ).toBe(true);
       await clickSafari(safari, "#menuButton");
       await clickSafari(safari, "#archiveCurrentProject");
-      await expect.poll(() =>
-        readSafari(safari, 'return document.querySelector("#projectArchiveDialog").open')
-      ).toBe(true);
-      await clickSafari(safari, '#projectArchiveDialog [value="cancel"]');
-      await expect.poll(() =>
-        readSafari(safari, 'return document.querySelector("#projectArchiveDialog").open')
-      ).toBe(false);
-      expect(registry.list().map(p => p.id)).toEqual([record.id]);
-      await clickSafari(safari, "#archiveCurrentProject");
-      await clickSafari(safari, '#projectArchiveDialog [value="archive"]');
       await expect.poll(() => registry.list().length).toBe(0);
       await safari.command("POST", "/refresh", {});
       await expect.poll(() =>

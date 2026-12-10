@@ -9,10 +9,10 @@ import {
 import { mkdtempSync, promises as fsPromises, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { BM25Store } from "./BM25.js";
-import { HybridSearch } from "./HybridSearch.js";
-import { JSVectorStore, type Document } from "./VectorStore.js";
-import { SymbolIndexer } from "./SymbolIndexer.js";
+import { BM25Store } from "./retrieval/BM25.js";
+import { HybridSearch } from "./retrieval/HybridSearch.js";
+import { JSVectorStore, type Document } from "./retrieval/VectorStore.js";
+import { SymbolIndexer } from "./indexing/SymbolIndexer.js";
 import { getCoBunCachePath } from "./cachePaths.js";
 
 function document(id: string, text: string): Document {
@@ -113,6 +113,35 @@ describe("Retrieval cache recovery", () => {
     ).toHaveLength(1);
   });
 
+  it("does not mark a newer open batch as persisted when an older commit finishes", async () => {
+    const search = new HybridSearch(workspace);
+    await search.load();
+    search.beginBatch();
+    await search.addDocuments([document("first", "first landmark")]);
+    let release!: () => void;
+    const barrier = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const save = JSVectorStore.prototype.save;
+    vi.spyOn(JSVectorStore.prototype, "save").mockImplementationOnce(
+      async function(this: JSVectorStore) {
+        await save.call(this);
+        await barrier;
+      },
+    );
+    const first = search.commitBatch();
+    try {
+      search.beginBatch();
+      await search.addDocuments([document("second", "second landmark")]);
+    } finally {
+      release();
+      await first;
+    }
+    await search.commitBatch();
+    expect((await new HybridSearch(workspace).search("second", lexicalOnly)).map(doc => doc.id))
+      .toContain("second");
+  });
+
   it("waits for both cache writers before exposing a failed batch", async () => {
     let finishVectorSave!: () => void;
     const pendingVectorSave = new Promise<void>((resolve) => {
@@ -148,7 +177,7 @@ describe("Retrieval cache recovery", () => {
     expect(settled).toBe(true);
   });
 
-  it.each(["vector_store.json", "bm25_store.json"])(
+  it.each(["vector_store.json", "bm25_store.json", "index-current"])(
     "does not advance file freshness when %s cannot be committed",
     async (failedCache) => {
       writeFileSync(
@@ -178,6 +207,7 @@ describe("Retrieval cache recovery", () => {
         });
 
       await indexer.index();
+      expect(getCoBunCachePath(workspace, "symbols.json")).toBe(symbolsPath);
       const failedSymbols = readFileSync(symbolsPath, "utf8");
       rename.mockRestore();
       await indexer.index();

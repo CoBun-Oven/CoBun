@@ -68,9 +68,11 @@ events, and sessions.
 
 User and project data live under `~/.cobun` and `.cobun`, respectively.
 
-### Chat & Task Dual-Mode Workspace
+### Chat & Task Dual-Mode Workspace & Built-in AI Browser
 
-Run `cobun webui` (or `cobun webui --chat`) for a synchronized browser workspace alongside the terminal UI, or use the macOS Desktop app. Switch instantly in place between **Chat** (lightweight conversation with live web search enabled by default when supported) and **Task** (full project engineering runtime with Changes, Verification, Run telemetry, and an embedded smart browser workbench).
+Run `cobun webui` (or `cobun webui --chat`) for a synchronized browser workspace alongside the terminal UI, or use the macOS Desktop app (`CoBun.app`). Switch instantly in place between **Chat** (lightweight conversation with live web search enabled by default when supported) and **Task** (full project engineering runtime with `Changes`, `Verify`, `Run` telemetry, and an embedded smart browser workbench).
+
+On macOS 14+, the bundled **CoBun Browser** (`CoBun Browser.app` and the Desktop split view) gives the active chat opt-in, revocable automation across Shadow DOM and same-origin iframes—including Set-of-Mark annotations, visual element picking with localhost React/Vue/Svelte source attribution, an inline Console & Network diagnostics drawer with 1-click **Fix with CoBun**, multi-tab browsing, Find (`⌘F`), and responsive viewport presets.
 
 ## One runtime, four ways to work
 
@@ -99,13 +101,17 @@ On macOS, [CoBun for Safari](editors/safari/README.md) can draft a form from the
 
 ### Context stays deliberate and cache-aligned
 
-CoBun combines repository maps, symbols, references, BM25 and vector retrieval,
-selected files, project instructions, and opt-in memory into a bounded context
-pack. It keeps prompt prefixes byte-stable (`PromptCacheSlab`), canonicalizes
-and sorts tool catalogs deterministically (`CanonicalRequest`), and appends
-mid-turn plan or goal updates as tail deltas rather than mutating earlier turns.
-Provider transports apply Anthropic 4-breakpoint caching across system
-instructions, tool schemas, and rolling conversation history, OpenAI
+CoBun combines PageRank landmark repository maps, symbols, references, BM25 and
+vector retrieval, selected files, project instructions, and opt-in memory into a
+bounded context pack. Index publication tracks explicit freshness states
+(`ready`, `unchanged`, `stale`, `unavailable`) with abortable write-lock waiting
+and exponential retry backoff—surfacing staleness clearly in `/status`,
+`cobun doctor`, and the Web UI rather than silently answering from outdated
+snapshots. It keeps prompt prefixes byte-stable (`PromptCacheSlab`),
+canonicalizes and sorts tool catalogs deterministically (`CanonicalRequest`),
+and appends mid-turn plan or goal updates as tail deltas rather than mutating
+earlier turns. Provider transports apply Anthropic 4-breakpoint caching across
+system instructions, tool schemas, and rolling conversation history, OpenAI
 `prompt_cache_key` routing, and DeepSeek `user_id` isolation out of the box.
 
 ### Changes stay reviewable
@@ -158,9 +164,13 @@ preserving the project conversation and task state.
 ## Projects, Skills, and workflows
 
 One CoBun project maps to one codebase folder and can contain multiple
-independent chats. The Web UI can switch projects, resume or archive
-conversations, and launch an isolated local runtime without flashing an extra
-terminal window on Windows.
+independent chats. The Web UI and Desktop app support pinning projects (with
+their chats) and individual chats in Task mode, instant reversible project and
+chat archiving with unified **Settings → Archived** recovery, conversation
+**Fork** (message-level slice forking, sidebar menu `Fork (F)`, and a clickable
+`Forked from` header badge to return to the parent chat), persistent sidebar and
+workbench widths across projects, and isolated local runtime launching without
+flashing an extra terminal window on Windows.
 
 Reusable expertise belongs in a Skill. Repeatable, user-triggered procedures
 belong in a workflow or custom slash command:
@@ -200,6 +210,11 @@ The same operation is available inside a chat as
 and continue through normal permission and verification controls.
 
 ## Providers
+
+Configure providers either with `cobun login` in the terminal or directly inside
+the Web UI / Desktop app under **Settings → Models & Reasoning → API Keys**
+(backed by OS-level `CredentialsManager`, automatic model discovery, and instant
+live switching—never exposing plaintext secrets).
 
 For an OpenAI-compatible service, enter its exact base URL, including `/v1`
 when required. CoBun does not guess URL suffixes. Authenticated provider
@@ -332,6 +347,7 @@ Upgrading from 1.x? Start with [the 2.0 migration guide](docs/UPGRADING_2.0.md).
 | find an exact CLI option                 | `cobun --help` or `cobun <command> --help`                                             |
 | understand security or report an issue   | [Security policy](SECURITY.md)                                                         |
 | review user-visible changes              | [Changelog](CHANGELOG.md)                                                              |
+| inspect measured retrieval benchmarks    | [Retrieval performance baseline](docs/PERFORMANCE_BASELINE_2026-12-10.md)              |
 | review the 0.9 harness maturity boundary | [Harness maturity audit](docs/HARNESS_AUDIT_0.9.md)                                    |
 | understand usage and redistribution      | [Apache License 2.0](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md)        |
 | contribute or understand internals       | [Documentation index](docs/README.md) and [maintainer guide](docs/MAINTAINER_GUIDE.md) |
@@ -341,13 +357,14 @@ Upgrading from 1.x? Start with [the 2.0 migration guide](docs/UPGRADING_2.0.md).
 
 CoBun keeps interfaces, runtime policy, state, and provider protocols separate:
 
-| Layer            | Packages                                      | Owns                                                             |
-| ---------------- | --------------------------------------------- | ---------------------------------------------------------------- |
-| Interfaces       | `cli`, `tui`, `editors/vscode`                | commands, TUI, Web UI, LSP, editor integration                   |
-| Agent runtime    | `core`, `context-engine`                      | planning, execution, memory, compaction, retrieval, verification |
-| Models and tools | `model-providers`, `tools`, `mcp`             | providers, built-in tools, background processes, connected tools |
-| Trust and state  | `permissions`, `sandbox`, `session`, `config` | approvals, isolation, checkpoints, recovery, credentials, policy |
-| Foundations      | `shared`                                      | paths, redaction, IDs, tokens, and bounded utilities             |
+| Layer            | Packages                                      | Owns                                                                           |
+| ---------------- | --------------------------------------------- | ------------------------------------------------------------------------------ |
+| Interfaces       | `cli`, `tui`, `editors/`, `native/`           | commands, TUI, Web UI, LSP, editor integration                                 |
+| Agent runtime    | `core`, `context-engine`, `chat`              | planning, execution, memory, compaction, retrieval, verification               |
+| Models and tools | `model-providers`, `tools`, `mcp`             | providers, built-in tools, background processes, connected tools               |
+| External agents  | `acp`, `daemon`                               | external agent sessions and cross-process task control                         |
+| Trust and state  | `permissions`, `sandbox`, `session`, `config` | approvals, isolation, checkpoints, recovery, credentials, policy               |
+| Foundations      | `shared`, `workspace`                         | paths, redaction, bounded reads, project discovery and verification candidates |
 
 Generated `dist`, `coverage`, `test-results`, `node_modules`, scratch
 workspaces, and runtime `.cobun` data are not source ownership boundaries. See

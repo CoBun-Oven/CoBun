@@ -46,7 +46,12 @@ export async function* runAgentModelRequest(
     // A single synchronous reserve closes the gap between concurrent admissions.
     ledger.reserve(Math.min(remaining, reservedCost), budgetLimit);
     reservedCost = Math.min(remaining, reservedCost);
-    publishCost(0);
+    try {
+      publishCost(0);
+    } catch (error) {
+      ledger.release(reservedCost);
+      throw error;
+    }
   }
 
   let usage: TokenUsage | undefined;

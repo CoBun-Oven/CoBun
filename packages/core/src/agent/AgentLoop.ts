@@ -1,3 +1,4 @@
+import { RunVerificationState } from "../verification/RunVerificationState.js";
 import { runAgentModelRequest } from "./AgentModelRequest.js";
 import { AgentToolCatalog } from "./AgentToolCatalog.js";
 import { SessionUsageLedger } from "./SessionUsageLedger.js";
@@ -36,8 +37,6 @@ import {
   isProviderError,
   ModelProvider,
   type ModelChatInput,
-  modelImageTokenEstimator,
-  projectModelInputTokens,
   ModelApiFormat,
   CoBunMessage,
   CoBunContentBlock,
@@ -70,12 +69,21 @@ import { AgentInputQueueController } from "./AgentInputQueueController.js";
 import { AgentRunLifecycle } from "./AgentRunLifecycle.js";
 import { AgentState, createInitialState } from "./AgentState.js";
 import { LoopProgressGuard } from "./LoopProgressGuard.js";
-import { countRepairAttemptsForCurrentTask } from "./RepairBudget.js";
+import { countRepairAttemptsForCurrentTask } from "../verification/RepairBudget.js";
 import { z } from "zod";
-import { MessageBuilder, isTaskInstructionMessage } from "./MessageBuilder.js";
+import {
+  appendToolVisualObservation,
+  collectToolVisualAttachments,
+  formatVerificationDetail,
+  isTaskInstructionMessage,
+  MessageBuilder,
+  sanitizeVisualObservationsForModel,
+  type ToolVisualAttachment,
+} from "./MessageBuilder.js";
 import { PromptCacheSlab, PromptCacheSlabBuilder } from "./PromptCacheSlab.js";
 import { StepRunner } from "./StepRunner.js";
 import { Planner } from "./Planner.js";
+import { getTurnRoutingContext } from "./TurnRoutingContext.js";
 import { classifyTaskComplexity, routeModel } from "./ModelRouter.js";
 import {
   ProjectMemoryStore,
@@ -102,15 +110,19 @@ import {
 } from "@cobun-oven/shared";
 import { VerificationContractManager } from "../verification/VerificationContractManager.js";
 import {
-  buildSemanticCompactionSummary,
-  compactHistoryMessages,
-  estimateHistoryTokens,
   isContextWindowError,
   isOutputTokenLimitError,
-  resolveContextWindowStatus,
   type ContextWindowStatus,
-  type HistoryCompactionStats,
 } from "./ContextWindowManager.js";
+import {
+  enforceRequestContextBudget,
+  executeHistoryCompaction,
+  formatAutomaticCompactionNotice,
+  resolveLoopContextWindowStatus,
+  type HistoryBudgetControllerContext,
+  type HistoryCompactionResult,
+} from "./HistoryBudgetController.js";
+export type { HistoryCompactionResult } from "./HistoryBudgetController.js";
 import { buildAuditDiff, isFileMutationTool, sha256 } from "./AgentAudit.js";
 import {
   captureWorkspaceMutationSnapshot,
@@ -131,7 +143,7 @@ import {
   parseXMLToolCalls,
 } from "./AgentToolProtocol.js";
 import { executeProjectCommand, type ProjectCommand } from "./ProjectCommandExecutor.js";
-import { verifyEditedFile } from "./PostEditVerifier.js";
+import { verifyEditedFile } from "../verification/PostEditVerifier.js";
 import { resolveScheduledModelPrice } from "./ModelPricing.js";
 import { McpRuntimeManager } from "./McpRuntimeManager.js";
 import type { MCPInteractionHandlers } from "@cobun-oven/mcp";
@@ -157,8 +169,6 @@ import { executeParallelToolBatch, summarizeToolArguments } from "./ParallelTool
 const DEEPSEEK_CACHE_DEGRADED_HIT_RATE = 0.85;
 const DEEPSEEK_VERBOSE_CACHE_ENV = "COBUN_DEEPSEEK_VERBOSE_CACHE";
 import { reviewEditTransaction, EDIT_FILE_MAX_BYTES } from "./EditReviewTransaction.js";
-
-export interface HistoryCompactionResult extends ContextWindowStatus, HistoryCompactionStats {}
 
 function waitForAgentRetry(
   delayMs: number,
@@ -385,9 +395,7 @@ export class AgentLoop {
     code: AgentLoopFailureCode;
     message: string;
   } | null = null;
-  private verificationStatus: "not_run" | "passed" | "failed" = "not_run";
-  private workspaceMutationRevision = 0;
-  private verifiedMutationRevision = -1;
+  private verification = new RunVerificationState();
   private sessionReviewCache: { expiresAt: number; value: SessionReviewSnapshot } | undefined;
   private userId: string;
   private readonly projectMemoryStore: ProjectMemoryStore;
@@ -428,21 +436,12 @@ export class AgentLoop {
     );
   }
 
-  private recordVerificationResult(passed: boolean): void {
-    this.verificationStatus = passed ? "passed" : "failed";
-    this.verifiedMutationRevision = passed
-      ? this.workspaceMutationRevision
-      : -1;
-  }
-
   private registerWorkspaceMutation(
     paths: string[],
     source: string,
     delta?: WorkspaceMutationDelta,
   ): void {
-    this.workspaceMutationRevision += 1;
-    this.verificationStatus = "not_run";
-    this.verifiedMutationRevision = -1;
+    this.verification.invalidate();
 
     if (delta) {
       for (const filePath of paths) {
@@ -461,26 +460,8 @@ export class AgentLoop {
     this.sessionManager.logEvent("workspace_mutation_detected", {
       source,
       paths,
-      revision: this.workspaceMutationRevision,
+      revision: this.verification.revision,
     });
-  }
-
-  private hasCurrentVerification(): boolean {
-    return (
-      this.verificationStatus === "passed"
-      && this.verifiedMutationRevision === this.workspaceMutationRevision
-    );
-  }
-
-  private verificationFailureMessage(): string {
-    return this.verificationStatus === "failed"
-      ? "The final verification check failed."
-      : "Modified files were not verified before completion.";
-  }
-
-  private verificationSummary(): "passed" | "failed" | "not run" {
-    if (this.hasCurrentVerification()) return "passed";
-    return this.verificationStatus === "failed" ? "failed" : "not run";
   }
 
   public static initialize(
@@ -532,7 +513,7 @@ export class AgentLoop {
   }
 
   public abort(mode: "prompt" | "immediate" = "prompt"): void {
-    this.runLifecycle.abort();
+    if (mode === "immediate") this.runLifecycle.abort();
     this.interruptMode = mode === "immediate" ? "abort" : "prompt";
     this.abortController?.abort();
   }
@@ -736,7 +717,7 @@ export class AgentLoop {
       });
       if (!subagentStopHooks.ok && outcome.status === "completed") {
         outcome = this.createFailedOutcome(
-          this.verificationSummary() === "failed" ? "verification_failed" : "execution_error",
+          this.verification.status === "failed" ? "verification_failed" : "execution_error",
           subagentStopHooks.output || "A blocking subagent-stop hook failed.",
         );
       }
@@ -748,7 +729,7 @@ export class AgentLoop {
     });
     if (!stopHooks.ok && outcome.status === "completed") {
       outcome = this.createFailedOutcome(
-        this.verificationSummary() === "failed" ? "verification_failed" : "execution_error",
+        this.verification.status === "failed" ? "verification_failed" : "execution_error",
         stopHooks.output || "A blocking stop hook failed.",
       );
     }
@@ -780,9 +761,7 @@ export class AgentLoop {
     this.approvedToolScopes.clear();
     this.terminalFailure = null;
     this.finalResponseOnlyReason = this.pendingTerminalCompletionReason();
-    this.verificationStatus = "not_run";
-    this.workspaceMutationRevision = 0;
-    this.verifiedMutationRevision = -1;
+    this.verification = new RunVerificationState();
     this.sessionManager.setStatus("active");
     this.sessionManager.setRunState("running", "initializing", {
       attempt: this.state.attemptCount,
@@ -986,7 +965,7 @@ export class AgentLoop {
         } else {
           try {
             const indexer = new SymbolIndexer(this.cwd);
-            const indexPath = indexer.indexPath;
+            const indexPath = indexer.getIndexPath();
             if (fs.existsSync(indexPath)) {
               const stat = fs.statSync(indexPath);
               if (
@@ -1010,89 +989,25 @@ export class AgentLoop {
           this.cachedRepoMapTextForRun = repoMapText;
         }
 
-        // 1. Dynamic routing selection
-        // Explore vs. Write/Repair phase detection
-        let nextModel = this.options?.modelOverride || this.config.models.default;
-
-        // Verification repair turns require the quality lane (V4 Pro by default).
-        const isRepairTurn = this.state.history.length > 0
-          && this.state.history[this.state.history.length - 1].role === "user"
-          && this.state.history[this.state.history.length - 1].content.some(
-            (b) => b.type === "text" && b.text.includes("[Verification Failed]"),
-          );
-
-        // Route from the current user turn only. Older complex requests must not
-        // permanently force later simple turns onto the slower thinking lane.
-        const currentUserMessage = [...this.state.history]
-          .reverse()
-          .find(isTaskInstructionMessage);
-        const userQueryText = (
-          currentUserMessage?.content
-            .filter((block) => block.type === "text")
-            .map((block) => (block.type === "text" ? block.text : ""))
-            .join("\n") || this.state.task
-        ).toLowerCase();
-
-        // Check if the user request has tool execution or is complex
-        const currentTurnStartIndex = currentUserMessage
-          ? this.state.history.lastIndexOf(currentUserMessage)
-          : 0;
-        const writeCalls = this.state.history
-          .slice(Math.max(0, currentTurnStartIndex))
-          .flatMap((message) =>
-            message.role === "assistant"
-              ? message.content.filter(
-                (block) =>
-                  block.type === "tool_call"
-                  && (block.toolCall.name === "write_file"
-                    || block.toolCall.name === "edit_file"
-                    || block.toolCall.name === "apply_patch"),
-              )
-              : []
-          );
-        const hasWrittenFiles = writeCalls.length > 0;
-        const affectedFileCount = new Set(
-          writeCalls
-            .map((block) => {
-              if (block.type !== "tool_call") return "";
-              try {
-                const pathValue = toUnknownRecord(
-                  JSON.parse(block.toolCall.arguments),
-                ).path;
-                return typeof pathValue === "string" ? pathValue : "";
-              } catch {
-                return "";
-              }
-            })
-            .filter(Boolean),
-        ).size;
-
+        const routingContext = getTurnRoutingContext(this.state.history, this.state.task);
+        const isRepairTurn = routingContext.repairTurn;
         const routingDecision = routeModel({
-          query: userQueryText,
+          ...routingContext,
           defaultModel: this.config.models.default,
           fastModel: this.config.models.fast,
           qualityModel: this.config.models.coder || this.config.models.default,
           lockedModel: this.options?.modelOverride,
           fallbackModel: this.fallbackModelForRun || undefined,
           activeModel: this.activeModelForRun || undefined,
-          repairTurn: isRepairTurn,
-          hasWrittenFiles,
-          affectedFileCount,
         });
-        const isComplexTask = classifyTaskComplexity({
-          query: userQueryText,
-          repairTurn: isRepairTurn,
-          hasWrittenFiles,
-          affectedFileCount,
-        }) === "complex";
-        nextModel = routingDecision.model;
+        const isComplexTask = classifyTaskComplexity(routingContext) === "complex";
+        const activeModel = routingDecision.model;
         if (!this.options?.modelOverride && !this.fallbackModelForRun) {
-          this.activeModelForRun = nextModel;
+          this.activeModelForRun = activeModel;
         }
         eventBus.emitEvent("model_routing", routingDecision);
         this.sessionManager.logEvent("model_routing", routingDecision);
 
-        const activeModel = nextModel;
         if (!this.cachedContextPack) {
           // Find the initiating user message of the current turn (the last user message in history)
           let latestUserQuery = this.state.task;
@@ -1181,22 +1096,13 @@ export class AgentLoop {
         });
         const taskNotifications = this.backgroundTasks.drainNotifications(this.state.sessionId);
         if (taskNotifications.length > 0) this.appendBackgroundTaskNotification(taskNotifications);
-        const builtMessages = MessageBuilder.build(
-          cacheSlab.text,
-          this.state,
-          contextPack,
-          {
-            now: runStartedAt,
-            repoMapText,
-            sessionGoal: this.sessionManager.getActiveSession()?.goal,
-            projectMemory: projectMemory?.enabled
-              ? projectMemory.entries.map((entry) => entry.text)
-              : [],
-            taskPlan: taskPlan?.items.map(
-              (item) => `[${item.status}] ${item.text}`,
-            ),
-          },
-        );
+        const builtMessages = MessageBuilder.build(cacheSlab.text, this.state, contextPack, {
+          now: runStartedAt,
+          repoMapText,
+          sessionGoal: this.sessionManager.getActiveSession()?.goal,
+          projectMemory: projectMemory?.enabled ? projectMemory.entries.map((e) => e.text) : [],
+          taskPlan: taskPlan?.items.map((item) => `[${item.status}] ${item.text}`),
+        });
         const system = builtMessages.system;
         if (builtMessages.contextChanged) {
           this.sessionManager.saveHistory(builtMessages.messages);
@@ -1209,8 +1115,11 @@ export class AgentLoop {
           toolDefs,
         );
         if (requestCompaction?.changed) this.showAutomaticCompactionResult(requestCompaction);
-        // Keep the request stable while the loop persists new assistant/tool results.
-        const messages = [...this.state.history];
+        // Keep persisted screenshots intact while stripping images ephemerally for text-only models.
+        const messages = sanitizeVisualObservationsForModel(
+          [...this.state.history],
+          capabilities.vision,
+        );
         const supportsThinking = capabilities.thinking;
         const thinkingPolicy = resolveModelThinkingPolicy(activeModel, {
           isComplexTask,
@@ -1688,7 +1597,7 @@ export class AgentLoop {
         }
 
         if (toolCallsToExecute.length === 0) {
-          const hasEdits = this.workspaceMutationRevision > 0
+          const hasEdits = this.verification.revision > 0
             || hasSuccessfulWorkspaceFileMutations(this.state.history, this.cwd);
 
           if (hasEdits) {
@@ -1731,7 +1640,7 @@ export class AgentLoop {
                   verificationDelta,
                 );
               }
-              this.recordVerificationResult(verifyResult.success);
+              this.verification.record(verifyResult.success);
               const verificationEndHooks = await this.runLifecycleHooks(
                 "verificationEnd",
                 {
@@ -1836,7 +1745,7 @@ export class AgentLoop {
                 }
                 const verificationPassed = result.ok
                   && result.metadata?.verificationEvidence === true;
-                this.recordVerificationResult(verificationPassed);
+                this.verification.record(verificationPassed);
 
                 if (!verificationPassed) {
                   const maxRepairAttempts = this.config.context.maxRepairAttempts;
@@ -1950,7 +1859,7 @@ ${errLog}`;
 
           if (
             hasEdits
-            && this.verificationStatus === "not_run"
+            && this.verification.status === "not run"
             && !this.completionVerificationNudgedForRun
           ) {
             this.completionVerificationNudgedForRun = true;
@@ -1979,10 +1888,10 @@ ${errLog}`;
             continue;
           }
 
-          if (hasEdits && !this.hasCurrentVerification()) {
+          if (hasEdits && this.verification.status !== "passed") {
             this.terminalFailure = {
               code: "verification_failed",
-              message: this.verificationFailureMessage(),
+              message: this.verification.failureMessage(),
             };
           }
           this.state.done = true;
@@ -2028,6 +1937,7 @@ ${errLog}`;
             );
           };
           let terminalSuccessReachedThisBatch: string | undefined;
+          const batchVisualAttachments: ToolVisualAttachment[] = [];
           const parallelReadBatch = await executeParallelToolBatch({
             toolCalls: toolCallsToExecute,
             protocolErrors: toolCallProtocolErrors,
@@ -2727,20 +2637,11 @@ ${errLog}`;
               const action = await this.handleInterrupt();
               if (action === "continue") {
                 this.interaction.showText("● Resuming execution...");
-                this.abortController = null;
+                this.abortController = new AbortController();
                 eventBus.emitEvent("tool_result", {
                   toolCallId: tc.id,
                   toolName: tc.name,
                   error: "Interrupted by user",
-                });
-                toolTurn.record({
-                  type: "tool_result",
-                  toolResult: {
-                    toolCallId: tc.id,
-                    name: tc.name,
-                    content: "Interrupted by user",
-                    isError: true,
-                  },
                 });
                 continue;
               } else if (action === "rollback_exit") {
@@ -2888,9 +2789,9 @@ ${errLog}`;
             if (tc.name === "run_tests") {
               const isVerificationEvidence = finalResult.metadata?.verificationEvidence === true;
               if (!finalResult.ok) {
-                this.recordVerificationResult(false);
+                this.verification.record(false);
               } else if (isVerificationEvidence) {
-                this.recordVerificationResult(true);
+                this.verification.record(true);
               } else {
                 this.interaction.showText(
                   picocolors.yellow(
@@ -3000,6 +2901,18 @@ ${errLog}`;
                 isError: !finalResult.ok,
               },
             });
+
+            collectToolVisualAttachments(batchVisualAttachments, tc.name, finalResult);
+          }
+
+          if (batchVisualAttachments.length > 0 && !terminalSuccessReachedThisBatch) {
+            const vid = `msg_tool_visual_${randomUUID().replace(/-/g, "")}`;
+            appendToolVisualObservation(
+              this.state.history,
+              vid,
+              batchVisualAttachments,
+              capabilities.vision,
+            );
           }
 
           if (terminalSuccessReachedThisBatch) {
@@ -3062,7 +2975,7 @@ ${errLog}`;
       this.interaction.showText(
         `  Modified files: ${modifiedFiles.length > 0 ? modifiedFiles.join(", ") : "None"}`,
       );
-      const verificationSummary = this.verificationSummary();
+      const verificationSummary = this.verification.status;
       this.interaction.showText(
         `  Verification contract: ${verificationSummary}.`,
       );
@@ -3239,7 +3152,7 @@ ${errLog}`;
   }
 
   private createRunReceipt(): AgentRunReceipt {
-    const verification = this.verificationSummary();
+    const verification = this.verification.status;
     return createAgentRunReceipt({
       events: this.sessionManager
         .getSessionStore()
@@ -3343,7 +3256,7 @@ ${errLog}`;
       return { ok: false, output: safeAgentLoopErrorMessage(error) };
     }
     const hooks = this.lifecycleHookConfig();
-    const verifyHooks = this.hasCurrentVerification()
+    const verifyHooks = (this.verification.status === "passed")
       && (event === "verificationEnd" || event === "stop" || event === "subagentStop")
       && Boolean(hooks.lifecycle?.[event]?.length);
     const verificationBefore = verifyHooks
@@ -3370,7 +3283,7 @@ ${errLog}`;
     const delta = compareWorkspaceMutationSnapshots(verificationBefore, after);
     if (after && !delta) return result;
     if (delta) this.registerWorkspaceMutation(delta.paths, event, delta);
-    this.recordVerificationResult(false);
+    this.verification.record(false);
     const output = delta
       ? `The ${event} hook changed the workspace after verification. Verify the hook's changes before treating this task as complete.`
       : `CoBun could not confirm the workspace was unchanged after the ${event} hook.`;
@@ -3765,20 +3678,34 @@ ${errLog}`;
   /** Branch the active conversation into a fresh durable session retaining history and active context files. */
   public forkSession(
     title?: string,
+    options?: { sourceSessionId?: string; upToMessageIndex?: number },
   ): { id: string; title: string } | undefined {
     this.runLifecycle.assertIdle();
     this.stepRunner.assertIdle();
     this.sessionManager.saveHistory(this.state.history);
-    const forked = this.sessionManager.forkCurrentSession(title);
+    const forked = options?.sourceSessionId
+      ? this.sessionManager.forkSessionById(options.sourceSessionId, title, {
+        upToMessageIndex: options.upToMessageIndex,
+      })
+      : this.sessionManager.forkCurrentSession(title, {
+        upToMessageIndex: options?.upToMessageIndex,
+      });
     if (!forked) return undefined;
+    const forkedHistory = structuredClone(this.sessionManager.getHistory());
+    const lastUser = [...forkedHistory].reverse().find(isTaskInstructionMessage);
+    const forkedTask = lastUser
+      ? lastUser.content.map((block) => (block.type === "text" ? block.text : "")).join("")
+      : this.state.task;
     this.state = {
       ...createInitialState(
         forked.id,
-        this.state.task,
+        forkedTask,
         resolveAgentMaxLoopAttempts(this.config),
       ),
-      history: structuredClone(this.state.history),
-      relevantFiles: this.state.relevantFiles.map((file) => ({ ...file })),
+      history: forkedHistory,
+      relevantFiles: options?.sourceSessionId
+        ? []
+        : this.state.relevantFiles.map((file) => ({ ...file })),
     };
     this.rebindSessionRuntime(forked.id);
     this.usageLedger.restore(forked);
@@ -3839,6 +3766,14 @@ ${errLog}`;
   public deleteSession(sessionId: string): void {
     this.runLifecycle.assertIdle();
     this.backgroundTasks.cancelSession(sessionId);
+    if (
+      this.sessionManager.getActiveSession()?.id === sessionId
+      || this.state.sessionId === sessionId
+    ) {
+      this.sessionManager.clearCurrentSession(sessionId);
+      this.state.history = [];
+      this.state.sessionId = "";
+    }
     this.sessionManager.getSessionStore().deleteSession(sessionId);
   }
 
@@ -3851,6 +3786,7 @@ ${errLog}`;
       store.updateSession({
         ...session,
         archivedAt: archived ? new Date().toISOString() : undefined,
+        ...(archived ? { pinnedAt: undefined } : {}),
       });
       return true;
     });
@@ -4099,9 +4035,7 @@ ${errLog}`;
             success: typeof payload.success === "boolean"
               ? payload.success
               : undefined,
-            detail: typeof payload.summary === "string"
-              ? payload.summary.slice(0, 2_000)
-              : undefined,
+            detail: formatVerificationDetail(payload),
           };
         }),
     };
@@ -4271,96 +4205,38 @@ ${errLog}`;
     });
   }
 
+  private historyBudgetContext(): HistoryBudgetControllerContext {
+    return {
+      config: this.config,
+      provider: this.provider,
+      activeModelForRun: this.activeModelForRun ?? undefined,
+      modelOverride: this.options?.modelOverride,
+      getHistory: () => this.state.history,
+      setHistory: (history) => {
+        this.state.history = history;
+      },
+      saveHistory: (history) => this.sessionManager.saveHistory(history),
+      runHook: (event, meta) =>
+        this.runLifecycleHooks(event, {
+          sessionId: this.state.sessionId,
+          attempt: this.state.attemptCount,
+          ...meta,
+        }),
+      chatSummary: (input) => this.chatModel(input),
+      getAbortSignal: () => this.abortController?.signal,
+      throwIfAborted: () => {
+        this.runLifecycle.signalFor(this.abortController?.signal)?.throwIfAborted();
+      },
+    };
+  }
+
   /** Commit a bounded history while retaining the latest task instruction and tool exchanges. */
-  private async compactHistory(
+  private compactHistory(
     mode: "manual" | "automatic",
     targetHistoryTokens?: number,
     model?: string,
   ): Promise<HistoryCompactionResult> {
-    const preCompactHooks = await this.runLifecycleHooks("preCompact", {
-      sessionId: this.state.sessionId,
-      attempt: this.state.attemptCount,
-      mode,
-    });
-    if (!preCompactHooks.ok) {
-      throw new Error(
-        preCompactHooks.output || "A blocking pre-compaction hook failed.",
-      );
-    }
-    const status = this.getContextWindowStatus(model);
-    const imageTokens = modelImageTokenEstimator(this.provider, status.model);
-    const {
-      history,
-      droppedHistory,
-      previousSummary,
-      newlyDroppedHistory,
-      summaryMessageId,
-      ...result
-    } = compactHistoryMessages(
-      this.state.history,
-      {
-        mode,
-        compactAtTokens: status.compactAtTokens,
-        targetHistoryTokens,
-        imageTokens,
-      },
-    );
-    if (result.changed) {
-      const summary = history.find((message) => message.id === summaryMessageId)
-        ?.content.find((block) => block.type === "text");
-      const messagesToSummarize = newlyDroppedHistory ?? droppedHistory;
-      if ((messagesToSummarize?.length || previousSummary) && summary) {
-        const providerModels = this.config.providers[this.provider.id]?.models;
-        const preferredSummarizer = this.config.models.summarizer;
-        const fast = this.config.models.fast;
-        const summaryModel = preferredSummarizer && providerModels?.includes(preferredSummarizer)
-          ? preferredSummarizer
-          : providerModels?.includes(fast)
-          ? fast
-          : status.model;
-        const summaryWindow = this.getContextWindowStatus(summaryModel);
-        const maxOutputTokens = Math.min(1200, summaryWindow.reservedOutputTokens);
-        const semantic = await buildSemanticCompactionSummary(
-          messagesToSummarize ?? [],
-          { chat: (input) => this.chatModel(input) },
-          summaryModel,
-          {
-            abortSignal: this.abortController?.signal,
-            digestTokenBudget: summaryWindow.maxContextTokens - maxOutputTokens - 512,
-            maxOutputTokens,
-            previousSummary,
-          },
-        );
-        if (semantic) {
-          const mechanical = summary.text;
-          summary.text = semantic;
-          const afterTokens = estimateHistoryTokens(history, imageTokens);
-          const limit = Math.max(
-            result.afterTokens,
-            targetHistoryTokens ?? Math.floor(result.beforeTokens * 0.6),
-          );
-          if (afterTokens < result.beforeTokens && afterTokens <= limit)
-            result.afterTokens = afterTokens;
-          else summary.text = mechanical;
-        }
-      }
-      this.runLifecycle.signalFor(this.abortController?.signal)?.throwIfAborted();
-      this.sessionManager.saveHistory(history);
-      this.state.history = history;
-    }
-    const finalResult = { ...this.getContextWindowStatus(status.model), ...result };
-    const postCompactHooks = await this.runLifecycleHooks("postCompact", {
-      sessionId: this.state.sessionId,
-      attempt: this.state.attemptCount,
-      mode,
-      status: result.changed ? "changed" : "unchanged",
-    });
-    if (!postCompactHooks.ok) {
-      throw new Error(
-        postCompactHooks.output || "A blocking post-compaction hook failed.",
-      );
-    }
-    return finalResult;
+    return executeHistoryCompaction(this.historyBudgetContext(), mode, targetHistoryTokens, model);
   }
 
   /** Compacts older dialogue on demand while preserving the active turn. */
@@ -4371,63 +4247,26 @@ ${errLog}`;
 
   /** Reports the model-aware context budget used by automatic compaction. */
   public getContextWindowStatus(modelOverride?: string): ContextWindowStatus {
-    const model = modelOverride
-      || this.activeModelForRun
-      || this.options?.modelOverride
-      || this.config.models.default;
-    return resolveContextWindowStatus({
-      model,
-      config: this.config,
-      provider: this.provider,
-      history: this.state.history,
-    });
+    return resolveLoopContextWindowStatus(this.historyBudgetContext(), modelOverride);
   }
 
-  private async compactOversizedRequest(
+  private compactOversizedRequest(
     model: string,
     system: string,
     messages: CoBunMessage[],
     tools?: ModelChatInput["tools"],
   ): Promise<HistoryCompactionResult | null> {
-    const status = this.getContextWindowStatus(model);
-    const imageTokens = modelImageTokenEstimator(this.provider, model);
-    const overhead = projectModelInputTokens({ model, system, tools, messages: [] }, this.provider)
-      - estimateHistoryTokens([], imageTokens);
-    const estimate = (history: CoBunMessage[]) =>
-      overhead + estimateHistoryTokens(history, imageTokens);
-    const requestTokens = estimate(messages);
-    if (requestTokens <= status.compactAtTokens) return null;
-
-    const result = this.config.context.autoCompact
-      ? await this.compactHistory(
-        "automatic",
-        Math.max(256, status.compactAtTokens - overhead),
-        model,
-      )
-      : null;
-    const inputLimit = status.maxContextTokens - status.reservedOutputTokens;
-    if (estimate(this.state.history) > inputLimit) {
-      throw new AgentLoopExecutionError(
-        "execution_error",
-        `The current task exceeds ${model}'s context budget (${inputLimit.toLocaleString()} input tokens estimated available). Shorten the input, remove attachments, or choose a larger-context model.`,
-      );
-    }
-    return result;
+    return enforceRequestContextBudget(this.historyBudgetContext(), {
+      model,
+      system,
+      messages,
+      tools,
+    });
   }
 
   private showAutomaticCompactionResult(result: HistoryCompactionResult): void {
-    if (!result.changed) return;
-    const extras: string[] = [];
-    if ((result.strippedThinkingBlocks ?? 0) > 0) {
-      extras.push(`cleared ${result.strippedThinkingBlocks} thinking blocks`);
-    }
-    if ((result.deduplicatedReads ?? 0) > 0) {
-      extras.push(`deduped ${result.deduplicatedReads} re-reads`);
-    }
-    const suffix = extras.length > 0 ? `, ${extras.join(", ")}` : "";
-    this.interaction.showText(
-      `✔ Context compacted for ${result.model}: ${result.beforeTokens.toLocaleString()} → ${result.afterTokens.toLocaleString()} estimated tokens; truncated ${result.truncatedToolResults} tool outputs and ${result.truncatedContextMessages} context blocks, summarized ${result.droppedMessages} older messages${suffix}.`,
-    );
+    const notice = formatAutomaticCompactionNotice(result);
+    if (notice) this.interaction.showText(notice);
   }
 
   private async promptSchemaGuided(
@@ -4516,7 +4355,7 @@ ${errLog}`;
     const missTokens = explicitMiss !== undefined
       ? explicitMiss
       : Math.max(0, inputTokens - hitTokens);
-    const hitRate = inputTokens > 0 ? hitTokens / inputTokens : 0;
+    const hitRate = inputTokens > 0 ? Math.min(1, hitTokens / inputTokens) : 0;
     const degraded = PromptCacheSlabBuilder.hasTelemetry(slab)
       && inputTokens >= Math.min(1024, Math.max(256, slab.tokenEstimate / 2))
       && hitRate < DEEPSEEK_CACHE_DEGRADED_HIT_RATE;

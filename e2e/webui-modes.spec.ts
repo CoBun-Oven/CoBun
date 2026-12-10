@@ -266,8 +266,14 @@ test.describe("desktop task workbench layout", () => {
       });
       expect(metrics.docOverflow).toBeLessThanOrEqual(0);
       expect(metrics.composerOverflow).toBeLessThanOrEqual(0);
-      expect(metrics.wbWidth).toBeGreaterThanOrEqual(320);
-      expect(metrics.wbWidth).toBeLessThanOrEqual(380);
+      expect(metrics.wbWidth).toBeGreaterThanOrEqual(360);
+      expect(metrics.wbWidth).toBeLessThanOrEqual(520);
+      await page.locator("#browserTab").click();
+      const browserWidth = await page.evaluate(() =>
+        document.getElementById("workbench")?.getBoundingClientRect().width ?? 0
+      );
+      expect(Math.abs(browserWidth - metrics.wbWidth)).toBeLessThanOrEqual(1);
+      await page.locator("#runTab").click();
       for (const delta of metrics.deltas) {
         expect(delta).toBeLessThanOrEqual(6);
       }

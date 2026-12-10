@@ -1,4 +1,4 @@
-import type { WebUiMissionControlSnapshot } from "../workspace-protocol.js";
+import type { WebUiMissionControlSnapshot } from "../workspace-protocol/Snapshots.js";
 
 interface MissionControlCopy {
   running: string;
@@ -131,7 +131,9 @@ function createMissionControl(runtime: MissionControlRuntime) {
       ],
       [
         copy.cost,
-        `$${Number(session.cost).toFixed(4)}`,
+        (session as { costKnown?: boolean }).costKnown === false
+          ? (language === "en" ? "Unknown" : chinese("未知", "未知"))
+          : `$${Number(session.cost).toFixed(4)}`,
         data.activeModel || "—",
       ],
     ];
@@ -150,10 +152,14 @@ function createMissionControl(runtime: MissionControlRuntime) {
     elements.taskOverview.replaceChildren(card);
     const runTabDot = document.getElementById("runTabDot");
     if (runTabDot) {
+      const hasFailure = agents.some((agent) => agent.status === "failed")
+        || backgroundTasks.some((task) => task.status === "failed" || task.status === "timed_out");
       const blocked = agents.some((agent) => agent.status === "blocked");
       runTabDot.className = "workbench-tab-dot"
         + (workActive
           ? " is-running"
+          : hasFailure
+          ? " is-error"
           : data.task.status === "waiting_approval" || blocked
           ? " is-pending"
           : Number(plan.count) > 0 || agents.length > 0
@@ -205,9 +211,24 @@ function createMissionControl(runtime: MissionControlRuntime) {
       task.title = agent.task;
       const meta = document.createElement("div");
       meta.className = "agent-meta";
+      const agentRecord = agent as typeof agent & {
+        error?: string;
+        startedAt?: string;
+        endedAt?: string;
+      };
+      let durationLabel = "";
+      if (agentRecord.startedAt) {
+        const startMs = Date.parse(agentRecord.startedAt);
+        const endMs = agentRecord.endedAt ? Date.parse(agentRecord.endedAt) : Date.now();
+        if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+          const secs = Math.round((endMs - startMs) / 1000);
+          durationLabel = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+        }
+      }
       meta.textContent = [
         agent.model,
         agent.access,
+        durationLabel,
         `$${Number(agent.costUsd).toFixed(4)} / $${Number(agent.budgetUsd).toFixed(2)}`,
         agent.steeringCount > 0
           ? `${copy.steeringCount} ${agent.steeringCount}`
@@ -216,6 +237,13 @@ function createMissionControl(runtime: MissionControlRuntime) {
         .filter(Boolean)
         .join(" · ");
       card.append(heading, task, meta);
+      if (agentRecord.error && agent.status === "failed") {
+        const errBox = document.createElement("p");
+        errBox.className = "agent-error-detail";
+        errBox.textContent = agentRecord.error;
+        errBox.title = agentRecord.error;
+        card.append(errBox);
+      }
       if (agent.status === "running") {
         const actions = document.createElement("div");
         actions.className = "agent-actions";

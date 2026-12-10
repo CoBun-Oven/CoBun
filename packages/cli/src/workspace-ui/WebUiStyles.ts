@@ -11,7 +11,7 @@ import { WEB_UI_PALETTE_STYLES } from "./styles/WebUiPaletteStyles.js";
 import { WEB_UI_RESPONSIVE_STYLES } from "./styles/WebUiResponsiveStyles.js";
 import { WEB_UI_SELECT_STYLES } from "./styles/WebUiSelectStyles.js";
 import { WEB_UI_SHELL_STYLES } from "./styles/WebUiShellStyles.js";
-import { WEB_UI_BROWSER_PREVIEW_STYLES } from "./styles/WebUiBrowserPreviewStyles.js";
+import { WEB_UI_BROWSER_PREVIEW_STYLES } from "./browser-preview/PreviewStyles.js";
 import { WEB_UI_WORKBENCH_STYLES } from "./styles/WebUiWorkbenchStyles.js";
 
 const WEB_UI_STYLE_SECTIONS = [

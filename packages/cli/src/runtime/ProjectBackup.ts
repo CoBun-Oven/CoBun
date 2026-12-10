@@ -89,6 +89,10 @@ const EXCLUDED_TOP_LEVEL = new Set([
   "secrets.lock",
   "state.json",
   "symbols.json",
+  "index-generations",
+  "index-current",
+  "index-writer.sqlite",
+  "index-writer.sqlite-journal",
   "vector_store.json",
 ]);
 

@@ -41,6 +41,9 @@ from the installed version.
 
 - [Maintainer guide](MAINTAINER_GUIDE.md): ownership, change locations, safety
   invariants, verification, release flow, and troubleshooting.
+- [Retrieval performance baseline](PERFORMANCE_BASELINE_2026-12-10.md): measured
+  small/medium/large workspace indexing, unchanged refresh, single-file edit,
+  Top-5 query latency, recall, memory, disk, and lock-abort latency.
 - [Architecture map](ARCHITECTURE.md): dependency direction, turn lifecycle,
   trust boundaries, persistence, retrieval, and review neighborhoods.
 - [DeepSeek adaptation](DEEPSEEK_ADAPTATION.md): supported model protocols,

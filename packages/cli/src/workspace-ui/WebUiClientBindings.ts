@@ -1,4 +1,4 @@
-import { sanitizeLocalWebUiUrl } from "../workspace-protocol.js";
+import { sanitizeLocalWebUiUrl } from "../workspace-protocol/ProjectHandoff.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 
 /** DOM event bindings, accessibility shortcuts, and client bootstrap. */
@@ -31,10 +31,11 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   elements.buildPlanButton.addEventListener('click', () => void startTaskAction(elements.buildPlanButton));
   elements.parallelImproveButton.addEventListener('click', () => void startTaskAction(elements.parallelImproveButton));
 
-  elements.prompt.addEventListener('input', () => {
+  elements.prompt.addEventListener('input', (event) => {
     autoSizePrompt();
     drafts.save(elements.prompt.value);
     updateSendButtonState();
+    if (event.isComposing) return;
     slashCommandSelection = 0;
     renderSlashCommands();
   });
@@ -70,15 +71,17 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     foldPastedText(event);
   });
   elements.composer.addEventListener('dragover', (event) => {
-    if (!Array.from(event.dataTransfer && event.dataTransfer.items || []).some((item) => item.type.startsWith('image/'))) return;
+    if (!Array.from(event.dataTransfer && event.dataTransfer.items || []).some((item) => item.kind === 'file' && (!item.type || item.type.startsWith('image/')))) return;
     event.preventDefault();
     elements.composer.classList.add('is-dragging');
   });
-  elements.composer.addEventListener('dragleave', () => elements.composer.classList.remove('is-dragging'));
+  elements.composer.addEventListener('dragleave', (event) => {
+    if (!(event.relatedTarget instanceof Node && elements.composer.contains(event.relatedTarget))) elements.composer.classList.remove('is-dragging');
+  });
   elements.composer.addEventListener('drop', (event) => {
     elements.composer.classList.remove('is-dragging');
     const files = Array.from(event.dataTransfer && event.dataTransfer.files || [])
-      .filter((file) => file.type.startsWith('image/'));
+      .filter((file) => file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(file.name));
     if (!files.length) return;
     event.preventDefault();
     void addAttachmentFiles(files);
@@ -476,7 +479,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
     try {
       const result = await api('changeProject', {
-        json: { action: fromDialog || create ? 'create' : 'open', path },
+        json: { action: fromDialog || create ? 'create' : 'open', path, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: desktopPolish.snapshotLayout() } : {}) },
       });
       const url = (${sanitizeLocalWebUiUrl.toString()})(result.url);
       if (!url) throw new Error(copy.projectSwitchFailed);
@@ -597,8 +600,8 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       if (!result || !result.ok) {
         throw new Error(result && result.message || copy.projectSwitchFailed);
       }
-      await Promise.all([loadStatus(), loadSlashCommands()]);
       showWorkspaceMode(mode, false);
+      await Promise.all([loadStatus(), loadSlashCommands()]);
       finishModeEnter();
     } catch (error) {
       document.body.classList.remove('is-mode-switching');
@@ -652,8 +655,10 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   elements.projectDialogCreate.addEventListener('click', () => void launchProject());
   elements.projectList.addEventListener('click', (event) => {
     const archive = event.target.closest('[data-project-action="archive"]');
+    const pin = event.target.closest('[data-project-action="pin"]');
     if (!state.ready || state.busy || state.projectLaunchPending || state.sessionChanging) return;
     if (archive) { projectArchive.request(archive.dataset.projectId); return; }
+    if (pin) { pinnedSidebar.mutate('pin', pin.dataset.projectId); return; }
     const button = event.target.closest('[data-project-path]');
     if (button) void launchProject(button.dataset.projectPath, button);
   });
@@ -752,19 +757,21 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     const menuItems = [];
 
     if (!archived) {
-      const pinItem = document.createElement('button');
-      pinItem.type = 'button';
-      pinItem.className = 'session-popover-item';
-      pinItem.setAttribute('role', 'menuitem');
-      pinItem.dataset.sessionAction = isPinned ? 'unpin' : 'pin';
-      pinItem.dataset.sessionId = sessionId;
-      pinItem.innerHTML = '${
-        renderUiIcon("pin")
-      }<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">P</span>';
-      pinItem.querySelector('.session-popover-label').textContent = isPinned
-        ? copy.unpinSession
-        : copy.pinSession;
-      menuItems.push(pinItem);
+      if (document.body.dataset.mode !== 'chat' && document.body.dataset.chatOnly !== 'true') {
+        const pinItem = document.createElement('button');
+        pinItem.type = 'button';
+        pinItem.className = 'session-popover-item';
+        pinItem.setAttribute('role', 'menuitem');
+        pinItem.dataset.sessionAction = isPinned ? 'unpin' : 'pin';
+        pinItem.dataset.sessionId = sessionId;
+        pinItem.innerHTML = '${
+          renderUiIcon("pin")
+        }<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">P</span>';
+        pinItem.querySelector('.session-popover-label').textContent = isPinned
+          ? copy.unpinSession
+          : copy.pinSession;
+        menuItems.push(pinItem);
+      }
 
       const renameItem = document.createElement('button');
       renameItem.type = 'button';
@@ -777,33 +784,32 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       }<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">R</span>';
       renameItem.querySelector('.session-popover-label').textContent = copy.renameSession;
       menuItems.push(renameItem);
+      if (typeof forkUi !== 'undefined') menuItems.push(forkUi.createMenuItem(sessionId));
     }
 
-    if (!isActive || archived) {
-      const primaryItem = document.createElement('button');
-      primaryItem.type = 'button';
-      primaryItem.className = 'session-popover-item';
-      primaryItem.setAttribute('role', 'menuitem');
-      primaryItem.dataset.sessionAction = archived ? 'restore' : 'archive';
-      primaryItem.dataset.sessionId = sessionId;
-      primaryItem.innerHTML = (archived ? '${renderUiIcon("restore")}' : '${
-        renderUiIcon("archive")
-      }') + '<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">A</span>';
-      primaryItem.querySelector('.session-popover-label').textContent = archived
-        ? copy.restoreSession
-        : copy.archiveSession;
-      menuItems.push(primaryItem);
+    const primaryItem = document.createElement('button');
+    primaryItem.type = 'button';
+    primaryItem.className = 'session-popover-item';
+    primaryItem.setAttribute('role', 'menuitem');
+    primaryItem.dataset.sessionAction = archived ? 'restore' : 'archive';
+    primaryItem.dataset.sessionId = sessionId;
+    primaryItem.innerHTML = (archived ? '${renderUiIcon("restore")}' : '${
+      renderUiIcon("archive")
+    }') + '<span class="session-popover-label"></span><span class="session-popover-shortcut" aria-hidden="true">A</span>';
+    primaryItem.querySelector('.session-popover-label').textContent = archived
+      ? copy.restoreSession
+      : copy.archiveSession;
+    menuItems.push(primaryItem);
 
-      const deleteItem = document.createElement('button');
-      deleteItem.type = 'button';
-      deleteItem.className = 'session-popover-item is-danger';
-      deleteItem.setAttribute('role', 'menuitem');
-      deleteItem.dataset.sessionAction = 'delete';
-      deleteItem.dataset.sessionId = sessionId;
-      deleteItem.innerHTML = '${renderUiIcon("delete")}<span class="session-popover-label"></span>';
-      deleteItem.querySelector('.session-popover-label').textContent = copy.deleteSession;
-      menuItems.push(deleteItem);
-    }
+    const deleteItem = document.createElement('button');
+    deleteItem.type = 'button';
+    deleteItem.className = 'session-popover-item is-danger';
+    deleteItem.setAttribute('role', 'menuitem');
+    deleteItem.dataset.sessionAction = 'delete';
+    deleteItem.dataset.sessionId = sessionId;
+    deleteItem.innerHTML = '${renderUiIcon("delete")}<span class="session-popover-label"></span>';
+    deleteItem.querySelector('.session-popover-label').textContent = copy.deleteSession;
+    menuItems.push(deleteItem);
 
     sessionPopoverMenu.replaceChildren(...menuItems);
     sessionPopoverMenu.hidden = false;
@@ -886,15 +892,20 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       );
       return;
     }
-    if (action === 'delete') {
-      openSessionDeleteDialog(trigger || actionButton, sessionId);
-      return;
-    }
     void updateSession({ action, sessionId });
   }
   sessionPopoverMenu.addEventListener('click', (event) => {
     const actionButton = event.target.closest('[data-session-action]');
     if (!actionButton || state.busy) return;
+    if (actionButton.dataset.sessionAction === 'delete' && actionButton.dataset.confirmDelete !== 'true') {
+      actionButton.dataset.confirmDelete = 'true';
+      actionButton.classList.add('is-confirming');
+      const labelEl = actionButton.querySelector('.session-popover-label');
+      const text = language === 'en' ? 'Confirm delete' : language === 'zh-TW' ? '確認刪除' : '确认删除';
+      if (labelEl) labelEl.textContent = text;
+      actionButton.setAttribute('aria-label', text);
+      return;
+    }
     const trigger = activeSessionMenuTrigger;
     closeSessionPopover({ restoreFocus: false });
     runSessionActionButton(actionButton, trigger);
@@ -957,11 +968,13 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       return;
     }
     const lowerKey = event.key.toLowerCase();
-    if (lowerKey === 'p' || lowerKey === 'r' || lowerKey === 'a') {
+    if (lowerKey === 'p' || lowerKey === 'r' || lowerKey === 'f' || lowerKey === 'a') {
       const selector = lowerKey === 'p'
         ? '[data-session-action="pin"], [data-session-action="unpin"]'
         : lowerKey === 'r'
         ? '[data-session-action="rename"]'
+        : lowerKey === 'f'
+        ? '[data-session-action="fork"]'
         : '[data-session-action="archive"], [data-session-action="restore"]';
       const target = sessionPopoverMenu.querySelector(selector);
       if (target) {
@@ -1013,6 +1026,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   };
   elements.recentSessions.addEventListener('click', handleSessionListClick);
   elements.archivedSessions.addEventListener('click', handleSessionListClick);
+  pinnedSidebar.bind(handleSessionListClick, launchProject);
   elements.sessionSearch.addEventListener('input', () => {
     state.sessionQuery = elements.sessionSearch.value;
     state.sessionLimit = 24;
@@ -1606,6 +1620,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       readLocalStorage('cobun.webui.sidebar', 'expanded') === 'collapsed',
     );
     setProjectExpanded(readLocalStorage('cobun.webui.project', 'expanded') !== 'collapsed');
+    desktopPolish?.applyHandoffLayout?.(setWorkbench, setProjectExpanded);
     syncSidebarInteractivity();
     try {
       await bootstrapSession();
@@ -1646,6 +1661,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
 
   byId('dropFolderHint')?.addEventListener('click', openProjectDialog);
   initTaskWorkspacePicker();
-  initDesktopPolish();
+  const desktopPolish = initDesktopPolish();
   initialize();
 `;

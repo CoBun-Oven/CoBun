@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import type { WebUiListeningPortSnapshot } from "../../workspace-protocol.js";
+import type { WebUiListeningPortSnapshot } from "../../workspace-protocol/Snapshots.js";
 import { chatDirectory } from "../ChatWorkspace.js";
 
 const execFileAsync = promisify(execFile);
@@ -120,9 +120,23 @@ export function inferPortTag(commandName: string, fullCommand = ""): string {
 const inFlightPortQueries = new Map<string, Promise<WebUiListeningPortSnapshot[]>>();
 
 function isSiblingCoBunDaemon(fullCommand: string): boolean {
-  return /\bcobun(?:\.js)?\s+webui\b|\bCoBunDesktop\b|\/packages\/cli\/dist\/index\.js\b/.test(
-    fullCommand,
-  );
+  return /\bcobun(?:\.js)?\s+(?:webui|chat)\b|\bCoBunDesktop\b|\/packages\/cli\/(?:dist|src)\/index\.(?:js|ts)\b/
+    .test(
+      fullCommand,
+    );
+}
+
+function commandMentionsDirectory(commandLine: string, dir: string): boolean {
+  let index = commandLine.indexOf(dir);
+  while (index >= 0) {
+    const before = index === 0 ? "" : commandLine[index - 1]!;
+    const after = commandLine[index + dir.length] ?? "";
+    const leftOk = !before || /[\s="'`:,]/.test(before);
+    const rightOk = !after || /[\s/"'`:,]/.test(after);
+    if (leftOk && rightOk) return true;
+    index = commandLine.indexOf(dir, index + 1);
+  }
+  return false;
 }
 
 /** Filter and deduplicate listening candidates for the active project or chat session. */
@@ -157,7 +171,7 @@ export function matchScopedPorts(
       if (procCwd && isPathInsideOrEqual(procCwd, projectDir)) {
         matched = true;
         priority = 2;
-      } else if (fullCommand && fullCommand.includes(projectDir)) {
+      } else if (fullCommand && commandMentionsDirectory(fullCommand, projectDir)) {
         matched = true;
         priority = 1;
       }
@@ -167,7 +181,8 @@ export function matchScopedPorts(
         priority = 2;
       } else if (
         KNOWN_DEV_RUNTIME.test(item.commandName)
-        && (!homeDir || !procCwd || isPathInsideOrEqual(procCwd, homeDir))
+        && Boolean(procCwd)
+        && (!homeDir || isPathInsideOrEqual(procCwd, homeDir))
       ) {
         matched = true;
         priority = 1;

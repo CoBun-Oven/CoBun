@@ -7,6 +7,14 @@ import { DaemonServer } from "./DaemonServer.js";
 import { DaemonStore } from "./DaemonStore.js";
 import { DaemonTokenStore } from "./DaemonTokenStore.js";
 
+function runnerGate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe("DaemonClient", () => {
   const roots: string[] = [];
   let server: DaemonServer | undefined;
@@ -17,6 +25,101 @@ describe("DaemonClient", () => {
     for (const root of roots.splice(0)) {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("queues a resumed attempt until the canceled runner settles and closes its stream immediately", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-attempt-"));
+    roots.push(root);
+    const first = runnerGate();
+    const secondStarted = runnerGate();
+    const second = runnerGate();
+    server = new DaemonServer({
+      store: new DaemonStore(join(root, "state")),
+      tokenStore: new DaemonTokenStore(join(root, "token")),
+      allowedRoots: [root],
+      runner: {
+        async run(task, emit) {
+          if (task.attempt === 1) {
+            await first.promise;
+            emit("late_event");
+          } else {
+            secondStarted.resolve();
+            await second.promise;
+          }
+          return { state: "completed" };
+        },
+      },
+    });
+    const [address, duplicate] = await Promise.all([server.start(), server.start()]);
+    expect(duplicate).toEqual(address);
+    const client = new DaemonClient({
+      baseUrl: `http://${address.host}:${address.port}`,
+      token: server.getToken(),
+    });
+    try {
+      const task = await client.startTask({
+        cwd: root,
+        prompt: "run",
+        options: { fullAccess: false, fullAccessConfirmed: false },
+      });
+      await client.cancelTask(task.id);
+      const observed: string[] = [];
+      await client.followEvents(task.id, event => {
+        observed.push(event.type);
+      });
+      expect(observed).toEqual(["daemon_task_terminal"]);
+      await client.resumeTask(task.id);
+      expect((await client.getTask(task.id)).state).toBe("queued");
+      first.resolve();
+      await secondStarted.promise;
+      expect((await client.getTask(task.id)).state).toBe("running");
+      second.resolve();
+      const states: unknown[] = [];
+      await client.followEvents(task.id, event => {
+        if ("payload" in event) states.push(event.payload.state);
+      }, { limit: 1 });
+      expect(states).toEqual(["canceled", "completed"]);
+      expect((await client.getTask(task.id)).eventCount).toBe(2);
+    } finally {
+      first.resolve();
+      second.resolve();
+    }
+  });
+
+  it("decodes CRLF event boundaries split across network chunks", async () => {
+    const id = "task_" + "a".repeat(32);
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const sequence of [1, 2]) {
+          const event = {
+            schemaVersion: 1,
+            taskId: id,
+            sequence,
+            timestamp: new Date().toISOString(),
+            type: "started",
+            payload: {},
+          };
+          for (const chunk of [
+            "event: started\r",
+            "\ndata: " + JSON.stringify(event) + "\r",
+            "\n\r",
+            "\n",
+          ]) controller.enqueue(encoder.encode(chunk));
+        }
+        controller.close();
+      },
+    });
+    const client = new DaemonClient({
+      baseUrl: "http://localhost:1234",
+      token: "x".repeat(64),
+      fetchImpl: async () => new Response(stream),
+    });
+    const received: number[] = [];
+    await client.followEvents(id, event => {
+      if ("sequence" in event) received.push(event.sequence);
+    });
+    expect(received).toEqual([1, 2]);
   });
 
   it("shares typed health, task, replay, follow, cancellation, and removal semantics", async () => {

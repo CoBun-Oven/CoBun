@@ -1,7 +1,9 @@
+import { PROVIDER_FORM_PRESETS } from "../providers/ProviderTemplates.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getWorkspaceAsset, renderWebUiPage } from "../../workspace-ui/index.js";
 import { chatDirectory } from "../ChatWorkspace.js";
 import { readCliVersion } from "../CliVersion.js";
+import { isFreshUiLayoutHandoff, readUiLayoutState } from "../UiLayoutState.js";
 import { supportsCoBunBrowser } from "./WebUiBrowserLauncher.js";
 import type { WebUiOptions } from "./WebUiContracts.js";
 import { sendAsset, sendHtml } from "./WebUiHttp.js";
@@ -18,10 +20,13 @@ export function serveWorkspaceShell(
   if (url.pathname === "/") {
     const userAgent = req.headers["user-agent"] ?? "";
     const chatPath = chatDirectory();
+    const layout = readUiLayoutState();
+    const freshHandoff = isFreshUiLayoutHandoff(layout);
     sendHtml(
       res,
       200,
       renderWebUiPage({
+        providerPresets: PROVIDER_FORM_PRESETS,
         language: options.config.language,
         version: readCliVersion(),
         platform: process.platform,
@@ -31,6 +36,19 @@ export function serveWorkspaceShell(
         chatPath,
         desktop: userAgent.includes("CoBunDesktop/1"),
         standaloneChat: options.allowProjects === false,
+        savedLayout: {
+          ...(layout.sidebarWidth !== undefined ? { sidebarWidth: layout.sidebarWidth } : {}),
+          ...(layout.previewWidth !== undefined ? { previewWidth: layout.previewWidth } : {}),
+          ...(freshHandoff && layout.sidebarCollapsed !== undefined
+            ? { handoffSidebarCollapsed: layout.sidebarCollapsed }
+            : {}),
+          ...(freshHandoff && layout.projectExpanded !== undefined
+            ? { handoffProjectExpanded: layout.projectExpanded }
+            : {}),
+          ...(freshHandoff && layout.workbenchTab
+            ? { handoffWorkbenchTab: layout.workbenchTab }
+            : {}),
+        },
       }),
       host,
     );

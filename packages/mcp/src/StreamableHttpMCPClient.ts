@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { McpOAuthTokenCache } from "./McpOAuthTokenCache.js";
+import { McpOAuthTokenCache } from "./auth/McpOAuthTokenCache.js";
 import {
   readResponseJsonWithinLimit,
   readResponseTextWithinLimit,
@@ -216,8 +216,9 @@ export class StreamableHttpMCPClient implements MCPToolClient {
       }
     }
     await this.negotiateProtocol();
-    if (!this.serverCapabilities.tools) return [];
-    return this.listTools();
+    const tools = this.serverCapabilities.tools ? await this.listTools() : [];
+    this.started = true;
+    return tools;
   }
 
   public async listTools(): Promise<MCPToolDefinition[]> {
@@ -669,7 +670,8 @@ export class StreamableHttpMCPClient implements MCPToolClient {
       if (
         error instanceof McpSessionExpiredError
         && allowSessionRecovery
-        && this.started
+        && (this.started || Boolean(this.negotiatedProtocol?.version)
+          || Boolean(this.reinitializePromise))
         && this.negotiatedProtocol?.era === "legacy"
         && method !== "initialize"
       ) {
@@ -679,11 +681,12 @@ export class StreamableHttpMCPClient implements MCPToolClient {
         if ("cursor" in params) {
           throw new McpPaginationSessionResetError(this.serverName);
         }
-        return this.request(method, params, abortSignal, false);
+        return this.request(method, params, abortSignal, false, options);
       }
       if (
         error instanceof Error
         && error.name === "AbortError"
+        && !this.lifecycleAbort.signal.aborted
         && this.negotiatedProtocol?.era === "legacy"
         && method !== "initialize"
       ) {
@@ -775,7 +778,6 @@ export class StreamableHttpMCPClient implements MCPToolClient {
     }
     this.negotiatedProtocol = { era: "modern", version };
     this.serverCapabilities = parseServerCapabilities(discoverResult);
-    this.started = true;
   }
 
   private async initializeSession(abortSignal?: AbortSignal): Promise<void> {
@@ -806,7 +808,6 @@ export class StreamableHttpMCPClient implements MCPToolClient {
     }
     this.negotiatedProtocol = { era: "legacy", version };
     this.serverCapabilities = parseServerCapabilities(initializeResult);
-    this.started = true;
     await this.notify("notifications/initialized");
   }
 
@@ -829,6 +830,7 @@ export class StreamableHttpMCPClient implements MCPToolClient {
       () => abortController.abort(),
       this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
     );
+    timeout.unref?.();
     try {
       const interactionMethod = request.method === "elicitation/create"
           || request.method === "sampling/createMessage"
@@ -922,11 +924,12 @@ export class StreamableHttpMCPClient implements MCPToolClient {
           ? this.negotiatedProtocol.version
           : undefined);
       const requestSessionId = isModern ? undefined : this.sessionId;
-      const method = typeof payload.method === "string" ? payload.method : "";
-      const rawParams = typeof payload.params === "object" && payload.params !== null
+      const hasMethod = typeof payload.method === "string";
+      const method = hasMethod ? (payload.method as string) : "";
+      const rawParams = hasMethod && typeof payload.params === "object" && payload.params !== null
         ? (payload.params as Record<string, unknown>)
         : {};
-      const wireParams = modernVersion
+      const wireParams = hasMethod && modernVersion
         ? createModernRequestParams(
           rawParams,
           modernVersion,
@@ -935,8 +938,8 @@ export class StreamableHttpMCPClient implements MCPToolClient {
           this.clientCapabilities(),
         )
         : rawParams;
-      const wirePayload = { ...payload, params: wireParams };
-      const modernHeaders = modernVersion
+      const wirePayload = hasMethod ? { ...payload, params: wireParams } : payload;
+      const modernHeaders = hasMethod && modernVersion
         ? createModernHttpHeaders(method, wireParams, modernVersion)
         : {};
       const mirroredHeaders = modernVersion && method === "tools/call"
@@ -1069,18 +1072,19 @@ export class StreamableHttpMCPClient implements MCPToolClient {
               : `MCP request to "${this.serverName}" timed out.`,
           );
           aborted.name = "AbortError";
+          if (!externalSignal?.aborted && !lifecycleSignal.aborted)
+            this.lastError = aborted.message;
           throw aborted;
         }
-        if (
-          error instanceof McpSessionExpiredError
-          || error instanceof McpJsonRpcError
-          || error instanceof McpHttpResponseError
-        ) {
+        if (error instanceof McpHttpResponseError) {
+          this.lastError = safeMessage(error);
           throw error;
         }
-        throw new Error(
-          `MCP server "${this.serverName}" request failed: ${safeMessage(error)}`,
-        );
+        if (error instanceof McpSessionExpiredError || error instanceof McpJsonRpcError)
+          throw error;
+        const message = `MCP server "${this.serverName}" request failed: ${safeMessage(error)}`;
+        this.lastError = message;
+        throw new Error(message);
       } finally {
         clearTimeout(timeout);
         lifecycleSignal.removeEventListener("abort", onAbort);
@@ -1370,13 +1374,25 @@ function parseSseJson(
   onRootsListChanged?: () => void,
   onServerRequest?: (request: z.infer<typeof MCPServerRequestSchema>) => void,
 ): unknown {
-  const dataEntries = body
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice(5).trim())
-    .filter((line) => line && line !== "[DONE]");
-  for (const data of dataEntries) {
-    const parsed: unknown = JSON.parse(data);
+  const parsedEntries: unknown[] = [];
+  for (const block of body.split(/\r?\n\r?\n/)) {
+    const lines = block.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) =>
+      line.slice(5).replace(/^ /, "")
+    );
+    const joined = lines.join("\n").trim();
+    if (!joined || joined === "[DONE]") continue;
+    try {
+      parsedEntries.push(JSON.parse(joined));
+    } catch (error) {
+      if (lines.length <= 1) throw error;
+      for (
+        const line of lines.map((item) => item.trim()).filter((item) => item && item !== "[DONE]")
+      ) {
+        parsedEntries.push(JSON.parse(line));
+      }
+    }
+  }
+  for (const parsed of parsedEntries) {
     if (
       onTaskStatus
       && typeof parsed === "object"

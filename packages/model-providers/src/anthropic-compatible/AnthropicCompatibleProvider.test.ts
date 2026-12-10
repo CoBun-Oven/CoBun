@@ -461,7 +461,7 @@ describe("AnthropicCompatibleProvider", () => {
       ok: true,
       body: new ReadableStream({
         start(controller) {
-          for (let index = 0; index < 9; index += 1) {
+          for (let index = 0; index < 65; index += 1) {
             controller.enqueue(frame);
           }
           controller.close();
@@ -963,5 +963,77 @@ describe("AnthropicCompatibleProvider", () => {
     expect(dsBody.tools[0].cache_control).toBeUndefined();
     expect(dsBody.system[0].cache_control).toBeUndefined();
     expect(dsBody.messages[0].content[0].cache_control).toBeUndefined();
+  });
+
+  it("preserves streaming zero-arg tool_use inputs and normalizes cached token totals", async () => {
+    const encoder = new TextEncoder();
+    const events = [
+      {
+        type: "message_start",
+        message: {
+          usage: {
+            input_tokens: 120,
+            cache_read_input_tokens: 800,
+            cache_creation_input_tokens: 80,
+            output_tokens: 1,
+          },
+        },
+      },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "tool_use", id: "toolu_zero", name: "browser_observe", input: {} },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "tool_use" },
+        usage: { output_tokens: 14 },
+      },
+      { type: "message_stop" },
+    ];
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ "content-type": "text/event-stream" }),
+      body: new ReadableStream({
+        start(controller) {
+          for (const frame of events) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+          }
+          controller.close();
+        },
+      }),
+    }) as any;
+    const provider = new AnthropicCompatibleProvider(
+      "test-key",
+      "https://anthropic.example.com",
+      { disablePreheat: true, maxRetries: 0 },
+    );
+    const toolCalls: Array<{ name: string; input: unknown }> = [];
+    let usage: Record<string, unknown> | undefined;
+    for await (const ev of provider.chat({
+      model: "claude-sonnet-4-6",
+      messages: [
+        {
+          id: "u-zero",
+          role: "user",
+          createdAt: "2026-07-28T00:00:00.000Z",
+          content: [{ type: "text", text: "observe" }],
+        },
+      ],
+      stream: true,
+    })) {
+      if (ev.type === "tool_call") {
+        toolCalls.push({ name: ev.toolCall.name, input: JSON.parse(ev.toolCall.arguments) });
+      }
+      if (ev.type === "usage") usage = ev.usage as unknown as Record<string, unknown>;
+    }
+    expect(toolCalls).toEqual([{ name: "browser_observe", input: {} }]);
+    expect(usage).toMatchObject({
+      inputTokens: 1000,
+      cacheReadTokens: 800,
+      cacheWriteTokens: 80,
+      outputTokens: 14,
+    });
   });
 });

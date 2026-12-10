@@ -1,7 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ensurePrivateDirectory } from "@cobun-oven/shared";
-import { tryAcquireLocalWriterLock } from "./localWriterLock.js";
+import { tryAcquireLocalWriterLock } from "@cobun-oven/shared";
 import { SessionIdSchema } from "./types.js";
 
 /** The session already has a live writer, possibly in another process. */

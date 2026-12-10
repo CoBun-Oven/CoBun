@@ -545,20 +545,13 @@ for (const width of [1280, 390]) {
       await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
       if (width < 600) await page.locator("#menuButton").click();
       const archive = page.locator("#archiveCurrentProject");
-      const dialog = page.locator("#projectArchiveDialog");
+      await expect(page.locator("#projectArchiveDialog")).toHaveCount(0);
+      await expect(page.locator("#projectChatCount")).toHaveCount(0);
+      await expect(page.locator("#projectArchiveCount")).toHaveCount(0);
       await archive.focus();
       await archive.press("Enter");
-      await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
-      await expect(dialog).toContainText("Archive fixture");
-      await expect(dialog).toContainText("All chats");
-      await page.screenshot({ path: info.outputPath("project-archive-confirmation.png") });
-      await page.keyboard.press("Escape");
-      await expect(dialog).toBeHidden();
-      expect(projectActions).toHaveLength(0);
-      await archive.press("Enter");
-      await dialog.getByRole("button", { name: "Archive project" }).click();
       await expect(page.locator("#projectArchiveRows")).toContainText("Archive fixture");
+      await page.screenshot({ path: info.outputPath("project-archived-instant.png") });
       await page.reload();
       await expect(page.locator("#archivedWorkspace")).toBeVisible();
       await expect(page.locator("#recentSessions .session-row")).toHaveCount(0);
@@ -607,16 +600,20 @@ test("archiving another project keeps the current chat open", async ({ page }) =
   });
   await otherRow.hover();
   await otherRow.locator("[data-project-action=archive]").click();
-  const dialog = page.locator("#projectArchiveDialog");
-  await expect(dialog.locator("#projectArchivePath")).toHaveText(other.path);
-  await dialog.getByRole("button", { name: "Archive project" }).click();
-  const restore = page.locator("#projectArchiveRows button");
-  await expect(restore).toHaveAttribute("title", other.path);
+  await page.locator("#inspectorButton").click();
+  await page.locator("#settingsArchivedTab").click();
+  await expect(page.locator("#projectArchiveRows [data-path-tip]")).toHaveAttribute(
+    "data-path-tip",
+    other.path,
+  );
+  const restore = page.locator("#projectArchiveRows button.archive-row-action:not(.is-delete)");
   await expect(otherRow).toHaveCount(0);
   await expect(page.locator("#archivedWorkspace")).toBeHidden();
   await expect(page.locator("#recentSessions")).toContainText("Keep this chat open");
   await restore.click();
-  await expect(otherRow.locator(".registered-project-open")).toBeFocused();
+  await expect(page.locator("#settingsArchived")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(otherRow.locator(".registered-project-open")).toBeVisible();
   await expect(page.locator("#recentSessions")).toContainText("Keep this chat open");
 });
 
@@ -653,11 +650,17 @@ test("keeps sidebar metadata and browser state readable without widening the she
   await page.goto(handle.url);
   await page.locator("#contextPickerButton").click();
   await page.locator("#browserPreviewButton").click();
-  const projectButton = page.locator(".registered-project-open").first();
-  const sessionMeta = page.locator(".recent-session-meta").first();
-  const browserStatus = page.locator("#browserPreviewPanel h2");
+  const projectButton = page.getByRole("button", {
+    name: "Open project: CoBun documentation project",
+    exact: true,
+  });
+  const sessionMeta = page.getByRole("button", {
+    name: "Recent session: Browser layout review",
+    exact: true,
+  }).locator(".recent-session-meta");
+  const browserStatus = page.locator("#browserPreviewPanel #browserPortsEmpty");
   await expect(projectButton).toHaveText(projectFixtures[0]!.name);
-  await expect(projectButton).toHaveAttribute("title", projectFixtures[0]!.path);
+  await expect(projectButton).toHaveAttribute("data-sidebar-tip", projectFixtures[0]!.path);
   await expect(sessionMeta).toBeVisible();
   await expect(browserStatus).toBeVisible();
   expect(
@@ -1479,6 +1482,8 @@ test("creates chats and remains responsive without horizontal overflow", async (
       )
       .toBe(true);
   }
+  await page.locator("#prompt").fill("/export");
+  await page.getByTestId("composer-send").click();
   const toastBounds = await page.locator(".toast").first().boundingBox();
   const composerBounds = await page.locator("#composerDock").boundingBox();
   expect(toastBounds).not.toBeNull();
@@ -1681,7 +1686,8 @@ test("keeps primary sidebar actions fixed while a long chat list scrolls", async
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(handle.url);
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await expect(page.locator("#projectChatCount")).toHaveText("44");
+  await expect(page.locator("#projectChatCount")).toHaveCount(0);
+  await expect(page.locator("#recentSessions .session-row").first()).toBeVisible();
 
   const sidebar = page.locator("#sidebar");
   const chatScroller = page.locator("#projectChatBody");
@@ -2250,6 +2256,272 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
   expect(browserErrors).toEqual([]);
 });
 
+test(
+  "manages API keys inline in Settings Models & Reasoning without modals or secret leaks",
+  async ({
+    page,
+  }, testInfo) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    let profiles = [
+      {
+        id: "deepseek",
+        name: "DeepSeek",
+        type: "deepseek",
+        baseUrl: "https://api.deepseek.com",
+        active: true,
+        savedProfile: true,
+        requiresApiKey: true,
+        hasKey: true,
+        keySource: "keychain",
+        modelCount: 2,
+      },
+    ];
+    const providerPayloads: Array<Record<string, unknown>> = [];
+    await page.route("**/api/settings", async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, providerProfiles: profiles } });
+    });
+    await page.route("**/api/provider", async (route) => {
+      const payload = route.request().postDataJSON() as Record<string, unknown>;
+      providerPayloads.push(payload);
+      if (payload.action === "save") {
+        const id = String(payload.providerId || payload.preset || "custom");
+        const name = String(payload.name || "OpenAI");
+        const activate = payload.activate !== false;
+        if (activate) profiles = profiles.map((p) => ({ ...p, active: false }));
+        profiles = [
+          ...profiles.filter((p) => p.id !== id),
+          {
+            id,
+            name,
+            type: "openai-compatible",
+            baseUrl: String(payload.baseUrl || "https://api.openai.com/v1"),
+            active: activate,
+            savedProfile: true,
+            requiresApiKey: true,
+            hasKey: true,
+            keySource: "keychain",
+            modelCount: 3,
+          },
+        ];
+        await route.fulfill({ json: { ok: true, providerId: id, discoveredModels: 3 } });
+        return;
+      }
+      if (payload.action === "activate") {
+        const id = String(payload.providerId || "");
+        profiles = profiles.map((p) => ({ ...p, active: p.id === id }));
+        await route.fulfill({ json: { ok: true, providerId: id } });
+        return;
+      }
+      if (payload.action === "delete") {
+        const id = String(payload.providerId || "");
+        profiles = profiles.filter((p) => p.id !== id);
+        await route.fulfill({ json: { ok: true, providerId: id } });
+        return;
+      }
+      await route.fulfill({ status: 400, json: { ok: false } });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.keyboard.press("Control+,");
+    await page.locator("#settingsModelsTab").click();
+    await expect(page.locator("#providerAuthSection")).toBeVisible();
+    await expect(page.locator(".provider-auth-row")).toHaveCount(1);
+    await expect(page.locator(".provider-auth-row").first()).toContainText("DeepSeek");
+    await expect(page.locator(".provider-auth-row").first()).toContainText("Active");
+
+    await page.locator("#providerAuthAddBtn").click();
+    await expect(page.locator("#providerAuthForm")).toBeVisible();
+    await expect(page.locator("#providerAuthBaseUrl")).toHaveValue(
+      DEFAULT_CONFIG.providers.deepseek.baseUrl!,
+    );
+    await page.locator("#providerAuthPreset").selectOption("ollama");
+    await expect(page.locator("#providerAuthBaseUrl")).toHaveValue(
+      DEFAULT_CONFIG.providers.ollama.baseUrl!,
+    );
+    await expect(page.locator("#providerAuthKeyField")).toBeHidden();
+    await page.locator("#providerAuthPreset").selectOption("custom-openai");
+    await expect(page.locator("#providerAuthNameField")).toBeVisible();
+    await page.locator("#providerAuthName").fill("OpenRouter");
+    await page.locator("#providerAuthBaseUrl").fill("https://openrouter.ai/api/v1");
+    await page.locator("#providerAuthKey").fill("sk-e2e-demo-secret-12345");
+    await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "password");
+    await page.locator("#providerAuthKeyToggle").click();
+    await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "text");
+    await page.locator("#providerAuthKeyToggle").click();
+    await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "password");
+    await page.screenshot({
+      path: testInfo.outputPath("settings-api-keys-form-light.png"),
+      animations: "disabled",
+    });
+    await page.locator("#providerAuthSave").click();
+    await expect(page.locator("#providerAuthForm")).toBeHidden();
+    await expect(page.locator(".provider-auth-row")).toHaveCount(2);
+    await expect(page.locator("#providerAuthList")).not.toContainText("sk-e2e-demo-secret-12345");
+    await expect(page.locator(".provider-auth-row", { hasText: "OpenRouter" })).toContainText(
+      "openrouter.ai",
+    );
+    await page.screenshot({
+      path: testInfo.outputPath("settings-api-keys-list-light.png"),
+      animations: "disabled",
+    });
+
+    // Switch active back to DeepSeek, then test 2-click crimson delete on OpenRouter
+    await page.locator(".provider-auth-row", { hasText: "DeepSeek" }).locator(".provider-auth-use")
+      .click();
+    await expect(page.locator(".provider-auth-row", { hasText: "DeepSeek" })).toContainText(
+      "Active",
+    );
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    const deleteBtn = page
+      .locator(".provider-auth-row", { hasText: "OpenRouter" })
+      .locator('[data-provider-action="delete"]');
+    await deleteBtn.click();
+    await expect(deleteBtn).toHaveClass(/is-confirming/);
+    await page.screenshot({
+      path: testInfo.outputPath("settings-api-keys-dark-confirm.png"),
+      animations: "disabled",
+    });
+    await deleteBtn.click();
+    await expect(page.locator(".provider-auth-row")).toHaveCount(1);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#providerAuthAddBtn").click();
+    expect(
+      await page.locator("#inspectorContent").evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath("settings-api-keys-mobile-dark.png"),
+      animations: "disabled",
+    });
+
+    expect(providerPayloads.map((p) => p.action)).toEqual(["save", "activate", "delete"]);
+    expect(browserErrors).toEqual([]);
+  },
+);
+
+test(
+  "renders compact slash command menu without hint and supports message/sidebar fork UI",
+  async ({
+    page,
+  }, testInfo) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    sessionFixtures = [
+      {
+        id: "e2e-session",
+        title: "Original Chat",
+        model: "deepseek-flash",
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+    const sessionPayloads: Array<Record<string, unknown>> = [];
+    let forkedFromParent: { sessionId: string; title?: string; messageIndex?: number } | null =
+      null;
+
+    await page.route("**/api/status", async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          ...json,
+          session: {
+            ...json.session,
+            forkedFrom: forkedFromParent,
+          },
+        },
+      });
+    });
+
+    await page.route("**/api/session", async (route) => {
+      const payload = route.request().postDataJSON() as Record<string, unknown>;
+      sessionPayloads.push(payload);
+      if (payload.action === "fork") {
+        forkedFromParent = {
+          sessionId: "e2e-session",
+          title: "Original Chat",
+          ...(typeof payload.upToMessageIndex === "number"
+            ? { messageIndex: payload.upToMessageIndex }
+            : {}),
+        };
+        await route.fulfill({ json: { ok: true } });
+        return;
+      }
+      if (payload.action === "resume") {
+        forkedFromParent = null;
+        await route.fulfill({ json: { ok: true } });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+
+    // 1. Compact `/` slash command menu without bottom footer hint.
+    await page.locator("#prompt").fill("/");
+    await expect(page.locator("#slashCommandMenu")).toBeVisible();
+    await expect(page.locator(".slash-command-hint")).toHaveCount(0);
+    const firstSlashOption = page.locator(".slash-command-option").first();
+    await expect(firstSlashOption).toBeVisible();
+    const slashBox = await firstSlashOption.boundingBox();
+    expect(slashBox).toBeTruthy();
+    expect(slashBox!.height).toBeLessThanOrEqual(34);
+    await page.screenshot({
+      path: testInfo.outputPath("slash-menu-compact-light.png"),
+      animations: "disabled",
+    });
+    await page.locator("#prompt").fill("");
+
+    // 2. Message-level Fork button triggers fork with upToMessageIndex and displays topbar Forked-from chip.
+    const firstForkButton = page.locator(".message-fork-action").first();
+    await expect(firstForkButton).toBeVisible();
+    await firstForkButton.click();
+    await expect.poll(() => sessionPayloads.some((p) => p.action === "fork")).toBe(true);
+    const msgForkPayload = sessionPayloads.find(
+      (p) => p.action === "fork" && typeof p.upToMessageIndex === "number",
+    );
+    expect(msgForkPayload).toBeTruthy();
+
+    await expect(page.locator("#forkedFromPill")).toBeVisible();
+    await expect(page.locator("#forkedFromPill")).toContainText("Original Chat");
+    await page.screenshot({
+      path: testInfo.outputPath("fork-header-and-message-light.png"),
+      animations: "disabled",
+    });
+
+    // 3. Sidebar session `···` menu includes Fork item (dark mode check too).
+    await page.emulateMedia({ colorScheme: "dark" });
+    const sessionRow = page.locator("#recentSessions .session-row").first();
+    await expect(sessionRow).toBeVisible();
+    await sessionRow.hover();
+    const menuTrigger = sessionRow.locator(".session-menu-trigger").first();
+    await menuTrigger.click();
+    const forkMenuItem = page.locator('#sessionPopoverMenu [data-session-action="fork"]');
+    await expect(forkMenuItem).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("fork-popover-dark.png"),
+      animations: "disabled",
+    });
+    await forkMenuItem.click();
+    await expect.poll(() => sessionPayloads.filter((p) => p.action === "fork").length)
+      .toBeGreaterThanOrEqual(2);
+
+    // 4. Clicking Forked-from pill jumps back to parent session.
+    await page.locator("#forkedFromPill").click();
+    await expect.poll(() => sessionPayloads.some((p) => p.action === "resume")).toBe(true);
+    await expect(page.locator("#forkedFromPill")).toBeHidden();
+    expect(browserErrors).toEqual([]);
+  },
+);
+
 test("keeps timeline navigation above an expanding composer and skips hidden buttons", async ({
   page,
 }, testInfo) => {
@@ -2814,6 +3086,7 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     await page.getByTestId("composer-input").focus();
     await expect(page.getByTestId("composer-input")).toBeFocused();
     await page.keyboard.press("Control+,");
+    await page.locator('[data-settings-target="settingsGeneral"]').click();
     await expect(page.locator("#languageOptions").getByRole("button")).toHaveCount(3);
 
     await page.setViewportSize({ width: 1280, height: 720 });

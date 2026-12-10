@@ -64,9 +64,9 @@ a browser. From a shell, `cobun webui --open` starts a browser workspace directl
 
 For automation, `cobun exec - --max-turns 8 --jsonl < task.md` reads a multiline UTF-8 task and caps this invocation. Over SSH, forward the printed Web UI port to open the workspace on your local machine.
 
-### Safari workspace
+### Built-in AI browser & Safari workspace
 
-On macOS 14+, run `cobun webui --browser` to open the bundled CoBun Browser with chat and a native WebKit page in one window. Choose **Allow agent** on the desired site for the current chat to inspect and click visible links and buttons. Choose **Take over** to return to manual control.
+On macOS 14+, run `cobun webui --browser` (or open the embedded split view in `CoBun.app`) to pair chat with the bundled native WebKit **CoBun Browser**. Choose **Allow agent** on the desired site for the current chat to run 10 automation tools across Shadow DOM and same-origin iframes (including Set-of-Mark annotations, visual element picking with React/Vue/Svelte source attribution, and an inline Console & Network diagnostics drawer with 1-click **Fix with CoBun**), or choose **Take over** at any time to return to manual control.
 
 In the workspace, open **Add context → Safari** to browse an HTTPS site or a localhost preview beside your chat. For sharing selected text or reviewing form drafts on the original site, connect the workspace from the Safari extension. On a website, use the toolbar to bring its title, address and selected text into an editable CoBun draft. The address omits its query and fragment. You decide when to send. For a form, select the relevant field, request a draft, review the proposed values and submit on the website. Use `cobun webui --safari-extension-path` to locate the extension.
 
@@ -210,7 +210,8 @@ final `agent_completed` event.
 
 - **KV-cache-first prompt architecture**: byte-stable prompt slabs, deterministically sorted tool schemas, append-only mid-turn task state deltas, Anthropic 4-breakpoint caching across system/tools/history, OpenAI `prompt_cache_key`, and DeepSeek `user_id` cache routing.
 - **Hybrid context compaction**: stale thinking block clearing, superseded file-read deduplication, error-preserving observation masking, anchored 5-section iterative summarization, and a deterministic verified artifact ledger.
-- **Dual-mode Chat & Task runtime**: switch in place between lightweight web-enabled Chat and full project Task execution across TUI, synchronized Web UI (`/webui`), and macOS Desktop (`CoBun.app`).
+- **Dual-mode Chat & Task runtime**: switch in place between lightweight web-enabled Chat and full project Task execution across TUI, synchronized Web UI (`/webui`), and macOS Desktop (`CoBun.app`), with in-app OS-backed API Keys management, Task-mode Pinned projects/chats, instant reversible archiving, and conversation Fork UI (message-level slice fork, sidebar `Fork (F)`, and clickable `Forked from` topbar badge).
+- **Freshness-aware codebase indexing**: PageRank landmark repository map, hybrid BM25 + vector retrieval, explicit `ready` / `unchanged` / `stale` / `unavailable` index publication states, abortable write-lock waiting, and staleness indicators across `/status`, `cobun doctor`, and the Web UI.
 - Project-scoped chats with model-aware context compaction and conservative
   crash recovery.
 - Validated file, search, symbol, shell, test, Git, web, fetch, plan, and MCP

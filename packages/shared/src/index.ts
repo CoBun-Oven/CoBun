@@ -15,3 +15,7 @@ export * from "./canonicalJson.js";
 export * from "./migrations.js";
 export * from "./findMatchingPaths.js";
 export * from "./dataPaths.js";
+export * from "./ownedProcess.js";
+
+export * from "./indexCachePath.js";
+export { tryAcquireLocalWriterLock } from "./localWriterLock.js";

@@ -14,13 +14,13 @@ export * from "./agent/AgentLoop.js";
 export { mergeLifecycleHooks } from "./agent/LifecycleHooks.js";
 export * from "./agent/AgentInteraction.js";
 export * from "./agent/McpRuntimeManager.js";
-export * from "./agent/AgentTaskScheduler.js";
-export * from "./agent/ParallelWorkPlan.js";
+export * from "./agent/orchestration/AgentTaskScheduler.js";
+export * from "./agent/orchestration/ParallelWorkPlan.js";
 export {
   ORCHESTRATED_AGENT_SESSION_PATH,
   type AgentLoopOptions,
 } from "./agent/AgentSessionBootstrap.js";
-export * from "./agent/Orchestrator.js";
+export * from "./agent/orchestration/Orchestrator.js";
 export * from "./events/EventBus.js";
 export * from "./events/EventSchema.js";
 export * from "./evaluation/AcceptanceSuite.js";

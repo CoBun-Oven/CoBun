@@ -19,9 +19,11 @@
 `pnpm verify:webui` 检查类型、交互和打包。
 
 [界面入口](index.ts) 把 HTML 和静态资源交给 [本地服务](../runtime/webui/README.md)。
-[共享约定](../workspace-protocol.ts) 描述两边传递的数据和项目跳转规则。
+[共享约定](../workspace-protocol/) 描述两边传递的数据和项目跳转规则。
 任务执行、认证、权限判定和持久化由本地服务及其运行时负责。
 
 新增需要调用后台的交互时，先在共享约定里登记操作名、HTTP 方法和请求格式，再让界面通过
 `api(操作名, 参数)` 调用。UI 只传查询参数、JSON 数据或文件，由
 [传输层](WebUiClientTransport.ts) 负责地址拼接、鉴权和有限重试。
+
+预览面板的页面、交互、布局计算、专属样式和测试放在 [browser-preview](browser-preview/)。共享主题和样式的加载顺序由 WebUiStyles 维护，客户端脚本的加载顺序由 WebUiClient 维护。新增能独立测试的工作台面板时沿用这一布局，把跨面板共用的行为留在工作区入口。

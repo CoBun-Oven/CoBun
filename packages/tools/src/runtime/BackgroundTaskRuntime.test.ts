@@ -239,7 +239,7 @@ describe("BackgroundTaskRuntime", () => {
         },
         cwd: process.cwd(),
         sessionId,
-        timeoutMs: 1_000,
+        timeoutMs: 1_500,
       });
       const expires = performance.now() + 6_000;
       let timedOut = false;

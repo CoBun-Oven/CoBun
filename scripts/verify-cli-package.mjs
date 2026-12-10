@@ -199,12 +199,14 @@ for (const requiredPath of [
   "commands/cumcm-draft.md",
   "dist/index.js",
   "dist/index.d.ts",
+  "dist/processHost.mjs",
   "dist/layout/desktop.html",
   "dist/layout/desktop.css",
   ...(process.platform === "darwin" || process.env.COBUN_MAC_BROWSER_BUNDLE
     ? [
       "dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser",
       "dist/CoBun Browser.app/Contents/Resources/Targets.js",
+      "dist/CoBun Browser.app/Contents/Resources/Diagnostics.js",
       "dist/CoBun Browser.app/Contents/Info.plist",
       "dist/CoBun Browser.app/Contents/_CodeSignature/CodeResources",
     ]

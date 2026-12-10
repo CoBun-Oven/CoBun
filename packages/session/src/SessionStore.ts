@@ -51,13 +51,13 @@ import type {
   ToolCallRecord,
 } from "./types.js";
 import { redactAuditJson, redactAuditText, sanitizeAuditValue } from "./auditSerialization.js";
-import { SessionHistoryCache } from "./SessionHistoryCache.js";
+import { SessionHistoryCache } from "./history/SessionHistoryCache.js";
+import { SessionEventJournal } from "./SessionEventJournal.js";
 import { SessionOwnership } from "./SessionOwnership.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 const SESSION_LOG_MAX_BYTES = 256 * 1024 * 1024;
-const SESSION_EVENT_CACHE_MAX_ITEMS = 25_000;
 const HISTORY_JOURNAL_COMPACT_BYTES = 1024 * 1024;
 const HISTORY_JOURNAL_COMPACT_RECORDS = 32;
 const HistoryJournalRecordSchema = z.object({
@@ -275,24 +275,13 @@ function normalizeTracePath(filePath: string, cwd: string): string {
   return replaceWorkspacePath(filePath, cwd);
 }
 
-function cloneSessionEvents(events: readonly SessionEvent[]): SessionEvent[] {
-  return events.map((event) => ({
-    ...event,
-    payload: structuredClone(event.payload),
-  }));
-}
-
 export class SessionStore {
   public readonly ownership = new SessionOwnership(() => this.resolveSessionRoot());
   private readonly cwd: string;
   private readonly sessionRootPath: string;
   private readonly historyJournalWrites = new Map<string, number>();
   private readonly historyCache = new SessionHistoryCache();
-  /** Avoid reparsing a long immutable event journal for every UI refresh. */
-  private readonly eventCache = new Map<
-    string,
-    { mtimeMs: number; size: number; events: SessionEvent[] }
-  >();
+  private readonly eventJournal = new SessionEventJournal(SESSION_LOG_MAX_BYTES);
 
   constructor(cwd: string, sessionRootPath = ".cobun/sessions") {
     this.cwd = resolve(cwd);
@@ -405,69 +394,18 @@ export class SessionStore {
 
     const file = join(this.resolveSessionDirectory(sessionId), "events.jsonl");
     appendJsonLine(file, event);
-    this.eventCache.delete(sessionId);
+    this.eventJournal.invalidate(sessionId);
     return event;
   }
 
   public getEvents(sessionId: string): SessionEvent[] {
-    let file: string;
     try {
-      file = join(this.resolveSessionDirectory(sessionId), "events.jsonl");
+      const file = join(this.resolveSessionDirectory(sessionId), "events.jsonl");
+      return this.eventJournal.read(sessionId, file);
     } catch {
+      this.eventJournal.invalidate(sessionId);
       return [];
     }
-    if (!existsSync(file)) {
-      this.eventCache.delete(sessionId);
-      return [];
-    }
-    let fileStats: { mtimeMs: number; size: number } | undefined;
-    try {
-      const stats = statSync(file);
-      fileStats = { mtimeMs: stats.mtimeMs, size: stats.size };
-      const cached = this.eventCache.get(sessionId);
-      if (
-        cached
-        && cached.mtimeMs === fileStats.mtimeMs
-        && cached.size === fileStats.size
-      ) {
-        return cloneSessionEvents(cached.events);
-      }
-    } catch {
-      // The bounded read below remains the source of truth if stat races.
-    }
-    let content: string;
-    try {
-      content = readBoundedRegularFile(file, SESSION_LOG_MAX_BYTES) ?? "";
-    } catch {
-      return [];
-    }
-    const events = content
-      .split("\n")
-      .filter((line) => line.trim())
-      .flatMap((line) => {
-        try {
-          const parsed = SessionEventSchema.safeParse(JSON.parse(line));
-          return parsed.success && parsed.data.sessionId === sessionId
-            ? [
-              {
-                id: parsed.data.id,
-                sessionId: parsed.data.sessionId,
-                type: parsed.data.type,
-                payload: parsed.data.payload,
-                createdAt: parsed.data.createdAt,
-              },
-            ]
-            : [];
-        } catch {
-          return [];
-        }
-      });
-    if (fileStats && events.length <= SESSION_EVENT_CACHE_MAX_ITEMS) {
-      this.eventCache.set(sessionId, { ...fileStats, events });
-    } else {
-      this.eventCache.delete(sessionId);
-    }
-    return cloneSessionEvents(events);
   }
 
   /** Returns a compact, local-only summary derived from the audit stream. */
@@ -884,7 +822,7 @@ export class SessionStore {
     SessionIdSchema.parse(id);
     const dir = this.resolveSessionDirectory(id);
     this.ownership.deleteSessionDirectory(id, dir);
-    this.eventCache.delete(id);
+    this.eventJournal.invalidate(id);
     this.historyCache.invalidate(join(dir, "history.json"));
     this.historyJournalWrites.delete(id);
   }

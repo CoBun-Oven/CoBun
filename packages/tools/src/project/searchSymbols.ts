@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { existsSync } from "fs";
-import { readBoundedRegularFileAsync, resolveSafePath } from "@cobun-oven/shared";
+import {
+  publishedSymbolsPath,
+  readBoundedRegularFileAsync,
+  resolveSafePath,
+} from "@cobun-oven/shared";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 
 const IndexedSymbolSchema = z.object({
@@ -74,7 +78,7 @@ export class SearchSymbolsTool implements
     ctx: ToolContext,
   ): Promise<ToolResult<SymbolSearchResult[]>> {
     try {
-      const indexPath = resolveSafePath(ctx.cwd, ".cobun/symbols.json");
+      const indexPath = publishedSymbolsPath(ctx.cwd);
       if (!existsSync(indexPath)) {
         return {
           ok: true,

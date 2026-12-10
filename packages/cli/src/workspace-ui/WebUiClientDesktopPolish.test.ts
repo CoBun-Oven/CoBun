@@ -262,4 +262,14 @@ describe("WebUiClientDesktopPolish", () => {
     ui.dispatchWindow("blur");
     expect(ui.body.dataset.showShortcuts).toBeUndefined();
   });
+
+  it("toggles command palette closed when already open via desktop menu command", () => {
+    const ui = createPolishHarness({ mode: "task" });
+    const palette = ui.get("commandPalette");
+    palette.hidden = false;
+    palette.attributes.set("aria-hidden", "false");
+    ui.dispatchWindow("cobun:desktop-command", { detail: "command-palette" });
+    expect(ui.get("commandPaletteClose").click).toHaveBeenCalledOnce();
+    expect(ui.get("commandsButton").click).not.toHaveBeenCalled();
+  });
 });

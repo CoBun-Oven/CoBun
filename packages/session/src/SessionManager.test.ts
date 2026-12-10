@@ -91,6 +91,16 @@ describe("SessionManager audit persistence", () => {
         },
       ]);
       expect(owner.getSessionStore().getHistory(source.id)).toHaveLength(1);
+
+      // Message-level slice fork + forking another session by ID preserves forkedFrom provenance.
+      const sliceFork = owner.forkSessionById(forked!.id, undefined, { upToMessageIndex: 0 });
+      expect(sliceFork).toBeDefined();
+      expect(sliceFork!.forkedFrom).toEqual({
+        sessionId: forked!.id,
+        title: "Auth refactor · Redis",
+        messageIndex: 0,
+      });
+      expect(owner.getHistory()).toHaveLength(1);
     } finally {
       owner.releaseOwnership();
     }

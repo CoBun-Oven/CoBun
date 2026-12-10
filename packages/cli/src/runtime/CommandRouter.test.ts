@@ -539,10 +539,12 @@ describe("CommandRouter Unit Tests", () => {
   it("archives, restores, and deletes inactive Web UI sessions", async () => {
     const setSessionArchived = vi.fn(() => true);
     const deleteSession = vi.fn();
+    const resumeSession = vi.fn(() => true);
     const loop = {
       ...mockLoop,
       getSessionId: vi.fn(() => "session-active"),
       getSessions: vi.fn(() => [{ id: "session-other" }]),
+      resumeSession,
       setSessionArchived,
       deleteSession,
     };
@@ -586,7 +588,8 @@ describe("CommandRouter Unit Tests", () => {
     ).resolves.toEqual({ ok: true });
     await expect(
       updateSession({ action: "archive", sessionId: "session-active" }),
-    ).resolves.toMatchObject({ ok: false });
+    ).resolves.toEqual({ ok: true });
+    expect(resumeSession).toHaveBeenCalledWith("session-other");
 
     expect(setSessionArchived).toHaveBeenNthCalledWith(
       1,

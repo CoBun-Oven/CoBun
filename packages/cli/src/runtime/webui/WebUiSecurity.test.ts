@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   isAuthorizedWebRequest,
   isAuthorizedWebEventRequest,
+  registerBrowserTargetDescriber,
   safeWebErrorMessage,
   sanitizeBaseUrl,
   sanitizeProjectActionResult,
@@ -333,6 +334,16 @@ describe("WebUiSecurity", () => {
     ).toBe(
       "command: node verify.js --api-key=***REDACTED*** --password ***REDACTED***",
     );
+    registerBrowserTargetDescriber(id =>
+      id === "abc-123" ? 'button "Submit" on https://example.com' : undefined
+    );
+    try {
+      expect(summarizeWebToolValue({ target: "abc-123" })).toBe(
+        'target: button "Submit" on https://example.com',
+      );
+    } finally {
+      registerBrowserTargetDescriber(undefined);
+    }
   });
 
   it("requires a matching token and same-origin request", () => {

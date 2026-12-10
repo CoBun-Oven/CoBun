@@ -4,6 +4,17 @@ This map is the review-oriented view of CoBun: where state crosses a trust
 boundary, which package owns each decision, and which adjacent files must be
 reviewed together. The maintainer guide remains the detailed change handbook.
 
+## Repository boundaries
+
+| Location                         | Responsibility                                                                                                                   |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/`                      | TypeScript runtime, protocols, user interfaces and the distributable CLI. Each package exposes its supported API at its root.    |
+| `native/`                        | macOS browser and desktop hosts, plus the Windows AppContainer helper. Platform lifecycle and OS integration live with the host. |
+| `editors/`                       | VS Code and Safari integration clients. Shared runtime behavior belongs to the package that implements it.                       |
+| `scripts/`, `.github/workflows/` | Local build, verification and packaging commands, and their CI entry points.                                                     |
+| `e2e/`, `evals/`                 | Browser workflows and task-level evaluation fixtures. Unit tests live beside the code they exercise.                             |
+| `docs/`                          | Maintainer procedures, architecture decisions, user documentation and release guidance.                                          |
+
 ## Harness ownership in 2.0
 
 The agent loop composes focused owners rather than keeping their state machines
@@ -70,7 +81,7 @@ The browser event filter is a typed pure module;
 the rest of the browser still uses the existing assembled-script architecture.
 HTTP request Zod schemas live in `WebUiRequestSchemas.ts`, outside the runtime.
 
-`session/SessionHistoryCache.ts` retains at most four histories and 8 MiB of
+`session/src/history/SessionHistoryCache.ts` retains at most four histories and 8 MiB of
 serialized payload per store. Snapshot, backup and journal metadata identify a
 generation; replacements or writes invalidate it, and returned history is cloned.
 Successful saves refresh the cache; failed writes leave it invalidated. This
@@ -83,22 +94,27 @@ move orchestration into new monolithic modules.
 
 ## Dependency direction
 
-```text
-shared ─┬─> config ───────────────────────────────┐
-        ├─> model-providers ─┐                    │
-        ├─> tools ───────────┼─> core ───────────┼─> cli / WebUI / TUI
-        ├─> permissions ─────┤                    │
-        ├─> sandbox ─────────┤                    │
-        ├─> session ─────────┤                    │
-        └─> context-engine ──┘                    │
-                     mcp ─────────────────────────┐
-                     daemon ──────────────────────┘
-```
+The allowed package dependencies are defined in
+[`PackageGraph.mjs`](../scripts/architecture/PackageGraph.mjs).
+`pnpm verify:architecture` checks source imports against this graph and each
+package's public entry point. The architecture tests also reject cycles in the
+allowed graph. A new dependency belongs in the consuming package manifest and
+in the graph when its responsibility justifies that edge.
 
-Lower layers must not import `core` or `cli`. Provider protocol behavior lives
-in `model-providers`; workspace policy lives in `permissions` and `sandbox`;
-durable data lives in `session`; orchestration lives in `core`; presentation
-and process assembly live in `cli`.
+| Responsibility            | Owner and boundary                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Foundation                | `shared` supplies general primitives. `config` owns settings, credentials and extension manifests. `workspace` reads project manifests and lockfiles for tools, context and initialization. |
+| Execution and persistence | `permissions` decides approvals, `sandbox` owns isolation and recovery, `tools` exposes tool operations, and `session` persists conversations and run records.                              |
+| Models and context        | `model-providers` implements provider protocols. `context-engine/indexing` builds code indexes and import graphs. `context-engine/retrieval` ranks and retrieves evidence.                  |
+| Agent and chat            | `core` coordinates coding runs. Its `verification` domain owns workspace revision evidence. `chat` runs standalone conversations with host-granted tools.                                   |
+| External protocols        | `mcp`, `acp` and `daemon` own their respective transports and contracts. The daemon's `fleet` domain manages distributed work.                                                              |
+| Presentation and assembly | `tui` supplies terminal components. `cli` composes the running application, including WebUI routes, shared workspace request contracts, and browser panel bindings.                         |
+
+For example, changing package-manager detection starts in `workspace` and is
+exercised by project indexing, the tool adapter and CLI initialization. Changing
+how a verification suite is approved or executed starts in `core`. Browser
+panels send requests through the CLI transport and leave these decisions to the
+runtime.
 
 `packages/daemon` owns the cross-process task-control protocol independently of
 the CLI and WebUI. It persists task state and bounded event journals, enforces
@@ -111,7 +127,7 @@ Task ownership is attempt-scoped: every claim receives a non-CLI lease token,
 and heartbeat, event, and terminal transitions must present the current token.
 Per-record exclusive locks serialize claims/resume/cancel/finish across daemon
 processes, while a bounded stale-lock window permits crash recovery. A late
-runner can therefore be observed but cannot write into a newer attempt.
+runner cannot finish or append to a newer attempt. A second daemon preserves a live lease. Expired leases become recoverable on inspection, scheduling or mutation. Event replay reads up to the byte offset committed with the task record. Older records use their committed line count until the next append.
 The control plane also supports host-provided scoped principals. Read-only
 clients can inspect health/tasks/events, submitters can enqueue work, control
 clients can cancel/resume, and only admins can remove records or shut down the
@@ -214,11 +230,11 @@ work begins. Resume prompts restore history without overwriting that objective.
 
 ## Agent project and capability scaffolding
 
-`cli/runtime/ProjectScaffolder.ts` owns `cobun init`. It detects only bounded,
-well-known project manifests, writes within the canonical workspace, uses
-exclusive non-overwriting creation, and generates a disabled-by-default
-verification contract plus starter workflows. It never interprets a package
-script during detection.
+`workspace/src/VerificationCandidates.ts` reads bounded, well-known manifests
+and infers candidate commands without executing project scripts.
+`cli/src/runtime/ProjectScaffolder.ts` consumes those candidates for `cobun init`.
+It creates a disabled-by-default verification contract and starter workflows
+using exclusive file creation inside the canonical workspace.
 
 `cli/runtime/CapabilityScaffolder.ts` owns WebUI-created Skills and workflows.
 Names and fields cross a Zod boundary; Skill bundles are assembled in a private

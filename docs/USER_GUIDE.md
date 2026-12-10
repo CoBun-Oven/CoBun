@@ -462,7 +462,7 @@ before the verification checks.
 
 In `.cobun/verification.json`, `allowedModifiedFiles` checks Git-visible
 changes against the start of the task and keeps that baseline across a resume.
-New edits to previously dirty files are checked too. `requiredFiles` checks for
+A single `*` or `?` matches within one path component. A whole `**` component matches across directories, so `src/**` covers the full source tree. New edits to previously dirty files are checked too. `requiredFiles` checks for
 files at the specified paths. A malformed contract fails verification.
 
 ## Multi-agent teams

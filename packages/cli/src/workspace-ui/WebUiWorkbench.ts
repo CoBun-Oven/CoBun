@@ -1,4 +1,4 @@
-import { renderBrowserPreview } from "./WebUiBrowserPreview.js";
+import { renderBrowserPreview } from "./browser-preview/PreviewPanel.js";
 import type { WebUiLanguage, WebUiCopy } from "./WebUiCopy.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 
@@ -31,7 +31,7 @@ export function renderWorkbench(
             t("Expand", "展开", "展開")
           }" data-split-label="${t("Split view", "并排", "並排")}" title="${
             t("Expand / split workspace", "展开 / 并排工作区", "展開 / 並排工作區")
-          }"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" focusable="false"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><span id="browserPreviewFocusLabel">${
+          }"><svg class="ui-icon focus-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" focusable="false"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><svg class="ui-icon focus-icon-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" focusable="false"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg><span id="browserPreviewFocusLabel">${
             t("Expand", "展开", "展開")
           }</span></button>
           <button type="button" class="icon-button workbench-hide-button" id="browserPreviewHide" aria-label="${
@@ -113,7 +113,7 @@ export function renderWorkbench(
           </section>
           <section class="detail-section activity-section">
             <div class="section-heading"><h3>${copy.activity}</h3><button class="text-button" id="clearActivity" type="button" disabled>${copy.clearActivity}</button></div>
-            <div class="compact-filter-bar segmented" id="activityFilters" aria-label="${copy.activity}">
+            <div class="compact-filter-bar segmented" id="activityFilters" role="group" aria-label="${copy.activity}">
               <button type="button" data-activity-filter="all" aria-pressed="true">${copy.activityAll}</button>
               <button type="button" data-activity-filter="running" aria-pressed="false">${copy.activityRunning}</button>
               <button type="button" data-activity-filter="issues" aria-pressed="false">${copy.activityIssues}</button>
@@ -142,20 +142,32 @@ export function renderWorkbench(
             }${t("Return to decision", "返回审查", "返回審查")}</button>
           </section>
           <section class="detail-section changes-summary-section">
-            <div class="section-heading"><h3>${copy.changedFiles}</h3><span id="changeCount">0</span></div>
+            <div class="section-heading"><h3>${copy.changedFiles}</h3><div class="section-heading-tools"><button class="text-button changes-toggle-all" id="toggleAllChanges" type="button" data-expand="${
+              t("Expand all", "全部展开", "全部展開")
+            }" data-collapse="${t("Collapse all", "全部收起", "全部收起")}" hidden>${
+              t("Expand all", "全部展开", "全部展開")
+            }</button><span id="changeCount">0</span></div></div>
             <input class="field-control compact-filter-input" id="changeFilter" type="search" maxlength="200" autocomplete="off" placeholder="${copy.filterChanges}" aria-label="${copy.filterChanges}" />
             <div class="changes-list" id="changesList" data-testid="changes-list"><p class="review-empty">${copy.noChanges}</p></div>
           </section>
           <section class="detail-section">
             <div class="section-heading"><h3>${copy.checkpoints}</h3><span id="checkpointCount">0</span></div>
-            <div class="checkpoint-list" id="checkpointList"><p class="review-empty">—</p></div>
+            <div class="checkpoint-list" id="checkpointList"><p class="review-empty">${
+              t("No restorable checkpoints.", "暂无可恢复检查点。", "暫無可復原檢查點。")
+            }</p></div>
           </section>
         </section>
 
         <section class="tab-panel inspector-content" id="verificationPanel" role="tabpanel" aria-labelledby="verificationTab" hidden>
           <section class="detail-section">
             <div class="section-heading"><h3>${copy.verification}</h3><span id="verificationCount">0</span></div>
-            <div class="verification-list" id="verificationList"><p class="review-empty">—</p></div>
+            <div class="verification-list" id="verificationList"><p class="review-empty">${
+              t(
+                "No verification recorded for this chat.",
+                "本次对话尚无验证记录。",
+                "本次對話尚無驗證記錄。",
+              )
+            }</p></div>
           </section>
         </section>`;
 }

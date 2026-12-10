@@ -1,4 +1,4 @@
-import { createPreviewGeometry } from "./WebUiBrowserPreviewLayout.js";
+import { createPreviewGeometry } from "./browser-preview/PreviewLayout.js";
 
 type WorkbenchTab = "browser" | "changes" | "run" | "verification";
 
@@ -43,7 +43,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 
   function minimumWorkbenchWidth(): number {
     if (document.body?.dataset?.desktop === "true") {
-      return active === "browser" ? 380 : 320;
+      return 360;
     }
     return active === "browser" ? 740 : 320;
   }
@@ -56,13 +56,18 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       && runtime.geometry.dock(widthWithSidebar, preferred, minimumWidth).narrow;
     shell.classList.toggle("sidebar-workbench-collapsed", autoCollapse);
     runtime.syncSidebarInteractivity();
+    const isDesktop = document.body?.dataset?.desktop === "true";
     layout = runtime.geometry.dock(
       workspace.clientWidth,
       Number.isFinite(preferred)
         ? preferred
+        : isDesktop
+        ? 42
         : active === "browser"
-        ? (document.body?.dataset?.desktop === "true" ? 44 : 54)
-        : (344 / workspace.clientWidth) * 100,
+        ? 54
+        : workspace.clientWidth > 0
+        ? (344 / workspace.clientWidth) * 100
+        : 42,
       minimumWidth,
     );
     const solo = !workbench.hidden && (focused || layout.narrow);
@@ -224,5 +229,5 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   };
 }
 
-export const WEB_UI_CLIENT_WORKBENCH_SCRIPT =
-  `const { setWorkbench, toggleTaskDetails, showConversation } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')), saveWidth: (width) => writeLocalStorage('cobun.webui.previewWidth', String(width)), syncSidebarInteractivity, closeSidebar });\n`;
+export const WEB_UI_CLIENT_WORKBENCH_SCRIPT = `let previewWidthPersistTimer;
+const { setWorkbench, toggleTaskDetails, showConversation } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => { const saved = Number(document.body?.dataset?.savedPreviewWidth); return Number.isFinite(saved) ? saved : Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')); }, saveWidth: (width) => { writeLocalStorage('cobun.webui.previewWidth', String(width)); const rounded = Number(width.toFixed(1)); if (Number.isFinite(rounded) && rounded >= 20 && rounded <= 80 && state.ready) { clearTimeout(previewWidthPersistTimer); previewWidthPersistTimer = setTimeout(() => { void api('changeProject', { json: { action: 'layout', previewWidth: rounded } }).catch(() => {}); }, 150); } }, syncSidebarInteractivity, closeSidebar });\n`;

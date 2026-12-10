@@ -1,3 +1,4 @@
+import { PROVIDER_FORM_PRESETS } from "../providers/ProviderTemplates.js";
 import {
   afterEach,
   describe,
@@ -157,6 +158,7 @@ describe("WebUiServer", () => {
   it("leaves initial keyboard focus to the address bar in the native browser", () => {
     expect(
       renderWebUiPage({
+        providerPresets: PROVIDER_FORM_PRESETS,
         language: "en",
         version: "4.0.1",
         platform: "darwin",
@@ -165,6 +167,7 @@ describe("WebUiServer", () => {
     ).toMatch(/<textarea id="prompt"[^>]* autofocus/);
     expect(
       renderWebUiPage({
+        providerPresets: PROVIDER_FORM_PRESETS,
         language: "en",
         version: "4.0.1",
         platform: "darwin",
@@ -179,16 +182,21 @@ describe("WebUiServer", () => {
     expect(WEB_UI_STYLES).toContain("100dvh");
     expect(WEB_UI_STYLES).toContain("prefers-reduced-motion");
     const localizedPage = renderWebUiPage({
+      providerPresets: PROVIDER_FORM_PRESETS,
+      savedLayout: { sidebarWidth: 280 },
       language: "zh",
       version: "4.0.1",
       platform: "darwin",
       nativeBrowserAvailable: true,
     });
+    expect(localizedPage).toContain('data-saved-sidebar-width="280"');
+    expect(localizedPage).not.toMatch(/<[^>]+\sstyle=/i);
     expect(localizedPage).toContain('lang="zh-CN"');
     expect(localizedPage).toContain("准备从哪里开始");
     expect(localizedPage).toContain('id="fullAccessDialog"');
     expect(localizedPage).toContain("授予完整 Full Access？");
     const traditionalPage = renderWebUiPage({
+      providerPresets: PROVIDER_FORM_PRESETS,
       language: "zh-TW",
       version: "4.0.1",
       platform: "darwin",
@@ -209,7 +217,8 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain(
       'aria-expanded="true" aria-controls="projectChatBody"',
     );
-    expect(localizedPage).toContain('id="projectChatCount"');
+    expect(localizedPage).not.toContain('id="projectChatCount"');
+    expect(localizedPage).not.toContain('id="projectArchiveCount"');
     expect(localizedPage).toContain(
       'id="projectChatBody" role="region" aria-label="对话" tabindex="0"',
     );
@@ -309,6 +318,7 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain('aria-label="滚动到最新消息"');
     expect(localizedPage).toContain('class="ui-icon"');
     const englishPage = renderWebUiPage({
+      providerPresets: PROVIDER_FORM_PRESETS,
       language: "en",
       version: "4.0.1",
       platform: "darwin",
@@ -811,6 +821,16 @@ describe("WebUiServer", () => {
       headers: { ...authHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ prompt: "hi from web" }),
     }).then((response) => response.json());
+    const invalidProvider = await fetch(`${baseUrl}api/provider`, {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "save", preset: "unknown", apiKey: "test-private-input" }),
+    });
+    expect(invalidProvider.status).toBe(400);
+    expect(await invalidProvider.json()).toEqual({
+      ok: false,
+      message: "Invalid request parameters.",
+    });
     const unconfirmedFullAccess = await fetch(`${baseUrl}api/settings`, {
       method: "POST",
       headers: { ...authHeaders, "Content-Type": "application/json" },
@@ -1117,6 +1137,12 @@ describe("WebUiServer", () => {
       }),
     });
     expect(settingsWhileBusy.status).toBe(409);
+    const providerWhileBusy = await fetch(`${baseUrl}api/provider`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action: "activate", providerId: "openai" }),
+    });
+    expect(providerWhileBusy.status).toBe(409);
 
     const cancel = await fetch(`${baseUrl}api/cancel`, {
       method: "POST",

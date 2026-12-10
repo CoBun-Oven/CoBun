@@ -223,16 +223,12 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         await expect(deleteButton).toBeVisible();
         await reachable(deleteButton);
         await deleteButton.click();
-        await contained(page.locator(".session-delete-card"));
-        await expect(page.locator(".session-delete-copy strong")).toHaveText(
-          title.trim(),
+        await expect(page.locator("#sessionDeleteDialog")).toBeHidden();
+        const confirm = page.locator(
+          '#sessionPopoverMenu [data-session-action="delete"][data-confirm-delete="true"]',
         );
-        expect(
-          await page
-            .locator(".session-delete-copy strong")
-            .evaluate((node) => node.scrollWidth <= node.clientWidth),
-        ).toBe(true);
-        const confirm = page.locator(".session-delete-confirm");
+        await expect(confirm).toBeVisible();
+        await contained(page.locator("#sessionPopoverMenu"));
         const contrast = await confirm.evaluate((node) => {
           const style = getComputedStyle(node);
           const canvas = document.createElement("canvas");

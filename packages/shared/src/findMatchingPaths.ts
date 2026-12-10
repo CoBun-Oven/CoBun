@@ -2,6 +2,21 @@ import { isAbsolute, relative, sep } from "node:path";
 import { Minimatch } from "minimatch";
 import { PathScurry } from "path-scurry";
 
+/** Compile a repository-relative file rule supporting *, ?, and whole-segment **. */
+export function compileChangedFilePattern(pattern: string): (file: string) => boolean {
+  const literalBrackets = pattern.replace(/[\\\[\]]/g, "\\$&");
+  const matcher = new Minimatch(literalBrackets, {
+    dot: true,
+    nonegate: true,
+    noext: true,
+    nobrace: true,
+    nocomment: true,
+    platform: "linux",
+    optimizationLevel: 0,
+  });
+  return file => matcher.match(file);
+}
+
 interface PathSearchOptions {
   cwd: string;
   ignore?: string[];

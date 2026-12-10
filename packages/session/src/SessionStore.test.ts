@@ -5,6 +5,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  renameSync,
+  utimesSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -54,6 +56,21 @@ describe("SessionStore file logging", () => {
 
     store.appendEvent(session.id, "state", { nested: { value: 2 } });
     expect(store.getEvents(session.id)).toHaveLength(2);
+  });
+
+  it("observes an external journal replacement with the same length and modification time", () => {
+    const store = new SessionStore(tempDir);
+    const session = store.createSession("fixture", "model");
+    store.appendEvent(session.id, "state", { value: "old" });
+    const path = join(tempDir, ".cobun", "sessions", session.id, "events.jsonl");
+    const stamp = new Date("2026-01-01T12:00:00Z");
+    utimesSync(path, stamp, stamp);
+    expect(store.getEvents(session.id)[0].payload).toEqual({ value: "old" });
+    const replacement = path + ".next";
+    writeFileSync(replacement, readFileSync(path, "utf8").replace('"old"', '"new"'));
+    utimesSync(replacement, stamp, stamp);
+    renameSync(replacement, path);
+    expect(store.getEvents(session.id)[0].payload).toEqual({ value: "new" });
   });
 
   it("does not touch the filesystem in its constructor", () => {

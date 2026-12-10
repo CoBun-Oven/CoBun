@@ -22,7 +22,12 @@ function createThinkingBlock(
   if (label) label.textContent = copy.reasoning;
   const body = document.createElement("div");
   body.className = "thinking-body";
-  body.textContent = text || copy.thinking;
+  if (text) {
+    body.textContent = text;
+  } else {
+    body.textContent = copy.thinking;
+    body.dataset.placeholder = "true";
+  }
   details.append(summary, body);
   return { root: details, body };
 }

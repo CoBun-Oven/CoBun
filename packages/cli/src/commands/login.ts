@@ -1,5 +1,8 @@
+import {
+  resolveCredentialSlot,
+  saveProviderProfile,
+} from "../runtime/providers/ProviderProfileWrite.js";
 import readline from "readline";
-import { createHash } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import picocolors from "picocolors";
 import {
@@ -11,22 +14,12 @@ import {
 import { redactSecrets } from "@cobun-oven/shared";
 import { discoverProviderModels, normalizeProviderBaseUrl } from "../runtime/ModelDiscovery.js";
 
-interface ProviderTemplate {
-  id: string;
-  name: string;
-  envVar: string;
-  type:
-    | "openai"
-    | "anthropic"
-    | "openai-compatible"
-    | "anthropic-compatible"
-    | "deepseek"
-    | "ollama";
-  baseUrl: string;
-  discoverModels: boolean;
-  requiresApiKey?: boolean;
-  deepSeekApiFormat?: "auto" | "chat-completions" | "responses" | "anthropic";
-}
+import {
+  PROVIDER_TEMPLATES,
+  profileEnvVar,
+  slugifyProviderId,
+  type ProviderTemplate,
+} from "../runtime/providers/ProviderTemplates.js";
 
 export interface LoginOptions {
   list?: boolean;
@@ -36,52 +29,6 @@ export interface LoginOptions {
   name?: string;
   activate?: boolean;
 }
-
-const PROVIDER_TEMPLATES: ProviderTemplate[] = [
-  {
-    id: "ollama",
-    name: "Ollama (local)",
-    envVar: "",
-    type: "ollama",
-    baseUrl: "http://localhost:11434",
-    discoverModels: true,
-    requiresApiKey: false,
-  },
-  {
-    id: "tokendance",
-    name: "TokenDance",
-    envVar: "TOKENDANCE_API_KEY",
-    type: "openai-compatible",
-    baseUrl: "https://tokendance.space/gateway/v1",
-    discoverModels: true,
-    deepSeekApiFormat: "chat-completions",
-  },
-  {
-    id: "deepseek",
-    name: "DeepSeek",
-    envVar: "DEEPSEEK_API_KEY",
-    type: "deepseek",
-    baseUrl: "https://api.deepseek.com",
-    discoverModels: true,
-    deepSeekApiFormat: "auto",
-  },
-  {
-    id: "openai",
-    name: "OpenAI",
-    envVar: "OPENAI_API_KEY",
-    type: "openai",
-    baseUrl: "https://api.openai.com/v1",
-    discoverModels: true,
-  },
-  {
-    id: "anthropic",
-    name: "Anthropic",
-    envVar: "ANTHROPIC_API_KEY",
-    type: "anthropic",
-    baseUrl: "https://api.anthropic.com",
-    discoverModels: false,
-  },
-];
 
 function askQuestion(query: string, defaultValue = ""): Promise<string> {
   const rl = readline.createInterface({
@@ -169,20 +116,6 @@ function askSecret(query: string): Promise<string> {
   });
 }
 
-function profileEnvVar(id: string): string {
-  const digest = createHash("sha256").update(id).digest("hex").toUpperCase();
-  return `COBUN_PROFILE_${digest}_API_KEY`;
-}
-
-function slugifyProviderId(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "")
-    .slice(0, 64);
-}
-
 function printProfiles(
   store: ProviderProfileStore,
   credentials: CredentialsManager,
@@ -266,10 +199,7 @@ async function configureProvider(
   }
 
   const candidateKey = existing?.config.apiKeyEnv || template.envVar;
-  const sharedKey = store.list().some((profile) =>
-    profile.id !== template.id && profile.config.apiKeyEnv === candidateKey
-  );
-  const credentialKey = sharedKey ? profileEnvVar(template.id) : candidateKey;
+  const credentialKey = resolveCredentialSlot(store, template.id, candidateKey);
   const now = new Date().toISOString();
   const previousConfig = existing?.config.type === template.type ? existing.config : undefined;
   const profile = ProviderProfileSchema.parse({
@@ -287,17 +217,7 @@ async function configureProvider(
       modelCapabilities,
     },
   });
-  const previousSecret = apiKey ? credentials.getSecret(credentialKey) : null;
-  if (apiKey) credentials.storeSecret(credentialKey, apiKey);
-  try {
-    store.upsert(profile, { activate: options.activate !== false });
-  } catch (error: unknown) {
-    if (apiKey && credentials.getSecret(credentialKey) === apiKey) {
-      if (previousSecret) credentials.storeSecret(credentialKey, previousSecret);
-      else credentials.deleteSecret(credentialKey);
-    }
-    throw error;
-  }
+  saveProviderProfile(store, credentials, profile, options.activate !== false, apiKey);
   console.log(
     picocolors.green(
       `✔ ${requestedName} ${requiresApiKey ? "saved securely" : "saved"}${
@@ -417,14 +337,14 @@ export async function runLogin(options: LoginOptions = {}): Promise<void> {
     const action = await askQuestion("Choose an action (1-7): ");
     if (action === "1") {
       await configureProvider(
-        PROVIDER_TEMPLATES[0]!,
+        PROVIDER_TEMPLATES.find((template) => template.id === "ollama")!,
         options,
         store,
         credentials,
       );
     } else if (action === "2") {
       await configureProvider(
-        PROVIDER_TEMPLATES[1]!,
+        PROVIDER_TEMPLATES.find((template) => template.id === "tokendance")!,
         options,
         store,
         credentials,
@@ -432,11 +352,14 @@ export async function runLogin(options: LoginOptions = {}): Promise<void> {
     } else if (action === "3") {
       await configureCustomProvider(options, store, credentials);
     } else if (action === "4") {
-      PROVIDER_TEMPLATES.slice(2).forEach((template, index) => {
+      const otherProviders = PROVIDER_TEMPLATES.filter(({ id }) =>
+        id !== "ollama" && id !== "tokendance"
+      );
+      otherProviders.forEach((template, index) => {
         console.log(`  ${index + 1}) ${template.name}`);
       });
       const selected = Number(await askQuestion("Provider: "));
-      const template = PROVIDER_TEMPLATES.slice(2)[selected - 1];
+      const template = otherProviders[selected - 1];
       if (template)
         await configureProvider(template, options, store, credentials);
     } else if (action === "5") {

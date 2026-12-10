@@ -39,7 +39,7 @@ export function prepareIsolatedGitCommit(
 
   const stagedPaths = readNullSeparatedGitPaths(
     cwd,
-    ["diff", "--cached", "--name-only", "-z"],
+    ["diff", "--cached", "--relative", "--name-only", "-z"],
     childEnvironment,
   );
   const stagedSet = new Set(stagedPaths.map(normalizePath));
@@ -94,6 +94,7 @@ export function prepareIsolatedGitCommit(
       cwd,
       env: isolatedEnvironment,
       encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
     }).trim();
 
     const dispose = (): void => {

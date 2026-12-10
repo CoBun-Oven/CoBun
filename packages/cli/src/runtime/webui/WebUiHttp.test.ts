@@ -2,7 +2,7 @@ import type { IncomingMessage } from "http";
 import { Readable } from "stream";
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import { WebUiRequestError } from "./WebUiErrors.js";
-import { WORKSPACE_ROUTES } from "../../workspace-protocol.js";
+import { WORKSPACE_ROUTES } from "../../workspace-protocol/Routes.js";
 import { matchWorkspaceRoute, readBinaryBody, readJsonBody } from "./WebUiHttp.js";
 
 function requestBody(...chunks: Array<string | Buffer>): IncomingMessage {

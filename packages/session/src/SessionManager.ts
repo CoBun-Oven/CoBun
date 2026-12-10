@@ -1,5 +1,5 @@
 import { SessionStore } from "./SessionStore.js";
-import { recoverToolHistory } from "./ToolHistoryRecovery.js";
+import { recoverToolHistory } from "./history/ToolHistoryRecovery.js";
 import { serializeAuditValue } from "./auditSerialization.js";
 import {
   AgentInputQueueSchema,
@@ -62,10 +62,35 @@ export class SessionManager {
   }
 
   /** Branch the active session into an independent copy with its history, title, and goal. */
-  public forkCurrentSession(title?: string): Session | undefined {
+  public forkCurrentSession(
+    title?: string,
+    options?: { upToMessageIndex?: number },
+  ): Session | undefined {
     const source = this.currentSession;
     if (!source) return undefined;
-    const sourceHistory = this.store.getHistory(source.id);
+    return this.forkSessionById(source.id, title, options);
+  }
+
+  /** Branch any stored session (optionally sliced up to an inclusive history index) into a new session. */
+  public forkSessionById(
+    sourceSessionId: string,
+    title?: string,
+    options?: { upToMessageIndex?: number },
+  ): Session | undefined {
+    const source = this.store.getSession(sourceSessionId);
+    if (!source) return undefined;
+    const rawHistory = this.store.getHistory(source.id);
+    const hasCutoff = typeof options?.upToMessageIndex === "number"
+      && Number.isInteger(options.upToMessageIndex)
+      && options.upToMessageIndex >= 0;
+    const cutoff = hasCutoff
+      ? Math.min(rawHistory.length - 1, options!.upToMessageIndex!)
+      : undefined;
+    const slicedHistory = cutoff !== undefined && cutoff >= 0
+      ? rawHistory.slice(0, cutoff + 1)
+      : cutoff !== undefined
+      ? []
+      : rawHistory;
     const created = this.store.createSession(
       source.provider,
       source.model,
@@ -80,14 +105,20 @@ export class SessionManager {
       ...created,
       title: forkedTitle,
       goal: source.goal,
+      forkedFrom: {
+        sessionId: source.id,
+        ...(source.title ? { title: source.title.slice(0, 120) } : {}),
+        ...(cutoff !== undefined && cutoff >= 0 ? { messageIndex: cutoff } : {}),
+      },
     };
     this.store.updateSession(forkedSession);
-    this.store.saveHistory(created.id, sourceHistory);
+    this.store.saveHistory(created.id, slicedHistory);
     return this.switchToSession(created.id, () => {
       this.currentSession = forkedSession;
       this.recoveryReport = undefined;
       this.logEvent("session_fork", {
         sourceSessionId: source.id,
+        ...(cutoff !== undefined && cutoff >= 0 ? { messageIndex: cutoff } : {}),
         title: forkedSession.title,
       });
       return forkedSession;
@@ -107,6 +138,17 @@ export class SessionManager {
   public releaseOwnership(): void {
     if (this.claimOwnership && this.currentSession)
       this.store.ownership.releaseSession(this.currentSession.id);
+  }
+
+  /** Detach the active session (releasing its ownership lock) before deleting it. */
+  public clearCurrentSession(sessionId?: string): void {
+    if (!this.currentSession) return;
+    if (sessionId && this.currentSession.id !== sessionId) return;
+    if (this.claimOwnership) {
+      this.store.ownership.releaseSession(this.currentSession.id);
+    }
+    this.currentSession = undefined;
+    this.recoveryReport = undefined;
   }
 
   private switchToSession<T extends Session | undefined>(id: string, activate: () => T): T {

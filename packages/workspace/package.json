@@ -1,0 +1,29 @@
+{
+  "name": "@cobun-oven/workspace",
+  "version": "4.3.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs"
+  },
+  "dependencies": {
+    "@cobun-oven/shared": "workspace:*",
+    "zod": "^4.6.6"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Read-only project discovery and verification candidate inference"
+}

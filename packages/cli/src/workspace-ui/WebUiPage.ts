@@ -1,3 +1,4 @@
+import type { ProviderFormPreset } from "../workspace-protocol/ProviderAuth.js";
 import { renderDesktopLayout } from "./WebUiDesktopLayout.js";
 import { renderComposer } from "./WebUiComposer.js";
 import { projectArchiveMarkup } from "./WebUiProjectArchive.js";
@@ -19,6 +20,14 @@ export interface WebUiPageOptions {
   chatPath?: string;
   desktop?: boolean;
   standaloneChat?: boolean;
+  providerPresets: readonly ProviderFormPreset[];
+  savedLayout?: {
+    sidebarWidth?: number;
+    previewWidth?: number;
+    handoffSidebarCollapsed?: boolean;
+    handoffProjectExpanded?: boolean;
+    handoffWorkbenchTab?: "changes" | "verification" | "run" | "browser";
+  };
 }
 
 /** Renders the same application shell for the desktop window and the browser. */
@@ -32,6 +41,8 @@ export function renderWebUiPage({
   chatPath = "",
   desktop = false,
   standaloneChat = false,
+  providerPresets,
+  savedLayout,
 }: WebUiPageOptions): string {
   const projectArchive = projectArchiveMarkup(language);
   const t = (en: string, zh: string, tw: string) =>
@@ -67,6 +78,28 @@ export function renderWebUiPage({
         <button type="button" id="taskMode" aria-pressed="${!generalChat}">Task</button>
       </nav>
 
+      <section class="pinned-section" id="pinnedSection" aria-label="${
+        t("Pinned", "置顶", "釘選")
+      }" data-pin-project="${t("Pin project", "置顶项目", "釘選專案")}" data-unpin-project="${
+        t("Unpin project", "取消置顶项目", "取消釘選專案")
+      }" data-unpin-chat="${t("Unpin", "取消置顶", "取消釘選")}" data-archive-project="${
+        t("Archive project", "归档项目", "封存專案")
+      }" data-open-project="${
+        t("Open project: ", "打开项目：", "開啟專案：")
+      }" data-untitled="${copy.untitledTask}" hidden>
+        <div class="pinned-heading" id="pinnedHeading"><span>${
+          t("Pinned", "置顶", "釘選")
+        }</span></div>
+        <div class="pinned-section-body" id="pinnedSectionBody">
+          <div class="pinned-current-slot" id="pinnedCurrentSlot"></div>
+          <div class="pinned-current-chats-wrap" id="pinnedCurrentChatsWrap" hidden>
+            <button class="registered-project-open pinned-group-folder" id="pinnedCurrentFolder" type="button"></button>
+            <div class="pinned-current-chats" id="pinnedCurrentChats"></div>
+          </div>
+          <div class="pinned-other-projects" id="pinnedOtherProjects"></div>
+        </div>
+      </section>
+
       <div class="project-heading">
         <span class="task-label">${copy.projects}</span><span class="chat-label">${
           t("Recent chats", "最近对话", "最近對話")
@@ -80,14 +113,17 @@ export function renderWebUiPage({
       </div>
       <section class="project-section" id="projectSection" data-testid="active-project" aria-label="${copy.projects}">
         <div class="registered-project current-project-row"><button class="project-toggle" id="projectToggle" type="button" aria-expanded="true" aria-controls="projectChatBody">
-          <span class="project-folder-icon">${renderUiIcon("folder")}</span>
+          <span class="project-folder-icon" aria-hidden="true"><span class="folder-state-closed">${
+            renderUiIcon("folder")
+          }</span><span class="folder-state-open">${renderUiIcon("folderOpen")}</span></span>
           <span class="project-copy">
             <strong id="sidebarWorkspace">—</strong>
           </span>
-          <span class="project-chat-count" id="projectChatCount" aria-label="0">0</span>
           <span class="project-toggle-chevron">${renderUiIcon("down")}</span>
         </button>
-        ${projectArchive.currentAction}</div>
+        <button type="button" id="pinCurrentProject" class="registered-project-pin" hidden>${
+          renderUiIcon("pin")
+        }</button>${projectArchive.currentAction}</div>
         <div class="project-chat-body" id="projectChatBody" role="region" aria-label="${copy.recentTasks}" tabindex="0">
           <section class="recent-section" id="recentSection" aria-label="${copy.recentTasks}">
             <label class="session-search" id="sessionSearchField" hidden>
@@ -113,14 +149,14 @@ export function renderWebUiPage({
         <div class="project-list" id="projectList" role="region" aria-label="${copy.recentProjects}" tabindex="0"></div>
       </section>
       <button class="drop-folder-hint task-label" id="dropFolderHint" type="button">${
+        renderUiIcon("add")
+      }<span>${
         t(
-          "+ Drop or open a local folder",
-          "+ 拖入本地文件夹以打开项目",
-          "+ 拖入本機資料夾以開啟專案",
+          "Drop or open a local folder",
+          "拖入本地文件夹以打开项目",
+          "拖入本機資料夾以開啟專案",
         )
-      }</button>
-
-      ${projectArchive.list}
+      }</span></button>
       <div class="sidebar-spacer"></div>
       <footer class="sidebar-footer">
         <button class="sidebar-update-row" id="sidebarUpdateRow" type="button" aria-live="polite" title="${
@@ -161,13 +197,14 @@ export function renderWebUiPage({
               renderCoBunMark("workspace-mark")
             }<strong>CoBun</strong></span>
             <details class="workspace-location" id="workspaceLocation">
-              <summary title="${copy.projectPath}"><span id="workspacePath">CoBun</span>${
+              <summary aria-label="${copy.projectPath}"><span id="workspacePath">CoBun</span>${
                 renderUiIcon("down")
               }</summary>
               <div class="workspace-location-detail"><strong>${copy.projectPath}</strong><code id="workspaceFolder" dir="auto"></code></div>
             </details>
             <span class="task-label crumb-separator" aria-hidden="true">/</span>
             <strong class="task-label" id="workspaceName">CoBun</strong>
+            <button class="runtime-pill forked-from-pill" id="forkedFromPill" type="button" hidden></button>
           </div>
         </div>
         <div class="topbar-actions">
@@ -180,6 +217,7 @@ export function renderWebUiPage({
           }" hidden><span>${
             t("Move to Task", "转为 Task", "轉為 Task")
           }</span><span aria-hidden="true">→</span></button>
+          <span class="runtime-pill index-freshness-pill" id="indexFreshnessPill" role="status" aria-live="polite" hidden></span>
           <details class="runtime-status" id="runtimeStatus">
             <summary class="context-meter" id="contextMeter">
               <span class="heat-ticks" id="runtimeHeatTicks" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></span>
@@ -188,7 +226,10 @@ export function renderWebUiPage({
             <div class="runtime-popover">
               <p><span>${copy.model}</span><strong id="runtimeModel">—</strong></p>
               <p class="task-label"><span>${copy.permission}</span><strong id="runtimePermission">—</strong></p>
-              <p><span>${copy.context}</span><span class="oven-meter-wrap"><strong id="runtimeContextUsage">—</strong><span class="oven-meter" id="runtimeOvenMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></span></p>
+              <p><span>${copy.context}</span><span class="oven-meter-wrap"><strong id="runtimeContextUsage" class="is-empty"></strong><span class="oven-meter" id="runtimeOvenMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></span></p>
+              <p class="task-label" id="runtimeIndexRow" hidden><span>${
+                t("Index", "索引", "索引")
+              }</span><strong id="runtimeIndexState">—</strong></p>
               <button class="text-button task-label" id="openRuntimeActivity" type="button">${copy.activity}</button>
             </div>
           </details>
@@ -263,7 +304,7 @@ export function renderWebUiPage({
     </section>
           <div class="review-results" id="reviewResults" hidden>
             <button class="text-button" id="changesButton" data-testid="changes" aria-controls="changesPanel" aria-expanded="false" type="button">${copy.changedFiles} · <span id="resultFileCount"></span></button>
-            <button class="text-button" id="verificationResultButton" aria-controls="verificationList" type="button">${copy.verification} · <span id="resultVerification"></span></button>
+            <button class="text-button" id="verificationResultButton" aria-controls="verificationPanel" aria-expanded="false" type="button">${copy.verification} · <span id="resultVerification"></span></button>
           </div>
           <section class="empty-state" id="emptyState">
             <div class="empty-heading"><svg id="specimen-scene" class="welcome-specimens" viewBox="-118 -121 228 238" role="group" aria-label="${
@@ -374,6 +415,32 @@ export function renderWebUiPage({
     </section>
   </div>`;
 
+  const layoutDataParts: string[] = [];
+  if (typeof savedLayout?.sidebarWidth === "number") {
+    layoutDataParts.push(`data-saved-sidebar-width="${savedLayout.sidebarWidth}"`);
+  }
+  if (typeof savedLayout?.previewWidth === "number") {
+    layoutDataParts.push(`data-saved-preview-width="${savedLayout.previewWidth}"`);
+  }
+  if (typeof savedLayout?.handoffSidebarCollapsed === "boolean") {
+    layoutDataParts.push(
+      `data-handoff-sidebar-collapsed="${String(savedLayout.handoffSidebarCollapsed)}"`,
+    );
+  }
+  if (typeof savedLayout?.handoffProjectExpanded === "boolean") {
+    layoutDataParts.push(
+      `data-handoff-project-expanded="${String(savedLayout.handoffProjectExpanded)}"`,
+    );
+  }
+  if (savedLayout?.handoffWorkbenchTab) {
+    layoutDataParts.push(`data-handoff-workbench-tab="${savedLayout.handoffWorkbenchTab}"`);
+  }
+  const layoutDataAttrs = layoutDataParts.length ? ` ${layoutDataParts.join(" ")}` : "";
+  const shellClasses = savedLayout?.handoffSidebarCollapsed ? " sidebar-collapsed" : "";
+  const sidebarWidthValue = typeof savedLayout?.sidebarWidth === "number"
+    ? String(savedLayout.sidebarWidth)
+    : "228";
+
   return renderDesktopLayout({
     documentLanguage: language === "zh" ? "zh-CN" : language,
     documentTitle: copy.documentTitle,
@@ -382,6 +449,9 @@ export function renderWebUiPage({
     chatPath: encodeURIComponent(chatPath),
     desktop: String(desktop),
     standaloneChat: String(standaloneChat),
+    layoutDataAttrs,
+    shellClasses,
+    sidebarWidthValue,
     closeLabel: copy.close,
     detailsLabel: copy.details,
     avatar: renderCoBunMark("message-mark"),
@@ -390,7 +460,7 @@ export function renderWebUiPage({
     workspaceNotices,
     conversation,
     workbench: renderWorkbench(copy, language, nativeBrowserAvailable, t),
-    settings: renderWebUiSettings(copy, language, desktop, version, t),
+    settings: renderWebUiSettings(copy, language, desktop, version, t, providerPresets),
     palette: renderCommandPaletteMarkup(copy),
     dialogs,
   });

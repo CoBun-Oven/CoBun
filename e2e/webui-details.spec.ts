@@ -57,7 +57,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       const previous = page.locator(
         '.recent-session[data-session-id="previous"]',
       );
-      await expect(previous).toHaveAttribute("title", title);
+      await expect(previous).toHaveAttribute("data-sidebar-tip", title);
       const activeTitle = await page
         .locator(".session-row.is-active .recent-session-title")
         .boundingBox();
@@ -105,7 +105,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       await expect(sessionMenu).toBeFocused();
       previousLabel = "Renamed chat";
       refresh();
-      await expect(previous).toHaveAttribute("title", previousLabel);
+      await expect(previous).toHaveAttribute("data-sidebar-tip", previousLabel);
       await expect(sessionMenu).toBeFocused();
       await expect(sessionMenu.locator("..")).toHaveCSS("opacity", "1");
       const actionBox = await sessionMenu.boundingBox();

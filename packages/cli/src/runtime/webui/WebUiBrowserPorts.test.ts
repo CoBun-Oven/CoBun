@@ -122,4 +122,29 @@ describe("browser live local port discovery", () => {
       },
     ]);
   });
+
+  it("does not match sibling prefix paths in command lines or unknown CWD processes in chat mode", () => {
+    const ports = parseLsofListeningPorts(
+      "p101\ncnode\nn127.0.0.1:4100\np102\ncnode\nn127.0.0.1:4200\n",
+    );
+    const cwdMap = parseLsofCwdMap("p101\nn/tmp\n");
+    const commandMap = parsePsCommandMap(
+      "101 node /Users/me/app-prod/server.js\n102 node /tmp/scratch.js\n",
+    );
+    expect(
+      matchScopedPorts(ports, {
+        projectDir: "/Users/me/app",
+        cwdMap,
+        commandMap,
+      }),
+    ).toEqual([]);
+    expect(
+      matchScopedPorts(ports, {
+        chatDir: "/Users/me/.cobun/chat",
+        homeDir: "/Users/me",
+        cwdMap: new Map(),
+        commandMap,
+      }),
+    ).toEqual([]);
+  });
 });

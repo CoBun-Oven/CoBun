@@ -9,10 +9,12 @@ import { fileURLToPath } from "node:url";
 export function buildCoBunBrowser(destination, prebuilt) {
   const source = fileURLToPath(new URL("../native/cobun-browser/", import.meta.url));
   const bundle = join(destination, "CoBun Browser.app");
+  rmSync(bundle, { recursive: true, force: true });
   if (prebuilt) {
     for (const [installed, local] of [
       ["Info.plist", "Info.plist"],
       ["Resources/Targets.js", "Targets.js"],
+      ["Resources/Diagnostics.js", "Diagnostics.js"],
     ]) {
       if (
         !readFileSync(join(prebuilt, "Contents", installed)).equals(
@@ -33,6 +35,7 @@ export function buildCoBunBrowser(destination, prebuilt) {
   mkdirSync(join(contents, "Resources"), { recursive: true });
   copyFileSync(join(source, "Info.plist"), join(contents, "Info.plist"));
   copyFileSync(join(source, "Targets.js"), join(contents, "Resources", "Targets.js"));
+  copyFileSync(join(source, "Diagnostics.js"), join(contents, "Resources", "Diagnostics.js"));
   const executable = join(contents, "MacOS", "CoBunBrowser");
   const scratch = mkdtempSync(join(tmpdir(), "cobun-browser-build-"));
   try {
@@ -57,10 +60,10 @@ export function buildCoBunBrowser(destination, prebuilt) {
       "-output",
       executable,
     ]);
+    chmodSync(executable, 0o755);
     execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", bundle]);
     execFileSync("/usr/bin/codesign", ["--verify", "--strict", bundle]);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  chmodSync(executable, 0o755);
 }

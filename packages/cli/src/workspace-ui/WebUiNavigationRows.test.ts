@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { projectPathKey } from "../workspace-protocol.js";
+import { projectPathKey } from "../workspace-protocol/ProjectHandoff.js";
 import { createNavigationRows, projectFolderHints } from "./WebUiNavigationRows.js";
 
 describe("live navigation rows", () => {

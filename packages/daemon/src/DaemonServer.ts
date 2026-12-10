@@ -1,4 +1,5 @@
-import { isAllowedDaemonHost, writeSseHeartbeat } from "./DaemonHttpGuards.js";
+import { DaemonEventStream } from "./DaemonEventStream.js";
+import { isAllowedDaemonHost } from "./DaemonHttpGuards.js";
 import { daemonRequestError } from "./DaemonRequestError.js";
 import {
   createServer as createHttpServer,
@@ -17,10 +18,11 @@ import { DaemonStore } from "./DaemonStore.js";
 import { DaemonTokenStore } from "./DaemonTokenStore.js";
 import {
   DaemonErrorSchema,
-  DaemonEventSchema,
   DaemonStartTaskSchema,
   DaemonTaskIdSchema,
+  DaemonTaskRecordSchema,
   MAX_DAEMON_BODY_BYTES,
+  MAX_DAEMON_TASKS,
   REMOTE_DAEMON_PROTOCOL_VERSION,
   type DaemonEvent,
   type DaemonLeaseId,
@@ -74,10 +76,16 @@ export interface DaemonServerAddress {
   port: number;
 }
 
+const RunnerResultSchema = z.object({
+  state: z.enum(["completed", "failed", "aborted"]),
+  exitCode: z.number().int().min(0).max(255).optional(),
+  error: z.string().optional(),
+  sessionId: z.string().min(1).max(200).optional(),
+});
+
 const EmptyObjectSchema = z.object({}).strict();
 const MAX_SSE_CLIENTS_PER_TASK = 32;
 const HEARTBEAT_INTERVAL_MS = 10_000;
-const SSE_HEARTBEAT_INTERVAL_MS = 15_000;
 const EventQuerySchema = z.object({
   after: z.coerce.number().int().min(0).max(5_000).prefault(0),
   limit: z.coerce.number().int().min(1).max(500).prefault(200),
@@ -102,10 +110,14 @@ export class DaemonServer {
   private readonly host: string;
   private readonly port: number;
   private readonly maxConcurrentTasks: number;
-  private readonly controllers = new Map<DaemonTaskId, AbortController>();
-  private readonly leases = new Map<DaemonTaskId, DaemonLeaseId>();
-  private readonly heartbeats = new Map<DaemonTaskId, NodeJS.Timeout>();
-  private readonly clients = new Map<DaemonTaskId, Set<ServerResponse>>();
+  private readonly attempts = new Map<DaemonTaskId, {
+    controller: AbortController;
+    lease: DaemonLeaseId;
+    heartbeat: NodeJS.Timeout;
+    completion: Promise<void>;
+  }>();
+  private starting?: Promise<DaemonServerAddress>;
+  private readonly clients = new Map<DaemonTaskId, Set<DaemonEventStream>>();
   private server: HttpServer | HttpsServer | undefined;
   private address: DaemonServerAddress | undefined;
   private accepting = true;
@@ -130,7 +142,15 @@ export class DaemonServer {
   }
 
   public async start(): Promise<DaemonServerAddress> {
-    if (this.server) return this.address!;
+    if (!this.accepting) throw new Error("This daemon server has stopped.");
+    if (this.address) return this.address;
+    this.starting ??= this.listen().finally(() => {
+      this.starting = undefined;
+    });
+    return this.starting;
+  }
+
+  private async listen(): Promise<DaemonServerAddress> {
     this.options.store.initialize();
     this.options.auditLog?.initialize();
     this.token = this.options.tokenStore.loadOrCreate();
@@ -158,6 +178,7 @@ export class DaemonServer {
     this.server = server;
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => {
+        this.server = undefined;
         server.off("listening", onListening);
         reject(error);
       };
@@ -171,7 +192,8 @@ export class DaemonServer {
     });
     const address = server.address();
     if (!address || typeof address === "string") {
-      await this.stop();
+      server.close();
+      this.server = undefined;
       throw new Error("Daemon server did not expose a TCP address.");
     }
     this.address = {
@@ -197,22 +219,23 @@ export class DaemonServer {
     if (this.stopping) return this.stopping;
     this.stopping = (async () => {
       this.accepting = false;
-      for (const [taskId, controller] of this.controllers) {
-        controller.abort(new Error("Daemon is shutting down."));
+      await this.starting?.catch(() => undefined);
+      const completions = Array.from(this.attempts.values(), attempt => attempt.completion);
+      for (const [taskId, attempt] of this.attempts) {
+        clearInterval(attempt.heartbeat);
+        attempt.controller.abort(new Error("Daemon is shutting down."));
         try {
           this.options.store.finishTask(taskId, "aborted", {
             error: "Daemon stopped while the task was running.",
-            ownerLeaseId: this.leases.get(taskId),
-          });
+            ownerLeaseId: attempt.lease,
+          }, event => this.notifyTerminal(taskId, event));
         } catch {
           // A task may have finished concurrently; its terminal record wins.
         }
       }
-      for (const timer of this.heartbeats.values()) clearInterval(timer);
-      this.heartbeats.clear();
-      this.leases.clear();
+
       for (const responses of this.clients.values()) {
-        for (const response of responses) response.end();
+        for (const stream of responses) stream.close();
       }
       this.clients.clear();
       await new Promise<void>((resolve) => {
@@ -220,6 +243,21 @@ export class DaemonServer {
         this.server.closeIdleConnections?.();
         this.server.close(() => resolve());
       });
+      // An injected runner may ignore abort. Bound shutdown while allowing cooperative
+      // runners to drain child processes and close workspace files.
+      if (completions.length) {
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            Promise.allSettled(completions),
+            new Promise<void>(resolve => {
+              timer = setTimeout(resolve, 2_000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
       this.server = undefined;
       this.address = undefined;
       this.resolveStopped();
@@ -295,7 +333,7 @@ export class DaemonServer {
           protocolVersion: REMOTE_DAEMON_PROTOCOL_VERSION,
           instanceId: this.options.store.getInstanceId(),
           accepting: this.accepting,
-          activeTasks: this.controllers.size,
+          activeTasks: this.attempts.size,
         });
         return;
       }
@@ -465,7 +503,7 @@ export class DaemonServer {
     }
     if (suffix[0] === "events" && request.method === "GET") {
       if (!this.requireScope(principal, "read", response)) return;
-      await this.streamEvents(taskId, request, response, url);
+      this.streamEvents(taskId, response, url);
       return;
     }
     if (suffix.length !== 1 || request.method !== "POST") {
@@ -507,10 +545,10 @@ export class DaemonServer {
     this.scheduling = true;
     queueMicrotask(() => {
       this.scheduling = false;
-      while (this.controllers.size < this.maxConcurrentTasks) {
+      while (this.accepting && this.attempts.size < this.maxConcurrentTasks) {
         const next = this.options.store
-          .listTasks(500)
-          .filter((task) => task.state === "queued")
+          .listTasks(MAX_DAEMON_TASKS)
+          .filter((task) => task.state === "queued" && !this.attempts.has(task.id))
           .sort((left, right) => left.createdAt.localeCompare(right.createdAt))[0];
         if (!next) return;
         if (!this.startTask(next.id)) return;
@@ -525,7 +563,7 @@ export class DaemonServer {
     } catch (error: unknown) {
       if (
         error instanceof Error
-        && /busy in another process/i.test(error.message)
+        && /busy in another process|is not queued|task not found/i.test(error.message)
       ) {
         const retry = setTimeout(() => this.schedule(), 50);
         retry.unref();
@@ -539,98 +577,77 @@ export class DaemonServer {
         `Daemon task ${taskId} did not receive an ownership lease.`,
       );
     }
-    this.leases.set(taskId, ownerLeaseId);
     const controller = new AbortController();
-    this.controllers.set(taskId, controller);
     const heartbeat = setInterval(() => {
       try {
-        this.options.store.heartbeat(taskId, ownerLeaseId);
-      } catch {
-        // The runner's terminal transition owns the authoritative record.
+        const current = this.options.store.heartbeat(taskId, ownerLeaseId);
+        if (current.owner?.leaseId !== ownerLeaseId)
+          controller.abort(new Error("Task ownership ended."));
+      } catch (error: unknown) {
+        if (error instanceof Error && /not found/i.test(error.message)) controller.abort(error);
       }
     }, HEARTBEAT_INTERVAL_MS);
     heartbeat.unref();
-    this.heartbeats.set(taskId, heartbeat);
-    void this.options.runner
-      .run(
-        task,
-        (type, payload = {}) => this.emitEvent(taskId, type, payload, ownerLeaseId),
-        controller.signal,
-      )
-      .then((result) => {
-        const current = this.options.store.getTask(taskId);
-        if (current && current.attempt !== task.attempt) return;
-        const state = isTerminalState(current?.state)
-          ? current.state
-          : controller.signal.aborted
-          ? "aborted"
-          : result.state;
-        if (!isTerminalState(current?.state)) {
-          try {
-            this.options.store.finishTask(taskId, state, {
-              ...result,
-              ownerLeaseId,
-            });
-          } catch (error: unknown) {
-            if (
-              error instanceof Error
-              && /stale or missing ownership lease/i.test(error.message)
-            ) {
-              return;
-            }
-            throw error;
-          }
-        }
-        this.emitEvent(taskId, "daemon_task_terminal", {
-          state,
-          exitCode: result.exitCode,
-        });
-      })
-      .catch((error: unknown) => {
-        const message = redactSecrets(
-          error instanceof Error ? error.message : String(error),
-        );
-        const current = this.options.store.getTask(taskId);
-        if (current && current.attempt !== task.attempt) return;
-        const state = isTerminalState(current?.state)
-          ? current.state
-          : controller.signal.aborted
-          ? "aborted"
-          : "failed";
-        if (!isTerminalState(current?.state)) {
-          try {
-            this.options.store.finishTask(taskId, state, {
-              error: message,
-              ownerLeaseId,
-            });
-          } catch (finishError: unknown) {
-            if (
-              finishError instanceof Error
-              && /stale or missing ownership lease/i.test(finishError.message)
-            ) {
-              return;
-            }
-            throw finishError;
-          }
-        }
-        this.emitEvent(taskId, "daemon_task_terminal", { state });
-      })
+    const completion = Promise.resolve().then(() => this.runAttempt(task, ownerLeaseId, controller))
       .finally(() => {
-        const heartbeat = this.heartbeats.get(taskId);
-        if (heartbeat) clearInterval(heartbeat);
-        this.heartbeats.delete(taskId);
-        this.leases.delete(taskId);
-        this.controllers.delete(taskId);
+        clearInterval(heartbeat);
+        this.attempts.delete(taskId);
         this.schedule();
       });
+    this.attempts.set(taskId, { controller, lease: ownerLeaseId, heartbeat, completion });
     return true;
   }
 
+  private async runAttempt(
+    task: DaemonTaskRecord,
+    lease: DaemonLeaseId,
+    controller: AbortController,
+  ): Promise<void> {
+    let result: Awaited<ReturnType<DaemonTaskRunner["run"]>>;
+    try {
+      result = RunnerResultSchema.parse(
+        await this.options.runner.run(
+          task,
+          (type, payload) => this.emitEvent(task.id, type, payload, lease),
+          controller.signal,
+        ),
+      );
+    } catch (error: unknown) {
+      result = { state: "failed", error: error instanceof Error ? error.message : String(error) };
+    }
+    // A canceled, removed or superseded attempt has no remaining write authority.
+    // A competing process may briefly hold the transition lock while polling or canceling.
+    for (;;) {
+      try {
+        this.options.store.finishTask(
+          task.id,
+          controller.signal.aborted ? "aborted" : result.state,
+          { ...result, ownerLeaseId: lease },
+          event => this.notifyTerminal(task.id, event),
+        );
+        return;
+      } catch (error: unknown) {
+        if (
+          this.accepting && error instanceof Error && /busy in another process/.test(error.message)
+        ) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+          continue;
+        }
+        // The durable lease expires if storage becomes unavailable before completion.
+        return;
+      }
+    }
+  }
+
   private cancel(taskId: DaemonTaskId): void {
-    const controller = this.controllers.get(taskId);
-    if (controller) controller.abort(new Error("Canceled by client."));
-    this.options.store.cancelTask(taskId);
+    this.options.store.cancelTask(taskId, event => this.notifyTerminal(taskId, event));
+    this.attempts.get(taskId)?.controller.abort(new Error("Canceled by client."));
     this.schedule();
+  }
+
+  private notifyTerminal(taskId: DaemonTaskId, event?: DaemonEvent): void {
+    if (event) this.publish(event);
+    else this.refreshEventClients(taskId);
   }
 
   private emitEvent(
@@ -646,46 +663,21 @@ export class DaemonServer {
       ownerLeaseId,
     );
     if (event) this.publish(event);
-    else if (type === "daemon_task_terminal") this.closeEventClients(taskId);
   }
 
   private publish(event: DaemonEvent): void {
-    const parsed = DaemonEventSchema.parse(event);
-    const clients = this.clients.get(parsed.taskId);
-    if (!clients) return;
-    const line = `id: ${parsed.sequence}\nevent: ${parsed.type}\ndata: ${
-      JSON.stringify(parsed)
-    }\n\n`;
-    for (const response of [...clients]) {
-      try {
-        const writable = response.write(line);
-        if (!writable || parsed.type === "daemon_task_terminal") response.end();
-      } catch {
-        // A client can disconnect between the writable check and write().
-        // Remove it without allowing one broken SSE socket to reject the
-        // runner's completion promise or terminate the daemon process.
-        try {
-          response.destroy();
-        } catch {
-          // The response is already closed.
-        }
-      }
-    }
-    if (parsed.type === "daemon_task_terminal")
-      this.clients.delete(parsed.taskId);
+    for (const stream of this.clients.get(event.taskId) ?? []) stream.refresh(event);
   }
 
-  private closeEventClients(taskId: DaemonTaskId): void {
-    for (const response of this.clients.get(taskId) ?? []) response.end();
-    this.clients.delete(taskId);
+  private refreshEventClients(taskId: DaemonTaskId): void {
+    for (const stream of this.clients.get(taskId) ?? []) stream.refresh();
   }
 
-  private async streamEvents(
+  private streamEvents(
     taskId: DaemonTaskId,
-    request: IncomingMessage,
     response: ServerResponse,
     url: URL,
-  ): Promise<void> {
+  ): void {
     const query = EventQuerySchema.parse({
       after: url.searchParams.get("after") ?? undefined,
       limit: url.searchParams.get("limit") ?? undefined,
@@ -709,48 +701,16 @@ export class DaemonServer {
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
-    const page = this.options.store.readEvents(
-      taskId,
-      query.after,
-      query.limit,
-    );
-    if (page.resyncRequired) {
-      response.write(
-        `event: resync_required\ndata: ${JSON.stringify({ taskId })}\n\n`,
-      );
+    const clients = this.clients.get(taskId) ?? new Set<DaemonEventStream>();
+    const stream = new DaemonEventStream(this.options.store, taskId, response, query, () => {
+      clients.delete(stream);
+      if (clients.size === 0 && this.clients.get(taskId) === clients) this.clients.delete(taskId);
+    });
+    if (query.follow) {
+      clients.add(stream);
+      this.clients.set(taskId, clients);
     }
-    for (const event of page.events) {
-      response.write(
-        `id: ${event.sequence}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
-      );
-    }
-    if (!query.follow) {
-      response.end();
-      return;
-    }
-    const clients = this.clients.get(taskId) ?? new Set<ServerResponse>();
-    clients.add(response);
-    this.clients.set(taskId, clients);
-    const cleanup = () => {
-      clearInterval(heartbeat);
-      clients.delete(response);
-      if (clients.size === 0) this.clients.delete(taskId);
-    };
-    const heartbeat = setInterval(() => {
-      writeSseHeartbeat(response, cleanup);
-    }, SSE_HEARTBEAT_INTERVAL_MS);
-    heartbeat.unref();
-    request.once("aborted", cleanup);
-    request.once("close", cleanup);
-    response.once("close", cleanup);
-    const task = this.options.store.getTask(taskId);
-    if (
-      task
-      && ["completed", "failed", "aborted", "canceled"].includes(task.state)
-    ) {
-      response.end();
-      cleanup();
-    }
+    stream.start();
   }
 
   private async authorized(
@@ -938,22 +898,13 @@ function canonicalAllowedWorkspace(input: string, roots: string[]): string {
   throw new Error("Task workspace is outside the daemon's allowed roots.");
 }
 
-function isTerminalState(
-  state: DaemonTaskRecord["state"] | undefined,
-): state is "completed" | "failed" | "aborted" | "canceled" {
-  return (
-    state === "completed"
-    || state === "failed"
-    || state === "aborted"
-    || state === "canceled"
-  );
-}
-
 /** Never expose the per-attempt capability through the remote control API. */
 function toPublicTask(
   task: DaemonTaskRecord | undefined,
 ): DaemonTaskRecord | undefined {
-  if (!task?.owner?.leaseId) return task;
+  if (!task) return undefined;
+  task = DaemonTaskRecordSchema.parse(task);
+  if (!task.owner?.leaseId) return task;
   const publicOwner = { ...task.owner };
   delete publicOwner.leaseId;
   return { ...task, owner: publicOwner };

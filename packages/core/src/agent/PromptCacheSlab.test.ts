@@ -270,4 +270,30 @@ describe("PromptCacheSlabBuilder", () => {
       "Cache diagnostics:\n- No readable cache slab metadata found.",
     );
   });
+
+  it("includes stable browser workflow guidance only when browser tools are registered", () => {
+    const withoutBrowser = PromptCacheSlabBuilder.build({
+      cwd,
+      provider: "deepseek",
+      model: "deepseek-flash",
+      baseSystemPrompt: "Base rules",
+      toolsPrompt: "Tools",
+      tools: [{ name: "read_file", description: "Read", inputSchema: z.object({}) }],
+      repoMapText: "",
+      contextPack: makeContext("ctx"),
+    });
+    const withBrowser = PromptCacheSlabBuilder.build({
+      cwd,
+      provider: "deepseek",
+      model: "deepseek-flash",
+      baseSystemPrompt: "Base rules",
+      toolsPrompt: "Tools",
+      tools: [{ name: "browser_observe", description: "Observe", inputSchema: z.object({}) }],
+      repoMapText: "",
+      contextPack: makeContext("ctx"),
+    });
+    expect(withoutBrowser.text).not.toContain("### Shared Browser Workflow");
+    expect(withBrowser.text).toContain("### Shared Browser Workflow");
+    expect(withBrowser.text).toContain("[Browser Element]");
+  });
 });

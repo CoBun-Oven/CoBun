@@ -242,6 +242,7 @@ describe("WebUiData", () => {
     expect(messages).toEqual([
       {
         id: "visible",
+        historyIndex: 2,
         role: "assistant",
         createdAt: undefined,
         model: "deepseek-v4-pro",
@@ -984,5 +985,45 @@ describe("WebUiData", () => {
     expect(filterWebUiCompletionFiles(files, "index")).toEqual(["src/index.ts"]);
     expect(filterWebUiCompletionFiles(files, "DS_Store")).toEqual([".DS_Store"]);
     expect(filterWebUiCompletionFiles(files, "thumbs")).toEqual(["nested/Thumbs.db"]);
+  });
+
+  it("includes redacted workspace index freshness status in WebUI status when active", async () => {
+    const { promises: fsPromises } = await import("node:fs");
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { getWorkspaceRetrievalService } = await import("@cobun-oven/context-engine");
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-index-status-"));
+    const realRename = fsPromises.rename;
+    try {
+      const target = join(cwd, "file.ts");
+      writeFileSync(target, "export const first = 1;");
+      const service = getWorkspaceRetrievalService(cwd);
+      await service.prepare();
+      writeFileSync(target, "export const second = 2;");
+      service.invalidate();
+      fsPromises.rename =
+        (async (from: Parameters<typeof realRename>[0], to: Parameters<typeof realRename>[1]) => {
+          if (String(to).endsWith("index-current")) {
+            throw new Error("EIO: Bearer sk-webui-secret-999");
+          }
+          return realRename(from, to);
+        }) as typeof fsPromises.rename;
+      await service.settle();
+
+      const status = collectWebUiStatus(
+        { cwd, config: ConfigSchema.parse({}) },
+        undefined,
+      ) as { indexStatus?: { state: string; lastOutcome: string; degradedReason?: string } };
+      expect(status.indexStatus).toMatchObject({
+        state: "stale",
+        lastOutcome: "failed",
+      });
+      expect(status.indexStatus?.degradedReason).toContain("stale");
+      expect(JSON.stringify(status)).not.toContain("sk-webui-secret-999");
+    } finally {
+      fsPromises.rename = realRename;
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

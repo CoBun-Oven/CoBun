@@ -10,8 +10,8 @@ import {
   PricingTableSchema,
 } from "./schema.js";
 import { DEFAULT_CONFIG } from "./defaults.js";
-import { CredentialsManager } from "./Credentials.js";
-import { ProviderProfileStore } from "./ProviderProfiles.js";
+import { CredentialsManager } from "./credentials/Credentials.js";
+import { ProviderProfileStore } from "./credentials/ProviderProfiles.js";
 import {
   applyManagedPolicy,
   loadManagedPolicy,
@@ -22,7 +22,7 @@ import {
   applyInstalledExtensionContributions,
   getInstalledExtensionToolContributions,
   setInstalledExtensionToolContributions,
-} from "./InstalledExtensions.js";
+} from "./extensions/InstalledExtensions.js";
 import { resolve } from "path";
 import { parseCoBunLanguage } from "./language.js";
 import { readBoundedRegularFile } from "@cobun-oven/shared";

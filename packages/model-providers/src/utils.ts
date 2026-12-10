@@ -196,7 +196,7 @@ export async function fetchWithRetry(
       }
 
       const status = response.status;
-      const isTransient = status === 429 || (status >= 500 && status <= 504);
+      const isTransient = status === 429 || status === 529 || (status >= 500 && status <= 504);
       if (!isTransient || attempt >= maxRetries) {
         return response;
       }
@@ -294,6 +294,33 @@ export function sanitizeProviderError(
 }
 
 /**
+ * Normalize failures raised before a provider stream opens (fetch / DNS / timeout / abort).
+ * Preserves caller aborts as `AbortError` instead of misclassifying them as retryable transport faults.
+ */
+export function normalizeProviderFetchError(
+  value: unknown,
+  secrets: ReadonlyArray<string | undefined> = [],
+  callerAborted = false,
+  fallbackMessage?: string,
+): Error {
+  const sanitized = sanitizeProviderError(value, secrets, fallbackMessage);
+  if (sanitized.name === "AbortError") return sanitized;
+  if (callerAborted && sanitized.name !== "TimeoutError") {
+    const aborted = new Error(sanitized.message || "The user aborted a request.", {
+      cause: sanitized,
+    });
+    aborted.name = "AbortError";
+    return aborted;
+  }
+  if (isProviderError(sanitized)) return sanitized;
+  return new ProviderError(
+    sanitized.name === "TimeoutError" ? "TIMEOUT" : "TRANSPORT",
+    sanitized.message,
+    { retryable: true, cause: sanitized },
+  );
+}
+
+/**
  * Normalize failures raised while consuming an already-open provider stream.
  * Transport closure and inactivity are retryable only when the Agent has not
  * observed output; callers preserve `partialOutput` to prevent unsafe replay.
@@ -302,9 +329,15 @@ export function normalizeProviderStreamError(
   value: unknown,
   secrets: ReadonlyArray<string | undefined> = [],
   partialOutput = false,
+  callerAborted = false,
 ): Error {
   const source = sanitizeProviderError(value, secrets);
   if (source.name === "AbortError") return source;
+  if (callerAborted && source.name !== "TimeoutError") {
+    const aborted = new Error(source.message || "The user aborted a request.", { cause: source });
+    aborted.name = "AbortError";
+    return aborted;
+  }
   if (source instanceof ProviderError) {
     return new ProviderError(source.code, source.message, {
       status: source.status,
@@ -359,7 +392,7 @@ export function providerHttpError(
     ? "CONTEXT_WINDOW_EXCEEDED"
     : status === 400
     ? "INVALID_REQUEST"
-    : status === 503
+    : status === 503 || status === 529
     ? "OVERLOADED"
     : status >= 500
     ? "SERVER"

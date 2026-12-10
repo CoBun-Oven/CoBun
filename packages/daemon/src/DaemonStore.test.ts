@@ -11,7 +11,19 @@ import {
 import { tmpdir } from "os";
 import { join } from "path";
 import { DaemonStore } from "./DaemonStore.js";
+import type { DaemonTaskRecord } from "./DaemonProtocol.js";
 import { DaemonTokenStore } from "./DaemonTokenStore.js";
+
+function expireLease(root: string, task: DaemonTaskRecord): void {
+  if (!task.owner) throw new Error("Task has no lease");
+  writeFileSync(
+    join(root, "tasks", task.id + ".json"),
+    JSON.stringify({
+      ...task,
+      owner: { ...task.owner, leaseExpiresAt: new Date(0).toISOString() },
+    }),
+  );
+}
 
 describe("DaemonStore", () => {
   const roots: string[] = [];
@@ -72,10 +84,12 @@ describe("DaemonStore", () => {
       prompt: "recover",
       options: { fullAccess: false, fullAccessConfirmed: false },
     });
-    first.claimTask(task.id);
+    const owned = first.claimTask(task.id);
 
     const restarted = new DaemonStore(root);
     restarted.initialize();
+    expect(restarted.listTasks()[0]).toEqual(owned);
+    expireLease(root, owned);
     expect(restarted.getTask(task.id)).toMatchObject({
       state: "orphaned",
       error: expect.stringContaining("resume explicitly"),
@@ -111,7 +125,12 @@ describe("DaemonStore", () => {
 
     const restarted = new DaemonStore(root);
     restarted.initialize();
+    expireLease(root, firstAttempt);
     restarted.resumeTask(task.id);
+    expect(() => first.finishTask(task.id, "completed", { ownerLeaseId: staleLease })).toThrow(
+      /stale/,
+    );
+    expect(restarted.getTask(task.id)?.state).toBe("queued");
     const secondAttempt = restarted.claimTask(task.id);
     const currentLease = secondAttempt.owner?.leaseId;
     expect(currentLease).toMatch(/^lease_[a-f0-9]{32}$/);

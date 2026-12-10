@@ -657,6 +657,7 @@ export class MCPClient {
     };
 
     child.on("error", (error) => {
+      if (this.child !== child) return;
       this.cleanup(
         new Error(
           `MCP server "${this.serverName}" failed to start: ${safeMessage(error)}`,
@@ -664,6 +665,7 @@ export class MCPClient {
       );
     });
     child.on("exit", (code, signal) => {
+      if (this.child !== child) return;
       const detail = this.stderrTail ? `: ${this.stderrTail}` : "";
       this.cleanup(
         new Error(
@@ -748,6 +750,7 @@ export class MCPClient {
       child.stdout?.removeAllListeners();
       child.stderr?.removeAllListeners();
       child.stdin?.removeAllListeners();
+      child.stdin?.on("error", () => undefined);
     }
   }
 
@@ -1405,6 +1408,7 @@ export class MCPClient {
       () => abortController.abort(),
       this.effectiveRequestTimeoutMs,
     );
+    timeout.unref?.();
     try {
       const interactionMethod = request.method === "elicitation/create"
           || request.method === "sampling/createMessage"

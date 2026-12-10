@@ -1,4 +1,4 @@
-import type { WORKSPACE_ROUTES, WorkspaceRoute } from "../workspace-protocol.js";
+import type { WORKSPACE_ROUTES, WorkspaceRoute } from "../workspace-protocol/Routes.js";
 
 type WorkspaceRequestRoute = Exclude<WorkspaceRoute, "bootstrap" | "events">;
 type RoutesWithBody<Body extends "none" | "json" | "binary"> = {

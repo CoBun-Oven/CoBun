@@ -264,10 +264,32 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         return { ok: true };
       }
       if (action.action === "fork") {
-        const created = store.createSession(session.provider, session.model);
-        const title = action.title?.trim() || `${session.title || "Chat"} (fork)`;
-        store.updateSession({ ...created, title: title.slice(0, 120), goal: session.goal });
-        store.saveHistory(created.id, store.getHistory(session.id));
+        const source = (action.sessionId ? store.getSession(action.sessionId) : session) ?? session;
+        const rawHistory = store.getHistory(source.id);
+        const hasCutoff = typeof action.upToMessageIndex === "number"
+          && Number.isInteger(action.upToMessageIndex)
+          && action.upToMessageIndex >= 0;
+        const cutoff = hasCutoff
+          ? Math.min(rawHistory.length - 1, action.upToMessageIndex!)
+          : undefined;
+        const slicedHistory = cutoff !== undefined && cutoff >= 0
+          ? rawHistory.slice(0, cutoff + 1)
+          : cutoff !== undefined
+          ? []
+          : rawHistory;
+        const created = store.createSession(source.provider, source.model);
+        const title = action.title?.trim() || `${source.title || "Chat"} (fork)`;
+        store.updateSession({
+          ...created,
+          title: title.slice(0, 120),
+          goal: source.goal,
+          forkedFrom: {
+            sessionId: source.id,
+            ...(source.title ? { title: source.title.slice(0, 120) } : {}),
+            ...(cutoff !== undefined && cutoff >= 0 ? { messageIndex: cutoff } : {}),
+          },
+        });
+        store.saveHistory(created.id, slicedHistory);
         select(created.id);
         return { ok: true };
       }
@@ -296,6 +318,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         store.updateSession({
           ...candidate,
           archivedAt: action.action === "archive" ? new Date().toISOString() : undefined,
+          ...(action.action === "archive" ? { pinnedAt: undefined } : {}),
         });
       if (candidate.id === session.id && action.action !== "restore") {
         const next = store.listSessions().find(item => !item.archivedAt);
@@ -331,11 +354,25 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       Object.assign(config.tools.webSearch, search);
       return { ok: true };
     },
+    async activateProvider(providerId) {
+      const forbidden = validateManagedRuntimeChange(config, { provider: providerId });
+      if (forbidden) return { ok: false, message: forbidden };
+      if (!config.providers[providerId])
+        return { ok: false, message: "Provider is not configured." };
+      const model = getProviderModelCandidates(config, providerId)[0] ?? config.models.default;
+      config.provider.default = providerId;
+      config.models.default = model;
+      writeLocalRuntimeState(cwd, { lastProvider: providerId, lastModel: model });
+      return { ok: true };
+    },
     ...(options.allowProjects
       ? {
         getProjects: () => new ProjectRegistry().list({ includeArchived: true }),
         openProject: options.openProject
-          ?? (action => handleWebUiProjectAction(action, projectCoordinator!)),
+          ?? (action =>
+            handleWebUiProjectAction(action, projectCoordinator!, undefined, {
+              sessionRootPath: config.session.path,
+            })),
         ...(options.onProjectHandoff ? { onProjectHandoff: options.onProjectHandoff } : {}),
       }
       : {}),
@@ -362,6 +399,11 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
 
 export async function runLocalChat(options: LocalChatOptions): Promise<void> {
   const handle = await startLocalChat(options);
+  const shutdown = () => {
+    void handle.close().finally(() => process.exit(0));
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
   const hostPid = Number.parseInt(process.env.COBUN_DESKTOP_HOST_PID || "", 10);
   if (Number.isInteger(hostPid) && hostPid > 1 && hostPid !== process.pid) {
     const watcher = setInterval(() => {
@@ -378,6 +420,16 @@ export async function runLocalChat(options: LocalChatOptions): Promise<void> {
   }
   if (process.connected) process.send?.({ type: PROJECT_WEB_UI_READY_MESSAGE, url: handle.url });
   console.log(createWebUiLaunchNotice(handle.url, false).terminalLine);
-  if (options.open && options.browser) await handle.openBrowser?.();
-  else if (options.open) await openAuthenticatedWebUi(handle.url);
+  if (options.open && options.browser) {
+    try {
+      await handle.openBrowser?.();
+    } catch {
+      console.warn(
+        "⚠️ CoBun Browser is unavailable in this session; falling back to default browser.",
+      );
+      await openAuthenticatedWebUi(handle.url);
+    }
+  } else if (options.open) {
+    await openAuthenticatedWebUi(handle.url);
+  }
 }

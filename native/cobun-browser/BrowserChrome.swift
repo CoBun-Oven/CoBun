@@ -332,6 +332,10 @@ extension Browser: NSMenuItemValidation {
       withTitle: t("Quit CoBun Browser", "退出 CoBun 浏览器"),
       action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     let edit = submenu(t("Edit", "编辑"))
+    edit.addItem(withTitle: t("Undo", "撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+    let redo = edit.addItem(withTitle: t("Redo", "重做"), action: Selector(("redo:")), keyEquivalent: "z")
+    redo.keyEquivalentModifierMask = [.command, .shift]
+    edit.addItem(.separator())
     for (title, action, key) in [
       (t("Cut", "剪切"), "cut:", "x"), (t("Copy", "拷贝"), "copy:", "c"),
       (t("Paste", "粘贴"), "paste:", "v"), (t("Select All", "全选"), "selectAll:", "a"),

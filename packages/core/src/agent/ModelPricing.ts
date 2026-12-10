@@ -21,10 +21,11 @@ export function resolveScheduledModelPrice(
     const [start, end] = window.split("-");
     const [startHour, startMinute] = start.split(":").map(Number);
     const [endHour, endMinute] = end.split(":").map(Number);
-    return (
-      minuteOfDay >= startHour * 60 + startMinute
-      && minuteOfDay < endHour * 60 + endMinute
-    );
+    const startMin = startHour * 60 + startMinute;
+    const endMin = endHour * 60 + endMinute;
+    return startMin <= endMin
+      ? minuteOfDay >= startMin && minuteOfDay < endMin
+      : minuteOfDay >= startMin || minuteOfDay < endMin;
   });
   return isPeak ? scheduled.peak : scheduled.offPeak;
 }

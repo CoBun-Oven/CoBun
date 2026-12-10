@@ -1,3 +1,4 @@
+import { listProductionSources } from "./architecture/SourceFiles.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join, relative, resolve } from "node:path";
@@ -5,16 +6,6 @@ import { fileURLToPath } from "node:url";
 import { preProcessFile } from "typescript";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const sourceExtensions = new Set([
-  ".cjs",
-  ".cts",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".mts",
-  ".ts",
-  ".tsx",
-]);
 const builtins = new Set(
   builtinModules.flatMap((moduleName) => [moduleName, `node:${moduleName}`]),
 );
@@ -42,34 +33,6 @@ function packageNameFromSpecifier(specifier) {
     return specifier.split("/").slice(0, 2).join("/");
   }
   return specifier.split("/", 1)[0];
-}
-
-/**
- * Recursively list production source files while excluding tests and fixtures.
- *
- * @param {string} directory
- * @returns {string[]}
- */
-function listProductionSources(directory) {
-  const files = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const entryPath = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "__tests__" && entry.name !== "fixtures") {
-        files.push(...listProductionSources(entryPath));
-      }
-      continue;
-    }
-
-    const extension = entry.name.slice(entry.name.lastIndexOf("."));
-    if (
-      sourceExtensions.has(extension)
-      && !/\.(?:bench|e2e|spec|test)\.[cm]?[jt]sx?$/u.test(entry.name)
-    ) {
-      files.push(entryPath);
-    }
-  }
-  return files;
 }
 
 /**

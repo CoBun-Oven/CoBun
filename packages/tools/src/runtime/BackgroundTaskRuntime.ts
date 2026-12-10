@@ -1,7 +1,8 @@
-import { execFile, spawn, type ChildProcess } from "child_process";
+import { execFile, type ChildProcess } from "child_process";
 import { randomUUID } from "crypto";
 import {
   buildSanitizedChildEnvironment,
+  spawnTaskProcess,
   HIDDEN_CHILD_PROCESS_OPTIONS,
   redactSecrets,
   resolveSafePath,
@@ -218,19 +219,15 @@ export class BackgroundTaskRuntime implements BackgroundTaskService {
         environment: request.environment,
         trustRoots: request.sandbox?.trustRoots,
       });
-      child = spawn(sandboxed.file, sandboxed.args, {
-        ...HIDDEN_CHILD_PROCESS_OPTIONS,
+      child = spawnTaskProcess(sandboxed.file, sandboxed.args, {
+        terminateGraceMs: this.terminateGraceMs,
         cwd: safeCwd,
         env: request.environment
           ? { ...request.environment }
           : buildSanitizedChildEnvironment(),
-        detached: process.platform !== "win32",
-        stdio: stdinPayload !== undefined ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"],
       });
-      if (stdinPayload !== undefined) {
-        child.stdin?.on("error", () => {});
-        child.stdin?.end(stdinPayload, "utf8");
-      }
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(stdinPayload, "utf8");
     } catch (error: unknown) {
       throw new Error(
         `Unable to start background command: ${errorMessage(error)}`,

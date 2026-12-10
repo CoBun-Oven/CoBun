@@ -1,4 +1,4 @@
-import { ProjectIndex } from "@cobun-oven/tools";
+import type { ProjectIndex } from "@cobun-oven/workspace";
 import type { ActiveSkill, SkillDiagnostic, SkillSummary } from "./skills/types.js";
 
 export type { ActiveSkill, SkillSummary };

@@ -4,9 +4,12 @@ import {
   SLASH_COMMAND_DEFINITIONS,
   localizeSlashText,
   type SlashCommandDetail,
-} from "../commands/SlashCommandCatalog.js";
+} from "../workspace-input/SlashCommandCatalog.js";
 import { getProviderModelCandidates } from "../runtime/ModelCatalog.js";
-import { extractTrailingAtMention, rankAtFileCandidates } from "../runtime/AtFileMentions.js";
+import {
+  extractTrailingAtMention,
+  rankAtFileCandidates,
+} from "../workspace-input/AtFileMentions.js";
 import { rankSlashCandidates } from "./TuiInputHelpers.js";
 export interface SlashCompletionContext {
   input: string;

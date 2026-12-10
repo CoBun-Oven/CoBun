@@ -1,16 +1,16 @@
 import { estimateTokenCount, truncateTextToTokenBudget } from "@cobun-oven/shared";
 import { ConfigLoader, type CoBunConfig } from "@cobun-oven/config";
 import { ActiveSkill, ContextPack, SkillSummary } from "./types.js";
-import { ProjectIndexer } from "./ProjectIndexer.js";
+import { detectProject } from "@cobun-oven/workspace";
 import { FileSummarizer } from "./FileSummarizer.js";
 import {
   CodebaseContextRetriever,
   selectCodebaseRetrievalMode,
-} from "./CodebaseContextRetriever.js";
+} from "./retrieval/CodebaseContextRetriever.js";
 import {
   getWorkspaceRetrievalService,
   type WorkspaceRetrievalService,
-} from "./WorkspaceRetrievalService.js";
+} from "./retrieval/WorkspaceRetrievalService.js";
 import {
   discoverSkills,
   selectSkills,
@@ -25,7 +25,6 @@ const MAX_RELEVANT_FILES = 64;
 const FILE_SUMMARY_CONCURRENCY = 8;
 
 export class ContextPackBuilder {
-  private indexer: ProjectIndexer;
   private summarizer: FileSummarizer;
   private readonly retrieval: WorkspaceRetrievalService;
   private skillsCache:
@@ -38,7 +37,6 @@ export class ContextPackBuilder {
     | undefined;
 
   constructor(private cwd: string) {
-    this.indexer = new ProjectIndexer(cwd);
     this.summarizer = new FileSummarizer(cwd);
     this.retrieval = getWorkspaceRetrievalService(cwd);
   }
@@ -53,13 +51,11 @@ export class ContextPackBuilder {
     userQuery?: string,
     options: { maxTokens?: number; forcedSkills?: string[]; extraRules?: string[] } = {},
   ): Promise<ContextPack> {
-    const projectIndexPromise = this.indexer.index();
-    const projectInstructionsPromise = Promise.resolve(
-      loadProjectInstructions(
-        this.cwd,
-        relevantFiles.map((file) => file.path),
-        { extraRules: options.extraRules },
-      ),
+    const projectIndex = detectProject(this.cwd);
+    const projectInstructions = loadProjectInstructions(
+      this.cwd,
+      relevantFiles.map((file) => file.path),
+      { extraRules: options.extraRules },
     );
     const config = ConfigLoader.loadSync(this.cwd);
     const skillsPromise = this.loadSkills(
@@ -96,14 +92,10 @@ export class ContextPackBuilder {
     );
 
     const [
-      projectIndex,
-      projectInstructions,
       codebaseContext,
       packedFiles,
       skills,
     ] = await Promise.all([
-      projectIndexPromise,
-      projectInstructionsPromise,
       codebaseContextPromise,
       packedFilesPromise,
       skillsPromise,
@@ -151,8 +143,8 @@ export class ContextPackBuilder {
   }
 
   /** Drain tracked indexing work before a short-lived workspace can close. */
-  public settleBackgroundWork(): Promise<void> {
-    return this.retrieval.settle();
+  public async settleBackgroundWork(): Promise<void> {
+    await this.retrieval.settle();
   }
 
   private fitContextToBudget(

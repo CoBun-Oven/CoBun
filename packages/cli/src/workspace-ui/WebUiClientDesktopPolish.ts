@@ -29,7 +29,10 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     currentWidth = clampWidth(width);
     if (appShell) appShell.style.setProperty("--sidebar-width", `${currentWidth}px`);
     if (resizer) resizer.setAttribute("aria-valuenow", String(currentWidth));
-    if (persist) deps.saveWidth(String(currentWidth));
+    if (persist) {
+      deps.saveWidth(String(currentWidth));
+      if (typeof Event === "function") window.dispatchEvent?.(new Event("resize"));
+    }
   };
 
   if (appShell && resizer) {
@@ -60,6 +63,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       resizer.classList.remove("is-dragging");
       appShell.classList.remove("is-sidebar-resizing");
       deps.saveWidth(String(currentWidth));
+      if (typeof Event === "function") window.dispatchEvent?.(new Event("resize"));
     };
     resizer.addEventListener("pointerup", finishResize);
     resizer.addEventListener("pointercancel", finishResize);
@@ -119,21 +123,27 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   };
   permissionSelect?.addEventListener("change", syncPermissionDanger);
 
+  const trackedObservers: Array<{ disconnect: () => void }> = [];
+  const trackObserver = <T extends { disconnect: () => void }>(observer: T): T => {
+    trackedObservers.push(observer);
+    return observer;
+  };
+
   if (typeof MutationObserver !== "undefined") {
     if (emptyState && promoteButton) {
-      new MutationObserver(syncPromotePill).observe(emptyState, {
+      trackObserver(new MutationObserver(syncPromotePill)).observe(emptyState, {
         attributes: true,
         attributeFilter: ["hidden"],
       });
     }
     if (promoteButton) {
-      new MutationObserver(syncPromotePill).observe(document.body, {
+      trackObserver(new MutationObserver(syncPromotePill)).observe(document.body, {
         attributes: true,
         attributeFilter: ["data-mode", "data-chat-only"],
       });
     }
     if (changesTabCount && workbenchBadge) {
-      new MutationObserver(syncWorkbenchBadge).observe(changesTabCount, {
+      trackObserver(new MutationObserver(syncWorkbenchBadge)).observe(changesTabCount, {
         childList: true,
         characterData: true,
         subtree: true,
@@ -141,7 +151,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     }
     const permValue = permissionTrigger?.querySelector(".select-value");
     if (permValue) {
-      new MutationObserver(syncPermissionDanger).observe(permValue, {
+      trackObserver(new MutationObserver(syncPermissionDanger)).observe(permValue, {
         childList: true,
         characterData: true,
         subtree: true,
@@ -149,13 +159,61 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     }
   }
 
+  const toggleAllChanges = document.getElementById("toggleAllChanges");
+  const changesList = document.getElementById("changesList");
+  const syncToggleAllLabel = () => {
+    if (!toggleAllChanges || !changesList) return;
+    const cards = Array.from(
+      changesList.querySelectorAll("details.change-card"),
+    ) as HTMLDetailsElement[];
+    toggleAllChanges.hidden = cards.length < 2;
+    if (cards.length < 2) return;
+    const anyClosed = cards.some(card => !card.open);
+    toggleAllChanges.textContent = anyClosed
+      ? (toggleAllChanges.dataset.expand || "Expand all")
+      : (toggleAllChanges.dataset.collapse || "Collapse all");
+  };
+  toggleAllChanges?.addEventListener("click", () => {
+    if (!changesList) return;
+    const cards = Array.from(
+      changesList.querySelectorAll("details.change-card"),
+    ) as HTMLDetailsElement[];
+    if (!cards.length) return;
+    const shouldOpen = cards.some(card => !card.open);
+    for (const card of cards) card.open = shouldOpen;
+    syncToggleAllLabel();
+  });
+  changesList?.addEventListener("toggle", syncToggleAllLabel, true);
+
   window.addEventListener("cobun:workspace-mode-changed", syncPromotePill);
   window.addEventListener("cobun:projects-updated", syncPermissionDanger);
 
+  const hasFileDrag = (event: DragEvent): boolean => {
+    const dt = event.dataTransfer;
+    if (!dt) return false;
+    if (dt.types && Array.from(dt.types).includes("Files")) return true;
+    return Array.from(dt.items || []).some(item => item.kind === "file");
+  };
+  document.addEventListener?.("dragover", (event: Event) => {
+    const dragEvent = event as DragEvent;
+    if (hasFileDrag(dragEvent)) dragEvent.preventDefault();
+  });
+  document.addEventListener?.("drop", (event: Event) => {
+    const dragEvent = event as DragEvent;
+    if (hasFileDrag(dragEvent)) dragEvent.preventDefault();
+  });
+
   const composer = document.getElementById("composer");
   if (composer) {
-    composer.addEventListener("dragenter", () => composer.classList.add("drag-over"));
-    composer.addEventListener("dragover", () => composer.classList.add("drag-over"));
+    composer.addEventListener("dragenter", (event: DragEvent) => {
+      if (hasFileDrag(event)) composer.classList.add("drag-over");
+    });
+    composer.addEventListener("dragover", (event: DragEvent) => {
+      if (hasFileDrag(event)) {
+        event.preventDefault();
+        composer.classList.add("drag-over");
+      }
+    });
     composer.addEventListener("dragleave", (event: DragEvent) => {
       if (!(event.relatedTarget instanceof Node && composer.contains(event.relatedTarget))) {
         composer.classList.remove("drag-over");
@@ -200,6 +258,21 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     }
   });
 
+  const hasBlockingModal = () =>
+    Boolean(
+      document.querySelector?.(
+        [
+          "dialog[open]",
+          "#inspector.is-open",
+          ".inspector-backdrop.is-open",
+          "#commandPalette:not([hidden])",
+          "#sessionDeleteDialog:not([hidden])",
+          "#fullAccessDialog:not([hidden])",
+          "#projectDialog:not([hidden])",
+        ].join(", "),
+      ),
+    );
+
   window.addEventListener("cobun:desktop-command", (event: Event) => {
     const command = (event as CustomEvent<string>).detail;
     if (command === "settings") {
@@ -207,22 +280,105 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     } else if (command === "new-chat") {
       document.getElementById("newTaskButton")?.click();
     } else if (command === "command-palette") {
-      document.getElementById("commandsButton")?.click();
+      const palette = document.getElementById("commandPalette");
+      if (palette && !palette.hidden && palette.getAttribute?.("aria-hidden") === "false") {
+        document.getElementById("commandPaletteClose")?.click();
+      } else {
+        document.getElementById("commandsButton")?.click();
+      }
     } else if (command === "toggle-sidebar") {
       deps.toggleNavigation();
     } else if (command === "toggle-workbench" && document.body.dataset.mode === "task") {
       deps.toggleTaskDetails();
+    } else if (document.body.dataset.mode === "task" && !hasBlockingModal()) {
+      if (command === "focus-browser-address") {
+        const panel = document.getElementById("browserPreviewPanel");
+        if (panel?.hidden) {
+          document.getElementById("browserTab")?.click();
+        }
+        const hero = document.getElementById("browserHeroInput") as HTMLInputElement | null;
+        const addr = document.getElementById("browserAddress") as HTMLInputElement | null;
+        const target = hero && hero.offsetParent !== null ? hero : addr;
+        target?.focus();
+        target?.select?.();
+      } else if (command === "new-browser-tab") {
+        const panel = document.getElementById("browserPreviewPanel");
+        if (panel?.hidden) {
+          document.getElementById("browserTab")?.click();
+        }
+        window.dispatchEvent(new Event("cobun:browser-new-tab"));
+      } else if (command === "find-in-browser") {
+        window.dispatchEvent(new Event("cobun:browser-find"));
+      } else if (command === "inspect-browser-element") {
+        window.dispatchEvent(new Event("cobun:browser-inspect"));
+      } else if (command === "reload-browser") {
+        window.dispatchEvent(new Event("cobun:browser-reload"));
+      } else if (command === "browser-back") {
+        window.dispatchEvent(new Event("cobun:browser-back"));
+      } else if (command === "browser-forward") {
+        window.dispatchEvent(new Event("cobun:browser-forward"));
+      }
     }
   });
 
-  type DragRegionsBridge = {
+  type DesktopMessageBridge = {
     postMessage: (message: Record<string, unknown>) => Promise<unknown> | void;
   };
-  const dragBridge = (
+  const handlers = (
     window as unknown as {
-      webkit?: { messageHandlers?: { cobunDesktopWindowDrag?: DragRegionsBridge } };
+      webkit?: {
+        messageHandlers?: {
+          cobunDesktopWindowDrag?: DesktopMessageBridge;
+          cobunDesktopNotify?: DesktopMessageBridge;
+        };
+      };
     }
-  ).webkit?.messageHandlers?.cobunDesktopWindowDrag;
+  ).webkit?.messageHandlers;
+  const notifyBridge = handlers?.cobunDesktopNotify;
+  const sendDesktopNotify = (kind: "approval" | "completed" | "error" | "clear") => {
+    if (!notifyBridge) return;
+    try {
+      const res = notifyBridge.postMessage({ kind });
+      if (res && typeof (res as Promise<unknown>).catch === "function") {
+        (res as Promise<unknown>).catch(() => {});
+      }
+    } catch {}
+  };
+  const isUnfocused = () =>
+    Boolean(document.hidden || (typeof document.hasFocus === "function" && !document.hasFocus()));
+  if (notifyBridge && typeof MutationObserver !== "undefined") {
+    let wasApprovalHidden = approvalPanel ? approvalPanel.hidden : true;
+    if (approvalPanel) {
+      trackObserver(
+        new MutationObserver(() => {
+          const isHidden = approvalPanel.hidden;
+          if (wasApprovalHidden && !isHidden && isUnfocused()) {
+            sendDesktopNotify("approval");
+          }
+          wasApprovalHidden = isHidden;
+        }),
+      ).observe(approvalPanel, { attributes: true, attributeFilter: ["hidden"] });
+    }
+    const sendButton = document.getElementById("sendButton");
+    if (sendButton) {
+      let wasBusy = sendButton.classList.contains("is-stop");
+      let busySince = wasBusy ? Date.now() : 0;
+      trackObserver(
+        new MutationObserver(() => {
+          const isBusy = sendButton.classList.contains("is-stop");
+          if (!wasBusy && isBusy) {
+            busySince = Date.now();
+          } else if (wasBusy && !isBusy && Date.now() - busySince >= 3000 && isUnfocused()) {
+            sendDesktopNotify("completed");
+          }
+          wasBusy = isBusy;
+        }),
+      ).observe(sendButton, { attributes: true, attributeFilter: ["class"] });
+    }
+    window.addEventListener("focus", () => sendDesktopNotify("clear"));
+  }
+
+  const dragBridge = handlers?.cobunDesktopWindowDrag;
   let dragRaf = 0;
   let lastDragSignature = "";
   const syncWindowDragRegions = () => {
@@ -233,6 +389,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       "#inspector.is-open",
       ".inspector-backdrop.is-open",
       "#commandPalette:not([hidden])",
+      "#contextPicker:not([hidden])",
       "#sessionDeleteDialog:not([hidden])",
       "#fullAccessDialog:not([hidden])",
       "#projectDialog:not([hidden])",
@@ -296,13 +453,41 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     );
     document.addEventListener?.("cobun:surface-change", scheduleDragRegionsSync);
     if (typeof ResizeObserver !== "undefined" && document.body) {
-      const ro = new ResizeObserver(scheduleDragRegionsSync);
+      const ro = trackObserver(new ResizeObserver(scheduleDragRegionsSync));
       ro.observe(document.body);
       const wb = document.getElementById("workbench");
       if (wb) ro.observe(wb);
     }
     if (typeof MutationObserver !== "undefined" && document.body) {
-      new MutationObserver(scheduleDragRegionsSync).observe(document.body, {
+      const streamContainerIds = [
+        "messages",
+        "messageScroll",
+        "changesList",
+        "activityList",
+        "verificationList",
+      ];
+      const isStreamOnlyMutation = (record: MutationRecord): boolean => {
+        const target = record.target;
+        if (!target) return false;
+        const element = (target as HTMLElement).closest
+          ? (target as HTMLElement)
+          : (target.parentElement as HTMLElement | null);
+        if (!element || typeof element.closest !== "function") return false;
+        for (const id of streamContainerIds) {
+          if (element.id === id || element.closest(`#${id}`)) return true;
+        }
+        return false;
+      };
+      trackObserver(
+        new MutationObserver((records: MutationRecord[]) => {
+          if (
+            Array.isArray(records) && records.length > 0 && records.every(isStreamOnlyMutation)
+          ) {
+            return;
+          }
+          scheduleDragRegionsSync();
+        }),
+      ).observe(document.body, {
         subtree: true,
         childList: true,
         attributes: true,
@@ -319,6 +504,15 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     }
     syncWindowDragRegions();
   }
+
+  window.addEventListener("beforeunload", () => {
+    if (dragRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(dragRaf);
+      dragRaf = 0;
+    }
+    for (const observer of trackedObservers) observer.disconnect();
+    trackedObservers.length = 0;
+  });
 
   syncPromotePill();
   syncWorkbenchBadge();
@@ -368,8 +562,83 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     if (document.hidden) setShortcutsVisible(false);
   });
 
+  const snapshotLayout = () => {
+    const workbench = document.getElementById("workbench");
+    const workspace = workbench?.parentElement as HTMLElement | null;
+    const rawPreview = Number.parseFloat(
+      workspace?.style?.getPropertyValue("--preview-width") || "",
+    );
+    const savedPreview = Number.parseFloat(
+      document.body?.dataset?.savedPreviewWidth || "",
+    );
+    let storedPreview = Number.NaN;
+    try {
+      storedPreview = Number.parseFloat(
+        window.localStorage?.getItem("cobun.webui.previewWidth") || "",
+      );
+    } catch {
+      // Ignore restricted storage.
+    }
+    const previewCandidate = !workbench?.hidden && Number.isFinite(rawPreview)
+      ? rawPreview
+      : Number.isFinite(storedPreview)
+      ? storedPreview
+      : savedPreview;
+    const validTabs = new Set(["changes", "verification", "run", "browser"]);
+    const rawTab = workbench && !workbench.hidden ? workbench.dataset?.tab : undefined;
+    const projectToggle = document.getElementById("projectToggle");
+    return {
+      sidebarWidth: currentWidth,
+      ...(Number.isFinite(previewCandidate) && previewCandidate >= 20 && previewCandidate <= 80
+        ? { previewWidth: Number(previewCandidate.toFixed(1)) }
+        : {}),
+      sidebarCollapsed: Boolean(appShell?.classList.contains("sidebar-collapsed")),
+      projectExpanded: projectToggle?.getAttribute("aria-expanded") !== "false",
+      workbenchTab: rawTab && validTabs.has(rawTab)
+        ? (rawTab as "changes" | "verification" | "run" | "browser")
+        : null,
+    };
+  };
+
+  const applyHandoffLayout = (
+    setWorkbench?: (
+      tab: "changes" | "verification" | "run" | "browser" | null,
+      moveFocus?: boolean,
+    ) => void,
+    setProjectExpanded?: (expanded: boolean) => void,
+  ) => {
+    const dataset = document.body?.dataset;
+    if (!dataset) return;
+    if (dataset.handoffSidebarCollapsed === "true" || dataset.handoffSidebarCollapsed === "false") {
+      const collapsed = dataset.handoffSidebarCollapsed === "true";
+      appShell?.classList.toggle("sidebar-collapsed", collapsed);
+      try {
+        window.localStorage?.setItem("cobun.webui.sidebar", collapsed ? "collapsed" : "expanded");
+      } catch {
+        // Ignore restricted storage.
+      }
+      delete dataset.handoffSidebarCollapsed;
+    }
+    if (dataset.handoffProjectExpanded === "true" || dataset.handoffProjectExpanded === "false") {
+      setProjectExpanded?.(dataset.handoffProjectExpanded === "true");
+      delete dataset.handoffProjectExpanded;
+    }
+    const tab = dataset.handoffWorkbenchTab;
+    if (tab) {
+      delete dataset.handoffWorkbenchTab;
+      if (
+        dataset.mode === "task"
+        && (tab === "changes" || tab === "verification" || tab === "run" || tab === "browser")
+      ) {
+        setWorkbench?.(tab, false);
+      }
+    }
+  };
+
   return {
     applySidebarWidth,
+    snapshotLayout,
+    applyHandoffLayout,
     syncPromotePill,
     syncWorkbenchBadge,
     syncPermissionDanger,
@@ -380,8 +649,14 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
 
 export const WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT =
   `  const initDesktopPolish = () => (${createDesktopPolishController.toString()})({
-    readWidth: () => readLocalStorage('cobun.webui.sidebarWidth', ''),
-    saveWidth: (value) => writeLocalStorage('cobun.webui.sidebarWidth', value),
+    readWidth: () => document.body?.dataset?.savedSidebarWidth || readLocalStorage('cobun.webui.sidebarWidth', ''),
+    saveWidth: (value) => {
+      writeLocalStorage('cobun.webui.sidebarWidth', value);
+      const w = Math.round(Number(value));
+      if (Number.isFinite(w) && w >= 196 && w <= 320 && state.ready) {
+        void api('changeProject', { json: { action: 'layout', sidebarWidth: w } }).catch(() => {});
+      }
+    },
     openProjectDialog,
     toggleNavigation,
     toggleTaskDetails,

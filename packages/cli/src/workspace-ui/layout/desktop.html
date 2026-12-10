@@ -10,15 +10,15 @@
   <link rel="stylesheet" href="/assets/cobun.css" />
   <script src="/assets/cobun.js" defer></script>
 </head>
-<body data-mode="{{mode}}" data-chat-path="{{chatPath}}" data-desktop="{{desktop}}" data-chat-only="{{standaloneChat}}">
+<body data-mode="{{mode}}" data-chat-path="{{chatPath}}" data-desktop="{{desktop}}" data-chat-only="{{standaloneChat}}"{{layoutDataAttrs}}>
   <template id="cobunAvatarTemplate">{{avatar}}</template>
   <div class="app-window">
-    <div class="app-workspace app-shell" id="appShell" data-testid="cobun-app">
+    <div class="app-workspace app-shell{{shellClasses}}" id="appShell" data-testid="cobun-app">
       <button class="drawer-scrim sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="{{closeLabel}}" tabindex="-1"></button>
       <aside class="sidebar" id="sidebar" aria-label="CoBun">
 {{sidebar}}
       </aside>
-      <div class="sidebar-resizer" id="sidebarResizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="196" aria-valuemax="320" aria-valuenow="228"></div>
+      <div class="sidebar-resizer" id="sidebarResizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="196" aria-valuemax="320" aria-valuenow="{{sidebarWidthValue}}"></div>
 
       <section class="inset-frame workspace-view">
         <header class="titlebar topbar">

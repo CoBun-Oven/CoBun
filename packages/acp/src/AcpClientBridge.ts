@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import {
   buildSanitizedChildEnvironment,
+  spawnTaskProcess,
   HIDDEN_CHILD_PROCESS_OPTIONS,
   redactSecrets,
 } from "@cobun-oven/shared";
@@ -126,6 +127,7 @@ export async function runAcpAgentPrompt(
   prompt: string,
   options: AcpBridgeOptions,
 ): Promise<AcpRunResult> {
+  options.signal?.throwIfAborted();
   const config = AcpExternalAgentConfigSchema.parse(options.config);
   if (!config.enabled) throw new Error("The selected ACP agent is disabled.");
   const trimmedPrompt = prompt.trim();
@@ -133,12 +135,9 @@ export async function runAcpAgentPrompt(
   const sessionId = normalizeSessionId(options.sessionId);
   const cwd = resolve(options.cwd);
   const environment = buildExternalAgentEnvironment(config);
-  const child = spawn(config.command, config.args, {
+  const child = spawnTaskProcess(config.command, config.args, {
     cwd,
     env: environment,
-    stdio: ["pipe", "pipe", "pipe"],
-    detached: process.platform !== "win32",
-    ...HIDDEN_CHILD_PROCESS_OPTIONS,
   });
   const stderr = createBoundedStderrCapture(
     child,
@@ -360,15 +359,13 @@ async function withAcpControlConnection<T>(
     notification: acp.SessionNotification,
   ) => void | Promise<void>,
 ): Promise<T> {
+  options.signal?.throwIfAborted();
   const config = AcpExternalAgentConfigSchema.parse(options.config);
   if (!config.enabled) throw new Error("The selected ACP agent is disabled.");
   const cwd = resolve(options.cwd);
-  const child = spawn(config.command, config.args, {
+  const child = spawnTaskProcess(config.command, config.args, {
     cwd,
     env: buildExternalAgentEnvironment(config),
-    stdio: ["pipe", "pipe", "pipe"],
-    detached: process.platform !== "win32",
-    ...HIDDEN_CHILD_PROCESS_OPTIONS,
   });
   const stderr = createBoundedStderrCapture(
     child,

@@ -1,6 +1,6 @@
 import { dataPath } from "@cobun-oven/shared";
 import { getActiveSlashMatches, getSlashMatchHint } from "./TuiSlashCompletion.js";
-import { extractTrailingAtMention } from "../runtime/AtFileMentions.js";
+import { extractTrailingAtMention } from "../workspace-input/AtFileMentions.js";
 import { formatSystemStatusLine, formatSystemLinesForDisplay } from "./TuiSystemStatusView.js";
 import { join } from "path";
 import { homedir } from "os";
@@ -16,7 +16,7 @@ import { localizeCoBun, type CoBunConfig } from "@cobun-oven/config";
 import type { CoBunMessage } from "@cobun-oven/model-providers";
 import readline from "readline";
 import { Prompt, Renderer } from "@cobun-oven/tui";
-import { type SlashCommandDetail } from "../commands/SlashCommandCatalog.js";
+import { type SlashCommandDetail } from "../workspace-input/SlashCommandCatalog.js";
 import {
   findPreviousHistoryEntry,
   getSlashSuggestionFooterText,

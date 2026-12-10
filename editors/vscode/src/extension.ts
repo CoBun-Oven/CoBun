@@ -17,7 +17,8 @@ export function activate(context: vscode.ExtensionContext): void {
       _context: vscode.InlineCompletionContext,
       cancellation: vscode.CancellationToken,
     ): Promise<vscode.InlineCompletionItem[]> {
-      if (cancellation.isCancellationRequested) return [];
+      if (cancellation.isCancellationRequested || document.isClosed) return [];
+      const documentVersion = document.version;
 
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
@@ -30,17 +31,22 @@ export function activate(context: vscode.ExtensionContext): void {
           resolve();
         });
       });
-      if (cancellation.isCancellationRequested) return [];
+      if (
+        cancellation.isCancellationRequested || document.isClosed
+        || document.version !== documentVersion
+      ) return [];
 
       const endpoint = await readAutocompleteEndpoint(document.uri);
-      if (!endpoint || cancellation.isCancellationRequested) return [];
-      const documentVersion = document.version;
+      if (
+        !endpoint || cancellation.isCancellationRequested || document.isClosed
+        || document.version !== documentVersion
+      ) return [];
       const offset = document.offsetAt(position);
-      const text = document.getText();
-      const prefix = text.substring(Math.max(0, offset - 3000), offset);
-      const suffix = text.substring(
-        offset,
-        Math.min(text.length, offset + 3000),
+      const prefix = document.getText(
+        new vscode.Range(document.positionAt(Math.max(0, offset - 3000)), position),
+      );
+      const suffix = document.getText(
+        new vscode.Range(position, document.positionAt(offset + 3000)),
       );
 
       const completionText = await fetchAutocomplete(
@@ -83,7 +89,10 @@ async function readAutocompleteEndpoint(
       ".cobun",
       "autocomplete.json",
     );
+    const stat = await vscode.workspace.fs.stat(endpointUri);
+    if (stat.type !== vscode.FileType.File || stat.size > 16 * 1024) return undefined;
     const raw = await vscode.workspace.fs.readFile(endpointUri);
+    if (raw.byteLength > 16 * 1024) return undefined;
     const parsed = AutocompleteEndpointSchema.safeParse(
       JSON.parse(Buffer.from(raw).toString("utf8")),
     );

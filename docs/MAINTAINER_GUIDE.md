@@ -1,27 +1,31 @@
 # CoBun 维护者指南
 
-这份指南用于快速回答三个问题：代码应该改在哪里、最小验证应该跑什么、哪些约束不能破坏。源代码统一放在 `packages/*/src`；不要直接修改 `dist`、`node_modules`、`.cobun` 或其他运行时产物。
+这份指南用于快速回答三个问题：代码应该改在哪里、最小验证应该跑什么、哪些约束不能破坏。TypeScript 运行时源码放在 `packages/*/src`；不要直接修改 `dist`、`node_modules`、`.cobun` 或其他运行时产物。
 
 ## Monorepo 包职责
 
-| 包                         | 职责                                                                                              | 常用入口                                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `packages/cli`             | CLI 命令注册、运行时装配、REPL、WebUI、全屏 TUI、LSP 与诊断/基准命令                              | `src/index.ts`、`src/commands`、`src/runtime`、`src/tui`                                      |
-| `packages/config`          | 默认配置、Zod 配置模型、配置合并、凭据安全存取与配置脱敏                                          | `src/schema.ts`、`src/ConfigLoader.ts`、`src/Credentials.ts`                                  |
-| `packages/core`            | Agent 主循环、规划/执行、模型消息构建、交互端口、显式项目记忆、提示词缓存、事件总线、验证契约     | `src/agent`、`src/memory`、`src/events`、`src/verification`                                   |
-| `packages/context-engine`  | 项目索引、AST 分块、符号/引用检索、BM25/向量混合搜索、上下文压缩                                  | `src/ContextPackBuilder.ts`、`src/SymbolIndexer.ts`、`src/Compactor.ts`                       |
-| `packages/model-providers` | 模型族策略、DeepSeek/OpenAI/Anthropic/Ollama 请求适配、流式响应与统一模型类型                     | `src/ModelAdaptation.ts`、`src/deepseek`、`src/openai-compatible`、`src/anthropic-compatible` |
-| `packages/mcp`             | MCP 现代/旧版双时代协商、请求元数据、分页发现、stdio/HTTP 生命周期、OAuth 与工具/资源/Prompt 适配 | `src/McpProtocol.ts`、`src/MCPClient.ts`、`src/StreamableHttpMCPClient.ts`                    |
-| `packages/acp`             | 外部 Agent ACP 协商、会话恢复、取消、注册表与签名发现                                             | `src/AcpClientBridge.ts`、`src/AcpRegistry.ts`、`src/AcpRegistryRemote.ts`                    |
-| `packages/daemon`          | 跨进程任务控制、租约/恢复、SSE 事件、scoped identity 与本地审计                                   | `src/DaemonServer.ts`、`src/DaemonStore.ts`、`src/DaemonClient.ts`                            |
-| `packages/permissions`     | 工具风险分级、权限策略与审批决策                                                                  | `src/RiskClassifier.ts`、`src/PermissionEngine.ts`                                            |
-| `packages/sandbox`         | Git worktree、检查点、回滚与隔离执行                                                              | `src/WorktreeManager.ts`、`src/CheckpointManager.ts`、`src/RollbackManager.ts`                |
-| `packages/session`         | 会话持久化、恢复、任务计划、本地指标与审计序列化                                                  | `src/SessionManager.ts`、`src/SessionStore.ts`、`src/types.ts`                                |
-| `packages/shared`          | 无业务归属的基础类型与工具：路径、ID、错误、token、脱敏、截断                                     | `src/paths.ts`、`src/redaction.ts`、`src/tokens.ts`                                           |
-| `packages/tools`           | 工具协议、显式内置工具注册，以及文件、Shell、Git、项目、Web 工具实现                              | `src/registry.ts`、`src/defaultRegistry.ts`、`src/types.ts`、`src/fs`、`src/shell`            |
-| `packages/tui`             | 可复用的终端渲染、提示、Diff、状态栏组件                                                          | `src/Renderer.ts`、`src/Prompt.ts`、`src/DiffView.ts`                                         |
+| 包                         | 职责                                                                                              | 常用入口                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `packages/chat`            | 独立对话循环，执行宿主授予当前对话的工具                                                          | `src/index.ts`                                                                                   |
+| `packages/workspace`       | 只读识别项目、包管理器和可用的验证命令                                                            | `src/ProjectIndex.ts`、`src/VerificationCandidates.ts`                                           |
+| `packages/cli`             | CLI 命令注册、运行时装配、REPL、WebUI、全屏 TUI、LSP 与诊断/基准命令                              | `src/index.ts`、`src/commands`、`src/runtime`、`src/tui`                                         |
+| `packages/config`          | 默认配置、Zod 配置模型、配置合并、凭据安全存取与配置脱敏                                          | `src/schema.ts`、`src/ConfigLoader.ts`、`src/credentials/Credentials.ts`                         |
+| `packages/core`            | Agent 主循环、规划/执行、模型消息构建、交互端口、显式项目记忆、提示词缓存、事件总线、验证契约     | `src/agent`、`src/memory`、`src/events`、`src/verification`                                      |
+| `packages/context-engine`  | 项目索引、AST 分块、符号/引用检索、BM25/向量混合搜索、上下文压缩                                  | `src/ContextPackBuilder.ts`、`src/indexing/SymbolIndexer.ts`、`src/Compactor.ts`                 |
+| `packages/model-providers` | 模型族策略、DeepSeek/OpenAI/Anthropic/Ollama 请求适配、流式响应与统一模型类型                     | `src/ModelAdaptation.ts`、`src/deepseek`、`src/openai-compatible`、`src/anthropic-compatible`    |
+| `packages/mcp`             | MCP 现代/旧版双时代协商、请求元数据、分页发现、stdio/HTTP 生命周期、OAuth 与工具/资源/Prompt 适配 | `src/McpProtocol.ts`、`src/MCPClient.ts`、`src/StreamableHttpMCPClient.ts`                       |
+| `packages/acp`             | 外部 Agent ACP 协商、会话恢复、取消、注册表与签名发现                                             | `src/AcpClientBridge.ts`、`src/AcpRegistry.ts`、`src/AcpRegistryRemote.ts`                       |
+| `packages/daemon`          | 跨进程任务控制、租约/恢复、SSE 事件、scoped identity 与本地审计                                   | `src/DaemonServer.ts`、`src/DaemonStore.ts`、`src/DaemonClient.ts`                               |
+| `packages/permissions`     | 工具风险分级、权限策略与审批决策                                                                  | `src/RiskClassifier.ts`、`src/PermissionEngine.ts`                                               |
+| `packages/sandbox`         | Git worktree、检查点、回滚与隔离执行                                                              | `src/WorktreeManager.ts`、`src/recovery/CheckpointManager.ts`、`src/recovery/RollbackManager.ts` |
+| `packages/session`         | 会话持久化、恢复、任务计划、本地指标与审计序列化                                                  | `src/SessionManager.ts`、`src/SessionStore.ts`、`src/types.ts`                                   |
+| `packages/shared`          | 无业务归属的基础类型与工具：路径、ID、错误、token、脱敏、截断                                     | `src/paths.ts`、`src/redaction.ts`、`src/tokens.ts`                                              |
+| `packages/tools`           | 工具协议、显式内置工具注册，以及文件、Shell、Git、项目、Web 工具实现                              | `src/registry.ts`、`src/defaultRegistry.ts`、`src/types.ts`、`src/fs`、`src/shell`               |
+| `packages/tui`             | 可复用的终端渲染、提示、Diff、状态栏组件                                                          | `src/Renderer.ts`、`src/Prompt.ts`、`src/DiffView.ts`                                            |
 
 依赖方向大致是：`shared/config` 提供基础能力，`model-providers/tools/session/...` 提供领域能力，`core` 负责编排，`cli` 负责装配和用户入口。不要为了方便让底层包反向依赖 `core` 或 `cli`。
+
+完整依赖约束见 [PackageGraph.mjs](../scripts/architecture/PackageGraph.mjs)。原生宿主、编辑器、CI 和端到端验证的分工见[架构地图](ARCHITECTURE.md)。
 
 ## 文件放置规则
 
@@ -40,18 +44,36 @@
 - 代码语言解析入口统一归 `context-engine/LanguageParser.ts`；新增语言先实现解析器、依赖路径解析和回归夹具，再加入索引 glob。自动检索策略归 `CodebaseContextRetriever.ts`，工作区级索引快照与 stale-while-revalidate 生命周期归 `WorkspaceRetrievalService.ts`；不得把语言、关键词判断或每轮重建索引重新塞回 `ContextPackBuilder`。
 - 所有 ESM 内部导入保留 `.js` 后缀；外部输入边界使用 Zod，避免使用 `any`。
 
+### 新功能的文件归属
+
+| 改动                    | 主要目录（相对于包的 src）                 | 边界                                                                                                                         |
+| ----------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| 多界面共享的输入规则    | CLI 的 `workspace-input/`                  | 命令目录、补全元数据和文件提及解析供终端和网页共用。带颜色的终端帮助由 tui 渲染。                                            |
+| 浏览器和宿主之间的消息  | CLI 的 `workspace-protocol/`               | 在 Routes 登记端点，Snapshots 描述共享状态，各功能文件定义请求与响应。协议只依赖其他协议和 Zod。                             |
+| 项目服务与 HTTP 请求    | CLI 的 `runtime/<功能>/`、`runtime/webui/` | 服务负责状态和持久化，HTTP 适配器负责请求解析、忙碌响应和错误脱敏。终端可直接使用服务或同一份模板。                          |
+| 桌面和浏览器共享的面板  | CLI 的 `workspace-ui/<功能>/`              | 把面板专属的渲染、控制器、布局、样式及测试放在一起。共用的客户端脚本、样式组装和传输仍有各自的入口。                         |
+| 单次任务与多 Agent 调度 | Core 的 `agent/`、`agent/orchestration/`   | AgentLoop 管理一次执行的有序生命周期，orchestration 管理子任务图、团队、写入范围和运行跟踪。跨包调用从 core 的公共入口导入。 |
+
+例如，新增内置服务商时，默认连接参数放在 config 的 defaults，终端登录和网页表单共享 runtime/providers 的模板。表单收到的公开元数据只有标识、显示名、默认地址和密钥要求。服务商请求的允许值和跨端字段归 workspace-protocol/ProviderAuth 所有。
+
+### 后台任务的文件归属
+
+用户从 CLI 提交或恢复任务，命令解析在 `packages/cli/src/commands/daemon.ts`。实际启动子进程、传入参数、读取 JSONL 和取消进程由 `packages/cli/src/runtime/daemon/DaemonTaskRunner.ts` 负责。
+
+`packages/daemon/src/DaemonServer.ts` 负责调度。`DaemonStore.ts` 在同一把任务锁内判断租约和执行轮次，并提交状态。`DaemonEventJournal.ts` 负责持久化与恢复事件，`DaemonEventStream.ts` 为每个订阅者维护单独的读取位置。排查任务取消后仍显示成功时，先检查磁盘记录的轮次和终态，再检查订阅者回放到的事件序号。
+
 ## 常见改动定位
 
 | 改动领域                | 先看这些文件                                                                                                                                                                                   | 通常一起检查                                                                                                          |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | WebUI 页面与布局        | `packages/cli/src/workspace-ui/WebUiPage.ts`、`WebUiStyles.ts`、`styles/*`                                                                                                                     | 桌面/移动端布局、CSS 组合顺序、可访问名称、CSP 是否仍允许资源加载                                                     |
-| WebUI 交互与流式输出    | `webui/WebUiClient*.ts`、`WebUiRuntime.ts`、`WebUiEventStream.ts`                                                                                                                              | SSE 重连/取消、停止实例隔离、客户端片段顺序、并发 turn 状态                                                           |
+| WebUI 交互与流式输出    | `workspace-ui/WebUiClient*.ts`、`WebUiRuntime.ts`、`WebUiEventStream.ts`                                                                                                                       | SSE 重连/取消、停止实例隔离、客户端片段顺序、并发 turn 状态                                                           |
 | WebUI 安全与序列化      | `webui/WebUiSecurity.ts`、`WebUiData.ts`、`WebUiHttp.ts`                                                                                                                                       | 事件 allowlist、敏感信息脱敏、请求上限、内部消息不得进入普通历史                                                      |
 | `/webui` 生命周期       | `packages/cli/src/runtime/RunCoordinator.ts`、`CommandRouter.ts`、`webui/WebUiServer.ts`                                                                                                       | 启动/关闭是否幂等、旧实例延迟任务是否隔离、TUI 与 Web 是否争用同一个 runnable                                         |
 | DeepSeek 协议与流式解析 | `packages/model-providers/src/deepseek/*`、`src/request/CanonicalRequest.ts`、`src/openai-compatible/*`、`src/anthropic-compatible/*`                                                          | 三协议工具目录一致性、reasoning 工具轮回放、OpenAI Chat/Responses/Anthropic 路径、usage/cache 字段                    |
 | DeepSeek 模型路由与诊断 | `packages/model-providers/src/ModelAdaptation.ts`、`packages/model-providers/src/deepseek/DeepSeekV4.ts`、`packages/core/src/agent/ModelRouter.ts`、`packages/cli/src/runtime/ModelCatalog.ts` | `packages/cli/src/commands/doctor.ts`、`bench.ts`、Flash/Pro 与 thinking 模式是否匹配                                 |
 | DeepSeek 缓存命中       | `packages/core/src/agent/PromptCacheSlab.ts`、`MessageBuilder.ts`、`packages/cli/src/commands/bench.ts`                                                                                        | system 与完整工具 schema 指纹、追加式历史前缀、动态仓库上下文是否位于后部、不要伪造命中率                             |
-| 凭据登录与存储          | `packages/config/src/Credentials.ts`、`CredentialKeyStore.ts`、`ConfigLoader.ts`                                                                                                               | `packages/cli/src/commands/login.ts`、`doctor.ts`、Windows DPAPI、macOS Keychain、旧密钥迁移与日志脱敏                |
+| 凭据登录与存储          | `packages/config/src/credentials/Credentials.ts`、`CredentialKeyStore.ts`、`ConfigLoader.ts`                                                                                                   | `packages/cli/src/commands/login.ts`、`doctor.ts`、Windows DPAPI、macOS Keychain、旧密钥迁移与日志脱敏                |
 | 本地数据清理            | `packages/cli/src/runtime/CleanupManager.ts`                                                                                                                                                   | `packages/cli/src/commands/clean.ts`、用户目录/项目目录去重、符号链接与根目录保护、JSON 预览                          |
 | 项目数据备份与恢复      | `packages/cli/src/runtime/ProjectBackup.ts`                                                                                                                                                    | `packages/cli/src/commands/backup.ts`、bundle schema、哈希、容量、路径穿越、符号链接与覆盖策略                        |
 | CLI 版本更新            | `packages/cli/src/runtime/UpdateManager.ts`                                                                                                                                                    | `packages/cli/src/commands/update.ts`、GitHub stable/beta、安装来源、SHA-256、CLI 回滚与 JSON 检查                    |
@@ -124,7 +146,7 @@ pnpm verify:webui
 pnpm test:deepseek
 
 # 凭据与配置
-pnpm test packages/config/src/Credentials.test.ts packages/config/src/ConfigLoader.test.ts
+pnpm test packages/config/src/credentials/Credentials.test.ts packages/config/src/ConfigLoader.test.ts
 
 # AgentLoop 与事件
 pnpm test packages/core/src/agent packages/core/src/events
@@ -255,7 +277,7 @@ cmd /d /c "cobun --version"
 
 ```powershell
 pnpm verify:architecture
-pnpm test scripts/verify-architecture.test.mjs packages/context-engine/src/WorkspaceRetrievalService.test.ts
+pnpm test scripts/verify-architecture.test.mjs packages/context-engine/src/retrieval/WorkspaceRetrievalService.test.ts
 pnpm --filter "@cobun-oven/context-engine..." build
 pnpm verify
 ```

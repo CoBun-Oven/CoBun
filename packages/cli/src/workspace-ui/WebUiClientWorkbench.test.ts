@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { createWorkbenchController } from "./WebUiClientWorkbench.js";
-import { createPreviewGeometry } from "./WebUiBrowserPreviewLayout.js";
+import { createPreviewGeometry } from "./browser-preview/PreviewLayout.js";
 
 function harness(width = 1440, bodyInit?: { desktop?: string; mode?: string; classes?: string[] }) {
   const nodes = new Map<string, ElementStub>();

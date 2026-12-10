@@ -63,14 +63,15 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
   }
 
   function buildPaletteActions() {
+    const menuShortcut = (key) => appleKeyboard && document.body.dataset.desktop === 'true' ? '⌘' + key : controlShortcut(key);
     const actions = [
-      { icon: '+', label: language !== 'en' ? chinese('新建任务', '新增任務') : 'New task', detail: controlShortcut('N'), keywords: 'new session task', idle: true, run: () => updateSession({ action: 'new' }) },
+      { icon: '+', label: language !== 'en' ? chinese('新建任务', '新增任務') : 'New task', detail: menuShortcut('N'), keywords: 'new session task', idle: true, run: () => updateSession({ action: 'new' }) },
       { icon: '⑂', label: language !== 'en' ? chinese('分支当前会话', '分支目前工作階段') : 'Fork conversation', detail: '/fork', keywords: 'fork branch session copy duplicate 分支', idle: true, run: () => updateSession({ action: 'fork' }) },
       { icon: '↓', label: language !== 'en' ? chinese('导出 Markdown 对话记录', '匯出 Markdown 對話記錄') : 'Export Markdown transcript', detail: '/export', keywords: 'export markdown save transcript 导出 匯出', run: exportConversationMarkdown },
       { icon: '▣', label: language !== 'en' ? chinese('添加或创建项目', '加入或建立專案') : 'Add or create project', detail: language !== 'en' ? chinese('选择项目文件夹', '選擇專案資料夾') : 'Choose a project folder', keywords: 'add new open create project workspace folder', idle: true, run: openProjectDialog },
       { icon: '›', label: copy.focusComposer, detail: language !== 'en' ? chinese('发送消息', '傳送訊息') : 'Message CoBun', keywords: 'focus prompt message composer', run: focusMessageComposer },
       { icon: '◫', label: copy.openActivity, detail: language !== 'en' ? chinese('运行状态与工具', '執行狀態與工具') : 'Runtime and tools', keywords: 'activity details runtime tools', run: () => setInspector(true, 'activity') },
-      { icon: '⚙', label: copy.openSettings, detail: controlShortcut(','), keywords: 'settings preferences configuration', run: () => setInspector(true, 'settings') },
+      { icon: '⚙', label: copy.openSettings, detail: menuShortcut(','), keywords: 'settings preferences configuration', run: () => setInspector(true, 'settings') },
       ...(document.body.dataset.desktop === 'true'
         ? [{
           icon: '↻',
@@ -80,7 +81,7 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
           run: () => window.dispatchEvent(new Event('cobun:show-update-settings')),
         }]
         : []),
-      { icon: '◧', label: language !== 'en' ? chinese('切换导航栏', '切換導覽列') : 'Toggle navigation', detail: controlShortcut('B'), keywords: 'toggle sidebar navigation focus', run: toggleNavigation },
+      { icon: '◧', label: language !== 'en' ? chinese('切换导航栏', '切換導覽列') : 'Toggle navigation', detail: menuShortcut('B'), keywords: 'toggle sidebar navigation focus', run: toggleNavigation },
       { icon: '＋', label: language !== 'en' ? chinese('添加文件上下文', '加入檔案上下文') : 'Add file context', detail: language !== 'en' ? chinese('搜索工作区文件', '搜尋工作區檔案') : 'Search workspace files', keywords: 'add context file', idle: true, run: openContextPicker },
     ];
     for (const preset of elements.reviewPresets.querySelectorAll('[data-review-preset]')) {
@@ -96,6 +97,31 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
         keywords: 'slash command ' + definition.command + ' ' + definition.description,
         idle: true,
         run: () => setComposerValue(definition.command + (definition.usage ? ' ' : '')),
+      });
+    }
+    const skillCatalog = state.skills || {};
+    if (skillCatalog.enabled !== false && skillCatalog.maxActive !== 0) {
+      for (const skill of skillCatalog.skills || []) {
+        if (skill.disabled || skill.reviewStatus === 'draft') continue;
+        actions.push({
+          icon: '$',
+          label: '$' + skill.name,
+          detail: skill.shortDescription || skill.description || skill.displayName || 'Skill',
+          keywords: 'skill 技能 ' + skill.name + ' ' + (skill.displayName || '') + ' ' + (skill.description || ''),
+          idle: true,
+          run: () => setComposerValue(skill.defaultPrompt || ('$' + skill.name + ' ')),
+        });
+      }
+    }
+    for (const workflow of skillCatalog.workflows || []) {
+      if (workflow.skillsUnavailable || (workflow.dependencyProblems && workflow.dependencyProblems.length)) continue;
+      actions.push({
+        icon: '»',
+        label: '/' + workflow.name,
+        detail: workflow.description || stageCopy('Workflow', '工作流', '工作流程'),
+        keywords: 'workflow 工作流 ' + workflow.name + ' ' + (workflow.description || ''),
+        idle: true,
+        run: () => setComposerValue('/' + workflow.name + ' '),
       });
     }
     const status = state.status || {};
@@ -229,6 +255,11 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
     elements.commandSearch.value = '';
     paletteSelection = 0;
     renderCommandPalette();
+    if (!navigationPalette && !state.skills && typeof loadSkills === 'function') {
+      void loadSkills(false).then(() => {
+        if (!elements.commandPalette.hidden && !navigationPalette) renderCommandPalette();
+      }).catch(() => {});
+    }
     requestAnimationFrame(() => elements.commandSearch.focus());
   }
 

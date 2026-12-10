@@ -6,11 +6,9 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 
-import type { ChildProcess } from "child_process";
-
-await mockModule(import.meta.resolve("child_process"), async (loadOriginal) => ({
+await mockModule(import.meta.resolve("@cobun-oven/shared"), async (loadOriginal) => ({
   ...(await loadOriginal()),
-  spawn: vi.fn(),
+  spawnTaskProcess: vi.fn(),
 }));
 await mockModule(
   import.meta.resolve("../runtime/BackgroundTaskRuntime.js"),
@@ -29,7 +27,7 @@ const { PassThrough } = await import("stream");
 const { mkdtempSync, writeFileSync, rmSync } = await import("fs");
 const { join } = await import("path");
 const { tmpdir } = await import("os");
-const { spawn } = await import("child_process");
+const { spawnTaskProcess } = await import("@cobun-oven/shared");
 const { signalProcessTree } = await import("../runtime/BackgroundTaskRuntime.js");
 const { ExtensionProcessTool } = await import("./ExtensionProcessTool.js");
 afterEach(() => {
@@ -46,7 +44,9 @@ it("keeps execution pending past the termination deadline until actual process e
     stdout: new PassThrough(),
     stderr: new PassThrough(),
   });
-  vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
+  vi.mocked(spawnTaskProcess).mockReturnValue(
+    child as unknown as ReturnType<typeof spawnTaskProcess>,
+  );
   vi.useFakeTimers();
   const controller = new AbortController();
   const tool = new ExtensionProcessTool({

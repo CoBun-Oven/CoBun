@@ -85,6 +85,11 @@ export const SessionSchema = z.object({
   model: z.string().min(1),
   pinnedAt: z.string().datetime().optional(),
   archivedAt: z.string().datetime().optional(),
+  forkedFrom: z.object({
+    sessionId: SessionIdSchema,
+    title: z.string().max(120).optional(),
+    messageIndex: z.number().int().nonnegative().optional(),
+  }).optional(),
 });
 
 export type Session = z.infer<typeof SessionSchema>;

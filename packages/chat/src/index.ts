@@ -98,6 +98,7 @@ export async function runChatTurn(turn: ChatTurn): Promise<void> {
       if (event.type === "tool_call") calls.set(event.toolCall.id, event.toolCall);
       if (event.type === "done") completed = true;
     }
+    turn.signal.throwIfAborted();
     if (!completed) throw new Error("The model stream ended before it completed.");
     if (!calls.size) return;
     if (round === MAX_TOOL_ROUNDS) throw new Error("The conversation exceeded its tool budget.");
@@ -106,6 +107,7 @@ export async function runChatTurn(turn: ChatTurn): Promise<void> {
     messages.push(message("assistant", content));
     const results: CoBunContentBlock[] = [];
     for (const call of calls.values()) {
+      turn.signal.throwIfAborted();
       turn.onToolStart?.(call);
       const block = await runTool(call, tools, turn.signal);
       if (block.type === "tool_result") {

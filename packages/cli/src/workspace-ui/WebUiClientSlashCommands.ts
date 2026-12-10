@@ -1,8 +1,8 @@
 import {
   BUILTIN_SLASH_COMMANDS,
   SLASH_COMMAND_DEFINITIONS,
-} from "../commands/SlashCommandCatalog.js";
-import { extractTrailingAtMention } from "../runtime/AtFileMentions.js";
+} from "../workspace-input/SlashCommandCatalog.js";
+import { extractTrailingAtMention } from "../workspace-input/AtFileMentions.js";
 
 const WEB_UI_SLASH_COMMANDS = JSON.stringify(
   SLASH_COMMAND_DEFINITIONS.filter(({ webSuggested }) => webSuggested).map(
@@ -253,7 +253,7 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
       const delta = event.key === 'ArrowDown' ? 1 : -1;
       slashCommandSelection = (slashCommandSelection + delta + slashCommandMatches.length) % slashCommandMatches.length;
       syncSlashCommandSelection();
-    } else if ((event.key === 'Enter' || event.key === 'Tab') && slashCommandMatches.length) {
+    } else if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && !event.ctrlKey && !event.metaKey && slashCommandMatches.length) {
       event.preventDefault();
       event.stopImmediatePropagation();
       chooseSlashCommand(slashCommandSelection);

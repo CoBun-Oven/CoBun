@@ -46,7 +46,8 @@ export interface WebUiStreamEvent extends BrowserEventScope {
     | "replay_gap"
     | "turn_started"
     | "turn_done"
-    | "cobun_event";
+    | "cobun_event"
+    | "desktop_browser_request";
   type?: string;
   payload?: Record<string, unknown>;
   [key: string]: unknown;
@@ -73,6 +74,7 @@ export function parseWebUiStreamEvent(raw: unknown): WebUiStreamEvent | null {
       "turn_started",
       "turn_done",
       "cobun_event",
+      "desktop_browser_request",
     ].includes(event.kind)
   )
     return null;
@@ -115,6 +117,22 @@ export function parseWebUiStreamEvent(raw: unknown): WebUiStreamEvent | null {
     if (
       payload.sessionId !== undefined
       && typeof payload.sessionId !== "string"
+    )
+      return null;
+  }
+  if (event.kind === "desktop_browser_request") {
+    if (
+      typeof event.requestId !== "string"
+      || !event.requestId
+      || event.requestId.length > 128
+      || typeof event.action !== "string"
+      || !event.action
+      || event.action.length > 64
+    )
+      return null;
+    if (
+      event.payload !== undefined
+      && (!event.payload || typeof event.payload !== "object" || Array.isArray(event.payload))
     )
       return null;
   }

@@ -1,16 +1,7 @@
+import { appendJournalEvent, readJournalPage, MAX_JOURNAL_BYTES } from "./DaemonEventJournal.js";
+import { z } from "zod";
 import { randomBytes } from "crypto";
-import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  fsyncSync,
-  lstatSync,
-  openSync,
-  readdirSync,
-  rmSync,
-  writeSync,
-} from "fs";
+import { closeSync, constants, existsSync, lstatSync, openSync, readdirSync, rmSync } from "fs";
 import { join, resolve } from "path";
 import {
   ensurePrivateDirectory,
@@ -25,6 +16,7 @@ import {
   DaemonLeaseIdSchema,
   DaemonTaskIdSchema,
   DaemonTaskRecordSchema,
+  MAX_DAEMON_BODY_BYTES,
   MAX_DAEMON_EVENT_BYTES,
   MAX_DAEMON_EVENTS,
   MAX_DAEMON_TASKS,
@@ -38,8 +30,12 @@ import {
   deriveDaemonFailureMetadata,
 } from "./DaemonProtocol.js";
 
-const MAX_RECORD_BYTES = 512 * 1024;
-const MAX_EVENT_JOURNAL_BYTES = 32 * 1024 * 1024;
+// Includes JSON escaping of every character in a maximum-length prompt.
+const MAX_RECORD_BYTES = MAX_DAEMON_BODY_BYTES;
+const StoredTaskSchema = DaemonTaskRecordSchema.extend({
+  journalBytes: z.number().int().min(0).max(MAX_JOURNAL_BYTES).optional(),
+});
+type StoredTask = z.infer<typeof StoredTaskSchema>;
 const LEASE_MS = 30_000;
 const TASK_LOCK_STALE_MS = 30_000;
 
@@ -60,7 +56,7 @@ export class DaemonStore {
     this.assertDirectorySafe(this.rootDirectory);
     this.assertDirectorySafe(this.tasksDirectory);
     this.initialized = true;
-    this.markPreviousOwnersOrphaned();
+    // Expired leases are recovered on inspection, scheduling and mutation.
   }
 
   public getInstanceId(): string {
@@ -75,7 +71,7 @@ export class DaemonStore {
       );
     }
     const now = new Date().toISOString();
-    const task = DaemonTaskRecordSchema.parse({
+    const task = StoredTaskSchema.parse({
       schemaVersion: 1,
       id: daemonTaskIdFromRandomBytes(randomBytes(16)),
       cwd: resolveSafePath(input.cwd, "."),
@@ -86,6 +82,7 @@ export class DaemonStore {
       createdAt: now,
       updatedAt: now,
       eventCount: 0,
+      journalBytes: 0,
     });
     this.writeRecord(task);
     return task;
@@ -95,17 +92,32 @@ export class DaemonStore {
     this.assertInitialized();
     const boundedLimit = Math.max(1, Math.min(limit, MAX_DAEMON_TASKS));
     return this.readRecords()
+      .flatMap(task => this.leaseExpired(task) ? this.getTask(task.id) ?? [] : task)
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
       .slice(0, boundedLimit);
   }
 
   public getTask(id: DaemonTaskId): DaemonTaskRecord | undefined {
     this.assertInitialized();
+    const task = this.readTask(id);
+    if (!task || !this.leaseExpired(task)) return task;
+    try {
+      return this.withTaskLock(id, () => {
+        const current = this.readTask(id);
+        return current && this.recoverExpired(current);
+      });
+    } catch (error: unknown) {
+      if (error instanceof Error && /busy in another process/.test(error.message)) return task;
+      throw error;
+    }
+  }
+
+  private readTask(id: DaemonTaskId): StoredTask | undefined {
     const path = this.recordPath(id);
     if (!existsSync(path)) return undefined;
     const raw = readBoundedRegularFile(path, MAX_RECORD_BYTES);
     if (raw === undefined) return undefined;
-    return DaemonTaskRecordSchema.parse(JSON.parse(raw));
+    return StoredTaskSchema.parse(JSON.parse(raw));
   }
 
   public claimTask(id: DaemonTaskId, pid = process.pid): DaemonTaskRecord {
@@ -130,14 +142,14 @@ export class DaemonStore {
 
   public heartbeat(
     id: DaemonTaskId,
-    leaseId?: DaemonLeaseId,
+    leaseId: DaemonLeaseId,
   ): DaemonTaskRecord {
     return this.withTaskLock(id, () => {
       const task = this.requireTask(id);
       if (
         task.state !== "running"
         || task.owner?.instanceId !== this.instanceId
-        || (leaseId !== undefined && task.owner.leaseId !== leaseId)
+        || !leaseId || task.owner.leaseId !== leaseId
       ) {
         return task;
       }
@@ -162,13 +174,13 @@ export class DaemonStore {
       sessionId?: string;
       ownerLeaseId?: DaemonLeaseId;
     } = {},
+    notify?: (event?: DaemonEvent) => void,
   ): DaemonTaskRecord {
-    return this.withTaskLock(id, () => {
+    const result = this.withTaskLock(id, () => {
       const task = this.requireTask(id);
-      if (task.state === state) return task;
       if (
-        task.state === "running"
-        && (options.ownerLeaseId === undefined
+        (task.state === "running" || options.ownerLeaseId !== undefined)
+        && (task.state !== "running" || !options.ownerLeaseId
           || task.owner?.instanceId !== this.instanceId
           || task.owner.leaseId !== options.ownerLeaseId)
       ) {
@@ -176,10 +188,11 @@ export class DaemonStore {
           `Daemon task ${id} cannot be finished by a stale or missing ownership lease.`,
         );
       }
+      if (task.state === state) return { task };
       if (!["queued", "running", "orphaned"].includes(task.state)) {
         throw new Error(`Daemon task ${id} is already terminal.`);
       }
-      return this.updateTask(task, {
+      return this.commitTerminal(task, {
         state,
         endedAt: new Date().toISOString(),
         ...(options.exitCode === undefined
@@ -193,15 +206,17 @@ export class DaemonStore {
         owner: undefined,
       });
     });
+    if ("event" in result) notify?.(result.event);
+    return result.task;
   }
 
-  public cancelTask(id: DaemonTaskId): DaemonTaskRecord {
-    return this.withTaskLock(id, () => {
+  public cancelTask(id: DaemonTaskId, notify?: (event?: DaemonEvent) => void): DaemonTaskRecord {
+    const result = this.withTaskLock(id, () => {
       const task = this.requireTask(id);
       if (["completed", "failed", "aborted", "canceled"].includes(task.state)) {
-        return task;
+        return { task };
       }
-      return this.updateTask(task, {
+      return this.commitTerminal(task, {
         state: "canceled",
         endedAt: new Date().toISOString(),
         error: "Canceled by an authenticated daemon client.",
@@ -211,6 +226,8 @@ export class DaemonStore {
         owner: undefined,
       });
     });
+    if ("event" in result) notify?.(result.event);
+    return result.task;
   }
 
   public resumeTask(id: DaemonTaskId): DaemonTaskRecord {
@@ -243,10 +260,10 @@ export class DaemonStore {
 
   /** Validate a lease without extending it; used before side-effect cleanup. */
   public ownsTask(id: DaemonTaskId, leaseId: DaemonLeaseId): boolean {
-    const task = this.requireTask(id);
+    const task = this.getTask(id);
     DaemonLeaseIdSchema.parse(leaseId);
     return (
-      task.state === "running"
+      task?.state === "running"
       && task.owner?.instanceId === this.instanceId
       && task.owner.leaseId === leaseId
     );
@@ -276,7 +293,12 @@ export class DaemonStore {
     ownerLeaseId?: DaemonLeaseId,
   ): DaemonEvent | undefined {
     return this.withTaskLock(id, () => {
-      const task = this.requireTask(id);
+      const record = this.readTask(id);
+      if (!record) {
+        if (ownerLeaseId) return undefined;
+        throw new Error(`Daemon task not found: ${id}`);
+      }
+      const task = this.recoverExpired(record);
       if (
         ownerLeaseId !== undefined
         && (task.state !== "running"
@@ -285,77 +307,85 @@ export class DaemonStore {
       ) {
         return undefined;
       }
-      if (task.eventCount >= MAX_DAEMON_EVENTS) return undefined;
-      const sequence = task.eventCount + 1;
-      const normalizedType = type
-        .replace(/[^a-z0-9_:-]/gi, "_")
-        .toLowerCase()
-        .slice(0, 128);
-      const event = DaemonEventSchema.parse({
-        schemaVersion: 1,
-        taskId: id,
-        sequence,
-        timestamp: new Date().toISOString(),
-        type: normalizedType || "daemon_event",
-        payload: boundPayload(payload),
+      const appended = this.writeEvent(task, type, payload);
+      if (!appended) return undefined;
+      this.updateTask(task, {
+        eventCount: appended.event.sequence,
+        journalBytes: appended.journalBytes,
       });
-      const line = `${JSON.stringify(event)}\n`;
-      const path = this.eventsPath(id);
-      this.assertEventJournalSafe(path);
-      if (!this.appendEventLine(path, line)) {
-        return undefined;
-      }
-      this.updateTask(task, { eventCount: sequence });
-      return event;
+      return appended.event;
     });
   }
 
-  public readEvents(id: DaemonTaskId, after = 0, limit = 200): DaemonEventPage {
-    this.requireTask(id);
-    const path = this.eventsPath(id);
-    if (!existsSync(path)) return { events: [], resyncRequired: after > 0 };
-    const raw = readBoundedRegularFile(path, MAX_EVENT_JOURNAL_BYTES);
-    if (raw === undefined) return { events: [], resyncRequired: true };
-    const events = raw
-      .split("\n")
-      .filter(Boolean)
-      .slice(-MAX_DAEMON_EVENTS)
-      .map((line) => DaemonEventSchema.parse(JSON.parse(line)));
-    const firstSequence = events[0]?.sequence;
-    const resyncRequired = firstSequence !== undefined && after < firstSequence - 1;
-    return {
-      events: events
-        .filter((event) => event.sequence > after)
-        .slice(0, Math.min(limit, 500)),
-      ...(firstSequence === undefined ? {} : { firstSequence }),
-      ...(events.at(-1) ? { lastSequence: events.at(-1)!.sequence } : {}),
-      resyncRequired,
-    };
+  /** The terminal event and record transition share the attempt lock. */
+  private commitTerminal(task: StoredTask, patch: Partial<DaemonTaskRecord>) {
+    const updated = StoredTaskSchema.parse({
+      ...task,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    });
+    let appended;
+    try {
+      appended = this.writeEvent(task, "daemon_task_terminal", {
+        state: updated.state,
+        exitCode: updated.exitCode,
+      });
+    } catch {
+      // A damaged journal cannot prevent cancellation or release of task ownership.
+    }
+    if (appended) {
+      updated.eventCount = appended.event.sequence;
+      updated.journalBytes = appended.journalBytes;
+    }
+    this.writeRecord(updated);
+    return { task: updated, event: appended?.event };
   }
 
-  private markPreviousOwnersOrphaned(): void {
-    for (const task of this.readRecords()) {
-      if (task.state !== "running") continue;
-      try {
-        this.withTaskLock(task.id, () => {
-          const current = this.requireTask(task.id);
-          if (current.state !== "running") return current;
-          return this.updateTask(current, {
-            state: "orphaned",
-            endedAt: new Date().toISOString(),
-            error:
-              "The owning CoBun daemon stopped renewing its lease; resume explicitly to retry this task.",
-            failureCode: "lease_expired",
-            retryable: true,
-            recoveryHint:
-              "The previous daemon stopped renewing its lease. Inspect the workspace, then resume explicitly.",
-            owner: undefined,
-          });
-        });
-      } catch {
-        // Another daemon is actively claiming or updating the record.
-      }
-    }
+  private writeEvent(task: StoredTask, type: string, payload: Record<string, unknown>) {
+    if (task.eventCount >= MAX_DAEMON_EVENTS) return undefined;
+    const sequence = task.eventCount + 1;
+    const normalizedType = type
+      .replace(/[^a-z0-9_:-]/gi, "_")
+      .toLowerCase()
+      .slice(0, 128);
+    const event = DaemonEventSchema.parse({
+      schemaVersion: 1,
+      taskId: task.id,
+      sequence,
+      timestamp: new Date().toISOString(),
+      type: normalizedType || "daemon_event",
+      payload: boundPayload(payload),
+    });
+    const journalBytes = appendJournalEvent(this.eventsPath(task.id), task, event);
+    return journalBytes === undefined ? undefined : { event, journalBytes };
+  }
+
+  public readEvents(id: DaemonTaskId, after = 0, limit = 200): DaemonEventPage {
+    this.assertInitialized();
+    const task = this.readTask(id);
+    if (!task) throw new Error(`Daemon task not found: ${id}`);
+    return readJournalPage(this.eventsPath(id), task, after, Math.min(limit, 500));
+  }
+
+  private leaseExpired(task: DaemonTaskRecord): boolean {
+    return task.state === "running"
+      && (!task.owner || Date.parse(task.owner.leaseExpiresAt) <= Date.now());
+  }
+
+  /** Called under the task lock after re-reading the current owner. */
+  private recoverExpired(task: StoredTask): StoredTask {
+    if (!this.leaseExpired(task)) return task;
+    return this.updateTask(task, {
+      state: "orphaned",
+      endedAt: new Date().toISOString(),
+      error:
+        "The owning CoBun daemon stopped renewing its lease; resume explicitly to retry this task.",
+      failureCode: "lease_expired",
+      retryable: true,
+      recoveryHint:
+        "The previous daemon stopped renewing its lease. Inspect the workspace, then resume explicitly.",
+      owner: undefined,
+    });
   }
 
   /**
@@ -418,17 +448,14 @@ export class DaemonStore {
     }
   }
 
-  private readRecords(): DaemonTaskRecord[] {
-    const records: DaemonTaskRecord[] = [];
+  private readRecords(): StoredTask[] {
+    const records: StoredTask[] = [];
     for (const entry of readdirSync(this.tasksDirectory)) {
       if (!entry.endsWith(".json") || entry.includes("..")) continue;
-      const raw = readBoundedRegularFile(
-        join(this.tasksDirectory, entry),
-        MAX_RECORD_BYTES,
-      );
-      if (raw === undefined) continue;
       try {
-        records.push(DaemonTaskRecordSchema.parse(JSON.parse(raw)));
+        const raw = readBoundedRegularFile(join(this.tasksDirectory, entry), MAX_RECORD_BYTES);
+        if (raw === undefined) continue;
+        records.push(StoredTaskSchema.parse(JSON.parse(raw)));
       } catch {
         // A malformed record is ignored by list; a direct inspect reports it.
       }
@@ -438,9 +465,9 @@ export class DaemonStore {
 
   private updateTask(
     task: DaemonTaskRecord,
-    patch: Partial<DaemonTaskRecord>,
-  ): DaemonTaskRecord {
-    const updated = DaemonTaskRecordSchema.parse({
+    patch: Partial<StoredTask>,
+  ): StoredTask {
+    const updated = StoredTaskSchema.parse({
       ...task,
       ...patch,
       updatedAt: new Date().toISOString(),
@@ -456,11 +483,11 @@ export class DaemonStore {
     );
   }
 
-  private requireTask(id: DaemonTaskId): DaemonTaskRecord {
+  private requireTask(id: DaemonTaskId): StoredTask {
     DaemonTaskIdSchema.parse(id);
-    const task = this.getTask(id);
+    const task = this.readTask(id);
     if (!task) throw new Error(`Daemon task not found: ${id}`);
-    return task;
+    return this.recoverExpired(task);
   }
 
   private recordPath(id: DaemonTaskId): string {
@@ -484,41 +511,6 @@ export class DaemonStore {
     }
   }
 
-  /** Reject journal symlinks before opening the append descriptor. */
-  private assertEventJournalSafe(path: string): void {
-    if (!existsSync(path)) return;
-    const stats = lstatSync(path);
-    if (stats.isSymbolicLink() || !stats.isFile()) {
-      throw new Error(`Daemon event journal must be a regular file: ${path}`);
-    }
-  }
-
-  /** Append through one bounded descriptor and fsync the journal line. */
-  private appendEventLine(path: string, line: string): boolean {
-    const descriptor = openSync(
-      path,
-      constants.O_APPEND
-        | constants.O_CREAT
-        | constants.O_WRONLY
-        | (constants.O_NOFOLLOW ?? 0),
-      0o600,
-    );
-    try {
-      const stats = fstatSync(descriptor);
-      if (!stats.isFile()) {
-        throw new Error(`Daemon event journal must be a regular file: ${path}`);
-      }
-      if (stats.size + Buffer.byteLength(line) > MAX_EVENT_JOURNAL_BYTES) {
-        return false;
-      }
-      writeSync(descriptor, line, undefined, "utf8");
-      fsyncSync(descriptor);
-      return true;
-    } finally {
-      closeSync(descriptor);
-    }
-  }
-
   private assertInitialized(): void {
     if (!this.initialized)
       throw new Error("DaemonStore.initialize() is required before use.");
@@ -539,8 +531,9 @@ function boundPayload(
   }
   if (Buffer.byteLength(raw) <= MAX_DAEMON_EVENT_BYTES)
     return JSON.parse(raw) as Record<string, unknown>;
+  // JSON escaping the summary costs at most twice the bytes of the serialized input prefix.
   return {
     truncated: true,
-    summary: raw.slice(0, MAX_DAEMON_EVENT_BYTES - 64),
+    summary: Buffer.from(raw).subarray(0, (MAX_DAEMON_EVENT_BYTES - 128) / 2).toString("utf8"),
   };
 }

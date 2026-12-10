@@ -1,5 +1,6 @@
-import type { WebUiRuntimeStatusSnapshot } from "../../workspace-protocol.js";
+import type { WebUiRuntimeStatusSnapshot } from "../../workspace-protocol/Snapshots.js";
 import { isVolatileContextMessage } from "@cobun-oven/core";
+import { SessionStore } from "@cobun-oven/session";
 import { projectSnapshot } from "./WebUiProjectState.js";
 import { redactSecrets } from "@cobun-oven/shared";
 import {
@@ -10,6 +11,7 @@ import {
 import {
   discoverSkills,
   hasExplicitMarker,
+  peekWorkspaceIndexStatus,
   validateSkillCatalogBundles,
 } from "@cobun-oven/context-engine";
 import { relative } from "path";
@@ -21,6 +23,10 @@ import {
   isOfficialDeepSeekProvider,
 } from "../ModelCatalog.js";
 import { createProviderFromConfig } from "../ProviderFactory.js";
+import {
+  listConfiguredWebUiProviderIds,
+  listWebUiProviderProfiles,
+} from "../providers/ProviderAuthService.js";
 import type {
   ActiveWebTurn,
   WebUiBackgroundTaskSnapshot,
@@ -34,7 +40,7 @@ import type {
 import { sanitizeBaseUrl, summarizeWebToolValue } from "./WebUiSecurity.js";
 import { summarizeWebUiAgentRuns } from "./WebUiAgentData.js";
 import { loadCustomCommands } from "../../commands/customCommands.js";
-import { BUILTIN_SLASH_COMMANDS } from "../../commands/SlashCommandCatalog.js";
+import { BUILTIN_SLASH_COMMANDS } from "../../workspace-input/SlashCommandCatalog.js";
 import { summarizeWorkflowDependencies } from "./WebUiWorkflowDependencies.js";
 
 type WebMessageBlock =
@@ -170,6 +176,9 @@ export function collectWebUiStatus(
   const backgroundTasks = summarizeWebUiBackgroundTasks(
     safeCall(() => loop?.getBackgroundTasks?.()),
   );
+  const mcpHealthByServer = new Map(
+    (safeCall(() => loop?.listMcpHealth?.()) ?? []).map((entry) => [entry.serverName, entry]),
+  );
   const inputQueue = summarizeWebUiInputQueue(
     safeCall(() => loop?.getQueuedInputs?.()),
   );
@@ -181,7 +190,8 @@ export function collectWebUiStatus(
     safeCall(() => options.getPendingApproval?.()),
   );
   const contextFiles = summarizeWebUiContextFiles(relevantFiles);
-  const project = projectSnapshot(cwd, safeCall(() => options.getProjects?.()) || []);
+  const rawProjects = safeCall(() => options.getProjects?.()) || [];
+  const project = projectSnapshot(cwd, rawProjects);
   const normalizedSessions = normalizeSessions(
     sessions,
     sessionId,
@@ -194,6 +204,92 @@ export function collectWebUiStatus(
   const archivedSessions = normalizedSessions.filter(
     (session) => !session.active && session.archived,
   );
+  const activeRawSession = Array.isArray(sessions)
+    ? sessions.find((s) => isRecord(s) && s.id === sessionId)
+    : undefined;
+  const rawForkedFrom = isRecord(activeRawSession) && isRecord(activeRawSession.forkedFrom)
+    ? activeRawSession.forkedFrom
+    : undefined;
+  const forkedFrom = rawForkedFrom && typeof rawForkedFrom.sessionId === "string"
+    ? {
+      sessionId: rawForkedFrom.sessionId.slice(0, 200),
+      ...(typeof rawForkedFrom.title === "string" && rawForkedFrom.title.trim()
+        ? { title: safeLabel(rawForkedFrom.title, 120) }
+        : {}),
+      ...(typeof rawForkedFrom.messageIndex === "number"
+          && Number.isInteger(rawForkedFrom.messageIndex)
+          && rawForkedFrom.messageIndex >= 0
+        ? { messageIndex: rawForkedFrom.messageIndex }
+        : {}),
+    }
+    : null;
+  const rawPathById = new Map(
+    rawProjects
+      .filter((entry) => entry && typeof entry.path === "string")
+      .map((entry) => [String(entry.id || "").slice(0, 64), entry.path]),
+  );
+  let scannedActiveProjects = 0;
+  const projectsWithArchives = project.projects.map((item) => {
+    let archivedChats: Array<{ id: string; title: string; updatedAt: string }> = [];
+    let recentChats: Array<{ id: string; title: string; pinned: boolean }> = [];
+    let pinnedChats: Array<{ id: string; title: string }> = [];
+    if (item.archivedAt && item.id === project.workspaceProjectId) {
+      archivedChats = archivedSessions.map(({ id, title, updatedAt }) => ({
+        id,
+        title,
+        updatedAt,
+      }));
+    } else if (item.available && item.id !== project.workspaceProjectId) {
+      const priority = Boolean(item.archivedAt || item.pinnedAt);
+      if (!priority && scannedActiveProjects >= 24) return item;
+      if (!priority) scannedActiveProjects += 1;
+      const rawPath = rawPathById.get(item.id);
+      if (rawPath) {
+        const stored = safeCall(() =>
+          new SessionStore(rawPath, config.session.path).listSessions()
+        );
+        if (Array.isArray(stored) && stored.length > 0) {
+          const allNormalized = normalizeSessions(
+            stored.slice(0, 50),
+            "",
+            config.language,
+            item.archivedAt,
+          );
+          const relevantArchived = item.archivedAt
+            ? allNormalized
+            : allNormalized.filter((entry) => entry.archived);
+          archivedChats = relevantArchived.map(({ id, title, updatedAt }) => ({
+            id,
+            title,
+            updatedAt,
+          }));
+          if (!item.archivedAt) {
+            const activeOnly = allNormalized.filter((entry) => !entry.archived);
+            if (item.pinnedAt) {
+              recentChats = activeOnly.slice(0, 12).map(({ id, title, pinned }) => ({
+                id,
+                title,
+                pinned,
+              }));
+            } else {
+              pinnedChats = activeOnly.filter((entry) => entry.pinned).slice(0, 12).map((
+                { id, title },
+              ) => ({
+                id,
+                title,
+              }));
+            }
+          }
+        }
+      }
+    }
+    return {
+      ...item,
+      ...(archivedChats.length > 0 ? { archivedChats } : {}),
+      ...(recentChats.length > 0 ? { recentChats } : {}),
+      ...(pinnedChats.length > 0 ? { pinnedChats } : {}),
+    };
+  });
   const taskStatus: WebUiTaskStatus = activeTurn?.cancelRequested
     ? "cancelling"
     : approval
@@ -205,17 +301,40 @@ export function collectWebUiStatus(
     safeCall(() => options.getAgentRuns?.()) || [],
   );
 
-  const supportsToolCalls = safeCall(() => {
+  const providerCaps = safeCall(() => {
     const instance = createProviderFromConfig(config);
-    return instance.getModelCapabilities?.(activeModel)?.toolCalls
-      ?? instance.capabilities.toolCalls;
-  }) ?? true;
+    const modelCaps = instance.getModelCapabilities?.(activeModel);
+    return {
+      toolCalls: modelCaps?.toolCalls ?? instance.capabilities.toolCalls,
+      vision: Boolean(modelCaps?.vision ?? instance.capabilities.vision),
+    };
+  }) ?? { toolCalls: true, vision: false };
+
+  const rawIndexStatus = peekWorkspaceIndexStatus(cwd);
+  const indexStatus = rawIndexStatus
+    ? {
+      state: rawIndexStatus.state,
+      lastOutcome: rawIndexStatus.lastOutcome,
+      generation: rawIndexStatus.generation,
+      ...(rawIndexStatus.publishedGenerationId
+        ? {
+          publishedGenerationId: redactSecrets(rawIndexStatus.publishedGenerationId).slice(0, 80),
+        }
+        : {}),
+      consecutiveFailures: rawIndexStatus.consecutiveFailures,
+      pendingChanges: rawIndexStatus.pendingChanges,
+      ...(rawIndexStatus.degradedReason
+        ? { degradedReason: redactSecrets(rawIndexStatus.degradedReason).slice(0, 240) }
+        : {}),
+    }
+    : undefined;
 
   const snapshot = {
     language: config.language,
     workspace: cwd,
     canSwitchWorkspaceMode: Boolean(options.switchWorkspaceMode),
     ...project,
+    projects: projectsWithArchives,
     agentRuns,
     task: {
       status: taskStatus,
@@ -236,13 +355,17 @@ export function collectWebUiStatus(
       id: providerId,
       type: provider.type || "unknown",
       baseUrl: sanitizeBaseUrl(provider.baseUrl),
-      toolCalls: supportsToolCalls,
-      options: Object.entries(config.providers).map(([id, candidate]) => ({
-        id,
-        label: id,
-        baseUrl: sanitizeBaseUrl(candidate.baseUrl),
-        modelCount: getProviderModelCandidates(config, id).length,
-      })),
+      toolCalls: providerCaps.toolCalls,
+      vision: providerCaps.vision,
+      options: listConfiguredWebUiProviderIds(config).map((id) => {
+        const candidate = config.providers[id];
+        return {
+          id,
+          label: id,
+          baseUrl: sanitizeBaseUrl(candidate?.baseUrl),
+          modelCount: getProviderModelCandidates(config, id).length,
+        };
+      }),
     },
     models: config.models,
     activeModel,
@@ -269,10 +392,27 @@ export function collectWebUiStatus(
       },
       mcp: {
         enabled: config.tools.mcp.enabled,
-        servers: Object.entries(config.mcpServers).map(([name, server]) => ({
-          name: redactSecrets(name).slice(0, 120),
-          transport: server.transport,
-        })),
+        servers: Object.entries(config.mcpServers).map(([name, server]) => {
+          const health = mcpHealthByServer.get(name);
+          return {
+            name: redactSecrets(name).slice(0, 120),
+            transport: server.transport,
+            ...(health
+              ? {
+                status: health.status,
+                connected: health.connected,
+                registeredTools: Math.max(0, Number(health.registeredTools) || 0),
+                recoveryCount: Math.max(0, Number(health.recoveryCount) || 0),
+                ...(health.protocol
+                  ? { protocol: redactSecrets(String(health.protocol)).slice(0, 48) }
+                  : {}),
+                ...(health.lastError
+                  ? { lastError: redactSecrets(String(health.lastError)).slice(0, 240) }
+                  : {}),
+              }
+              : {}),
+          };
+        }),
       },
     },
     skills: {
@@ -287,6 +427,7 @@ export function collectWebUiStatus(
       recent: recentSessions,
       archived: archivedSessions,
       historyMessages: Array.isArray(history) ? visibleMessages.length : 0,
+      forkedFrom,
       cost: safeCall(() => loop?.getSessionCost?.()) || 0,
       costKnown: safeCall(() => loop?.isSessionCostKnown?.()) !== false,
       inputTokens: safeCall(() => loop?.getTotalInputTokens?.()) || 0,
@@ -360,6 +501,7 @@ export function collectWebUiStatus(
       }
       : { active: false },
     approval,
+    ...(indexStatus ? { indexStatus } : {}),
     cacheDiagnostics: redactSecrets(stripAnsi(buildCacheDiagnostics(cwd))),
     updatedAt: new Date().toISOString(),
   };
@@ -683,8 +825,9 @@ export function collectWebUiMessages(loop?: WebUiLoopSnapshot) {
   const history = safeCall(() => loop?.getHistory?.()) || [];
   if (!Array.isArray(history)) return [];
   const normalized = history
-    .filter((message) => !isInternalWebMessage(message))
-    .map((message, index) => normalizeMessage(message, index));
+    .map((message, rawIndex) => ({ message, rawIndex }))
+    .filter(({ message }) => !isInternalWebMessage(message))
+    .map(({ message, rawIndex }) => normalizeMessage(message, rawIndex));
   return mergeAssistantTurns(mergeToolResultMessages(normalized));
 }
 
@@ -767,6 +910,7 @@ export function collectWebUiSettings(options: WebUiOptions) {
     skillsActivation: config.skills.activation,
     skillsMaxActive: config.skills.maxActive,
     skillsDisabled: config.skills.disabled,
+    providerProfiles: listWebUiProviderProfiles(config),
   };
 }
 
@@ -882,6 +1026,7 @@ function normalizeMessage(message: unknown, index: number) {
   const blocks = normalizeMessageBlocks(record.content);
   return {
     id: typeof record.id === "string" ? record.id : `message-${index}`,
+    historyIndex: index,
     role,
     createdAt: typeof record.createdAt === "string" ? record.createdAt : undefined,
     model: role === "assistant" && typeof metadata.model === "string"
@@ -967,7 +1112,13 @@ function normalizeMessageBlocks(content: unknown): WebMessageBlock[] {
 function mergeToolResultMessages(
   messages: ReturnType<typeof normalizeMessage>[],
 ) {
-  const pending = new Map<string, Extract<WebMessageBlock, { type: "tool" }>>();
+  const pending = new Map<
+    string,
+    {
+      block: Extract<WebMessageBlock, { type: "tool" }>;
+      owner: ReturnType<typeof normalizeMessage>;
+    }
+  >();
   const merged: ReturnType<typeof normalizeMessage>[] = [];
   for (const message of messages) {
     const remaining: WebMessageBlock[] = [];
@@ -977,7 +1128,7 @@ function mergeToolResultMessages(
         continue;
       }
       if (block.status === "running") {
-        pending.set(block.id, block);
+        pending.set(block.id, { block, owner: message });
         remaining.push(block);
         continue;
       }
@@ -986,11 +1137,12 @@ function mergeToolResultMessages(
         remaining.push(block);
         continue;
       }
-      proposal.status = block.status;
-      if (block.isError) proposal.isError = true;
-      else delete proposal.isError;
-      if (block.detail) proposal.detail = block.detail;
-      if (block.summary) proposal.summary = block.summary;
+      proposal.block.status = block.status;
+      if (block.isError) proposal.block.isError = true;
+      else delete proposal.block.isError;
+      if (block.detail) proposal.block.detail = block.detail;
+      if (block.summary) proposal.block.summary = block.summary;
+      proposal.owner.historyIndex = Math.max(proposal.owner.historyIndex, message.historyIndex);
       pending.delete(block.id);
     }
     if (message.role !== "tool" || message.text || remaining.length) {
@@ -1010,6 +1162,7 @@ function mergeAssistantTurns(messages: ReturnType<typeof normalizeMessage>[]) {
       previous.text = [previous.text, message.text]
         .filter(Boolean)
         .join("\n\n");
+      previous.historyIndex = Math.max(previous.historyIndex, message.historyIndex);
       continue;
     }
     merged.push({ ...message, blocks: [...message.blocks] });
@@ -1065,6 +1218,7 @@ function isInternalWebMessage(message: unknown): boolean {
   return (
     isVolatileContextMessage({ id: message.id, metadata })
     || metadata.kind === "history_compaction_summary"
+    || metadata.kind === "tool_visual_observation"
   );
 }
 

@@ -8,6 +8,9 @@ interface DesktopLayoutSlots {
   chatPath: string;
   desktop: string;
   standaloneChat: string;
+  layoutDataAttrs: string;
+  shellClasses: string;
+  sidebarWidthValue: string;
   closeLabel: string;
   detailsLabel: string;
   avatar: string;

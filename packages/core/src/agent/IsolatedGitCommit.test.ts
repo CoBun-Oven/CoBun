@@ -1,5 +1,5 @@
 import { execFileSync } from "child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -77,6 +77,22 @@ describe("prepareIsolatedGitCommit", () => {
   it("rejects paths outside the workspace", () => {
     expect(() => prepareIsolatedGitCommit(cwd, ["../outside.txt"])).toThrow(
       /outside workspace boundary/i,
+    );
+  });
+
+  it("detects staged overlap when invoked from a repository subdirectory", () => {
+    const subdir = join(cwd, "packages", "sub");
+    mkdirSync(subdir, { recursive: true });
+    writeFileSync(join(subdir, "mod.ts"), "base\n", "utf8");
+    execFileSync("git", ["add", "."], { cwd });
+    execFileSync("git", ["commit", "-m", "add sub"], { cwd, stdio: "ignore" });
+
+    writeFileSync(join(subdir, "mod.ts"), "user staged\n", "utf8");
+    execFileSync("git", ["add", "packages/sub/mod.ts"], { cwd });
+    writeFileSync(join(subdir, "mod.ts"), "agent edit\n", "utf8");
+
+    expect(() => prepareIsolatedGitCommit(subdir, ["mod.ts"])).toThrow(
+      /user-staged changes overlap/i,
     );
   });
 });

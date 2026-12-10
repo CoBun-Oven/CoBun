@@ -170,3 +170,19 @@ describe("portable Chat runtime", () => {
     expect(ended).toEqual([{ name: "web_search", ok: true, content: "search results" }]);
   });
 });
+
+it("propagates a cancellation received while the model closes its stream", async () => {
+  const controller = new AbortController();
+  await expect(runChatTurn({
+    provider: {
+      async *chat() {
+        yield { type: "done" };
+        controller.abort(new Error("canceled during stream close"));
+      },
+    },
+    model: "fixture",
+    history: [],
+    signal: controller.signal,
+    onText: () => {},
+  })).rejects.toThrow("canceled during stream close");
+});

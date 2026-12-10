@@ -188,6 +188,9 @@ importers:
       '@cobun-oven/tui':
         specifier: workspace:*
         version: link:../tui
+      '@cobun-oven/workspace':
+        specifier: workspace:*
+        version: link:../workspace
 
   packages/config:
     dependencies:
@@ -212,9 +215,9 @@ importers:
       '@cobun-oven/shared':
         specifier: workspace:*
         version: link:../shared
-      '@cobun-oven/tools':
+      '@cobun-oven/workspace':
         specifier: workspace:*
-        version: link:../tools
+        version: link:../workspace
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -361,6 +364,9 @@ importers:
       '@cobun-oven/shared':
         specifier: workspace:*
         version: link:../shared
+      '@cobun-oven/workspace':
+        specifier: workspace:*
+        version: link:../workspace
       execa:
         specifier: ^8.0.1
         version: 8.0.1
@@ -388,6 +394,15 @@ importers:
       picocolors:
         specifier: ^1.0.1
         version: 1.1.1
+
+  packages/workspace:
+    dependencies:
+      '@cobun-oven/shared':
+        specifier: workspace:*
+        version: link:../shared
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.7
 
 packages:
 

@@ -1,6 +1,6 @@
 {
   "name": "@cobun-oven/cobun",
-  "version": "4.2.2",
+  "version": "4.3.0",
   "license": "Apache-2.0",
   "description": "Local-first AI coding agent CLI, TUI, Web UI, diagnostics, and LSP runtime",
   "keywords": [
@@ -68,6 +68,7 @@
     "@cobun-oven/mcp": "workspace:*",
     "@cobun-oven/acp": "workspace:*",
     "@cobun-oven/daemon": "workspace:*",
-    "@cobun-oven/sandbox": "workspace:*"
+    "@cobun-oven/sandbox": "workspace:*",
+    "@cobun-oven/workspace": "workspace:*"
   }
 }

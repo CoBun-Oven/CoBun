@@ -1,20 +1,10 @@
-import { DetectProjectTool, ProjectIndex } from "@cobun-oven/tools";
+import { detectProject, type ProjectIndex } from "@cobun-oven/workspace";
 
+/** Compatibility adapter for callers that await the workspace index. */
 export class ProjectIndexer {
-  constructor(private cwd: string) {}
+  constructor(private readonly cwd: string) {}
 
   public async index(): Promise<ProjectIndex> {
-    const tool = new DetectProjectTool();
-    const result = await tool.execute(
-      {},
-      {
-        cwd: this.cwd,
-        sessionId: "indexer",
-      },
-    );
-    if (result.ok && result.data) {
-      return result.data;
-    }
-    throw new Error(result.error || "Failed to index project");
+    return detectProject(this.cwd);
   }
 }

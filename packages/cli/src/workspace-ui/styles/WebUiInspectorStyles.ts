@@ -562,9 +562,30 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
   color: var(--accent-strong);
 }
 
+.agent-card.is-completed .agent-status {
+  color: var(--success);
+}
+
+.agent-card.is-blocked .agent-status {
+  color: var(--warning);
+}
+
 .agent-card.is-failed .agent-status,
 .agent-card.is-aborted .agent-status {
   color: var(--danger);
+}
+
+.agent-error-detail {
+  margin-top: 4px !important;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--danger-soft);
+  color: var(--danger) !important;
+  font: 10.5px/1.4 var(--font-mono);
+  white-space: pre-wrap !important;
+  word-break: break-word;
+  max-height: 78px;
+  overflow: auto;
 }
 
 .agent-card p {
@@ -1115,28 +1136,56 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
 }
 
 .change-card summary span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
   margin-left: auto;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10.5px;
+}
+
+.change-diff-stats {
+  font: 550 10.5px/1 var(--font-mono);
+  font-style: normal;
+  color: var(--ink);
+  opacity: 0.8;
+}
+
+.section-heading-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.changes-toggle-all {
+  font-size: 11px;
+  padding: 0 4px;
+  min-height: 20px;
 }
 
 .change-diff {
   max-height: 320px;
   margin: 0;
-  padding: 10px;
+  padding: 8px 0;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--faint) 45%, transparent) transparent;
   color: var(--ink);
   background: var(--surface-subtle);
   border-block: 1px solid var(--border);
-  font: 10px/1.55 var(--font-mono);
+  font: 11px/1.55 var(--font-mono);
   white-space: pre;
 }
 
 .change-diff-line {
   display: block;
+  min-width: 100%;
+  width: max-content;
+  padding: 0 10px;
   min-height: 1.55em;
+  box-sizing: border-box;
 }
 
 .change-diff-line.is-added {
@@ -1197,12 +1246,31 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
 }
 
 .checkpoint-row strong,
-.verification-row strong { font-size: 11px; }
+.verification-row strong { font-size: 11.5px; }
 .checkpoint-row small,
-.verification-row small { color: var(--muted); font-size: 10px; }
+.verification-row small { color: var(--muted); font-size: 11px; }
+.checkpoint-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .checkpoint-row button { margin-left: auto; flex: 0 0 auto; }
-.verification-row > span:first-child { color: var(--danger); font-weight: 700; }
+.verification-marker,
+.verification-row > span:first-child { color: var(--muted); font-weight: 700; flex: none; }
+.verification-row.is-error .verification-marker,
+.verification-row.is-error > span:first-child { color: var(--danger); }
+.verification-row.is-success .verification-marker,
 .verification-row.is-success > span:first-child { color: var(--success); }
+.verification-card { display: block; padding: 0; overflow: hidden; }
+.verification-card > summary {
+  display: flex; align-items: center; gap: 9px; padding: 8px 10px; cursor: pointer; list-style: none;
+}
+.verification-card > summary::-webkit-details-marker { display: none; }
+.verification-card > summary > span:last-child { display: grid; min-width: 0; gap: 2px; flex: 1; }
+.verification-card-body { padding: 0 10px 9px; display: grid; gap: 7px; }
+.verification-detail {
+  margin: 0; padding: 8px 9px; max-height: 180px; overflow: auto;
+  border-radius: 7px; border: 1px solid var(--border); background: var(--surface-subtle);
+  color: var(--ink); font: 10.5px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word;
+}
+.verification-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.verification-copy { height: 22px; padding: 0 8px; font-size: 11px; border-radius: 999px; }
 
 .export-trace-button {
   width: 100%;

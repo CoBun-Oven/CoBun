@@ -5,6 +5,7 @@ import { eventBus } from "../events/EventBus.js";
 import { CheckpointManager } from "@cobun-oven/sandbox";
 import {
   LogTruncator,
+  compileChangedFilePattern,
   readBoundedRegularFile,
   redactSecrets,
   resolveSafePath,
@@ -220,19 +221,10 @@ export class VerificationContractManager {
           : after.paths;
 
         const patterns = this.contract.allowedModifiedFiles;
+        const rules = patterns.map(compileChangedFilePattern);
         for (const file of modifiedFiles) {
           if (file === ".cobun" || file.startsWith(".cobun/")) continue;
-          const matched = patterns.some((pattern) => {
-            const escaped = pattern
-              .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-              .replace(/\*\*/g, "__DOUBLE_STAR__")
-              .replace(/\*/g, "[^/]*")
-              .replace(/__DOUBLE_STAR__\/?/g, "(?:|.*/)");
-            const regex = new RegExp("^" + escaped + "$");
-            return regex.test(file);
-          });
-
-          if (!matched) {
+          if (!rules.some(match => match(file))) {
             eventBus.emitEvent("verification_ended", {
               success: false,
               results: { fileBoundsViolation: file },

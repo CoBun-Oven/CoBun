@@ -1,5 +1,5 @@
 import type { IncomingMessage, Server, ServerResponse } from "http";
-import { WORKSPACE_ROUTES, type WorkspaceRoute } from "../../workspace-protocol.js";
+import { WORKSPACE_ROUTES, type WorkspaceRoute } from "../../workspace-protocol/Routes.js";
 import { WebUiRequestError } from "./WebUiErrors.js";
 
 const WEB_UI_BODY_LIMIT_BYTES = 256_000;
@@ -121,13 +121,16 @@ function createWebSessionCookie(token: string): string {
 }
 
 /** Parse a bounded JSON request body. */
-export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+export async function readJsonBody(
+  req: IncomingMessage,
+  limitBytes = WEB_UI_BODY_LIMIT_BYTES,
+): Promise<unknown> {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     totalBytes += buffer.length;
-    if (totalBytes > WEB_UI_BODY_LIMIT_BYTES) {
+    if (totalBytes > limitBytes) {
       throw new WebUiRequestError(
         "request_body_too_large",
         413,

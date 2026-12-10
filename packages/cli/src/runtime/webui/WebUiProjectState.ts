@@ -1,7 +1,8 @@
 import { realpathSync } from "node:fs";
 import { redactSecrets } from "@cobun-oven/shared";
 import type { WebUiOptions } from "./WebUiContracts.js";
-import { projectPathKey, type WorkspaceRoute } from "../../workspace-protocol.js";
+import { projectPathKey } from "../../workspace-protocol/ProjectHandoff.js";
+import { type WorkspaceRoute } from "../../workspace-protocol/Routes.js";
 
 type Entry = ReturnType<NonNullable<WebUiOptions["getProjects"]>>[number];
 
@@ -32,6 +33,7 @@ export function projectSnapshot(cwd: string, entries: Entry[]) {
           ? project.lastOpenedAt.slice(0, 64)
           : "",
         available: project.available === true,
+        ...(project.pinnedAt ? { pinnedAt: project.pinnedAt } : {}),
         ...(project.archivedAt ? { archivedAt: project.archivedAt } : {}),
       })),
   };

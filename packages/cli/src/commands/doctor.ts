@@ -19,6 +19,7 @@ import {
   isOfficialDeepSeekApi,
 } from "@cobun-oven/model-providers";
 import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@cobun-oven/shared";
+import { peekWorkspaceIndexStatus } from "@cobun-oven/context-engine";
 import { ProcessSandboxBackendSchema, detectProcessSandbox } from "@cobun-oven/sandbox";
 import { buildCacheDiagnostics } from "../runtime/CacheDiagnostics.js";
 import {
@@ -134,6 +135,15 @@ export const DoctorSnapshotSchema = z.object({
     mcpSampling: z.literal(true),
     signedExtensions: z.boolean(),
   }),
+  indexStatus: z.object({
+    state: z.enum(["ready", "stale", "unavailable", "refreshing"]),
+    lastOutcome: z.enum(["published", "unchanged", "skipped", "aborted", "failed", "none"]),
+    generation: z.number().int().nonnegative(),
+    publishedGenerationId: z.string().optional(),
+    consecutiveFailures: z.number().int().nonnegative(),
+    pendingChanges: z.boolean(),
+    degradedReason: z.string().optional(),
+  }).optional(),
   issues: z.array(DoctorIssueSchema),
 });
 
@@ -388,6 +398,21 @@ export function buildDoctorSnapshot(
     });
   }
 
+  const rawIndexStatus = peekWorkspaceIndexStatus(cwd);
+  if (
+    rawIndexStatus && (rawIndexStatus.state === "stale" || rawIndexStatus.state === "unavailable")
+  ) {
+    issues.push({
+      severity: "warning",
+      code: "workspace.index.degraded",
+      message: redactSecrets(
+        rawIndexStatus.degradedReason || `Workspace index is ${rawIndexStatus.state}.`,
+      ).slice(0, 500),
+      remediation:
+        "Check disk space and file permissions in .cobun/cache, or re-run indexing after resolving concurrent writers.",
+    });
+  }
+
   const status = issues.some((issue) => issue.severity === "error")
     ? "error"
     : issues.length > 0
@@ -474,6 +499,28 @@ export function buildDoctorSnapshot(
       mcpSampling: true,
       signedExtensions: Object.keys(config.security.extensionTrustRoots).length > 0,
     },
+    ...(rawIndexStatus
+      ? {
+        indexStatus: {
+          state: rawIndexStatus.state,
+          lastOutcome: rawIndexStatus.lastOutcome,
+          generation: rawIndexStatus.generation,
+          ...(rawIndexStatus.publishedGenerationId
+            ? {
+              publishedGenerationId: redactSecrets(rawIndexStatus.publishedGenerationId).slice(
+                0,
+                80,
+              ),
+            }
+            : {}),
+          consecutiveFailures: rawIndexStatus.consecutiveFailures,
+          pendingChanges: rawIndexStatus.pendingChanges,
+          ...(rawIndexStatus.degradedReason
+            ? { degradedReason: redactSecrets(rawIndexStatus.degradedReason).slice(0, 240) }
+            : {}),
+        },
+      }
+      : {}),
     issues,
   });
 }
@@ -862,6 +909,16 @@ export function buildDoctorReport(
     ),
   );
 
+  const indexStatus = peekWorkspaceIndexStatus(cwd);
+  if (indexStatus && (indexStatus.state === "stale" || indexStatus.state === "unavailable")) {
+    lines.push(
+      picocolors.yellow(
+        `⚠️ Workspace index (${indexStatus.state}): ${
+          redactSecrets(indexStatus.degradedReason || "degraded")
+        }`,
+      ),
+    );
+  }
   lines.push("");
   lines.push(picocolors.bold("Prompt Cache"));
   lines.push(buildCacheDiagnostics(cwd));

@@ -3,7 +3,7 @@ import { release } from "node:os";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
-import { sanitizeLocalWebUiUrl } from "../../workspace-protocol.js";
+import { sanitizeLocalWebUiUrl } from "../../workspace-protocol/ProjectHandoff.js";
 
 const execFileAsync = promisify(execFile);
 const LaunchUrlSchema = z

@@ -1,4 +1,4 @@
-import { sanitizeLocalWebUiUrl } from "../../workspace-protocol.js";
+import { sanitizeLocalWebUiUrl } from "../../workspace-protocol/ProjectHandoff.js";
 import type { IncomingMessage } from "http";
 import { timingSafeEqual } from "crypto";
 import { redactSecrets, sanitizeExternalErrorMessage } from "@cobun-oven/shared";
@@ -209,8 +209,20 @@ export function sanitizeWebEventPayload(
       return { attempt: safeNumber(payload.attempt) };
     case "verification_started":
       return { type: safeWebText(payload.type, 100) };
-    case "verification_ended":
-      return { success: payload.success === true };
+    case "verification_ended": {
+      const results = isRecord(payload.results) ? payload.results : undefined;
+      const rawDetail = typeof payload.summary === "string"
+        ? payload.summary
+        : typeof results?.error === "string"
+        ? results.error
+        : typeof results?.suite === "string"
+        ? results.suite
+        : "";
+      return {
+        success: payload.success === true,
+        ...(rawDetail ? { detail: safeWebText(rawDetail, 600) } : {}),
+      };
+    }
     case "hook_started":
       return {
         hookId: safeWebText(payload.hookId, 200),
@@ -349,6 +361,15 @@ export function safeWebErrorMessage(error: unknown): string {
   return "Request failed. Check the request, project permissions, and provider settings before retrying.";
 }
 
+let resolveBrowserTargetLabel: ((id: string) => string | undefined) | undefined;
+
+/** Register a lookup for resolving human-readable browser control descriptions from UUIDs. */
+export function registerBrowserTargetDescriber(
+  describer: ((id: string) => string | undefined) | undefined,
+): void {
+  resolveBrowserTargetLabel = describer;
+}
+
 /** Extract only low-risk, display-oriented fields from tool data. */
 export function summarizeWebToolValue(
   value: unknown,
@@ -376,18 +397,27 @@ export function summarizeWebToolValue(
     "language",
     "description",
     "command",
+    "target",
+    "operation",
+    "key",
+    "direction",
+    "annotate",
+    "viewport",
   ];
   const entries: string[] = [];
   for (const field of safeFields) {
-    const fieldValue = candidate[field];
+    const rawFieldValue = candidate[field];
     if (
-      typeof fieldValue !== "string"
-      && typeof fieldValue !== "number"
-      && typeof fieldValue !== "boolean"
+      typeof rawFieldValue !== "string"
+      && typeof rawFieldValue !== "number"
+      && typeof rawFieldValue !== "boolean"
     ) {
       continue;
     }
-    const text = safeWebToolText(String(fieldValue), 220);
+    const resolved = field === "target" && typeof rawFieldValue === "string"
+      ? (resolveBrowserTargetLabel?.(rawFieldValue) ?? rawFieldValue)
+      : String(rawFieldValue);
+    const text = safeWebToolText(resolved, 220);
     if (text) entries.push(`${field}: ${text}`);
     if (entries.length >= 3) break;
   }

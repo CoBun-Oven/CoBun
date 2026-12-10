@@ -1,3 +1,4 @@
+import { compileChangedFilePattern } from "@cobun-oven/shared";
 import { z } from "zod";
 
 export const AcceptanceVerificationSchema = z.object({
@@ -18,9 +19,9 @@ export const AcceptanceTaskSchema = z.object({
   provider: z.string().trim().min(1).optional(),
   model: z.string().trim().min(1).optional(),
   verification: z.array(AcceptanceVerificationSchema).max(20).prefault([]),
-  requiredChangedFiles: z.array(z.string().trim().min(1)).max(100).prefault([]),
+  requiredChangedFiles: z.array(z.string().trim().min(1).max(4096)).max(100).prefault([]),
   forbiddenChangedFiles: z
-    .array(z.string().trim().min(1))
+    .array(z.string().trim().min(1).max(4096))
     .max(100)
     .prefault([]),
   maxChangedFiles: z.number().int().min(0).max(10_000).optional(),
@@ -164,12 +165,12 @@ export function scoreAcceptanceTask(input: {
     failureReasons.push(`agent_${input.agentStatus}`);
   }
   for (const required of task.requiredChangedFiles) {
-    if (!changedFiles.some((file) => matchesGlob(file, required))) {
+    if (!changedFiles.some(compileChangedFilePattern(normalizeFilePath(required)))) {
       failureReasons.push(`required_file_missing:${required}`);
     }
   }
   for (const forbidden of task.forbiddenChangedFiles) {
-    const matched = changedFiles.find((file) => matchesGlob(file, forbidden));
+    const matched = changedFiles.find(compileChangedFilePattern(normalizeFilePath(forbidden)));
     if (matched) failureReasons.push(`forbidden_file_changed:${matched}`);
   }
   if (
@@ -299,15 +300,4 @@ function enforceReliabilityLimits(
 
 function normalizeFilePath(value: string): string {
   return value.replace(/\\/g, "/").replace(/^\.\//, "");
-}
-
-function matchesGlob(filePath: string, pattern: string): boolean {
-  const normalizedPattern = normalizeFilePath(pattern);
-  const escaped = normalizedPattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  const regex = escaped
-    .replace(/\*\*/g, "\u0000")
-    .replace(/\*/g, "[^/]*")
-    .replace(/\u0000/g, ".*")
-    .replace(/\?/g, "[^/]");
-  return new RegExp(`^${regex}$`).test(normalizeFilePath(filePath));
 }

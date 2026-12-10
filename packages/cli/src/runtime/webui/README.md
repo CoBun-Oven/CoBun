@@ -32,7 +32,7 @@ existing bootstrap path, preserving the saved draft.
 ## Change boundaries
 
 - Keep layout and keyboard interaction in the [workspace UI](../../workspace-ui/README.md). The UI calls the existing HTTP and event routes.
-- Register new endpoints in [the workspace protocol](../../workspace-protocol.ts).
+- Register new endpoints in [the workspace protocol](../../workspace-protocol/Routes.ts).
   The host matches the method and path, applies authentication and the declared body format,
   and dispatches the same operation name used by the browser.
 - Browser-facing inputs belong behind strict Zod schemas in `WebUiRequestSchemas.ts`,
@@ -107,3 +107,5 @@ layer under a non-growing `String.raw` budget, not a fully typed application.
 `typecheck:webui-client` now checks the entire CLI package, including controller
 and integration tests. Keep the assembled-script reference check and real-browser
 keyboard, viewport, authentication and cancellation tests when moving a boundary.
+
+Provider requests are validated by [the HTTP adapter](WebUiProviderRoute.ts). The [provider service](../providers/ProviderAuthService.ts) manages profiles and credentials. The [wire contract](../../workspace-protocol/ProviderAuth.ts) defines the request and public result.

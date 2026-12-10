@@ -296,11 +296,12 @@ export class DeepSeekProvider implements ModelProvider {
   }
 
   private resolveAnthropicBaseUrl(baseUrl: string): string {
-    if (isOfficialDeepSeekApi(baseUrl))
-      return `${baseUrl.replace(/\/$/, "")}/anthropic`;
-    return baseUrl.endsWith("/anthropic")
-      ? baseUrl
-      : `${baseUrl.replace(/\/$/, "")}/anthropic`;
+    const trimmed = baseUrl.replace(/\/+$/, "");
+    if (trimmed.endsWith("/anthropic")) return trimmed;
+    const normalized = isOfficialDeepSeekApi(trimmed)
+      ? trimmed.replace(/\/v1$/i, "")
+      : trimmed;
+    return `${normalized}/anthropic`;
   }
 }
 

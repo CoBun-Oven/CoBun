@@ -225,3 +225,16 @@ describe("AcpClientBridge", () => {
     });
   });
 });
+
+it("honors cancellation before reading the launch configuration for prompt and control requests", async () => {
+  const options = {
+    cwd: process.cwd(),
+    clientVersion: "test",
+    signal: AbortSignal.abort(new Error("caller canceled")),
+    get config(): never {
+      throw new Error("unnecessary process launch preparation");
+    },
+  };
+  await expect(runAcpAgentPrompt("probe", options)).rejects.toThrow("caller canceled");
+  await expect(listAcpAgentSessions(options)).rejects.toThrow("caller canceled");
+});

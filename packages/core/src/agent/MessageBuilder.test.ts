@@ -1,8 +1,13 @@
 import { describe, it, expect } from "../../../../scripts/testing/support.mjs";
 import {
+  appendToolVisualObservation,
+  formatVerificationDetail,
+  isTaskInstructionMessage,
   isVolatileContextMessage,
   MessageBuilder,
+  sanitizeVisualObservationsForModel,
   TASK_STATE_DELTA_MESSAGE_KIND,
+  TOOL_VISUAL_OBSERVATION_MESSAGE_KIND,
 } from "./MessageBuilder.js";
 import { createInitialState } from "./AgentState.js";
 import type { ContextPack } from "@cobun-oven/context-engine";
@@ -376,5 +381,72 @@ describe("MessageBuilder prompt caching", () => {
     });
     expect(repeated.contextChanged).toBe(false);
     expect(repeated.messages).toEqual(updated.messages);
+  });
+
+  it("excludes tool visual observation messages from primary task instructions", () => {
+    expect(
+      isTaskInstructionMessage({
+        id: "msg_tool_visual_1",
+        role: "user",
+        createdAt: "2026-06-29T00:00:00.000Z",
+        content: [
+          { type: "text", text: "Visual snapshot" },
+          { type: "image", mediaType: "image/jpeg", data: "abc" },
+        ],
+        metadata: { kind: TOOL_VISUAL_OBSERVATION_MESSAGE_KIND },
+      }),
+    ).toBe(false);
+  });
+
+  it("omits image blocks for non-vision models and prunes older visual snapshots to keep only the latest 2", () => {
+    const sample = [{
+      toolName: "browser_screenshot",
+      image: { type: "image" as const, mediaType: "image/jpeg" as const, data: "ZmFrZQ==" },
+    }];
+    const textHistory: CoBunMessage[] = [];
+    appendToolVisualObservation(textHistory, "v-text", sample, false);
+    expect(textHistory).toHaveLength(1);
+    expect(textHistory[0]?.content.some((block) => block.type === "image")).toBe(false);
+
+    const visionHistory: CoBunMessage[] = [];
+    appendToolVisualObservation(visionHistory, "v1", sample, true);
+    appendToolVisualObservation(visionHistory, "v2", sample, true);
+    appendToolVisualObservation(visionHistory, "v3", sample, true);
+    expect(visionHistory[0]?.content.some((block) => block.type === "image")).toBe(false);
+    expect(visionHistory[1]?.content.some((block) => block.type === "image")).toBe(true);
+    expect(visionHistory[2]?.content.some((block) => block.type === "image")).toBe(true);
+
+    const state = createInitialState("s-vis", "Inspect page");
+    state.history = [
+      {
+        id: "msg_user_1",
+        role: "user",
+        createdAt: "2026-06-29T00:00:00.000Z",
+        content: [{ type: "text", text: "Inspect page" }],
+      },
+      ...visionHistory,
+    ];
+    const downgraded = sanitizeVisualObservationsForModel(state.history, false);
+    const hasAnyImage = downgraded.some((m) => m.content.some((block) => block.type === "image"));
+    expect(hasAnyImage).toBe(false);
+    // Original history keeps retained images if the user switches back to a vision model.
+    expect(visionHistory[2]?.content.some((block) => block.type === "image")).toBe(true);
+  });
+
+  it("formats verification_ended results when summary is absent", () => {
+    const detail = formatVerificationDetail({
+      results: {
+        suite: "unit",
+        error: "1 test failed",
+        fileBoundsViolation: "outside.ts",
+        missingRequiredFile: "dist/index.js",
+        checks: [{ name: "lint", success: false, error: "unused var" }],
+      },
+    });
+    expect(detail).toContain("suite: unit");
+    expect(detail).toContain("1 test failed");
+    expect(detail).toContain("file bounds: outside.ts");
+    expect(detail).toContain("missing required file: dist/index.js");
+    expect(detail).toContain("lint");
   });
 });

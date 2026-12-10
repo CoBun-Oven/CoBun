@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "../../../scripts/testing/support.mjs";
-import { findMatchingPaths } from "./findMatchingPaths.js";
+import { compileChangedFilePattern, findMatchingPaths } from "./findMatchingPaths.js";
 
 it("matches named paths and directories and prunes ignored subtrees", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "cobun-discovery-"));
@@ -25,4 +25,12 @@ it("matches named paths and directories and prunes ignored subtrees", async () =
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+it("treats file rules as positive patterns with literal bracket and brace names", () => {
+  expect(compileChangedFilePattern("src/**")("src/nested/.config")).toBe(true);
+  expect(compileChangedFilePattern("**/[id].ts")("[id].ts")).toBe(true);
+  expect(compileChangedFilePattern("**/[id].ts")("i.ts")).toBe(false);
+  expect(compileChangedFilePattern("!x")("other")).toBe(false);
+  expect(compileChangedFilePattern("a{b,c}")("ab")).toBe(false);
 });

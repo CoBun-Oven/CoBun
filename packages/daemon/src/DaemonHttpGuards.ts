@@ -1,5 +1,3 @@
-import type { ServerResponse } from "http";
-
 /** Validate that the incoming Host header belongs to the bound daemon loopback/host. */
 export function isAllowedDaemonHost(
   headerHost: string | undefined,
@@ -18,21 +16,4 @@ export function isAllowedDaemonHost(
     configuredHost.trim().toLowerCase(),
   ]);
   return allowed.has(host);
-}
-
-/** Write an SSE heartbeat without killing backpressured connections. */
-export function writeSseHeartbeat(
-  response: ServerResponse,
-  onClosed: () => void,
-): void {
-  if (response.destroyed || response.writableEnded) {
-    onClosed();
-    return;
-  }
-  try {
-    response.write(": heartbeat\n\n");
-  } catch {
-    onClosed();
-    response.destroy();
-  }
 }

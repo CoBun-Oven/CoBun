@@ -246,7 +246,7 @@ export class DaemonClient {
     try {
       while (true) {
         const { done, value } = await reader.read();
-        buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
+        buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n/g, "\n");
         const frames = buffer.split("\n\n");
         buffer = done ? "" : (frames.pop() ?? "");
         if (Buffer.byteLength(buffer, "utf8") > MAX_CLIENT_SSE_FRAME_BYTES) {

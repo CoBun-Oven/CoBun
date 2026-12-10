@@ -1,17 +1,8 @@
-import { existsSync, promises as fs } from "fs";
-import { dirname, join, relative, resolve } from "path";
-import { z } from "zod";
-import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
+import { promises as fs } from "fs";
+import { dirname, relative, resolve } from "path";
+import { inspectVerificationCandidates } from "@cobun-oven/workspace";
+import { resolveSafePath } from "@cobun-oven/shared";
 import { writeNewScaffoldFile } from "./ScaffoldFileWriter.js";
-
-const MAX_PROJECT_MANIFEST_BYTES = 1024 * 1024;
-
-const PackageManifestSchema = z
-  .object({
-    packageManager: z.string().max(512).optional(),
-    scripts: z.record(z.string(), z.string().max(20_000)).optional(),
-  })
-  .passthrough();
 
 export interface ProjectScaffoldOptions {
   /** Preserve the pre-0.7.6 behavior and create only COBUN.md. */
@@ -37,15 +28,13 @@ interface ScaffoldEntry {
   purpose: ProjectScaffoldFile["purpose"];
 }
 
-type PackageRunner = "pnpm" | "yarn" | "bun" | "npm";
-
 /** Create a safe, non-destructive project contract for CoBun's agent runtime. */
 export async function scaffoldAgentProject(
   cwd: string,
   options: ProjectScaffoldOptions = {},
 ): Promise<ProjectScaffoldResult> {
   const workspace = await fs.realpath(resolve(cwd));
-  const project = await inspectProject(workspace);
+  const project = inspectVerificationCandidates(workspace);
   const files: ProjectScaffoldFile[] = [];
   const warnings = project.warnings;
   const entries: ScaffoldEntry[] = [
@@ -116,148 +105,6 @@ export async function scaffoldAgentProject(
     verificationSuites: Object.keys(project.suites),
     warnings,
   };
-}
-
-async function inspectProject(workspace: string): Promise<{
-  ecosystems: string[];
-  suites: Record<string, string>;
-  warnings: string[];
-}> {
-  const ecosystems: string[] = [];
-  const suites: Record<string, string> = {};
-  const warnings: string[] = [];
-  const packagePath = join(workspace, "package.json");
-  if (existsSync(packagePath)) {
-    const content = readBoundedRegularFile(
-      packagePath,
-      MAX_PROJECT_MANIFEST_BYTES,
-    );
-    if (content !== undefined) {
-      try {
-        const parsed = PackageManifestSchema.safeParse(JSON.parse(content));
-        if (parsed.success) {
-          ecosystems.push("Node.js");
-          const runner = detectPackageRunner(
-            workspace,
-            parsed.data.packageManager,
-            warnings,
-          );
-          for (
-            const script of [
-              "lint",
-              "typecheck",
-              "test",
-              "build",
-            ] as const
-          ) {
-            const command = parsed.data.scripts?.[script];
-            if (
-              !runner
-              || !command?.trim()
-              || isPlaceholderTest(script, command)
-            )
-              continue;
-            suites[script] = packageScriptCommand(runner, script);
-          }
-        } else {
-          warnings.push(
-            "package.json has invalid packageManager or scripts metadata; Node.js verification commands were not inferred.",
-          );
-        }
-      } catch {
-        // A malformed project manifest is user-owned. Initialization remains
-        // useful, but no executable verification command is guessed from it.
-        warnings.push(
-          "package.json is not valid JSON; Node.js verification commands were not inferred.",
-        );
-      }
-    }
-  }
-
-  if (existsSync(join(workspace, "Cargo.toml"))) {
-    ecosystems.push("Rust");
-    suites["rust-check"] = "cargo check";
-    suites["rust-test"] = "cargo test";
-  }
-  if (existsSync(join(workspace, "go.mod"))) {
-    ecosystems.push("Go");
-    suites["go-test"] = "go test ./...";
-  }
-  if (
-    existsSync(join(workspace, "pytest.ini"))
-    || manifestMentionsPytest(workspace)
-  ) {
-    ecosystems.push("Python");
-    suites["python-test"] = "python -m pytest";
-  } else if (
-    existsSync(join(workspace, "pyproject.toml"))
-    || existsSync(join(workspace, "requirements.txt"))
-  ) {
-    ecosystems.push("Python");
-  }
-
-  return { ecosystems: [...new Set(ecosystems)], suites, warnings };
-}
-
-function detectPackageRunner(
-  workspace: string,
-  packageManager: string | undefined,
-  warnings: string[],
-): PackageRunner | undefined {
-  const lockfiles: { runner: PackageRunner; files: string[] }[] = [
-    { runner: "pnpm", files: ["pnpm-lock.yaml"] },
-    { runner: "yarn", files: ["yarn.lock"] },
-    { runner: "bun", files: ["bun.lock", "bun.lockb"] },
-    { runner: "npm", files: ["package-lock.json", "npm-shrinkwrap.json"] },
-  ];
-  const detected = lockfiles
-    .filter(({ files }) => files.some((file) => existsSync(join(workspace, file))))
-    .map(({ runner }) => runner);
-  if (packageManager !== undefined) {
-    const declared = /^(pnpm|yarn|bun|npm)@[^\s]+$/.exec(
-      packageManager,
-    )?.[1] as PackageRunner | undefined;
-    if (!declared) {
-      warnings.push(
-        "package.json packageManager is unsupported or invalid; set a versioned npm, pnpm, yarn, or bun declaration before inferring Node.js verification commands.",
-      );
-      return undefined;
-    }
-    if (detected.some((runner) => runner !== declared)) {
-      warnings.push(
-        `Lockfiles disagree with package.json packageManager; verification candidates use the declared ${declared} runner. Review stale lockfiles.`,
-      );
-    }
-    return declared;
-  }
-  if (detected.length > 1) {
-    warnings.push(
-      "Multiple package-manager lockfiles found; declare packageManager in package.json before inferring Node.js verification commands.",
-    );
-    return undefined;
-  }
-  return detected[0] ?? "npm";
-}
-
-function packageScriptCommand(runner: PackageRunner, script: string): string {
-  if (runner === "pnpm") return `pnpm ${script}`;
-  if (runner === "yarn") return `yarn ${script}`;
-  if (runner === "bun") return `bun run ${script}`;
-  return `npm run ${script}`;
-}
-
-function isPlaceholderTest(script: string, command: string): boolean {
-  return script === "test" && /no test specified/i.test(command);
-}
-
-function manifestMentionsPytest(workspace: string): boolean {
-  for (const filename of ["pyproject.toml", "requirements.txt"]) {
-    const path = join(workspace, filename);
-    if (!existsSync(path)) continue;
-    const content = readBoundedRegularFile(path, MAX_PROJECT_MANIFEST_BYTES);
-    if (content && /(?:^|[^a-z])pytest(?:[^a-z]|$)/i.test(content)) return true;
-  }
-  return false;
 }
 
 async function writeScaffoldFile(

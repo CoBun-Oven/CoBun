@@ -9,10 +9,10 @@ import {
   zodToJsonSchema,
   fetchWithRetry,
   modelFinishReasonError,
+  normalizeProviderFetchError,
   normalizeProviderStreamError,
   mergeSafeProviderHeaders,
   ProviderError,
-  isProviderError,
   providerHttpError,
   readProviderErrorText,
   readProviderJsonResponse,
@@ -232,7 +232,7 @@ interface OpenAICompletionRequestBody {
 }
 
 const MAX_STREAM_FRAME_CHARS = 4 * 1024 * 1024;
-const MAX_STREAM_TOTAL_CHARS = 8 * 1024 * 1024;
+const MAX_STREAM_TOTAL_CHARS = 64 * 1024 * 1024;
 const MAX_STREAM_TOOL_CALLS = 1000;
 
 function validateToolFinishReason(
@@ -892,16 +892,9 @@ export class OpenAICompatibleProvider implements ModelProvider {
         ),
       );
     } catch (error: unknown) {
-      const sanitized = sanitizeProviderError(error, [key]);
       yield {
         type: "error",
-        error: isProviderError(sanitized)
-          ? sanitized
-          : new ProviderError(
-            sanitized.name === "TimeoutError" ? "TIMEOUT" : "TRANSPORT",
-            sanitized.message,
-            { retryable: true, cause: sanitized },
-          ),
+        error: normalizeProviderFetchError(error, [key], Boolean(input.abortSignal?.aborted)),
       };
       return;
     }
@@ -1406,7 +1399,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       );
     }
     const key = this.resolveApiKey();
-    if (!key) {
+    if (!key && this.apiKey !== "ollama-no-key") {
       throw new Error(
         `API key missing for embedding provider. Please set ${this.getDefaultApiKeyEnv()}.`,
       );

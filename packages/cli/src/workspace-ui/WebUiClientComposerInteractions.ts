@@ -109,24 +109,33 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
     if (!pastedChips) return;
     pastedChips.replaceChildren();
     pastedChips.hidden = state.pastedSnippets.length === 0;
+    const multiple = state.pastedSnippets.length > 1;
     for (const snippet of state.pastedSnippets) {
       const chip = document.createElement("span");
       chip.className = "chip-pasted";
       chip.dataset.pasteId = snippet.id;
-      chip.tabIndex = 0;
-      chip.setAttribute("role", "button");
-      chip.title = stageCopy(
+      const firstLine = multiple
+        ? snippet.text.split(/\r?\n/).map(line => line.trim()).find(Boolean) || ""
+        : "";
+      const displayLabel = firstLine
+        ? (firstLine.length > 18 ? firstLine.slice(0, 18) + "…" : firstLine)
+        : snippet.label;
+      const trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.className = "chip-pasted-trigger";
+      trigger.title = stageCopy(
         "Preview or restore pasted text",
         "点击预览或还原到输入框",
         "點擊預覽或還原至輸入框",
       );
-      chip.innerHTML =
+      trigger.innerHTML =
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span></span><span class="chip-pasted-meta"></span>';
-      const spans = chip.querySelectorAll("span");
-      if (spans[0]) spans[0].textContent = snippet.label;
+      const spans = trigger.querySelectorAll("span");
+      if (spans[0]) spans[0].textContent = displayLabel;
       if (spans[1]) spans[1].textContent = snippet.meta;
       const remove = document.createElement("button");
       remove.type = "button";
+      remove.className = "chip-pasted-remove";
       remove.textContent = "×";
       remove.setAttribute(
         "aria-label",
@@ -136,7 +145,6 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
         event.stopPropagation();
         changeSubmittedSnippets(drafts.active, [snippet]);
       });
-      chip.append(remove);
       const togglePreview = () => {
         if (
           activePastePreviewId === snippet.id && pastePreviewPopover && !pastePreviewPopover.hidden
@@ -147,20 +155,15 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
         activePastePreviewId = snippet.id;
         if (pastePreviewTitle)
           pastePreviewTitle.textContent = stageCopy(
-            snippet.label + " (" + snippet.meta + ")",
-            snippet.label + "（" + snippet.meta + "）",
-            snippet.label + "（" + snippet.meta + "）",
+            displayLabel + " (" + snippet.meta + ")",
+            displayLabel + "（" + snippet.meta + "）",
+            displayLabel + "（" + snippet.meta + "）",
           );
         if (pastePreviewBody) pastePreviewBody.textContent = snippet.text;
         if (pastePreviewPopover) pastePreviewPopover.hidden = false;
       };
-      chip.addEventListener("click", togglePreview);
-      chip.addEventListener("keydown", (event) => {
-        if (event.target === chip && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault();
-          togglePreview();
-        }
-      });
+      trigger.addEventListener("click", togglePreview);
+      chip.append(trigger, remove);
       pastedChips.append(chip);
     }
   }
@@ -217,6 +220,13 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
       && !pastePreviewPopover.contains(event.target) && !event.target.closest(".chip-pasted")
     ) {
       closePastePreview();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && pastePreviewPopover && !pastePreviewPopover.hidden) {
+      event.preventDefault();
+      closePastePreview();
+      elements.prompt.focus();
     }
   });
 

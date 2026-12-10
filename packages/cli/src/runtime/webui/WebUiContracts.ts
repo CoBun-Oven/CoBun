@@ -3,7 +3,7 @@ import type {
   WebUiApprovalSnapshot,
   WebUiBackgroundTaskSnapshot,
   WebUiVerificationCheck,
-} from "../../workspace-protocol.js";
+} from "../../workspace-protocol/Snapshots.js";
 
 export type {
   WebUiAgentRunSnapshot,
@@ -11,7 +11,7 @@ export type {
   WebUiMissionControlSnapshot,
   WebUiTaskStatus,
   WebUiApprovalSnapshot,
-} from "../../workspace-protocol.js";
+} from "../../workspace-protocol/Snapshots.js";
 
 export interface WebUiImageAttachment {
   id: string;
@@ -63,6 +63,15 @@ export interface WebUiLoopSnapshot {
     }
     | undefined;
   getBackgroundTasks?: () => WebUiBackgroundTaskSnapshot[];
+  listMcpHealth?: () => Array<{
+    serverName: string;
+    status: "healthy" | "refreshing" | "degraded" | "failed";
+    connected: boolean;
+    registeredTools: number;
+    recoveryCount: number;
+    protocol?: string;
+    lastError?: string;
+  }>;
   getQueuedInputs?: () => Array<{
     id: string;
     mode: "follow_up" | "steer";
@@ -153,7 +162,7 @@ export interface WebUiSettingsPatch {
 /** A session navigation request made by the local Web UI. */
 export type WebUiSessionAction =
   | { action: "new" }
-  | { action: "fork"; title?: string }
+  | { action: "fork"; sessionId?: string; title?: string; upToMessageIndex?: number }
   | {
     action: "rename";
     sessionId: string;
@@ -181,11 +190,22 @@ export const WEB_UI_PROJECT_ERROR_CODES = [
 
 export type WebUiProjectErrorCode = (typeof WEB_UI_PROJECT_ERROR_CODES)[number];
 
-/** Open a project, ensure one exists, or remove its registry entry without deleting files. */
+/** Shared sidebar and right workbench sizing/handoff fields persisted across project switches. */
+export interface WebUiLayoutPatch {
+  sidebarWidth?: number;
+  previewWidth?: number;
+  sidebarCollapsed?: boolean;
+  projectExpanded?: boolean;
+  workbenchTab?: "changes" | "verification" | "run" | "browser" | null;
+}
+
+/** Open a project, ensure one exists, or manage pin/archive/layout state without deleting files. */
 export type WebUiProjectAction =
   | { action: "pick" }
-  | { action: "open" | "create"; path: string }
-  | { action: "remove" | "archive" | "restore"; projectId: string }
+  | { action: "open" | "create"; path: string; sessionId?: string; layout?: WebUiLayoutPatch }
+  | { action: "remove" | "archive" | "restore" | "pin" | "unpin" | "delete"; projectId: string }
+  | { action: "restore-chat" | "unpin-chat" | "delete-chat"; projectId: string; sessionId: string }
+  | ({ action: "layout" } & WebUiLayoutPatch)
   | { action: "mode"; mode: "chat" | "task" };
 
 /** A reversible review action initiated from the browser changes surface. */
@@ -257,6 +277,7 @@ export interface WebUiOptions {
     path: string;
     name: string;
     lastOpenedAt: string;
+    pinnedAt?: string;
     archivedAt?: string;
     available: boolean;
   }>;
@@ -278,6 +299,9 @@ export interface WebUiOptions {
     | Promise<{ ok: boolean; message?: string }>;
   updateSettings?: (
     patch: WebUiSettingsPatch,
+  ) => Promise<{ ok: boolean; message?: string }>;
+  activateProvider?: (
+    providerId: string,
   ) => Promise<{ ok: boolean; message?: string }>;
   updateSession?: (
     action: WebUiSessionAction,

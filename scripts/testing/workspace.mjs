@@ -1,33 +1,19 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-function workspaceSource(relativePath) {
-  return fileURLToPath(new URL(relativePath, import.meta.url));
-}
+const packagesRoot = fileURLToPath(new URL("../../packages/", import.meta.url));
 
-/** Resolve workspace packages to source so tests never depend on stale dist output. */
-export const workspaceAliases = {
-  "@cobun-oven/acp": workspaceSource("../../packages/acp/src/index.ts"),
-  "@cobun-oven/chat": workspaceSource("../../packages/chat/src/index.ts"),
-  "@cobun-oven/cobun": workspaceSource("../../packages/cli/src/index.ts"),
-  "@cobun-oven/config": workspaceSource("../../packages/config/src/index.ts"),
-  "@cobun-oven/context-engine": workspaceSource(
-    "../../packages/context-engine/src/index.ts",
+/** Resolve each package's public source entry instead of its generated declarations or bundle. */
+export const workspaceAliases = Object.fromEntries(
+  readdirSync(packagesRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(
+    entry => {
+      const directory = join(packagesRoot, entry.name);
+      const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
+      return [manifest.name, join(directory, "src/index.ts")];
+    },
   ),
-  "@cobun-oven/core": workspaceSource("../../packages/core/src/index.ts"),
-  "@cobun-oven/daemon": workspaceSource("../../packages/daemon/src/index.ts"),
-  "@cobun-oven/mcp": workspaceSource("../../packages/mcp/src/index.ts"),
-  "@cobun-oven/model-providers": workspaceSource(
-    "../../packages/model-providers/src/index.ts",
-  ),
-  "@cobun-oven/permissions": workspaceSource(
-    "../../packages/permissions/src/index.ts",
-  ),
-  "@cobun-oven/sandbox": workspaceSource("../../packages/sandbox/src/index.ts"),
-  "@cobun-oven/session": workspaceSource("../../packages/session/src/index.ts"),
-  "@cobun-oven/shared": workspaceSource("../../packages/shared/src/index.ts"),
-  "@cobun-oven/tools": workspaceSource("../../packages/tools/src/index.ts"),
-  "@cobun-oven/tui": workspaceSource("../../packages/tui/src/index.ts"),
-};
+);
 
 export const testExcludes = [
   "**/node_modules/**",

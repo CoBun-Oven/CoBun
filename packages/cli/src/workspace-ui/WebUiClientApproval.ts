@@ -1,5 +1,5 @@
 import type { WorkspaceApi } from "./WebUiClientTransport.js";
-import type { WebUiApprovalSnapshot } from "../workspace-protocol.js";
+import type { WebUiApprovalSnapshot } from "../workspace-protocol/Snapshots.js";
 
 interface ApprovalCopy {
   approvalRequired: string;

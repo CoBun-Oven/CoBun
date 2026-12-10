@@ -4,7 +4,7 @@ import WebKit
 // One native window, two independent website data stores. Only the guest receives the
 // fixed element-observation script. Its opaque handles expire on use or navigation.
 final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate,
-  WKUIDelegate, NSTextFieldDelegate
+  WKUIDelegate, NSTextFieldDelegate, WKScriptMessageHandler
 {
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1240, height: 780),
@@ -55,20 +55,32 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
   var lastClickedLabel: String?
   var narrowChat = false
   var chinese = false
+  var diagnostics: [[String: Any]] = []
+  var pendingNavWaiters: [() -> Void] = []
+  private var chatCrashReloadCount = 0
 
-  init(script: String) {
+  init(script: String, diagnosticsScript: String? = nil) {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
     config.userContentController.addUserScript(
       WKUserScript(
         source: script, injectionTime: .atDocumentStart,
         forMainFrameOnly: true, in: world))
+    if let diag = diagnosticsScript {
+      config.userContentController.addUserScript(
+        WKUserScript(
+          source: diag, injectionTime: .atDocumentStart,
+          forMainFrameOnly: true, in: .page))
+    }
     guest = WKWebView(frame: .zero, configuration: config)
     let trusted = WKWebViewConfiguration()
     trusted.websiteDataStore = .nonPersistent()
     trusted.applicationNameForUserAgent = "CoBunBrowserWorkspace/1"
     chat = WKWebView(frame: .zero, configuration: trusted)
     super.init()
+    if diagnosticsScript != nil {
+      guest.configuration.userContentController.add(self, name: "cobunBrowserDiagnostics")
+    }
   }
 
   func t(_ en: String, _ zh: String) -> String { chinese ? zh : en }
@@ -89,6 +101,8 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     window.delegate = self
     guest.navigationDelegate = self
     guest.uiDelegate = self
+    guest.allowsBackForwardNavigationGestures = true
+    guest.allowsMagnification = true
     chat.navigationDelegate = self
     chat.uiDelegate = self
     buildChrome()
@@ -316,21 +330,27 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     }
     return scheme + "://" + host + ":" + String(u.port ?? (scheme == "https" ? 443 : 80))
   }
+  private func isLoopback(_ u: URL) -> Bool {
+    guard let host = u.host?.lowercased() else { return false }
+    return ["127.0.0.1", "localhost", "[::1]", "::1"].contains(host)
+  }
   func allowed(_ u: URL) -> Bool {
-    guard let host = u.host?.lowercased(), !host.isEmpty, u.user == nil, u.password == nil,
+    guard let scheme = u.scheme?.lowercased(), let host = u.host?.lowercased(), !host.isEmpty,
+      u.user == nil, u.password == nil,
       u.fragment?.components(separatedBy: "&").contains(where: {
         $0.lowercased().hasPrefix("token=")
       }) != true
     else { return false }
-    let local = ["127.0.0.1", "localhost", "[::1]", "::1"].contains(host)
-    if local && u.port == workspace?.port { return false }
-    return u.scheme == "https" || (u.scheme == "http" && local)
+    let local = isLoopback(u)
+    let defaultPort = scheme == "https" ? 443 : 80
+    if local && (u.port ?? defaultPort) == workspace?.port { return false }
+    return scheme == "https" || (scheme == "http" && local)
   }
   @objc func navigate() {
     let raw = address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     let local =
       raw.range(
-        of: #"^(localhost|127\.0\.0\.1)(:|/|$)"#, options: [.regularExpression, .caseInsensitive])
+        of: #"^(localhost|127\.0\.0\.1|\[::1\])(:|/|$)"#, options: [.regularExpression, .caseInsensitive])
       != nil
     let value = raw.contains("://") ? raw : (local ? "http://" : "https://") + raw
     guard !raw.isEmpty, !raw.contains(where: { $0.isWhitespace || $0 == "\\" }),
@@ -382,8 +402,11 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
       return
     }
     if webView === chat {
-      // Workspace subframes stay subject to its existing CSP/sandbox.
-      if action.targetFrame?.isMainFrame == false || site(url) == site(workspace) {
+      if site(url) == site(workspace) {
+        decisionHandler(.allow)
+      } else if action.targetFrame?.isMainFrame == false,
+        ["about", "blob"].contains(url.scheme?.lowercased() ?? "")
+      {
         decisionHandler(.allow)
       } else {
         decisionHandler(.cancel)
@@ -395,6 +418,13 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
       return
     }
     if allowed(url) {
+      if action.targetFrame?.isMainFrame == false,
+        let mainURL = guest.url, mainURL.scheme?.lowercased() == "https",
+        !isLoopback(mainURL), isLoopback(url)
+      {
+        decisionHandler(.cancel)
+        return
+      }
       if action.targetFrame?.isMainFrame == true {
         requestedPage = url
         if grantedSite != nil && site(url) != grantedSite { revoke() }
@@ -421,6 +451,20 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     decisionHandler: @escaping (WKPermissionDecision) -> Void
   ) { decisionHandler(.deny) }
   func webView(
+    _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void
+  ) {
+    guard window.isVisible, window.attachedSheet == nil else {
+      completionHandler()
+      return
+    }
+    let alert = NSAlert()
+    alert.messageText = webView === chat ? "CoBun" : (frame.request.url?.host ?? "Website")
+    alert.informativeText = String(message.prefix(1500))
+    alert.addButton(withTitle: t("OK", "好"))
+    alert.beginSheetModal(for: window) { _ in completionHandler() }
+  }
+  func webView(
     _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void
   ) {
@@ -435,6 +479,61 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     alert.addButton(withTitle: t("Cancel", "取消"))
     alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
   }
+  func webView(
+    _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+    defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+    completionHandler: @escaping (String?) -> Void
+  ) {
+    guard window.isVisible, window.attachedSheet == nil else {
+      completionHandler(nil)
+      return
+    }
+    let alert = NSAlert()
+    alert.messageText = webView === chat ? "CoBun" : (frame.request.url?.host ?? "Website")
+    alert.informativeText = String(prompt.prefix(1500))
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+    field.stringValue = String((defaultText ?? "").prefix(500))
+    alert.accessoryView = field
+    alert.addButton(withTitle: t("OK", "确定"))
+    alert.addButton(withTitle: t("Cancel", "取消"))
+    alert.beginSheetModal(for: window) {
+      completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil)
+    }
+  }
+  func webView(
+    _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void
+  ) {
+    guard window.isVisible, window.attachedSheet == nil else {
+      completionHandler(nil)
+      return
+    }
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+    panel.canChooseDirectories = parameters.allowsDirectories
+    panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+  }
+  func userContentController(
+    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
+  ) {
+    guard message.name == "cobunBrowserDiagnostics", message.webView === guest,
+      let raw = message.body as? [String: Any],
+      let level = raw["level"] as? String, ["error", "warn", "network"].contains(level),
+      let source = raw["source"] as? String,
+      let text = raw["message"] as? String, !text.isEmpty
+    else { return }
+    var entry: [String: Any] = [
+      "level": level,
+      "source": String(source.prefix(40)),
+      "message": String(text.prefix(400)),
+      "timestamp": (raw["timestamp"] as? Double) ?? (Date().timeIntervalSince1970 * 1000),
+    ]
+    if let url = raw["url"] as? String, !url.isEmpty { entry["url"] = String(url.prefix(240)) }
+    if let status = raw["status"] as? Int { entry["status"] = status }
+    if let durationMs = raw["durationMs"] as? Int { entry["durationMs"] = durationMs }
+    diagnostics.append(entry)
+    if diagnostics.count > 50 { diagnostics.removeFirst(diagnostics.count - 50) }
+  }
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
     if webView === guest {
       revision += 1
@@ -442,14 +541,28 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
       lastClickedLabel = nil
       failedPage = nil
       notice = nil
+      diagnostics.removeAll()
       sync()
     }
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    if webView === guest {
+    if webView === chat {
+      chatCrashReloadCount = 0
+    } else if webView === guest {
       if grantedSite != nil && site(guest.url) != grantedSite { revoke() }
+      if #available(macOS 13.3, *) {
+        let host = guest.url?.host?.lowercased() ?? ""
+        guest.isInspectable = host == "localhost" || host == "127.0.0.1" || host == "::1"
+      }
       sync()
+      flushNavWaiters()
     }
+  }
+  func flushNavWaiters() {
+    guard !pendingNavWaiters.isEmpty else { return }
+    let list = pendingNavWaiters
+    pendingNavWaiters.removeAll()
+    for cb in list { cb() }
   }
   func failed(_ webView: WKWebView, _ error: Error) {
     guard webView === guest, (error as NSError).code != NSURLErrorCancelled else { return }
@@ -457,6 +570,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     let failing = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL
     failedPage = [failing, requestedPage, guest.url].compactMap { $0 }.first(where: allowed)
     sync()
+    flushNavWaiters()
   }
   func webView(
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -468,8 +582,11 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     if webView === guest {
       revoke()
-      failedPage = guest.url ?? requestedPage
+      failedPage = [guest.url, requestedPage].compactMap { $0 }.first(where: allowed)
       sync()
+    } else if webView === chat, let workspace, chatCrashReloadCount < 3 {
+      chatCrashReloadCount += 1
+      chat.load(URLRequest(url: workspace))
     }
   }
 }

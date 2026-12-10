@@ -1,4 +1,5 @@
 import { createBrowserToolRegistry } from "./browser/CoBunBrowserTools.js";
+import { supportsCoBunBrowser } from "./webui/WebUiBrowserLauncher.js";
 import {
   AgentLoop,
   UserInteraction,
@@ -564,7 +565,7 @@ export class ReplController {
         "REPL Interactive Shell Started",
         tuiInteraction,
         {
-          toolRegistry: process.platform === "darwin" ? createBrowserToolRegistry() : undefined,
+          toolRegistry: supportsCoBunBrowser() ? createBrowserToolRegistry() : undefined,
           disableStatusBar: useFullscreenTui || screenReaderMode,
           sessionId,
           // Full Access is an explicit request for uninterrupted autonomous work.

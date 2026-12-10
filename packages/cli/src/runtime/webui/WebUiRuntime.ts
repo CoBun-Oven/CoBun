@@ -1,12 +1,17 @@
-import { WORKSPACE_ROUTES } from "../../workspace-protocol.js";
+import { WORKSPACE_ROUTES } from "../../workspace-protocol/Routes.js";
+import { persistUiLayoutPatch } from "../UiLayoutState.js";
+import { handleWebUiProviderAuthRequest } from "./WebUiProviderRoute.js";
 import { serveWorkspaceShell } from "./WebUiShell.js";
 import { archiveBlocksRequest } from "./WebUiProjectState.js";
 import {
+  attachEmbeddedBrowserStream,
   closeCoBunBrowser,
+  handleBrowserBridgeReply,
   handoffCoBunBrowser,
   launchCoBunBrowser,
   openBrowserFromPanel,
   updateBrowserChat,
+  updateEmbeddedBrowserBridgeOwner,
 } from "../browser/CoBunBrowserTools.js";
 import http, { type IncomingMessage, type ServerResponse } from "http";
 import { randomBytes, randomUUID } from "crypto";
@@ -137,6 +142,7 @@ export class CoBunWebUiRuntime {
       throw new Error("CoBun Web UI is not running.");
     }
     this.options = options;
+    updateEmbeddedBrowserBridgeOwner(this.handle?.url, options);
     this.completionCandidatesPromise = undefined;
     this.completionCandidatesCachedAt = 0;
   }
@@ -192,6 +198,7 @@ export class CoBunWebUiRuntime {
           close: () => this.stop(),
         };
         this.handle = handle;
+        attachEmbeddedBrowserStream(handle.url, this.options, this.events);
         return handle;
       } catch (error: unknown) {
         lastError = error;
@@ -290,6 +297,8 @@ export class CoBunWebUiRuntime {
       });
     if (route === "openBrowser")
       return openBrowserFromPanel(req, res, this.getHandle().url, options);
+    if (route === "browserBridgeReply")
+      return handleBrowserBridgeReply(req, res, this.getHandle().url);
     if (route === "browserPorts") {
       const ownPort = Number(new URL(this.getHandle().url).port) || 0;
       const ports = await collectBrowserPorts({
@@ -390,55 +399,31 @@ export class CoBunWebUiRuntime {
       this.events.attach(req, res);
       return;
     }
-    if (route === "sendChat") {
-      await this.handleChat(req, res, options);
-      return;
-    }
-    if (route === "inputQueue") {
-      await this.handleInputQueue(req, res, options);
-      return;
-    }
-    if (route === "startTask") {
-      await this.handleTask(req, res, options);
-      return;
-    }
-    if (route === "saveSettings") {
-      await this.handleSettings(req, res, options);
-      return;
-    }
+    if (route === "sendChat") return this.handleChat(req, res, options);
+    if (route === "inputQueue") return this.handleInputQueue(req, res, options);
+    if (route === "startTask") return this.handleTask(req, res, options);
+    if (route === "saveSettings") return this.handleSettings(req, res, options);
+    if (route === "manageProvider")
+      return handleWebUiProviderAuthRequest(
+        req,
+        res,
+        options,
+        Boolean(this.activeTurn || this.projectActionPending),
+      );
     if (route === "createCapability") {
       if (options.workspaceMode === "chat")
         return sendJson(res, 409, {
           ok: false,
           message: "Project capabilities are configured in Task.",
         });
-      await this.handleCapability(req, res, options);
-      return;
+      return this.handleCapability(req, res, options);
     }
-    if (route === "changeSession") {
-      await this.handleSession(req, res, options);
-      return;
-    }
-    if (route === "changeProject") {
-      await this.handleProject(req, res, options);
-      return;
-    }
-    if (route === "review") {
-      await this.handleReview(req, res, options);
-      return;
-    }
-    if (route === "controlAgent") {
-      await this.handleAgentAction(req, res, options);
-      return;
-    }
-    if (route === "cancelTurn") {
-      await this.handleCancel(req, res, options);
-      return;
-    }
-    if (route === "decision") {
-      await this.handleApproval(req, res, options);
-      return;
-    }
+    if (route === "changeSession") return this.handleSession(req, res, options);
+    if (route === "changeProject") return this.handleProject(req, res, options);
+    if (route === "review") return this.handleReview(req, res, options);
+    if (route === "controlAgent") return this.handleAgentAction(req, res, options);
+    if (route === "cancelTurn") return this.handleCancel(req, res, options);
+    if (route === "decision") return this.handleApproval(req, res, options);
     const unhandled: never = route;
     throw new Error("Unhandled workspace route: " + unhandled);
   }
@@ -601,27 +586,28 @@ export class CoBunWebUiRuntime {
   ): Promise<void> {
     try {
       const action = ProjectActionSchema.parse(await readJsonBody(req));
+      if (action.action === "layout") {
+        persistUiLayoutPatch(action);
+        return sendJson(res, 200, { ok: true });
+      }
       if (this.activeTurn) {
-        sendJson(res, 409, {
+        return sendJson(res, 409, {
           ok: false,
           message: "Wait for the active task to finish before opening a project.",
         });
-        return;
       }
       if (this.projectActionPending) {
-        sendJson(res, 409, {
+        return sendJson(res, 409, {
           ok: false,
           message: "Another project action is already in progress.",
         });
-        return;
       }
       if (action.action === "mode") {
         if (!options.switchWorkspaceMode) {
-          sendJson(res, 409, {
+          return sendJson(res, 409, {
             ok: false,
             message: "In-place mode switch is not available.",
           });
-          return;
         }
         this.projectActionPending = true;
         try {
@@ -638,18 +624,17 @@ export class CoBunWebUiRuntime {
         return;
       }
       if (!options.openProject) {
-        sendJson(res, 409, {
-          ok: false,
-          message: "Project launcher is not available.",
-        });
-        return;
+        return sendJson(res, 409, { ok: false, message: "Project launcher is not available." });
       }
       this.projectActionPending = true;
       try {
-        const result = sanitizeProjectActionResult(
-          await options.openProject(action),
-        );
-        if (result.ok) await handoffCoBunBrowser(req, res, this.getHandle().url, result.url);
+        if ((action.action === "open" || action.action === "create") && action.layout) {
+          persistUiLayoutPatch(action.layout, true);
+        }
+        const result = sanitizeProjectActionResult(await options.openProject(action));
+        if (result.ok) {
+          await handoffCoBunBrowser(req, res, this.getHandle().url, result.url).catch(() => {});
+        }
         if (
           result.ok && result.url && (action.action === "open" || action.action === "create")
           && options.onProjectHandoff

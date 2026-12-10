@@ -1,3 +1,4 @@
+import { UiLayoutPatchFieldsSchema } from "../UiLayoutState.js";
 import { z } from "zod";
 import { WorkflowStagesSchema } from "../workflows/WorkflowSchema.js";
 import { CommandSkillsSchema } from "../../commands/customCommands.js";
@@ -161,7 +162,15 @@ export const SessionActionSchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("fork"),
+      sessionId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .regex(/^[a-zA-Z0-9_-]+$/)
+        .optional(),
       title: z.string().trim().min(1).max(120).optional(),
+      upToMessageIndex: z.number().int().nonnegative().max(100_000).optional(),
     })
     .strict(),
   z
@@ -205,16 +214,44 @@ export const ProjectActionSchema = z.discriminatedUnion("action", [
     .object({
       action: z.enum(["open", "create"]),
       path: ProjectPathSchema,
+      sessionId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .regex(/^[a-zA-Z0-9_-]+$/)
+        .optional(),
+      layout: UiLayoutPatchFieldsSchema.optional(),
     })
     .strict(),
+  UiLayoutPatchFieldsSchema.extend({
+    action: z.literal("layout"),
+  }).strict(),
   z
     .object({
-      action: z.enum(["remove", "archive", "restore"]),
+      action: z.enum(["remove", "archive", "restore", "pin", "unpin", "delete"]),
       projectId: z
         .string()
         .trim()
         .min(1)
         .max(64)
+        .regex(/^[a-zA-Z0-9_-]+$/),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.enum(["restore-chat", "unpin-chat", "delete-chat"]),
+      projectId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(64)
+        .regex(/^[a-zA-Z0-9_-]+$/),
+      sessionId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
         .regex(/^[a-zA-Z0-9_-]+$/),
     })
     .strict(),

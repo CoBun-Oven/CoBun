@@ -95,7 +95,6 @@ export function renderComposer(
         <div class="slash-command-heading"><strong>${copy.slashCommands}</strong><span>/</span></div>
         <div class="slash-command-results" id="slashCommandResults" role="listbox"></div>
         <p class="slash-command-empty" id="slashCommandEmpty" role="status" hidden>${copy.slashCommandEmpty}</p>
-        <p class="slash-command-hint">${copy.slashCommandHint}</p>
       </section>
       <section class="attachment-shelf" id="attachmentShelf" aria-label="${copy.attachments}" hidden>
         <div class="attachment-list" id="attachmentList"></div>
@@ -116,7 +115,7 @@ export function renderComposer(
             </button>
             <div class="select-menu model-select-menu" id="modelSelectMenu" role="listbox" aria-label="${copy.model}" hidden></div>
           </div>
-          <div class="select-control composer-select-control" data-select-control>
+          <div class="select-control composer-select-control" data-select-control data-select-placement="top">
             <select class="native-select-proxy" id="permissionSelect" aria-label="${copy.permission}" tabindex="-1" aria-hidden="true" hidden>
               <option value="strict">${copy.modeStrict}</option>
               <option value="normal">${copy.modeNormal}</option>
@@ -142,11 +141,13 @@ export function renderComposer(
           }<span>${copy.context}</span><span class="context-chip-count" id="contextChipCount" aria-label="0" hidden>0</span></button>
         </div>
         <div class="composer-actions">
-          <button class="queue-button" id="queueButton" type="button" hidden>${copy.queueMessage}</button>
-          <button class="queue-button" id="steerButton" type="button" hidden>${
-            t("Steer now", "立即引导", "立即引導")
-          }</button>
-          <button class="send-button" id="sendButton" data-testid="composer-send" type="submit" aria-label="${copy.inputLabel}"><span id="sendGlyph" aria-hidden="true">↑</span></button>
+          <button class="queue-button is-secondary" id="queueButton" type="button" title="${copy.queueMessage} (Enter)" hidden>${copy.queueMessage}</button>
+          <button class="queue-button is-steer" id="steerButton" type="button" title="${
+            t("Steer now (⌘↵)", "立即引导 (⌘↵)", "立即引導 (⌘↵)")
+          }" hidden>${t("Steer now", "立即引导", "立即引導")}</button>
+          <button class="send-button" id="sendButton" data-testid="composer-send" type="submit" aria-label="${
+            t("Send message", "发送消息", "傳送訊息")
+          }"><span id="sendGlyph" aria-hidden="true">↑</span></button>
         </div>
       </div>
       <section class="context-picker" id="contextPicker" role="dialog" aria-label="${copy.contextPickerTitle}" aria-hidden="true" hidden>

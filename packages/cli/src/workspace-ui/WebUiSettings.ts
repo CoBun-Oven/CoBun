@@ -1,3 +1,4 @@
+import type { ProviderFormPreset } from "../workspace-protocol/ProviderAuth.js";
 import { renderCoBunMark } from "./WebUiBrand.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import type { WebUiCopy, WebUiLanguage } from "./WebUiCopy.js";
@@ -9,6 +10,7 @@ type SettingsPane =
   | "settingsModels"
   | "settingsSecurity"
   | "settingsCapabilities"
+  | "settingsArchived"
   | "settingsAbout";
 
 const paneIcons: Record<SettingsPane, string> = {
@@ -20,6 +22,8 @@ const paneIcons: Record<SettingsPane, string> = {
   settingsSecurity: '<path d="M12 3 5 6v6c0 5 3.5 8 7 9 3.5-1 7-4 7-9V6l-7-3Z"/>',
   settingsCapabilities:
     '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
+  settingsArchived:
+    '<path d="M4 7.5h16v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-11Z"/><path d="M3 4.5h18v3H3v-3Z"/><path d="M9.5 12h5"/>',
   settingsAbout:
     '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h2m3 0h2m3 0h0M7 14h10"/>',
 };
@@ -30,13 +34,20 @@ export function renderWebUiSettings(
   desktop: boolean,
   version: string,
   t: (en: string, zh: string, tw: string) => string,
+  providerPresets: readonly ProviderFormPreset[],
 ): string {
+  const escapeMarkup = (value: string) =>
+    value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll(
+      '"',
+      "&quot;",
+    );
   const titles: Record<SettingsPane, string> = {
     settingsGeneral: t("General", "通用", "一般"),
     settingsAppearance: t("Appearance", "外观", "外觀"),
     settingsModels: t("Models & Reasoning", "模型与推理", "模型與推理"),
     settingsSecurity: t("Sandbox & Security", "沙箱与安全", "沙箱與安全"),
     settingsCapabilities: t("Skills & MCP", "Skills 与 MCP", "Skills 與 MCP"),
+    settingsArchived: t("Archived", "已归档", "已封存"),
     settingsAbout: t("Shortcuts & About", "快捷键与关于", "快速鍵與關於"),
   };
 
@@ -158,7 +169,105 @@ export function renderWebUiSettings(
     ),
   ) + updates;
 
-  const models = card(
+  const apiKeysCard = `<section class="provider-auth-section" id="providerAuthSection"
+    data-add="${t("Add API", "添加 API", "新增 API")}"
+    data-connect="${t("Connect", "连接", "連線")}"
+    data-edit="${t("Edit", "编辑", "編輯")}"
+    data-use="${t("Use", "使用", "使用")}"
+    data-active="${t("Active", "当前", "目前")}"
+    data-saved="${t("Key saved", "已保存", "已儲存")}"
+    data-env="${t("Env", "环境变量", "環境變數")}"
+    data-local="${t("Local", "本地", "本機")}"
+    data-missing="${t("No key", "未配置", "未設定")}"
+    data-delete="${t("Delete", "删除", "刪除")}"
+    data-confirm-delete="${t("Confirm delete", "确认删除", "確認刪除")}"
+    data-saving="${t("Saving…", "保存中…", "儲存中…")}"
+    data-save="${t("Save", "保存", "儲存")}"
+    data-key-placeholder="${t("Paste API key", "粘贴 API Key", "貼上 API Key")}"
+    data-key-keep="${
+      t("Leave blank to keep saved key", "留空则保留已保存密钥", "留空則保留已儲存金鑰")
+    }"
+    data-empty="${t("No API keys added yet.", "尚未添加 API。", "尚未新增 API。")}"
+    data-invalid-url="${
+      t("Enter a valid API URL.", "请输入有效的接口地址。", "請輸入有效的介面位址。")
+    }"
+    data-missing-key="${t("Enter an API key.", "请输入 API Key。", "請輸入 API Key。")}"
+    data-save-error="${t("Could not save provider.", "保存失败，请重试。", "儲存失敗，請重試。")}"
+    data-models-unit="${t("models", "个模型", "個模型")}"
+    data-saved-toast="${t("API key saved", "API 已保存", "API 已儲存")}"
+    data-activated-toast="${t("Switched provider", "已切换服务商", "已切換服務商")}"
+    data-deleted-toast="${t("Credential removed", "已移除凭据", "已移除憑證")}">
+    <div class="provider-auth-header">
+      <h3 class="settings-group-label">${t("API Keys", "API 密钥", "API 金鑰")}</h3>
+      <button class="provider-auth-add-btn" id="providerAuthAddBtn" type="button">${
+        renderUiIcon("add")
+      }<span>${t("Add API", "添加 API", "新增 API")}</span></button>
+    </div>
+    <div class="settings-card provider-auth-card">
+      <div class="provider-auth-list" id="providerAuthList"></div>
+      <form class="provider-auth-form" id="providerAuthForm" novalidate hidden>
+        <div class="provider-auth-grid">
+          <label class="provider-auth-field">
+            <span>${t("Provider", "服务商", "服務商")}</span>
+            <select class="field-control" id="providerAuthPreset">
+              ${
+                providerPresets.map((preset) =>
+                  `<option value="${preset.id}" data-base-url="${
+                    escapeMarkup(preset.baseUrl)
+                  }" data-needs-key="${preset.requiresApiKey}">${
+                    escapeMarkup(preset.name)
+                  }</option>`
+                ).join("")
+              }
+              <option value="custom-openai" data-custom="true" data-needs-key="true">${
+                t("Custom (OpenAI-compatible)", "自定义（OpenAI 兼容）", "自訂（OpenAI 相容）")
+              }</option>
+              <option value="custom-anthropic" data-custom="true" data-needs-key="true">${
+                t(
+                  "Custom (Anthropic-compatible)",
+                  "自定义（Anthropic 兼容）",
+                  "自訂（Anthropic 相容）",
+                )
+              }</option>
+            </select>
+          </label>
+          <label class="provider-auth-field" id="providerAuthNameField" hidden>
+            <span>${t("Name", "名称", "名稱")}</span>
+            <input class="field-control" id="providerAuthName" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="OpenRouter" />
+          </label>
+          <label class="provider-auth-field">
+            <span>${t("Base URL", "接口地址", "介面位址")}</span>
+            <input class="field-control" id="providerAuthBaseUrl" type="url" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com" required />
+          </label>
+          <label class="provider-auth-field" id="providerAuthKeyField">
+            <span>API Key</span>
+            <span class="provider-auth-key-wrap">
+              <input class="field-control" id="providerAuthKey" type="password" maxlength="16384" autocomplete="off" spellcheck="false" placeholder="${
+                t("Paste API key", "粘贴 API Key", "貼上 API Key")
+              }" />
+              <button class="provider-auth-eye" id="providerAuthKeyToggle" type="button" aria-label="${
+                t("Show or hide API key", "显示或隐藏密钥", "顯示或隱藏金鑰")
+              }" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.6"/></svg></button>
+            </span>
+          </label>
+        </div>
+        <p class="provider-auth-feedback" id="providerAuthFeedback" role="alert" hidden></p>
+        <div class="provider-auth-form-footer">
+          <label class="provider-auth-check"><input id="providerAuthActivate" type="checkbox" checked /><span>${
+            t("Set as active", "设为当前默认", "設為目前預設")
+          }</span></label>
+          <div class="provider-auth-form-actions">
+            <button class="text-button" id="providerAuthCancel" type="button">${copy.cancel}</button>
+            <button class="primary-button" id="providerAuthSave" type="submit">${
+              t("Save", "保存", "儲存")
+            }</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>`;
+
+  const models = apiKeysCard + card(
     t("Default profile", "默认主力配置", "預設主要設定"),
     row(
       t("Default chat and coding model", "默认对话与编程模型", "預設對話與程式設計模型"),
@@ -183,7 +292,7 @@ export function renderWebUiSettings(
       </div>`,
       ),
   ) + card(
-    t("Web Search & Credentials", "联网搜索与密钥", "網路搜尋與金鑰"),
+    t("Web Search", "联网搜索", "網路搜尋"),
     row(copy.webSearch, copy.webSearchDescription, toggle("searchEnabled", copy.webSearch))
       + `<div id="searchDependencies">${
         row(
@@ -210,16 +319,7 @@ export function renderWebUiSettings(
           "",
           '<input class="field-control settings-number" id="searchMax" type="number" min="1" max="20" />',
         )
-      }</div>`
-      + row(
-        t("Provider credentials", "模型凭据", "模型憑證"),
-        t(
-          "Manage provider credentials using the CoBun sign-in command.",
-          "通过 CoBun 登录命令管理模型凭据",
-          "透過 CoBun 登入指令管理模型憑證",
-        ),
-        badge("cobun login"),
-      ),
+      }</div>`,
   );
 
   const security = card(
@@ -263,12 +363,37 @@ export function renderWebUiSettings(
       + row(
         t("CoBun Browser", "CoBun Browser", "CoBun Browser"),
         t(
-          "The workbench hosts the workspace’s browser view.",
-          "工作台提供当前工作区的浏览器视图",
-          "工作臺提供目前工作區的瀏覽器檢視",
+          "The workbench hosts the workspace’s browser view with optional agent control.",
+          "工作台内置浏览器支持显式授权后由 CoBun 协同观察、输入与点击",
+          "工作臺內建瀏覽器支援明確授權後由 CoBun 協同觀察、輸入與點擊",
         ),
         badge(t("Browser workbench", "浏览器工作台", "瀏覽器工作臺")),
-      ),
+      )
+      + (desktop
+        ? row(
+          t("Keep browser sign-in", "保留网页登录状态", "保留網頁登入狀態"),
+          t(
+            "Store cookies in an isolated CoBun browser profile (separate from Safari and your workspace). Off uses a private session.",
+            "使用独立隔离档案保存网页登录态（与 Safari 和 CoBun 工作区完全隔离）；关闭则为无痕会话",
+            "使用獨立隔離檔案保存網頁登入態（與 Safari 和 CoBun 工作區完全隔離）；關閉則為無痕工作階段",
+          ),
+          toggle(
+            "browserPersistentProfile",
+            t("Keep browser sign-in", "保留网页登录状态", "保留網頁登入狀態"),
+          ),
+        )
+          + row(
+            t("Embedded browser data", "内嵌浏览器数据", "內建瀏覽器資料"),
+            t(
+              "Clear cookies, cache, and site storage saved by the embedded browser.",
+              "清除内嵌浏览器保存的 Cookie、缓存和站点本地存储",
+              "清除內建瀏覽器保存的 Cookie、快取與站點本機儲存空間",
+            ),
+            `<button type="button" class="settings-badge settings-badge-btn" id="browserClearDataBtn" data-cleared="${
+              t("Cleared", "已清除", "已清除")
+            }">${t("Clear data", "清除数据", "清除資料")}</button>`,
+          )
+        : ""),
   );
 
   const extensions = card(
@@ -287,7 +412,7 @@ export function renderWebUiSettings(
     t("Skills Directory", "Skills 目录", "Skills 目錄"),
     row(
       copy.skills,
-      `<code>~/.cobun/skills</code> · <code>.cobun/skills</code>`,
+      `<code>~/.cobun/skills</code> · <code>.cobun/skills</code> · <code>.agents/skills</code>`,
       toggle("skillsEnabled", copy.skills),
     )
       + `<div class="settings-capabilities settings-inset">
@@ -380,12 +505,25 @@ export function renderWebUiSettings(
     </div>`,
   );
 
+  const restoreLabel = t("Restore", "恢复", "還原");
+  const restoreProjectLabel = t("Restore project", "恢复项目", "還原專案");
+  const restoreChatLabel = t("Restore chat", "恢复对话", "還原對話");
+  const deleteProjectLabel = t("Remove from CoBun", "从 CoBun 移除", "從 CoBun 移除");
+  const deleteChatLabel = t("Delete chat", "删除对话", "刪除對話");
+  const confirmDeleteLabel = t("Confirm delete", "确认删除", "確認刪除");
+  const untitledLabel = t("Untitled chat", "未命名对话", "未命名對話");
+  const archived =
+    `<div class="settings-archive-list" id="projectArchiveList" data-restore-short="${restoreLabel}" data-restore-project="${restoreProjectLabel}" data-restore-chat="${restoreChatLabel}" data-delete-project="${deleteProjectLabel}" data-delete-chat="${deleteChatLabel}" data-confirm-delete="${confirmDeleteLabel}" data-untitled="${untitledLabel}"><div class="settings-archive-rows" id="archivedChatRows"></div><div class="settings-archive-rows" id="projectArchiveRows"></div><p class="settings-archive-empty" id="projectArchiveEmpty">${
+      t("No archived items.", "暂无已归档内容。", "暫無已封存項目。")
+    }</p></div>`;
+
   const panes: Record<SettingsPane, string> = {
     settingsGeneral: general,
     settingsAppearance: appearance,
     settingsModels: models,
     settingsSecurity: security,
     settingsCapabilities: extensions,
+    settingsArchived: archived,
     settingsAbout: about,
   };
 

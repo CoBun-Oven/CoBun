@@ -22,10 +22,16 @@ export function onShortcutKeydown(
   target: HTMLElement | Document,
   handle: (event: KeyboardEvent) => void,
 ): void {
+  let lastCompositionEnd = 0;
+  target.addEventListener("compositionend", () => {
+    lastCompositionEnd = Date.now();
+  });
   target.addEventListener("keydown", (event) => {
-    // Safari can end composition just before the Enter that confirms a candidate.
-    if (event instanceof KeyboardEvent && !event.isComposing && event.keyCode !== 229)
-      handle(event);
+    // Safari/WKWebView can emit compositionend immediately before the confirming Enter keydown.
+    if (!(event instanceof KeyboardEvent)) return;
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter" && Date.now() - lastCompositionEnd < 50) return;
+    handle(event);
   });
 }
 
@@ -156,6 +162,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
         noMatchingChats: '没有匹配的对话',
         noRecentTasks: '还没有对话',
         noCheckpoints: '暂无可恢复检查点。',
+        verification: '验证',
         noVerification: '暂无验证结果。',
         noAgents: '当前工作区还没有委派智能体。',
         abortAgent: '终止智能体',
@@ -324,6 +331,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
         noMatchingChats: 'No matching chats',
         noRecentTasks: 'No chats yet',
         noCheckpoints: 'No restorable checkpoints.',
+        verification: 'Verification',
         noVerification: 'No verification results.',
         noAgents: 'No delegated agents for this workspace.',
         abortAgent: 'Abort agent',
@@ -456,6 +464,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
       noMatchingChats: '沒有相符的對話',
       noRecentTasks: '尚未有對話',
       noCheckpoints: '暫無可復原檢查點。',
+      verification: '驗證',
       noVerification: '暫無驗證結果。',
       noAgents: '目前工作區尚無委派智慧體。',
       abortAgent: '終止智慧體',
@@ -586,7 +595,6 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     projectList: byId('projectList'),
     recentProjectsShell: byId('recentProjectsShell'),
     projectChatBody: byId('projectChatBody'),
-    projectChatCount: byId('projectChatCount'),
     newProjectButton: byId('newProjectButton'),
     projectDialog: byId('projectDialog'),
     projectDialogBackdrop: byId('projectDialogBackdrop'),
@@ -949,7 +957,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
       button.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = isDark ? '#151b21' : '#edf1f0';
+    if (meta) meta.content = isDark ? '#191715' : '#fcfaf7';
   }
 
   function autoSizePrompt() {
@@ -961,6 +969,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.prompt.style.overflowY = elements.prompt.scrollHeight > maxH ? 'auto' : 'hidden';
     const expandBtn = byId('composerExpandButton');
     if (expandBtn) expandBtn.hidden = !(expanded || elements.prompt.scrollHeight >= 108);
+    if (state.stickToBottom) elements.messageScroll.scrollTop = elements.messageScroll.scrollHeight;
   }
 
   function syncSidebarInteractivity() {
@@ -1107,7 +1116,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.contextFileList.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
     if (busy) closeContextPicker({ skipRestore: true });
     document.querySelectorAll(
-      '#providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input:not(#settingsSpecimenMotion), #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-startup-view]):not([data-settings-target]):not(#inspectorClose)',
+      '#providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input:not(#settingsSpecimenMotion), #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-startup-view]):not([data-settings-target]):not(#inspectorClose):not(#desktopUpdateAction)',
     ).forEach((control) => { control.disabled = busy; });
     [elements.providerSelect, elements.modelSelect, elements.permissionSelect].forEach(syncSelectControl);
     syncSearchSettings(Boolean(state.status && state.status.tools && state.status.tools.webSearch && state.status.tools.webSearch.enabled));

@@ -272,8 +272,8 @@ describe("AgentLoop Hooks System", () => {
       },
     }, dummyInteraction);
     execFileSync("git", ["init"], { cwd: workspaces.at(-1), stdio: "ignore" });
-    (loop as any).recordVerificationResult(true);
-    expect((loop as any).hasCurrentVerification()).toBe(true);
+    (loop as any).verification.record(true);
+    expect((loop as any).verification.status).toBe("passed");
 
     const result = await (loop as any).runLifecycleHooks("stop", {
       sessionId: loop.getSessionId(),
@@ -281,7 +281,7 @@ describe("AgentLoop Hooks System", () => {
     });
     expect(result.ok).toBe(false);
     expect(result.output).toContain("changed the workspace after verification");
-    expect((loop as any).hasCurrentVerification()).toBe(false);
+    expect((loop as any).verification.status).toBe("failed");
   });
 
   it.runIf(process.platform === "win32")(

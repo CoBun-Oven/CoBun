@@ -36,7 +36,12 @@ export async function runAgentToolRequest(
     );
   if (reserve) {
     ledger.reserve(reserve, config.budgetLimit);
-    publishCost(0);
+    try {
+      publishCost(0);
+    } catch (error) {
+      ledger.release(reserve);
+      throw error;
+    }
   }
   let result: ToolResult | undefined;
   try {

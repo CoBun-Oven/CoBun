@@ -60,6 +60,11 @@ export class WebUiEventStream {
     this.getActiveTurn = getActiveTurn;
   }
 
+  /** Whether at least one authenticated SSE client is currently attached. */
+  public get hasClients(): boolean {
+    return this.clients.size > 0;
+  }
+
   /** Attach this runtime's event-bus bridge. */
   public start(): void {
     if (this.state === "started") return;

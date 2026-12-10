@@ -1,6 +1,6 @@
 {
   "name": "@cobun-oven/context-engine",
-  "version": "4.2.2",
+  "version": "4.3.0",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,11 +11,11 @@
   "dependencies": {
     "@cobun-oven/shared": "workspace:*",
     "@cobun-oven/config": "workspace:*",
-    "@cobun-oven/tools": "workspace:*",
     "@cobun-oven/model-providers": "workspace:*",
     "yaml": "^2.4.5",
     "zod": "^4.6.6",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "@cobun-oven/workspace": "workspace:*"
   },
   "exports": {
     ".": {

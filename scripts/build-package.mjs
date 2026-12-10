@@ -43,6 +43,12 @@ const __dirname = _dirname(__filename);`,
   }),
 });
 writeFileSync("dist/index.d.ts", declarations[0]);
+if (cli || manifest.name === "@cobun-oven/shared") {
+  copyFileSync(
+    new URL("../packages/shared/src/processHost.mjs", import.meta.url),
+    "dist/processHost.mjs",
+  );
+}
 if (cli) {
   if (process.platform === "darwin" || process.env.COBUN_MAC_BROWSER_BUNDLE)
     buildCoBunBrowser("dist", process.env.COBUN_MAC_BROWSER_BUNDLE);

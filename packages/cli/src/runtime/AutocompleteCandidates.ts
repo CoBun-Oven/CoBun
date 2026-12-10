@@ -1,4 +1,4 @@
-import { dataPath } from "@cobun-oven/shared";
+import { publishedSymbolsPath } from "@cobun-oven/shared";
 import { existsSync, readdirSync } from "fs";
 import { homedir } from "os";
 import { dirname, join, resolve } from "path";
@@ -9,7 +9,7 @@ import {
   BUILTIN_SLASH_COMMANDS,
   buildBuiltinSlashCommandDetails,
   type SlashCommandDetail,
-} from "../commands/SlashCommandCatalog.js";
+} from "../workspace-input/SlashCommandCatalog.js";
 import {
   findMatchingPaths,
   readBoundedRegularFileAsync,
@@ -118,7 +118,7 @@ export async function getAutocompleteCandidates(
   }
 
   try {
-    const indexPath = dataPath(cwd, "symbols.json");
+    const indexPath = publishedSymbolsPath(cwd);
     if (existsSync(indexPath)) {
       const raw = await readBoundedRegularFileAsync(
         indexPath,

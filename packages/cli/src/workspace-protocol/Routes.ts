@@ -1,0 +1,30 @@
+/** The local HTTP contract shared by the workspace host and the browser client. */
+export const WORKSPACE_ROUTES = {
+  bootstrap: { method: "POST", path: "/api/bootstrap", body: "none" },
+  events: { method: "GET", path: "/api/events", body: "none" },
+  status: { method: "GET", path: "/api/status", body: "none" },
+  messages: { method: "GET", path: "/api/messages", body: "none" },
+  settings: { method: "GET", path: "/api/settings", body: "none" },
+  skills: { method: "GET", path: "/api/skills", body: "none" },
+  trace: { method: "GET", path: "/api/trace", body: "none" },
+  completions: { method: "GET", path: "/api/completions", body: "none" },
+  uploadAttachment: { method: "POST", path: "/api/attachment", body: "binary" },
+  removeAttachment: { method: "DELETE", path: "/api/attachment", body: "none" },
+  openBrowser: { method: "POST", path: "/api/browser/open", body: "json" },
+  browserPorts: { method: "GET", path: "/api/browser/ports", body: "none" },
+  browserBridgeReply: { method: "POST", path: "/api/browser/bridge-reply", body: "json" },
+  sendChat: { method: "POST", path: "/api/chat", body: "json" },
+  inputQueue: { method: "POST", path: "/api/input-queue", body: "json" },
+  startTask: { method: "POST", path: "/api/task", body: "json" },
+  saveSettings: { method: "POST", path: "/api/settings", body: "json" },
+  manageProvider: { method: "POST", path: "/api/provider", body: "json" },
+  createCapability: { method: "POST", path: "/api/capability", body: "json" },
+  changeSession: { method: "POST", path: "/api/session", body: "json" },
+  changeProject: { method: "POST", path: "/api/project", body: "json" },
+  review: { method: "POST", path: "/api/review", body: "json" },
+  controlAgent: { method: "POST", path: "/api/agent", body: "json" },
+  cancelTurn: { method: "POST", path: "/api/cancel", body: "json" },
+  decision: { method: "POST", path: "/api/approval", body: "json" },
+} as const;
+
+export type WorkspaceRoute = keyof typeof WORKSPACE_ROUTES;

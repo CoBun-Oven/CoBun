@@ -335,6 +335,10 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
       parent.textContent = ' ';
       return;
     }
+    if (!family || family === 'text' || family === 'plain' || family === 'markdown') {
+      parent.textContent = line;
+      return;
+    }
     while (cursor < line.length) {
       if (state.blockCommentEnd) {
         const end = line.indexOf(state.blockCommentEnd, cursor);
@@ -394,7 +398,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         const lower = value.toLowerCase();
         const type = codeLiterals.has(value)
           ? 'literal'
-          : keywords.has(value) || keywords.has(lower)
+          : (family === 'sql' ? keywords.has(lower) : keywords.has(value))
             ? 'keyword'
             : next.startsWith('(')
               ? 'function'
@@ -406,7 +410,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         continue;
       }
       let finish = cursor + 1;
-      while (finish < line.length && !/[A-Za-z_$\d'"#]/.test(line[finish])) {
+      while (finish < line.length && !/[A-Za-z_$\d'"#\x60<]/.test(line[finish])) {
         if (line.startsWith('//', finish) || line.startsWith('/*', finish) || line.startsWith('--', finish)) break;
         finish += 1;
       }
@@ -466,7 +470,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
   function displayToolName(name) {
     const normalized = String(name || copy.tool).trim();
     if (normalized === 'bash') return 'Shell';
-    if (normalized === 'run_tests') return language === 'en' ? 'Verification' : '验证';
+    if (normalized === 'run_tests') return language === 'en' ? 'Verification' : chinese('验证', '驗證');
     return normalized.replace(/_/g, ' ');
   }
 
@@ -720,11 +724,11 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         copyResponse.innerHTML = '<span aria-hidden="true">\u2398</span><span>' + copy.copy + '</span>';
         copyResponse.addEventListener('click', async () => {
           try {
-            await navigator.clipboard.writeText(responseText);
-            showToast(copy.copied, 'success');
-          } catch (error) {
-            showToast(String(error), 'error');
-          }
+            if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(responseText);
+            else { const a = document.createElement('textarea'); a.value = responseText; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }
+            const lbl = copyResponse.querySelector('span:last-child');
+            if (lbl) { lbl.textContent = language === 'en' ? 'Copied' : chinese('已复制', '已複製'); window.clearTimeout(copyResponse._t); copyResponse._t = window.setTimeout(() => { if (lbl.isConnected) lbl.textContent = copy.copy; }, 1400); }
+          } catch (error) { showToast(String(error), 'error'); }
         });
         const regenerateResponse = document.createElement('button');
         regenerateResponse.type = 'button';
@@ -744,6 +748,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
           }
         });
         actions.append(copyResponse, regenerateResponse);
+        if (typeof forkUi !== 'undefined') forkUi.appendMessageButton(actions, message);
         content.append(actions);
       }
     }
@@ -922,8 +927,17 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         thinking.root.classList.add('is-thinking');
         state.streaming.content.insertBefore(thinking.root, state.streaming.textBody);
         state.streaming.thinkingBody = thinking.body;
+        state.streaming.thinkingRoot = thinking.root;
+      } else if (state.streaming.thinkingRoot && !state.streaming.thinkingRoot.classList.contains('is-thinking')) {
+        state.streaming.thinkingRoot.classList.add('is-thinking');
+        if (state.streaming.thinkingBody.textContent && !state.streaming.thinkingBody.dataset.placeholder) state.streaming.thinkingBody.textContent += '\n\n';
+      }
+      if (state.streaming.thinkingBody.dataset.placeholder) {
+        delete state.streaming.thinkingBody.dataset.placeholder;
+        state.streaming.thinkingBody.textContent = '';
       }
       state.streaming.thinkingBody.textContent += state.pendingThinking;
+      state.streaming.progress.hidden = true;
       state.pendingThinking = '';
     }
     scrollToBottom(false);

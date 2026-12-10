@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startSafariWebDriver } from "../../packages/cli/src/runtime/browser/SafariWebDriver.ts";
-import { sanitizeLocalWebUiUrl } from "../../packages/cli/src/workspace-protocol.ts";
+import { sanitizeLocalWebUiUrl } from "../../packages/cli/src/workspace-protocol/ProjectHandoff.ts";
 
 const url = sanitizeLocalWebUiUrl(process.argv[2]);
 if (!url) throw new Error("Pass the authenticated loopback URL printed by pnpm webui:preview.");

@@ -10,12 +10,12 @@ import type {
 } from "../types.js";
 import {
   fetchWithRetry,
+  normalizeProviderFetchError,
   normalizeProviderStreamError,
   ProviderError,
   providerHttpError,
   readProviderErrorText,
   readProviderJsonResponse,
-  sanitizeProviderError,
   sanitizeProviderErrorText,
   zodToJsonSchema,
 } from "../utils.js";
@@ -39,7 +39,7 @@ import {
 const TokenCountSchema = z.number().int().nonnegative().max(1_000_000_000);
 const CollectionIndexSchema = z.number().int().nonnegative().max(1_000_000);
 const MAX_STREAM_FRAME_CHARS = 4 * 1024 * 1024;
-const MAX_STREAM_TOTAL_CHARS = 8 * 1024 * 1024;
+const MAX_STREAM_TOTAL_CHARS = 64 * 1024 * 1024;
 const MAX_STREAM_TOOL_CALLS = 1000;
 
 const ResponsesUsageSchema = z
@@ -1002,9 +1002,10 @@ export async function* chatWithDeepSeekResponses(
     }
   } catch (error: unknown) {
     if (error instanceof DeepSeekResponsesUnavailableError) throw error;
-    throw sanitizeProviderError(
+    throw normalizeProviderFetchError(
       error,
       [options.apiKey],
+      Boolean(input.abortSignal?.aborted),
       "DeepSeek Responses request failed.",
     );
   } finally {

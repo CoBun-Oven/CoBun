@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   AgentLoop,
   eventBus,
@@ -32,10 +31,6 @@ import {
 } from "./ModelCatalog.js";
 import { buildDoctorReport } from "../commands/doctor.js";
 import {
-  parseWebUiArgs,
-  startCoBunWebUi,
-  updateCoBunWebUiOptions,
-  type WebUiOptions,
   type WebUiSessionAction,
   type WebUiSettingsPatch,
   type WebUiImageAttachment,
@@ -45,16 +40,17 @@ import {
 import { createLocalChatOptions } from "./LocalChat.js";
 import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import { resolveWebUiPromptMode } from "./webui/WebUiPromptMode.js";
-import { openAuthenticatedWebUi } from "./webui/WebUiBrowserLauncher.js";
-import { createWebUiLaunchNotice } from "./webui/WebUiLaunchNotice.js";
-import { AgentRunStore, ProjectRegistry, SessionManager } from "@cobun-oven/session";
+import { launchWorkspaceWebUi } from "./webui/WebUiLauncher.js";
+import { AgentRunStore, SessionManager } from "@cobun-oven/session";
+import { peekWorkspaceIndexStatus } from "@cobun-oven/context-engine";
 import {
   buildInheritedChildEnvironment,
   buildSanitizedChildEnvironment,
   HIDDEN_CHILD_PROCESS_OPTIONS,
 } from "@cobun-oven/shared";
 import { RunCoordinator } from "./RunCoordinator.js";
-import { BUILTIN_SLASH_COMMANDS, buildSlashCommandHelp } from "../commands/SlashCommandCatalog.js";
+import { buildSlashCommandHelp } from "../tui/SlashCommandHelp.js";
+import { BUILTIN_SLASH_COMMANDS } from "../workspace-input/SlashCommandCatalog.js";
 import {
   getAutocompleteCandidates,
   type AutocompleteCandidates,
@@ -67,7 +63,11 @@ import { handleSessionCommand } from "./commands/SessionCommandHandler.js";
 import { ensureSessionTitle } from "./SessionTitles.js";
 import { createProviderFromConfig } from "./ProviderFactory.js";
 import { discoverProviderModels } from "./ModelDiscovery.js";
-import { handleWebUiProjectAction, PROJECT_WEB_UI_READY_MESSAGE } from "./ProjectLauncher.js";
+import {
+  applySessionLifecycleAction,
+  PROJECT_WEB_UI_READY_MESSAGE,
+  webUiProjectHandler,
+} from "./ProjectLauncher.js";
 import { handleSessionMetadataCommand } from "./commands/SessionMetadataCommandHandler.js";
 import { handleWorkspaceStateCommand } from "./commands/WorkspaceStateCommandHandler.js";
 import {
@@ -85,12 +85,12 @@ import { randomUUID } from "crypto";
 import { buildCommitDiffForModel, normalizeCommitMessage } from "./CommitSafety.js";
 import { copyTextToClipboard } from "./Clipboard.js";
 import { checkWorkflowDependencies } from "./WorkflowPreflight.js";
-import { extractReferencedWorkspaceFiles } from "./AtFileMentions.js";
+import { extractReferencedWorkspaceFiles } from "../workspace-input/AtFileMentions.js";
 import { collectWorkspaceDiff } from "./WorkspaceDiffSummary.js";
 import { exportSessionTranscript } from "./SessionTranscriptExport.js";
 
 export { getAutocompleteCandidates } from "./AutocompleteCandidates.js";
-export { BUILTIN_SLASH_COMMANDS } from "../commands/SlashCommandCatalog.js";
+export { BUILTIN_SLASH_COMMANDS } from "../workspace-input/SlashCommandCatalog.js";
 
 function stripAnsi(value: string): string {
   return value.replace(/\u001b\[[0-9;]*m/g, "");
@@ -421,54 +421,33 @@ export class CommandRouter {
       }
 
       if (command === "/webui") {
-        const isZh = config.language !== "en";
-        const { port, open, browser } = parseWebUiArgs(parts.slice(1).join(" "), process.env);
-        try {
-          const savedState = this.getLocalState();
-          const savedPort = savedState.webUiPort;
-          // Keep Safari's origin (and its chat drafts) when returning to a project.
-          const preferredPort = savedPort ?? (process.connected
-            ? 16000 + createHash("sha256").update(cwd).digest().readUInt16BE() % 32000
-            : undefined);
-          let chatOptions: WebUiOptions | undefined;
-          const openProject = (
-            action: Parameters<NonNullable<WebUiOptions["openProject"]>>[0],
-          ) => handleWebUiProjectAction(action, this.runCoordinator);
-          const switchWorkspaceMode = async (mode: "chat" | "task") => {
-            if (mode === "chat") {
-              chatOptions ??= createLocalChatOptions({
-                port,
-                allowProjects: true,
-                openProject,
-                onProjectHandoff: this.onProjectHandoff,
-                switchWorkspaceMode,
-              });
-              updateCoBunWebUiOptions(chatOptions);
-              return { ok: true };
-            }
-            updateCoBunWebUiOptions(taskOptions);
-            return { ok: true };
-          };
-          const taskOptions: WebUiOptions = {
-            cwd,
-            config,
-            loop,
-            workspaceMode: "task",
-            port,
-            preferredPort,
-            getProjects: () => new ProjectRegistry().list({ includeArchived: true }),
-            getAgentRuns: () => {
-              const store = new AgentRunStore(cwd);
-              store.initialize();
-              store.recoverInterruptedRuns();
-              return store.listRuns(12);
-            },
+        const { runCoordinator, tui } = this;
+        await launchWorkspaceWebUi({
+          cwd,
+          config,
+          loop,
+          rawArgs: parts.slice(1).join(" "),
+          readyMessageType: PROJECT_WEB_UI_READY_MESSAGE,
+          sendIpc: typeof process.send === "function"
+            ? (message) => process.send?.(message)
+            : undefined,
+          getLocalState: () => this.getLocalState(),
+          saveLocalState: (next) => this.saveLocalState(next),
+          openProjectHandler: webUiProjectHandler(runCoordinator, { cwd, config, loop, tui }),
+          onProjectHandoff: this.onProjectHandoff,
+          createChatOptions: (shared) =>
+            createLocalChatOptions({
+              ...shared,
+              onProjectHandoff: this.onProjectHandoff,
+            }),
+          taskHandlers: {
             submitPrompt: (prompt, attachments) =>
               this.submitWebPrompt(prompt, attachments, "default"),
             updateInputQueue: (action) => this.updateWebUiInputQueue(action),
             startTask: (action) => this.startWebUiTask(action),
             cancelPrompt: () => this.cancelWebPrompt(),
             updateSettings: (patch) => this.updateWebUiSettings(patch),
+            activateProvider: (providerId) => this.updateWebUiSettings({ provider: providerId }),
             updateSession: (action) => this.updateWebUiSession(action),
             updateReview: async (action) => {
               if (action.action === "rewind") {
@@ -534,68 +513,21 @@ export class CommandRouter {
                 message: "The selected agent is no longer running.",
               };
             },
-            exportTrace: (includeHistory) => loop.exportSessionTrace(includeHistory),
-            onProjectHandoff: this.onProjectHandoff,
-            openProject,
-            switchWorkspaceMode,
             getPendingApproval: () => this.webApprovalBroker.getPending(),
             respondToApproval: (decision) => this.webApprovalBroker.respond(decision),
-            invalidateSkills: () => loop.invalidateSkillsCache(),
-          };
-          const handle = await startCoBunWebUi(taskOptions);
-          if (handle.port >= 1024) {
-            const used = new Set(savedState.webUiPorts ?? []);
-            if (savedPort) used.add(savedPort);
-            const preferred = port !== undefined || !savedPort ? handle.port : savedPort;
-            if (!savedState.webUiPorts?.includes(handle.port) || savedPort !== preferred) {
-              used.add(handle.port);
-              this.saveLocalState({ webUiPort: preferred, webUiPorts: [...used] });
+          },
+          refreshProviderModels: (providerId) => {
+            void this.refreshProviderModels(providerId, { timeoutMs: 2500 });
+          },
+          showNotice: (notice) => {
+            if (this.tui?.isActive) {
+              this.tui.addSystemMessage(notice.status, false, notice.actionLink);
+            } else {
+              console.log(notice.terminalLine);
             }
-          }
-          if (typeof process.send === "function" && process.connected) {
-            try {
-              process.send({
-                type: PROJECT_WEB_UI_READY_MESSAGE,
-                url: handle.url,
-              });
-            } catch {
-              // The parent may disconnect after its startup timeout.
-            }
-          }
-          const notice = createWebUiLaunchNotice(handle.url, isZh);
-          if (this.tui?.isActive) {
-            this.tui.addSystemMessage(notice.status, false, notice.actionLink);
-          } else {
-            console.log(notice.terminalLine);
-          }
-          eventBus.emitEvent("info", {
-            message: notice.eventMessage,
-          });
-          // Model discovery is useful for the browser selectors, but the
-          // remote catalog must never delay the local server or its URL.
-          void this.refreshProviderModels(config.provider.default, {
-            timeoutMs: 2500,
-          });
-          if (open && browser) await handle.openBrowser?.();
-          else if (open && !(await openAuthenticatedWebUi(handle.url))) {
-            this.printOutput(
-              isZh
-                ? picocolors.yellow(
-                  "⚠ Safari 未能自动打开。请使用上面的工作区链接。",
-                )
-                : picocolors.yellow(
-                  "⚠ Open the workspace link above. Automatic launch requires Safari on macOS.",
-                ),
-            );
-          }
-        } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : String(error);
-          this.printOutput(
-            isZh
-              ? picocolors.red(`✖ 无法启动 CoBun Web UI: ${message}`)
-              : picocolors.red(`✖ Failed to start CoBun Web UI: ${message}`),
-          );
-        }
+          },
+          printOutput: (line) => this.printOutput(line),
+        });
         return { shouldExit: false, processed: true };
       }
 
@@ -649,6 +581,13 @@ export class CommandRouter {
         const budgetLimit = activeConfig.budgetLimit;
         const currentCost = loop.getSessionCost();
         const mode = activeConfig.permissions.mode;
+        const indexStatus = peekWorkspaceIndexStatus(cwd);
+        const indexNotice =
+          indexStatus && (indexStatus.state === "stale" || indexStatus.state === "unavailable")
+            ? picocolors.yellow(
+              `  ⚠️  ${indexStatus.degradedReason || `Workspace index is ${indexStatus.state}.`}`,
+            )
+            : undefined;
         const contextStatus = loop.getContextWindowStatus(activeModel);
         const contextPct = Math.min(
           999,
@@ -693,6 +632,7 @@ export class CommandRouter {
               picocolors.gray(budgetLimit.toFixed(2))
             }  (${costPct}%)`,
             `       ${bar}`,
+            ...(indexNotice ? ["", indexNotice] : []),
           ]
           : [
             picocolors.bold("Session Overview"),
@@ -724,6 +664,7 @@ export class CommandRouter {
               picocolors.gray(budgetLimit.toFixed(2))
             }  (${costPct}%)`,
             `       ${bar}`,
+            ...(indexNotice ? ["", indexNotice] : []),
           ];
 
         this.printOutput(statusLines.join("\n"));
@@ -2571,7 +2512,12 @@ export class CommandRouter {
         });
         this.printOutput(`✔ Switched to session: ${action.sessionId}`);
       } else if (action.action === "fork") {
-        const forked = this.loop.forkSession(action.title);
+        const forked = action.sessionId !== undefined || action.upToMessageIndex !== undefined
+          ? this.loop.forkSession(action.title, {
+            sourceSessionId: action.sessionId,
+            upToMessageIndex: action.upToMessageIndex,
+          })
+          : this.loop.forkSession(action.title);
         if (!forked) {
           return {
             ok: false,
@@ -2605,37 +2551,19 @@ export class CommandRouter {
         }
         this.printOutput(`✔ Renamed session: ${action.title}`);
       } else {
-        const activeSessionId = this.loop.getSessionId();
-        if (activeSessionId === action.sessionId) {
-          return {
-            ok: false,
-            message: "The active session cannot be archived or deleted.",
-          };
-        }
-        if (action.action === "delete") {
-          const exists = this.loop
-            .getSessions()
-            .some((session) => session.id === action.sessionId);
-          if (!exists) {
-            return {
-              ok: false,
-              message: `Session not found: ${action.sessionId}`,
-            };
-          }
-          this.loop.deleteSession(action.sessionId);
-          this.printOutput(`✔ Deleted session: ${action.sessionId}`);
-        } else {
-          const archived = action.action === "archive";
-          if (!this.loop.setSessionArchived(action.sessionId, archived)) {
-            return {
-              ok: false,
-              message: `Session not found: ${action.sessionId}`,
-            };
-          }
-          this.printOutput(
-            `✔ ${archived ? "Archived" : "Restored"} session: ${action.sessionId}`,
-          );
-        }
+        const outcome = applySessionLifecycleAction(
+          this.loop,
+          action.action,
+          action.sessionId,
+          this.currentProviderId() ?? this.config.provider.default,
+          this.loop.getModelOverride() || this.config.models.default,
+          (history, lastSessionId, lastProvider, lastModel) => {
+            this.tui.loadHistory(history as never);
+            this.saveLocalState({ lastSessionId, lastProvider, lastModel });
+          },
+        );
+        if (!outcome.ok) return outcome;
+        this.printOutput(outcome.notice);
       }
       this.tui.syncFromLoop(this.loop);
       const cachedCandidates = this.getCandidates();

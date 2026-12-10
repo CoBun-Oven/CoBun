@@ -261,6 +261,20 @@ describe("VerificationContractManager Tests", () => {
     });
   });
 
+  it("matches changed paths with a trailing globstar and a single-character wildcard", async () => {
+    execSync("git init", { cwd, stdio: "ignore" });
+    const config = path.join(cwd, ".cobun", "verification.json");
+    fs.writeFileSync(config, JSON.stringify({ allowedModifiedFiles: ["src/**", "doc?.md"] }));
+    fs.mkdirSync(path.join(cwd, "src", "deep"), { recursive: true });
+    fs.writeFileSync(path.join(cwd, "src", "deep", "index.ts"), "ok");
+    fs.writeFileSync(path.join(cwd, "doc1.md"), "ok");
+    const manager = new VerificationContractManager(cwd, "test-session", cpManager, true);
+    manager.initialize();
+    expect(await manager.runVerification()).toEqual({ success: true });
+    fs.writeFileSync(path.join(cwd, "doc12.md"), "outside");
+    expect((await manager.runVerification()).error).toContain("doc12.md");
+  });
+
   it("preserves the initial modified-file scope after a restart", async () => {
     execSync("git init", { cwd, stdio: "ignore" });
     const project = path.join(cwd, "nested-project");

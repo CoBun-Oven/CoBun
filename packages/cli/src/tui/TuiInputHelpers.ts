@@ -1,5 +1,5 @@
 import type { PromptOption } from "@cobun-oven/tui";
-import { extractTrailingAtMention } from "../runtime/AtFileMentions.js";
+import { extractTrailingAtMention } from "../workspace-input/AtFileMentions.js";
 import { stripAnsiCodes } from "./TerminalText.js";
 
 /** Returns the UTF-16 index immediately before the previous Unicode code point. */

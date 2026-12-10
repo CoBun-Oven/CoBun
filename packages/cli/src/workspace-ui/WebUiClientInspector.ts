@@ -66,7 +66,11 @@ function createInspectorController(runtime: InspectorRuntime) {
         const panel = document.getElementById(button.dataset.settingsTarget ?? "");
         if (panel) panel.hidden = !isActive;
       }
-      settingsTitle.textContent = selected.textContent?.trim() || "";
+      settingsTitle.textContent = (typeof selected.querySelector === "function"
+        ? selected.querySelector("span")?.textContent?.trim()
+        : undefined)
+        || selected.textContent?.trim()
+        || "";
       elements.inspectorContent.scrollTop = sectionScrollPositions.get(id) ?? 0;
       document.dispatchEvent(new Event("cobun:surface-change"));
       syncScrollAffordance(elements.inspectorContent);

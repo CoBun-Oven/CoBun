@@ -18,8 +18,8 @@ import { WEB_UI_CLIENT_PALETTE_SCRIPT } from "./WebUiClientPalette.js";
 import { WEB_UI_CLIENT_SELECT_SCRIPT } from "./WebUiClientSelect.js";
 import { WEB_UI_CLIENT_SESSION_SCRIPT } from "./WebUiClientSession.js";
 import { WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT } from "./WebUiClientSlashCommands.js";
-import { BUILTIN_SLASH_COMMANDS } from "../commands/SlashCommandCatalog.js";
-import { WORKSPACE_ROUTES } from "../workspace-protocol.js";
+import { BUILTIN_SLASH_COMMANDS } from "../workspace-input/SlashCommandCatalog.js";
+import { WORKSPACE_ROUTES } from "../workspace-protocol/Routes.js";
 import { WEB_UI_PROJECT_ERROR_CODES } from "../runtime/webui/WebUiContracts.js";
 
 describe("WEB_UI_CLIENT_SCRIPT", () => {
@@ -194,7 +194,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).not.toContain("projectDialogOpen");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("elements.projectList");
     expect(WEB_UI_CLIENT_SCRIPT).toContain('data-project-action="archive"');
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("projectArchiveDialog");
+    expect(WEB_UI_CLIENT_SCRIPT).not.toContain("projectArchiveDialog");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("item.available === true");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("action: 'pick'");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("const pickProjectFolder");

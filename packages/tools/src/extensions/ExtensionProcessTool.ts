@@ -1,10 +1,9 @@
-import { spawn, type ChildProcess } from "child_process";
 import { existsSync, lstatSync, realpathSync } from "fs";
 import { basename, dirname, join, resolve } from "path";
 import { z } from "zod";
 import {
   buildSanitizedChildEnvironment,
-  HIDDEN_CHILD_PROCESS_OPTIONS,
+  spawnTaskProcess,
   redactSecrets,
   resolveSafePath,
 } from "@cobun-oven/shared";
@@ -209,14 +208,12 @@ export class ExtensionProcessTool implements
     extensionId: string,
   ): Promise<ToolResult<unknown>> {
     return new Promise((resolveResult) => {
-      let child: ChildProcess;
+      let child: ReturnType<typeof spawnTaskProcess>;
       try {
-        child = spawn(file, args, {
-          ...HIDDEN_CHILD_PROCESS_OPTIONS,
+        child = spawnTaskProcess(file, args, {
+          terminateGraceMs: TERMINATION_GRACE_MS,
           cwd: this.contribution.extensionRoot,
           env: environment,
-          detached: process.platform !== "win32",
-          stdio: ["pipe", "pipe", "pipe"],
         });
       } catch (error: unknown) {
         resolveResult({

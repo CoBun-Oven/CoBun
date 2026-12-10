@@ -10,8 +10,8 @@ import {
   zodToJsonSchema,
   fetchWithRetry,
   modelFinishReasonError,
+  normalizeProviderFetchError,
   normalizeProviderStreamError,
-  isProviderError,
   mergeSafeProviderHeaders,
   providerHttpError,
   readProviderErrorText,
@@ -19,7 +19,6 @@ import {
   sanitizeProviderError,
   sanitizeProviderErrorText,
   toError,
-  ProviderError,
 } from "../utils.js";
 import { z } from "zod";
 import {
@@ -84,6 +83,22 @@ const AnthropicContentBlockSchema = z.discriminatedUnion("type", [
       type: z.literal("thinking"),
       thinking: z.string(),
       signature: z.string().optional(),
+    })
+    .passthrough(),
+  z
+    .object({
+      type: z.literal("redacted_thinking"),
+      data: z.string().optional(),
+    })
+    .passthrough(),
+  z
+    .object({
+      type: z.literal("server_tool_use"),
+    })
+    .passthrough(),
+  z
+    .object({
+      type: z.literal("web_search_tool_result"),
     })
     .passthrough(),
   z
@@ -219,7 +234,7 @@ const AnthropicStreamEventSchema = z
   })
   .passthrough();
 const MAX_STREAM_FRAME_CHARS = 4 * 1024 * 1024;
-const MAX_STREAM_TOTAL_CHARS = 8 * 1024 * 1024;
+const MAX_STREAM_TOTAL_CHARS = 64 * 1024 * 1024;
 const MAX_STREAM_TOOL_CALLS = 1000;
 
 function validateToolStopReason(
@@ -630,36 +645,22 @@ export class AnthropicCompatibleProvider implements ModelProvider {
       : undefined;
     let systemParam: AnthropicSystemBlock[] | undefined;
 
+    const cachingEnabled = this.getModelCapabilities(input.model).promptCaching;
+    const cacheTag = cachingEnabled ? { cache_control: { type: "ephemeral" as const } } : {};
     if (systemPrompt && cacheBoundary) {
       const splitIdx = systemPrompt.indexOf(cacheBoundary);
       const stablePrefix = systemPrompt.substring(0, splitIdx);
       const dynamicSuffix = systemPrompt.substring(
         splitIdx + cacheBoundary.length,
       );
-
-      systemParam = [
-        {
-          type: "text" as const,
-          text: stablePrefix,
-          cache_control: { type: "ephemeral" as const },
-        },
-        {
-          type: "text" as const,
-          text: dynamicSuffix,
-          cache_control: { type: "ephemeral" as const },
-        },
-      ];
+      const blocks: AnthropicSystemBlock[] = [];
+      if (stablePrefix) blocks.push({ type: "text" as const, text: stablePrefix, ...cacheTag });
+      if (dynamicSuffix) blocks.push({ type: "text" as const, text: dynamicSuffix, ...cacheTag });
+      if (blocks.length > 0) systemParam = blocks;
     } else if (systemPrompt) {
-      systemParam = [
-        {
-          type: "text" as const,
-          text: systemPrompt,
-          cache_control: { type: "ephemeral" as const },
-        },
-      ];
+      systemParam = [{ type: "text" as const, text: systemPrompt, ...cacheTag }];
     }
 
-    const cachingEnabled = this.getModelCapabilities(input.model).promptCaching;
     let breakpointsUsed = systemParam
       ? systemParam.filter((block) => Boolean(block.cache_control)).length
       : 0;
@@ -750,11 +751,15 @@ export class AnthropicCompatibleProvider implements ModelProvider {
           effort: this.getAdaptiveThinkingEffort(input.thinking.budgetTokens),
         };
       } else {
-        body.thinking = {
-          type: "enabled",
-          budget_tokens: input.thinking.budgetTokens || 1024,
-        };
-        body.temperature = 1.0;
+        const effectiveMax = typeof body.max_tokens === "number" ? body.max_tokens : 4096;
+        if (effectiveMax > 1024) {
+          const requested = Math.max(1024, input.thinking.budgetTokens || 1024);
+          body.thinking = {
+            type: "enabled",
+            budget_tokens: Math.min(requested, effectiveMax - 1),
+          };
+          body.temperature = 1.0;
+        }
       }
     }
     const chatController = new AbortController();
@@ -809,16 +814,9 @@ export class AnthropicCompatibleProvider implements ModelProvider {
         ),
       );
     } catch (error: unknown) {
-      const sanitized = sanitizeProviderError(error, [key]);
       yield {
         type: "error",
-        error: isProviderError(sanitized)
-          ? sanitized
-          : new ProviderError(
-            sanitized.name === "TimeoutError" ? "TIMEOUT" : "TRANSPORT",
-            sanitized.message,
-            { retryable: true, cause: sanitized },
-          ),
+        error: normalizeProviderFetchError(error, [key], Boolean(input.abortSignal?.aborted)),
       };
       return;
     }
@@ -934,14 +932,24 @@ export class AnthropicCompatibleProvider implements ModelProvider {
           };
         }
       }
+      const uncachedInput = data.usage?.input_tokens ?? 0;
+      const nonStreamOut = data.usage?.output_tokens ?? 0;
+      const nonStreamCacheRead = data.usage?.cache_read_input_tokens ?? 0;
+      const nonStreamCacheWrite = data.usage?.cache_creation_input_tokens ?? 0;
+      const normalizedInput = deepSeekSemantics
+        ? uncachedInput
+        : uncachedInput + nonStreamCacheRead + nonStreamCacheWrite;
       yield {
         type: "usage",
         usage: {
-          inputTokens: data.usage?.input_tokens ?? 0,
-          outputTokens: data.usage?.output_tokens ?? 0,
-          cacheReadTokens: data.usage?.cache_read_input_tokens ?? 0,
-          cacheMissTokens: data.usage?.cache_creation_input_tokens ?? 0,
-          totalTokens: (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0),
+          inputTokens: normalizedInput,
+          outputTokens: nonStreamOut,
+          cacheReadTokens: nonStreamCacheRead,
+          cacheWriteTokens: nonStreamCacheWrite,
+          cacheMissTokens: deepSeekSemantics
+            ? Math.max(0, uncachedInput - nonStreamCacheRead - nonStreamCacheWrite)
+            : uncachedInput,
+          totalTokens: normalizedInput + nonStreamOut,
         },
       };
       const finishError = !data.stop_reason
@@ -976,12 +984,18 @@ export class AnthropicCompatibleProvider implements ModelProvider {
     const sseParser = deepSeekSemantics ? new ProviderSseParser() : undefined;
     const streamingTools = new Map<
       number,
-      { id: string; name: string; arguments: string }
+      {
+        id: string;
+        name: string;
+        arguments: string;
+        initialInput: Record<string, unknown>;
+        sawJsonDelta: boolean;
+      }
     >();
     let inputTokens = 0;
     let outputTokens = 0;
     let cacheReadTokens = 0;
-    let cacheMissTokens = 0;
+    let cacheWriteTokens = 0;
     let stopReason: string | null = null;
     let streamComplete = false;
     let emittedToolCalls = 0;
@@ -1094,7 +1108,7 @@ export class AnthropicCompatibleProvider implements ModelProvider {
                 inputTokens = parsed.message.usage.input_tokens || 0;
                 outputTokens = parsed.message.usage.output_tokens || 0;
                 cacheReadTokens = parsed.message.usage.cache_read_input_tokens || 0;
-                cacheMissTokens = parsed.message.usage.cache_creation_input_tokens || 0;
+                cacheWriteTokens = parsed.message.usage.cache_creation_input_tokens || 0;
               }
             } else if (parsed.type === "content_block_start") {
               const idx = parsed.index;
@@ -1117,6 +1131,8 @@ export class AnthropicCompatibleProvider implements ModelProvider {
                   id: block.id,
                   name: block.name,
                   arguments: "",
+                  initialInput: block.input,
+                  sawJsonDelta: false,
                 });
               }
             } else if (parsed.type === "content_block_delta") {
@@ -1139,11 +1155,12 @@ export class AnthropicCompatibleProvider implements ModelProvider {
                 };
               } else if (
                 delta?.type === "input_json_delta"
-                && delta.partial_json
+                && typeof delta.partial_json === "string"
                 && idx !== undefined
               ) {
                 const tool = streamingTools.get(idx);
-                if (tool) {
+                if (tool && delta.partial_json.length > 0) {
+                  tool.sawJsonDelta = true;
                   tool.arguments += delta.partial_json;
                   if (tool.arguments.length > MAX_TOOL_ARGUMENT_CHARS) {
                     throw new Error(
@@ -1156,6 +1173,9 @@ export class AnthropicCompatibleProvider implements ModelProvider {
               const idx = parsed.index;
               const tool = idx === undefined ? undefined : streamingTools.get(idx);
               if (tool && idx !== undefined) {
+                if (!tool.sawJsonDelta && tool.arguments === "") {
+                  tool.arguments = JSON.stringify(tool.initialInput ?? {});
+                }
                 if (!deepSeekSemantics)
                   parseJsonObjectToolArguments(tool.arguments, {
                     oversized: "Anthropic-compatible tool arguments exceed the safe size limit.",
@@ -1187,6 +1207,15 @@ export class AnthropicCompatibleProvider implements ModelProvider {
                 stopReason = parsed.delta.stop_reason;
               }
               if (parsed.usage) {
+                if (typeof parsed.usage.input_tokens === "number") {
+                  inputTokens = parsed.usage.input_tokens;
+                }
+                if (typeof parsed.usage.cache_read_input_tokens === "number") {
+                  cacheReadTokens = parsed.usage.cache_read_input_tokens;
+                }
+                if (typeof parsed.usage.cache_creation_input_tokens === "number") {
+                  cacheWriteTokens = parsed.usage.cache_creation_input_tokens;
+                }
                 outputTokens = parsed.usage.output_tokens || outputTokens;
               }
             } else if (parsed.type === "message_stop") {
@@ -1255,14 +1284,20 @@ export class AnthropicCompatibleProvider implements ModelProvider {
           yield { type: "tool_call", toolCall };
       }
 
+      const totalInputTokens = deepSeekSemantics
+        ? inputTokens
+        : inputTokens + cacheReadTokens + cacheWriteTokens;
       yield {
         type: "usage",
         usage: {
-          inputTokens,
+          inputTokens: totalInputTokens,
           outputTokens,
           cacheReadTokens,
-          cacheMissTokens,
-          totalTokens: inputTokens + outputTokens,
+          cacheWriteTokens,
+          cacheMissTokens: deepSeekSemantics
+            ? Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens)
+            : inputTokens,
+          totalTokens: totalInputTokens + outputTokens,
         },
       };
       if (finishError) {

@@ -2,13 +2,7 @@
 export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapabilityError() {
     elements.capabilityFormError.hidden = true;
     elements.capabilityFormError.textContent = '';
-    [
-      elements.capabilityName,
-      elements.capabilityDescription,
-      elements.capabilityInstructions,
-      elements.capabilitySkills,
-      elements.capabilityStages,
-    ].forEach((field) => {
+    [elements.capabilityName, elements.capabilityDescription, elements.capabilityInstructions, elements.capabilitySkills, elements.capabilityStages].forEach((field) => {
       field.removeAttribute('aria-invalid');
       field.removeAttribute('aria-describedby');
     });
@@ -60,12 +54,14 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
 
   function syncCapabilityCreator() {
     const pending = Boolean(state.capabilityPending);
+    const chatMode = document.body.dataset.mode === 'chat';
     elements.capabilityCreator.setAttribute('aria-busy', String(pending));
-    elements.addCapabilityButton.disabled = state.busy || pending;
+    elements.addCapabilityButton.disabled = state.busy || pending || chatMode;
+    elements.addCapabilityButton.title = chatMode ? stageCopy('Open a project in Task mode to add Skills or workflows.', '请先在任务模式下打开项目，再添加 Skill 或工作流。', '請先在任務模式下開啟專案，再新增 Skill 或工作流程。') : '';
     elements.capabilityCreator.querySelectorAll('input, textarea, select, button').forEach((control) => {
-      control.disabled = state.busy || pending;
+      control.disabled = state.busy || pending || chatMode;
     });
-    elements.formatCapabilityStages.disabled = state.busy || pending || !elements.capabilityStages.value.trim();
+    elements.formatCapabilityStages.disabled = state.busy || pending || chatMode || !elements.capabilityStages.value.trim();
   }
 
   function workflowDependencyMessage(workflow) {
@@ -175,6 +171,7 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
       toggle.className = 'switch';
       const input = document.createElement('input');
       input.type = 'checkbox';
+      input.setAttribute('role', 'switch');
       input.checked = !skill.disabled;
       input.setAttribute('aria-label', (skill.displayName || skill.name) + ': ' + (language !== 'en' ? chinese('启用', '啟用') : 'enabled'));
       input.addEventListener('change', () => {
@@ -312,8 +309,10 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
     const anchor = document.createElement('a');
     anchor.href = href;
     anchor.download = 'cobun-capabilities.json';
+    document.body.append(anchor);
     anchor.click();
-    URL.revokeObjectURL(href);
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(href), 1000);
     showToast(copy.catalogExported, 'success');
   }
 

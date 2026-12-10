@@ -1,18 +1,40 @@
-import { basename, join } from "path";
-import { getGitBranch, resolveSafePath } from "@cobun-oven/shared";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { basename, dirname, join, resolve } from "node:path";
+import { indexCacheRoot, publishedIndexDirectory, resolveSafePath } from "@cobun-oven/shared";
 
-/** Returns a branch-isolated CoBun cache path for the current workspace. */
+const scope = new AsyncLocalStorage<{ cwd: string; directory: string; writable: boolean }>();
+
+/** Pin all index files in this operation to the same directory, including across awaits. */
+export function withIndexDirectory<T>(
+  cwd: string,
+  directory: string,
+  run: () => T,
+  writable = false,
+): T {
+  return scope.run({ cwd: resolve(cwd), directory, writable }, run);
+}
+
+/** Resolve a cache file against the pinned generation or the latest published snapshot. */
 export function getCoBunCachePath(cwd: string, fileName: string): string {
-  if (
-    basename(fileName) !== fileName
-    || fileName === "."
-    || fileName === ".."
-  ) {
+  if (!fileName || basename(fileName) !== fileName || fileName === "." || fileName === "..")
     throw new Error(`Invalid CoBun cache file name: "${fileName}"`);
-  }
-  const branchName = getGitBranch(cwd);
-  const relativePath = branchName
-    ? join(".cobun", "branches", branchName, fileName)
-    : join(".cobun", fileName);
-  return resolveSafePath(cwd, relativePath);
+  const pinned = scope.getStore();
+  const dir = pinned?.cwd === resolve(cwd)
+    ? pinned.directory
+    : publishedIndexDirectory(indexCacheRoot(cwd));
+  return resolveSafePath(cwd, join(dir, fileName));
+}
+
+/** Only the publisher may mutate a managed snapshot. Standalone flat stores remain writable. */
+export function assertWritableIndexFile(cwd: string, file: string): void {
+  const pinned = scope.getStore();
+  if (
+    pinned?.cwd === resolve(cwd) && resolve(pinned.directory) === resolve(dirname(file))
+    && pinned.writable
+  ) return;
+  if (
+    basename(dirname(dirname(file))) === "index-generations"
+    && /^index-[0-9a-f-]{36}$/.test(basename(dirname(file)))
+  )
+    throw new Error("Published index snapshots are read-only. Refresh through SymbolIndexer.");
 }

@@ -1,12 +1,12 @@
 import { afterAll, describe, it, expect } from "../../../scripts/testing/support.mjs";
-import { JSVectorStore, Document } from "./VectorStore.js";
-import { BM25Store, tokenize } from "./BM25.js";
-import { HybridSearch } from "./HybridSearch.js";
-import { ASTChunker } from "./ASTChunker.js";
+import { JSVectorStore, Document } from "./retrieval/VectorStore.js";
+import { BM25Store, tokenize } from "./retrieval/BM25.js";
+import { HybridSearch } from "./retrieval/HybridSearch.js";
+import { ASTChunker } from "./indexing/ASTChunker.js";
 import { join } from "path";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { ReferencesRetriever } from "./ReferencesRetriever.js";
+import { ReferencesRetriever } from "./retrieval/ReferencesRetriever.js";
 import { getCoBunCachePath } from "./cachePaths.js";
 
 describe("RAG Core Engine Tests", () => {
@@ -277,7 +277,7 @@ export function exec() {
         "utf8",
       );
 
-      const { ReferencesRetriever } = await import("./ReferencesRetriever.js");
+      const { ReferencesRetriever } = await import("./retrieval/ReferencesRetriever.js");
       const retriever = new ReferencesRetriever(tempCwd);
       const output = await retriever.getReferencesContext(["myTestSymbol"]);
 
@@ -330,7 +330,7 @@ const a = new List<string>();
         "utf8",
       );
 
-      const { ReferencesRetriever } = await import("./ReferencesRetriever.js");
+      const { ReferencesRetriever } = await import("./retrieval/ReferencesRetriever.js");
       const retriever = new ReferencesRetriever(tempCwd);
 
       // Symbol names containing regex special characters
@@ -383,7 +383,8 @@ const a = new List<string>();
       const storeB = new JSVectorStore(storePath, "model-B");
       await storeB.load();
 
-      // Mismatch should have wiped the DB
+      // A mismatched reader leaves the reusable cache for model A intact.
+      expect(fs.readFileSync(dbFile, "utf8")).toBe(raw);
       const searchRes = await storeB.search([1.0, 0.0, 0.0], 2);
       expect(searchRes.length).toBe(0);
 

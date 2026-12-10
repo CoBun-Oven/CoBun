@@ -57,7 +57,16 @@ describe("ProjectBackup", () => {
       join(source, ".cobun", ".restore-interrupted", "previous.json"),
       "recovery-only",
     );
-    for (const file of ["secrets.json", "secrets.json.bak", "master.key", "embedding_cache.json"]) {
+    mkdirSync(join(source, ".cobun", "index-generations"));
+    writeFileSync(join(source, ".cobun", "index-generations", "fixture"), "generated");
+    for (const file of [
+      "index-current",
+      "index-writer.sqlite",
+      "secrets.json",
+      "secrets.json.bak",
+      "master.key",
+      "embedding_cache.json",
+    ]) {
       writeFileSync(join(source, ".cobun", file), "fixture contents");
     }
     mkdirSync(join(source, ".cobun", "sessions", ".ownership"));

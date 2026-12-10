@@ -10,9 +10,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { ConfigLoader } from "./ConfigLoader.js";
-import { CredentialsManager } from "./Credentials.js";
-import { hashExtensionDirectory } from "./InstalledExtensions.js";
-import { ProviderProfileStore } from "./ProviderProfiles.js";
+import { CredentialsManager } from "./credentials/Credentials.js";
+import { hashExtensionDirectory } from "./extensions/InstalledExtensions.js";
+import { ProviderProfileStore } from "./credentials/ProviderProfiles.js";
 import { redactConfigForDisplay } from "./redactConfig.js";
 import { ConfigSchema, McpServerConfigSchema } from "./schema.js";
 

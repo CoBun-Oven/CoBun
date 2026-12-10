@@ -1,7 +1,14 @@
-import { WORKSPACE_ROUTES, projectPathKey } from "../workspace-protocol.js";
+import { bindWorkspacePanels } from "./bootstrap/WorkspacePanels.js";
+import { PROVIDER_AUTH_PRESETS } from "../workspace-protocol/ProviderAuth.js";
+import { WORKSPACE_ROUTES } from "../workspace-protocol/Routes.js";
+import { projectPathKey } from "../workspace-protocol/ProjectHandoff.js";
 import { bindProjectArchive } from "./WebUiProjectArchive.js";
-import { WEB_UI_CLIENT_BROWSER_SCRIPT } from "./WebUiClientBrowser.js";
+import { createPinnedSidebar } from "./WebUiPinnedSidebar.js";
+import { createProviderAuthController } from "./WebUiClientProviderAuth.js";
+import { createForkUi } from "./WebUiForkUi.js";
+import { WEB_UI_CLIENT_BROWSER_SCRIPT } from "./browser-preview/BrowserController.js";
 import {
+  bindSidebarTooltips,
   bindWorkspaceLocation,
   createNavigationRows,
   projectFolderHints,
@@ -53,8 +60,9 @@ export const WEB_UI_CLIENT_SCRIPT = [
   `const workspaceRoutes = ${JSON.stringify(WORKSPACE_ROUTES)};`,
   `const onShortcutKeydown = ${onShortcutKeydown.toString()};`,
   `document.addEventListener("mousedown", ${focusActivatedButton.toString()});`,
+  `document.documentElement.dataset.inputMode = "pointer";`,
   `document.addEventListener("pointerdown", () => { document.documentElement.dataset.inputMode = "pointer"; }, true);`,
-  `document.addEventListener("keydown", (event) => { if (!event.altKey && event.key !== "Shift" && event.key !== "Control" && event.key !== "Meta") document.documentElement.dataset.inputMode = "keyboard"; }, true);`,
+  `document.addEventListener("keydown", (event) => { if (event.metaKey || event.ctrlKey) return; if (event.key === "Tab") { document.documentElement.dataset.inputMode = "keyboard"; return; } if (event.altKey) return; if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return; const target = event.target instanceof Element ? event.target : null; if (target && target.closest("input, textarea, [contenteditable]")) return; document.documentElement.dataset.inputMode = "keyboard"; }, true);`,
   WEB_UI_CLIENT_FOUNDATION_SCRIPT,
   WEB_UI_CLIENT_DRAFTS_SCRIPT,
   WEB_UI_CLIENT_WORKBENCH_SCRIPT,
@@ -74,19 +82,16 @@ export const WEB_UI_CLIENT_SCRIPT = [
   `const projectFolderHints = ${projectFolderHints.toString()};`,
   `const projectPathKey = ${projectPathKey.toString()};`,
   `const reconcileNavigation = (${createNavigationRows.toString()})();`,
-  `const projectArchive = (${bindProjectArchive.toString()})(
-    (action, projectId) => api('changeProject', { json: { action, projectId } }), {
-      ready: () => state.ready && !state.busy && !state.sessionChanging && !state.projectLaunchPending,
-      pending: value => { state.projectLaunchPending = value; updateSendButtonState(); },
-      reload: () => loadStatus(),
-      success: () => {},
-      error: message => showToast(message, 'error'),
-    });`,
+  `const { projectArchive, pinnedSidebar, providerAuth, forkUi } = (${bindWorkspacePanels.toString()})(
+    { state, getLanguage: () => language, api, loadStatus, loadSettingsCatalog, updateSendButtonState, updateSession, showToast, projectPathKey, workspaceName },
+    { archive: ${bindProjectArchive.toString()}, sidebar: ${createPinnedSidebar.toString()}, provider: ${createProviderAuthController.toString()}, fork: ${createForkUi.toString()} },
+    ${JSON.stringify(PROVIDER_AUTH_PRESETS)}
+  );`,
   WEB_UI_CLIENT_SESSION_SCRIPT,
   WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT,
   WEB_UI_CLIENT_PALETTE_SCRIPT,
   WEB_UI_CLIENT_AUTHENTICATION_SCRIPT,
-  `(${bindWorkspaceLocation.toString()})(byId('workspaceLocation'));`,
+  `const bindHoverCard = (${bindWorkspaceLocation.toString()}); const wl = byId('workspaceLocation'); if (wl) bindHoverCard(wl); const rs = byId('runtimeStatus'); if (rs) bindHoverCard(rs); (${bindSidebarTooltips.toString()})(byId('sidebar'));`,
   WEB_UI_CLIENT_BROWSER_SCRIPT,
   WEB_UI_CLIENT_SPECIMENS_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT,

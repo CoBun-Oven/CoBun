@@ -12,7 +12,7 @@ import {
   type McpOAuthTokenStore,
 } from "./StreamableHttpMCPClient.js";
 import { CredentialsManager } from "@cobun-oven/config";
-import { createMcpTokenStore, mcpRefreshTokenKey } from "./McpTokenStore.js";
+import { createMcpTokenStore, mcpRefreshTokenKey } from "./auth/McpTokenStore.js";
 
 describe("StreamableHttpMCPClient", () => {
   let server: Server | undefined;
@@ -889,5 +889,109 @@ describe("StreamableHttpMCPClient", () => {
     expect(getSecret).toHaveBeenCalledTimes(1);
     expect(storeSecret).not.toHaveBeenCalled();
     expect(deleteSecret).not.toHaveBeenCalled();
+  });
+
+  it("joins multi-line SSE data blocks and omits params from JSON-RPC server responses", async () => {
+    const receivedPayloads: Array<Record<string, unknown>> = [];
+    const sseServer = createServer((request, response) => {
+      if (request.method === "DELETE") {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const message = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
+          string,
+          unknown
+        >;
+        receivedPayloads.push(message);
+        if (!("method" in message)) {
+          response.writeHead(202);
+          response.end();
+          return;
+        }
+        if (message.method === "initialize") {
+          response.writeHead(200, {
+            "Content-Type": "application/json",
+            "Mcp-Session-Id": "multiline-session",
+          });
+          response.end(JSON.stringify({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: {
+              protocolVersion: "2025-03-26",
+              capabilities: { tools: {} },
+              serverInfo: { name: "sse-test", version: "1.0.0" },
+            },
+          }));
+          return;
+        }
+        if (message.method === "notifications/initialized") {
+          response.writeHead(202);
+          response.end();
+          return;
+        }
+        if (message.method === "tools/list") {
+          const serverReq = JSON.stringify(
+            {
+              jsonrpc: "2.0",
+              id: 91,
+              method: "roots/list",
+              params: {},
+            },
+            null,
+            2,
+          );
+          const reply = JSON.stringify(
+            {
+              jsonrpc: "2.0",
+              id: message.id,
+              result: {
+                tools: [{ name: "ping", description: "Ping", inputSchema: { type: "object" } }],
+              },
+            },
+            null,
+            2,
+          );
+          const toEvent = (json: string) =>
+            json.split("\n").map((line) => `data: ${line}`).join("\n");
+          response.writeHead(200, { "Content-Type": "text/event-stream" });
+          response.end(`${toEvent(serverReq)}\n\n${toEvent(reply)}\n\n`);
+          return;
+        }
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32601, message: "Method not found" },
+        }));
+      });
+    });
+    await new Promise<void>((resolve) => sseServer.listen(0, "127.0.0.1", resolve));
+    const addr = sseServer.address();
+    if (!addr || typeof addr === "string") throw new Error("No port");
+    const client = new StreamableHttpMCPClient("sse-test", `http://127.0.0.1:${addr.port}`, {
+      interactions: {
+        onRootsList: async () => ({ roots: [{ uri: "file:///workspace", name: "workspace" }] }),
+      },
+    });
+    try {
+      const tools = await client.start();
+      expect(tools.map((tool) => tool.name)).toEqual(["ping"]);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const serverReply = receivedPayloads.find((payload) => payload.id === 91);
+      expect(serverReply).toBeDefined();
+      expect("params" in (serverReply ?? {})).toBe(false);
+      expect(serverReply).toMatchObject({
+        jsonrpc: "2.0",
+        id: 91,
+        result: { roots: [{ uri: "file:///workspace", name: "workspace" }] },
+      });
+    } finally {
+      await client.stop();
+      await new Promise<void>((resolve) => sseServer.close(() => resolve()));
+    }
   });
 });

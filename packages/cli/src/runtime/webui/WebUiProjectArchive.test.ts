@@ -39,6 +39,12 @@ describe("project and chat archive", () => {
       new ProjectRegistry(registryRoot).register(cwd);
       expect(status().session.recent).toHaveLength(0);
       expect(status().session.archived.map(s => s.id).sort()).toEqual([active.id, older.id].sort());
+      const archivedProject = status().projects.find(p => p.id === id) as
+        | { archivedChats?: Array<{ id: string }> }
+        | undefined;
+      expect(archivedProject?.archivedChats?.map(c => c.id).sort()).toEqual(
+        [active.id, older.id].sort(),
+      );
       expect(archiveBlocksRequest("sendChat", options)).toBe(true);
       expect(archiveBlocksRequest("changeProject", options)).toBe(false);
       expect((await change("restore")).ok).toBe(true);
@@ -51,12 +57,276 @@ describe("project and chat archive", () => {
     }
   });
 
-  it("provides a cancel-first, named confirmation in each interface language", () => {
+  it("restores a single chat from an archived project while keeping sibling chats archived", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-single-chat-restore-"));
+    try {
+      const currentCwd = join(root, "current");
+      const otherCwd = join(root, "other");
+      mkdirSync(currentCwd);
+      mkdirSync(otherCwd);
+      const registryRoot = join(root, "registry");
+      const registry = new ProjectRegistry(registryRoot);
+      registry.register(currentCwd);
+      const other = registry.register(otherCwd);
+      const store = new SessionStore(otherCwd, DEFAULT_CONFIG.session.path);
+      const first = store.createSession("test", "test");
+      const second = store.createSession("test", "test");
+      const coordinator = new RunCoordinator();
+
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "archive", projectId: other.id },
+          coordinator,
+          registry,
+        )).ok,
+      ).toBe(true);
+
+      const restoreOne = await handleWebUiProjectAction(
+        { action: "restore-chat", projectId: other.id, sessionId: second.id },
+        coordinator,
+        registry,
+        { cwd: currentCwd, sessionRootPath: DEFAULT_CONFIG.session.path },
+      );
+      expect(restoreOne.ok).toBe(true);
+
+      const reloaded = registry.list({ includeArchived: true }).find((p) => p.id === other.id);
+      expect(reloaded?.archivedAt).toBeUndefined();
+      expect(store.getSession(second.id)?.archivedAt).toBeUndefined();
+      expect(store.getSession(first.id)?.archivedAt).toBeTruthy();
+
+      const statusAfterOne = collectWebUiStatus(
+        {
+          cwd: currentCwd,
+          port: 0,
+          config: DEFAULT_CONFIG,
+          getProjects: () => new ProjectRegistry(registryRoot).list({ includeArchived: true }),
+          loop: { getSessionId: () => "", getSessions: () => [] },
+        },
+        undefined,
+      );
+      const otherInStatus = statusAfterOne.projects.find((p) => p.id === other.id) as
+        | { archivedChats?: Array<{ id: string }> }
+        | undefined;
+      expect(otherInStatus?.archivedChats?.map((c) => c.id)).toEqual([first.id]);
+
+      const restoreRemaining = await handleWebUiProjectAction(
+        { action: "restore-chat", projectId: other.id, sessionId: first.id },
+        coordinator,
+        registry,
+        { cwd: currentCwd, sessionRootPath: DEFAULT_CONFIG.session.path },
+      );
+      expect(restoreRemaining.ok).toBe(true);
+      expect(store.getSession(first.id)?.archivedAt).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("pins and unpins projects (with recent chat previews) and unpins cross-project chats", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-project-pin-"));
+    try {
+      const currentCwd = join(root, "current");
+      const otherCwd = join(root, "other");
+      mkdirSync(currentCwd);
+      mkdirSync(otherCwd);
+      const registryRoot = join(root, "registry");
+      const registry = new ProjectRegistry(registryRoot);
+      registry.register(currentCwd);
+      const other = registry.register(otherCwd);
+      const store = new SessionStore(otherCwd, DEFAULT_CONFIG.session.path);
+      const chat = store.createSession("test", "test");
+      const coordinator = new RunCoordinator();
+
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "pin", projectId: other.id },
+          coordinator,
+          registry,
+        )).ok,
+      ).toBe(true);
+      const readStatus = () =>
+        collectWebUiStatus(
+          {
+            cwd: currentCwd,
+            port: 0,
+            config: DEFAULT_CONFIG,
+            getProjects: () => new ProjectRegistry(registryRoot).list({ includeArchived: true }),
+            loop: { getSessionId: () => "", getSessions: () => [] },
+          },
+          undefined,
+        );
+      const pinnedEntry = readStatus().projects.find((p) => p.id === other.id) as
+        | { pinnedAt?: string; recentChats?: Array<{ id: string }> }
+        | undefined;
+      expect(pinnedEntry?.pinnedAt).toBeTruthy();
+      expect(pinnedEntry?.recentChats?.map((c) => c.id)).toEqual([chat.id]);
+
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "unpin", projectId: other.id },
+          coordinator,
+          registry,
+        )).ok,
+      ).toBe(true);
+      store.updateSession({ ...chat, pinnedAt: new Date().toISOString() });
+      const withPinnedChat = readStatus().projects.find((p) => p.id === other.id) as
+        | { pinnedAt?: string; pinnedChats?: Array<{ id: string }> }
+        | undefined;
+      expect(withPinnedChat?.pinnedAt).toBeUndefined();
+      expect(withPinnedChat?.pinnedChats?.map((c) => c.id)).toEqual([chat.id]);
+
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "unpin-chat", projectId: other.id, sessionId: chat.id },
+          coordinator,
+          registry,
+          { cwd: currentCwd, sessionRootPath: DEFAULT_CONFIG.session.path },
+        )).ok,
+      ).toBe(true);
+      expect(store.getSession(chat.id)?.pinnedAt).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("deletes an archived chat or removes an archived project entry without touching source files", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-archive-delete-"));
+    try {
+      const currentCwd = join(root, "current");
+      const otherCwd = join(root, "other");
+      mkdirSync(currentCwd);
+      mkdirSync(otherCwd);
+      writeFileSync(join(otherCwd, "keep.txt"), "safe");
+      const registryRoot = join(root, "registry");
+      const registry = new ProjectRegistry(registryRoot);
+      registry.register(currentCwd);
+      const other = registry.register(otherCwd);
+      const store = new SessionStore(otherCwd, DEFAULT_CONFIG.session.path);
+      const first = store.createSession("test", "test");
+      const second = store.createSession("test", "test");
+      const coordinator = new RunCoordinator();
+
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "archive", projectId: other.id },
+          coordinator,
+          registry,
+        )).ok,
+      ).toBe(true);
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "delete-chat", projectId: other.id, sessionId: first.id },
+          coordinator,
+          registry,
+          { cwd: currentCwd, sessionRootPath: DEFAULT_CONFIG.session.path },
+        )).ok,
+      ).toBe(true);
+      expect(store.getSession(first.id)).toBeUndefined();
+      expect(store.getSession(second.id)?.id).toBe(second.id);
+
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "delete", projectId: other.id },
+          coordinator,
+          registry,
+          { cwd: currentCwd, sessionRootPath: DEFAULT_CONFIG.session.path },
+        )).ok,
+      ).toBe(true);
+      expect(registry.list({ includeArchived: true }).find((p) => p.id === other.id))
+        .toBeUndefined();
+      expect(store.getSession(second.id)).toBeUndefined();
+      expect(readFileSync(join(otherCwd, "keep.txt"), "utf8")).toBe("safe");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("uses instant reversible archive controls without a modal dialog or native title tooltip", () => {
     for (const language of ["en", "zh", "zh-TW"] as const) {
-      const { dialog } = projectArchiveMarkup(language);
-      expect(dialog).toContain('value="cancel" autofocus');
-      expect(dialog).toContain('id="projectArchivePath"');
-      expect(dialog).toContain('id="projectArchiveScope"');
+      const { currentAction, landing, dialog } = projectArchiveMarkup(language);
+      expect(dialog).toBe("");
+      expect(currentAction).not.toContain(" title=");
+      expect(currentAction).toContain('id="archiveCurrentProject"');
+      expect(landing).toContain('id="restoreCurrentProject"');
+    }
+  });
+
+  it("clears pinnedAt on archive, deletes active session on archived project removal, and never spawns a ghost chat when deleting the last archived chat", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-archive-edge-"));
+    try {
+      const cwd = join(root, "active-proj");
+      mkdirSync(cwd);
+      const registryRoot = join(root, "registry");
+      const registry = new ProjectRegistry(registryRoot);
+      const record = registry.register(cwd);
+      const coordinator = new RunCoordinator();
+
+      // 1. Pinning then archiving clears pinnedAt.
+      expect(registry.pin(record.id)).toBe(true);
+      expect(registry.list({ includeArchived: true }).find(p => p.id === record.id)?.pinnedAt)
+        .toBeTruthy();
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "archive", projectId: record.id },
+          coordinator,
+          registry,
+        )).ok,
+      ).toBe(true);
+      const archived = registry.list({ includeArchived: true }).find(p => p.id === record.id);
+      expect(archived?.archivedAt).toBeTruthy();
+      expect(archived?.pinnedAt).toBeUndefined();
+
+      // 2. Deleting the last chat inside an archived current project never calls startNewSession.
+      const store = new SessionStore(cwd, DEFAULT_CONFIG.session.path);
+      const onlyChat = store.createSession("test", "test");
+      let activeId: string | undefined = onlyChat.id;
+      let startNewCalls = 0;
+      const loop = {
+        getSessionId: () => activeId ?? "",
+        getSessions: () => store.listSessions(),
+        getHistory: () => [],
+        resumeSession: (id: string) => {
+          activeId = id;
+          return true;
+        },
+        startNewSession: () => {
+          startNewCalls += 1;
+          const created = store.createSession("test", "test");
+          activeId = created.id;
+          return created.id;
+        },
+        deleteSession: (id: string) => {
+          if (activeId === id) activeId = undefined;
+          store.deleteSession(id);
+        },
+        setSessionArchived: () => true,
+      };
+      const delLast = await handleWebUiProjectAction(
+        { action: "delete-chat", projectId: record.id, sessionId: onlyChat.id },
+        coordinator,
+        registry,
+        { cwd, sessionRootPath: DEFAULT_CONFIG.session.path, loop },
+      );
+      expect(delLast.ok).toBe(true);
+      expect(startNewCalls).toBe(0);
+      expect(store.listSessions()).toHaveLength(0);
+
+      // 3. Deleting the archived current project removes ALL sessions including activeId.
+      const recreated = store.createSession("test", "test");
+      activeId = recreated.id;
+      const delProj = await handleWebUiProjectAction(
+        { action: "delete", projectId: record.id },
+        coordinator,
+        registry,
+        { cwd, sessionRootPath: DEFAULT_CONFIG.session.path, loop },
+      );
+      expect(delProj.ok).toBe(true);
+      expect(store.listSessions()).toHaveLength(0);
+      expect(activeId).toBeUndefined();
+      expect(registry.list({ includeArchived: true }).find(p => p.id === record.id))
+        .toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

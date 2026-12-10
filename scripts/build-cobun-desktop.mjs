@@ -21,10 +21,21 @@ export function buildDesktopApp(app, runtime) {
   }
   writeFileSync(resolve(resources, "runtime.json"), JSON.stringify(runtime));
   copyFileSync(resolve(source, "launch.mjs"), resolve(resources, "launch.mjs"));
+  copyFileSync(
+    resolve(root, "native/cobun-browser/Targets.js"),
+    resolve(resources, "Targets.js"),
+  );
+  copyFileSync(
+    resolve(root, "native/cobun-browser/Diagnostics.js"),
+    resolve(resources, "Diagnostics.js"),
+  );
+  const swiftArch = process.arch === "x64" ? "x86_64" : process.arch;
   execFileSync("xcrun", [
     "swiftc",
     "-parse-as-library",
     "-O",
+    "-target",
+    `${swiftArch}-apple-macos14.0`,
     resolve(source, "CoBun.swift"),
     resolve(source, "DesktopUpdater.swift"),
     resolve(source, "DesktopBrowserHost.swift"),

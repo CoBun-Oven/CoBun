@@ -76,10 +76,30 @@ export function createNavigationRows() {
   };
 }
 
-/** Dismiss the current folder disclosure when focus leaves it or Escape is pressed. */
+/** Dismiss the current folder disclosure when focus leaves it or Escape is pressed, and reveal on hover. */
 export function bindWorkspaceLocation(location: HTMLDetailsElement): void {
+  let openedByHover = false;
+  const summary = location.querySelector("summary");
+  location.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch") return;
+    if (!location.open) {
+      openedByHover = true;
+      location.open = true;
+    }
+  });
+  location.addEventListener("pointerleave", () => {
+    openedByHover = false;
+    location.open = false;
+  });
+  summary?.addEventListener("click", (event) => {
+    if (openedByHover && location.open) {
+      event.preventDefault();
+      openedByHover = false;
+    }
+  });
   const closeOutside = (event: Event) => {
     if (location.open && event.target instanceof Node && !location.contains(event.target)) {
+      openedByHover = false;
       location.open = false;
     }
   };
@@ -88,8 +108,77 @@ export function bindWorkspaceLocation(location: HTMLDetailsElement): void {
   location.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || !location.open)
       return;
+    openedByHover = false;
     event.preventDefault();
     location.open = false;
-    location.querySelector("summary")?.focus();
+    summary?.focus();
   });
+}
+
+/** Show a crisp right-side frosted tooltip for sidebar project paths and truncated session names. */
+export function bindSidebarTooltips(sidebar: HTMLElement | null): void {
+  if (!sidebar) return;
+  const tip = document.createElement("div");
+  tip.className = "sidebar-row-tooltip";
+  tip.id = "sidebarRowTooltip";
+  tip.setAttribute("role", "tooltip");
+  tip.hidden = true;
+  document.body.append(tip);
+
+  let activeTarget: HTMLElement | null = null;
+  const hide = () => {
+    activeTarget = null;
+    tip.hidden = true;
+  };
+
+  sidebar.addEventListener("pointerover", (event) => {
+    if (event.pointerType === "touch") return;
+    const target = event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-sidebar-tip]")
+      : null;
+    if (!target) {
+      hide();
+      return;
+    }
+    const text = (target.dataset.sidebarTip || "").trim();
+    if (!text) {
+      hide();
+      return;
+    }
+    if (target.classList.contains("pinned-chat-preview")) {
+      if (target.scrollWidth <= target.clientWidth + 1) {
+        hide();
+        return;
+      }
+    }
+    if (target.classList.contains("recent-session")) {
+      const titleEl = target.querySelector<HTMLElement>(".recent-session-title-text");
+      if (
+        !titleEl
+        || (titleEl.scrollHeight <= titleEl.clientHeight + 1
+          && titleEl.scrollWidth <= titleEl.clientWidth + 1)
+      ) {
+        hide();
+        return;
+      }
+    }
+    activeTarget = target;
+    const sidebarRect = sidebar.getBoundingClientRect();
+    const rowRect = target.getBoundingClientRect();
+    tip.textContent = text;
+    tip.style.left = Math.round(sidebarRect.right + 8) + "px";
+    tip.style.top = Math.round(rowRect.top + rowRect.height / 2) + "px";
+    tip.hidden = false;
+  });
+
+  sidebar.addEventListener("pointerout", (event) => {
+    const related = event.relatedTarget instanceof Element
+      ? event.relatedTarget.closest<HTMLElement>("[data-sidebar-tip]")
+      : null;
+    if (related !== activeTarget) hide();
+  });
+
+  sidebar.addEventListener("pointerleave", hide);
+  sidebar.addEventListener("pointerdown", hide, true);
+  sidebar.addEventListener("scroll", hide, true);
 }

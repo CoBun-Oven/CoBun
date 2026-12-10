@@ -176,6 +176,10 @@ export function compactHistoryMessages(
     Math.max(4, Math.floor(history.length / 3)),
   );
   const compactBoundary = Math.max(0, history.length - protectedTailSize);
+  const activePromptIndex = history.map(isTaskInstructionMessage).lastIndexOf(true);
+  const thinkingStripLimit = activePromptIndex >= 0
+    ? Math.min(compactBoundary, activePromptIndex)
+    : compactBoundary;
   const toolCallIndex = indexToolCalls(history);
   const latestTouchIndexByPath = indexLatestFileTouches(history, toolCallIndex);
   let strippedThinkingBlocks = 0;
@@ -185,7 +189,8 @@ export function compactHistoryMessages(
   for (let index = 0; index < compactBoundary; index++) {
     const message = history[index];
     if (
-      message.role === "assistant"
+      index < thinkingStripLimit
+      && message.role === "assistant"
       && message.content.some((block) => block.type !== "thinking")
     ) {
       const nextContent = message.content.filter((block) => block.type !== "thinking");
@@ -259,7 +264,6 @@ export function compactHistoryMessages(
           : options.compactAtTokens * 0.7),
     ),
   );
-  const activePromptIndex = history.map(isTaskInstructionMessage).lastIndexOf(true);
   const activePrompt = history[activePromptIndex];
   const preceding = history[activePromptIndex - 1];
   const activeContext = activePrompt
@@ -837,12 +841,7 @@ function indexLatestFileTouches(
   const latest = new Map<string, number>();
   for (let index = 0; index < history.length; index++) {
     for (const block of history[index].content) {
-      if (block.type === "tool_call") {
-        const call = toolCallIndex.get(block.toolCall.id);
-        if (call?.filePath && (isReadTool(call.name) || isWriteTool(call.name))) {
-          latest.set(call.filePath, index);
-        }
-      } else if (block.type === "tool_result" && !block.toolResult.isError) {
+      if (block.type === "tool_result" && !block.toolResult.isError) {
         const call = toolCallIndex.get(block.toolResult.toolCallId);
         if (call?.filePath && (isReadTool(call.name) || isWriteTool(call.name))) {
           latest.set(call.filePath, Math.max(latest.get(call.filePath) ?? -1, index));

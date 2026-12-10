@@ -154,11 +154,13 @@ export class WorktreeManager {
         this.git(["merge", "--no-edit", session.branchName]);
       }
     } catch (error: unknown) {
-      const conflictFiles = this.getConflictFiles();
-      try {
-        this.git(["merge", "--abort"]);
-      } catch {
-        // Preserve Git's conflict state if abort is not possible.
+      const conflictFiles = session.baselineCommit ? [] : this.getConflictFiles();
+      if (!session.baselineCommit) {
+        try {
+          this.git(["merge", "--abort"]);
+        } catch {
+          // Preserve Git's conflict state if abort is not possible.
+        }
       }
       return {
         success: false,
@@ -221,7 +223,15 @@ export class WorktreeManager {
           );
         }
         const delta = this.gitBuffer(
-          ["diff", "--binary", baseline, source.branchName],
+          [
+            "diff",
+            "--binary",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            baseline,
+            source.branchName,
+          ],
           source.path,
         );
         if (delta.length > 0) {
@@ -342,10 +352,14 @@ export class WorktreeManager {
   }
 
   private commitWorktreeChanges(session: WorktreeSession): void {
-    this.git(["add", "-A"], session.path);
+    this.git(["add", "-A", "--", ".", ":(exclude).cobun"], session.path);
     if (!this.git(["status", "--porcelain"], session.path).trim()) return;
     this.git(
       [
+        "-c",
+        "user.name=CoBun Agent",
+        "-c",
+        "user.email=agent@cobun.local",
         "commit",
         "--no-verify",
         "--no-gpg-sign",
@@ -356,9 +370,21 @@ export class WorktreeManager {
     );
   }
 
+  private resolveRepoRoot(): string {
+    try {
+      return this.git(["rev-parse", "--show-toplevel"]).trim() || this.cwd;
+    } catch {
+      return this.cwd;
+    }
+  }
+
   /** Copy the user's tracked and safe untracked state into the isolated branch. */
   private snapshotWorkingTree(worktreePath: string): string | undefined {
-    const patch = this.gitBuffer(["diff", "HEAD", "--binary", "--no-ext-diff"]);
+    const repoRoot = this.resolveRepoRoot();
+    const patch = this.gitBuffer(
+      ["diff", "HEAD", "--binary", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"],
+      repoRoot,
+    );
     if (patch.length > 0) {
       execFileSync("git", ["apply", "--whitespace=nowarn", "-"], {
         ...HIDDEN_CHILD_PROCESS_OPTIONS,
@@ -369,17 +395,15 @@ export class WorktreeManager {
       });
     }
 
-    const untracked = this.git([
-      "ls-files",
-      "--others",
-      "--exclude-standard",
-      "-z",
-    ])
+    const untracked = this.git(
+      ["ls-files", "--others", "--exclude-standard", "-z"],
+      repoRoot,
+    )
       .split("\0")
       .filter(Boolean);
     for (const relativePath of untracked) {
       if (isSensitiveSnapshotPath(relativePath)) continue;
-      const sourcePath = resolveSafePath(this.cwd, relativePath);
+      const sourcePath = resolveSafePath(repoRoot, relativePath);
       const targetPath = resolveSafePath(worktreePath, relativePath);
       const stats = fs.lstatSync(sourcePath);
       if (stats.isSymbolicLink() || !stats.isFile()) continue;
@@ -387,7 +411,7 @@ export class WorktreeManager {
       fs.copyFileSync(sourcePath, targetPath);
     }
 
-    this.git(["add", "-A"], worktreePath);
+    this.git(["add", "-A", "--", ".", ":(exclude).cobun"], worktreePath);
     if (!this.git(["status", "--porcelain"], worktreePath).trim()) {
       return undefined;
     }
@@ -411,13 +435,21 @@ export class WorktreeManager {
   /** Apply only the agent's delta, leaving the user's original dirty tree intact. */
   private applyAgentDelta(session: WorktreeSession): void {
     const delta = this.gitBuffer(
-      ["diff", "--binary", session.baselineCommit!, session.branchName],
+      [
+        "diff",
+        "--binary",
+        "--no-ext-diff",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        session.baselineCommit!,
+        session.branchName,
+      ],
       session.path,
     );
     if (delta.length === 0) return;
     execFileSync("git", ["apply", "--whitespace=nowarn", "-"], {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      cwd: this.cwd,
+      cwd: this.resolveRepoRoot(),
       input: delta,
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,

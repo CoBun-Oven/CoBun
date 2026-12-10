@@ -339,4 +339,54 @@ describe("doctor diagnostics", () => {
       }),
     );
   });
+
+  it("surfaces stale workspace index status without leaking raw paths", async () => {
+    const { promises: fsPromises } = await import("node:fs");
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { getWorkspaceRetrievalService } = await import("@cobun-oven/context-engine");
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-doctor-index-"));
+    const realRename = fsPromises.rename;
+    try {
+      const target = join(cwd, "mod.ts");
+      writeFileSync(target, "export const alpha = 1;");
+      const service = getWorkspaceRetrievalService(cwd);
+      await service.prepare();
+      writeFileSync(target, "export const beta = 2;");
+      service.invalidate();
+      fsPromises.rename =
+        (async (from: Parameters<typeof realRename>[0], to: Parameters<typeof realRename>[1]) => {
+          if (String(to).endsWith("index-current")) {
+            throw new Error("ENOSPC: Bearer sk-secret-doctor-leak");
+          }
+          return realRename(from, to);
+        }) as typeof fsPromises.rename;
+      await service.settle();
+      fsPromises.rename = realRename;
+
+      const snapshot = buildDoctorSnapshot(cwd, ConfigSchema.parse(DEFAULT_CONFIG), {
+        exec: () => "",
+        env: {},
+      });
+      expect(snapshot.indexStatus).toMatchObject({
+        state: "stale",
+        lastOutcome: "failed",
+        pendingChanges: true,
+      });
+      expect(snapshot.issues).toContainEqual(
+        expect.objectContaining({ code: "workspace.index.degraded", severity: "warning" }),
+      );
+      expect(JSON.stringify(snapshot)).not.toContain("sk-secret-doctor-leak");
+      const text = buildDoctorReport(cwd, ConfigSchema.parse(DEFAULT_CONFIG), {
+        exec: () => "",
+        env: {},
+      });
+      expect(text).toContain("Workspace index (stale)");
+      expect(text).not.toContain("sk-secret-doctor-leak");
+    } finally {
+      fsPromises.rename = realRename;
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
 });

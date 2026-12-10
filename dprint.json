@@ -19,6 +19,8 @@
     "packages/*/src/**/*.{ts,md}",
     "packages/*/README.md",
     "editors/*/src/**/*.ts",
+    "editors/vscode/test/**/*.mjs",
+    "packages/shared/src/processHost.mjs",
     "editors/safari/*.{js,json,md}",
     "e2e/**/*.ts",
     "docs/**/*.md",

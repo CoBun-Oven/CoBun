@@ -12,14 +12,14 @@ state in `cli`/`tui`; this folder coordinates those capabilities.
   resumed sessions. Orchestrated children keep Sessions in the main project's
   `.cobun/agent-sessions` even when tools execute in a temporary worktree.
   `AgentLoop` constructors remain assignment-only.
-- `Orchestrator.ts` coordinates higher-level task execution: one isolated
+- `orchestration/Orchestrator.ts` coordinates higher-level task execution: one isolated
   writer followed by a bounded reusable team of read-only reviewers.
-- `AgentTeamPresets.ts` resolves the provider-neutral fast, balanced, and
+- `orchestration/AgentTeamPresets.ts` resolves the provider-neutral fast, balanced, and
   thorough reviewer recipes from validated configuration.
-- `AgentTaskScheduler.ts` runs one dependency DAG with bounded concurrency,
+- `orchestration/AgentTaskScheduler.ts` runs one dependency DAG with bounded concurrency,
   normalized scope ownership, and graph-wide cancellation after timeout or
   failure. Scheduler instances are deliberately single-use.
-- `AgentOwnership.ts` validates logical write scopes and owns all overlap
+- `orchestration/AgentOwnership.ts` validates logical write scopes and owns all overlap
   semantics; do not reproduce path comparisons in schedulers or orchestrators.
 - `Planner.ts` and `StepRunner.ts` turn a task into recoverable execution steps.
 - `MessageBuilder.ts` constructs stable model messages and volatile project

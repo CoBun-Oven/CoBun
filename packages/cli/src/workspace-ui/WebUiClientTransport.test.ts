@@ -1,5 +1,5 @@
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
-import { WORKSPACE_ROUTES } from "../workspace-protocol.js";
+import { WORKSPACE_ROUTES } from "../workspace-protocol/Routes.js";
 import { createAuthenticatedApi } from "./WebUiClientTransport.js";
 
 function harness() {

@@ -1,7 +1,8 @@
 import { renderRuntimeStatus } from "./WebUiClientRuntimeStatus.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import { renderReviewResults, verificationSummary } from "./WebUiClientReview.js";
-import { BUILTIN_SLASH_COMMANDS } from "../commands/SlashCommandCatalog.js";
+import { renderArchivedChatsSettings } from "./WebUiProjectArchive.js";
+import { BUILTIN_SLASH_COMMANDS } from "../workspace-input/SlashCommandCatalog.js";
 import {
   renderModelSelectOptions,
   renderProviderSelectOptions,
@@ -17,6 +18,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   const renderRuntimeStatus = ${renderRuntimeStatus.toString()};
   const fillModelSelectOptions = ${renderModelSelectOptions.toString()};
   const fillProviderSelectOptions = ${renderProviderSelectOptions.toString()};
+  const renderArchivedChats = ${renderArchivedChatsSettings.toString()};
 
   function formatPermissionMode(value) {
     return {
@@ -181,11 +183,19 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       ? String(changes.length) + '/' + String(allChanges.length)
       : String(allChanges.length);
     const openPaths = new Set(Array.from(elements.changesList.querySelectorAll('details[open]'), card => card.dataset.path));
+    const toggleAllBtn = document.getElementById('toggleAllChanges');
+    if (toggleAllBtn) {
+      toggleAllBtn.hidden = changes.length < 2;
+      const anyClosed = changes.some((c) => !openPaths.has(c.path));
+      toggleAllBtn.textContent = anyClosed ? (toggleAllBtn.dataset.expand || 'Expand all') : (toggleAllBtn.dataset.collapse || 'Collapse all');
+    }
     elements.changesList.replaceChildren();
     if (!changes.length) {
       const empty = document.createElement('p');
       empty.className = 'review-empty';
-      empty.textContent = copy.noChanges;
+      empty.textContent = query && allChanges.length
+        ? (language === 'en' ? 'No matching changed files.' : chinese('没有匹配的变更文件。', '沒有相符的變更檔案。'))
+        : copy.noChanges;
       elements.changesList.append(empty);
     } else {
       for (const change of changes) {
@@ -197,34 +207,44 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         const path = document.createElement('strong');
         path.textContent = change.path;
         path.title = change.path;
-        const time = document.createElement('span');
-        time.textContent = relativeSessionTime(change.createdAt);
-        summary.append(path, time);
         const diff = document.createElement('pre');
         diff.className = 'change-diff';
+        let added = 0, removed = 0;
         for (const line of String(change.diff || '').split('\n')) {
           const row = document.createElement('span');
           row.className = 'change-diff-line';
-          if (line.startsWith('+') && !line.startsWith('+++')) row.classList.add('is-added');
-          else if (line.startsWith('-') && !line.startsWith('---')) row.classList.add('is-deleted');
+          if (line.startsWith('+') && !line.startsWith('+++')) { row.classList.add('is-added'); added++; }
+          else if (line.startsWith('-') && !line.startsWith('---')) { row.classList.add('is-deleted'); removed++; }
           else if (line.startsWith('@@')) row.classList.add('is-hunk');
           row.textContent = line || ' ';
           diff.append(row);
         }
+        const meta = document.createElement('span');
+        meta.className = 'change-summary-meta';
+        if (added || removed) {
+          const stat = document.createElement('em');
+          stat.className = 'change-diff-stats';
+          stat.textContent = (added ? '+' + added : '') + (added && removed ? ' ' : '') + (removed ? '-' + removed : '');
+          meta.append(stat);
+        }
+        meta.append(document.createTextNode(relativeSessionTime(change.createdAt)));
+        summary.append(path, meta);
         const actions = document.createElement('div');
         actions.className = 'change-actions';
         const restore = document.createElement('button');
         restore.type = 'button';
         restore.className = 'secondary-button change-restore';
         restore.dataset.rollbackFile = change.path;
+        restore.setAttribute('aria-label', copy.restoreFile + ': ' + change.path);
         restore.textContent = copy.restoreFile;
         const copyDiff = document.createElement('button');
         copyDiff.type = 'button';
         copyDiff.className = 'secondary-button change-copy';
+        copyDiff.setAttribute('aria-label', copy.copyDiff + ': ' + change.path);
         copyDiff.textContent = copy.copyDiff;
         copyDiff.addEventListener('click', async () => {
-          await navigator.clipboard.writeText(change.diff || '');
-          showToast(copy.diffCopied, 'success');
+          try { await navigator.clipboard.writeText(change.diff || ''); showToast(copy.diffCopied, 'success'); }
+          catch { showToast(copy.error, 'error'); }
         });
         actions.append(copyDiff, restore);
         card.append(summary, diff, actions);
@@ -252,8 +272,9 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         seal.setAttribute('aria-hidden', 'true');
         seal.innerHTML = '<svg class="checkpoint-seal" width="15" height="15" viewBox="0 0 20 20" fill="none"><circle class="seal-ring" cx="10" cy="10" r="7.5"/><path class="seal-cut" d="M7.2 7.4l2.4 2.8m1.6-3l2.4 2.8"/></svg>';
         const titleText = document.createElement('span');
+        titleText.className = 'checkpoint-title-text';
         titleText.textContent = checkpoint.files && checkpoint.files.length
-          ? checkpoint.files.slice(0, 2).join(', ')
+          ? checkpoint.files.slice(0, 2).join(', ') + (checkpoint.files.length > 2 ? ' +' + (checkpoint.files.length - 2) : '')
           : checkpoint.id.slice(0, 12);
         title.append(seal, titleText);
         title.title = (checkpoint.files || []).join(', ');
@@ -264,6 +285,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         rewind.type = 'button';
         rewind.className = 'secondary-button checkpoint-rewind';
         rewind.dataset.rewindCheckpoint = checkpoint.id;
+        rewind.setAttribute('aria-label', copy.rewindCheckpoint + ': ' + checkpoint.id.slice(0, 12));
         rewind.textContent = copy.rewindCheckpoint;
         row.append(content, rewind);
         elements.checkpointList.append(row);
@@ -275,29 +297,22 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   async function applyReviewAction(action, button) {
     if (state.busy || button.disabled) return;
+    const defaultLabel = action.action === 'rewind' ? copy.rewindCheckpoint : copy.restoreFile;
     if (button.dataset.confirmReview !== 'true') {
       button.dataset.confirmReview = 'true';
       button.textContent = copy.restoreConfirm;
-      window.setTimeout(() => {
-        if (button.isConnected) {
-          delete button.dataset.confirmReview;
-          button.textContent = action.action === 'rewind' ? copy.rewindCheckpoint : copy.restoreFile;
-        }
+      button._confirmTimer = window.setTimeout(() => {
+        if (button.isConnected && !button.disabled) { delete button.dataset.confirmReview; button.textContent = defaultLabel; }
       }, 3500);
       return;
     }
+    window.clearTimeout(button._confirmTimer);
     button.disabled = true;
-    const controlId = 'review-' + String(
-      action.action === 'rewind' ? action.checkpointId : action.path,
-    ).replace(/[^a-zA-Z0-9_-]/g, '-');
-    const controlPrompt = action.action === 'rewind'
-      ? '/rewind ' + action.checkpointId
-      : '/rollback ' + action.path;
+    const controlId = 'review-' + String(action.action === 'rewind' ? action.checkpointId : action.path).replace(/[^a-zA-Z0-9_-]/g, '-');
+    const controlPrompt = action.action === 'rewind' ? '/rewind ' + action.checkpointId : '/rollback ' + action.path;
     upsertControlTurn(controlId, controlPrompt, 'running', false);
     try {
-      const result = await api('review', {
-        json: action,
-      });
+      const result = await api('review', { json: action });
       upsertControlTurn(controlId, controlPrompt, 'completed', false);
       showToast(result.message || copy.restored, 'success');
       await Promise.all([renderMessages(), loadStatus()]);
@@ -307,6 +322,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     } finally {
       button.disabled = false;
       delete button.dataset.confirmReview;
+      if (button.isConnected) button.textContent = defaultLabel;
     }
   }
 
@@ -397,18 +413,12 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         if (isActive) button.setAttribute('aria-current', 'page');
         const title = document.createElement('span');
         title.className = 'recent-session-title';
-        if (isPinned && !archived) {
-          const pinGlyph = document.createElement('span');
-          pinGlyph.className = 'session-pin-indicator';
-          pinGlyph.setAttribute('aria-hidden', 'true');
-          pinGlyph.textContent = '\u2022';
-          title.append(pinGlyph);
-        }
         const titleLabel = document.createElement('span');
         titleLabel.className = 'recent-session-title-text';
         titleLabel.textContent = session.title || copy.untitledTask;
         title.append(titleLabel);
-        button.title = titleLabel.textContent;
+        button.dataset.sidebarTip = titleLabel.textContent || '';
+        button.removeAttribute('title');
         const meta = document.createElement('span');
         meta.className = 'recent-session-meta';
         meta.textContent = relativeSessionTime(session.updatedAt);
@@ -429,33 +439,44 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         menuTrigger.setAttribute('aria-haspopup', 'menu');
         menuTrigger.setAttribute('aria-expanded', 'false');
         const moreLabel = language === 'en' ? 'More actions' : '更多操作';
-        menuTrigger.title = moreLabel;
         menuTrigger.setAttribute('aria-label', moreLabel);
         menuTrigger.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18" cy="12" r="1.35"/></svg>';
         actions.append(menuTrigger);
+        pinnedSidebar.attachChatPin(actions, session, isPinned, archived, copy);
         row.append(actions);
         return row;
       }
     );
-    renderList(elements.recentSessions, visibleSessions, false);
+    const hoistPinned = document.body.dataset.mode !== 'chat' && document.body.dataset.chatOnly !== 'true' && !query && !state.status?.projectArchivedAt && !pinnedSidebar.isCurrentPinned();
+    const pinnedVisible = hoistPinned ? matchingSessions.filter((session) => session.pinned) : [];
+    const regularVisible = hoistPinned ? matchingSessions.filter((session) => !session.pinned).slice(0, state.sessionLimit) : visibleSessions;
+    if (pinnedSidebar.chatHost()) renderList(pinnedSidebar.chatHost(), pinnedVisible, false);
+    pinnedSidebar.syncCurrentChats(pinnedVisible.length);
+    renderList(elements.recentSessions, regularVisible, false);
     renderList(elements.archivedSessions, archivedSessions, true);
+    renderArchivedChats(archivedSessions, {
+      projectTitle: document.body?.dataset?.chatOnly !== 'true' && state.status?.workspace
+        ? workspaceName(state.status.workspace)
+        : '',
+      untitledTask: copy.untitledTask,
+      fallbackRestore: copy.restoreSession || 'Restore',
+      formatTime: relativeSessionTime,
+    });
     elements.sessionSearchField.hidden = sessions.length < 12 && !query;
     elements.sessionShowMore.hidden = visibleSessions.length >= matchingSessions.length;
     elements.recentEmpty.textContent = query ? copy.noMatchingChats : copy.noRecentTasks;
-    elements.recentEmpty.hidden = matchingSessions.length > 0;
+    elements.recentEmpty.hidden = regularVisible.length > 0;
     elements.archivedEmpty.hidden = elements.archivedSessions.childElementCount > 0;
     elements.archiveCount.textContent = String(archivedSessions.length);
     elements.archiveToggle.hidden = archivedSessions.length === 0 && elements.archivedPanel.hidden;
-    const sessionCount = Number(sessionData && sessionData.count || sessions.length + archivedSessions.length);
-    elements.projectChatCount.textContent = String(sessionCount);
-    elements.projectChatCount.setAttribute('aria-label', String(sessionCount));
     syncScrollAffordance(elements.projectChatBody);
   }
 
   function renderProjectNavigation(projects, currentWorkspace) {
     const current = projectPathKey(currentWorkspace || '');
+    pinnedSidebar.syncProjects(projects, currentWorkspace, state.status?.workspaceProjectId);
     const recentProjects = (Array.isArray(projects) ? projects : [])
-      .filter((item) => item.available === true && !item.archivedAt && item.id !== state.status?.workspaceProjectId && projectPathKey(item.path || '') !== current && item.path !== decodeURIComponent(document.body.dataset.chatPath || ''));
+      .filter((item) => item.available === true && !item.archivedAt && !item.pinnedAt && item.id !== state.status?.workspaceProjectId && projectPathKey(item.path || '') !== current && item.path !== decodeURIComponent(document.body.dataset.chatPath || ''));
     const hints = projectFolderHints([
       { name: workspaceName(currentWorkspace), path: currentWorkspace || '' },
       ...recentProjects.map(p => ({name: p.name || workspaceName(p.path), path: p.path})),
@@ -476,7 +497,10 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       copyNode.className = 'project-copy';
       const name = document.createElement('strong');
       name.textContent = project.name || workspaceName(project.path);
-      button.title = project.path || ''; button.setAttribute('aria-description', button.title);
+      const pathTip = project.path || '';
+      button.dataset.sidebarTip = pathTip;
+      button.removeAttribute('title');
+      button.setAttribute('aria-description', pathTip);
       copyNode.append(name);
       if (hints.has(project.path)) {
         const path = document.createElement('small');
@@ -489,10 +513,10 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       remove.className = 'registered-project-remove';
       remove.dataset.projectAction = 'archive';
       remove.dataset.projectId = project.id || '';
-      remove.title = copy.archiveProject;
       remove.setAttribute('aria-label', copy.archiveProject + ': ' + (project.name || 'CoBun'));
       remove.innerHTML = '${renderUiIcon("archive")}';
       row.append(button, remove);
+      pinnedSidebar.attachProjectPin(row, project);
       return row;
     });
     elements.recentProjectsShell.hidden = elements.projectList.childElementCount === 0;
@@ -551,6 +575,10 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     if (sessionOrWorkspaceChanged) {
       clearActivity();
       state.controlTurns.clear();
+      state.changeQuery = '';
+      if (elements.changeFilter) elements.changeFilter.value = '';
+      state.agentSteeringId = null;
+      state.agentSteeringDraft = '';
       resetConversationHistory();
     }
     activateComposerDraft(data.workspace || '', sessionId);
@@ -594,8 +622,9 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     byId('workspacePath').textContent = name;
     byId('workspaceFolder').textContent = data.workspace || '';
     byId('sidebarWorkspace').textContent = name;
-    byId('sidebarWorkspace').title = data.workspace || '';
-    elements.projectToggle.title = data.workspace || '';
+    byId('sidebarWorkspace').removeAttribute('title');
+    elements.projectToggle.removeAttribute('title');
+    elements.projectToggle.dataset.sidebarTip = data.workspace || '';
     projectArchive.render(data.projects || [], data.workspaceProjectId);
     renderProjectNavigation(data.projects || [], data.workspace);
     renderSessionNavigation(data.session || {});
@@ -726,6 +755,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         select.append(option);
       }
       select.value = data.agentProfile || '';
+      providerAuth.render(data.providerProfiles || []);
       state.settingsCatalogLoaded = true;
     })();
     state.settingsCatalogPromise = request;
@@ -812,14 +842,15 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     elements.activityFilters.querySelectorAll('[data-activity-filter]').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.activityFilter === state.activityFilter));
     });
+    let visibleCount = 0;
     elements.events.querySelectorAll('.activity-row').forEach((row) => {
       const kind = row.dataset.activityKind || 'running';
       row.hidden = state.activityFilter === 'issues'
         ? !['error', 'warning'].includes(kind)
-        : state.activityFilter === 'running'
-          ? ['success', 'error'].includes(kind)
-          : false;
+        : state.activityFilter === 'running' ? kind !== 'running' : false;
+      if (!row.hidden) visibleCount += 1;
     });
+    elements.activityEmpty.hidden = visibleCount > 0;
   }
 
   function clearActivity() {
@@ -1313,20 +1344,15 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       setStreamingProgress((payload.model || copy.models) + ' · ' + copy.done, 'success');
     } else if (event.type === 'tool_proposal') {
       const key = 'tool-' + (payload.toolCallId || payload.toolName || Date.now());
-      addActivity((payload.toolName || copy.tool) + ' · ' + copy.running, 'warning', key);
-      setStreamingProgress((payload.toolName || copy.tool) + ' · ' + copy.running, 'warning');
+      addActivity((payload.toolName || copy.tool) + ' · ' + copy.running, '', key);
+      setStreamingProgress((payload.toolName || copy.tool) + ' · ' + copy.running, 'running');
       upsertStreamingTool(payload, 'running');
     } else if (event.type === 'file_diff') {
       appendStreamingDiff(payload);
-      if (payload.filePath) {
-        addActivity(payload.filePath + ' · diff', '', 'diff-' + payload.filePath);
-      }
+      if (payload.filePath) addActivity(payload.filePath + ' · diff', 'info', 'diff-' + payload.filePath);
+      void reconcileStatus();
     } else if (event.type === 'skill_activated') {
-      addActivity(
-        skillActivationMessage(payload),
-        payload.truncated ? 'warning' : '',
-        'skill-' + (payload.name || ''),
-      );
+      addActivity(skillActivationMessage(payload), payload.truncated ? 'warning' : 'info', 'skill-' + (payload.name || ''));
     } else if (event.type === 'web_approval_requested') {
       addActivity(copy.approvalRequired, 'warning', 'approval');
       setBusy(true, copy.approvalRequired);
@@ -1343,25 +1369,21 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       );
       upsertStreamingTool(payload, payload.error ? 'error' : 'success');
     } else if (event.type === 'background_task_started') {
-      addActivity(payload.taskId + ' · background · ' + copy.running, 'warning', 'background-' + payload.taskId);
-      setStreamingProgress(payload.taskId + ' · ' + copy.running, 'warning');
+      addActivity(payload.taskId + ' · ' + copy.running, '', 'background-' + payload.taskId);
+      setStreamingProgress(payload.taskId + ' · ' + copy.running, 'running');
     } else if (event.type === 'background_task_completed') {
       const failed = !['completed'].includes(payload.status);
-      addActivity(
-        payload.taskId + ' · ' + payload.status + (payload.exitCode === null ? '' : ' · exit ' + payload.exitCode),
-        failed ? (payload.status === 'killed' ? 'warning' : 'error') : 'success',
-        'background-' + payload.taskId,
-      );
+      addActivity(payload.taskId + ' · ' + payload.status + (payload.exitCode === null ? '' : ' · exit ' + payload.exitCode), failed ? (payload.status === 'killed' ? 'warning' : 'error') : 'success', 'background-' + payload.taskId);
       setStreamingProgress(payload.taskId + ' · ' + payload.status, failed ? 'warning' : 'success');
+      void reconcileStatus();
     } else if (event.type === 'verification_started') {
-      addActivity('Verification · ' + copy.running, '', 'verification');
-      setStreamingProgress('Verification · ' + copy.running, 'running');
+      addActivity(copy.verification + ' · ' + copy.running, '', 'verification');
+      setStreamingProgress(copy.verification + ' · ' + copy.running, 'running');
+      const vDot = document.getElementById('verificationTabDot'); if (vDot) vDot.className = 'workbench-tab-dot is-running';
     } else if (event.type === 'verification_ended') {
-      addActivity('Verification · ' + (payload.success ? copy.done : copy.error), payload.success ? 'success' : 'error', 'verification');
-      setStreamingProgress(
-        'Verification · ' + (payload.success ? copy.done : copy.error),
-        payload.success ? 'success' : 'error',
-      );
+      addActivity(copy.verification + ' · ' + (payload.success ? copy.done : copy.error), payload.success ? 'success' : 'error', 'verification');
+      setStreamingProgress(copy.verification + ' · ' + (payload.success ? copy.done : copy.error), payload.success ? 'success' : 'error');
+      void reconcileStatus();
     } else if (['agent_start', 'agent_spawn', 'agent_status', 'agent_completed'].includes(event.type)) {
       const agentId = payload.childId || payload.taskId || payload.role || 'agent';
       const role = payload.role || payload.task || agentId;
@@ -1523,6 +1545,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         finishTurn(event);
       } else if (event.kind === 'cobun_event') {
         handleCoBunEvent(event);
+      } else if (event.kind === 'desktop_browser_request') {
+        window.dispatchEvent(new CustomEvent('cobun:desktop-browser-request', { detail: event }));
       }
     };
   }

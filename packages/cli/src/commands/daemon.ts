@@ -1,8 +1,7 @@
-import { execFile } from "child_process";
+import { createCliDaemonRunner } from "../runtime/daemon/DaemonTaskRunner.js";
 import { existsSync } from "fs";
 import { homedir } from "os";
 import { join, resolve } from "path";
-import { promisify } from "util";
 import picocolors from "picocolors";
 import {
   DaemonClient,
@@ -13,7 +12,6 @@ import {
   DaemonAuditLog,
   JwtDaemonAuthenticator,
   type DaemonTaskRecord,
-  type DaemonTaskRunner,
 } from "@cobun-oven/daemon";
 import {
   HIDDEN_CHILD_PROCESS_OPTIONS,
@@ -26,7 +24,6 @@ import {
 import { spawn } from "child_process";
 import { z } from "zod";
 
-const execFileAsync = promisify(execFile);
 const DAEMON_METADATA_SCHEMA_VERSION = 1 as const;
 const DAEMON_ROOT_NAME = ".cobun/daemon";
 const MAX_METADATA_BYTES = 64 * 1024;
@@ -408,14 +405,11 @@ async function startDaemon(
 
   ensurePrivateDirectory(daemonRoot);
   const tokenStore = new DaemonTokenStore(tokenPath);
-  const runner: DaemonTaskRunner = {
-    run: (task, emit, signal) => runChildTask(task, emit, signal),
-  };
   const authenticator = createDaemonAuthenticator(options);
   const server = new DaemonServer({
     store: new DaemonStore(join(daemonRoot, "state")),
     tokenStore,
-    runner,
+    runner: createCliDaemonRunner(),
     host,
     port,
     allowedRoots: roots,
@@ -509,130 +503,6 @@ function createDaemonAuthenticator(
     audience: options.audience,
     keys: mapped,
   });
-}
-
-async function runChildTask(
-  task: DaemonTaskRecord,
-  emit: (type: string, payload?: Record<string, unknown>) => void,
-  signal: AbortSignal,
-): Promise<{
-  state: "completed" | "failed" | "aborted";
-  exitCode?: number;
-  error?: string;
-  sessionId?: string;
-}> {
-  const entry = process.argv[1];
-  if (!entry)
-    return {
-      state: "failed",
-      error: "CoBun daemon cannot locate the CLI entry point.",
-    };
-  const args = [entry, "exec", task.prompt, "--jsonl"];
-  if (task.options.provider) args.push("--provider", task.options.provider);
-  if (task.options.model) args.push("--model", task.options.model);
-  if (task.options.agentProfile)
-    args.push("--agent-profile", task.options.agentProfile);
-  if (task.options.resumeSessionId || task.sessionId) {
-    args.push("--resume", task.options.resumeSessionId || task.sessionId || "");
-  }
-  if (task.options.fullAccess) args.push("--yes");
-
-  const child = spawn(process.execPath, args, {
-    ...HIDDEN_CHILD_PROCESS_OPTIONS,
-    cwd: task.cwd,
-    env: buildInheritedChildEnvironment(),
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let stderr = "";
-  let stdoutBuffer = "";
-  let terminalStatus: "completed" | "failed" | "aborted" | undefined;
-  let sessionId: string | undefined;
-  let spawnError: string | undefined;
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr = `${stderr}${chunk.toString("utf8")}`.slice(-16_000);
-  });
-  child.stdout?.on("data", (chunk: Buffer) => {
-    stdoutBuffer += chunk.toString("utf8");
-    const lines = stdoutBuffer.split(/\r?\n/);
-    stdoutBuffer = lines.pop() ?? "";
-    for (const line of lines) {
-      try {
-        const event = JSON.parse(line) as {
-          type?: unknown;
-          payload?: unknown;
-        };
-        if (typeof event.type !== "string") continue;
-        const payload = isRecord(event.payload) ? event.payload : {};
-        emit(event.type, payload);
-        if (event.type === "agent_completed") {
-          const result = isRecord(payload.result) ? payload.result : {};
-          if (typeof result.sessionId === "string")
-            sessionId = result.sessionId;
-          if (isRecord(result) && typeof result.status === "string") {
-            if (
-              result.status === "completed"
-              || result.status === "failed"
-              || result.status === "aborted"
-            ) {
-              terminalStatus = result.status;
-            }
-          }
-        }
-      } catch {
-        // JSONL is a versioned best-effort stream; malformed child noise is
-        // retained only in bounded stderr diagnostics, never executed.
-      }
-    }
-  });
-  const abortHandler = () => {
-    void terminateChildTree(child.pid);
-  };
-  signal.addEventListener("abort", abortHandler, { once: true });
-  const result = await new Promise<{
-    code: number | null;
-    signal: NodeJS.Signals | null;
-  }>((resolvePromise) => {
-    child.once("exit", (code, exitSignal) => resolvePromise({ code, signal: exitSignal }));
-    child.once("error", (error) => {
-      spawnError = redactSecrets(error.message).slice(0, 4_000);
-      resolvePromise({ code: 1, signal: null });
-    });
-  });
-  signal.removeEventListener("abort", abortHandler);
-  const exitCode = result.code ?? (result.signal ? 1 : 0);
-  if (signal.aborted)
-    return { state: "aborted", exitCode, error: "Daemon task canceled." };
-  if (terminalStatus === "completed" && exitCode === 0)
-    return { state: "completed", exitCode, sessionId };
-  return {
-    state: terminalStatus === "aborted" ? "aborted" : "failed",
-    exitCode,
-    error: redactSecrets(
-      spawnError || stderr || `CoBun child exited with code ${exitCode}.`,
-    ).slice(0, 4_000),
-    sessionId,
-  };
-}
-
-async function terminateChildTree(pid: number | undefined): Promise<void> {
-  if (!pid) return;
-  if (process.platform === "win32") {
-    await execFileAsync("taskkill.exe", ["/pid", String(pid), "/t", "/f"], {
-      ...HIDDEN_CHILD_PROCESS_OPTIONS,
-    }).catch(() => undefined);
-    return;
-  }
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-    return;
-  }
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  try {
-    process.kill(pid, "SIGKILL");
-  } catch {
-    // The child already exited.
-  }
 }
 
 /** A live daemon can recreate its state after a purge. Check its recorded PID without signalling it. */

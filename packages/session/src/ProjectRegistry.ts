@@ -30,6 +30,7 @@ export const ProjectRecordSchema = z.object({
   createdAt: z.string().datetime(),
   lastOpenedAt: z.string().datetime(),
   lastSessionId: z.string().min(1).max(1_000).optional(),
+  pinnedAt: z.string().datetime().optional(),
   archivedAt: z.string().datetime().optional(),
 });
 
@@ -128,10 +129,25 @@ export class ProjectRegistry {
       .sort((left, right) => right.lastOpenedAt.localeCompare(left.lastOpenedAt));
   }
 
+  pin(projectId: string): boolean {
+    return this.update(projectId, (project) => ({
+      ...project,
+      pinnedAt: project.pinnedAt ?? new Date().toISOString(),
+    }));
+  }
+
+  unpin(projectId: string): boolean {
+    return this.update(projectId, (project) => ({
+      ...project,
+      pinnedAt: undefined,
+    }));
+  }
+
   archive(projectId: string): boolean {
     return this.update(projectId, (project) => ({
       ...project,
       archivedAt: project.archivedAt ?? new Date().toISOString(),
+      pinnedAt: undefined,
     }));
   }
 
