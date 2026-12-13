@@ -391,7 +391,7 @@ describe("ProcessSandbox", () => {
         writableRoots: [],
       },
     );
-    expect(wrapped.args[1]).toContain(extensionRoot.replaceAll("\\", "/"));
+    expect(wrapped.args[1]).toContain(realpathSync.native(extensionRoot).replaceAll("\\", "/"));
 
     expect(() =>
       sandboxInvocation(

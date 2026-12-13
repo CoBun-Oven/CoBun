@@ -45,9 +45,10 @@ it("materializes a legacy WAL bundle as one database before replacing an existin
       db.exec(
         "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE queue(item); INSERT INTO queue(rowid,item) VALUES(47,'committed'); BEGIN; INSERT INTO queue VALUES('pending')",
       );
-      const files = ["-wal", "-shm", ""].map(suffix =>
-        file(path + suffix, readFileSync(source + suffix))
-      );
+      const files = ["-wal", ""].map(suffix => file(path + suffix, readFileSync(source + suffix)));
+      // The WAL index is disposable and locked by SQLite on Windows.
+      // Supply stale bytes to prove recovery ignores the index and rebuilds it.
+      files.push(file(path + "-shm", Buffer.from("stale index")));
       const result = restoreProjectBackup(root, bundle(files), { force: true });
       assert.deepEqual(result.restored, [path]);
       assert.deepEqual(result.excluded.sort(), [path + "-shm", path + "-wal"]);
