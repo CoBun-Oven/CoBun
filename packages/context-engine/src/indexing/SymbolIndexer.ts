@@ -130,12 +130,15 @@ export class SymbolIndexer {
       return Promise.resolve(this.failedOutcome(error));
     }
     const key = JSON.stringify([scope.checkout, generationId, options.policy?.key]);
-    const wait = async (task: SharedIndexTask<IndexRunResult>) => {
-      const outcome = await task.wait(options.signal, cancelled);
+    const wait = (task: SharedIndexTask<IndexRunResult>) => {
+      const result = task.wait(options.signal, cancelled);
+      if (!options.signal) return result;
       // The last owner must drain the underlying writer before the workspace
       // can close. Other cancelled callers can still detach immediately.
-      if (task.signal.aborted) await task.result;
-      return outcome;
+      return result.then(async outcome => {
+        if (task.signal.aborted) await task.result;
+        return outcome;
+      });
     };
     const previous = tasks.get(key);
     if (previous && !previous.signal.aborted) return wait(previous);
