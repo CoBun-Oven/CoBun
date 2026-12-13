@@ -180,11 +180,11 @@ describe("ExtensionProcessTool", () => {
       { cwd, sessionId: "test", abortSignal: controller.signal },
     );
     try {
-      await vi.waitFor(
-        () => expect(existsSync(join(cwd, "ready"))).toBe(true),
-        { timeout: 5000 },
-      );
-      const pid = Number(readFileSync(join(cwd, "ready"), "utf8"));
+      const pid = await vi.waitFor(() => {
+        const worker = Number(readFileSync(join(cwd, "ready"), "utf8"));
+        expect(worker).toBeGreaterThan(1);
+        return worker;
+      }, { timeout: 5000 });
       controller.abort();
       await expect(pending).resolves.toMatchObject({
         ok: false,

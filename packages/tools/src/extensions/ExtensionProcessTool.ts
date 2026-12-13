@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from "path";
 import { z } from "zod";
 import {
   buildSanitizedChildEnvironment,
-  spawnTaskProcess,
+  spawnOwnedCommand,
   redactSecrets,
   resolveSafePath,
 } from "@cobun-oven/shared";
@@ -242,9 +242,9 @@ export class ExtensionProcessTool implements
     extensionId: string,
   ): Promise<ToolResult<unknown>> {
     return new Promise((resolveResult) => {
-      let child: ReturnType<typeof spawnTaskProcess>;
+      let command: ReturnType<typeof spawnOwnedCommand>;
       try {
-        child = spawnTaskProcess(file, args, {
+        command = spawnOwnedCommand(file, args, {
           terminateGraceMs: TERMINATION_GRACE_MS,
           cwd: this.contribution.extensionRoot,
           env: environment,
@@ -257,6 +257,7 @@ export class ExtensionProcessTool implements
         return;
       }
 
+      const { child } = command;
       let settled = false;
       let terminationStarted = false;
       let stopReason: string | undefined;
@@ -273,8 +274,6 @@ export class ExtensionProcessTool implements
         removeAbortListener?.();
         child.stdout?.removeAllListeners();
         child.stderr?.removeAllListeners();
-        child.removeAllListeners("error");
-        child.removeAllListeners("close");
         resolveResult(result);
       };
 
@@ -282,11 +281,7 @@ export class ExtensionProcessTool implements
         if (terminationStarted || settled) return;
         terminationStarted = true;
         stopReason = reason;
-        void (async () => {
-          await signalProcessTree(child, false);
-          await new Promise((resolve) => setTimeout(resolve, TERMINATION_GRACE_MS));
-          if (!settled) await signalProcessTree(child, true);
-        })().catch(() => undefined);
+        command.stop();
         hardLimit = setTimeout(() => {
           // A termination deadline is not evidence of process exit. The outer
           // StepRunner can stop waiting while retaining its exclusive lease.
@@ -314,22 +309,20 @@ export class ExtensionProcessTool implements
           : Buffer.from(chunk, "utf8");
         stderr = Buffer.concat([stderr, next]).subarray(-MAX_STDERR_BYTES);
       });
-      child.on("error", (error) => {
-        if (child.pid) {
-          terminate(`Extension tool process error: ${safeMessage(error)}`);
-          return;
-        }
-        finish({
-          ok: false,
-          error: `Extension tool ${extensionId} failed to start or communicate: ${
-            safeMessage(error)
-          }`,
-        });
-      });
-      child.once("close", (code, signal) => {
+      // The host can close before the OS has finished retiring the worker group.
+      void command.closed.then(({ exitCode: code, signal, error }) => {
         if (settled) return;
         if (stopReason) {
           finish({ ok: false, error: stopReason });
+          return;
+        }
+        if (error) {
+          finish({
+            ok: false,
+            error: `Extension tool ${extensionId} failed to start or communicate: ${
+              safeMessage(error)
+            }`,
+          });
           return;
         }
         if (code !== 0) {

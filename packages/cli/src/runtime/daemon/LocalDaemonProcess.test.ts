@@ -16,6 +16,11 @@ import {
 import { DaemonMetadataSchema, LocalDaemonState } from "./LocalDaemonState.js";
 import { hasLiveLocalDaemon } from "../../commands/daemon.js";
 
+// Each scenario starts several CLIs from TypeScript, sometimes concurrently.
+// Budget for the loader separately from the daemon's own readiness deadline.
+const commandTimeoutMs = 25_000;
+vi.setConfig({ testTimeout: 4 * commandTimeoutMs });
+
 const entry = fileURLToPath(new URL("../../index.ts", import.meta.url));
 const hooks = new URL("../../../../../scripts/testing/register.mjs", import.meta.url);
 const ReadySchema = z.object({
@@ -34,7 +39,7 @@ function daemon(home: string, ...args: string[]) {
         USERPROFILE: home,
         NODE_OPTIONS: `--import=${hooks.href}`,
       },
-      timeout: 13_000,
+      timeout: commandTimeoutMs,
     }, (error, stdout, stderr) => {
       try {
         const body: unknown = JSON.parse(stdout);
