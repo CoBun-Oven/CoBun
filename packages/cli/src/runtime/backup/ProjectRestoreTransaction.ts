@@ -125,6 +125,13 @@ function afterRename(version: string | undefined) {
   return version?.slice(0, version.lastIndexOf(":"));
 }
 
+// NTFS can publish the final change time after the last handle closes.
+// Keep the volume, file ID, size and modification time checks alongside the digest.
+function matchesReceipt(current: string, receipt: string): boolean {
+  return current === receipt
+    || (process.platform === "win32" && afterRename(current) === afterRename(receipt));
+}
+
 function discard(root: string): void {
   const retired = root.replace(/\.restore-v2-([^/\\]+)$/, ".restore-finished-$1");
   renameBackupPath(root, retired);
@@ -163,11 +170,12 @@ function undo(data: string, root: string, entry: Entry, slot: number): void {
     const reserved = entry.copy && stat.ino !== 0n && stat.birthtimeNs > 0n
       && copyIdentity(stat) === entry.copy.identity;
     const owned = entry.installed
-      ? current === entry.installed
+      ? matchesReceipt(current, entry.installed)
       : entry.copy
       ? reserved
       : afterRename(current) === afterRename(entry.staged);
-    const emptyReservation = reserved && stat.size === 0n && entry.copy?.empty === current;
+    const emptyReservation = reserved && stat.size === 0n && entry.copy
+      && matchesReceipt(current, entry.copy.empty);
     if (
       !owned || (!emptyReservation && !matchesDigest(target, entry.sha256))
       || backupFileVersion(target) !== current

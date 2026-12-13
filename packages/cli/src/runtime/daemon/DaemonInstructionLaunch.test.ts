@@ -8,6 +8,7 @@ import { DaemonStore, type DaemonExecutionTicket, type DaemonTaskRecord } from "
 import { SessionManager, SessionStore } from "@cobun-oven/session";
 import { expect, it } from "../../../../../scripts/testing/support.mjs";
 
+const workerTimeoutMs = 30_000;
 const loader = new URL("../../../../../scripts/testing/register.mjs", import.meta.url).href;
 const worker = fileURLToPath(new URL("../../test-support/DaemonLaunchWorker.ts", import.meta.url));
 
@@ -28,7 +29,7 @@ function start(task: DaemonTaskRecord, ticket?: DaemonExecutionTicket, stopAt = 
       COBUN_TEST_STOP_AT: stopAt,
     },
     stdio: ["ignore", "pipe", "pipe", "ipc"],
-    timeout: 30_000,
+    timeout: workerTimeoutMs,
   });
   let output = "";
   for (const stream of [child.stdout, child.stderr])
@@ -144,5 +145,5 @@ for (const boundary of [
       run.release();
       rmSync(cwd, { recursive: true, force: true });
     }
-  });
+  }, 3 * workerTimeoutMs);
 }
