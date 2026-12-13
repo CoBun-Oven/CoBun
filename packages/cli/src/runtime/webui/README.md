@@ -4,7 +4,7 @@ This directory owns the loopback Web UI launched by the interactive `/webui`
 command. The desktop app and browser share the [workspace presentation](../../workspace-ui/README.md).
 This directory hosts it and implements the authenticated local API.
 
-`/webui` launches the authenticated URL in Safari on macOS;
+`/webui` launches the authenticated URL in Safari on macOS or the default browser on Windows;
 `/webui --no-open` displays a terminal hyperlink without launching a browser.
 `WebUiBrowserLauncher.ts` validates the loopback authentication URL before
 using a bounded native launcher, never invokes a shell, and suppresses native

@@ -11,10 +11,20 @@ describe("openAuthenticatedWebUi", () => {
     expect(supportsCoBunBrowser("linux", "26.0.0", {})).toBe(false);
   });
 
-  it.each(["linux", "win32", "aix"] as const)("offers the manual URL on %s", async platform => {
+  it.each(["linux", "aix"] as const)("offers the manual URL on %s", async platform => {
     const execute = vi.fn(async () => {});
     expect(await openAuthenticatedWebUi(url, { platform, execute })).toBe(false);
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("uses the Windows system URL handler with the validated link as a separate argument", async () => {
+    const execute = vi.fn(async () => {});
+    expect(await openAuthenticatedWebUi(url, { platform: "win32", execute })).toBe(true);
+    const system = (process.env.SystemRoot || "C:\\Windows") + "\\System32\\";
+    expect(execute).toHaveBeenCalledWith(system + "rundll32.exe", [
+      system + "url.dll,FileProtocolHandler",
+      url,
+    ]);
   });
 
   it("opens an authenticated IPv6 loopback workspace", async () => {
@@ -40,9 +50,9 @@ describe("openAuthenticatedWebUi", () => {
     "x".repeat(2049),
   ])("does not launch an invalid or unauthenticated URL", async (value) => {
     const execute = vi.fn(async () => {});
-    expect(
-      await openAuthenticatedWebUi(value, { platform: "darwin", execute }),
-    ).toBe(false);
+    for (const platform of ["darwin", "win32"] as const) {
+      expect(await openAuthenticatedWebUi(value, { platform, execute })).toBe(false);
+    }
     expect(execute).not.toHaveBeenCalled();
   });
 

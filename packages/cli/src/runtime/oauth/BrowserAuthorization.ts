@@ -1,29 +1,13 @@
-import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { promisify } from "node:util";
 import type { CoBunLanguage } from "@cobun-oven/config";
 import { SignInError } from "./SignInError.js";
 import type { SignInProvider } from "./SignInMarks.js";
 import { startSignInPage } from "./SignInPage.js";
-import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
+import { openBrowser } from "../SystemBrowser.js";
 
 const random = () => randomBytes(32).toString("base64url");
-
-/** Launch only a validated authorization URL in the default external browser. */
-export async function openBrowser(url: string) {
-  const [command, ...args] = process.platform === "darwin"
-    ? ["/usr/bin/open"]
-    : process.platform === "win32"
-    ? ["rundll32.exe", "url.dll,FileProtocolHandler"]
-    : ["xdg-open"];
-  await promisify(execFile)(command, [...args, url], {
-    ...HIDDEN_CHILD_PROCESS_OPTIONS,
-    timeout: 10000,
-    maxBuffer: 16384,
-  });
-}
 
 /** Receive a single state-bound response on an ephemeral loopback port. */
 export async function authorizeBrowser(

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { windowsBrowserCommand } from "../SystemBrowser.js";
 import { release } from "node:os";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -38,7 +39,7 @@ export async function openAuthenticatedWebUi(
   const parsed = LaunchUrlSchema.safeParse(value);
   if (!parsed.success) return false;
   const platform = options.platform ?? process.platform;
-  if (platform !== "darwin") return false;
+  if (platform !== "darwin" && platform !== "win32") return false;
   const execute = options.execute
     ?? (async (executable, args) => {
       await execFileAsync(executable, args, {
@@ -48,7 +49,8 @@ export async function openAuthenticatedWebUi(
       });
     });
   try {
-    await execute("/usr/bin/open", ["-b", "com.apple.Safari", parsed.data]);
+    if (platform === "win32") await execute(...windowsBrowserCommand(parsed.data));
+    else await execute("/usr/bin/open", ["-b", "com.apple.Safari", parsed.data]);
     return true;
   } catch {
     // Optional desktop launchers may be unavailable. Never surface their

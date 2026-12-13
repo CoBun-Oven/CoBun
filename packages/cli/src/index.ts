@@ -1157,7 +1157,7 @@ program
   .option("--chat", "start standalone Chat without a project folder")
   .option(
     "--open",
-    "open the authenticated workspace in Safari on macOS",
+    "open the authenticated workspace in Safari on macOS or the default browser on Windows",
     false,
   )
   .option("--browser", "open this workspace in the bundled macOS CoBun Browser")

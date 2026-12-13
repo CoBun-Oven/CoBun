@@ -6,6 +6,11 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Run only Windows checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +21,7 @@ concurrency:
 
 jobs:
   quality:
+    if: ${{ !inputs.windows_only }}
     name: Node ${{ matrix.node }} · Linux
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -50,6 +56,7 @@ jobs:
         run: node scripts/verify-cli-package.mjs
 
   safari:
+    if: ${{ !inputs.windows_only }}
     uses: ./.github/workflows/safari.yml
     with:
       ref: ${{ github.sha }}
@@ -61,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.windows_only && '["windows-latest"]' || '["windows-latest","macos-latest"]') }}
         node: [24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

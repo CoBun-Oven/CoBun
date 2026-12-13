@@ -1,6 +1,7 @@
 import type { CoBunLanguage } from "@cobun-oven/config";
 import { ISSUER, RESOURCE } from "./ChatGPTSignIn.js";
-import { authorizeBrowser, openBrowser } from "./BrowserAuthorization.js";
+import { openBrowser } from "../SystemBrowser.js";
+import { authorizeBrowser } from "./BrowserAuthorization.js";
 
 const DYNAMIC = "dynamic_agent_client";
 

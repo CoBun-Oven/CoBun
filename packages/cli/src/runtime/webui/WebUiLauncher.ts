@@ -207,10 +207,10 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
       runtime.printOutput(
         isZh
           ? picocolors.yellow(
-            "⚠ Safari 未能自动打开。请使用上面的工作区链接。",
+            "⚠ 未能自动打开浏览器。请使用上面的工作区链接。",
           )
           : picocolors.yellow(
-            "⚠ Open the workspace link above. Automatic launch requires Safari on macOS.",
+            "⚠ Could not open a browser. Use the workspace link above.",
           ),
       );
     }

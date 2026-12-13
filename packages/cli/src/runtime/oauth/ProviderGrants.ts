@@ -3,7 +3,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { z } from "zod";
 import type { CoBunLanguage } from "@cobun-oven/config";
 import { readResponseJsonWithinLimit } from "@cobun-oven/shared";
-import { authorizeBrowser, openBrowser } from "./BrowserAuthorization.js";
+import { openBrowser } from "../SystemBrowser.js";
+import { authorizeBrowser } from "./BrowserAuthorization.js";
 import { SignInError } from "./SignInError.js";
 
 export const oauthServices = {
