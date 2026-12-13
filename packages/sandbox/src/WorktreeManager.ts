@@ -141,9 +141,9 @@ export class WorktreeManager {
     const branch = git("--abbrev-ref", "HEAD");
     if (
       !WORKTREE_BRANCH_PATTERN.test(branch) || !branch.startsWith("cobun-wt-" + id + "-")
-      || fs.realpathSync(git("--show-toplevel")) !== fs.realpathSync(directory)
-      || fs.realpathSync(git("--path-format=absolute", "--git-common-dir"))
-        !== fs.realpathSync(
+      || fs.realpathSync.native(git("--show-toplevel")) !== fs.realpathSync.native(directory)
+      || fs.realpathSync.native(git("--path-format=absolute", "--git-common-dir"))
+        !== fs.realpathSync.native(
           this.git(["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim(),
         )
     )
@@ -154,7 +154,7 @@ export class WorktreeManager {
   /** Reattach only to the original checkout. Never substitute the parent working tree. */
   public reopenWorkspace(reference: { id: string; branch: string; head: string }): string {
     if (!SUBAGENT_ID_PATTERN.test(reference.id)) throw Error("Invalid child workspace.");
-    const directory = path.resolve(this.worktreeRoot, reference.id);
+    const directory = resolveSafePath(this.worktreeRoot, reference.id);
     const actual = this.identifyWorkspace(directory);
     if (actual === "main" || actual.branch !== reference.branch || actual.head !== reference.head)
       throw Error("Child checkout changed since dispatch. Inspect the saved worktree.");
@@ -613,7 +613,7 @@ export class WorktreeManager {
   }
 
   private git(args: string[], cwd = this.cwd): string {
-    return execFileSync("git", args, {
+    return execFileSync("git", worktreeGitArgs(args), {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
       cwd,
       encoding: "utf8",
@@ -622,7 +622,7 @@ export class WorktreeManager {
   }
 
   private gitBuffer(args: string[], cwd = this.cwd): Buffer {
-    return execFileSync("git", args, {
+    return execFileSync("git", worktreeGitArgs(args), {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
       cwd,
       encoding: "buffer",
@@ -630,6 +630,11 @@ export class WorktreeManager {
       maxBuffer: 64 * 1024 * 1024,
     });
   }
+}
+
+// Nested agent worktrees and their generated state can exceed MAX_PATH.
+function worktreeGitArgs(args: string[]): string[] {
+  return process.platform === "win32" ? ["-c", "core.longpaths=true", ...args] : args;
 }
 
 function isSensitiveSnapshotPath(filePath: string): boolean {

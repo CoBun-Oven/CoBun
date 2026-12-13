@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { indexCacheRoot, tryAcquireLocalWriterLock } from "@cobun-oven/shared";
 import { ConfigLoader, ConfigSchema } from "@cobun-oven/config";
 import { expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { ContextPackBuilder } from "../ContextPackBuilder.js";
@@ -128,6 +129,9 @@ it("cancels vector transport only after the last workspace owner disposes", asyn
     expect(transport?.aborted).toBe(false);
     await second.drainBackgroundWork();
     expect(transport?.aborted).toBe(true);
+    const release = tryAcquireLocalWriterLock(join(indexCacheRoot(cwd), "index-embeddings.sqlite"));
+    expect(release).toBeDefined();
+    release?.();
     expect(indexer.indexPath).toBe(originalPath);
   } finally {
     await Promise.all([first.drainBackgroundWork(), second.drainBackgroundWork()]);

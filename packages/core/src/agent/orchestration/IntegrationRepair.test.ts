@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -114,9 +113,7 @@ for (const restart of [false, true])
         );
       let resumeRunId: string | undefined;
       if (restart) {
-        const loader = fileURLToPath(
-          new URL("../../../../../scripts/testing/register.mjs", import.meta.url),
-        );
+        const loader = new URL("../../../../../scripts/testing/register.mjs", import.meta.url).href;
         const input = JSON.stringify({
           config,
           scenario: { ...scenario, steps: steps.slice(0, 4) },

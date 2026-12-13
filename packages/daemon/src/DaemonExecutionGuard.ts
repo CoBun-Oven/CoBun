@@ -1,3 +1,4 @@
+import { toNamespacedPath } from "node:path";
 import { closeSync, lstatSync, openSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -18,7 +19,7 @@ function openGuard(file: string): DatabaseSync {
     const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
     if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error("Invalid execution guard.");
   }
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(toNamespacedPath(file));
   try {
     db.exec("PRAGMA trusted_schema=OFF");
     return db;

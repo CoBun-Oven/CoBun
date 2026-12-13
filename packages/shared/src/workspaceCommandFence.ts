@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, toNamespacedPath } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
@@ -89,7 +89,7 @@ export class WorkspaceCommandFence implements WorkspaceCommandAdmission {
     if (!release) return true;
 
     try {
-      const db = new DatabaseSync(file);
+      const db = new DatabaseSync(toNamespacedPath(file));
       try {
         db.exec("PRAGMA trusted_schema=OFF; BEGIN EXCLUSIVE");
         if (db.prepare("PRAGMA journal_mode").get()?.journal_mode !== "delete")
@@ -116,7 +116,17 @@ export class WorkspaceCommandFence implements WorkspaceCommandAdmission {
     } finally {
       release();
     }
-    rmSync(file, { force: true });
+    try {
+      rmSync(file, { force: true });
+    } catch (error) {
+      // Revocation is committed. Windows can still hold the file open until
+      // the guardian closes its connection. The next admission retries removal.
+      if (
+        process.platform === "win32"
+        && ["EPERM", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")
+      ) return true;
+      throw error;
+    }
     rmSync(ownerFile, { force: true });
     return true;
   }
@@ -166,7 +176,7 @@ export class WorkspaceCommandFence implements WorkspaceCommandAdmission {
       const owner = tryAcquireLocalWriterLock(file + ".owner");
       if (!owner) throw Error("Could not register workspace command owner.");
       try {
-        const db = new DatabaseSync(file);
+        const db = new DatabaseSync(toNamespacedPath(file));
         try {
           db.exec(
             "BEGIN; CREATE TABLE command (groupId INTEGER, retired INTEGER NOT NULL); INSERT INTO command VALUES(NULL,0); COMMIT",

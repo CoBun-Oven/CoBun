@@ -41,6 +41,25 @@ it("admits live owners, cancels waits, and reopens only the affected workspace a
   }
 });
 
+it("registers and releases commands in deeply nested worktrees", () => {
+  const root = mkdtempSync(join(tmpdir(), "cobun-long-"));
+  try {
+    const cwd = join(root, "workspace".repeat(14), "nested".repeat(21));
+    mkdirSync(cwd, { recursive: true });
+    const fence = new WorkspaceCommandFence(cwd);
+    const reservation = fence.reserve();
+    try {
+      assert.ok(reservation.file.length > 260);
+      fence.assertReady();
+    } finally {
+      reservation.release();
+    }
+    assert.deepEqual(readdirSync(dirname(reservation.file)), ["registry.sqlite"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("rejects a redirected command directory", { skip: process.platform === "win32" }, () => {
   const root = mkdtempSync(join(tmpdir(), "cobun-admission-link-"));
   try {

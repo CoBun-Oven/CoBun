@@ -1,5 +1,5 @@
 import { existsSync, closeSync, lstatSync, openSync } from "node:fs";
-import { join } from "node:path";
+import { join, toNamespacedPath } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 /** Bound database handles resolve their directory again on use, including after a session switch. */
@@ -65,7 +65,7 @@ export function openSessionDatabase(
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
   }
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(toNamespacedPath(file));
   try {
     db.exec("PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=1000");
     return db;

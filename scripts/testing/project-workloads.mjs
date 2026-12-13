@@ -355,6 +355,8 @@ export async function evaluateProjects(
     const env = buildSanitizedChildEnvironment({ mode: "minimal" });
     const git = (...args) => execFileSync("git", args, { cwd, env, stdio: "pipe", timeout: 15000 });
     git("init", "-q");
+    // Worktree snapshots are verified byte for byte, including line endings.
+    git("config", "core.autocrlf", "false");
     git("add", "-A");
     git(
       "-c",

@@ -374,6 +374,21 @@ describe("EditFileTool Fuzzy Hunk Merging Cascade", () => {
     expect(readFileSync(file, "utf8")).toBe("def total(n): return n*3\nother = 9\n");
   });
 
+  it("preserves CRLF and Unicode across Python declaration replacement", async () => {
+    if (!await isPythonAvailable()) return;
+    const path = "total.py";
+    const file = join(tempDir, path);
+    writeFileSync(file, "# 合计\r\ndef total(n):\r\n    return n * 2\r\nother = 9");
+    const result = await tool.execute(
+      { path, oldText: "def total(n): return n*2", newText: "def total(n):\n    return n*3" },
+      { cwd: tempDir, sessionId: "test" },
+    );
+    expect(result.ok).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(
+      "# 合计\r\ndef total(n):\r\n    return n*3\r\nother = 9",
+    );
+  });
+
   it("bounds failed fuzzy searches on very long similar lines", async () => {
     const source = "x".repeat(40000);
     writeFileSync(filePath, source);

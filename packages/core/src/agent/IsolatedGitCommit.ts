@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -188,19 +188,29 @@ export function prepareIsolatedGitCommit(
           import.meta.url,
         ));
         const warning = await new Promise<string>((resolve, reject) => {
-          const child = execFile(process.execPath, [publisher], {
+          const child = spawn(process.execPath, [publisher], {
             ...HIDDEN_CHILD_PROCESS_OPTIONS,
+            // Keep the publisher outside the agent's Windows kill-on-exit job.
+            detached: process.platform === "win32",
             cwd,
             env,
-            maxBuffer: 64 * 1024,
-          }, (error, stdout, stderr) => {
-            if (error) reject(new Error(stderr.trim() || error.message));
+          });
+          let stdout = "", stderr = "";
+          child.stdout.setEncoding("utf8").on("data", (text: string) => {
+            stdout = (stdout + text).slice(0, 1024);
+          });
+          child.stderr.setEncoding("utf8").on("data", (text: string) => {
+            stderr = (stderr + text).slice(-64 * 1024);
+          });
+          child.once("error", reject);
+          child.once("close", code => {
+            if (code !== 0) reject(new Error(stderr.trim() || "Git publication failed."));
             else if (stdout.trim() !== next)
               reject(new Error("The Git publisher did not acknowledge the prepared commit."));
             else resolve(stderr.trim());
           });
-          child.stdin?.on("error", () => {});
-          child.stdin?.end(JSON.stringify(request));
+          child.stdin.on("error", () => {});
+          child.stdin.end(JSON.stringify(request));
         });
         if (warning && onWarning) {
           try {

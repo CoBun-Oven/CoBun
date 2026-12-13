@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { it, mock } from "node:test";
 import { SessionStore } from "./SessionStore.js";
 import { planSessionRetention, applySessionRetention } from "./SessionRetention.js";
@@ -88,7 +88,8 @@ it("reports a failed directory move and still processes the other reviewed sessi
     );
     const source = join(cwd, ".cobun", "sessions", first.id), rename = fs.renameSync;
     const hook = mock.method(fs, "renameSync", (from: string, to: string) => {
-      if (from === source) throw Object.assign(Error("test rename failure"), { code: "EIO" });
+      if (resolve(from) === resolve(source))
+        throw Object.assign(Error("test rename failure"), { code: "EIO" });
       rename(from, to);
     });
     syncBuiltinESMExports();

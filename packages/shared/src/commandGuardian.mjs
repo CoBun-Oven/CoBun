@@ -2,7 +2,7 @@
 // remains locked until the inner process group and its resources have retired.
 import { spawn } from "node:child_process";
 import { lstatSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
+import { basename, isAbsolute, toNamespacedPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { observeCommand } from "./commandLifecycle.mjs";
@@ -33,7 +33,7 @@ process.once("message", async message => {
       if ((!stat && !suffix) || (stat && (!stat.isFile() || stat.nlink !== 1)))
         throw Error("Invalid command reservation file.");
     }
-    db = new DatabaseSync(file);
+    db = new DatabaseSync(toNamespacedPath(file));
     db.exec("PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=1000; BEGIN IMMEDIATE");
     if (!db.prepare("SELECT 1 FROM command WHERE groupId IS NULL AND retired=0").get())
       throw Error("Command reservation has been revoked.");

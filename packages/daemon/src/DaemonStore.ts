@@ -206,7 +206,7 @@ export class DaemonStore {
     );
     const task = id && this.storage.readTask(id);
     if (!task) return undefined;
-    assertSubmissionMatches(task, { ...request, cwd: resolve(request.cwd) });
+    assertSubmissionMatches(task, request);
     return task;
   }
 
@@ -631,7 +631,7 @@ function findSubmissionId(ids: readonly DaemonTaskId[], prefix: string): DaemonT
 
 function assertSubmissionMatches(task: DaemonTaskRecord, request: DaemonStartTask): void {
   if (
-    task.cwd !== request.cwd || task.prompt !== request.prompt
+    resolve(task.cwd) !== resolve(request.cwd) || task.prompt !== request.prompt
     || JSON.stringify(task.options) !== JSON.stringify(request.options)
   )
     throw new DaemonSubmissionConflict();

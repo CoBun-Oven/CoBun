@@ -42,6 +42,10 @@ const MAX_MASTER_KEY_FILE_BYTES = 1024;
 const WINDOWS_DPAPI_TIMEOUT_MS = 10_000;
 const WINDOWS_DPAPI_MAX_BUFFER_BYTES = 256 * 1024;
 
+// Load the bundled module directly, without scanning the user's module paths.
+const WINDOWS_DPAPI_SETUP =
+  'Import-Module "$PSHOME\\Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1" -ErrorAction Stop; ';
+
 function windowsPowerShellEnvironment(): NodeJS.ProcessEnv {
   return buildSanitizedChildEnvironment({ mode: "minimal" });
 }
@@ -301,7 +305,7 @@ export class CredentialsManager {
         "$plain = [Console]::In.ReadLine(); if ($plain) { $plain | ConvertTo-SecureString -AsPlainText -Force -ErrorAction Stop | ConvertFrom-SecureString -ErrorAction Stop }";
       const stdout = execFileSync(
         "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-Command", script],
+        ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_DPAPI_SETUP + script],
         {
           ...HIDDEN_CHILD_PROCESS_OPTIONS,
           input: plainText + "\n",
@@ -329,7 +333,7 @@ export class CredentialsManager {
         "$cipher = [Console]::In.ReadLine(); if ($cipher) { $secure = ConvertTo-SecureString $cipher -ErrorAction Stop; $pointer = [IntPtr]::Zero; try { $pointer = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure); [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) } finally { if ($pointer -ne [IntPtr]::Zero) { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) } } }";
       const stdout = execFileSync(
         "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-Command", script],
+        ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_DPAPI_SETUP + script],
         {
           ...HIDDEN_CHILD_PROCESS_OPTIONS,
           input: cipherText + "\n",

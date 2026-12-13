@@ -1,3 +1,4 @@
+import { toNamespacedPath } from "node:path";
 import { closeSync, constants, lstatSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
@@ -43,7 +44,7 @@ export function tryAcquireLocalLock(
     if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error("Invalid CoBun ownership file.");
   }
 
-  const lock = new DatabaseSync(lockPath, { readOnly: mode === "read" });
+  const lock = new DatabaseSync(toNamespacedPath(lockPath), { readOnly: mode === "read" });
   try {
     if (timeoutMs) lock.exec("PRAGMA busy_timeout=" + timeoutMs);
     if (mode === "read") {

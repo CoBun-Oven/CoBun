@@ -65,7 +65,12 @@ export async function verifySyntax(
       const cp = await import("child_process");
       const result = cp.spawnSync(
         "python",
-        ["-I", "-B", "-c", "import sys; compile(sys.stdin.read(), 'file.py', 'exec')"],
+        [
+          "-I",
+          "-B",
+          "-c",
+          "import sys; compile(sys.stdin.buffer.read().decode('utf-8'), 'file.py', 'exec')",
+        ],
         {
           ...HIDDEN_CHILD_PROCESS_OPTIONS,
           env: environment,
@@ -100,7 +105,7 @@ export async function verifySyntax(
 // Read source via stdin. Arguments are visible to other processes and have OS size limits.
 const pythonMatch = `
 import ast, json, sys, textwrap
-source, before, after = json.load(sys.stdin)
+source, before, after = json.load(sys.stdin.buffer)
 nodes = ast.parse(textwrap.dedent(before)).body
 kinds = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 if len(nodes) != 1 or not isinstance(nodes[0], kinds):
@@ -117,7 +122,8 @@ indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
 replacement = textwrap.indent(textwrap.dedent(after).rstrip("\\n"), indent)
 if lines[node.end_lineno - 1].endswith("\\n") and replacement:
     replacement += "\\n"
-sys.stdout.write("".join(lines[:start]) + replacement + "".join(lines[node.end_lineno:]))
+result = "".join(lines[:start]) + replacement + "".join(lines[node.end_lineno:])
+sys.stdout.buffer.write(result.encode("utf-8"))
 `;
 
 /** Require equivalent syntax, including operators and literal values, at exactly one location. */

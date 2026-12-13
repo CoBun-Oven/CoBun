@@ -1,3 +1,7 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CredentialsManager } from "./Credentials.js";
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { LinuxSecretServiceKeyStore, MacOSKeychainKeyStore } from "./CredentialKeyStore.js";
 
@@ -101,3 +105,20 @@ describe("LinuxSecretServiceKeyStore", () => {
     expect(() => store.load()).toThrow("Secret Service is invalid");
   });
 });
+
+it.runIf(process.platform === "win32")(
+  "round trips a Windows credential through DPAPI on disk",
+  () => {
+    const cobunDir = mkdtempSync(join(tmpdir(), "cobun-dpapi-"));
+    try {
+      const value = "fixture-$quoted-'&|%";
+      new CredentialsManager({ cobunDir }).storeSecret("TEST_VALUE", value);
+      const file = readFileSync(join(cobunDir, "secrets.json"), "utf8");
+      expect(file).not.toContain(value);
+      expect(JSON.parse(file).TEST_VALUE).toMatch(/^01000000[0-9a-f]+$/i);
+      expect(new CredentialsManager({ cobunDir }).getSecret("TEST_VALUE")).toBe(value);
+    } finally {
+      rmSync(cobunDir, { recursive: true, force: true });
+    }
+  },
+);

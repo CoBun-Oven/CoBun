@@ -35,7 +35,9 @@ function spawnSupervisedProcess(
   const ticket = options.executionTicket
     ? JSON.stringify(options.executionTicket)
     : inheritedTicket;
-  const detached = process.platform !== "win32";
+  // A guardian must outlive its owner on Windows to retire the worker tree
+  // and commit the guard receipt after an unexpected IPC disconnect.
+  const detached = process.platform !== "win32" || guardFile !== undefined;
   const host = spawn(process.execPath, [
     fileURLToPath(
       new URL(guardFile ? "./commandGuardian.mjs" : "./processHost.mjs", import.meta.url),

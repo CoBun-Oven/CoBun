@@ -1,7 +1,7 @@
 // This standalone entry point owns the POSIX process group until cancellation finishes.
 // IPC connects it directly to the process that commissioned the work.
 import { execFile, spawn } from "node:child_process";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join, toNamespacedPath } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const [file, ...args] = process.argv.slice(2);
@@ -58,7 +58,7 @@ process.once("message", message => {
         || !/^task_[a-f0-9]{24,64}\.execution\.sqlite$/.test(basename(guardFile))
         || typeof generation !== "string"
       ) throw Error("Invalid execution ticket.");
-      const guard = new DatabaseSync(guardFile, { readOnly: true });
+      const guard = new DatabaseSync(toNamespacedPath(guardFile), { readOnly: true });
       guard.exec("PRAGMA trusted_schema=OFF; BEGIN");
       if (
         guard.prepare("SELECT generation FROM execution WHERE id=1").get()?.generation

@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { agentRunRevision, AgentRunStore, SessionManager } from "@cobun-oven/session";
 import { WorktreeManager } from "@cobun-oven/sandbox";
 import { ORCHESTRATED_AGENT_SESSION_PATH } from "../AgentSessionBootstrap.js";
@@ -37,9 +36,7 @@ test("a replacement process reattaches the isolated writer and accounts only new
   sessions.updateUsage(usage);
   const store = new AgentRunStore(cwd);
   store.initialize();
-  const loader = fileURLToPath(
-    new URL("../../../../../scripts/testing/register.mjs", import.meta.url),
-  );
+  const loader = new URL("../../../../../scripts/testing/register.mjs", import.meta.url).href;
   // Exit without finishing the run or releasing its lease.
   execFileSync(process.execPath, [
     "--import",

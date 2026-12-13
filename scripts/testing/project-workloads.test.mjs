@@ -84,6 +84,7 @@ test("a committed verifier rename blocks outer checks without touching the origi
       encoding: "utf8",
     });
   git(cwd, "init", "-q");
+  git(cwd, "config", "core.autocrlf", "false");
   writeFileSync(join(cwd, ".gitignore"), ".cobun/\n");
   writeFileSync(join(cwd, "verify.mjs"), "// initial\n");
   git(cwd, "add", "-A");
