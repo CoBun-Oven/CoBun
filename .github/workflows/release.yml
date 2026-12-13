@@ -223,3 +223,41 @@ jobs:
           name: cobun-macos-installer-${{ matrix.arch }}
           path: output/desktop/*.pkg*
           if-no-files-found: error
+
+  windows-portable:
+    name: Build and test the portable Windows x64 ZIP
+    needs: cli-archive
+    permissions:
+      contents: read
+      actions: read
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.source_ref || inputs.tag }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Download the verified CLI archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name "cobun-cli-${RELEASE_TAG}" --dir output/cli-release
+      - name: Check the archive and exercise the extracted launchers
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          archive="cobun-oven-cobun-${RELEASE_TAG#v}.tgz"
+          (cd output/cli-release && sha256sum -c "${archive}.sha256")
+          node scripts/build-cobun-windows.mjs "output/cli-release/${archive}"
+          node scripts/smoke-cobun-windows.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cobun-windows-x64-preview
+          path: output/windows/*.zip*
+          if-no-files-found: error

@@ -5,6 +5,7 @@ versioning, and configuration or API migrations are called out explicitly.
 
 ## 5.0.0 - Unreleased
 
+- Start CoBun on Windows x64 from a portable ZIP with bundled Node.js. The Web UI opens in the default browser.
 - Chat has simpler settings. Convert a conversation to Task with its history intact, then work independently or move it to a project.
 - Task keeps recent conversations accessible across projects. Choose a destination before creating a conversation, drag conversations between projects, and manage archives in Settings.
 - Connect ChatGPT, MiniMax, OpenRouter or Hugging Face through OAuth. The model picker reads catalog data from authorized services and configured APIs. The usage panel shows reported context limits, formats and capabilities.

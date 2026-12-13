@@ -23,9 +23,10 @@ and macOS.
 Publishing is separate from CI. Dispatch **Build GitHub release assets**
 with a tag matching `v<package version>`. It verifies and signs the CLI archive,
 then builds and smoke-tests the Apple silicon and Intel installers from that exact
-archive. Attach the verified archives, checksums, signature, and SBOM to the
-matching GitHub Release. Publish the release after confirming that both macOS
-installers and the CLI archive are attached. CoBun discovers updates from these
+archive. The Windows x64 job builds a portable ZIP from the same archive and
+tests both launchers after extraction. Confirm that the CLI archive, both macOS
+installers, Windows ZIP, checksums, signature and SBOM are attached before
+publishing the matching GitHub Release. CoBun discovers updates from these
 assets and uses the SHA-256 digest reported by GitHub to verify CLI downloads.
 
 ## Credentialed provider smoke tests
