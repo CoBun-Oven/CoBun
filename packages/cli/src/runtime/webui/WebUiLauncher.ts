@@ -210,7 +210,7 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
             "⚠ 未能自动打开浏览器。请使用上面的工作区链接。",
           )
           : picocolors.yellow(
-            "⚠ Could not open a browser. Use the workspace link above.",
+            "⚠ Could not start the browser. Open the workspace link above.",
           ),
       );
     }

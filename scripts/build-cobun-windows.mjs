@@ -70,7 +70,18 @@ try {
     writeFileSync(join(app, name), body.replace(/\r?\n/g, "\r\n"));
   }
   const filename = "CoBun-" + version + "-Windows-x64-preview.zip";
-  execFileSync(tar, ["-acf", filename, "CoBun"], { cwd: work });
+  if (process.platform === "win32") {
+    // Windows tar can crash while writing ZIPs. Use the Windows ZIP implementation.
+    execFileSync("pwsh.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "[IO.Compression.ZipFile]::CreateFromDirectory('CoBun', 'portable.zip', [IO.Compression.CompressionLevel]::Optimal, $true)",
+    ], { cwd: work });
+    renameSync(join(work, "portable.zip"), join(work, filename));
+  } else {
+    execFileSync(tar, ["-acf", filename, "CoBun"], { cwd: work });
+  }
   const zip = join(output, filename);
   renameSync(join(work, filename), zip);
   writeFileSync(zip + ".sha256", sha256(readFileSync(zip)) + "  " + filename + "\n");

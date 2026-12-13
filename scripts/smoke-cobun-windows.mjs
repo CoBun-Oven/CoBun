@@ -17,9 +17,16 @@ const env = testEnvironment();
 const native = process.platform === "win32";
 const directory = join(env.TMPDIR, "CoBun 测试");
 mkdirSync(directory);
-execFileSync(native ? join(process.env.SystemRoot, "System32/tar.exe") : "tar", ["-xf", zip], {
-  cwd: directory,
-});
+if (native) {
+  execFileSync("pwsh.exe", [
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "[IO.Compression.ZipFile]::ExtractToDirectory($env:COBUN_ZIP, $env:COBUN_DEST)",
+  ], { env: { ...process.env, COBUN_ZIP: zip, COBUN_DEST: directory } });
+} else {
+  execFileSync("tar", ["-xf", zip], { cwd: directory });
+}
 const cwd = join(directory, "CoBun");
 const cli = join(cwd, "runtime/node_modules/@cobun-oven/cobun/dist");
 if (existsSync(join(cli, "CoBun Browser.app")) || existsSync(join(cli, "safari-extension")))
