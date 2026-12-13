@@ -3,7 +3,7 @@
 All notable user-facing changes are recorded here. CoBun follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
-## 5.0.0 - Unreleased
+## 5.0.0 - 2026-12-14
 
 - Start CoBun on Windows x64 from a portable ZIP with bundled Node.js. The Web UI opens in the default browser.
 - Chat has simpler settings. Convert a conversation to Task with its history intact, then work independently or move it to a project.
