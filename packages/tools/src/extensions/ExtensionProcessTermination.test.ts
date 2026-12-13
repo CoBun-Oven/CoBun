@@ -8,7 +8,7 @@ import {
 
 await mockModule(import.meta.resolve("@cobun-oven/shared"), async (loadOriginal) => ({
   ...(await loadOriginal()),
-  spawnTaskProcess: vi.fn(),
+  spawnOwnedCommand: vi.fn(),
 }));
 await mockModule(
   import.meta.resolve("../runtime/ProcessTree.js"),
@@ -27,7 +27,7 @@ const { PassThrough } = await import("stream");
 const { mkdtempSync, writeFileSync, rmSync } = await import("fs");
 const { join } = await import("path");
 const { tmpdir } = await import("os");
-const { spawnTaskProcess } = await import("@cobun-oven/shared");
+const { spawnOwnedCommand } = await import("@cobun-oven/shared");
 const { signalProcessTree } = await import("../runtime/ProcessTree.js");
 const { ExtensionProcessTool } = await import("./ExtensionProcessTool.js");
 afterEach(() => {
@@ -44,9 +44,15 @@ it("keeps execution pending past the termination deadline until actual process e
     stdout: new PassThrough(),
     stderr: new PassThrough(),
   });
-  vi.mocked(spawnTaskProcess).mockReturnValue(
-    child as unknown as ReturnType<typeof spawnTaskProcess>,
-  );
+  type Command = ReturnType<typeof spawnOwnedCommand>;
+  const stop = vi.fn();
+  vi.mocked(spawnOwnedCommand).mockReturnValue({
+    child: child as unknown as Command["child"],
+    stop,
+    closed: new Promise(resolve => {
+      child.once("retired", () => resolve({ exitCode: null, signal: "SIGKILL" }));
+    }),
+  });
   vi.useFakeTimers();
   const controller = new AbortController();
   const tool = new ExtensionProcessTool({
@@ -82,15 +88,19 @@ it("keeps execution pending past the termination deadline until actual process e
   try {
     controller.abort();
     await vi.advanceTimersByTimeAsync(6000);
+    expect(stop).toHaveBeenCalledOnce();
     expect(signalProcessTree).toHaveBeenCalledWith(child, true);
     expect(settled).toBe(false);
     child.emit("close", null, "SIGKILL");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(false);
+    child.emit("retired");
     await expect(result).resolves.toMatchObject({
       ok: false,
       error: expect.stringContaining("cancelled"),
     });
   } finally {
-    child.emit("close", null, "SIGKILL");
+    child.emit("retired");
     await result;
     rmSync(cwd, { recursive: true, force: true });
   }

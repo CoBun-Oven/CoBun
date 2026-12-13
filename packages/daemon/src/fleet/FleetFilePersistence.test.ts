@@ -56,7 +56,9 @@ describe("FleetFilePersistence", () => {
     }
   });
 
-  it("allows only one of four live worker processes to acquire a committed lease", async () => {
+  it("allows only one of four live worker processes to acquire a committed lease", {
+    timeout: 45_000,
+  }, async () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-fleet-processes-"));
     const hooks = new URL("../../../../scripts/testing/register.mjs", import.meta.url);
     const coordinatorUrl = new URL("./FleetCoordinator.ts", import.meta.url);
@@ -84,10 +86,14 @@ describe("FleetFilePersistence", () => {
         persistenceUrl.href,
         `worker-${index}`,
       ], { stdio: ["ignore", "ignore", "inherit", "ipc"] }));
-    const signal = AbortSignal.timeout(10_000);
-    const exited = Promise.all(workers.map(worker => once(worker, "exit", { signal })));
+    const exited = Promise.all(workers.map(worker => once(worker, "exit")));
+    // The lease race starts only after all four TypeScript workers have loaded.
+    const startup = AbortSignal.timeout(30_000);
     try {
-      const ready = await Promise.all(workers.map(worker => once(worker, "message", { signal })));
+      const ready = await Promise.all(
+        workers.map(worker => once(worker, "message", { signal: startup })),
+      );
+      const signal = AbortSignal.timeout(10_000);
       expect(ready.map(([message]) => message)).toEqual(["ready", "ready", "ready", "ready"]);
       const host = new FleetCoordinator({ persistence: new FleetFilePersistence(root) });
       const submitted = host.submit(job);
