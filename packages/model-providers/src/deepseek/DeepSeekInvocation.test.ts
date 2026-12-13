@@ -225,7 +225,7 @@ for (const format of formats)
           request(stream),
           wireResponse(format, stream, calls),
         );
-        expect(events.filter((event) => event.type === "tool_call")).toEqual([
+        expect(events.filter((event) => event.type === "tool_call")).toMatchObject([
           { type: "tool_call", toolCall: calls[0] },
         ]);
         expect(events.at(-1)).toEqual({ type: "done" });
@@ -250,8 +250,7 @@ for (const format of formats)
             (event) => event.type === "tool_call" || event.type === "done",
           ),
         ).toBe(false);
-        expect(events).toContainEqual({
-          type: "text_delta",
+        expect(events.find(event => event.type === "text_delta")).toMatchObject({
           text: "Visible answer",
         });
         expect(events).toContainEqual(

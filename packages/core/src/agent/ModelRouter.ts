@@ -136,6 +136,9 @@ export function routeModel(input: ModelRoutingInput): ModelRoutingDecision {
   const qualityModel = value.qualityModel || value.defaultModel;
   const complexity = classifyTaskComplexity(value);
 
+  if (value.lockedModel) {
+    return decision(value.lockedModel, "locked", "user_locked", "high");
+  }
   if (value.fallbackModel) {
     return decision(
       value.fallbackModel,
@@ -143,9 +146,6 @@ export function routeModel(input: ModelRoutingInput): ModelRoutingDecision {
       "provider_fallback",
       "high",
     );
-  }
-  if (value.lockedModel) {
-    return decision(value.lockedModel, "locked", "user_locked", "high");
   }
   if (value.repairTurn) {
     return decision(qualityModel, "quality", "verification_repair", "high");

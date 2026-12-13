@@ -10,8 +10,9 @@ import {
 } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { tryAcquireLocalWriterLock } from "@cobun-oven/shared";
 import { DaemonStore } from "./DaemonStore.js";
-import type { DaemonTaskRecord } from "./DaemonProtocol.js";
+import { MAX_DAEMON_TASKS, type DaemonTaskRecord } from "./DaemonProtocol.js";
 import { DaemonTokenStore } from "./DaemonTokenStore.js";
 
 function expireLease(root: string, task: DaemonTaskRecord): void {
@@ -31,6 +32,78 @@ describe("DaemonStore", () => {
   afterEach(() => {
     for (const root of roots.splice(0))
       rmSync(root, { recursive: true, force: true });
+  });
+
+  it("rejects a replayed resume even after the next attempt has ended in another store", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-resume-"));
+    roots.push(root);
+    const original = new DaemonStore(root);
+    const other = new DaemonStore(root);
+    original.initialize();
+    other.initialize();
+    const task = original.createTask({
+      cwd: root,
+      prompt: "run",
+      options: { fullAccess: false, fullAccessConfirmed: false },
+    });
+    other.cancelTask(task.id);
+    expect(original.resumeTask(task.id, 1).attempt).toBe(2);
+    other.cancelTask(task.id);
+    expect(() => original.resumeTask(task.id, 1)).toThrow(/attempt 1.*attempt 2/i);
+    expect(other.getTask(task.id)).toMatchObject({ state: "canceled", attempt: 2 });
+    expect(other.resumeTask(task.id, 2).attempt).toBe(3);
+  });
+
+  it("returns the same retained admission across stores and gives a removed submission a new identity", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-admission-"));
+    roots.push(root);
+    const open = () => {
+      const store = new DaemonStore(root);
+      store.initialize();
+      return store;
+    };
+    const input = {
+      cwd: root,
+      prompt: "inspect",
+      idempotencyKey: "operation-001",
+      options: { fullAccess: false, fullAccessConfirmed: false },
+    };
+    const first = open();
+    const task = first.createTask(input);
+    const other = open();
+    expect(other.createTask(input).id).toBe(task.id);
+    expect(() => other.createTask({ ...input, prompt: "different" })).toThrow(/different request/i);
+    first.cancelTask(task.id);
+    expect(other.createTask(input)).toMatchObject({ id: task.id, state: "canceled", attempt: 1 });
+    other.removeTask(task.id);
+    expect(first.createTask(input).id).not.toBe(task.id);
+  });
+
+  it("replays a retained key at capacity and never dispatches around an unreadable keyed receipt", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-key-capacity-"));
+    roots.push(root);
+    const store = new DaemonStore(root);
+    store.initialize();
+    const input = {
+      cwd: root,
+      prompt: "inspect",
+      options: { fullAccess: false, fullAccessConfirmed: false },
+    };
+    const unkeyed = store.createTask(input);
+    expect(store.createTask(input).id).not.toBe(unkeyed.id);
+    const keyed = { ...input, idempotencyKey: "once" };
+    const task = store.createTask(keyed);
+    for (let index = 3; index < MAX_DAEMON_TASKS; index++)
+      writeFileSync(
+        join(root, "tasks", "task_" + index.toString(16).padStart(32, "0") + ".json"),
+        "{}",
+      );
+    expect(store.createTask(keyed).id).toBe(task.id);
+    expect(() => store.createTask(input)).toThrow(/retention limit/);
+    store.removeTask(store.cancelTask(unkeyed.id).id);
+    writeFileSync(join(root, "tasks", task.id + ".json"), "{}");
+    expect(() => store.createTask(keyed)).toThrow();
+    expect(store.createTask({ ...input, idempotencyKey: "separate" }).state).toBe("queued");
   });
 
   it("persists bounded task state and replayable event sequences", () => {
@@ -153,7 +226,7 @@ describe("DaemonStore", () => {
     ).toBe("completed");
   });
 
-  it("serializes task transitions and reclaims only bounded stale locks", () => {
+  it("preserves live transition ownership independently of file age and rejects an expired lease while contended", () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-daemon-lock-"));
     roots.push(root);
     const workspace = mkdtempSync(
@@ -167,12 +240,48 @@ describe("DaemonStore", () => {
       prompt: "lock",
       options: { fullAccess: false, fullAccessConfirmed: false },
     });
-    const lockPath = join(root, "tasks", `${task.id}.lock`);
-    writeFileSync(lockPath, "active");
-    expect(() => store.claimTask(task.id)).toThrow(/busy in another process/);
+    const lockPath = join(root, "tasks", "transitions.sqlite");
+    const release = tryAcquireLocalWriterLock(lockPath)!;
     const stale = new Date(Date.now() - 60_000);
     utimesSync(lockPath, stale, stale);
-    expect(store.claimTask(task.id).state).toBe("running");
+    try {
+      expect(() => store.claimTask(task.id)).toThrow(/busy in another process/);
+    } finally {
+      release();
+    }
+    const running = store.claimTask(task.id);
+    expect(running.state).toBe("running");
+    expireLease(root, running);
+    const unlock = tryAcquireLocalWriterLock(lockPath)!;
+    try {
+      expect(store.ownsTask(task.id, running.owner!.leaseId!)).toBe(false);
+    } finally {
+      unlock();
+    }
+  });
+
+  it("contains a damaged execution guard to its own task and persists a failure receipt", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-daemon-guard-"));
+    roots.push(root);
+    const store = new DaemonStore(root);
+    store.initialize();
+    const input = {
+      cwd: root,
+      prompt: "fixture",
+      options: { fullAccess: false, fullAccessConfirmed: false },
+    };
+    const broken = store.createTask(input);
+    writeFileSync(join(root, "tasks", broken.id + ".execution.sqlite"), "damaged");
+    expect(store.claimExecution(broken.id)).toBeUndefined();
+    expect(store.getTask(broken.id)).toMatchObject({
+      state: "failed",
+      failureCode: "runner_error",
+    });
+    expect(store.readEvents(broken.id).events.at(-1)?.type).toBe("daemon_task_terminal");
+    store.removeTask(broken.id);
+    const restarted = new DaemonStore(root);
+    restarted.initialize();
+    expect(restarted.claimTask(restarted.createTask(input).id).state).toBe("running");
   });
 
   it("creates a persistent constant-time-comparable token", () => {

@@ -19,7 +19,7 @@ interface SessionLoop {
   getSessionId(): string;
   getHistory(): readonly CoBunMessage[];
   getModelOverride(): string | undefined;
-  deleteSession(sessionId: string): void;
+  deleteSession(sessionId: string): void | Promise<void>;
   resumeSession(sessionId: string): boolean;
   startNewSession(providerId: string, model: string): string;
 }
@@ -140,13 +140,13 @@ function switchSession(
   return true;
 }
 
-function deleteSession(
+async function deleteSession(
   dependencies: SessionCommandDependencies,
   sessionId: string,
   quiet = false,
-): void {
+): Promise<void> {
   const wasActive = getActiveSessionId(dependencies.loop) === sessionId;
-  dependencies.loop.deleteSession(sessionId);
+  await dependencies.loop.deleteSession(sessionId);
   if (!quiet) {
     dependencies.printOutput(
       picocolors.green(`✔ Session ${sessionId} deleted successfully.`),
@@ -254,7 +254,7 @@ async function deleteFromPicker(
       continue;
     }
     initialSelection = getNextSessionSelection(sessions, selection.value);
-    deleteSession(dependencies, selection.value, dependencies.useFullscreenTui);
+    await deleteSession(dependencies, selection.value, dependencies.useFullscreenTui);
   }
 }
 
@@ -297,7 +297,7 @@ async function interactiveSessionPicker(
         selection.value,
         "new",
       );
-      deleteSession(
+      await deleteSession(
         dependencies,
         selection.value,
         dependencies.useFullscreenTui,
@@ -343,7 +343,7 @@ export async function handleSessionCommand(
         );
         return HANDLED_COMMAND;
       }
-      deleteSession(dependencies, sessionId);
+      await deleteSession(dependencies, sessionId);
       return HANDLED_COMMAND;
     }
 

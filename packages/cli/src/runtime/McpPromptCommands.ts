@@ -1,3 +1,5 @@
+import { redactAuditText } from "@cobun-oven/session";
+import { sanitizeExternalErrorMessage } from "@cobun-oven/shared";
 import type { McpPromptDescriptor } from "@cobun-oven/core";
 
 /** Slash-command token for one discovered MCP prompt. */
@@ -71,11 +73,47 @@ export function findMcpPromptCommand(
   commandToken: string,
   descriptors: McpPromptDescriptor[],
 ): McpPromptDescriptor | undefined {
-  return descriptors.find(
+  const matches = descriptors.filter(
     (descriptor) =>
       mcpPromptCommandName(descriptor.serverName, descriptor.prompt.name)
       === commandToken,
   );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Apply the same credential and control-character filtering to prompt errors and catalog text. */
+export function mcpDisplayText(value: unknown, maxLength = 320): string {
+  return redactAuditText(sanitizeExternalErrorMessage(value, { singleLine: true })).slice(
+    0,
+    maxLength,
+  );
+}
+
+/** Bound display fields independently of the cached workspace file candidates. */
+export function webMcpPromptCommands(descriptors: McpPromptDescriptor[], commands: string[]) {
+  const reserved = new Set(commands.map(command => command.toLowerCase()));
+  const seen = new Set<string>();
+  const candidates = buildMcpPromptCommandCandidates(
+    descriptors.filter(({ serverName, prompt }) =>
+      mcpDisplayText(serverName, 120) === serverName
+      && mcpDisplayText(prompt.name, 128) === prompt.name
+    ),
+  );
+  for (const { command } of candidates) {
+    const key = command.toLowerCase();
+    if (seen.has(key)) reserved.add(key);
+    seen.add(key);
+  }
+  return candidates.filter(({ command }) =>
+    /^\/mcp__[a-z0-9_.-]{1,120}__[a-z0-9_.-]{1,128}$/i.test(command)
+    && !reserved.has(command.toLowerCase()) && mcpDisplayText(command) === command
+  ).slice(0, 100).map(({ command, description, argumentHint }) => ({
+    command,
+    source: "mcp" as const,
+    category: "workflow" as const,
+    description: mcpDisplayText(description, 240),
+    argumentHint: argumentHint && mcpDisplayText(argumentHint, 160),
+  }));
 }
 
 function stripQuotes(value: string): string {

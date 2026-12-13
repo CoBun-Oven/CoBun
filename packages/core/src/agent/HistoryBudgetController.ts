@@ -1,3 +1,4 @@
+import type { CoBunTool } from "@cobun-oven/tools";
 import type { CoBunConfig } from "@cobun-oven/config";
 import {
   type CoBunMessage,
@@ -6,6 +7,7 @@ import {
   type ModelProvider,
   projectModelInputTokens,
 } from "@cobun-oven/model-providers";
+import { projectAgentHistory } from "./ReadProgress.js";
 import { AgentLoopExecutionError } from "./AgentRunOutcome.js";
 import {
   buildSemanticCompactionSummary,
@@ -23,9 +25,11 @@ export interface HistoryBudgetControllerContext {
   provider: ModelProvider;
   activeModelForRun?: string;
   modelOverride?: string;
+  workspaceRoot?: string;
+  resolveTool?: (name: string) => CoBunTool | undefined;
   getHistory: () => CoBunMessage[];
   setHistory: (history: CoBunMessage[]) => void;
-  saveHistory: (history: CoBunMessage[]) => void;
+  saveHistory: (history: CoBunMessage[], dropped?: readonly CoBunMessage[]) => void;
   runHook: (
     event: "preCompact" | "postCompact",
     meta: { mode: "manual" | "automatic"; status?: "changed" | "unchanged" },
@@ -42,6 +46,7 @@ export function resolveLoopContextWindowStatus(
     "config" | "provider" | "activeModelForRun" | "modelOverride" | "getHistory"
   >,
   modelOverride?: string,
+  cachedUsage?: Pick<ContextWindowStatus, "model" | "estimatedHistoryTokens">,
 ): ContextWindowStatus {
   const model = modelOverride
     || context.activeModelForRun
@@ -51,7 +56,10 @@ export function resolveLoopContextWindowStatus(
     model,
     config: context.config,
     provider: context.provider,
-    history: context.getHistory(),
+    history: cachedUsage?.model === model ? [] : projectAgentHistory(context.getHistory()),
+    estimatedHistoryTokens: cachedUsage?.model === model
+      ? cachedUsage.estimatedHistoryTokens
+      : undefined,
   });
 }
 
@@ -61,6 +69,7 @@ export async function executeHistoryCompaction(
   mode: "manual" | "automatic",
   targetHistoryTokens?: number,
   model?: string,
+  summaryMode: "local" | "semantic" = "semantic",
 ): Promise<HistoryCompactionResult> {
   const preCompactHooks = await context.runHook("preCompact", { mode });
   if (!preCompactHooks.ok) {
@@ -84,13 +93,15 @@ export async function executeHistoryCompaction(
       compactAtTokens: status.compactAtTokens,
       targetHistoryTokens,
       imageTokens,
+      resolveTool: context.resolveTool,
+      workspaceRoot: context.workspaceRoot,
     },
   );
   if (result.changed) {
     const summary = history.find((message) => message.id === summaryMessageId)
       ?.content.find((block) => block.type === "text");
     const messagesToSummarize = newlyDroppedHistory ?? droppedHistory;
-    if ((messagesToSummarize?.length || previousSummary) && summary) {
+    if (summaryMode === "semantic" && (messagesToSummarize?.length || previousSummary) && summary) {
       const providerModels = context.config.providers[context.provider.id]?.models;
       const preferredSummarizer = context.config.models.summarizer;
       const fast = context.config.models.fast;
@@ -107,7 +118,9 @@ export async function executeHistoryCompaction(
         summaryModel,
         {
           abortSignal: context.getAbortSignal(),
-          digestTokenBudget: summaryWindow.maxContextTokens - maxOutputTokens - 512,
+          digestTokenBudget:
+            (summaryWindow.maxInputTokens ?? summaryWindow.maxContextTokens - maxOutputTokens)
+            - 512,
           maxOutputTokens,
           previousSummary,
         },
@@ -126,7 +139,7 @@ export async function executeHistoryCompaction(
       }
     }
     context.throwIfAborted();
-    context.saveHistory(history);
+    context.saveHistory(history, droppedHistory);
     context.setHistory(history);
   }
   const finalResult = { ...resolveLoopContextWindowStatus(context, status.model), ...result };
@@ -150,6 +163,7 @@ export async function enforceRequestContextBudget(
     system: string;
     messages: CoBunMessage[];
     tools?: ModelChatInput["tools"];
+    memory?: string;
   },
 ): Promise<HistoryCompactionResult | null> {
   const { model, system, messages, tools } = request;
@@ -160,7 +174,11 @@ export async function enforceRequestContextBudget(
     context.provider,
   ) - estimateHistoryTokens([], imageTokens);
   const estimate = (history: CoBunMessage[]) =>
-    overhead + estimateHistoryTokens(history, imageTokens);
+    overhead
+    + estimateHistoryTokens(
+      projectAgentHistory(history, request.memory),
+      imageTokens,
+    );
   const requestTokens = estimate(messages);
   if (requestTokens <= status.compactAtTokens) return null;
 
@@ -172,7 +190,7 @@ export async function enforceRequestContextBudget(
       model,
     )
     : null;
-  const inputLimit = status.maxContextTokens - status.reservedOutputTokens;
+  const inputLimit = status.maxInputTokens ?? status.maxContextTokens - status.reservedOutputTokens;
   if (estimate(context.getHistory()) > inputLimit) {
     throw new AgentLoopExecutionError(
       "execution_error",

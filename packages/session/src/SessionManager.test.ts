@@ -46,6 +46,34 @@ describe("SessionManager audit persistence", () => {
     });
   });
 
+  it("merges metadata from idle hosts and keeps failed writes out of the active cache", () => {
+    const first = new SessionManager(tempDir);
+    const active = first.startNewSession("fixture", "fixture-model");
+    const other = new SessionManager(tempDir);
+    other.resumeSession(active.id);
+    first.setTitle("Title from first");
+    other.setGoal("Goal from second");
+    expect(other.getActiveSession()).toMatchObject({
+      title: "Title from first",
+      goal: "Goal from second",
+    });
+    const store = other.getSessionStore();
+    store.ownership.claimSession(active.id);
+    try {
+      expect(() => first.setTitle("Uncommitted")).toThrow("already open");
+      expect(() => first.saveHistory([])).toThrow("already open");
+      expect(first.getActiveSession()?.title).toBe("Title from first");
+    } finally {
+      store.ownership.releaseSession(active.id);
+    }
+    first.setStatus("completed");
+    expect(store.getSession(active.id)).toMatchObject({
+      title: "Title from first",
+      goal: "Goal from second",
+      status: "completed",
+    });
+  });
+
   it("does not report the previous active session when resume fails", () => {
     const manager = new SessionManager(tempDir);
     const active = manager.startNewSession("deepseek", "deepseek-flash");

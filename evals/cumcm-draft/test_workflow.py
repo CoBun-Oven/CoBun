@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import zipfile
 import zlib
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -477,6 +478,8 @@ class WorkflowTests(unittest.TestCase):
         main = (SKILL_ROOT / "assets" / "project-template" / "happy" / "main.tex").read_text(encoding="utf-8")
         self.assertIn("JuliaMono", main)
         self.assertIn("DejaVu Sans Mono", main)
+        self.assertIn(r"\IfFontExistsTF{FandolFang-Regular.otf}", main)
+        self.assertIn(r"\setCJKmonofont{FandolFang-Regular.otf}", main)
         self.assertIn(r"\usepackage{listings}", main)
         self.assertIn("% COBUN:QUESTIONS:BEGIN", main)
         self.assertNotIn(r"\input{sections/", main)
@@ -608,6 +611,18 @@ class WorkflowTests(unittest.TestCase):
             self.assertFalse((root / ".cumcm" / "build" / "main.aux").exists())
             self.assertFalse((root / "code" / "__pycache__").exists())
 
+    def test_rule_validation_rejects_expired_and_future_snapshots(self) -> None:
+        validator = load_script("validate_project.py")
+        today = date.today()
+        yesterday = (today - timedelta(days=1)).isoformat()
+        tomorrow = (today + timedelta(days=1)).isoformat()
+        def validate(checked: str, expires: str) -> list[str]:
+            return validator.rules_freshness_errors({"rules_checked_at": checked, "rules_expires_at": expires})
+
+        self.assertEqual(validate(yesterday, tomorrow), [])
+        self.assertIn("expired", " ".join(validate(yesterday, yesterday)))
+        self.assertIn("future", " ".join(validate(tomorrow, tomorrow)))
+
     @unittest.skipIf(
         QUICK_MODE,
         "quick contract gate excludes the host-dependent TeX render test",
@@ -618,6 +633,11 @@ class WorkflowTests(unittest.TestCase):
             run_script("bootstrap_project.py", root, "--questions", "1")
             profile_path = root / ".cumcm" / "profile.json"
             profile = json.loads(profile_path.read_text(encoding="utf-8"))
+            # Only the temporary render fixture uses synthetic dates. The shipped
+            # profile must still expire and require independent rules review.
+            today = date.today()
+            profile["rules_checked_at"] = today.isoformat()
+            profile["rules_expires_at"] = (today + timedelta(days=1)).isoformat()
             profile["ai"]["details_pdf_required"] = True
             profile_path.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             (root / "question" / "data.csv").write_text("x,y\n1,2\n2,4\n", encoding="utf-8")

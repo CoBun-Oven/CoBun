@@ -122,29 +122,69 @@ describe("ExtensionProcessTool", () => {
     ).resolves.toMatchObject({ ok: true, data: { denied: true } });
   });
 
+  it("refuses changed extension code after activation", async () => {
+    const { hashExtensionDirectory } = await import("@cobun-oven/config");
+    const root = mkdtempSync(join(tmpdir(), "cobun-extension-seal-"));
+    roots.push(root);
+    writeFileSync(join(root, "tool.mjs"), "process.exit(0);");
+    const contribution = createContribution(root);
+    contribution.integrity = { digest: hashExtensionDirectory(root), digestAlgorithm: "sha256-v2" };
+    const tool = new ExtensionProcessTool(contribution);
+    writeFileSync(join(root, "tool.mjs"), "process.exit(1);");
+    const result = await tool.execute({ text: "test" }, { cwd: root, sessionId: "test" });
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("integrity"),
+      failure: { details: { executionStarted: false } },
+    });
+  });
+
+  it("never grants writable roots to a read-only contribution sharing a writer's manifest", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-extension-read-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-extension-project-"));
+    roots.push(root, cwd);
+    writeFileSync(
+      join(root, "tool.mjs"),
+      `import {writeFileSync} from 'node:fs';
+    let denied=false;
+    try{writeFileSync(process.env.COBUN_WORKSPACE_ROOT+'/changed','x');}catch(error){denied=error.code==='ERR_ACCESS_DENIED';}
+    console.log(JSON.stringify({protocol:'cobun-extension-tool-result-v1',ok:denied,data:{denied}}));`,
+    );
+    const contribution = createContribution(root);
+    contribution.filesystem = [{ mode: "write", scope: "*" }];
+    const result = await new ExtensionProcessTool(contribution).execute(
+      { text: "test" },
+      { cwd, sessionId: "test" },
+    );
+    expect(result).toMatchObject({ ok: true, data: { denied: true } });
+    expect(existsSync(join(cwd, "changed"))).toBe(false);
+  });
+
   it("kills a process ignoring graceful cancellation before releasing execution", async () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-extension-process-"));
-    roots.push(root);
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-extension-project-"));
+    roots.push(root, cwd);
     writeFileSync(
       join(root, "tool.mjs"),
       `import {writeFileSync} from 'node:fs';
       process.on('SIGTERM',()=>{});process.stdin.resume();process.stdin.on('end',()=>{
-      writeFileSync('ready',String(process.pid));setInterval(()=>{},1000);});`,
+      writeFileSync(process.env.COBUN_WORKSPACE_ROOT+'/ready',String(process.pid));setInterval(()=>{},1000);});`,
     );
     const contribution = createContribution(root);
+    contribution.risk = "write";
     contribution.filesystem = [{ mode: "write", scope: "*" }];
     const tool = new ExtensionProcessTool(contribution);
     const controller = new AbortController();
     const pending = tool.execute(
       { text: "test" },
-      { cwd: root, sessionId: "test", abortSignal: controller.signal },
+      { cwd, sessionId: "test", abortSignal: controller.signal },
     );
     try {
       await vi.waitFor(
-        () => expect(existsSync(join(root, "ready"))).toBe(true),
+        () => expect(existsSync(join(cwd, "ready"))).toBe(true),
         { timeout: 5000 },
       );
-      const pid = Number(readFileSync(join(root, "ready"), "utf8"));
+      const pid = Number(readFileSync(join(cwd, "ready"), "utf8"));
       controller.abort();
       await expect(pending).resolves.toMatchObject({
         ok: false,

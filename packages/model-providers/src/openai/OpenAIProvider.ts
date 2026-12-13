@@ -11,9 +11,6 @@ export class OpenAIProvider extends OpenAICompatibleProvider {
     baseUrl = "https://api.openai.com/v1",
     options: ProviderRuntimeOptions = {},
   ) {
-    super(apiKey, baseUrl, {
-      apiKeyEnv: "OPENAI_API_KEY",
-      ...options,
-    });
+    super(apiKey, baseUrl, options);
   }
 }

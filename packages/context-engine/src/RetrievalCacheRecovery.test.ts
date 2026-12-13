@@ -9,9 +9,9 @@ import {
 import { mkdtempSync, promises as fsPromises, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { BM25Store } from "./retrieval/BM25.js";
-import { HybridSearch } from "./retrieval/HybridSearch.js";
-import { JSVectorStore, type Document } from "./retrieval/VectorStore.js";
+import { BM25Store } from "./search/BM25.js";
+import { HybridSearch } from "./search/HybridSearch.js";
+import { JSVectorStore, type Document } from "./search/VectorStore.js";
 import { SymbolIndexer } from "./indexing/SymbolIndexer.js";
 import { getCoBunCachePath } from "./cachePaths.js";
 

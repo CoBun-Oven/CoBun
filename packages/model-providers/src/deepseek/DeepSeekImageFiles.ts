@@ -81,6 +81,8 @@ export class DeepSeekImageFiles {
                 response,
                 64 * 1024,
                 "File upload response",
+                30_000,
+                signal,
               ),
             ),
           );

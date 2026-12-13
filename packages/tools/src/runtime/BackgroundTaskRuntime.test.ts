@@ -6,6 +6,10 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 import path from "path";
+import { WorkspaceCommandFence } from "@cobun-oven/shared";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { performance } from "perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { BackgroundTaskRuntime } from "./BackgroundTaskRuntime.js";
@@ -18,6 +22,342 @@ afterEach(async () => {
 });
 
 describe("BackgroundTaskRuntime", () => {
+  it("pins the exact command, environment, argv and session before workspace admission", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-pinned-command-"));
+    const runtime = track(
+      new BackgroundTaskRuntime({
+        workspaceRoot: cwd,
+        workspaceFence: new WorkspaceCommandFence(cwd),
+      }),
+    );
+    const request = {
+      cwd,
+      sessionId: "original",
+      command: "fixture",
+      invocation: {
+        file: process.execPath,
+        args: ["-e", "process.stdout.write(process.env.TEST_VALUE)"],
+      },
+      environment: { TEST_VALUE: "pinned" },
+      sandbox: { mode: "off" as const, network: "inherit" as const },
+    };
+    try {
+      const launch = runtime.startCommand(request);
+      request.sessionId = "other";
+      request.command = "swapped";
+      request.invocation.args[1] = "process.exit(1)";
+      request.environment.TEST_VALUE = "swapped";
+      const first = await launch;
+      const [done] = await runtime.getTasks("original", { taskIds: [first.id], waitMs: 5000 });
+      expect(done).toMatchObject({
+        sessionId: "original",
+        command: "fixture",
+        status: "completed",
+        stdout: "pinned",
+      });
+      const [notice] = runtime.pendingNotifications("original");
+      notice.status = "failed";
+      expect(runtime.pendingNotifications("original")[0].status).toBe("completed");
+    } finally {
+      await runtime.dispose();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+  it("keeps receipt recovery available after shutdown without reopening process admission", async () => {
+    const recover = vi.fn(() => []);
+    const runtime = track(
+      new BackgroundTaskRuntime({
+        workspaceRoot: process.cwd(),
+        journal: () => ({ record() {}, acknowledge() {}, recover }),
+      }),
+    );
+    await runtime.dispose();
+    runtime.restoreSession("recovery", new Set());
+    expect(recover).toHaveBeenCalledOnce();
+    await expect(
+      runtime.startCommand({ command: "fixture", sessionId: "recovery", cwd: process.cwd() }),
+    ).rejects.toThrow("disposed");
+  });
+  it("does not reopen an old turn after session closure", async () => {
+    const runtime = track(new BackgroundTaskRuntime({ workspaceRoot: process.cwd() }));
+    await runtime.withRunScope("old", undefined, async () => {
+      await runtime.cancelSession("old");
+      await expect(
+        runtime.startCommand({
+          sessionId: "old",
+          cwd: process.cwd(),
+          command: nodeCommand("process.exit(1)"),
+        }),
+      ).rejects.toThrow();
+    });
+    expect(runtime.listWorkspaceTaskSummaries()).toEqual([]);
+  });
+  it("keeps the last recovery snapshot intact if a later batch has duplicate records", () => {
+    const task = {
+      id: "bg_0000000000000002",
+      sessionId: "a",
+      cwd: process.cwd(),
+      command: "saved",
+      status: "completed" as const,
+      stdout: "ok",
+      stderr: "",
+      startedAt: new Date().toISOString(),
+      durationMs: 1,
+      exitCode: 0,
+      outputBytes: 2,
+      droppedOutputBytes: 0,
+      outputTruncated: false,
+    };
+    const records = [{ task, notify: true }];
+    const runtime = track(
+      new BackgroundTaskRuntime({
+        workspaceRoot: process.cwd(),
+        journal: () => ({ record() {}, acknowledge() {}, recover: () => records }),
+      }),
+    );
+    runtime.restoreSession("a", new Set());
+    task.stdout = "changed";
+    records.push({ task, notify: true });
+    expect(() => runtime.restoreSession("a", new Set())).toThrow("Invalid recovered");
+    expect(runtime.listTasks("a")[0].stdout).toBe("ok");
+    expect(runtime.pendingNotifications("a")).toHaveLength(1);
+  });
+
+  it("checks authorization after waiting for the workspace and before dispatch", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-bg-policy-"));
+    const fence = new WorkspaceCommandFence(cwd);
+    const runtime = track(new BackgroundTaskRuntime({ workspaceRoot: cwd, workspaceFence: fence }));
+    let authorized = true;
+    try {
+      const launch = runtime.startCommand({
+        cwd,
+        sessionId: "revoked",
+        command: nodeCommand("require('node:fs').writeFileSync('started','yes')"),
+        beforeSpawn() {
+          if (!authorized) throw Error("revoked");
+        },
+      });
+      authorized = false;
+      await expect(launch).rejects.toThrow("revoked");
+      expect(existsSync(path.join(cwd, "started"))).toBe(false);
+    } finally {
+      await runtime.dispose();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("cancels pending launches before they acquire the session or start a process", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-bg-pending-"));
+    const fence = new WorkspaceCommandFence(cwd);
+    const reservation = fence.reserve();
+    const guardian = new DatabaseSync(reservation.file);
+    const retainSession = vi.fn(() => () => {});
+    const runtime = track(
+      new BackgroundTaskRuntime({ workspaceRoot: cwd, workspaceFence: fence, retainSession }),
+    );
+    try {
+      guardian.exec("BEGIN IMMEDIATE");
+      reservation.release();
+      const launch = (sessionId: string) => runtime.startCommand({
+        cwd,
+        sessionId,
+        command: nodeCommand("require('node:fs').writeFileSync('started','yes')"),
+      });
+      const cancelled = expect(launch("closing")).rejects.toThrow();
+      const disposed = expect(launch("other")).rejects.toThrow();
+      await runtime.cancelSession("closing");
+      await cancelled;
+      await runtime.dispose();
+      await disposed;
+      guardian.exec("ROLLBACK");
+      await fence.wait();
+      expect(retainSession).not.toHaveBeenCalled();
+      expect(runtime.listWorkspaceTaskSummaries()).toEqual([]);
+      expect(existsSync(path.join(cwd, "started"))).toBe(false);
+    } finally {
+      guardian.close();
+      reservation.release();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates failed terminal persistence and only resumes its session after durable recovery", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-bg-persist-"));
+    let full = true;
+    const recorded: string[] = [];
+    const runtime = track(new BackgroundTaskRuntime({
+      workspaceRoot: cwd,
+      maxConcurrentTasks: 1,
+      maxRetainedTasks: 2,
+      journal: session => ({
+        record(task) {
+          if (session === "a" && full && task.status !== "running") throw Error("disk full");
+          recorded.push(session + ":" + task.status);
+        },
+        recover: () => [],
+        acknowledge() {},
+      }),
+    }));
+    const launch = async (sessionId: string) => {
+      const task = await runtime.startCommand({
+        cwd,
+        sessionId,
+        command: nodeCommand("process.exit(0)"),
+      });
+      const [result] = await runtime.getTasks(sessionId, { taskIds: [task.id], waitMs: 8000 });
+      expect(result.status).toBe("completed");
+    };
+    try {
+      await launch("a");
+      await expect(launch("a")).rejects.toThrow("disk full");
+      await launch("b");
+      await launch("b");
+      full = false;
+      await launch("a");
+      expect(recorded.filter(item => item.startsWith("a:"))).toEqual([
+        "a:running",
+        "a:completed",
+        "a:running",
+        "a:completed",
+      ]);
+    } finally {
+      full = false;
+      await runtime.dispose();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects dispatch when its durable launch receipt cannot be written", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-bg-admission-"));
+    let held = 0;
+    const runtime = track(new BackgroundTaskRuntime({
+      workspaceRoot: cwd,
+      retainSession: () => {
+        held++;
+        return () => {
+          held--;
+        };
+      },
+      journal: () => ({
+        record() {
+          throw Error("storage unavailable");
+        },
+        recover: () => [],
+        acknowledge() {},
+      }),
+    }));
+    try {
+      await expect(
+        runtime.startCommand({
+          cwd,
+          sessionId: "fixture",
+          command: nodeCommand("require('node:fs').writeFileSync('started','yes')"),
+        }),
+      ).rejects.toThrow("storage unavailable");
+      await runtime.dispose();
+      expect(held).toBe(0);
+      expect(runtime.listWorkspaceTaskSummaries()).toEqual([]);
+      expect(existsSync(path.join(cwd, "started"))).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("publishes the worker exit code after retiring children with independent output", async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "cobun-bg-tree-"));
+    const runtime = track(new BackgroundTaskRuntime({ workspaceRoot: cwd }));
+    try {
+      writeFileSync(
+        path.join(cwd, "child.cjs"),
+        `
+        const fs = require("node:fs");
+        const lock = new (require("node:sqlite").DatabaseSync)("held.db");
+        lock.exec("BEGIN EXCLUSIVE; CREATE TABLE held(id INTEGER)");
+        fs.writeFileSync("ready", "ready");
+        setTimeout(() => process.exit(), 8000);
+      `,
+      );
+      writeFileSync(
+        path.join(cwd, "parent.cjs"),
+        `
+        const fs = require("node:fs");
+        const child = require("node:child_process").spawn(process.execPath, ["child.cjs"], {stdio:"ignore"});
+        child.unref();
+        const timer = setInterval(() => {
+          if (fs.existsSync("ready")) { clearInterval(timer); process.exitCode = 7; }
+        }, 10);
+      `,
+      );
+      const task = await runtime.startCommand({
+        cwd,
+        sessionId: "a",
+        command: "node parent.cjs",
+        invocation: { file: process.execPath, args: ["parent.cjs"] },
+        sandbox: { mode: "off", network: "inherit" },
+      });
+      const [done] = await runtime.getTasks("a", { taskIds: [task.id], waitMs: 5000 });
+      expect(done).toMatchObject({ status: "failed", exitCode: 7 });
+      expect(existsSync(path.join(cwd, "ready"))).toBe(true);
+      const lock = new DatabaseSync(path.join(cwd, "held.db"));
+      try {
+        lock.exec("BEGIN EXCLUSIVE; ROLLBACK");
+      } finally {
+        lock.close();
+      }
+    } finally {
+      await runtime.dispose();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("closes a session once and drops its output without disturbing a sibling", async () => {
+    const runtime = track(
+      new BackgroundTaskRuntime({ workspaceRoot: process.cwd(), terminateGraceMs: 100 }),
+    );
+    const request = {
+      cwd: process.cwd(),
+      sessionId: "closing",
+      command: nodeCommand("setTimeout(()=>{},10000)"),
+    };
+    const original = await runtime.startCommand(request);
+    const sibling = await runtime.startCommand({ ...request, sessionId: "sibling" });
+    const closing = runtime.cancelSession("closing");
+    expect(runtime.cancelSession("closing")).toBe(closing);
+    await expect(runtime.startCommand(request)).rejects.toThrow("session is closing");
+    await closing;
+    expect(runtime.listWorkspaceTaskSummaries().map(task => task.id)).toEqual([sibling.id]);
+    expect(runtime.drainNotifications("closing")).toEqual([]);
+    await expect(runtime.getTasks("closing", { taskIds: [original.id] })).rejects.toThrow(
+      "not found",
+    );
+  });
+
+  it("returns an already finished member of a mixed wait-any selection immediately", async () => {
+    const runtime = track(
+      new BackgroundTaskRuntime({ workspaceRoot: process.cwd(), terminateGraceMs: 100 }),
+    );
+    const cwd = process.cwd(), sessionId = "mixed";
+    const done = await runtime.startCommand({
+      cwd,
+      sessionId,
+      command: nodeCommand("process.exit(0)"),
+    });
+    await runtime.getTasks(sessionId, { taskIds: [done.id], waitMs: 5000 });
+    const running = await runtime.startCommand({
+      cwd,
+      sessionId,
+      command: nodeCommand("setTimeout(()=>{},10000)"),
+    });
+    const before = performance.now();
+    const result = await runtime.getTasks(sessionId, {
+      taskIds: [done.id, running.id],
+      waitFor: "any",
+      waitMs: 4000,
+    });
+    expect(performance.now() - before).toBeLessThan(1000);
+    expect(result.map(t => t.status)).toEqual(["completed", "running"]);
+  });
+
   it("preserves literal host argv without duplicating foreground completion notifications", async () => {
     const onEvent = vi.fn();
     const runtime = track(
@@ -96,6 +436,40 @@ describe("BackgroundTaskRuntime", () => {
     expect(completed.droppedOutputBytes).toBeGreaterThan(0);
   });
 
+  it("stops only the owning turn and prevents that turn's late callbacks from launching", async () => {
+    const runtime = track(
+      new BackgroundTaskRuntime({ workspaceRoot: process.cwd(), terminateGraceMs: 100 }),
+    );
+    const start = (sessionId: string) =>
+      runtime.startCommand({
+        sessionId,
+        cwd: process.cwd(),
+        command: nodeCommand("setTimeout(() => {}, 30000)"),
+      });
+    const keep = await runtime.withRunScope("same", undefined, () => start("same"));
+    const sibling = await runtime.withRunScope("other", undefined, () => start("other"));
+    const owner = new AbortController();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let late!: Promise<unknown>;
+    const cancelled = await runtime.withRunScope("same", owner.signal, async () => {
+      const task = await start("same");
+      late = gate.then(() => start("same"));
+      owner.abort();
+      return task.id;
+    });
+    release();
+    await expect(late).rejects.toThrow();
+    const status = (session: string, id: string) =>
+      runtime.listTaskSummaries(session).find(t => t.id === id)?.status;
+    expect(status("same", cancelled)).toBe("killed");
+    expect(status("same", keep.id)).toBe("running");
+    expect(status("other", sibling.id)).toBe("running");
+    await expect(runtime.killTask("same", sibling.id)).rejects.toThrow("not found");
+  });
+
   it("lists lightweight metadata without command or retained output", async () => {
     const runtime = track(
       new BackgroundTaskRuntime({ workspaceRoot: process.cwd() }),
@@ -117,6 +491,37 @@ describe("BackgroundTaskRuntime", () => {
     expect(summary).not.toHaveProperty("cwd");
     expect(summary).not.toHaveProperty("stdout");
     expect(summary).not.toHaveProperty("stderr");
+  });
+
+  it("exposes only declared summary fields for a recovered task", async () => {
+    const task = {
+      id: "bg_0000000000000001",
+      sessionId: "restored",
+      cwd: process.cwd(),
+      command: "private command",
+      stdout: "private output",
+      stderr: "",
+      futurePrivateField: "internal",
+      status: "outcome_unknown" as const,
+      startedAt: new Date().toISOString(),
+      durationMs: null,
+      exitCode: null,
+      outputBytes: 0,
+      droppedOutputBytes: 0,
+      outputTruncated: false,
+      outputUnavailable: true,
+    };
+    const runtime = track(new BackgroundTaskRuntime({
+      workspaceRoot: process.cwd(),
+      journal: () => ({ recover: () => [{ task, notify: false }], record() {}, acknowledge() {} }),
+    }));
+    runtime.restoreSession(task.sessionId, new Set());
+    const [summary] = runtime.listWorkspaceTaskSummaries();
+    expect(summary).toMatchObject({ id: task.id, outputUnavailable: true });
+    for (const field of ["command", "cwd", "stdout", "stderr", "futurePrivateField"])
+      expect(summary).not.toHaveProperty(field);
+    const [receipt] = await runtime.getTasks(task.sessionId, { taskIds: [task.id] });
+    expect(receipt.stdout).toBe(task.stdout);
   });
 
   it("projects workspace metadata without weakening session-scoped access", async () => {

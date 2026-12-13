@@ -10,7 +10,7 @@ import type { ProviderBenchmarkResult } from "../runtime/ProviderBenchmarks.js";
 
 describe("bench CLI options", () => {
   it("preserves model and provider options inherited from the root command", () => {
-    const program = new Command();
+    const program = new Command().enablePositionalOptions();
     let resolvedOptions: ReturnType<typeof parseBenchOptions> | undefined;
 
     program.option("--provider <provider>").option("--model <model>");
@@ -18,16 +18,18 @@ describe("bench CLI options", () => {
       .command("bench")
       .option("--provider <provider>")
       .option("--model <model>")
-      .action((_localOptions, command) => {
-        resolvedOptions = parseBenchOptions(command.optsWithGlobals());
+      .action((localOptions, command) => {
+        resolvedOptions = parseBenchOptions({ ...command.optsWithGlobals(), ...localOptions });
       });
 
     program.parse([
       "node",
       "cobun",
-      "bench",
       "--provider",
       "deepseek-openai",
+      "--model",
+      "root-default",
+      "bench",
       "--model",
       "deepseek-v4-pro",
     ]);

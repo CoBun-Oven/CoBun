@@ -1,6 +1,11 @@
+import { effortSchema } from "./CatalogEfforts.js";
 import { z } from "zod";
 import type { CoBunConfig } from "@cobun-oven/config";
-import type { ModelCapabilities, ModelProvider } from "@cobun-oven/model-providers";
+import {
+  readCompletedModelStream,
+  type ModelCapabilities,
+  type ModelProvider,
+} from "@cobun-oven/model-providers";
 import {
   readBoundedRegularFile,
   redactSecrets,
@@ -26,8 +31,8 @@ const ModelCapabilitiesSchema = z
       .max(4)
       .optional(),
     reasoningEfforts: z
-      .array(z.enum(["low", "high", "max"]))
-      .max(3)
+      .array(effortSchema)
+      .max(7)
       .optional(),
     parallelToolCalls: z.boolean().optional(),
     modelVersion: z.string().min(1).max(256).optional(),
@@ -189,7 +194,7 @@ export async function probeProviderCapabilities(
       abortSignal: controller.signal,
     });
 
-    for await (const event of stream) {
+    for await (const event of readCompletedModelStream(stream, controller.signal)) {
       if (event.type === "text_delta" || event.type === "thinking_delta") {
         if (!result.observed.streamStarted) {
           result.observed.streamStarted = true;
@@ -206,15 +211,6 @@ export async function probeProviderCapabilities(
         result.observed.apiFormat = event.apiFormat;
         result.observed.modelVersion = event.modelVersion;
         result.observed.apiFormatFallback = event.apiFormatFallback;
-      } else if (event.type === "error") {
-        result.observed.error = redactSecrets(
-          event.error instanceof Error
-            ? event.error.message
-            : String(event.error),
-        );
-        break;
-      } else if (event.type === "done") {
-        break;
       }
     }
   } catch (error: unknown) {

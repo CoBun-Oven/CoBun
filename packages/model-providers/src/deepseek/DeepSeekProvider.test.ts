@@ -447,3 +447,20 @@ describe("DeepSeekProvider", () => {
     },
   );
 });
+
+it("resolves gateway namespaces and model-specific limits consistently with the selected wire adapter", () => {
+  const model = "tenant/deepseek-flash";
+  const gateway = new DeepSeekProvider("fixture", "https://gateway.invalid", {
+    capabilities: { maxOutputTokens: 1000 },
+    modelCapabilities: {
+      "tenant/*": { maxOutputTokens: 200 },
+      "tenant/deepseek-flash": { maxOutputTokens: 300 },
+    },
+  });
+  expect(gateway.getModelCapabilities(model)).toMatchObject({
+    vision: true,
+    toolCalls: true,
+    maxOutputTokens: 300,
+  });
+  expect(new DeepSeekProvider("fixture").getModelCapabilities(model).toolCalls).toBe(false);
+});

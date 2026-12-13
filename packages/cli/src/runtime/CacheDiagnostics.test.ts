@@ -33,6 +33,16 @@ describe("CacheDiagnostics", () => {
             missTokens: 100,
             hitRate: 0.9,
             degraded: false,
+            apiFormat: "chat-completions",
+          },
+          {
+            recordedAt: "2026-07-01T00:03:00.000Z",
+            inputTokens: 100,
+            hitTokens: 0,
+            missTokens: 100,
+            hitRate: 0,
+            degraded: false,
+            apiFormat: "chat-completions",
           },
         ],
       }),
@@ -52,6 +62,8 @@ describe("CacheDiagnostics", () => {
     expect(report).toContain("Cache slab churn: 2 retained");
     expect(report).toContain("stable delta +200t");
     expect(report).toContain("hash changed");
+    expect(report).toContain("route=chat-completions");
+    expect(report).toContain("recent avg 82%");
     expect(report).not.toContain("stable prefix");
   });
 

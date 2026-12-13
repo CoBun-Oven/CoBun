@@ -14,7 +14,7 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   max-width: 100%;
   width: min(var(--composer-width), calc(100% - 32px));
   margin: 0 auto;
-  padding: 0 16px calc(12px + env(safe-area-inset-bottom));
+  padding: 0 16px calc(20px + env(safe-area-inset-bottom));
   z-index: 14;
 }
 

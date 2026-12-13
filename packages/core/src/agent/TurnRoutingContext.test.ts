@@ -28,10 +28,88 @@ describe("turn routing evidence", () => {
         write('{"path":"new"}'),
       ], "Describe"),
     ).toEqual({
-      query: "describe",
+      query: "Describe",
+      verificationFailureCount: 0,
       repairTurn: false,
       hasWrittenFiles: true,
       affectedFileCount: 1,
     });
+  });
+  it("counts a multi-file patch, including moves, together with saved edits only once", () => {
+    const patch = [
+      "*** Begin Patch",
+      "*** Update File: old.ts",
+      "*** Move to: new.ts",
+      "@@",
+      "-x",
+      "+y",
+      "*** Add File: new.test.ts",
+      "+test();",
+      "*** End Patch",
+    ].join("\n");
+    const routing = getTurnRoutingContext(
+      [{
+        id: "changes",
+        createdAt: "",
+        role: "assistant",
+        content: [{
+          type: "tool_call",
+          toolCall: { id: "abc", name: "apply_patch", arguments: JSON.stringify({ patch }) },
+        }],
+      }],
+      "",
+      ["old.ts", "other.ts"],
+    );
+    expect(routing.affectedFileCount).toBe(4);
+  });
+  it("keeps the root request, writes and repair evidence after steering and compaction", () => {
+    const root: CoBunMessage = {
+      id: "task",
+      role: "user",
+      createdAt: "",
+      content: [{ type: "text", text: "Migrate Orders.ts" }],
+      metadata: { compactedRepairAttempts: 1 },
+    };
+    const steer: CoBunMessage = {
+      ...root,
+      id: "extra",
+      metadata: { kind: "mid_turn_interjection" },
+      content: [{ type: "text", text: "Keep old callers working" }],
+    };
+    const history: CoBunMessage[] = [
+      root,
+      { ...steer, id: "middle", content: [{ type: "text", text: "Keep prices in cents" }] },
+      { ...root, id: "msg_validation_err_1" },
+      {
+        role: "assistant",
+        id: "write",
+        createdAt: "",
+        content: [
+          {
+            type: "tool_call",
+            toolCall: { id: "edit", name: "edit_file", arguments: '{"path":"Orders.ts"}' },
+          },
+        ],
+      },
+      steer,
+    ];
+    expect(getTurnRoutingContext(history, "")).toEqual({
+      query: "Migrate Orders.ts\nKeep prices in cents\nKeep old callers working",
+      repairTurn: false,
+      verificationFailureCount: 2,
+      hasWrittenFiles: true,
+      affectedFileCount: 1,
+    });
+    expect(getTurnRoutingContext([root, steer], "", ["Orders.ts", "caller.ts"])).toMatchObject({
+      affectedFileCount: 2,
+      hasWrittenFiles: true,
+      verificationFailureCount: 1,
+    });
+    expect(getTurnRoutingContext([...history, { ...root, id: "new", metadata: {} }], ""))
+      .toMatchObject({
+        query: "Migrate Orders.ts",
+        hasWrittenFiles: false,
+        verificationFailureCount: 0,
+      });
   });
 });

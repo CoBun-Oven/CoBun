@@ -1,3 +1,4 @@
+import { eventBus } from "../events/EventBus.js";
 import { z } from "zod";
 import { redactSecrets } from "@cobun-oven/shared";
 const AGENT_LOOP_ERROR_MESSAGE_MAX_CHARS = 2000;
@@ -13,6 +14,12 @@ export type AgentLoopAbortReason = "immediate" | "interrupted" | "rollback" | "i
 /** Stable, machine-readable evidence returned by every initialized Agent run. */
 export interface AgentRunReceipt {
   modifiedFiles: string[];
+  /** Workspace content identity at the last passed verification. */
+  workspaceDigest?: string;
+  autoCommit?:
+    | { status: "created"; commit: string }
+    | { status: "no_changes" }
+    | { status: "unconfirmed"; message: string };
   verification: "passed" | "failed" | "not_run";
   usage: {
     inputTokens: number;
@@ -23,6 +30,8 @@ export interface AgentRunReceipt {
     known: boolean;
     usd: number | null;
   };
+  /** Declared direct edits backed by the verified workspace snapshot, independent of step status. */
+  delivery?: { confirmed: string[]; outstanding: string[] };
   plan?: {
     total: number;
     completed: number;
@@ -32,30 +41,38 @@ export interface AgentRunReceipt {
 }
 
 export type AgentLoopRunOutcome =
-  | {
-    status: "completed";
-    sessionId: string;
-    attempts: number;
-    receipt?: AgentRunReceipt;
+  & {
+    /** Durable parent identifier for orchestrated child sessions. */
+    agentRunId?: string;
+    /** Only published after the reviewed result has been accepted. */
+    teamDelivery?: { files?: readonly string[]; integrationChecks: boolean };
   }
-  | {
-    status: "failed";
-    sessionId: string;
-    attempts: number;
-    error: {
-      code: AgentLoopFailureCode;
+  & (
+    | {
+      status: "completed";
+      sessionId: string;
+      attempts: number;
+      receipt?: AgentRunReceipt;
+    }
+    | {
+      status: "failed";
+      sessionId: string;
+      attempts: number;
+      error: {
+        code: AgentLoopFailureCode;
+        message: string;
+      };
+      receipt?: AgentRunReceipt;
+    }
+    | {
+      status: "aborted";
+      sessionId: string;
+      attempts: number;
+      reason: AgentLoopAbortReason;
       message: string;
-    };
-    receipt?: AgentRunReceipt;
-  }
-  | {
-    status: "aborted";
-    sessionId: string;
-    attempts: number;
-    reason: AgentLoopAbortReason;
-    message: string;
-    receipt?: AgentRunReceipt;
-  };
+      receipt?: AgentRunReceipt;
+    }
+  );
 
 export class AgentLoopExecutionError extends Error {
   public readonly name = "AgentLoopExecutionError";
@@ -91,4 +108,19 @@ export function formatToolInputValidationError(error: z.ZodError): string {
   });
   const remaining = Math.max(0, error.issues.length - issues.length);
   return `Invalid tool input — ${issues.join("; ")}${remaining ? `; +${remaining} more` : ""}.`;
+}
+
+/** Publish the same terminal event for a completed run and a recovered acknowledgement. */
+export function publishAgentOutcome(outcome: AgentLoopRunOutcome): void {
+  eventBus.emitEvent("agent_completed", {
+    taskId: outcome.sessionId,
+    success: outcome.status === "completed",
+    status: outcome.status,
+    result: outcome,
+    error: outcome.status === "failed"
+      ? outcome.error.message
+      : outcome.status === "aborted"
+      ? outcome.message
+      : undefined,
+  });
 }

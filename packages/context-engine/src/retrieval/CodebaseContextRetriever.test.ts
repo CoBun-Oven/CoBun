@@ -1,12 +1,16 @@
+import { indexPolicy } from "../indexing/IndexPolicy.js";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { ConfigSchema } from "@cobun-oven/config";
 import { estimateTokenCount } from "@cobun-oven/shared";
+import { mkdtempSync, promises as fs, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   CodebaseContextRetriever,
   cleanCodebaseQuery,
   selectCodebaseRetrievalMode,
 } from "./CodebaseContextRetriever.js";
-import type { WorkspaceRetrievalService } from "./WorkspaceRetrievalService.js";
+import { WorkspaceRetrievalService } from "./WorkspaceRetrievalService.js";
 
 describe("CodebaseContextRetriever policy", () => {
   it("automatically retrieves for coding intent in English and Chinese", () => {
@@ -37,10 +41,13 @@ describe("CodebaseContextRetriever policy", () => {
 
   it("hard-bounds automatic search, references, and landmark context", async () => {
     let requestedRepoMapTokens = 0;
+    let checkoutCurrent = true;
     const retrieval = {
       prepare: async (maxRepoMapTokens: number) => {
         requestedRepoMapTokens = maxRepoMapTokens;
         return {
+          isCurrentCheckout: () => checkoutCurrent,
+          isCurrentEvidence: () => checkoutCurrent,
           generation: 1,
           refreshing: false,
           indexStatus: {
@@ -86,5 +93,57 @@ describe("CodebaseContextRetriever policy", () => {
     expect(estimateTokenCount(context)).toBeLessThanOrEqual(6_144);
     expect(context).toContain("Search Match #1");
     expect(context).toContain("Codebase Landmark Repo Map");
+    checkoutCurrent = false;
+    const stale = await retriever.retrieve(
+      "fix the parser regression",
+      ConfigSchema.parse({}),
+      "automatic",
+    );
+    expect(stale).toBe("(Codebase checkout changed during retrieval.)");
+  });
+
+  it("uses pinned references across chunk boundaries without reopening worktree source files", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-pinned-reference-query-"));
+    const caller = join(cwd, "caller.ts");
+    const open = fs.open;
+    try {
+      writeFileSync(join(cwd, "cobun.config.yaml"), "name: references-test\n");
+      writeFileSync(join(cwd, "definition.ts"), "export function PinnedSymbol() {}\n");
+      writeFileSync(
+        caller,
+        [
+          "export function caller() {",
+          "  return PinnedSymbol();",
+          "}",
+          "export const following = 42;",
+        ].join("\n"),
+      );
+      const service = new WorkspaceRetrievalService(cwd, { refreshIntervalMs: Infinity });
+      const retriever = new CodebaseContextRetriever(cwd, service);
+      const config = ConfigSchema.parse({});
+      await service.prepare(2048, { embeddingSpace: null, policy: indexPolicy(config) });
+      writeFileSync(caller, "export function rewritten() { return 1; }\n");
+
+      const sourceOpens: string[] = [];
+      fs.open = async (...args) => {
+        if (typeof args[0] === "string" && args[0].endsWith(".ts")) sourceOpens.push(args[0]);
+        return open(...args);
+      };
+      const context = await retriever.retrieve("@codebase PinnedSymbol", config, "explicit");
+      const reference = context.split("### Symbol Call References")[1]?.split("=== Codebase")[0];
+      expect(reference).toContain("> 2:   return PinnedSymbol();");
+      expect(reference).toContain("4: export const following = 42;");
+      expect(reference).not.toContain("definition.ts");
+      expect(sourceOpens).toEqual([]);
+
+      fs.open = open;
+      service.invalidate();
+      await service.settle();
+      const updated = await retriever.retrieve("@codebase PinnedSymbol", config, "explicit");
+      expect(updated).not.toContain("### Symbol Call References");
+    } finally {
+      fs.open = open;
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

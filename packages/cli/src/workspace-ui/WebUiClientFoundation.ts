@@ -609,11 +609,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     sessionShowMore: byId('sessionShowMore'),
     recentSessions: byId('recentSessions'),
     recentEmpty: byId('recentEmpty'),
-    archiveToggle: byId('archiveToggle'),
-    archiveCount: byId('archiveCount'),
-    archivedPanel: byId('archivedPanel'),
-    archivedSessions: byId('archivedSessions'),
-    archivedEmpty: byId('archivedEmpty'),
+    standaloneSessions: byId('standaloneSessions'),
     sessionDeleteDialog: byId('sessionDeleteDialog'),
     sessionDeleteBackdrop: byId('sessionDeleteBackdrop'),
     sessionDeleteName: byId('sessionDeleteName'),
@@ -662,6 +658,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     contextSearch: byId('contextSearch'),
     contextResults: byId('contextResults'),
     contextEmpty: byId('contextEmpty'),
+    connectModel: byId('connectModel'),
     sendButton: byId('sendButton'),
     sendGlyph: byId('sendGlyph'),
     turnStatus: byId('turnStatus'),
@@ -759,6 +756,8 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     busy: false,
     submitting: false,
     stopping: false,
+    observingRemoteTurn: false,
+    lastFinishedReceipt: null,
     activeTurnId: null,
     streaming: null,
     streamingTurnId: null,
@@ -770,6 +769,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     lastStreamRenderAt: 0,
     stickToBottom: true,
     eventSource: null,
+    eventCursor: "",
     eventRetryTimer: 0,
     eventRetryAttempt: 0,
     connectionNoticeTimer: 0,
@@ -781,6 +781,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     streamingTools: new Map(),
     statusRefresh: null,
     settingsPromise: null,
+    settingsProviders: [],
     settingsCatalogLoaded: false,
     settingsCatalogPromise: null,
     customModelPending: false,
@@ -801,11 +802,13 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     pendingApproval: null,
     approvalSubmitting: null,
     statusEpoch: 0,
+    connectionGeneration: 0,
     statusRequest: 0,
     pendingSessionDeleteId: null,
     sessionData: null,
     sessionQuery: '',
     sessionLimit: 24,
+    standaloneLimit: 24,
     sessionDeleteReturnFocus: null,
     fullAccessReturnFocus: null,
     fullAccessRequest: null,
@@ -817,6 +820,8 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     queueSubmitting: false,
     sessionChanging: false,
     queueEditDraft: '',
+    queueEditRevision: undefined,
+    queueEditSession: undefined,
     agentSteeringId: null,
     agentSteeringDraft: '',
     attachments: [],
@@ -1104,7 +1109,10 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
   function setBusy(busy, label) {
     state.busy = busy;
     elements.appShell.classList.toggle('is-busy', busy);
-    if (!busy) state.stopping = false;
+    if (!busy) {
+      state.stopping = false;
+      state.observingRemoteTurn = false;
+    }
     elements.sendButton.classList.toggle('is-stop', busy);
     elements.sendGlyph.textContent = busy ? '■' : '↑';
     elements.sendButton.setAttribute('aria-label', busy ? copy.stopAction : copy.sendAction);
@@ -1113,11 +1121,11 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.buildPlanButton.disabled = busy || !state.ready;
     elements.parallelImproveButton.disabled = busy || !state.ready;
     elements.contextFileList.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
-    if (busy) closeContextPicker({ skipRestore: true });
+    if (busy) {closeContextPicker({ skipRestore: true });modelPicker.dismiss();}
     document.querySelectorAll(
-      '#providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input:not(#settingsSpecimenMotion), #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-startup-view]):not([data-settings-target]):not(#inspectorClose):not(#desktopUpdateAction)',
+      '#modelSelectTrigger, #effortSelect, #providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input:not(#settingsSpecimenMotion), #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-startup-view]):not([data-settings-target]):not(#inspectorClose):not(#desktopUpdateAction)',
     ).forEach((control) => { control.disabled = busy; });
-    [elements.providerSelect, elements.modelSelect, elements.permissionSelect].forEach(syncSelectControl);
+    [elements.providerSelect, elements.modelSelect, elements.permissionSelect, byId('effortSelect')].forEach(syncSelectControl);
     syncSearchSettings(Boolean(state.status && state.status.tools && state.status.tools.webSearch && state.status.tools.webSearch.enabled));
     syncSkillControls(Boolean(
       state.skills
@@ -1125,8 +1133,10 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
         : state.status && state.status.skills && state.status.skills.enabled
     ));
     syncCustomModelAction();
-    elements.turnStatus.classList.toggle('is-working', busy);
-    const statusLabel = label || (busy ? copy.thinking : '');
+    const inReply = document.body.dataset.mode === 'chat' && busy
+      && (!label || label === copy.thinking || label === copy.working);
+    elements.turnStatus.classList.toggle('is-working', busy && !inReply);
+    const statusLabel = inReply ? '' : label || (busy ? copy.thinking : '');
     if (elements.turnStatus.textContent !== statusLabel) elements.turnStatus.textContent = statusLabel;
     updateSendButtonState();
     renderPromptQueue();
@@ -1145,11 +1155,12 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
   function syncNavigationControls(refreshRows = false) {
     const disabled = !state.ready || state.sessionChanging || state.projectLaunchPending || state.busy;
     elements.newProjectButton.disabled = disabled || state.projectPickerPending;
+    byId('promoteTaskButton').disabled = elements.newProjectButton.disabled;
     if (lastNavigationDisabled === disabled && !refreshRows) return;
     lastNavigationDisabled = disabled;
     elements.newTaskButton.disabled = disabled || !!state.status?.projectArchivedAt;
     projectArchive.setBusy(disabled);
-    for (const list of [elements.recentSessions, elements.archivedSessions, elements.projectList]) {
+    for (const list of [elements.recentSessions, elements.standaloneSessions, elements.projectList]) {
       list.querySelectorAll(disabled ? 'button:enabled' : 'button:disabled').forEach(button => { button.disabled = disabled; });
     }
   }
@@ -1169,8 +1180,12 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.steerButton.hidden = elements.queueButton.hidden || !hasPrompt;
     elements.steerButton.disabled = elements.queueButton.disabled;
     elements.denyApprovalButton.disabled = elements.approveApprovalButton.disabled = !ready || Boolean(state.approvalSubmitting);
+    const connect = !state.busy && needsChatModel();
+    elements.connectModel.hidden = !connect;
+    elements.connectModel.disabled = !ready;
+    elements.sendButton.hidden = connect;
     elements.sendButton.disabled = state.busy
-      ? !ready || state.stopping
+      ? !ready || state.stopping || state.observingRemoteTurn
       : !ready || !hasPrompt;
   }
 

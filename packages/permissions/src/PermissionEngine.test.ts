@@ -608,3 +608,45 @@ describe("apply_patch multi-path inspection", () => {
     );
   });
 });
+
+describe("Permission precedence", () => {
+  it("never turns a hard denial into an approval request", () => {
+    const plan = new PermissionEngine(mockConfig("plan"));
+    expect(plan.evaluate("write_file", { path: ".env" }).action).toBe("deny");
+    expect(plan.evaluate("bash", { command: "cat .env" }).action).toBe("deny");
+    expect(plan.evaluate("unknown", {}).action).toBe("deny");
+    const config = mockConfig("strict");
+    expect(
+      new PermissionEngine(config).evaluate("bash", { command: "curl https://example.org" }).action,
+    ).toBe("deny");
+    config.permissions.mode = "normal";
+    config.permissions.allowRead = false;
+    expect(new PermissionEngine(config).evaluate("read_file", { path: ".env" }).action).toBe(
+      "deny",
+    );
+  });
+
+  it("retains both declared capabilities and built-in restrictions", () => {
+    const engine = new PermissionEngine(mockConfig("auto"));
+    expect(engine.evaluate("read_file", {}, "dangerous").action).toBe("deny");
+    expect(engine.evaluate("update_plan", {}, "dangerous").action).toBe("deny");
+    expect(engine.evaluate("extension", {}, "execute").action).toBe("ask");
+    expect(engine.evaluate("write_file", {}, "read").action).toBe("ask");
+    expect(engine.evaluate("web_fetch", {}, "read").risk).toBe("network");
+  });
+
+  it("checks physical file targets including protected aliases and escaped parents", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "cobun-policy-"));
+    try {
+      mkdirSync(path.join(root, ".env"));
+      symlinkSync(path.join(root, ".env"), path.join(root, "alias"), "junction");
+      const engine = new PermissionEngine(mockConfig("strict"), root);
+      expect(engine.evaluate("read_file", { path: "alias/config" }).action).toBe("deny");
+      expect(engine.evaluate("bash", { command: "cat alias/config" }).action).toBe("deny");
+      expect(engine.evaluate("bash", { command: "ls alias" }).action).toBe("deny");
+      expect(engine.evaluate("write_file", { path: "../outside" }).action).toBe("deny");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

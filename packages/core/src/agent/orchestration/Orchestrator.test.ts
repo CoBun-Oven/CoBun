@@ -1,3 +1,5 @@
+import { ProjectMemoryStore } from "../../memory/ProjectMemoryStore.js";
+import { collectAcceptanceEvidence } from "../../evaluation/AcceptanceEvidence.js";
 import {
   describe,
   it,
@@ -7,7 +9,7 @@ import {
   afterEach,
 } from "../../../../../scripts/testing/support.mjs";
 import { Orchestrator } from "./Orchestrator.js";
-import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import { AgentProfileSchema, DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
 import { ModelProvider } from "@cobun-oven/model-providers";
 import fs from "fs";
 import path from "path";
@@ -95,10 +97,42 @@ describe("Orchestrator Multi-Agent Flow", () => {
     }
   });
 
+  it("rejects missing worktree isolation before spending planner budget", async () => {
+    vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(false);
+    const chat = vi.fn();
+    const team = new Orchestrator(
+      testCwd,
+      dummyConfig,
+      { id: "openai", chat } as unknown as ModelProvider,
+      "Require isolation",
+      dummyInteraction,
+      AgentProfileSchema.parse({ name: "isolated", isolation: "worktree" }),
+    );
+    await expect(team.run()).resolves.toMatchObject({
+      status: "failed",
+      error: { message: expect.stringContaining("isolated Git") },
+    });
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it("allows one run only and dispatches nothing after early cancellation", async () => {
+    const orchestrator = new Orchestrator(
+      testCwd,
+      dummyConfig,
+      { id: "openai" } as ModelProvider,
+      "cancel",
+      dummyInteraction,
+    );
+    orchestrator.abort("immediate");
+    await expect(orchestrator.run()).resolves.toMatchObject({ status: "aborted" });
+    await expect(orchestrator.run()).rejects.toThrow("only run once");
+  });
+
   it(
     "persists shared reservations before each paid child request and retains settled usage",
     async () => {
       vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(false);
+      new ProjectMemoryStore(testCwd).add("hidden preference");
       let requests = 0;
       const provider: ModelProvider = {
         id: "openai",
@@ -113,6 +147,11 @@ describe("Orchestrator Multi-Agent Flow", () => {
         },
         async *chat(input) {
           requests++;
+          expect(JSON.stringify(input.messages)).not.toContain("hidden preference");
+          if (input.model !== "planner-model")
+            expect(JSON.stringify(input.messages)).toContain(
+              "Review the existing workspace without editing files",
+            );
           const run = new AgentRunStore(testCwd).listRuns(1)[0];
           expect(run.usage?.pendingCostEstimate).toBeGreaterThan(0);
           expect(
@@ -147,6 +186,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
         provider,
         "Review the existing workspace without editing files",
         dummyInteraction,
+        AgentProfileSchema.parse({ name: "private", memory: "none" }),
       ).run();
       expect(outcome.status).toBe("completed");
       expect(requests).toBeGreaterThanOrEqual(3);
@@ -154,6 +194,12 @@ describe("Orchestrator Multi-Agent Flow", () => {
       expect(run.usage?.pendingCostEstimate).toBeCloseTo(0);
       expect(run.usage?.totalInputTokens).toBe(requests * 100);
       expect(run.costUsd).toBeCloseTo(requests * 0.00015);
+      expect(outcome.agentRunId).toBe(run.id);
+      const evidence = collectAcceptanceEvidence(testCwd, "multi", outcome);
+      expect(evidence.usage?.costUsd).toBeCloseTo(run.costUsd);
+      expect(evidence.usage?.inputTokens).toBe(requests * 100);
+      expect(evidence.reliability.modelTurns).toBe(requests);
+      expect(evidence.reliability.verificationHistory).toBeUndefined();
     },
     ORCHESTRATOR_TEST_TIMEOUT_MS,
   );
@@ -161,6 +207,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
   it(
     "should run the Planner, Coder, and Reviewer flow using Git worktrees when Git is available",
     async () => {
+      new ProjectMemoryStore(testCwd).add("Project rule for every isolated worker");
       let plannerCalled = false;
       let coderCalled = false;
       let reviewerCalled = false;
@@ -175,6 +222,12 @@ describe("Orchestrator Multi-Agent Flow", () => {
         id: "openai",
         chat: (params: any) => {
           return (async function*() {
+            const names = params.tools?.map((tool: { name: string }) => tool.name);
+            expect(names).toContain("find_symbol_references");
+            expect(names).toContain("search_symbols");
+            expect(JSON.stringify(params.messages)).toContain(
+              "Project rule for every isolated worker",
+            );
             if (params.model === "planner-model") {
               plannerCalled = true;
               yield {
@@ -217,6 +270,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
                 activeReviewers -= 1;
               }
             }
+            yield { type: "done" as const };
           })();
         },
       } as any;
@@ -318,19 +372,29 @@ describe("Orchestrator Multi-Agent Flow", () => {
     ORCHESTRATOR_TEST_TIMEOUT_MS,
   );
 
-  it(
-    "runs disjoint writers concurrently and reviews one integrated worktree",
-    async () => {
-      let activeWriters = 0;
-      let maxActiveWriters = 0;
-      let releaseWriters: (() => void) | undefined;
-      const writersStarted = new Promise<void>((resolve) => {
-        releaseWriters = resolve;
-      });
-      const mockProvider: ModelProvider = {
-        id: "openai",
-        chat: (params: any) =>
-          (async function*() {
+  for (const concurrency of [1, 2])
+    it(
+      "runs disjoint writers with concurrency " + concurrency
+        + " and reviews one integrated worktree",
+      async () => {
+        let activeWriters = 0;
+        let maxActiveWriters = 0;
+        let releaseWriters: (() => void) | undefined;
+        const writersStarted = new Promise<void>((resolve) => {
+          releaseWriters = resolve;
+        });
+        const mockProvider: ModelProvider = {
+          id: "openai",
+          type: "openai",
+          capabilities: {
+            streaming: true,
+            toolCalls: true,
+            jsonMode: true,
+            thinking: false,
+            vision: false,
+            promptCaching: false,
+          },
+          async *chat(params) {
             if (params.model === "planner-model") {
               yield {
                 type: "text_delta" as const,
@@ -353,13 +417,25 @@ describe("Orchestrator Multi-Agent Flow", () => {
             } else if (params.model === "coder-model") {
               activeWriters += 1;
               maxActiveWriters = Math.max(maxActiveWriters, activeWriters);
-              if (activeWriters === 2) releaseWriters?.();
+              if (activeWriters === concurrency) releaseWriters?.();
               try {
                 await writersStarted;
-                yield {
-                  type: "text_delta" as const,
-                  text: "Writer completed its isolated assignment.",
-                };
+                if (params.messages.some(message => message.role === "tool")) {
+                  yield { type: "text_delta", text: "Writer completed its isolated assignment." };
+                } else {
+                  const file =
+                    JSON.stringify(params.messages).includes("Your assignment: Implement")
+                      ? "src/runtime.js"
+                      : "docs/example.js";
+                  yield {
+                    type: "tool_call",
+                    toolCall: {
+                      id: "write",
+                      name: "write_file",
+                      arguments: JSON.stringify({ path: file, content: "const ready = true;" }),
+                    },
+                  };
+                }
               } finally {
                 activeWriters -= 1;
               }
@@ -369,71 +445,132 @@ describe("Orchestrator Multi-Agent Flow", () => {
                 text: '{"verdict":"approved","feedback":""}',
               };
             }
-          })(),
-      } as any;
-      vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(true);
-      vi.spyOn(WorktreeManager.prototype, "createWorktree").mockImplementation(
-        (subagentId) => {
-          const worktreePath = path.join(
-            testCwd,
-            ".cobun",
-            "worktrees",
-            subagentId,
-          );
-          fs.mkdirSync(worktreePath, { recursive: true });
-          return {
-            path: worktreePath,
-            branchName: `cobun-wt-${subagentId}`,
-            baseCommit: "base",
-          };
-        },
-      );
-      vi.spyOn(
-        WorktreeManager.prototype,
-        "listChangedFiles",
-      ).mockImplementation((session) =>
-        session.path.includes("runtime")
-          ? ["src/runtime.ts"]
-          : ["docs/runtime.md"]
-      );
-      const integrate = vi
-        .spyOn(WorktreeManager.prototype, "integrateWorktrees")
-        .mockReturnValue({ success: true, integratedCount: 2 });
-      const merge = vi
-        .spyOn(WorktreeManager.prototype, "mergeAndCleanup")
-        .mockReturnValue({ success: true });
+            yield { type: "done" as const };
+          },
+        };
+        vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(true);
+        vi.spyOn(WorktreeManager.prototype, "createWorktree").mockImplementation(
+          (subagentId) => {
+            const worktreePath = path.join(
+              testCwd,
+              ".cobun",
+              "worktrees",
+              subagentId,
+            );
+            fs.mkdirSync(path.join(worktreePath, ".cobun"), { recursive: true });
+            const file = subagentId.startsWith("runtime-") ? "src/runtime.js" : "docs/example.js";
+            fs.writeFileSync(
+              path.join(worktreePath, ".cobun/verification.json"),
+              JSON.stringify({ suites: { syntax: "node --check " + file } }),
+            );
+            return {
+              path: worktreePath,
+              branchName: `cobun-wt-${subagentId}`,
+              baseCommit: "base",
+            };
+          },
+        );
+        vi.spyOn(
+          WorktreeManager.prototype,
+          "listChangedFiles",
+        ).mockImplementation((session) =>
+          path.basename(session.path).startsWith("integration")
+            ? ["src/runtime.js", "docs/example.js"]
+            : path.basename(session.path).startsWith("runtime-")
+            ? ["src/runtime.js"]
+            : ["docs/example.js"]
+        );
+        vi.spyOn(WorktreeManager.prototype, "pinWriter").mockImplementation(() => {});
+        const integrate = vi
+          .spyOn(WorktreeManager.prototype, "integrateWorktrees")
+          .mockReturnValue({ success: true, integratedCount: 2 });
+        const merge = vi
+          .spyOn(WorktreeManager.prototype, "mergeAndCleanup")
+          .mockReturnValue({ success: true });
 
-      const outcome = await new Orchestrator(
-        testCwd,
-        dummyConfig,
-        mockProvider,
-        "Implement runtime and documentation",
-        dummyInteraction,
-      ).run();
+        const outcome = await new Orchestrator(
+          testCwd,
+          {
+            ...dummyConfig,
+            autoCommit: false,
+            agent: { ...dummyConfig.agent, maxReviewConcurrency: concurrency },
+            tools: {
+              ...dummyConfig.tools,
+              bash: { ...dummyConfig.tools.bash, enabled: true, timeoutMs: 15000 },
+            },
+            security: { ...dummyConfig.security, trustProjectExecutables: true },
+          },
+          mockProvider,
+          "Implement runtime and documentation",
+          dummyInteraction,
+        ).run();
 
-      expect(outcome.status).toBe("completed");
-      expect(maxActiveWriters).toBe(2);
-      expect(integrate).toHaveBeenCalledOnce();
-      expect(integrate.mock.calls[0][0]).toHaveLength(2);
-      expect(merge).toHaveBeenCalledOnce();
-      const roles = new AgentRunStore(testCwd)
-        .listRuns(1)[0]
-        ?.agents.map((agent) => agent.role);
-      expect(roles).toEqual(
-        expect.arrayContaining([
-          "planner",
-          "writer:runtime",
-          "writer:docs",
-          "reviewer:correctness",
-          "reviewer:security",
-        ]),
-      );
-      expect(
-        fs.readFileSync(path.join(testCwd, ".cobun", "task.md"), "utf8"),
-      ).toContain('"runtime"');
-    },
-    ORCHESTRATOR_TEST_TIMEOUT_MS,
-  );
+        if (outcome.status !== "completed") throw Error(JSON.stringify(outcome));
+        expect(maxActiveWriters).toBe(concurrency);
+        expect(integrate).toHaveBeenCalledOnce();
+        expect(integrate.mock.calls[0][0]).toHaveLength(2);
+        expect(merge).toHaveBeenCalledOnce();
+        const roles = new AgentRunStore(testCwd)
+          .listRuns(1)[0]
+          ?.agents.map((agent) => agent.role);
+        expect(roles).toEqual(
+          expect.arrayContaining([
+            "planner",
+            "writer:runtime",
+            "writer:docs",
+            "reviewer:correctness",
+            "reviewer:security",
+          ]),
+        );
+        expect(
+          fs.readFileSync(path.join(testCwd, ".cobun", "task.md"), "utf8"),
+        ).toContain('"runtime"');
+      },
+      ORCHESTRATOR_TEST_TIMEOUT_MS,
+    );
+
+  it("never falls back to an unrestricted coder when disjoint writers lose isolation", async () => {
+    vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(true);
+    vi.spyOn(WorktreeManager.prototype, "createWorktree").mockImplementation(() => {
+      throw Error("Cannot create isolated workspace");
+    });
+    const models: string[] = [];
+    const provider: ModelProvider = {
+      id: "openai",
+      type: "openai",
+      capabilities: {
+        streaming: true,
+        toolCalls: true,
+        jsonMode: true,
+        thinking: false,
+        vision: false,
+        promptCaching: false,
+      },
+      async *chat(input) {
+        models.push(input.model);
+        yield {
+          type: "text_delta",
+          text: JSON.stringify({
+            summary: "Split runtime and docs.",
+            tasks: ["src", "docs"].map(id => ({ id, task: id, scopes: [id] })),
+          }),
+        };
+        yield { type: "done" };
+      },
+    };
+    const result = await new Orchestrator(
+      testCwd,
+      dummyConfig,
+      provider,
+      "Split work",
+      dummyInteraction,
+    ).run();
+    expect(result).toMatchObject({
+      status: "failed",
+      error: { message: expect.stringContaining("Cannot create isolated workspace") },
+    });
+    expect(models).toEqual(["planner-model"]);
+  });
 
   it("rejects a parallel writer that escapes its declared ownership", async () => {
     let reviewerCalled = false;
@@ -457,6 +594,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
           } else if (params.model === "reviewer-model") {
             reviewerCalled = true;
           }
+          yield { type: "done" as const };
         })(),
     } as any;
     vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(true);
@@ -529,6 +667,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
                 text: '{"verdict":"approved","feedback":""}',
               };
             }
+            yield { type: "done" as const };
           })();
         },
       } as any;
@@ -593,6 +732,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
               text: '{"verdict":"approved","feedback":""}',
             };
           }
+          yield { type: "done" as const };
         })(),
     } as any;
     vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(false);
@@ -679,6 +819,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
                 text: '{"verdict":"approved","feedback":""}',
               };
             }
+            yield { type: "done" as const };
           })();
         },
       } as any;
@@ -745,6 +886,7 @@ describe("Orchestrator Multi-Agent Flow", () => {
                   : '{"verdict":"rejected","feedback":"tests failed"}',
               };
             }
+            yield { type: "done" as const };
           })(),
       } as any;
       vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(true);
@@ -782,6 +924,66 @@ describe("Orchestrator Multi-Agent Flow", () => {
       expect(reviewerCalls).toBe(2);
       expect(merge).not.toHaveBeenCalled();
       expect(discard).toHaveBeenCalledOnce();
+    },
+    ORCHESTRATOR_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "refuses to merge a reviewer-approved workspace whose files changed during review",
+    async () => {
+      const dir = path.join(testCwd, ".cobun", "worktrees", "review");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "delivery.txt"), "version one");
+      vi.spyOn(WorktreeManager.prototype, "isGitRepo").mockReturnValue(true);
+      vi.spyOn(WorktreeManager.prototype, "createWorktree").mockReturnValue({
+        path: dir,
+        branchName: "cobun-wt-review",
+        baseCommit: "base",
+      });
+      vi.spyOn(WorktreeManager.prototype, "listChangedFiles").mockReturnValue(["delivery.txt"]);
+      const merge = vi.spyOn(WorktreeManager.prototype, "mergeAndCleanup");
+      vi.spyOn(WorktreeManager.prototype, "discardWorktree").mockImplementation(() => {});
+      const provider: ModelProvider = {
+        id: "openai",
+        type: "openai",
+        capabilities: {
+          streaming: true,
+          toolCalls: true,
+          jsonMode: true,
+          thinking: false,
+          vision: false,
+          promptCaching: false,
+        },
+        async *chat(input) {
+          let text = "Proposed change.";
+          if (input.model === "planner-model")
+            text = JSON.stringify({
+              summary: "Make change",
+              tasks: [{ id: "work", task: "Preserve the legacy export", scopes: ["workspace"] }],
+            });
+          if (input.model === "coder-model")
+            expect(JSON.stringify(input.messages)).toContain("Preserve the legacy export");
+          if (input.model === "reviewer-model") {
+            expect(JSON.stringify(input.messages)).toContain("delivery.txt");
+            fs.writeFileSync(path.join(dir, "delivery.txt"), "concurrent write");
+            text = JSON.stringify({ verdict: "approved" });
+          }
+          yield { type: "text_delta", text };
+          yield { type: "done" };
+        },
+      };
+      const outcome = await new Orchestrator(
+        testCwd,
+        { ...dummyConfig, agent: { ...dummyConfig.agent, teamPreset: "fast" } },
+        provider,
+        "Keep the consumer working",
+        dummyInteraction,
+      ).run();
+      expect(outcome).toMatchObject({
+        status: "failed",
+        error: { message: expect.stringContaining("review is stale") },
+      });
+      expect(merge).not.toHaveBeenCalled();
     },
     ORCHESTRATOR_TEST_TIMEOUT_MS,
   );

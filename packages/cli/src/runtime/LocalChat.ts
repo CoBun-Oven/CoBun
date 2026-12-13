@@ -1,16 +1,31 @@
+import { refreshCatalog } from "./RefreshCatalog.js";
+import { hostShutdown, withRuntimeScope } from "./RuntimeScope.js";
+import { getExplicitModelOverride, restoreModelSelection } from "./RuntimeSelection.js";
+import { recoverProjectRestore } from "./backup/ProjectRestoreTransaction.js";
 import { createHash, randomUUID } from "node:crypto";
-import { runChatTurn, type ChatTool } from "@cobun-oven/chat";
+import { runChatTurn } from "@cobun-oven/chat";
 import { ConfigLoader, validateManagedRuntimeChange } from "@cobun-oven/config";
-import { eventBus, isVolatileContextMessage } from "@cobun-oven/core";
-import type { CoBunContentBlock, CoBunMessage } from "@cobun-oven/model-providers";
-import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
-import { ensurePrivateDirectory, estimateTokenCount } from "@cobun-oven/shared";
-import { WebFetchTool, WebSearchTool, type CoBunTool, type ToolContext } from "@cobun-oven/tools";
-import { chatDirectory } from "./ChatWorkspace.js";
+import { eventBus, isVolatileContextMessage, resolveContextWindowStatus } from "@cobun-oven/core";
+import {
+  type CoBunContentBlock,
+  type CoBunMessage,
+  ProviderError,
+} from "@cobun-oven/model-providers";
+import { ProjectRegistry, SessionStore, type SessionMetadataPatch } from "@cobun-oven/session";
+import { ensurePrivateDirectory } from "@cobun-oven/shared";
+import { WebFetchTool, WebSearchTool } from "@cobun-oven/tools";
+import { createLocalChatRequests } from "./LocalChatRequests.js";
+import { chatFailureCode } from "./ChatFailure.js";
+import { chatDirectory, isChatPromotion } from "./ChatWorkspace.js";
 import { readLocalRuntimeState, writeLocalRuntimeState } from "./LocalRuntimeState.js";
-import { getProviderModelCandidates } from "./ModelCatalog.js";
+import { getProviderModelCandidates, isCompatibleGateway } from "./ModelCatalog.js";
 import { createProviderFromConfig } from "./ProviderFactory.js";
-import { handleWebUiProjectAction, PROJECT_WEB_UI_READY_MESSAGE } from "./ProjectLauncher.js";
+import { takeProjectLaunch } from "./ProjectConversation.js";
+import {
+  handleWebUiProjectAction,
+  PROJECT_WEB_UI_READY_MESSAGE,
+  type WebUiProjectLoopBridge,
+} from "./ProjectLauncher.js";
 import { RunCoordinator } from "./RunCoordinator.js";
 import { startCoBunWebUi } from "./webui/WebUiServer.js";
 import { createWebUiLaunchNotice } from "./webui/WebUiLaunchNotice.js";
@@ -25,46 +40,6 @@ interface LocalChatOptions {
   overrides?: Record<string, unknown>;
 }
 
-function webTool<Input>(
-  tool: CoBunTool<Input, string>,
-  context: Omit<ToolContext, "abortSignal">,
-): ChatTool {
-  return {
-    definition: tool,
-    async execute(input, signal) {
-      // The conversation runner has validated input using the declared schema.
-      const result = await tool.execute(input as Input, { ...context, abortSignal: signal });
-      if (!result.ok) throw new Error(result.error || "The web tool failed.");
-      return result.data ?? "";
-    },
-  };
-}
-
-function trimChatTranscriptToBudget(
-  messages: readonly CoBunMessage[],
-  maxTokens: number,
-): CoBunMessage[] {
-  const estimateMessage = (entry: CoBunMessage) =>
-    estimateTokenCount(
-      JSON.stringify({
-        role: entry.role,
-        content: entry.content.map((block) =>
-          block.type === "text" ? block.text : `[${block.type}]`
-        ),
-      }),
-    ) + 8;
-  const kept: CoBunMessage[] = [];
-  let used = 0;
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const entry = messages[index];
-    const cost = estimateMessage(entry);
-    if (kept.length > 0 && used + cost > maxTokens) break;
-    kept.push(entry);
-    used += cost;
-  }
-  return kept.reverse();
-}
-
 function addMessage(role: CoBunMessage["role"], content: CoBunContentBlock[]): CoBunMessage {
   return { id: randomUUID(), role, content, createdAt: new Date().toISOString() };
 }
@@ -73,6 +48,7 @@ export interface LocalChatWebUiOptionsInput {
   port?: number;
   allowProjects: boolean;
   overrides?: Record<string, unknown>;
+  projectCoordinator?: RunCoordinator;
   openProject?: WebUiOptions["openProject"];
   onProjectHandoff?: WebUiOptions["onProjectHandoff"];
   switchWorkspaceMode?: WebUiOptions["switchWorkspaceMode"];
@@ -82,18 +58,17 @@ export interface LocalChatWebUiOptionsInput {
 export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): WebUiOptions {
   const cwd = chatDirectory();
   ensurePrivateDirectory(cwd, { windowsAcl: false });
+  if (recoverProjectRestore(cwd))
+    console.error("✔ Rolled back an interrupted project restore before opening the workspace.");
   const config = ConfigLoader.loadSync(cwd, options.overrides);
   const state = readLocalRuntimeState(cwd);
-  const savedProvider = state.lastProvider;
-  const savedModel = state.lastModel;
-  if (
-    savedProvider && !options.overrides?.provider && config.providers[savedProvider]
-    && !validateManagedRuntimeChange(config, { provider: savedProvider, model: savedModel })
-  ) {
-    config.provider.default = savedProvider;
-    if (savedModel && !options.overrides?.models) config.models.default = savedModel;
-  }
-  if (state.language) config.language = state.language;
+  restoreModelSelection(config, state, options.overrides);
+  // Older saved gateways may have inherited the previous provider's default without a catalog.
+  let needsModel = isCompatibleGateway(config) && !getProviderModelCandidates(config).length
+    && !getExplicitModelOverride(options.overrides)
+    && !(state.lastModelManual && state.lastProvider === config.provider.default
+      && state.lastModel === config.models.default);
+  config.language = takeProjectLaunch().language ?? state.language ?? config.language;
   if (
     state.chatSearch
     && !validateManagedRuntimeChange(config, { webSearchEnabled: state.chatSearch.enabled })
@@ -102,16 +77,17 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
   }
 
   const store = new SessionStore(cwd, config.session.path);
+  store.ownership.reclaimDeletedSessions();
   let active = state.lastSessionId ? store.getSession(state.lastSessionId) : undefined;
   if (!active || active.archivedAt)
     active = store.createSession(config.provider.default, config.models.default);
   let session = active;
+  let tokenCache: { key: string; tokens: number } | undefined;
   const getHistory = () => store.getHistory(session.id);
+  const currentUsage = () => store.getSession(session.id);
   let controller: AbortController | undefined;
   const chatUserId = `cobun-chat-${createHash("sha256").update(cwd).digest("hex").slice(0, 24)}`;
-  const projectCoordinator = options.allowProjects && !options.openProject
-    ? new RunCoordinator()
-    : undefined;
+  const projectCoordinator = options.projectCoordinator ?? new RunCoordinator();
 
   function select(id: string) {
     const candidate = store.getSession(id);
@@ -122,135 +98,267 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
   }
   select(session.id);
 
+  const sessions = {
+    getSessionId: () => session.id,
+    getSessions: () => store.listSessions(),
+    getHistory,
+  };
+  // The injected project handler may still own the previous Task loop. Only Chat owns this history.
+  const chatBridge: WebUiProjectLoopBridge = {
+    ...sessions,
+    sessionManager: { getSessionStore: () => store },
+    resumeSession: select,
+    startNewSession(provider, model) {
+      const next = store.createSession(provider, model);
+      select(next.id);
+      return next.id;
+    },
+    setSessionArchived: (id, archived) => Boolean(store.updateMetadata(
+      id,
+      archived
+        ? { archivedAt: new Date().toISOString(), pinnedAt: undefined }
+        : { archivedAt: undefined },
+    )),
+  };
+  const openProject: NonNullable<WebUiOptions["openProject"]> = action => {
+    const moving = "move" in action && action.move;
+    if (!moving && options.openProject) return options.openProject(action);
+    if (moving && (controller || !isChatPromotion(action, session.id)))
+      return Promise.resolve({ ok: false, message: "Cannot move this conversation." });
+    return handleWebUiProjectAction(action, projectCoordinator, undefined, {
+      language: config.language,
+      sessionRootPath: config.session.path,
+      ...(moving
+        ? {
+          cwd,
+          loop: chatBridge,
+          defaultProvider: config.provider.default,
+          defaultModel: config.models.default,
+        }
+        : {}),
+    });
+  };
+
   return {
     cwd,
     config,
     workspaceMode: "chat",
+    refreshCatalog: id => refreshCatalog(config, id),
     allowProjects: options.allowProjects,
     port: options.port,
     preferredPort: state.webUiPort ?? (process.connected
       ? 16000 + createHash("sha256").update(cwd).digest().readUInt16BE() % 32000
       : undefined),
     loop: {
-      getSessionId: () => session.id,
-      getHistory,
-      getSessions: () => store.listSessions(),
-      getModelOverride: () => config.models.default,
-      getTotalInputTokens: () => session.totalInputTokens,
-      getTotalOutputTokens: () => session.totalOutputTokens,
-      isSessionCostKnown: () => false,
-    },
-    async submitPrompt(text, attachments = []) {
-      if (controller) return { ok: false, message: "A turn is already running." };
-      const signal = (controller = new AbortController()).signal;
-      const sessionId = session.id;
-      const history = getHistory();
-      const content: CoBunContentBlock[] = [
-        { type: "text", text },
-        ...attachments.map(({ mediaType, data, name }) => ({
-          type: "image" as const,
-          mediaType,
-          data,
-          name,
-        })),
-      ];
-      const message = addMessage("user", content);
-      let reply = "";
-      const providerId = config.provider.default;
-      const model = config.models.default;
-      try {
-        const provider = createProviderFromConfig(config);
-        store.saveHistory(sessionId, [...history, message]);
-        const transcript = history.filter(previous => {
-          return (previous.role === "user" || previous.role === "assistant")
-            && !isVolatileContextMessage(previous)
-            && previous.metadata?.kind !== "history_compaction_summary";
-        }).map(previous => ({
-          ...previous,
-          content: previous.content.filter(block =>
-            block.type === "text" || block.type === "image"
-          ),
-        })).filter(previous => previous.content.length > 0);
-        const context = {
-          cwd,
-          sessionId,
-          config: { ...config, permissions: { ...config.permissions, protectSecrets: true } },
-        };
-        const supportsTools = provider.getModelCapabilities?.(model)?.toolCalls
-          ?? provider.capabilities.toolCalls;
-        const tools = config.tools.webSearch.enabled && supportsTools
-          ? [webTool(new WebSearchTool(), context), webTool(new WebFetchTool(), context)]
-          : [];
-        const maxContextTokens = provider.getModelCapabilities?.(model)?.maxContextTokens
-          ?? 128_000;
-        const messageTokens = estimateTokenCount(
-          JSON.stringify({ role: message.role, text }),
-        ) + 64;
-        const transcriptBudget = Math.max(
-          1024,
-          Math.floor(maxContextTokens * 0.7) - messageTokens,
-        );
-        const boundedTranscript = trimChatTranscriptToBudget(transcript, transcriptBudget);
-        await eventBus.runWithRunContext({ sessionId, runId: message.id }, () => runChatTurn({
+      ...sessions,
+      getHistoryRevision: () => store.getHistoryRevision(session.id),
+      getContextWindowStatus: () => {
+        const model = config.models.default;
+        const revision = store.getHistoryRevision(session.id);
+        const key = JSON.stringify([
+          session.id,
+          revision,
+          config.provider.default,
           model,
-          provider,
-          history: [...boundedTranscript, message],
-          system: "You are CoBun, a helpful conversational assistant.",
-          tools,
-          signal,
-          userId: chatUserId,
-          promptCacheKey: `cobun:chat:${sessionId.slice(0, 32)}`,
-          onText(delta) {
-            reply += delta;
-            eventBus.emitEvent("model_delta", { text: delta });
-          },
-          onToolStart(call) {
-            let argsObj: Record<string, unknown> = {};
-            try {
-              const parsed = JSON.parse(call.arguments) as unknown;
-              if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-                argsObj = parsed as Record<string, unknown>;
+        ]);
+        const estimatedHistoryTokens = revision && tokenCache?.key === key
+          ? tokenCache.tokens
+          : undefined;
+        const status = resolveContextWindowStatus({
+          model,
+          config,
+          provider: createProviderFromConfig(config),
+          history: estimatedHistoryTokens === undefined ? getHistory() : [],
+          estimatedHistoryTokens,
+        });
+        tokenCache = { key, tokens: status.estimatedHistoryTokens };
+        return status;
+      },
+      readTranscript: indices => store.getTranscript(session.id, indices),
+      getModelOverride: () => needsModel ? undefined : config.models.default,
+      getTotalInputTokens: () => currentUsage()?.totalInputTokens ?? 0,
+      getTotalOutputTokens: () => currentUsage()?.totalOutputTokens ?? 0,
+      getSessionCost: () => currentUsage()?.totalCostEstimate ?? 0,
+      isSessionCostKnown: () => {
+        const current = currentUsage();
+        return current?.costEstimateKnown === true && !current.pendingCostEstimate;
+      },
+      getTotalCacheReadTokens: () => currentUsage()?.totalCacheReadTokens ?? 0,
+    },
+    async submitPrompt(text, attachments = [], turnId = randomUUID()) {
+      if (needsModel)
+        return { ok: false, message: "Enter a model ID in this provider's settings." };
+      if (controller) return { ok: false, message: "A turn is already running." };
+      const sessionId = session.id;
+      let toolRuntime: ReturnType<typeof createLocalChatRequests>["toolRuntime"] | undefined;
+      store.ownership.claimSession(sessionId);
+      try {
+        const current = store.getSession(sessionId);
+        if (!current || current.archivedAt)
+          return { ok: false, message: "This chat is no longer available." };
+        session = current;
+        store.recoverStreamingReply(sessionId);
+        const history = getHistory();
+        const content: CoBunContentBlock[] = [
+          { type: "text", text },
+          ...attachments.map(({ mediaType, data, name }) => ({
+            type: "image" as const,
+            mediaType,
+            data,
+            name,
+          })),
+        ];
+        const message = addMessage("user", content);
+        message.metadata = { turnId };
+        let reply = "";
+        const assistant = addMessage("assistant", []);
+        let completed = false;
+        let promptSaved = false;
+        let failure: ReturnType<typeof chatFailureCode> | undefined;
+        const signal = (controller = new AbortController()).signal;
+        const providerId = config.provider.default;
+        const model = config.models.default;
+        const journal = store.streamingReply(sessionId, {
+          userId: message.id,
+          turnId,
+          id: assistant.id,
+          createdAt: assistant.createdAt,
+          model,
+        });
+        try {
+          store.saveHistory(sessionId, [...history, message]);
+          promptSaved = true;
+          const provider = createProviderFromConfig(config);
+          const requests = createLocalChatRequests(
+            config,
+            provider,
+            store,
+            session,
+            history.length > 0,
+            turnId,
+          );
+          toolRuntime = requests.toolRuntime;
+          const transcript = history.filter((previous, index) => {
+            // An unanswered prompt is still editable in history, but must not be sent
+            // silently to a different provider when the user retries or changes models.
+            const next = history[index + 1];
+            if (
+              previous.role === "user" && previous.metadata?.turnId
+              && next?.role === "assistant" && next.metadata?.turnId === previous.metadata.turnId
+              && next.metadata.completionStatus === "failed" && !next.content.length
+            ) return false;
+            return (previous.role === "user" || previous.role === "assistant")
+              && !isVolatileContextMessage(previous)
+              && previous.metadata?.kind !== "history_compaction_summary";
+          }).map(previous => ({
+            ...previous,
+            content: previous.content.filter(block =>
+              block.type === "text" || block.type === "image"
+            ),
+          })).filter(previous => previous.content.length > 0);
+          const context = {
+            cwd,
+            sessionId,
+            config: { ...config, permissions: { ...config.permissions, protectSecrets: true } },
+          };
+          const supportsTools = provider.getModelCapabilities?.(model)?.toolCalls
+            ?? provider.capabilities.toolCalls;
+          const tools = config.tools.webSearch.enabled && supportsTools
+            ? [
+              requests.webTool(new WebSearchTool(), context),
+              requests.webTool(new WebFetchTool(), context),
+            ]
+            : [];
+          const limits = resolveContextWindowStatus({ model, config, provider, history: [] });
+          await eventBus.runWithRunContext({ sessionId, runId: turnId }, () => runChatTurn({
+            model,
+            provider: requests.provider,
+            history: [...transcript, message],
+            budget: {
+              inputTokens: limits.maxInputTokens
+                ?? limits.maxContextTokens - limits.reservedOutputTokens,
+              preferredInputTokens: limits.compactAtTokens,
+              outputTokens: limits.reservedOutputTokens,
+            },
+            system: "You are CoBun, a helpful conversational assistant.",
+            tools,
+            signal,
+            userId: chatUserId,
+            promptCacheKey: `cobun:chat:${sessionId.slice(0, 32)}`,
+            onText(delta) {
+              journal.append(delta);
+              reply += delta;
+              eventBus.emitEvent("model_delta", { text: delta });
+            },
+            onToolStart(call) {
+              let argsObj: Record<string, unknown> = {};
+              try {
+                const parsed = JSON.parse(call.arguments) as unknown;
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                  argsObj = parsed as Record<string, unknown>;
+                }
+              } catch {
+                // Ignore malformed partial arguments.
               }
-            } catch {
-              // Ignore malformed partial arguments.
-            }
-            const explanation = typeof argsObj.query === "string"
-              ? argsObj.query.trim().slice(0, 120)
-              : typeof argsObj.url === "string"
-              ? argsObj.url.trim().slice(0, 120)
-              : undefined;
-            eventBus.emitEvent("tool_proposal", {
-              toolCallId: call.id,
-              toolName: call.name,
-              arguments: argsObj,
-              ...(explanation ? { explanation } : {}),
-            });
-          },
-          onToolEnd(call, result) {
-            eventBus.emitEvent("tool_result", {
-              toolCallId: call.id,
-              toolName: call.name,
-              ...(result.ok
-                ? { display: result.content.slice(0, 240) }
-                : { error: result.content.slice(0, 400) }),
-            });
-          },
-          onUsage(usage) {
-            session.totalInputTokens += usage.inputTokens;
-            session.totalOutputTokens += usage.outputTokens;
-          },
-        }));
-        return { ok: true };
-      } finally {
-        controller = undefined;
-        if (reply) {
-          const assistant = addMessage("assistant", [{ type: "text", text: reply }]);
-          assistant.metadata = { model };
-          store.saveHistory(sessionId, [...history, message, assistant]);
+              const explanation = typeof argsObj.query === "string"
+                ? argsObj.query.trim().slice(0, 120)
+                : typeof argsObj.url === "string"
+                ? argsObj.url.trim().slice(0, 120)
+                : undefined;
+              eventBus.emitEvent("tool_proposal", {
+                toolCallId: call.id,
+                toolName: call.name,
+                arguments: argsObj,
+                ...(explanation ? { explanation } : {}),
+              });
+            },
+            onToolEnd(call, result) {
+              eventBus.emitEvent("tool_result", {
+                toolCallId: call.id,
+                toolName: call.name,
+                ...(result.ok
+                  ? { display: result.content.slice(0, 240) }
+                  : { error: result.content.slice(0, 400) }),
+              });
+            },
+          }));
+          if (!reply.trim()) throw new ProviderError("EMPTY_RESPONSE", "No reply text.");
+          completed = true;
+          return { ok: true };
+        } catch (error) {
+          if (promptSaved && !signal.aborted) failure = chatFailureCode(error);
+          throw error;
+        } finally {
+          journal.close();
+          if (reply || failure) {
+            assistant.content = reply.trim() ? [{ type: "text", text: reply }] : [];
+            assistant.metadata = {
+              model,
+              turnId,
+              ...(failure ? { failure, providerId } : {}),
+              completionStatus: completed ? "completed" : signal.aborted ? "aborted" : "failed",
+            };
+            store.saveHistory(sessionId, [...history, message, assistant]);
+            journal.discard();
+          }
+          const latest = store.getSession(sessionId);
+          const shouldName = latest && history.length === 0
+            && (!latest.title || latest.title === "New CoBun Session");
+          if (latest)
+            session = store.updateMetadata(sessionId, {
+              ...(shouldName ? { title: text.trim().slice(0, 90) || "New chat" } : {}),
+              model,
+              provider: providerId,
+            }) ?? session;
         }
-        const title = history.length === 0 ? text.trim().slice(0, 90) || "New chat" : session.title;
-        session = { ...session, title, model, provider: providerId };
-        store.updateSession(session);
+      } finally {
+        // A cancelled web request can still deliver a billable receipt for this session.
+        const release = () => {
+          controller = undefined;
+          store.ownership.releaseSession(sessionId);
+        };
+        if (toolRuntime?.hasPendingExecutions()) void toolRuntime.whenIdle().then(release);
+        else release();
       }
     },
     cancelPrompt() {
@@ -259,82 +367,76 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       return { ok: true };
     },
     async updateSession(action) {
+      if (controller) return { ok: false, message: "Wait for the active reply to finish." };
       if (action.action === "new") {
         select(store.createSession(config.provider.default, config.models.default).id);
         return { ok: true };
       }
       if (action.action === "fork") {
-        const source = (action.sessionId ? store.getSession(action.sessionId) : session) ?? session;
-        const rawHistory = store.getHistory(source.id);
-        const hasCutoff = typeof action.upToMessageIndex === "number"
-          && Number.isInteger(action.upToMessageIndex)
-          && action.upToMessageIndex >= 0;
-        const cutoff = hasCutoff
-          ? Math.min(rawHistory.length - 1, action.upToMessageIndex!)
-          : undefined;
-        const slicedHistory = cutoff !== undefined && cutoff >= 0
-          ? rawHistory.slice(0, cutoff + 1)
-          : cutoff !== undefined
-          ? []
-          : rawHistory;
-        const created = store.createSession(source.provider, source.model);
-        const title = action.title?.trim() || `${source.title || "Chat"} (fork)`;
-        store.updateSession({
-          ...created,
-          title: title.slice(0, 120),
-          goal: source.goal,
-          forkedFrom: {
-            sessionId: source.id,
-            ...(source.title ? { title: source.title.slice(0, 120) } : {}),
-            ...(cutoff !== undefined && cutoff >= 0 ? { messageIndex: cutoff } : {}),
-          },
+        const fork = store.forkSession(action.sessionId ?? session.id, {
+          surface: "chat",
+          title: action.title,
+          upToMessageIndex: action.upToMessageIndex,
         });
-        store.saveHistory(created.id, slicedHistory);
-        select(created.id);
-        return { ok: true };
+        if (!fork) return { ok: false, message: "The source chat no longer exists." };
+        return { ok: select(fork.id) };
       }
-      const candidate = store.getSession(action.sessionId);
-      if (!candidate) return { ok: false, message: "Chat no longer exists." };
-      if (action.action === "resume") return { ok: select(candidate.id) };
-      if (action.action === "pin" || action.action === "unpin") {
-        const updated = {
-          ...candidate,
-          pinnedAt: action.action === "pin" ? new Date().toISOString() : undefined,
-        };
-        store.updateSession(updated);
-        if (updated.id === session.id) session = updated;
-        return { ok: true };
+      const id = action.sessionId;
+      const missing = { ok: false, message: "Chat no longer exists." };
+      if (action.action === "resume") return { ok: select(id) };
+      if (action.action === "delete") {
+        if (!store.getSession(id)) return missing;
+        store.deleteSession(id);
+      } else {
+        let patch: SessionMetadataPatch;
+        switch (action.action) {
+          case "rename": {
+            const title = action.title.trim().slice(0, 120);
+            if (!title) return { ok: false, message: "Title cannot be empty." };
+            patch = { title };
+            break;
+          }
+          case "pin":
+            patch = { pinnedAt: new Date().toISOString() };
+            break;
+          case "unpin":
+            patch = { pinnedAt: undefined };
+            break;
+          case "archive":
+            patch = { archivedAt: new Date().toISOString(), pinnedAt: undefined };
+            break;
+          case "restore":
+            patch = { archivedAt: undefined };
+            break;
+        }
+        const updated = store.updateMetadata(id, patch);
+        if (!updated) return missing;
+        if (id === session.id) session = updated;
       }
-      if (action.action === "rename") {
-        const trimmed = action.title.trim().slice(0, 120);
-        if (!trimmed) return { ok: false, message: "Title cannot be empty." };
-        const updated = { ...candidate, title: trimmed };
-        store.updateSession(updated);
-        if (updated.id === session.id) session = updated;
-        return { ok: true };
-      }
-      if (action.action === "delete") store.deleteSession(candidate.id);
-      else
-        store.updateSession({
-          ...candidate,
-          archivedAt: action.action === "archive" ? new Date().toISOString() : undefined,
-          ...(action.action === "archive" ? { pinnedAt: undefined } : {}),
-        });
-      if (candidate.id === session.id && action.action !== "restore") {
+      if (id === session.id && (action.action === "delete" || action.action === "archive")) {
         const next = store.listSessions().find(item => !item.archivedAt);
         select((next ?? store.createSession(config.provider.default, config.models.default)).id);
       }
       return { ok: true };
     },
     async updateSettings(patch) {
+      if (patch.reasoning)
+        return { ok: false, message: "Reasoning effort is only available in Task." };
       const forbidden = validateManagedRuntimeChange(config, patch);
       if (forbidden) return { ok: false, message: forbidden };
       const provider = patch.provider ?? config.provider.default;
       if (!config.providers[provider]) return { ok: false, message: "Provider is not configured." };
-      const defaultModel = provider === config.provider.default
+      const defaultModel = provider === config.provider.default && !needsModel
         ? config.models.default
-        : getProviderModelCandidates(config, provider)[0] ?? config.models.default;
+        : getProviderModelCandidates(config, provider)[0];
       const model = patch.model && patch.model !== "__auto__" ? patch.model : defaultModel;
+      if (!model && (patch.provider || patch.model))
+        return { ok: false, message: "Enter a model ID in this provider's settings." };
+      if (
+        patch.model && config.providers[provider].oauth
+        && !getProviderModelCandidates(config, provider).includes(model)
+      )
+        return { ok: false, message: "Choose a model available to the connected account." };
       const modelForbidden = validateManagedRuntimeChange(config, { model });
       if (modelForbidden) return { ok: false, message: modelForbidden };
       const search = {
@@ -343,13 +445,18 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         maxResults: patch.webSearchMaxResults ?? config.tools.webSearch.maxResults,
       };
       writeLocalRuntimeState(cwd, {
-        lastProvider: provider,
-        lastModel: model,
+        ...(model ? { lastProvider: provider, lastModel: model } : {}),
+        ...(patch.model && model
+          ? { lastModelManual: !getProviderModelCandidates(config, provider).includes(model) }
+          : {}),
         language: patch.language ?? config.language,
         chatSearch: search,
       });
       config.provider.default = provider;
-      config.models.default = model;
+      if (model) {
+        config.models.default = model;
+        needsModel = false;
+      }
       if (patch.language) config.language = patch.language;
       Object.assign(config.tools.webSearch, search);
       return { ok: true };
@@ -359,20 +466,24 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       if (forbidden) return { ok: false, message: forbidden };
       if (!config.providers[providerId])
         return { ok: false, message: "Provider is not configured." };
-      const model = getProviderModelCandidates(config, providerId)[0] ?? config.models.default;
+      const model = getProviderModelCandidates(config, providerId)[0];
+      if (!model) return { ok: false, message: "Enter a model ID in this provider's settings." };
+      const modelForbidden = validateManagedRuntimeChange(config, { model });
+      if (modelForbidden) return { ok: false, message: modelForbidden };
+      writeLocalRuntimeState(cwd, {
+        lastProvider: providerId,
+        lastModel: model,
+        lastModelManual: false,
+      });
+      needsModel = false;
       config.provider.default = providerId;
       config.models.default = model;
-      writeLocalRuntimeState(cwd, { lastProvider: providerId, lastModel: model });
       return { ok: true };
     },
     ...(options.allowProjects
       ? {
         getProjects: () => new ProjectRegistry().list({ includeArchived: true }),
-        openProject: options.openProject
-          ?? (action =>
-            handleWebUiProjectAction(action, projectCoordinator!, undefined, {
-              sessionRootPath: config.session.path,
-            })),
+        openProject,
         ...(options.onProjectHandoff ? { onProjectHandoff: options.onProjectHandoff } : {}),
       }
       : {}),
@@ -393,43 +504,35 @@ export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHa
   });
   const runtime = await startCoBunWebUi(callbacks);
   runtimeRef.current = runtime;
-  writeLocalRuntimeState(callbacks.cwd, { webUiPort: runtime.port });
+  try {
+    writeLocalRuntimeState(callbacks.cwd, { webUiPort: runtime.port });
+  } catch (error) {
+    await runtime.close();
+    throw error;
+  }
   return runtime;
 }
 
+/** Keep the standalone host alive until a signal, desktop exit or project handoff. */
 export async function runLocalChat(options: LocalChatOptions): Promise<void> {
-  const handle = await startLocalChat(options);
-  const shutdown = () => {
-    void handle.close().finally(() => process.exit(0));
-  };
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
-  const hostPid = Number.parseInt(process.env.COBUN_DESKTOP_HOST_PID || "", 10);
-  if (Number.isInteger(hostPid) && hostPid > 1 && hostPid !== process.pid) {
-    const watcher = setInterval(() => {
+  return withRuntimeScope(async scope => {
+    const handle = await startLocalChat(options);
+    scope.defer(() => handle.close());
+    const shutdown = hostShutdown(scope);
+    if (process.connected) process.send?.({ type: PROJECT_WEB_UI_READY_MESSAGE, url: handle.url });
+    console.log(createWebUiLaunchNotice(handle.url, false).terminalLine);
+    if (options.open && options.browser) {
       try {
-        process.kill(hostPid, 0);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException)?.code === "ESRCH") {
-          clearInterval(watcher);
-          void handle.close().finally(() => process.exit(0));
-        }
+        await handle.openBrowser?.();
+      } catch {
+        console.warn(
+          "⚠️ CoBun Browser is unavailable in this session; falling back to default browser.",
+        );
+        await openAuthenticatedWebUi(handle.url);
       }
-    }, 3000);
-    watcher.unref();
-  }
-  if (process.connected) process.send?.({ type: PROJECT_WEB_UI_READY_MESSAGE, url: handle.url });
-  console.log(createWebUiLaunchNotice(handle.url, false).terminalLine);
-  if (options.open && options.browser) {
-    try {
-      await handle.openBrowser?.();
-    } catch {
-      console.warn(
-        "⚠️ CoBun Browser is unavailable in this session; falling back to default browser.",
-      );
+    } else if (options.open) {
       await openAuthenticatedWebUi(handle.url);
     }
-  } else if (options.open) {
-    await openAuthenticatedWebUi(handle.url);
-  }
+    await Promise.race([shutdown, ...(handle.closed ? [handle.closed] : [])]);
+  });
 }

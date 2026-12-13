@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "../../../scripts/testing/support.mjs";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { symlinkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { loadProjectInstructions } from "./ProjectInstructions.js";
@@ -34,6 +34,17 @@ describe("project instruction loading", () => {
     expect(result).toContain("agent rule");
     expect(result).toContain("helix rule");
     expect(result).toMatch(/^## CoBun instruction source: AGENTS\.md/m);
+  });
+
+  it("refuses instruction directories redirected out of the workspace", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-guidance-"));
+    const outside = mkdtempSync(join(tmpdir(), "cobun-other-"));
+    roots.push(root, outside);
+    mkdirSync(join(outside, "rules"));
+    writeFileSync(join(outside, "AGENTS.md"), "outside-root");
+    writeFileSync(join(outside, "rules", "extra.md"), "outside-rule");
+    symlinkSync(outside, join(root, ".agents"), "junction");
+    expect(loadProjectInstructions(root, [], { includeUserGlobal: false })).toBe("");
   });
 
   it("uses README only when no dedicated instruction file exists", () => {

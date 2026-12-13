@@ -11,7 +11,8 @@ import {
 const client = {
   health: vi.fn(),
   listTasks: vi.fn(),
-  startTask: vi.fn(),
+  submitTask: vi.fn(),
+  lookupSubmission: vi.fn(),
   getTask: vi.fn(),
   cancelTask: vi.fn(),
   resumeTask: vi.fn(),
@@ -33,6 +34,7 @@ await mockModule(import.meta.resolve("@cobun-oven/daemon"), async (loadOriginal)
 }));
 
 const { runDaemonCommand } = await import("./daemon.js");
+const { DaemonSubmissionUnconfirmed } = await import("@cobun-oven/daemon");
 
 describe("remote daemon CLI controls", () => {
   beforeEach(() => {
@@ -132,17 +134,65 @@ describe("remote daemon CLI controls", () => {
         prompt: "run remotely",
       }),
     ).rejects.toThrow("remote-visible");
-    client.startTask.mockResolvedValue({ id: "task_1234567890abcdef12345678" });
+    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    client.submitTask.mockResolvedValue({
+      schemaVersion: 1,
+      ok: true,
+      replayed: true,
+      task: { id: "task_1234567890abcdef12345678" },
+    });
     await expect(
       runDaemonCommand("submit", {
         remoteUrl: "https://daemon.example",
         prompt: "run remotely",
         taskCwd: "/srv/cobun/project",
+        idempotencyKey: "remote-retry",
         json: true,
       }),
     ).resolves.toBe(0);
-    expect(client.startTask).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: "/srv/cobun/project" }),
+    expect(output).toHaveBeenCalledWith(expect.stringContaining('"replayed": true'));
+    expect(client.submitTask).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: "/srv/cobun/project", idempotencyKey: "remote-retry" }),
+    );
+  });
+  it("checks the original submission when receipt-only is requested", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    client.submitTask.mockClear();
+    client.lookupSubmission.mockResolvedValue({
+      schemaVersion: 1,
+      ok: true,
+      replayed: true,
+      task: { id: "task_1234567890abcdef12345678" },
+    });
+    await expect(runDaemonCommand("submit", {
+      remoteUrl: "https://daemon.example",
+      prompt: "run remotely",
+      taskCwd: "/srv/cobun/project",
+      idempotencyKey: "receipt-key",
+      receiptOnly: true,
+      json: true,
+    })).resolves.toBe(0);
+    expect(client.submitTask).not.toHaveBeenCalled();
+    expect(client.lookupSubmission).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: "receipt-key", cwd: "/srv/cobun/project" }),
+    );
+    expect(output).toHaveBeenCalledWith(expect.stringContaining('"replayed": true'));
+  });
+
+  it("returns the recovery key in a machine-readable unconfirmed result", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    client.submitTask.mockRejectedValueOnce(new DaemonSubmissionUnconfirmed("recovery-key"));
+    await expect(runDaemonCommand("submit", {
+      remoteUrl: "https://daemon.example",
+      prompt: "run remotely",
+      taskCwd: "/srv/cobun/project",
+      json: true,
+    })).resolves.toBe(1);
+    expect(output).toHaveBeenCalledWith(
+      expect.stringContaining('"idempotencyKey": "recovery-key"'),
+    );
+    expect(output).toHaveBeenCalledWith(
+      expect.stringContaining('"code": "submission_unconfirmed"'),
     );
   });
 });

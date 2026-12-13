@@ -53,7 +53,7 @@ function generateWorkspace(root, fileCount) {
         `}`,
       ].join("\n"),
     );
-    if (i < 5) {
+    if (i < 5 || i === Math.floor(fileCount / 2) || i === fileCount - 1) {
       queries.push({ query: symName, expectedFile: `src/module-${i % 10}/worker_${i}.ts` });
     }
   }
@@ -136,6 +136,8 @@ async function benchmarkTier(label, fileCount, iterations) {
       p50: percentile(queryLatencySamples, 50),
       p95: percentile(queryLatencySamples, 95),
     },
+    recallHits,
+    recallTotal,
     top5RecallRate: recallTotal > 0 ? Number((recallHits / recallTotal).toFixed(3)) : 1,
     diskCacheKb: Number((diskBytes / 1024).toFixed(1)),
     peakRssMb,
@@ -195,6 +197,7 @@ async function main() {
     await benchmarkTier("small", 15, 5),
     await benchmarkTier("medium", 120, 3),
     await benchmarkTier("large", 600, 3),
+    ...(process.argv.includes("--extended") ? [await benchmarkTier("extended", 3000, 3)] : []),
   ];
   const lockAbort = await benchmarkLockContentionAbort();
   console.log(

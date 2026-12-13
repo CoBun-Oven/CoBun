@@ -1,8 +1,8 @@
 import type { CoBunConfig } from "@cobun-oven/config";
-import type { ModelProvider } from "@cobun-oven/model-providers";
 import { redactSecrets, truncateTextToTokenBudget } from "@cobun-oven/shared";
+import { contextPathFilter } from "../ContextAccess.js";
 import { ReferencesRetriever } from "./ReferencesRetriever.js";
-import { getEmbeddingProvider } from "../indexing/SymbolIndexer.js";
+import { indexPolicy } from "../indexing/IndexPolicy.js";
 import {
   getWorkspaceRetrievalService,
   type WorkspaceRetrievalService,
@@ -92,40 +92,45 @@ export class CodebaseContextRetriever {
     userQuery: string,
     config: CoBunConfig,
     mode: Exclude<CodebaseRetrievalMode, "off">,
+    signal?: AbortSignal,
+    policy = indexPolicy(config),
   ): Promise<string> {
+    signal?.throwIfAborted();
     const budget = CODEBASE_CONTEXT_BUDGETS[mode];
     const cleanQuery = cleanCodebaseQuery(userQuery);
     const searchQuery = truncateTextToTokenBudget(
-      cleanQuery || "repository architecture and entrypoints",
+      redactSecrets(cleanQuery) || "repository architecture and entrypoints",
       budget.queryTokens,
     );
-    const prepared = await this.retrieval.prepare(budget.repoMapTokens);
+    const { embedding } = policy;
+    const embeddingSpace = embedding?.space ?? null;
+    const prepared = await this.retrieval.prepare(budget.repoMapTokens, {
+      policy,
+      embeddingSpace,
+      signal,
+      requireFresh: true,
+    })
+      .catch(() => undefined);
+    signal?.throwIfAborted();
+    if (!prepared) return "(Codebase index unavailable for this request.)";
     let chunksText: string;
     let referencesText = "";
     try {
-      let provider: ModelProvider | null = null;
-      try {
-        provider = getEmbeddingProvider(config);
-      } catch {
-        // BM25 remains available without an embedding provider.
-      }
-
-      const embedFn = async (texts: string[]): Promise<number[][]> => {
-        if (!provider?.embed)
-          throw new Error("No embedding provider available");
-        const modelName = config.models?.embedding || "text-embedding-3-small";
-        return provider.embed(texts, { model: modelName });
-      };
-      const results = await prepared.search.search(searchQuery, embedFn, {
-        limit: budget.resultLimit,
-      });
+      const permitted = contextPathFilter(this.cwd, config);
+      const matches = await prepared.search.search(
+        searchQuery,
+        async (texts, abortSignal) =>
+          embedding?.provider.embed?.(texts, { model: embedding.model, abortSignal }) ?? [],
+        { limit: budget.resultLimit, embeddingSpace, signal },
+      );
+      const results = matches.filter(result => permitted(result.metadata.filePath));
       if (results.length > 0) {
         chunksText = truncateTextToTokenBudget(
           results
             .map(
               (result, index) =>
                 `--- Search Match #${index + 1} (Score: ${result.hybridScore.toFixed(4)}) ---\n`
-                + `${result.text}\n`,
+                + `${redactSecrets(result.text)}\n`,
             )
             .join("\n"),
           budget.searchTokens,
@@ -141,11 +146,17 @@ export class CodebaseContextRetriever {
           referencesText = await new ReferencesRetriever(
             this.cwd,
             prepared.symbolSnapshot,
+            prepared.search.getIndexedReferenceSource?.(),
+            permitted,
           ).getReferencesContext(
             referencedSymbols,
             budget.referencesPerSymbol,
             budget.totalReferences,
-          );
+            signal,
+          ).catch(() => {
+            signal?.throwIfAborted();
+            return "";
+          });
           referencesText = truncateTextToTokenBudget(
             referencesText,
             budget.referenceTokens,
@@ -163,6 +174,11 @@ export class CodebaseContextRetriever {
       chunksText = `(RAG retrieval failed: ${message})\n`;
     }
 
+    signal?.throwIfAborted();
+    if (!prepared.isCurrentCheckout()) return "(Codebase checkout changed during retrieval.)";
+
+    if (!prepared.isCurrentEvidence())
+      return "(Workspace changed during retrieval. Re-read files before editing.)";
     const repoMap = truncateTextToTokenBudget(
       prepared.repoMap || "(No landmarks mapped.)",
       budget.repoMapTokens,
@@ -176,6 +192,6 @@ export class CodebaseContextRetriever {
       + `=== Codebase Landmark Repo Map ===\n`
       + `${repoMap}\n`
       + "================================================================";
-    return truncateTextToTokenBudget(context, budget.totalTokens);
+    return truncateTextToTokenBudget(redactSecrets(context), budget.totalTokens);
   }
 }

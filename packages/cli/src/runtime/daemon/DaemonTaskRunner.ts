@@ -1,3 +1,4 @@
+import { SessionIdSchema } from "@cobun-oven/session";
 import { z } from "zod";
 import type { DaemonTaskRunner } from "@cobun-oven/daemon";
 import {
@@ -8,7 +9,7 @@ import {
 
 const MAX_LINE_BYTES = 1024 * 1024;
 const EventSchema = z.object({
-  type: z.string().min(1),
+  type: z.string().regex(/^[a-z][a-z0-9_:-]{0,127}$/i),
   payload: z.record(z.string(), z.unknown()).optional(),
 });
 const ResultSchema = z.object({
@@ -19,7 +20,7 @@ const ResultSchema = z.object({
 /** Run an isolated CLI child and finish only after its JSONL output closes. */
 export function createCliDaemonRunner(entry = process.argv[1]): DaemonTaskRunner {
   return {
-    async run(task, emit, signal) {
+    async run(task, emit, signal, executionTicket) {
       if (signal.aborted) return { state: "aborted", error: "Daemon task canceled." };
       if (!entry)
         return { state: "failed", error: "CoBun daemon cannot locate the CLI entry point." };
@@ -27,33 +28,60 @@ export function createCliDaemonRunner(entry = process.argv[1]): DaemonTaskRunner
       if (task.options.provider) args.push("--provider", task.options.provider);
       if (task.options.model) args.push("--model", task.options.model);
       if (task.options.agentProfile) args.push("--agent-profile", task.options.agentProfile);
-      const resume = task.options.resumeSessionId || task.sessionId;
+      const resume = task.sessionId || task.options.resumeSessionId;
       if (resume) args.push("--resume", resume);
       if (task.options.fullAccess) args.push("--yes");
-      args.push("--", task.prompt);
+      if (task.sessionId && task.sessionInstructionId)
+        args.push("--resume-instruction", task.sessionInstructionId);
+      else args.push("--", task.prompt);
 
       const child = spawnTaskProcess(process.execPath, args, {
         cwd: task.cwd,
         env: buildInheritedChildEnvironment(),
+        executionTicket,
       });
       child.stdin.end();
       let terminal: z.infer<typeof ResultSchema> | undefined;
+      let rootSessionId: string | undefined;
       let diagnostic = "";
       let partial = "";
       let partialBytes = 0;
       let skipping = false;
 
+      const abort = () => {
+        if (child.connected) child.send("stop", () => {});
+      };
+      let deliveryError: string | undefined;
       const consume = (line: string) => {
+        if (deliveryError) return;
+        let input: unknown;
         try {
-          const event = EventSchema.safeParse(JSON.parse(line));
-          if (!event.success) return;
-          const payload = event.data.payload ?? {};
-          if (event.data.type === "agent_completed") {
-            const result = ResultSchema.safeParse(payload.result);
-            if (result.success) terminal = result.data;
-          }
-          emit(event.data.type, payload);
-        } catch { /* Ignore malformed child noise; only structured events are forwarded. */ }
+          input = JSON.parse(line);
+        } catch {
+          return;
+        }
+        const event = EventSchema.safeParse(input);
+        if (!event.success) return;
+        const payload = event.data.payload ?? {};
+        let startedSession: string | undefined;
+        if (event.data.type === "agent_start" && !rootSessionId) {
+          startedSession = SessionIdSchema.safeParse(payload.taskId).data;
+          rootSessionId = startedSession;
+        }
+        if (
+          event.data.type === "agent_completed"
+          && (!rootSessionId || payload.taskId === rootSessionId)
+        ) {
+          const result = ResultSchema.safeParse(payload.result);
+          if (result.success) terminal = result.data;
+        }
+        try {
+          emit(event.data.type, payload, startedSession);
+        } catch (error) {
+          deliveryError = redactSecrets("Could not deliver the daemon task event: " + String(error))
+            .slice(0, 4000);
+          abort();
+        }
       };
       child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
         const parts = chunk.split("\n");
@@ -80,9 +108,6 @@ export function createCliDaemonRunner(entry = process.argv[1]): DaemonTaskRunner
       child.once("error", error => {
         diagnostic = error.message;
       });
-      const abort = () => {
-        if (child.connected) child.send("stop", () => {});
-      };
       signal.addEventListener("abort", abort, { once: true });
       try {
         const exitCode = await new Promise<number>(resolve =>
@@ -90,6 +115,7 @@ export function createCliDaemonRunner(entry = process.argv[1]): DaemonTaskRunner
         );
         if (!skipping && partial) consume(partial);
         if (signal.aborted) return { state: "aborted", exitCode, error: "Daemon task canceled." };
+        if (deliveryError) return { state: "failed", exitCode, error: deliveryError };
         if (exitCode === 0 && terminal?.status === "completed")
           return { state: "completed", exitCode, sessionId: terminal.sessionId };
         return {

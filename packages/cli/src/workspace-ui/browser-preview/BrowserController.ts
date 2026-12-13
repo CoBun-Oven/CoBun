@@ -145,6 +145,18 @@ export function bindBrowserPreview(
   let activeTitle = "";
   let nativeIsLoading = false;
   let isInspecting = false;
+  let pendingPick: { id: string; draft: string; page: string } | undefined;
+  let pageIdentity = "";
+  let capturePending = false;
+  let sharedPage: { tabId: string; revision: number } | undefined;
+  function contextAddress(value: string): string {
+    try {
+      const url = new URL(value);
+      return ["https:", "http:"].includes(url.protocol) ? url.origin + url.pathname : "";
+    } catch {
+      return "";
+    }
+  }
   let viewportMode: "responsive" | "tablet" | "mobile" = "responsive";
   let lastDiagnosticsEntries: Array<{
     level?: string;
@@ -155,8 +167,7 @@ export function bindBrowserPreview(
     durationMs?: number;
   }> = [];
   let refreshDiagnosticsDrawer: () => Promise<void> = async () => {};
-  let applyViewportMode: (mode: "responsive" | "tablet" | "mobile", immediate?: boolean) => void =
-    () => {};
+  let applyViewportMode: (mode: "responsive" | "tablet" | "mobile") => void = () => {};
   let navToken = 0;
   let pendingTimer: number | undefined;
   let rafId = 0;
@@ -204,7 +215,7 @@ export function bindBrowserPreview(
     if (!footerHost) return;
     if (!address) {
       footerHost.textContent = "";
-      footerHost.removeAttribute("title");
+      footerHost.removeAttribute("aria-description");
       return;
     }
     try {
@@ -212,10 +223,13 @@ export function bindBrowserPreview(
       const cleanTitle = title.trim();
       const label = cleanTitle && cleanTitle !== host ? `${cleanTitle} · ${host}` : host;
       footerHost.textContent = label;
-      footerHost.title = cleanTitle ? `${cleanTitle} (${address})` : address;
+      footerHost.setAttribute(
+        "aria-description",
+        cleanTitle ? `${cleanTitle} (${address})` : address,
+      );
     } catch {
       footerHost.textContent = "";
-      footerHost.removeAttribute("title");
+      footerHost.removeAttribute("aria-description");
     }
   }
 
@@ -295,7 +309,6 @@ export function bindBrowserPreview(
       ? reload.dataset.stopLabel || "Stop loading"
       : reload.dataset.reloadLabel || "Reload";
     reload.setAttribute("aria-label", label);
-    reload.title = label;
     if ("innerHTML" in reload) {
       (reload as unknown as { innerHTML: string }).innerHTML = loading ? STOP_ICON : RELOAD_ICON;
     }
@@ -307,6 +320,17 @@ export function bindBrowserPreview(
     const isActive = Boolean(detail.active);
     const url = typeof detail.url === "string" ? detail.url : "";
     activeAddress = isActive ? url : "";
+    sharedPage =
+      typeof detail.activeTabId === "string" && typeof detail.documentRevision === "number"
+        ? { tabId: detail.activeTabId, revision: detail.documentRevision }
+        : undefined;
+    const identity = JSON.stringify([detail.activeTabId, detail.documentRevision, activeAddress]);
+    if (identity !== pageIdentity) {
+      pageIdentity = identity;
+      pendingPick = undefined;
+      lastDiagnosticsEntries = [];
+      if (diagnosticsDrawer && !diagnosticsDrawer.hidden) void refreshDiagnosticsDrawer();
+    }
     activeTitle = isActive && typeof detail.title === "string" ? detail.title : "";
     if (wasActive !== Boolean(activeAddress)) {
       lastSynced = "";
@@ -363,7 +387,6 @@ export function bindBrowserPreview(
         : agentToggle.dataset.allowLabel || "Allow agent";
       const span = agentToggle.querySelector?.("span");
       if (span) span.textContent = label;
-      agentToggle.title = label;
       if (agentStatus) {
         const activity = typeof detail.agentActivity === "string"
           ? detail.agentActivity.trim()
@@ -448,7 +471,10 @@ export function bindBrowserPreview(
             }
             const titleText = (tab.title || "").trim() || hostLabel || fallbackLabel;
             selectBtn.textContent = titleText;
-            selectBtn.title = tab.url ? `${titleText} (${tab.url})` : titleText;
+            selectBtn.setAttribute(
+              "aria-description",
+              tab.url ? `${titleText} (${tab.url})` : titleText,
+            );
             const dots: HTMLElement[] = [];
             if (tab.agentGranted) {
               const dot = document.createElement("span");
@@ -551,25 +577,37 @@ export function bindBrowserPreview(
         ? payload.viewport
         : undefined;
       delete payload.viewport;
-      const runNative = () =>
-        nativeHost.postMessage({ action, ...payload }).then(
-          data => replyBridge({ requestId, ok: true, data }),
-          err =>
-            replyBridge({
-              requestId,
-              ok: false,
-              error: err instanceof Error ? err.message : String(err || "Browser action failed."),
-            }),
-        ).catch(() => {});
-      if (requestedViewport && requestedViewport !== viewportMode) {
-        applyViewportMode(requestedViewport, true);
-        window.setTimeout(() => {
-          flushNativeSync();
-          void runNative();
-        }, 180);
-      } else {
-        void runNative();
+      const screenshot = action === "agentScreenshot";
+      if (screenshot && capturePending) {
+        void replyBridge({
+          requestId,
+          ok: false,
+          error: "A screenshot is in progress. Retry after it finishes.",
+        }).catch(() => {});
+        return;
       }
+      if (screenshot) {
+        capturePending = true;
+        if (sharedPage) payload.expectedPage = sharedPage;
+        if (requestedViewport) {
+          if (requestedViewport !== viewportMode) applyViewportMode(requestedViewport);
+          payload.frame = computeNativeRect();
+        }
+      }
+      void nativeHost.postMessage({ ...payload, action }).then(
+        data => {
+          if (screenshot) capturePending = false;
+          return replyBridge({ requestId, ok: true, data });
+        },
+        err => {
+          if (screenshot) capturePending = false;
+          return replyBridge({
+            requestId,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err || "Browser action failed."),
+          });
+        },
+      ).catch(() => {});
     });
     agentToggle?.addEventListener("click", () => {
       void nativeHost.postMessage({ action: "toggleAgent" }).then(next => {
@@ -741,7 +779,9 @@ export function bindBrowserPreview(
     refreshDiagnosticsDrawer = async () => {
       if (!nativeHost) return;
       try {
+        const page = pageIdentity;
         const result = await nativeHost.postMessage({ action: "getDiagnostics" });
+        if (page !== pageIdentity) return;
         const list = result && typeof result === "object"
             && Array.isArray((result as { entries?: unknown }).entries)
           ? (result as { entries: typeof lastDiagnosticsEntries }).entries
@@ -759,14 +799,22 @@ export function bindBrowserPreview(
     };
     const toggleInspect = () => {
       if (!activeAddress || nativeIsLoading) return;
-      const action = isInspecting ? "stopInspect" : "startInspect";
-      void nativeHost.postMessage({ action }).then(next => {
+      const draft = get("prompt").dataset.cobunDraftTarget;
+      if (!isInspecting && (!draft || !canShare())) return;
+      pendingPick = !isInspecting && draft
+        ? { id: crypto.randomUUID(), draft, page: pageIdentity }
+        : undefined;
+      const command = pendingPick
+        ? { action: "startInspect", pickId: pendingPick.id }
+        : { action: "stopInspect" };
+      void nativeHost.postMessage(command).then(next => {
         if (next && typeof next === "object") applyNativeState(next);
       }).catch(() => {});
     };
     inspectBtn?.addEventListener("click", toggleInspect);
     inspectCancelBtn?.addEventListener("click", () => {
       if (!isInspecting) return;
+      pendingPick = undefined;
       void nativeHost.postMessage({ action: "stopInspect" }).then(next => {
         if (next && typeof next === "object") applyNativeState(next);
       }).catch(() => {});
@@ -794,7 +842,7 @@ export function bindBrowserPreview(
         if (next && typeof next === "object") applyNativeState(next);
       }).catch(() => {});
     });
-    applyViewportMode = (mode: "responsive" | "tablet" | "mobile", immediate = false) => {
+    applyViewportMode = mode => {
       viewportMode = mode;
       view.dataset.viewportMode = mode;
       if (viewportBtn) {
@@ -806,7 +854,6 @@ export function bindBrowserPreview(
           ? "labelMobile"
           : "labelResponsive";
         const label = viewportBtn.dataset[key] || mode;
-        viewportBtn.title = label;
         viewportBtn.setAttribute("aria-label", label);
         if ("innerHTML" in viewportBtn) {
           (viewportBtn as unknown as { innerHTML: string }).innerHTML = VIEWPORT_ICONS[mode];
@@ -823,8 +870,7 @@ export function bindBrowserPreview(
         }
       }
       lastSynced = "";
-      if (immediate) flushNativeSync();
-      else scheduleNativeSync();
+      scheduleNativeSync();
     };
     viewportBtn?.addEventListener("click", () => {
       const next = viewportMode === "responsive"
@@ -837,7 +883,11 @@ export function bindBrowserPreview(
     window.addEventListener("cobun:desktop-browser-picked", event => {
       if (!canShare()) return;
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
-      if (!detail || typeof detail !== "object") return;
+      if (!pendingPick || detail?.pickId !== pendingPick.id) return;
+      const pick = pendingPick;
+      pendingPick = undefined;
+      if (get("prompt").dataset.cobunDraftTarget !== pick.draft || pageIdentity !== pick.page)
+        return;
       const tag = typeof detail.tag === "string" ? detail.tag : "element";
       const id = typeof detail.id === "string" && detail.id ? `#${detail.id}` : "";
       const classes = Array.isArray(detail.classes)
@@ -847,7 +897,9 @@ export function bindBrowserPreview(
         ? (detail.rect as { width?: number; height?: number })
         : undefined;
       const size = rect?.width && rect?.height ? ` (${rect.width}×${rect.height})` : "";
-      const pageUrl = typeof detail.url === "string" && detail.url ? detail.url : activeAddress;
+      const pageUrl = contextAddress(
+        typeof detail.url === "string" && detail.url ? detail.url : activeAddress,
+      );
       const lines = [`[Browser Element] \`<${tag}${id}${classes}>\`${size} on \`${pageUrl}\``];
       const fwComponent = typeof detail.frameworkComponent === "string"
         ? detail.frameworkComponent
@@ -940,11 +992,12 @@ export function bindBrowserPreview(
         || "Fix these browser console/network errors on";
       const summaryLines = lastDiagnosticsEntries.slice(-6).map(item => {
         const tag = (item.level || "error").toUpperCase();
-        const extra = item.url ? ` (${item.url})` : "";
+        const address = item.url && contextAddress(item.url);
+        const extra = address ? ` (${address})` : "";
         return `- [${tag}] ${item.message || ""}${extra}`;
       });
       const snippet = summaryLines.length
-        ? `${prefix} \`${activeAddress}\`:\n${summaryLines.join("\n")}`
+        ? `${prefix} \`${contextAddress(activeAddress)}\`:\n${summaryLines.join("\n")}`
         : (errorBadge?.dataset.debugPrompt
           || "Inspect browser_console errors on the open page and help fix them.");
       prompt.value += (prompt.value ? "\n\n" : "") + snippet;
@@ -998,7 +1051,7 @@ export function bindBrowserPreview(
     link.href = address;
     link.hidden = false;
     const frame = document.createElement("iframe");
-    frame.title = view.dataset.title + " · " + new URL(address).host;
+    frame.setAttribute("aria-label", view.dataset.title + " · " + new URL(address).host);
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
     frame.referrerPolicy = "no-referrer";
     view.setAttribute("aria-busy", "true");

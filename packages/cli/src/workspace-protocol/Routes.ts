@@ -3,7 +3,9 @@ export const WORKSPACE_ROUTES = {
   bootstrap: { method: "POST", path: "/api/bootstrap", body: "none" },
   events: { method: "GET", path: "/api/events", body: "none" },
   status: { method: "GET", path: "/api/status", body: "none" },
+  turn: { method: "GET", path: "/api/turn", body: "none" },
   messages: { method: "GET", path: "/api/messages", body: "none" },
+  hearthBalance: { method: "GET", path: "/api/hearth/balance", body: "none" },
   settings: { method: "GET", path: "/api/settings", body: "none" },
   skills: { method: "GET", path: "/api/skills", body: "none" },
   trace: { method: "GET", path: "/api/trace", body: "none" },
@@ -16,15 +18,34 @@ export const WORKSPACE_ROUTES = {
   sendChat: { method: "POST", path: "/api/chat", body: "json" },
   inputQueue: { method: "POST", path: "/api/input-queue", body: "json" },
   startTask: { method: "POST", path: "/api/task", body: "json" },
-  saveSettings: { method: "POST", path: "/api/settings", body: "json" },
-  manageProvider: { method: "POST", path: "/api/provider", body: "json" },
-  createCapability: { method: "POST", path: "/api/capability", body: "json" },
-  changeSession: { method: "POST", path: "/api/session", body: "json" },
-  changeProject: { method: "POST", path: "/api/project", body: "json" },
-  review: { method: "POST", path: "/api/review", body: "json" },
+  maintainRuntime: { idleWorkspace: true, method: "POST", path: "/api/runtime", body: "json" },
+  refreshCatalog: {
+    idleWorkspace: true,
+    method: "POST",
+    path: "/api/models/refresh",
+    body: "json",
+  },
+  saveSettings: { idleWorkspace: true, method: "POST", path: "/api/settings", body: "json" },
+  manageProvider: { idleWorkspace: true, method: "POST", path: "/api/provider", body: "json" },
+  createCapability: { idleWorkspace: true, method: "POST", path: "/api/capability", body: "json" },
+  changeSession: { idleWorkspace: true, method: "POST", path: "/api/session", body: "json" },
+  changeProject: { idleWorkspace: true, method: "POST", path: "/api/project", body: "json" },
+  review: { idleWorkspace: true, method: "POST", path: "/api/review", body: "json" },
+  backgroundTask: { method: "POST", path: "/api/background-task", body: "json" },
   controlAgent: { method: "POST", path: "/api/agent", body: "json" },
   cancelTurn: { method: "POST", path: "/api/cancel", body: "json" },
   decision: { method: "POST", path: "/api/approval", body: "json" },
 } as const;
 
 export type WorkspaceRoute = keyof typeof WORKSPACE_ROUTES;
+
+export type WorkspaceActionRoute = {
+  [Route in WorkspaceRoute]: (typeof WORKSPACE_ROUTES)[Route] extends { idleWorkspace: true }
+    ? Route
+    : never;
+}[WorkspaceRoute];
+
+/** Workspace changes which share admission with task execution. */
+export function isWorkspaceActionRoute(route: WorkspaceRoute): route is WorkspaceActionRoute {
+  return "idleWorkspace" in WORKSPACE_ROUTES[route];
+}

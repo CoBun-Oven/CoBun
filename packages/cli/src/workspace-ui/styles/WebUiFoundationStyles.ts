@@ -58,8 +58,8 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
   --canvas-deep: #13110f;
   --sidebar: #141210;
   --sidebar-ink: #f2eee8;
-  --sidebar-muted: #9e968c;
-  --sidebar-faint: #7a7269;
+  --sidebar-muted: #b3aba1;
+  --sidebar-faint: #9e958b;
   --sidebar-border: rgba(255, 248, 238, 0.08);
   --sidebar-surface: rgba(255, 248, 238, 0.055);
   --sidebar-active: rgba(255, 248, 238, 0.105);
@@ -70,8 +70,8 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
   --surface-glass: rgba(34, 31, 28, 0.82);
   --ink: #dbd5cd;
   --ink-strong: #f5f2ed;
-  --muted: #9e968c;
-  --faint: #847c73;
+  --muted: #b3aba1;
+  --faint: #a1988f;
   --border: rgba(255, 248, 238, 0.085);
   --border-strong: rgba(255, 248, 238, 0.16);
   --accent: #7ab3a7;
@@ -102,8 +102,8 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
     --canvas-deep: #13110f;
     --sidebar: #141210;
     --sidebar-ink: #f2eee8;
-    --sidebar-muted: #9e968c;
-    --sidebar-faint: #7a7269;
+    --sidebar-muted: #b3aba1;
+    --sidebar-faint: #9e958b;
     --sidebar-border: rgba(255, 248, 238, 0.08);
     --sidebar-surface: rgba(255, 248, 238, 0.055);
     --sidebar-active: rgba(255, 248, 238, 0.105);
@@ -114,8 +114,8 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
     --surface-glass: rgba(34, 31, 28, 0.82);
     --ink: #dbd5cd;
     --ink-strong: #f5f2ed;
-    --muted: #9e968c;
-    --faint: #847c73;
+    --muted: #b3aba1;
+    --faint: #a1988f;
     --border: rgba(255, 248, 238, 0.085);
     --border-strong: rgba(255, 248, 238, 0.16);
     --accent: #7ab3a7;

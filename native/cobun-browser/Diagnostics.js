@@ -57,8 +57,9 @@
           const doc = hit.contentDocument;
           if (!doc) break;
           const fr = hit.getBoundingClientRect();
-          x -= fr.left;
-          y -= fr.top;
+          if (!fr.width || !fr.height) break;
+          x = (x - fr.left) * hit.offsetWidth / fr.width - hit.clientLeft;
+          y = (y - fr.top) * hit.offsetHeight / fr.height - hit.clientTop;
           const inner = doc.elementFromPoint(x, y);
           if (!inner) break;
           hit = inner;

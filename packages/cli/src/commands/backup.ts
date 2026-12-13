@@ -5,9 +5,10 @@ import { ConfigLoader } from "@cobun-oven/config";
 import {
   createProjectBackup,
   readProjectBackup,
+  inspectProjectBackup,
   restoreProjectBackup,
   writeProjectBackup,
-} from "../runtime/ProjectBackup.js";
+} from "../runtime/backup/ProjectBackup.js";
 
 const BackupOptionsSchema = z
   .object({
@@ -17,12 +18,12 @@ const BackupOptionsSchema = z
   .strict();
 
 /** Export durable project state without caches or credentials. */
-export function runBackupCreate(
+export async function runBackupCreate(
   cwd: string,
   rawOptions: { output?: string; json?: boolean } = {},
-): string {
+): Promise<string> {
   const options = BackupOptionsSchema.parse(rawOptions);
-  const bundle = createProjectBackup(cwd);
+  const bundle = await createProjectBackup(cwd);
   const fallback = `cobun-${safeFilename(bundle.sourceName)}-${
     bundle.createdAt.slice(0, 10)
   }.cobun-backup.json`;
@@ -59,14 +60,7 @@ export function runBackupInspect(
   input: string,
   options: { json?: boolean } = {},
 ): void {
-  const bundle = readProjectBackup(input);
-  const summary = {
-    schemaVersion: bundle.schemaVersion,
-    sourceName: bundle.sourceName,
-    createdAt: bundle.createdAt,
-    files: bundle.files.length,
-    bytes: bundle.files.reduce((total, file) => total + file.size, 0),
-  };
+  const summary = inspectProjectBackup(input);
   if (options.json) console.log(JSON.stringify(summary));
   else {
     console.log(picocolors.bold(`\n${basename(input)}\n`));
@@ -106,10 +100,13 @@ export function runBackupRestore(
         ),
       );
     }
+    if (result.removed.length) {
+      console.log(picocolors.yellow(`  Removed ${result.removed.length} stale session file(s).`));
+    }
     if (result.excluded.length > 0) {
       console.log(
         picocolors.gray(
-          `  Skipped ${result.excluded.length} credential or runtime file(s) from the backup.`,
+          `  Excluded ${result.excluded.length} credential, runtime, or SQLite companion file(s) from direct installation.`,
         ),
       );
     }

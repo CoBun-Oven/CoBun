@@ -11,11 +11,17 @@ export interface AgentPromptPort {
   askSelect(
     message: string,
     options: AgentPromptOption[],
+    config?: { signal?: AbortSignal },
   ): Promise<string | null>;
-  askText(message: string, initialValue?: string): Promise<string | null>;
+  askText(
+    message: string,
+    initialValue?: string,
+    config?: { signal?: AbortSignal },
+  ): Promise<string | null>;
   askMultiSelect(
     message: string,
     options: AgentPromptOption[],
+    config?: { signal?: AbortSignal },
   ): Promise<string[] | null>;
 }
 
@@ -27,7 +33,7 @@ export interface AgentProgressPort {
 
 /** The only user-facing surface required by the core agent. */
 export interface UserInteraction {
-  askApproval(reason: string, preview?: string): Promise<boolean>;
+  askApproval(reason: string, preview?: string, signal?: AbortSignal): Promise<boolean>;
   askToolApproval?(request: {
     toolCallId: string;
     toolName: string;
@@ -35,14 +41,14 @@ export interface UserInteraction {
     preview?: string;
     agentId?: string;
     agentRole?: string;
-  }): Promise<boolean>;
+  }, signal?: AbortSignal): Promise<boolean>;
   reviewFileChange?(request: {
     filePath: string;
     before: string | null;
     after: string;
     agentId?: string;
     agentRole?: string;
-  }): Promise<boolean>;
+  }, signal?: AbortSignal): Promise<boolean>;
   prompt?: AgentPromptPort;
   progress?: AgentProgressPort;
   formatThought?(text: string): string;
@@ -53,4 +59,26 @@ export interface UserInteraction {
     before: string | null,
     after: string,
   ): void | Promise<void>;
+}
+
+/** Cancel an outstanding prompt even when an embedded interaction ignores the optional signal. */
+export async function waitForAgentAnswer<T>(
+  signal: AbortSignal | undefined,
+  ask: () => T | Promise<T>,
+): Promise<T> {
+  if (!signal) return ask();
+  signal.throwIfAborted();
+  let abort!: () => void;
+  try {
+    const answer = await new Promise<T>((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      // Forward the host's eventual result separately so cancellation can settle this wait first.
+      Promise.resolve(ask()).then(resolve, reject);
+    });
+    signal.throwIfAborted();
+    return answer;
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
 }

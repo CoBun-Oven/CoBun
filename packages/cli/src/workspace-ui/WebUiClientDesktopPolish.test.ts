@@ -90,6 +90,7 @@ function createPolishHarness(options?: {
       savedWidth = val;
     }),
     openProjectDialog: vi.fn(),
+    promoteChat: vi.fn(),
     toggleNavigation: vi.fn(),
     toggleTaskDetails: vi.fn(),
   };
@@ -146,20 +147,23 @@ describe("WebUiClientDesktopPolish", () => {
     expect(ui.get("appShell").props.get("--sidebar-width")).toBe("228px");
   });
 
-  it("shows the Chat-to-Task promotion pill only for active Chat conversations", () => {
+  it("keeps the Task shortcut visible in empty and active chats when Task is available", () => {
     const ui = createPolishHarness({ mode: "chat", emptyHidden: false });
-    expect(ui.get("promoteTaskButton").hidden).toBe(true);
+    expect(ui.get("promoteTaskButton").hidden).toBe(false);
+    const standalone = createPolishHarness({ mode: "chat", chatOnly: "true" });
+    expect(standalone.get("promoteTaskButton").hidden).toBe(true);
 
     ui.get("emptyState").hidden = true;
     ui.controller.syncPromotePill();
     expect(ui.get("promoteTaskButton").hidden).toBe(false);
 
+    ui.get("promoteTaskButton").dispatch("click");
+    expect(ui.deps.promoteChat).toHaveBeenCalledWith(ui.get("promoteTaskButton"));
+    expect(ui.get("taskMode").click).not.toHaveBeenCalled();
+
     ui.body.dataset.mode = "task";
     ui.dispatchWindow("cobun:workspace-mode-changed");
     expect(ui.get("promoteTaskButton").hidden).toBe(true);
-
-    ui.get("promoteTaskButton").dispatch("click");
-    expect(ui.get("taskMode").click).toHaveBeenCalledOnce();
   });
 
   it("syncs the workbench badge and full-access danger state", () => {
@@ -175,6 +179,13 @@ describe("WebUiClientDesktopPolish", () => {
     ui.get("permissionSelect").value = "auto";
     ui.get("permissionSelect").dispatch("change");
     expect(ui.get("permissionSelectTrigger").classes.has("danger-mode")).toBe(true);
+  });
+
+  it("routes the Chat desktop shortcut to conversation search", () => {
+    const ui = createPolishHarness({ mode: "chat" });
+    ui.dispatchWindow("cobun:desktop-command", { detail: "command-palette" });
+    expect(ui.get("findConversation").click).toHaveBeenCalledOnce();
+    expect(ui.get("commandsButton").click).not.toHaveBeenCalled();
   });
 
   it("routes native desktop menu commands to workspace actions", () => {
@@ -209,6 +220,7 @@ describe("WebUiClientDesktopPolish", () => {
           readWidth: () => "",
           saveWidth: vi.fn(),
           openProjectDialog: vi.fn(),
+          promoteChat: vi.fn(),
           toggleNavigation: vi.fn(),
           toggleTaskDetails: vi.fn(),
         },
@@ -239,28 +251,6 @@ describe("WebUiClientDesktopPolish", () => {
     modalOpen = true;
     controller.syncWindowDragRegions();
     expect(posted.at(-1)).toEqual({ blocked: true, rects: [] });
-  });
-
-  it("reveals keyboard shortcut hints when holding the primary modifier key and hides on release", () => {
-    const ui = createPolishHarness({ mode: "task" });
-    expect(ui.body.dataset.showShortcuts).toBeUndefined();
-
-    ui.dispatchWindow("keydown", { key: "Control", repeat: false });
-    expect(ui.body.dataset.showShortcuts).toBe("true");
-
-    ui.dispatchWindow("keydown", { key: "k", repeat: false });
-    expect(ui.body.dataset.showShortcuts).toBeUndefined();
-
-    ui.dispatchWindow("keydown", { key: "Alt", repeat: false });
-    expect(ui.body.dataset.showShortcuts).toBe("true");
-
-    ui.dispatchWindow("keyup", { key: "Alt" });
-    expect(ui.body.dataset.showShortcuts).toBeUndefined();
-
-    ui.controller.setShortcutsVisible(true);
-    expect(ui.body.dataset.showShortcuts).toBe("true");
-    ui.dispatchWindow("blur");
-    expect(ui.body.dataset.showShortcuts).toBeUndefined();
   });
 
   it("toggles command palette closed when already open via desktop menu command", () => {

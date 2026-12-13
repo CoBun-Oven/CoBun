@@ -2,7 +2,7 @@ import { describe, expect, it, mockTools as vi } from "../../../../scripts/testi
 import { WORKSPACE_ROUTES } from "../workspace-protocol/Routes.js";
 import { createAuthenticatedApi } from "./WebUiClientTransport.js";
 
-function harness() {
+function harness(receiptTimeoutMs?: number) {
   let bearer = false;
   const fetchImpl = vi.fn<typeof fetch>();
   const recover = vi.fn(async () => {
@@ -18,6 +18,7 @@ function harness() {
     recoverAuthenticatedSession: recover,
     accessExpired: "Access expired",
     fetchImpl,
+    receiptTimeoutMs,
   }, WORKSPACE_ROUTES);
   return { api, fetchImpl, recover };
 }
@@ -28,6 +29,30 @@ const json = (value: unknown, status = 200) =>
   });
 
 describe("authenticated browser API", () => {
+  it("shows a pairing code before the final login result and still surfaces a refusal", async () => {
+    const { api, fetchImpl } = harness();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller;
+      },
+    });
+    fetchImpl.mockResolvedValueOnce(
+      new Response(body, {
+        headers: { "Content-Type": "application/json", "X-CoBun-Pairing-Code": "DEMO-1234" },
+      }),
+    );
+    const code = vi.fn();
+    const result = api("manageProvider", {
+      json: { action: "oauth-login", providerId: "minimax" },
+      onDeviceCode: code,
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(code).toHaveBeenCalledWith("DEMO-1234");
+    stream.enqueue(new TextEncoder().encode(' {"ok":false,"message":"Cancelled"}'));
+    stream.close();
+    await expect(result).rejects.toThrow("Cancelled");
+  });
   it("keeps credentials local and uses the named route and refuses arbitrary destinations", async () => {
     const { api, fetchImpl } = harness();
     fetchImpl.mockResolvedValueOnce(json({ ok: true }));
@@ -41,6 +66,64 @@ describe("authenticated browser API", () => {
       "Unknown CoBun workspace route",
     );
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+  it("recovers a lost acknowledgement by reading the original turn without repeating the write", async () => {
+    const { api, fetchImpl } = harness();
+    const turn = { turnId: "original_turn", sessionId: "original-session" };
+    fetchImpl.mockRejectedValueOnce(new TypeError("Connection closed")).mockResolvedValueOnce(
+      json({ ok: true, ...turn, status: "completed" }),
+    );
+    expect(await api("sendChat", { json: { prompt: "once", ...turn } })).toMatchObject({
+      ...turn,
+      status: "completed",
+      replayed: true,
+    });
+    expect(fetchImpl.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      ["/api/chat", "POST"],
+      ["/api/turn?turnId=original_turn&sessionId=original-session", "GET"],
+    ]);
+  });
+  it("checks the original receipt after an admission timeout without posting twice", async () => {
+    const { api, fetchImpl } = harness(10);
+    const turn = { turnId: "timed_out_id", sessionId: "session" };
+    fetchImpl.mockImplementationOnce(async (_url, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+    })).mockResolvedValueOnce(json({ ...turn, status: "completed" }));
+    await expect(api("startTask", { json: { action: "plan", ...turn } })).resolves.toMatchObject({
+      replayed: true,
+      ...turn,
+    });
+    expect(fetchImpl.mock.calls.map(([, init]) => init?.method)).toEqual(["POST", "GET"]);
+  });
+  it("validates the session, ID and outcome even when an intermediary returns HTTP success", async () => {
+    const { api, fetchImpl } = harness();
+    const turn = { turnId: "unchanged_id", sessionId: "session" };
+    fetchImpl.mockResolvedValueOnce(json({ ok: true, ...turn, status: "bogus" }))
+      .mockResolvedValueOnce(json({ ...turn, sessionId: "other", status: "running" }));
+    await expect(api("sendChat", { json: { ...turn, prompt: "once" } })).rejects.toThrow(
+      "invalid turn receipt",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+  it("checks the receipt on a gateway failure but honors an explicit caller abort", async () => {
+    const { api, fetchImpl } = harness();
+    const turn = { turnId: "gateway_failure", sessionId: "session" };
+    fetchImpl.mockResolvedValueOnce(json({}, 502)).mockResolvedValueOnce(
+      json({ ...turn, status: "running" }),
+    );
+    await expect(api("sendChat", { json: turn })).resolves.toMatchObject({
+      replayed: true,
+      ...turn,
+    });
+    const controller = new AbortController();
+    fetchImpl.mockImplementationOnce(async () => {
+      controller.abort();
+      throw new TypeError("cancelled");
+    });
+    await expect(api("sendChat", { json: turn, signal: controller.signal })).rejects.toThrow(
+      "cancelled",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
   it("recovers expired cookies once without losing the original request", async () => {
     const { api, fetchImpl, recover } = harness();

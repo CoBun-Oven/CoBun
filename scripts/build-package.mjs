@@ -1,7 +1,15 @@
 import { buildCoBunBrowser } from "./build-cobun-browser.mjs";
 import { build } from "esbuild";
 import { generateDtsBundle } from "dts-bundle-generator";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const entry = "src/index.ts";
@@ -43,16 +51,26 @@ const __dirname = _dirname(__filename);`,
   }),
 });
 writeFileSync("dist/index.d.ts", declarations[0]);
+if (cli || manifest.name === "@cobun-oven/core") {
+  await build({
+    entryPoints: ["../../packages/core/src/agent/GitRefTransaction.ts"],
+    outfile: "dist/gitCommitPublisher.mjs",
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "es2022",
+    external: dependencies,
+  });
+}
 if (cli || manifest.name === "@cobun-oven/shared") {
-  copyFileSync(
-    new URL("../packages/shared/src/processHost.mjs", import.meta.url),
-    "dist/processHost.mjs",
-  );
+  for (const file of ["processHost.mjs", "commandGuardian.mjs", "commandLifecycle.mjs"])
+    copyFileSync(new URL("../packages/shared/src/" + file, import.meta.url), "dist/" + file);
 }
 if (cli) {
   if (process.platform === "darwin" || process.env.COBUN_MAC_BROWSER_BUNDLE)
     buildCoBunBrowser("dist", process.env.COBUN_MAC_BROWSER_BUNDLE);
   chmodSync("dist/index.js", 0o755);
+  cpSync("src/runtime/oauth/marks", "dist/marks", { recursive: true });
   mkdirSync("dist/layout", { recursive: true });
   for (const asset of ["desktop.html", "desktop.css"]) {
     copyFileSync("src/workspace-ui/layout/" + asset, "dist/layout/" + asset);

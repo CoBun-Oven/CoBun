@@ -1,20 +1,27 @@
+import { createHash } from "node:crypto";
+import { ReadCycleGuard } from "./ReadProgress.js";
 /**
  * Detects a stalled agent loop: the model repeating the same tool call (or the
  * same failing tool call) without making progress. Weak models are the primary
  * beneficiaries — they tend to re-issue an identical read or a failing edit
  * until the iteration budget burns out.
  *
- * Legitimate repetition is interleaved with other work (edit → test → edit →
- * test), so only *consecutive* identical calls count as a stall signal.
+ * Track consecutive calls separately from cycles of unchanged local reads.
+ * Editing, testing and waiting for a background task are not read cycles.
  */
 
 export interface ToolCallObservation {
   name: string;
   arguments: string;
   ok: boolean;
+  content?: string;
 }
 
-export type LoopGuardReason = "repeated_identical_call" | "repeated_failure" | "repeated_probe";
+export type LoopGuardReason =
+  | "repeated_identical_call"
+  | "repeated_failure"
+  | "repeated_probe"
+  | "repeated_cycle";
 
 export interface LoopGuardNudge {
   reason: LoopGuardReason;
@@ -80,12 +87,14 @@ function sortValue(value: unknown): unknown {
 }
 
 export class LoopProgressGuard {
+  public readonly reads = new ReadCycleGuard();
   private lastSignature = "";
   private streakLength = 0;
   private failureStreakLength = 0;
   private nextNudgeAt = 0;
 
   reset(): void {
+    this.reads.reset();
     this.lastSignature = "";
     this.streakLength = 0;
     this.failureStreakLength = 0;
@@ -101,7 +110,25 @@ export class LoopProgressGuard {
       observation.name,
       observation.arguments,
     );
-    const signature = JSON.stringify([observation.name, canonicalArguments]);
+    const resultKey =
+      observation.content !== undefined && !canonicalArguments.startsWith("shell-probe:")
+        ? createHash("sha256").update(observation.content).digest("hex")
+        : undefined;
+    const signature = JSON.stringify([observation.name, canonicalArguments, resultKey]);
+    const cycle = this.reads.observe(
+      JSON.stringify([signature, observation.ok]),
+      observation.content,
+    );
+    if (cycle && (cycle.period > 1 || cycle.count >= 5)) {
+      return {
+        reason: "repeated_cycle",
+        repeatCount: cycle.count,
+        message: "[Loop guard] The same local read sequence has returned unchanged output "
+          + cycle.count
+          + " times. Use the evidence to make progress or explain the blocker. This run pauses after "
+          + cycle.limit + " identical cycles.",
+      };
+    }
     if (signature !== this.lastSignature) {
       this.lastSignature = signature;
       this.streakLength = 1;

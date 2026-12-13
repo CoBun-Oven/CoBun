@@ -4,6 +4,7 @@ import type {
   ModelChatInput,
   ModelEvent,
   ModelProvider,
+  ModelEmbeddingOptions,
   CoBunContentBlock,
 } from "./types.js";
 
@@ -38,10 +39,8 @@ export class ModelAwareProvider implements ModelProvider {
   }
 
   public getModelCapabilities(model: string): ModelCapabilities {
-    return (
-      this.select(model).getModelCapabilities?.(model)
-        ?? this.generic.capabilities
-    );
+    const selected = this.select(model);
+    return selected.getModelCapabilities?.(model) ?? selected.capabilities;
   }
 
   public countTokens(input: ModelChatInput): Promise<number> {
@@ -59,7 +58,7 @@ export class ModelAwareProvider implements ModelProvider {
 
   public embed(
     texts: string[],
-    options?: { model?: string },
+    options?: ModelEmbeddingOptions,
   ): Promise<number[][]> {
     const provider = options?.model && resolveDeepSeekModelProfile(options.model)
       ? this.deepSeek

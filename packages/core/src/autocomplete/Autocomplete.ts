@@ -3,63 +3,37 @@ import {
   OpenAICompatibleProvider,
   OllamaProvider,
   type ModelProvider,
+  providerRuntimeOptions,
+  isOfficialDeepSeekApi,
 } from "@cobun-oven/model-providers";
-import type { CoBunConfig } from "@cobun-oven/config";
-
-function isOfficialDeepSeekUrl(value: string | undefined): boolean {
-  if (!value) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "api.deepseek.com";
-  } catch {
-    return false;
-  }
-}
+import { type CoBunConfig, validateManagedRuntimeChange } from "@cobun-oven/config";
 
 function getAutocompleteProvider(
   providerId: string,
   config: CoBunConfig,
-): ModelProvider {
-  const providerConfig = config.providers?.[providerId];
-  if (!providerConfig) {
-    if (providerId === "ollama") {
-      return new OllamaProvider();
-    }
-    return new OpenAICompatibleProvider(
-      process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY || "no-key",
-    );
+): ModelProvider | undefined {
+  const configured = Object.hasOwn(config.providers, providerId)
+    ? config.providers[providerId]
+    : undefined;
+  // Legacy completion settings can still name the old official DeepSeek alias.
+  const profile = configured
+    ?? (providerId === "deepseek-openai" ? config.providers.deepseek : undefined);
+  if (!profile) {
+    if (providerId === "ollama") return new OllamaProvider();
+    if (providerId === "deepseek-openai")
+      return new OpenAICompatibleProvider(undefined, "https://api.deepseek.com");
+    return undefined;
   }
-
-  const apiKey = providerConfig.apiKey
-    || (providerConfig.apiKeyEnv
-      ? process.env[providerConfig.apiKeyEnv]
-      : undefined);
-  const baseUrl = providerConfig.baseUrl;
-  const providerOptions = {
-    id: providerId,
-    apiKeyEnv: providerConfig.apiKeyEnv,
-    apiKeyHeader: providerConfig.apiKeyHeader,
-    apiKeyPrefix: providerConfig.apiKeyPrefix,
-    headers: providerConfig.headers,
-    requestTimeoutMs: providerConfig.requestTimeoutMs,
-    streamTimeoutMs: providerConfig.streamTimeoutMs,
-    maxRetries: providerConfig.maxRetries,
-    disablePreheat: providerConfig.disablePreheat,
-    extraBody: providerConfig.extraBody,
-    capabilities: providerConfig.capabilities,
-    modelCapabilities: providerConfig.modelCapabilities,
-  };
-
-  switch (providerConfig.type) {
-    case "openai":
-      return new OpenAIProvider(apiKey, baseUrl, providerOptions);
-    case "ollama":
-      return new OllamaProvider(baseUrl);
-    case "openai-compatible":
-    case "anthropic-compatible":
-    default:
-      return new OpenAICompatibleProvider(apiKey, baseUrl, providerOptions);
-  }
+  const options = providerRuntimeOptions(providerId, profile);
+  if (profile.type === "ollama") return new OllamaProvider(profile.baseUrl, options);
+  if (profile.type === "openai") return new OpenAIProvider(undefined, profile.baseUrl, options);
+  if (profile.type === "anthropic" || profile.type === "anthropic-compatible") return undefined;
+  return new OpenAICompatibleProvider(
+    undefined,
+    profile.baseUrl
+      ?? (profile.type === "deepseek" ? "https://api.deepseek.com" : "https://api.openai.com/v1"),
+    options,
+  );
 }
 
 function safeDecodeURI(uri: string): string {
@@ -122,28 +96,7 @@ function getPathCommentHeader(windowId: string, cwd: string): string {
 
 export class AutocompleteEngine {
   private activeRequests = new Map<string, AbortController>();
-  private providerCache = new WeakMap<
-    CoBunConfig,
-    Map<string, ModelProvider>
-  >();
-
   constructor(private cwd: string = process.cwd()) {}
-
-  private getCachedProvider(
-    providerId: string,
-    config: CoBunConfig,
-  ): ModelProvider {
-    let providers = this.providerCache.get(config);
-    if (!providers) {
-      providers = new Map<string, ModelProvider>();
-      this.providerCache.set(config, providers);
-    }
-    const key = providerId;
-    if (!providers.has(key)) {
-      providers.set(key, getAutocompleteProvider(providerId, config));
-    }
-    return providers.get(key)!;
-  }
 
   /**
    * Generates local FIM code autocomplete suggestions.
@@ -182,10 +135,11 @@ export class AutocompleteEngine {
           const header = getPathCommentHeader(windowId, this.cwd);
           const enhancedPrefix = header ? header + prefix : prefix;
           const complete = async (id: string, model: string, maxTokens: number) => {
-            const provider = this.getCachedProvider(id, config);
-            if (!provider.complete) return "";
+            if (validateManagedRuntimeChange(config, { provider: id, model })) return "";
+            const provider = getAutocompleteProvider(id, config);
+            if (!provider?.complete) return "";
             const officialDeepSeek = id === "deepseek-openai"
-              || isOfficialDeepSeekUrl(config.providers?.[id]?.baseUrl);
+              || isOfficialDeepSeekApi(config.providers?.[id]?.baseUrl ?? "");
             const { prompt, stop } = formatCompletionPrompt(model, enhancedPrefix, suffix);
             return provider.complete(officialDeepSeek ? enhancedPrefix : prompt, {
               model,
@@ -235,7 +189,6 @@ export class AutocompleteEngine {
   public dispose(): void {
     for (const controller of this.activeRequests.values()) controller.abort();
     this.activeRequests.clear();
-    this.providerCache = new WeakMap();
   }
 }
 

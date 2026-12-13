@@ -2,7 +2,7 @@ import { relative } from "node:path";
 import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 import type { Checkpoint, CheckpointManager, RollbackManager } from "@cobun-oven/sandbox";
 import type { ToolResult } from "@cobun-oven/tools";
-import type { UserInteraction } from "./AgentInteraction.js";
+import { waitForAgentAnswer, type UserInteraction } from "./AgentInteraction.js";
 import { safeAgentLoopErrorMessage } from "./AgentRunOutcome.js";
 import { sha256 } from "./AgentAudit.js";
 
@@ -19,6 +19,7 @@ interface EditReviewOptions {
   rollback: Pick<RollbackManager, "rollback">;
   interaction: UserInteraction;
   autoAccept: boolean;
+  signal?: AbortSignal;
   language?: "en" | "zh" | "zh-TW";
   agent?: { id: string; role: string };
 }
@@ -104,25 +105,31 @@ export async function reviewEditTransaction(
     };
   };
 
+  const { signal } = options;
   try {
-    await interaction.showDiff(filePath, before, after);
+    await waitForAgentAnswer(signal, () => interaction.showDiff(filePath, before, after));
   } catch (error) {
     if (!options.autoAccept)
-      return reject(`Diff review failed: ${safeAgentLoopErrorMessage(error)}.`);
+      return reject(
+        signal?.aborted
+          ? "Edit review was cancelled."
+          : `Diff review failed: ${safeAgentLoopErrorMessage(error)}.`,
+      );
   }
   if (options.autoAccept) return { ok: true };
   try {
-    const choice = interaction.reviewFileChange
-      ? (await interaction.reviewFileChange({
+    const choice = await waitForAgentAnswer(signal, async () => {
+      if (interaction.reviewFileChange) {
+        const keep = await interaction.reviewFileChange({
           filePath,
           before,
           after,
           agentId: options.agent?.id,
           agentRole: options.agent?.role,
-        }))
-        ? "yes"
-        : "no"
-      : await interaction.prompt?.askSelect(
+        }, signal);
+        return keep ? "yes" : "no";
+      }
+      return interaction.prompt?.askSelect(
         local(
           `Keep the edit to ${filePath}?`,
           `保留对 ${filePath} 的改动？`,
@@ -133,7 +140,10 @@ export async function reviewEditTransaction(
           { value: "hunks", label: local("Review individual hunks", "逐段审查", "逐段審查") },
           { value: "no", label: local("Revert this change", "回退本次改动", "還原本次變更") },
         ],
+        { signal },
       );
+    });
+    signal?.throwIfAborted();
     if (!unchanged())
       return {
         ok: false,
@@ -158,24 +168,32 @@ export async function reviewEditTransaction(
     );
     for (let index = 0; index < hunks.length; index++) {
       const hunk = hunks[index];
-      await interaction.showDiff(
-        `${filePath} · ${local("Hunk #", "改动 ", "變更 ")}${index + 1}/${hunks.length}`,
-        hunk.before.join("\n"),
-        hunk.after.join("\n"),
-      );
+      await waitForAgentAnswer(signal, () =>
+        interaction.showDiff(
+          `${filePath} · ${local("Hunk #", "改动 ", "變更 ")}${index + 1}/${hunks.length}`,
+          hunk.before.join("\n"),
+          hunk.after.join("\n"),
+        ));
     }
-    const selected = await interaction.prompt?.askMultiSelect(
-      local(
-        `Which hunks should be kept in ${filePath}?`,
-        `要保留 ${filePath} 的哪些改动？`,
-        `要保留 ${filePath} 的哪些變更？`,
-      ),
-      hunks.map((hunk, index) => ({
-        value: String(index),
-        label: local(`Keep hunk #${index + 1}`, `保留第 ${index + 1} 段`, `保留第 ${index + 1} 段`),
-        hint: `−${hunk.before.length}  +${hunk.after.length}`,
-      })),
-    );
+    const selected = await waitForAgentAnswer(signal, () =>
+      interaction.prompt?.askMultiSelect(
+        local(
+          `Which hunks should be kept in ${filePath}?`,
+          `要保留 ${filePath} 的哪些改动？`,
+          `要保留 ${filePath} 的哪些變更？`,
+        ),
+        hunks.map((hunk, index) => ({
+          value: String(index),
+          label: local(
+            `Keep hunk #${index + 1}`,
+            `保留第 ${index + 1} 段`,
+            `保留第 ${index + 1} 段`,
+          ),
+          hint: `−${hunk.before.length}  +${hunk.after.length}`,
+        })),
+        { signal },
+      ));
+    signal?.throwIfAborted();
     if (!selected?.length) return reject("No changes were selected.");
     if (
       selected.some(
@@ -183,7 +201,8 @@ export async function reviewEditTransaction(
       )
     )
       return reject("Hunk selection was invalid.");
-    if (!checkpoint) return reject("Partial review requires a checkpoint.");
+    if (!checkpoint || checkpoint.backups[0]?.expectedHash === null)
+      return reject("Partial review requires a verified edit checkpoint.");
     if (!unchanged()) return reject("File changed during hunk review.");
     const selection = new Set(selected);
     const merged: string[] = [];
@@ -216,6 +235,7 @@ export async function reviewEditTransaction(
     );
     return { ok: true };
   } catch (error) {
+    if (signal?.aborted) return reject("Edit review was cancelled.");
     return reject(`Edit review failed: ${safeAgentLoopErrorMessage(error)}.`);
   }
 }

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import http from "http";
 import type { AddressInfo } from "net";
 import { sanitizeExternalErrorMessage } from "@cobun-oven/shared";
-import { exchangeOAuthGrant, type McpOAuthConfig } from "../StreamableHttpMCPClient.js";
+import { exchangeOAuthGrant, type McpOAuthConfig } from "./McpOAuthGrant.js";
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1_000;
 

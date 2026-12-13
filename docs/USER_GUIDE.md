@@ -22,10 +22,10 @@ cobun --version
 cobun login
 ```
 
-To install directly from a GitHub Release tarball instead of npm:
+For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global https://github.com/CoBun-Oven/CoBun/releases/download/v4.3.0/cobun-oven-cobun-4.3.0.tgz
+npm install --global ./cobun-oven-cobun-5.0.0.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:
@@ -106,25 +106,18 @@ plan, metrics, and checkpoints.
   again reopens the current server and chat, including after browser access
   expires. Use `/webui --no-open` to only start the service. From a shell,
   use `cobun webui --open` to open the browser workspace directly.
-- The Web UI sidebar creates, resumes, archives, restores, and deletes chats.
-- In the Web UI, choose **Archive project**, review its folder, and confirm to archive the project
-  and all its chats together. **Archived projects → Restore project** returns them to the sidebar.
-  Previously archived individual chats stay archived. Project files and chat histories are preserved.
-- The sidebar **Tasks** entry opens Mission Control: a compact view of the
-  active chat, durable goal, recoverable plan progress, delegated agents,
-  model, and current cost. Running agents can be steered or stopped
-  individually without interrupting unrelated work. Agent steering enters the
-  selected child at its next safe model/tool boundary. If the owning CoBun
-  process exits, Mission Control marks the interrupted child recoverable and
-  can resume its persisted session after confirming the original provider is
-  active; live runs and successfully completed children cannot be taken over.
-  When parallel agents
-  request permission at the same time, CoBun presents the requests in order
-  and labels each approval with its requesting role. **Build a plan** creates
-  recoverable steps with the regular agent; **Parallel improve** runs the
-  planner/coder/reviewer flow, uses Git worktree isolation when available, and
-  merges only reviewed changes. Use the read-only presets under **Task details → Run**
-  when you want findings without edits.
+- **Move to Task** keeps the current Chat history and starts outside a project.
+- For a new Task, choose a project or **Work without a project**. Drag a conversation
+  to change projects. Its history and text draft follow it. Approvals, checkpoints
+  and links to parent conversations stay in the original project.
+- Restore archived projects and conversations in **Settings → Archived**.
+  Restoring a project leaves individually archived conversations in the archive.
+- Open **Task details → Run** to review plans and delegated work. You can steer
+  or stop an individual agent. CoBun labels each approval with the requesting role.
+  To resume an interrupted agent, switch back to its original provider first.
+- **Build a plan** saves steps you can resume. **Parallel improve** delegates
+  planning, implementation and review. Choose a read-only preset for findings
+  without edits.
 - The composer accepts up to four PNG, JPEG, GIF, or WebP images for models
   whose catalog capability declares vision support. Paste or drag an image, or
   use the attachment button. If a provider profile declares per-model
@@ -136,9 +129,14 @@ plan, metrics, and checkpoints.
   safe step. Ctrl+C in the terminal and **Stop run** in the Web UI stop the run.
 - Follow-ups are stored in the active Session rather than browser storage, so
   the TUI, Web UI, reconnects, and crash recovery see one authoritative queue.
+  If an acknowledgement is lost, retrying the same follow-up in the same tab uses its original
+  receipt. If the task has finished, pressing Send checks whether that follow-up was already accepted.
   Images are retained with the queued item under bounded snapshot limits. The
   Web UI queue can edit, move, remove, or promote an item to steering without
-  returning text to the composer.
+  returning text to the composer. Opening the editor loads the full message.
+  If another window saves a text edit first, your draft stays open so you can
+  copy it and reopen the latest version. For messages containing protected text,
+  use the terminal command `/queue edit <n> <text>`.
 - A pending file edit appears in the conversation. **View diff** opens that
   request's preview. **Return to decision** takes you back to **Keep change**
   or **Revert this change**. A tool permission prompt applies before execution.
@@ -158,11 +156,13 @@ plan, metrics, and checkpoints.
   Returning to **Both** restores your divider position in the same window.
   Use **⌘L** to edit the address, **Esc** to discard the edit, or **⌥⌘S** to toggle the chat. The draft button adds the current page's address
   without the query or fragment. The window uses temporary website data stores.
-- To let the current chat interact with a page, open the page, choose **Allow agent** at the bottom of the page, and
+- In **Task**, to interact with a page, open the page, choose **Allow agent** at the bottom of the page, and
   tell CoBun which visible button or link to click. The footer shows how many controls CoBun found,
   then the name of the last control it clicked on this page. **Take over** stops access even during loading.
   `browser_observe` returns the site's origin, page title and visible control labels.
-  `browser_click` accepts a one-use control ID from that observation. A different site
+  Use a label query to find a specific control, or pass the returned `nextOffset` to see more. Each observation issues fresh IDs.
+  `browser_read` can find a literal phrase and return a short excerpt around it. Pass `nextSearchOffset` as the next offset to find another occurrence.
+  `browser_click` accepts a one-use control ID from the latest observation. A different site
   or chat requires a fresh grant. CoBun’s tool permission settings also apply to clicks.
   Enter logins and other form values yourself.
 - Open **Add context → Safari** and enter a website address to browse alongside the chat.
@@ -225,6 +225,10 @@ When configuring an OpenAI-compatible provider, enter its exact base URL. If it
 requires `/v1`, include `/v1`; CoBun intentionally does not append or probe
 alternative suffixes. After login, CoBun requests the provider's model catalog
 and exposes returned models in `/model` and the Web UI selector.
+
+API and OAuth catalogs can report token limits, input and output formats, and
+reasoning levels. Available details vary by provider. A listed format describes
+the model and does not guarantee that the composer can attach that file type.
 
 The Ollama profile scans the local Ollama API for installed models. If the
 service is stopped, start Ollama and refresh the selection rather than expecting
@@ -332,6 +336,17 @@ session's modified-file count after each task.
 chat. Project memory is opt-in, secret-redacted, and never populated
 automatically from chat or web content.
 
+Use `/memory` to list preferences and `/memory add Use pnpm` to add one.
+To correct the second entry in place, run `/memory edit 2 Use npm`.
+Use `/memory remove 2` to delete it or `/memory off` to pause all preferences
+until `/memory on`. Isolated child agents read the parent project's preferences
+unless their profile disables memory. The next request uses the latest rules.
+When preferences exceed the prompt budget, task relevance comes first. Names of
+recently read, edited and promised files break ties before recency. For example,
+reading a billing module can bring a saved rounding rule into the next request
+before the first edit. File contents never create new preferences.
+These commands do not erase text already sent to a provider or quoted in chat.
+
 ## Context, tools, and safety
 
 CoBun builds a bounded context pack from selected files, symbols, references,
@@ -392,9 +407,16 @@ commands should therefore use PowerShell cmdlets and `-LiteralPath`; macOS and
 Linux commands should use POSIX syntax. Native program exit codes are preserved
 on every platform.
 
-Permission modes balance interruption and control:
+The shell tool switch also applies to interactive shell shortcuts and automatic
+test runs. Configured lifecycle hooks remain subject to their own policy.
+When a command requires network isolation, CoBun blocks launch if no native
+sandbox can enforce it. Unrestricted Full Access explicitly disables this
+sandbox for ordinary commands.
 
-- `strict` asks before consequential operations.
+Permission modes balance interruption and control.
+
+- `strict` blocks detected network operations, protected file access and commands
+  that cannot be bounded. Other writes and executions require confirmation.
 - `normal` allows routine safe work and asks for higher-risk actions.
 - `auto` is unrestricted Full Access. Every tool risk is approved without a
   prompt, including dangerous operations, protected files, opaque interpreters,
@@ -473,6 +495,37 @@ changes against the start of the task and keeps that baseline across a resume.
 A single `*` or `?` matches within one path component. A whole `**` component matches across directories, so `src/**` covers the full source tree. New edits to previously dirty files are checked too. `requiredFiles` checks for
 files at the specified paths. A malformed contract fails verification.
 
+## Task plans and delivery checks
+
+For a task with specific output files, ask CoBun to list the exact files in
+`update_plan.deliverables` before making changes. An execution plan can track
+up to eight direct edits using relative paths such as `reports/totals.json`.
+Omit files that are read only, removed, or produced indirectly by a build.
+Use `requiredFiles` in a trusted verification contract for generated artifacts.
+
+Plan checkmarks reflect the agent's progress. The separate file count uses
+the verified workspace snapshot. Each promised file must be an observed edit
+for the current instruction and a nonempty regular file in that snapshot.
+For built-in file writes, edits and patches, CoBun compares the verified
+content with the original digest when the tool recorded one. Writing the
+same bytes or restoring the original content leaves the file outstanding,
+including after resuming a session. Old sessions and untracked external
+commands can lack that digest. A passing command alone cannot confirm a missing file. If a file is outstanding,
+CoBun asks the agent to reconcile the plan once and blocks completion if the
+problem remains. A later user correction can change the scope with an explanation.
+File presence cannot establish semantic correctness. Use independent checks
+for values, formats and business rules.
+
+The run receipt and WebUI status expose `delivery.confirmed` and
+`delivery.outstanding` when an execution plan declares files. On session
+reopen, files await fresh verification. Proposal-only plans do not require edits.
+When automatic repair is enabled, repeated diagnostics are shortened and the
+next attempt receives guidance based on whether the workspace changed.
+An error that returns after a different failure prompts a joint check of
+both cases. Compaction preserves the most recent diagnostic fingerprint
+and the original repair limit. The task card reports paused, stopped and
+failed runs separately and lists the first two pending or verified files.
+
 ## Multi-agent teams
 
 The isolated planner/coder/reviewer flow uses a reusable provider-neutral team
@@ -496,23 +549,71 @@ concurrency after global, project, CLI, and managed-policy merging.
 Each child has a separate durable Session under `.cobun/agent-sessions` and a
 validated Session ID in its `.cobun/agent-runs` record. Those files stay outside
 temporary Git worktrees, survive cleanup, and are included in project backups.
-They are not mixed into the ordinary chat list. Mission Control currently uses
-them for durable identity and steering telemetry; explicit post-run resume
-controls will build on the same stored thread rather than replaying a prompt.
+Mission Control can resume an individual interrupted child in its original
+workspace. A recovered writer still needs integration and review.
 
-Write ownership uses normalized workspace-relative scopes. `workspace` and `*`
-mean the whole workspace, nested scopes cannot write concurrently, disjoint
-scopes may run in parallel, and absolute or traversing scopes are rejected
-before any child starts.
+The planner can assign two to four writers to disjoint workspace-relative
+paths. Each writer uses its own Git worktree. CoBun verifies the files changed
+by each writer, integrates each stage and gives dependent writers the resulting
+commit. A cycle, overlapping assignments or an invalid structured plan stops
+dispatch. A concurrency limit of one runs the writers sequentially, each in
+its own worktree. If isolation is unavailable, multi-writer plans stop before
+writing. A single assignment or prose plan can still use one coder in the
+main workspace unless the profile explicitly requires isolation.
 
-For an actually independent change, the planner may assign two to four writers
-to disjoint scopes. Each writer receives a separate Git worktree and its real
-changed-file set is checked against ownership before integration. CoBun then
-combines the deltas in another isolated worktree, runs the configured reviewers
-against the combined result, and only then applies the accepted change to the
-main workspace. Coupled work, malformed plans, and overlapping scopes safely use
-one writer. A parallel integration conflict never partially modifies the main
-workspace.
+The selected model override and tool restrictions apply to every role,
+including reviewers. Additional role and profile restrictions can narrow
+the tool list further. During team warmup and in shared-budget sessions,
+automatic indexing uses local symbols and text search to avoid separate
+embedding requests.
+
+### Running a team from the workspace
+
+In Task mode, open **Run → Tasks**. **Build a plan** limits the current
+turn to inspection and session plan updates, including when Full Access is
+selected. The following task keeps its own tool policy.
+
+**Parallel improve** uses the saved goal, the latest user instruction and
+its corrections, plus the active plan's requirements. Set a goal with
+`/goal` or send a task first. The workspace shows the team's assignment
+progress, review outcome and spending separately from the main session cost.
+Pending charges block recovery. Recent background jobs in this session
+can be expanded in the task overview to inspect a redacted output excerpt
+or confirm a stop.
+
+For a staged multi-writer task, open the command palette and select
+**Pause after first writer stage**. In the same session, select **Resume team**
+on the paused card. Keep the saved goal, configuration, tool permissions and
+checkout unchanged. The planner must produce at least two independent write
+scopes. A paused CLI job without a parent chat appears as a project run.
+Continue it from the CLI with the original task.
+
+### Pausing and continuing staged work
+
+For a multi-writer plan, save a verified boundary before starting the next
+stage or the final review. Run these commands in the same project.
+
+```sh
+cobun --multi --pause-after-stage 1 "Migrate the API and update its consumers"
+cobun runs list
+cobun runs inspect <run-id>
+cobun --multi --resume-run <run-id> "Migrate the API and update its consumers"
+```
+
+Replace `<run-id>` with the saved identifier. A pause returns an interrupted
+outcome with a nonzero exit code. It keeps the integration worktree intact
+and leaves the main checkout untouched. Resume with the same task, model,
+tool restrictions and configuration. CoBun checks the Git destination,
+saved commit, project files, verification rules and remaining budget.
+A successful resume skips planning and finished writers, then runs the
+remaining stages, integration checks and review before applying changes.
+
+If a process stops between stages, use `cobun runs recover` followed by
+`cobun runs inspect <run-id>` to check for a saved boundary. CoBun clears
+the boundary before the next dispatch. A process interrupted during an active
+write can require manual inspection. Pending or unpriced charges prevent
+automatic continuation. Treat saved run files and worktrees as private
+project state.
 
 ## Background commands
 
@@ -542,17 +643,25 @@ tools:
     completionWaitMs: 30000
 ```
 
-With `awaitOnCompletion` enabled, CoBun does not announce completion while
-background verification or builds remain unaccounted for. The bounded wait is
-interruptible from the UI; set it to `false` only for intentional fire-and-
-forget tasks.
+With `awaitOnCompletion` enabled, CoBun waits locally for a background result.
+An idle polling interval consumes no model call. A new steering instruction can
+wake the turn immediately. Set this option to `false` for services you intend
+to leave running after a successful turn.
 
-The runtime is scoped to the active CoBun process. Switching chats keeps
-background tasks alive and Mission Control shows metadata across the workspace,
-while model tools can still access only tasks owned by their Session. Deleting
-the owning chat or exiting CoBun reaps its process trees. Completed task
-metadata is recorded in the original session trace; command output stays
-bounded in memory and is not written to durable logs.
+Closing the web page keeps the turn and its jobs running. Reopen the workspace
+to see their current status. Stopping an active task turn also stops the process
+trees it launched. CoBun waits for termination before reporting the turn's
+final status. Services left running by earlier turns or other chats keep their
+own lifetime. To stop one of those services, use its task ID in the owning chat.
+
+Mission Control shows task metadata across the workspace. Model tools can
+retrieve output only for their own session. The private session journal keeps
+a redacted command and up to 8,192 characters each of final stdout and stderr.
+The journal keeps the latest 256 terminal receipts with output. Unread completion
+notices survive output eviction and restart. CoBun acknowledges a notice after
+saving it in the conversation. A host restart restores recorded results. If the previous host exited before
+saving an exit result, the job appears as `outcome_unknown`. Deleting a chat or
+exiting CoBun reaps the process trees still owned by that runtime.
 
 MCP supports local stdio servers and Streamable HTTP servers. HTTP responses,
 SSE messages, tool schemas, and results are bounded and validated. Bearer tokens
@@ -915,19 +1024,54 @@ cobun backup create
 cobun backup create --output ../my-project.cobun-backup.json
 cobun backup inspect ../my-project.cobun-backup.json
 cobun backup restore ../my-project.cobun-backup.json
+cobun backup recover --json
 ```
 
 The bundle contains project chats, explicit memory, custom commands and skills,
 task plans, and verification configuration. It excludes credentials,
 regenerable search indexes, caches, temporary runtime state, evaluations, and
-old exports. Every file is size-bounded and SHA-256 verified before restore.
+old exports. Every file is size-bounded and SHA-256 verified before an archive
+is published or restored. Backup creation flushes the complete archive before
+replacing the output file. Restore flushes staged files and rollback records
+before replacing project files. Directory updates are flushed where supported.
+Backups capture committed session database changes, including changes still in
+the SQLite write-ahead log. The exporter retries if project files change while
+it reads them. Finish active turns before restoring their sessions, even with
+`--force`. If a rollback encounters a newer edit, CoBun preserves it and reports
+where the previous files can be recovered. If the restore process stops before
+commit, the next project launch, backup creation, or restore rolls back its
+file changes. After commit, a restart finishes cleanup. To run recovery alone,
+use `cobun backup recover`. If someone edited or deleted a destination after
+installation, recovery keeps that decision and reports the affected path and
+transaction directory. Review the saved original under `previous/` and move the
+transaction directory outside `.cobun` once you have reconciled the files.
+Interrupted restores created by earlier versions also require manual review.
 Restore requires `--force` to replace existing files. Close any session in the
-backup before restoring it, including when using `--force`. Restoring older
-bundles skips credential-store and temporary runtime files.
+backup before restoring it, including when using `--force`. Restore and recovery
+check the destination paths for active sessions and web turns, including those
+under previous or custom session directories. Restoring a session snapshot with
+`--force` also removes its obsolete journals, queues, and task receipts when those
+files are absent from the backup. The restore reports these paths under `removed`
+in JSON output and rolls back their removal if installation is interrupted.
+Inspection and restore check the structure of session databases. For older
+bundles that contain a SQLite journal, CoBun reconstructs the database in a
+private temporary directory and installs the recovered main file. A journal
+without its matching main file, a damaged WAL header, or conflicting portable
+filenames stop the restore before it writes project data. Credential-store and
+temporary runtime files are excluded.
 
 Use `cobun sessions retention --max-sessions 50 --json` to preview cleanup in
-the configured session directory. Sessions with a live writer are skipped even
-with `--include-active`.
+the configured session directory. Sessions with a live task writer or an in-flight web turn are skipped even
+with `--include-active`. Count and byte limits select the least recently updated
+eligible sessions first. Applying a preview rechecks the file inventory, file
+identities, and modification timestamps before deleting a session, including
+when a transcript was replaced with another file of the same length. Generate a
+fresh preview for plans saved by versions that did not record a file revision.
+
+Each deletion moves the whole session out of the visible inventory before freeing
+its files. If the process stops at that boundary, a subsequent session creation,
+resume, chat startup, or confirmed retention run retries the private cleanup.
+JSON previews leave pending cleanup untouched.
 
 Preview CoBun-owned data before deletion:
 

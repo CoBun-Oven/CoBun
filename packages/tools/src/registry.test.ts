@@ -32,6 +32,11 @@ const BUILT_IN_MODEL_TOOLS = [
   "write_file",
 ] as const;
 
+function copyReader(registry: ToolRegistry) {
+  const reader = registry.get("read_file")!;
+  return { ...reader, execute: reader.execute.bind(reader) };
+}
+
 describe("model tool registry", () => {
   it("exposes every built-in model tool exactly once with a valid contract", () => {
     const definitions = toolRegistry.getDefinitions();
@@ -61,7 +66,7 @@ describe("model tool registry", () => {
   it("can create an isolated default registry without mutating the process registry", () => {
     const isolated = createDefaultToolRegistry();
     const custom = {
-      ...isolated.get("read_file")!,
+      ...copyReader(isolated),
       name: "isolated_read_file",
     };
 
@@ -74,12 +79,17 @@ describe("model tool registry", () => {
   it("fails closed on invalid contracts and accidental replacement", () => {
     const registry = new ToolRegistry();
     const tool = {
-      ...toolRegistry.get("read_file")!,
+      ...copyReader(toolRegistry),
       name: "custom_read",
     };
     registry.register(tool);
 
     expect(() => registry.register(tool)).toThrow("already registered");
+    for (const invalid of [{ inputSchema: {} }, { execute: null }]) {
+      expect(() => registry.register({ ...tool, ...invalid } as never, { replace: true }))
+        .toThrow();
+      expect(registry.get(tool.name)).toBe(tool);
+    }
     expect(() => registry.register({ ...tool, name: "invalid.tool" })).toThrow();
     expect(() => registry.register({ ...tool, description: "   " })).toThrow();
     expect(() =>
@@ -119,7 +129,7 @@ describe("model tool registry", () => {
   it("removes a registration only when ownership still matches", () => {
     const registry = new ToolRegistry();
     const first = {
-      ...toolRegistry.get("read_file")!,
+      ...copyReader(toolRegistry),
       name: "owned_read",
     };
     const replacement = { ...first, description: "replacement" };
@@ -130,4 +140,19 @@ describe("model tool registry", () => {
     expect(registry.get("owned_read")).toBe(replacement);
     expect(registry.unregister("owned_read", replacement)).toBe(true);
   });
+});
+
+it("publishes a batch atomically even during explicit replacements", () => {
+  const registry = createDefaultToolRegistry();
+  const original = registry.get("read_file");
+  const identity = registry.registration("read_file");
+  const extra = { ...copyReader(registry), name: "extra" };
+  expect(() => registry.registerAll([extra, copyReader(registry)])).toThrow("already registered");
+  expect(registry.get("extra")).toBeUndefined();
+  expect(() =>
+    registry.registerAll([copyReader(registry), { ...extra, name: "!" }], { replace: true })
+  ).toThrow();
+  expect(() => registry.registerAll([extra, extra], { replace: true })).toThrow();
+  expect(registry.get("read_file")).toBe(original);
+  expect(registry.registration("read_file")).toBe(identity);
 });

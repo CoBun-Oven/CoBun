@@ -23,6 +23,83 @@ describe("WorktreeManager Tests", () => {
     }
   });
 
+  it("keeps managed worktrees out of a redirected runtime folder", () => {
+    initializeRepository(cwd);
+    const other = path.join(cwd, "user");
+    fs.mkdirSync(other);
+    fs.mkdirSync(path.join(cwd, ".cobun"), { recursive: true });
+    fs.symlinkSync(other, path.join(cwd, ".cobun", "worktrees"), "junction");
+    const manager = new WorktreeManager(cwd);
+    expect(() => manager.createWorktree("writer")).toThrow("real directory");
+    expect(fs.readdirSync(other)).toEqual([]);
+  });
+
+  for (const change of ["switch", "advance", "writer"]) {
+    it("preserves both workspaces on revision drift: " + change, () => {
+      initializeRepository(cwd);
+      const manager = new WorktreeManager(cwd);
+      fs.writeFileSync(path.join(cwd, "user"), "pending");
+      const session = manager.createWorktree("revision", { snapshotWorkingTree: true });
+      const project = change === "writer" ? session.path : cwd;
+      execSync(
+        change === "advance" ? "git commit --allow-empty -m advanced" : "git checkout -qb other",
+        { cwd: project, stdio: "ignore" },
+      );
+      fs.writeFileSync(path.join(session.path, "new.txt"), "result");
+      const before = execSync("git rev-parse HEAD", { cwd: project, encoding: "utf8" });
+      expect(manager.mergeAndCleanup(session)).toMatchObject({ success: false, preserved: true });
+      expect(execSync("git rev-parse HEAD", { cwd: project, encoding: "utf8" })).toBe(before);
+      expect(fs.existsSync(path.join(cwd, "new.txt"))).toBe(false);
+      expect(fs.readFileSync(path.join(session.path, "new.txt"), "utf8")).toBe("result");
+    });
+  }
+
+  it("never cancels a merge the user started before promotion", () => {
+    initializeRepository(cwd);
+    const git = (command: string) =>
+      execSync("git " + command, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
+    const manager = new WorktreeManager(cwd);
+    const session = manager.createWorktree("merge-in-progress");
+    fs.writeFileSync(path.join(session.path, "agent.md"), "result");
+    git("checkout -qb user-work");
+    fs.writeFileSync(path.join(cwd, "user.md"), "pending merge");
+    git("add user.md");
+    git("commit -qm user");
+    const mergeHead = git("rev-parse HEAD");
+    git("checkout -q -");
+    git("merge --no-ff --no-commit user-work");
+    expect(manager.mergeAndCleanup(session)).toMatchObject({ success: false, preserved: true });
+    expect(git("rev-parse MERGE_HEAD")).toBe(mergeHead);
+    expect(git("show :user.md")).toBe("pending merge");
+  });
+
+  it("refuses post-verification edits even when the writer changes only known paths", () => {
+    initializeRepository(cwd);
+    const manager = new WorktreeManager(cwd);
+    const source = manager.createWorktree("checked");
+    const target = manager.createWorktree("destination");
+    const file = path.join(source.path, "README.md");
+    fs.writeFileSync(file, "verified");
+    manager.pinWriter(source);
+    fs.writeFileSync(file, "late change");
+    expect(manager.integrateWorktrees([source], target)).toMatchObject({
+      success: false,
+      preserved: true,
+    });
+    expect(fs.readFileSync(path.join(target.path, "README.md"), "utf8")).toBe("hello");
+    expect(fs.readFileSync(file, "utf8")).toBe("late change");
+  });
+
+  it("never removes an existing worktree when a generated id collides", () => {
+    initializeRepository(cwd);
+    const manager = new WorktreeManager(cwd);
+    const first = manager.createWorktree("existing");
+    fs.writeFileSync(path.join(first.path, "pending.txt"), "pending");
+    expect(() => manager.createWorktree("existing")).toThrow();
+    expect(fs.readFileSync(path.join(first.path, "pending.txt"), "utf8")).toBe("pending");
+    manager.discardWorktree(first);
+  });
+
   it("should throw error if not a git repository", () => {
     const manager = new WorktreeManager(cwd);
     expect(() => manager.createWorktree("sub-1")).toThrow(
@@ -172,6 +249,18 @@ describe("WorktreeManager Tests", () => {
     manager.discardWorktree(session);
   });
 
+  it("checks both sides of a staged rename before allowing a scoped writer to integrate", () => {
+    initializeRepository(cwd);
+    const manager = new WorktreeManager(cwd);
+    const writer = manager.createWorktree("writer-rename", { snapshotWorkingTree: true });
+    try {
+      execSync("git mv README.md owned.md", { cwd: writer.path });
+      expect(manager.listChangedFiles(writer)).toEqual(["README.md", "owned.md"]);
+    } finally {
+      manager.discardWorktree(writer);
+    }
+  });
+
   it("integrates independent writers before one atomic main-workspace merge", () => {
     initializeRepository(cwd);
     fs.writeFileSync(path.join(cwd, "README.md"), "user draft", "utf8");
@@ -231,7 +320,10 @@ describe("WorktreeManager Tests", () => {
     fs.writeFileSync(path.join(first.path, "README.md"), "alpha", "utf8");
     fs.writeFileSync(path.join(second.path, "README.md"), "beta", "utf8");
 
+    const extra = path.join(integration.path, "unrelated");
+    fs.writeFileSync(extra, "concurrent");
     const result = manager.integrateWorktrees([first, second], integration);
+    expect(fs.readFileSync(extra, "utf8")).toBe("concurrent");
 
     expect(result).toMatchObject({ success: false, preserved: true });
     expect(result.error).toContain("Failed to integrate writer changes");
@@ -243,6 +335,19 @@ describe("WorktreeManager Tests", () => {
     manager.discardWorktree(first);
     manager.discardWorktree(second);
     manager.discardWorktree(integration);
+  });
+
+  it("merges a writer when the project already ignores the runtime directory", () => {
+    initializeRepository(cwd);
+    fs.writeFileSync(path.join(cwd, ".gitignore"), ".cobun/\n");
+    const manager = new WorktreeManager(cwd);
+    const session = manager.createWorktree("ignored-runtime", { snapshotWorkingTree: true });
+    fs.mkdirSync(path.join(session.path, ".cobun"));
+    fs.writeFileSync(path.join(session.path, ".cobun", "state.json"), "private");
+    fs.writeFileSync(path.join(session.path, "work.txt"), "change");
+    expect(manager.mergeAndCleanup(session)).toEqual({ success: true });
+    expect(fs.readFileSync(path.join(cwd, "work.txt"), "utf8")).toBe("change");
+    expect(fs.existsSync(session.path)).toBe(false);
   });
 
   it("excludes .cobun runtime artifacts when committing and merging worktree changes", () => {

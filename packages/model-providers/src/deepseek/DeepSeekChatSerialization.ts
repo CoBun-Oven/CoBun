@@ -39,6 +39,7 @@ export function buildDeepSeekChatMessages(
   isDeepSeekV4: boolean,
   supportsVision = false,
   requestCarriesTools = false,
+  separateReasoning = isDeepSeekV4,
 ): OpenAIRequestMessage[] {
   const messages: OpenAIRequestMessage[] = [];
   for (const message of input.messages) {
@@ -96,7 +97,7 @@ export function buildDeepSeekChatMessages(
         .filter((block) => block.type === "thinking")
         .map((block) => block.text)
         .join(isDeepSeekV4 ? "" : "\n");
-      const content = isDeepSeekV4
+      const content = separateReasoning
         ? text
         : reasoning
         ? `<think>\n${reasoning}\n</think>\n${text}`
@@ -106,7 +107,7 @@ export function buildDeepSeekChatMessages(
         content,
       };
       if (toolCalls.length > 0) assistant.tool_calls = toolCalls;
-      if (isDeepSeekV4 && (requestCarriesTools || toolCalls.length > 0)) {
+      if (separateReasoning && (requestCarriesTools || toolCalls.length > 0)) {
         assistant.reasoning_content = reasoning || "";
       }
       messages.push(assistant);

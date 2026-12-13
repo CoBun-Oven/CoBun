@@ -1,7 +1,12 @@
 import { sanitizeLocalWebUiUrl } from "../../workspace-protocol/ProjectHandoff.js";
 import type { IncomingMessage } from "http";
 import { timingSafeEqual } from "crypto";
-import { redactSecrets, sanitizeExternalErrorMessage } from "@cobun-oven/shared";
+import {
+  BackgroundTaskStatusSchema,
+  redactSecrets,
+  sanitizeExternalErrorMessage,
+} from "@cobun-oven/shared";
+import { isSessionDatabaseBusy, SessionOwnershipError } from "@cobun-oven/session";
 import { z } from "zod";
 import { WebUiRequestError } from "./WebUiErrors.js";
 import { WEB_UI_PROJECT_ERROR_CODES, type WebUiProjectErrorCode } from "./WebUiContracts.js";
@@ -159,20 +164,12 @@ export function sanitizeWebEventPayload(
     case "background_task_completed": {
       const taskId = safeWebText(payload.taskId, 200);
       if (!taskId) return undefined;
-      const status = [
-          "running",
-          "completed",
-          "failed",
-          "killed",
-          "timed_out",
-        ].includes(String(payload.status))
-        ? String(payload.status)
-        : "failed";
+      const status = BackgroundTaskStatusSchema.safeParse(payload.status).data ?? "outcome_unknown";
       return {
         taskId,
         sessionId: safeWebText(payload.sessionId, 200),
         status,
-        durationMs: safeNumber(payload.durationMs),
+        durationMs: typeof payload.durationMs === "number" ? safeNumber(payload.durationMs) : null,
         exitCode: typeof payload.exitCode === "number"
             && Number.isSafeInteger(payload.exitCode)
           ? payload.exitCode
@@ -348,6 +345,10 @@ export function safeWebErrorMessage(error: unknown): string {
       ? confirmation
       : "Invalid request parameters.";
   }
+  if (isSessionDatabaseBusy(error))
+    return "Session storage is busy. Retry the same request shortly.";
+  if (error instanceof SessionOwnershipError)
+    return "This session is open for writing in another CoBun instance. Try again after it releases the session.";
   if (error instanceof WebUiRequestError) {
     switch (error.code) {
       case "invalid_json":
@@ -486,6 +487,8 @@ export function sanitizeBaseUrl(value: unknown): string {
 export function webRequestErrorStatus(error: unknown): number {
   if (error instanceof z.ZodError) return 400;
   if (error instanceof WebUiRequestError) return error.statusCode;
+  if (isSessionDatabaseBusy(error)) return 503;
+  if (error instanceof SessionOwnershipError) return 409;
   return 500;
 }
 
@@ -539,12 +542,22 @@ function safeNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-function safeWebText(value: unknown, maxLength: number): string {
+/** Present a bounded label on one line after removing provider credentials and control characters. */
+export function safeWebLabel(value: string, maxLength: number): string {
+  return redactSecrets(stripAnsi(value))
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
+}
+
+/** Redact text before truncating it for a browser response. */
+export function safeWebText(value: unknown, maxLength: number): string {
   if (typeof value !== "string") return "";
   return redactSecrets(stripAnsi(value)).slice(0, maxLength);
 }
 
-function safeWebToolText(value: string, maxLength: number): string {
+export function safeWebToolText(value: string, maxLength: number): string {
   return safeWebText(value, maxLength)
     .replace(
       /(--(?:api-?key|token|password|secret)(?:=|\s+))(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,

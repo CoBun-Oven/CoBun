@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { globSync, mkdtempSync, rmSync } from "node:fs";
+import { testEnvironment } from "./environment.mjs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { testExcludes } from "./workspace.mjs";
@@ -22,6 +23,8 @@ const files = globSync("**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}", { exc
 if (!files.length) throw new Error("No test files matched the requested paths.");
 const coverage = args.includes("--coverage") ? mkdtempSync(join(tmpdir(), "cobun-v8-")) : undefined;
 try {
+  const env = testEnvironment();
+  if (coverage) env.NODE_V8_COVERAGE = coverage;
   const child = spawnSync(process.execPath, [
     "--experimental-test-module-mocks",
     "--enable-source-maps",
@@ -34,7 +37,7 @@ try {
     ...files,
   ], {
     stdio: "inherit",
-    env: coverage ? { ...process.env, NODE_V8_COVERAGE: coverage } : process.env,
+    env,
   });
   if (child.error) throw child.error;
   process.exitCode = child.status ?? 1;

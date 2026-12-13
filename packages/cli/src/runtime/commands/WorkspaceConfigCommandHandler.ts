@@ -1,4 +1,9 @@
-import { ConfigSchema, type CoBunConfig } from "@cobun-oven/config";
+import {
+  applyPermissionModePreset,
+  validateManagedRuntimeChange,
+  ConfigSchema,
+  type CoBunConfig,
+} from "@cobun-oven/config";
 import { Prompt, type PromptOption } from "@cobun-oven/tui";
 import picocolors from "picocolors";
 import { getNestedProperty, setNestedProperty } from "../ConfigObjectPath.js";
@@ -68,7 +73,27 @@ function validateAndApply(
   const draft = structuredClone(config) as Record<string, unknown>;
   setNestedProperty(draft, key, value);
   const result = ConfigSchema.safeParse(draft);
-  if (!result.success) return result.error.message;
+  if (!result.success) return "Invalid setting value.";
+  const next = result.data;
+  if (key === "permissions.mode") {
+    const preset = applyPermissionModePreset(config, next.permissions.mode);
+    return preset.ok ? null : preset.message ?? "Permission mode is unavailable.";
+  }
+  const forbidden = validateManagedRuntimeChange(config, {
+    requireWriteApproval: next.permissions.requireApprovalForWrite,
+    requireBashApproval: next.permissions.requireApprovalForBash,
+    protectedPaths: next.permissions.protectedPaths,
+    budgetLimit: next.budgetLimit,
+    webSearchEnabled: next.tools.webSearch.enabled,
+    mcpEnabled: next.tools.mcp.enabled,
+    agentMaxIterations: next.agent.maxIterations,
+  });
+  if (forbidden) return forbidden;
+  if (
+    config.managedPolicy
+    && (key === "permissions.protectSecrets" || key === "permissions.blockDangerousCommands")
+    && value === false
+  ) return "Managed protections cannot be disabled here.";
   setNestedProperty(config as unknown as Record<string, unknown>, key, value);
   return null;
 }
@@ -263,6 +288,12 @@ export async function handleWorkspaceConfigCommand(
 
     const key = configArgument.slice(0, equalsIndex).trim();
     const rawValue = configArgument.slice(equalsIndex + 1).trim();
+    if (!configMenuOptions(activeConfig).some(item => item.value === key && key !== "exit")) {
+      printOutput(
+        picocolors.red("Unknown configuration key or setting unavailable through /config."),
+      );
+      return HANDLED_COMMAND;
+    }
     const currentValue = getNestedProperty(activeConfig, key);
     if (currentValue === undefined) {
       printOutput(picocolors.red(`Error: Unknown configuration key "${key}".`));
@@ -291,6 +322,12 @@ export async function handleWorkspaceConfigCommand(
     );
     if (!key || key === "exit") return HANDLED_COMMAND;
 
+    if (!configMenuOptions(activeConfig).some(item => item.value === key && key !== "exit")) {
+      printOutput(
+        picocolors.red("Unknown configuration key or setting unavailable through /config."),
+      );
+      return HANDLED_COMMAND;
+    }
     const currentValue = getNestedProperty(activeConfig, key);
     const nextValue = await promptForValue(key, currentValue, prompt);
     if (nextValue === undefined) continue;

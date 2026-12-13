@@ -68,10 +68,14 @@ describe("DaemonClient", () => {
         observed.push(event.type);
       });
       expect(observed).toEqual(["daemon_task_terminal"]);
-      await client.resumeTask(task.id);
+      await client.resumeTask(task.id, task.attempt);
       expect((await client.getTask(task.id)).state).toBe("queued");
       first.resolve();
       await secondStarted.promise;
+      expect((await client.getTask(task.id)).state).toBe("running");
+      await expect(client.cancelTask(task.id, task.attempt)).rejects.toThrow(
+        /attempt 1.*attempt 2/i,
+      );
       expect((await client.getTask(task.id)).state).toBe("running");
       second.resolve();
       const states: unknown[] = [];
@@ -84,6 +88,55 @@ describe("DaemonClient", () => {
       first.resolve();
       second.resolve();
     }
+  });
+
+  it("records a transient event failure and resumes journal delivery on the next attempt", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-event-failure-"));
+    roots.push(cwd);
+    const store = new DaemonStore(join(cwd, "state"));
+    const append = store.appendEvent.bind(store);
+    let fail = true;
+    store.appendEvent = (...args) => {
+      if (fail) {
+        fail = false;
+        throw Error("temporary write error");
+      }
+      return append(...args);
+    };
+    server = new DaemonServer({
+      store,
+      tokenStore: new DaemonTokenStore(join(cwd, "token")),
+      allowedRoots: [cwd],
+      runner: {
+        async run(_task, emit) {
+          emit("progress");
+          return { state: "completed" };
+        },
+      },
+    });
+    const { port } = await server.start();
+    const client = new DaemonClient({
+      baseUrl: "http://127.0.0.1:" + port,
+      token: server.getToken(),
+    });
+    const task = await client.startTask({
+      cwd,
+      prompt: "test",
+      options: { fullAccess: false, fullAccessConfirmed: false },
+    });
+    await client.followEvents(task.id, () => {});
+    expect(await client.getTask(task.id)).toMatchObject({ state: "failed", eventCount: 1 });
+    expect((await client.readEvents(task.id)).events[0]?.payload).toMatchObject({
+      state: "failed",
+      eventWriteFailed: true,
+    });
+    await client.resumeTask(task.id);
+    const observed: string[] = [];
+    await client.followEvents(task.id, event => {
+      observed.push(event.type);
+    }, { after: 1 });
+    expect(observed).toEqual(["progress", "daemon_task_terminal"]);
+    expect(await client.getTask(task.id)).toMatchObject({ state: "completed", eventCount: 3 });
   });
 
   it("decodes CRLF event boundaries split across network chunks", async () => {
@@ -113,7 +166,8 @@ describe("DaemonClient", () => {
     const client = new DaemonClient({
       baseUrl: "http://localhost:1234",
       token: "x".repeat(64),
-      fetchImpl: async () => new Response(stream),
+      fetchImpl: async () =>
+        new Response(stream, { headers: { "Content-Type": "text/event-stream" } }),
     });
     const received: number[] = [];
     await client.followEvents(id, event => {

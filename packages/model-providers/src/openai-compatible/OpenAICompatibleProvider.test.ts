@@ -35,6 +35,33 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
     global.fetch = originalFetch;
   });
 
+  it("keeps MiniMax tool reasoning separate and uses adaptive thinking", async () => {
+    const provider = new OpenAICompatibleProvider(undefined, "https://api.minimax.io/v1", {
+      id: "oauth-minimax",
+      disablePreheat: true,
+      accessToken: async () => "fixture",
+    });
+    for await (const event of provider.chat({
+      model: "MiniMax-M4",
+      stream: false,
+      thinking: { enabled: true },
+      messages: [{
+        id: "assistant",
+        role: "assistant",
+        createdAt: new Date().toISOString(),
+        content: [
+          { type: "thinking", text: "fixture" },
+          { type: "tool_call", toolCall: { id: "call-1", name: "read_file", arguments: "{}" } },
+        ],
+      }],
+    })) void event;
+    const body = JSON.parse(String(vi.mocked(global.fetch).mock.calls[0][1]?.body));
+    expect(body.thinking).toEqual({ type: "adaptive" });
+    expect(body.reasoning_split).toBe(true);
+    expect(body.messages[0].reasoning_content).toBe("fixture");
+    expect(body.messages[0].content).toBe("");
+  });
+
   it("does not retain abort listeners when a non-stream consumer stops early", async () => {
     const provider = new OpenAICompatibleProvider(
       "test-key",
@@ -622,11 +649,14 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
       events.push(event);
     }
 
-    expect(events[0]).toEqual({
+    const deltas = events.filter(event =>
+      event.type === "text_delta" || event.type === "thinking_delta"
+    );
+    expect(deltas[0]).toEqual({
       type: "thinking_delta",
       text: "hidden reasoning",
     });
-    expect(events[1]).toEqual({ type: "text_delta", text: "final answer" });
+    expect(deltas[1]).toEqual({ type: "text_delta", text: "final answer" });
   });
 
   it("reports requested and gateway-resolved model identity", async () => {
@@ -734,13 +764,14 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
     expect(deltas).toEqual(["a", "b"]);
   });
 
-  it("rejects an oversized unterminated SSE frame", async () => {
+  it("delivers text preceding an oversized unterminated frame in the same network read", async () => {
     const encoder = new TextEncoder();
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       body: new ReadableStream({
         start(controller) {
-          controller.enqueue(encoder.encode("x".repeat(4 * 1024 * 1024 + 1)));
+          const prefix = 'data: {"choices":[{"delta":{"content":"saved"}}]}\n\n';
+          controller.enqueue(encoder.encode(prefix + "x".repeat(4 * 1024 * 1024 + 1)));
           controller.close();
         },
       }),
@@ -751,6 +782,8 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
       { disablePreheat: true, maxRetries: 0 },
     );
     const errors: Error[] = [];
+    const types: string[] = [];
+    let text = "";
 
     for await (const event of provider.chat({
       model: "deepseek-flash",
@@ -764,6 +797,8 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
       ],
       stream: true,
     })) {
+      types.push(event.type);
+      if (event.type === "text_delta") text += event.text;
       if (event.type === "error")
         errors.push(
           event.error instanceof Error
@@ -772,6 +807,9 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
         );
     }
 
+    expect(text).toBe("saved");
+    expect(types.at(-1)).toBe("error");
+    expect(types).not.toContain("done");
     expect(errors.at(-1)?.message).toContain("safe streaming limit");
   });
 
@@ -1274,6 +1312,7 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
     expect(events.some((event) => event.type === "thinking_delta")).toBe(false);
     expect(events).toContainEqual({
       type: "usage",
+      final: true,
       usage: expect.objectContaining({
         cacheReadTokens: 16,
         cacheMissTokens: 4,
@@ -1624,6 +1663,69 @@ describe("OpenAICompatibleProvider adaptive message mapping", () => {
     expect(message).toContain("HTTP 401");
     expect(message).not.toContain(secret);
     expect(message.length).toBeLessThan(1100);
+  });
+
+  it("accepts indexed responses in any order and rejects ambiguous embedding batches", async () => {
+    const provider = new OpenAICompatibleProvider("fixture", "https://gateway.example.com/v1", {
+      disablePreheat: true,
+      maxRetries: 0,
+    });
+    let data: Array<{ index?: number; embedding: number[] }> = [];
+    globalThis.fetch = async () => Response.json({ data });
+    const inputs = ["first", "second"];
+    const a = { index: 0, embedding: [1, 0] };
+    const b = { index: 1, embedding: [0, 1] };
+    data = [b, a];
+    await expect(provider.embed(inputs)).resolves.toEqual([a.embedding, b.embedding]);
+    data = [{ embedding: a.embedding }, { embedding: b.embedding }];
+    await expect(provider.embed(inputs)).resolves.toEqual([a.embedding, b.embedding]);
+    for (const ambiguous of [
+      [a, a],
+      [a, { ...b, index: 4 }],
+      [a],
+      [a, { embedding: b.embedding }],
+      [a, { ...b, embedding: [1] }],
+    ]) {
+      data = ambiguous;
+      await expect(provider.embed(inputs)).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" });
+    }
+  });
+
+  it("cancels an embedding response while its JSON body is stalled", async () => {
+    const provider = new OpenAICompatibleProvider("fixture", "https://gateway.example.com/v1", {
+      disablePreheat: true,
+      maxRetries: 0,
+    });
+    let reading!: () => void;
+    const started = new Promise<void>(resolve => {
+      reading = resolve;
+    });
+    let cancelled = false;
+    const response = new Response(new ReadableStream(
+      {
+        pull() {
+          reading();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    ));
+    let transport: AbortSignal | null | undefined;
+    globalThis.fetch = async (_url, options) => {
+      transport = options?.signal;
+      return response;
+    };
+    const controller = new AbortController();
+    const request = provider.embed(["sample"], { abortSignal: controller.signal });
+    await started;
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: "AbortError" });
+    expect(transport?.aborted).toBe(true);
+    expect(cancelled).toBe(true);
+    expect(response.body?.locked).toBe(false);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 
   it("rejects unsupported official embeddings and clamps FIM output", async () => {

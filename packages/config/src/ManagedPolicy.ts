@@ -343,6 +343,8 @@ export function applyManagedPolicy(
     acpRegistryTrustRoots: policy.acpRegistryTrustRoots,
     windowsSandboxTrustRoots: policy.windowsSandboxTrustRoots,
     maxIterations: policy.maxIterations,
+    maxBudgetUsd: policy.maxBudgetUsd,
+    protectedPaths: policy.protectedPaths,
   };
   return config;
 }
@@ -357,6 +359,9 @@ export function validateManagedRuntimeChange(
     requireWriteApproval?: boolean;
     requireBashApproval?: boolean;
     webSearchEnabled?: boolean;
+    mcpEnabled?: boolean;
+    budgetLimit?: number;
+    protectedPaths?: readonly string[];
     agentMaxIterations?: number;
   },
 ): string | undefined {
@@ -391,6 +396,14 @@ export function validateManagedRuntimeChange(
   if (change.requireBashApproval === false && policy.requireBashApproval) {
     return "Managed policy requires command approval.";
   }
+  if (change.mcpEnabled && policy.disableMcp) return "Managed policy disables MCP.";
+  if (
+    change.budgetLimit !== undefined && policy.maxBudgetUsd !== undefined
+    && change.budgetLimit > policy.maxBudgetUsd
+  ) return "Managed policy limits the spending budget.";
+  const paths = change.protectedPaths;
+  if (paths && policy.protectedPaths?.some(path => !paths.includes(path)))
+    return "Managed policy requires protected paths.";
   if (change.webSearchEnabled && policy.disableWebSearch) {
     return "Managed policy disables web search.";
   }

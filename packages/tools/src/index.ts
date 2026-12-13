@@ -8,6 +8,7 @@ export {
   registerInstalledExtensionTools,
 } from "./defaultRegistry.js";
 export * from "./fs/readFile.js";
+export * from "./fs/fileVersions.js";
 export * from "./fs/writeFile.js";
 export * from "./fs/editFile.js";
 export * from "./fs/applyPatch.js";
@@ -15,6 +16,9 @@ export * from "./fs/listFiles.js";
 export * from "./fs/glob.js";
 export * from "./fs/grep.js";
 export * from "./fs/skillPaths.js";
+export * from "./runtime/toolAvailability.js";
+export * from "./runtime/toolEnvironment.js";
+export { prepareShellCommand } from "./shell/foregroundCommand.js";
 export * from "./shell/bash.js";
 export * from "./shell/commandShell.js";
 export * from "./shell/runTests.js";

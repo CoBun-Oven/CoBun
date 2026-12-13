@@ -19,6 +19,7 @@ interface TaskPlanItemView {
 interface WorkspaceStateLoop {
   getProjectMemory(): { enabled: boolean; entries: MemoryEntry[] };
   addProjectMemory(text: string): MemoryEntry;
+  editProjectMemory(id: string, text: string, expectedText?: string): boolean;
   removeProjectMemory(id: string): boolean;
   clearProjectMemory(): void;
   setProjectMemoryEnabled(enabled: boolean): { enabled: boolean };
@@ -77,7 +78,7 @@ function handleMemory(
 ): void {
   const [action = "list", ...rest] = argument.trim().split(/\s+/);
   const value = rest.join(" ").trim();
-  if (["list", "ls"].includes(action.toLowerCase())) {
+  if (!action || ["list", "ls"].includes(action.toLowerCase())) {
     const memory = loop.getProjectMemory();
     const rows = memory.entries.map(
       (entry, index) => `  ${index + 1}. ${entry.text}`,
@@ -119,6 +120,26 @@ function handleMemory(
     );
     return;
   }
+  if (action === "edit") {
+    const entries = loop.getProjectMemory().entries;
+    const id = resolveItemId(rest[0] ?? "", entries);
+    const text = TextSchema.safeParse(rest.slice(1).join(" "));
+    const entry = entries.find(item => item.id === id);
+    if (!entry || !text.success)
+      return printOutput(picocolors.red(
+        isZh ? "✖ 用法：/memory edit <序号> <内容>" : "✖ Usage: /memory edit <index> <text>",
+      ));
+    const ok = loop.editProjectMemory(entry.id, text.data, entry.text);
+    return printOutput(
+      ok
+        ? picocolors.green(isZh ? "✔ 已更新项目记忆。" : "✔ Project memory updated.")
+        : picocolors.red(
+          isZh
+            ? "✖ 记忆已变化或内容重复，请重新查看列表。"
+            : "✖ Changed or duplicate entry. Review the memory list.",
+        ),
+    );
+  }
   if (["remove", "rm", "delete"].includes(action)) {
     const memory = loop.getProjectMemory();
     const id = resolveItemId(value, memory.entries);
@@ -157,8 +178,8 @@ function handleMemory(
   printOutput(
     picocolors.red(
       isZh
-        ? "✖ 用法：/memory [list|add|remove|clear|on|off]"
-        : "✖ Usage: /memory [list|add|remove|clear|on|off]",
+        ? "✖ 用法：/memory [list|add|edit|remove|clear|on|off]"
+        : "✖ Usage: /memory [list|add|edit|remove|clear|on|off]",
     ),
   );
 }

@@ -1,3 +1,4 @@
+import { WorkspaceCommandFence } from "@cobun-oven/shared";
 import {
   BackgroundTaskRuntime,
   type BackgroundTaskSnapshot,
@@ -10,11 +11,15 @@ export async function executeManagedHookProcess(
   signal?: AbortSignal,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   signal?.throwIfAborted();
-  const runtime = new BackgroundTaskRuntime({ workspaceRoot: request.cwd });
+  const runtime = new BackgroundTaskRuntime({
+    workspaceRoot: request.cwd,
+    workspaceFence: new WorkspaceCommandFence(request.cwd),
+  });
   let task: BackgroundTaskSnapshot | undefined;
   try {
     task = await runtime.startCommand({
       ...request,
+      signal,
       notifyOnCompletion: false,
     });
     while (task.status === "running") {

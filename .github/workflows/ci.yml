@@ -34,11 +34,14 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm verify
-      - if: matrix.node == 24
-        run: pnpm audit:prod && pnpm audit:all
+      - run: pnpm verify:source
+      # Coverage executes the complete test inventory in the same runner.
       - if: matrix.node == 24
         run: pnpm test:coverage:critical
+      - if: matrix.node != 24
+        run: pnpm test
+      - if: matrix.node == 24
+        run: pnpm audit:prod && pnpm audit:all
       - if: matrix.node == 24 || matrix.node == 26
         run: pnpm smoke:cli
       - if: matrix.node == 24 || matrix.node == 26

@@ -8,6 +8,7 @@ import {
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
 import { buildCompactionSummary } from "./ContextWindowManager.js";
+import { eventBus } from "../events/EventBus.js";
 import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
 import { ModelProvider } from "@cobun-oven/model-providers";
 import { createDefaultToolRegistry } from "@cobun-oven/tools";
@@ -98,6 +99,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
         type: "text_delta",
         text: "Response",
       };
+      yield { type: "done" as const };
     });
 
     const mockProvider: ModelProvider = {
@@ -133,6 +135,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
         type: "text_delta",
         text: "Response",
       };
+      yield { type: "done" as const };
     });
 
     const mockProvider: ModelProvider = {
@@ -167,6 +170,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
   it("routes complex direct-mode work to the coder lane even when default equals fast", async () => {
     const chatMock = vi.fn().mockImplementation(async function*() {
       yield { type: "text_delta", text: "Response" };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "deepseek-openai",
@@ -199,6 +203,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
   it("routes each new user turn independently instead of inheriting old complexity", async () => {
     const chatMock = vi.fn().mockImplementation(async function*() {
       yield { type: "text_delta", text: "Response" };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "deepseek-openai",
@@ -233,6 +238,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
   it("keeps an explicit current Flash override and enables high thinking for complex work", async () => {
     const chatMock = vi.fn().mockImplementation(async function*() {
       yield { type: "text_delta", text: "Response" };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "deepseek-openai",
@@ -406,6 +412,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
             arguments: JSON.stringify({ query: "杭州 2026-06-29 天气" }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       if (callCount === 2) {
@@ -417,9 +424,11 @@ describe("AgentLoop Fin Heuristic Routing", () => {
             arguments: JSON.stringify({ query: "杭州 2026-06-29 气温" }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "done" };
+      yield { type: "done" as const };
     });
 
     const mockProvider: ModelProvider = {
@@ -486,7 +495,19 @@ describe("AgentLoop Fin Heuristic Routing", () => {
         maximumConcurrency = Math.max(maximumConcurrency, activeExecutions);
         await new Promise((resolve) => setTimeout(resolve, 25));
         activeExecutions -= 1;
-        return { ok: true, data: input.value, display: input.value };
+        return {
+          ok: true,
+          data: input.value,
+          display: input.value,
+          metadata: {
+            visualAttachments: [{
+              type: "image",
+              mediaType: "image/png",
+              data: "aW1hZ2U=",
+              name: input.value,
+            }],
+          },
+        };
       }),
     });
     const parallelTools = Array.from(
@@ -510,17 +531,19 @@ describe("AgentLoop Fin Heuristic Routing", () => {
             },
           };
         }
+        yield { type: "done" as const };
         return;
       }
       replayedToolResults = input.messages.find(
         (message: any) => message.role === "tool",
       )?.content;
       yield { type: "text_delta", text: "done" };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "openai",
       chat: chatMock,
-      capabilities: capableProviderDefaults(),
+      capabilities: { ...capableProviderDefaults(), vision: true },
     } as any;
 
     const loop = agentLoops.initialize(
@@ -534,6 +557,9 @@ describe("AgentLoop Fin Heuristic Routing", () => {
 
     await loop.run();
 
+    const observation = loop.getHistory().find(m => m.metadata?.kind === "tool_visual_observation");
+    expect(observation?.content.flatMap(block => block.type === "image" ? [block.name] : []))
+      .toEqual(["result-1", "result-2", "result-3", "result-4"]);
     expect(maximumConcurrency).toBe(4);
     for (const tool of parallelTools) {
       expect(tool.execute).toHaveBeenCalledTimes(1);
@@ -557,10 +583,12 @@ describe("AgentLoop Fin Heuristic Routing", () => {
             arguments: '{"path":',
           },
         };
+        yield { type: "done" as const };
         return;
       }
       replayedMessages = input.messages;
       yield { type: "text_delta", text: "recovered" };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "openai",
@@ -598,6 +626,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
         (tool: { name: string }) => tool.name,
       );
       yield { type: "text_delta", text: "safe" };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "openai",
@@ -645,9 +674,11 @@ describe("AgentLoop Fin Heuristic Routing", () => {
             }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "working" };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "openai",
@@ -719,11 +750,13 @@ describe("AgentLoop Fin Heuristic Routing", () => {
             arguments: JSON.stringify({ query: "杭州天气" }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
 
       replayedMessages = input.messages;
       yield { type: "text_delta", text: "done" };
+      yield { type: "done" as const };
     });
 
     const mockProvider: ModelProvider = {
@@ -779,6 +812,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
 
     const chatMock = vi.fn().mockImplementation(async function*() {
       yield { type: "text_delta", text: "done" };
+      yield { type: "done" as const };
     });
 
     const mockProvider: ModelProvider = {
@@ -814,6 +848,108 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     expect(system).not.toContain('<tool_call name="tool_name">');
   });
 
+  it("records one cache observation per settled request and excludes absent or incomplete counters", async () => {
+    let response = 0;
+    const mock: ModelProvider = {
+      id: "fixture-cache",
+      type: "openai-compatible",
+      capabilities: {
+        streaming: true,
+        toolCalls: true,
+        thinking: false,
+        jsonMode: false,
+        vision: false,
+        promptCaching: true,
+      },
+      async *chat() {
+        response++;
+        yield { type: "text_delta", text: "Finished." };
+        if (response === 1) {
+          yield {
+            type: "usage",
+            usage: {
+              inputTokens: 2000,
+              outputTokens: 0,
+              totalTokens: 2000,
+              cacheReadTokens: 0,
+            },
+          };
+          yield {
+            type: "usage",
+            usage: {
+              inputTokens: 2000,
+              outputTokens: 5,
+              totalTokens: 2005,
+              cacheReadTokens: 1800,
+              cacheWriteTokens: 100,
+            },
+            final: true,
+          };
+        } else if (response === 2) {
+          yield {
+            type: "usage",
+            usage: {
+              inputTokens: 2000,
+              outputTokens: 5,
+              totalTokens: 2005,
+            },
+            final: true,
+          };
+        } else {
+          yield {
+            type: "usage",
+            usage: {
+              inputTokens: 2000,
+              outputTokens: 0,
+              totalTokens: 2000,
+              cacheReadTokens: 0,
+              incomplete: true,
+            },
+            final: true,
+          };
+        }
+        yield { type: "done" };
+      },
+    };
+    const loop = agentLoops.initialize(
+      testDir,
+      dummyConfig,
+      mock,
+      "Check the fixture.",
+      dummyInteraction,
+      { disableMcp: true, disableStatusBar: true },
+    );
+    const cacheEvents: unknown[] = [];
+    const unsubscribe = eventBus.subscribeSession(
+      "cache_update",
+      () => loop.getSessionId(),
+      payload => cacheEvents.push(payload),
+    );
+    try {
+      expect((await loop.run()).status).toBe("completed");
+      for (const turn of ["Check it again.", "Finish the fixture."]) {
+        loop.prepareUserTurn(turn);
+        expect((await loop.run()).status).toBe("completed");
+      }
+      expect(cacheEvents).toEqual([expect.objectContaining({
+        inputTokens: 2000,
+        hitTokens: 1800,
+        writeTokens: 100,
+        missTokens: 100,
+        degraded: false,
+      })]);
+      const files = fs.readdirSync(path.join(testDir, ".cobun", "cache-slabs"));
+      const observationCount =
+        files.filter(file => file.endsWith(".json")).flatMap(file =>
+          JSON.parse(fs.readFileSync(path.join(testDir, ".cobun", "cache-slabs", file), "utf8"))
+            .telemetry
+        ).length;
+      expect(observationCount).toBe(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("uses natural request-boundary caching without synthetic primer calls", async () => {
     const chatMock = vi.fn().mockImplementation(async function*() {
       yield { type: "text_delta", text: "Response" };
@@ -827,6 +963,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
           cacheMissTokens: 120,
         },
       };
+      yield { type: "done" as const };
     });
 
     const mockProvider: ModelProvider = {
@@ -882,6 +1019,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
           totalTokens: 125,
         },
       };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "custom",
@@ -922,9 +1060,11 @@ describe("AgentLoop Fin Heuristic Routing", () => {
             arguments: JSON.stringify({ path: target }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "done" };
+      yield { type: "done" as const };
     });
 
     const mockProvider: ModelProvider = {
@@ -983,9 +1123,11 @@ describe("AgentLoop Fin Heuristic Routing", () => {
             arguments: JSON.stringify({ path: target }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "done" };
+      yield { type: "done" as const };
     });
     const mockProvider: ModelProvider = {
       id: "anthropic-compatible",

@@ -19,6 +19,10 @@ describe("WebUI prompt mode preflight", () => {
       useMulti: true,
     });
   });
+  it("never promotes the read-only planning recipe to a writer team", () => {
+    expect(resolveWebUiPromptMode("single", true, true, 0, "Plan")).toEqual({ useMulti: false });
+    expect(resolveWebUiPromptMode("default", false, true, 0, "Task")).toEqual({ useMulti: true });
+  });
   it("rejects empty prompts before running", () => {
     expect(
       resolveWebUiPromptMode("single", false, false, 0, "").error,

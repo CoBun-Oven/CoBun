@@ -1,6 +1,6 @@
 {
   "name": "@cobun-oven/cobun",
-  "version": "4.3.0",
+  "version": "5.0.0",
   "license": "Apache-2.0",
   "description": "Local-first AI coding agent CLI, TUI, Web UI, diagnostics, and LSP runtime",
   "keywords": [
@@ -50,6 +50,7 @@
   },
   "dependencies": {
     "picocolors": "^1.0.1",
+    "jose": "6.3.1",
     "commander": "^15.0.0",
     "yaml": "^2.4.5",
     "zod": "^4.6.6"

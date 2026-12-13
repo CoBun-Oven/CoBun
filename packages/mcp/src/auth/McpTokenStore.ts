@@ -1,6 +1,6 @@
 import { CredentialsManager } from "@cobun-oven/config";
 import { createHash } from "node:crypto";
-import type { McpOAuthTokenStore } from "../StreamableHttpMCPClient.js";
+import type { McpOAuthTokenStore } from "./McpOAuthGrant.js";
 
 function legacyMcpRefreshTokenKey(serverName: string): string {
   const normalized = serverName.replace(/[^A-Za-z0-9_]/g, "_").slice(0, 100);

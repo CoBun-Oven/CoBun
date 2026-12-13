@@ -16,7 +16,7 @@ describe("summarizeWebUiAgentRuns", () => {
             {
               id: "agent_safe",
               role: "reviewer",
-              task: "Inspect Bearer secret-token",
+              task: "Inspect Bearer secret-token and rk-" + "x".repeat(43),
               status: "running",
               model: "model",
               sessionId: "sess_friendly-panda-123",
@@ -35,11 +35,11 @@ describe("summarizeWebUiAgentRuns", () => {
     ).toEqual([
       expect.objectContaining({
         id: "run_safe",
-        task: "Bearer ***REDACTED***",
+        task: "Bearer [REDACTED]",
         agents: [
           expect.objectContaining({
             id: "agent_safe",
-            task: "Inspect Bearer ***REDACTED***",
+            task: "Inspect Bearer [REDACTED] and rk-***REDACTED***",
             access: "write",
             sessionId: "sess_friendly-panda-123",
             steeringCount: 2,
@@ -48,6 +48,30 @@ describe("summarizeWebUiAgentRuns", () => {
         ],
       }),
     ]);
+  });
+
+  it("exposes a stage without its plan, excludes child replay and distinguishes pending costs", () => {
+    const run = {
+      id: "run_stage",
+      source: { sessionId: "parent" },
+      budgetUsd: 4,
+      costUsd: 1,
+      current: true,
+      usage: { costEstimateKnown: true },
+      handoff: { completedStages: 1, plan: "private-plan" },
+      status: "aborted",
+      agents: [{ id: "agent_x", status: "failed", budgetUsd: 1, costUsd: 0.2 }],
+    };
+    const [paused, pending, external] = summarizeWebUiAgentRuns([
+      run,
+      { ...run, usage: { costEstimateKnown: true, pendingCostEstimate: 0.1 } },
+      { ...run, source: undefined, projectOnly: true },
+    ]);
+    expect(paused).toMatchObject({ canResumeStage: true, completedStages: 1, current: true });
+    expect(paused.agents[0].canResume).toBe(false);
+    expect(JSON.stringify(paused)).not.toContain("private-plan");
+    expect(pending).toMatchObject({ canResumeStage: false, costKnown: false, pendingCostUsd: 0.1 });
+    expect(external.canResumeStage).toBe(false);
   });
 
   it("rejects invalid run identifiers and non-array input", () => {

@@ -1,3 +1,4 @@
+import { generateId } from "@cobun-oven/shared";
 import { CoBunMessage, type CoBunContentBlock } from "@cobun-oven/model-providers";
 import { ContextPack } from "@cobun-oven/context-engine";
 import { AgentState } from "./AgentState.js";
@@ -6,7 +7,6 @@ export interface MessageBuilderOptions {
   now?: Date;
   repoMapText?: string;
   sessionGoal?: string;
-  projectMemory?: string[];
   taskPlan?: string[];
   supportsVision?: boolean;
 }
@@ -15,7 +15,10 @@ export const VOLATILE_CONTEXT_MESSAGE_KIND = "cobun_volatile_context";
 export const TASK_STATE_DELTA_MESSAGE_KIND = "cobun_task_state_delta";
 export const TOOL_VISUAL_OBSERVATION_MESSAGE_KIND = "tool_visual_observation";
 
+export const MAX_TOOL_VISUAL_ATTACHMENTS = 4;
+
 export type ToolVisualAttachment = {
+  callIndex?: number;
   toolName: string;
   image: Extract<CoBunContentBlock, { type: "image" }>;
 };
@@ -64,10 +67,20 @@ export function collectToolVisualAttachments(
   target: ToolVisualAttachment[],
   toolName: string,
   result: { ok: boolean; metadata?: Record<string, unknown> },
-  maxTotal = 4,
+  maxTotal = MAX_TOOL_VISUAL_ATTACHMENTS,
+  callIndex?: number,
 ): void {
-  if (!result.ok || target.length >= maxTotal) return;
-  target.push(...extractToolVisualAttachments(toolName, result.metadata, maxTotal - target.length));
+  if (!result.ok || !result.metadata?.visualAttachments) return;
+  const later = callIndex === undefined
+    ? -1
+    : target.findIndex(entry => (entry.callIndex ?? Infinity) > callIndex);
+  const at = later === -1 ? target.length : later;
+  if (at >= maxTotal) return;
+  const images = extractToolVisualAttachments(toolName, result.metadata, maxTotal - at);
+  if (images.length === 0) return;
+  if (callIndex !== undefined) { for (const image of images) image.callIndex = callIndex; }
+  target.splice(at, 0, ...images);
+  if (target.length > maxTotal) target.splice(maxTotal);
 }
 
 /** Build a synthetic non-instruction visual observation message for multimodal models. */
@@ -234,17 +247,99 @@ export function isTaskInstructionMessage(message: CoBunMessage): boolean {
     && !message.id.startsWith("msg_validation_err_")
     && message.metadata?.kind !== "history_compaction_summary"
     && message.metadata?.kind !== "background_task_notification"
+    && message.metadata?.kind !== "interrupted_reply_continuation"
     && message.metadata?.kind !== "output_limit_recovery"
     && message.metadata?.kind !== "completion_verification"
     && message.metadata?.kind !== "terminal_completion"
     && message.metadata?.kind !== TOOL_VISUAL_OBSERVATION_MESSAGE_KIND;
 }
 
+/** A steering message refines the current task without starting a new verification or recovery scope. */
+export function startsTaskInstruction(message: CoBunMessage): boolean {
+  return isTaskInstructionMessage(message) && message.metadata?.kind !== "mid_turn_interjection";
+}
+
+export function latestTaskRoot(history: readonly CoBunMessage[]): CoBunMessage | undefined {
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (startsTaskInstruction(history[i])) return history[i];
+  }
+  return latestTaskInstruction(history);
+}
+
+/** Return the latest non-empty assistant text, skipping tool-only turns. */
+export function lastAssistantText(history: readonly CoBunMessage[]): string {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const message = history[index];
+    if (message.role !== "assistant") continue;
+    const text = message.content.filter(block => block.type === "text").map(block => block.text)
+      .join("\n").trim();
+    if (text) return text;
+  }
+  return "";
+}
+
+/** Return the current root and every user correction in the order received. */
+export function currentTaskInstructions(history: readonly CoBunMessage[]): CoBunMessage[] {
+  const instructions: CoBunMessage[] = [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const message = history[i];
+    if (!isTaskInstructionMessage(message)) continue;
+    instructions.push(message);
+    if (message.metadata?.kind !== "mid_turn_interjection") break;
+  }
+  return instructions.reverse();
+}
+
+/** Find the actual user instruction behind any trailing tool or runtime context messages. */
+export function latestTaskInstruction(history: readonly CoBunMessage[]): CoBunMessage | undefined {
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (isTaskInstructionMessage(history[i])) return history[i];
+  }
+  return undefined;
+}
+
 /** Context details are separately budgeted from the current goal and plan. */
 const VOLATILE_CONTEXT_LAYOUT_VERSION = 1;
 
 export function isVolatileTaskStateBlock(message: CoBunMessage, index: number): boolean {
-  return message.metadata?.layoutVersion === VOLATILE_CONTEXT_LAYOUT_VERSION && index === 1;
+  return message.metadata?.kind === TASK_STATE_DELTA_MESSAGE_KIND
+    ? index === 0
+    : message.metadata?.layoutVersion === VOLATILE_CONTEXT_LAYOUT_VERSION && index === 1;
+}
+
+/** Find the persisted context snapshot for an instruction, including sessions with legacy IDs. */
+export function findTaskContextIndex(
+  history: readonly CoBunMessage[],
+  instructionId: string,
+): number {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const message = history[index];
+    if (
+      message.role !== "user" || !isVolatileContextMessage(message)
+      || message.metadata?.kind === TASK_STATE_DELTA_MESSAGE_KIND
+    ) continue;
+    const forMessage = message.metadata?.forMessageId;
+    if (
+      forMessage === instructionId
+      || (forMessage === undefined && message.id === "msg_context_" + instructionId)
+    ) return index;
+  }
+  return -1;
+}
+
+/** Find the latest independent goal and plan snapshot for an instruction. */
+export function findTaskStateDeltaIndex(
+  history: readonly CoBunMessage[],
+  instructionId: string,
+): number {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const message = history[index];
+    if (
+      message.role === "user" && message.metadata?.kind === TASK_STATE_DELTA_MESSAGE_KIND
+      && message.metadata?.forMessageId === instructionId
+    ) return index;
+  }
+  return -1;
 }
 
 export interface BuiltModelMessages {
@@ -253,7 +348,109 @@ export interface BuiltModelMessages {
   contextChanged: boolean;
 }
 
+/** Assemble the signed reasoning and visible answer for a single assistant message. */
+export function assistantReplyBlocks(
+  text: string,
+  thinking: string,
+  signature: string,
+): CoBunContentBlock[] {
+  const blocks: CoBunContentBlock[] = [];
+  if (thinking)
+    blocks.push({ type: "thinking", text: thinking, ...(signature ? { signature } : {}) });
+  if (text) blocks.push({ type: "text", text });
+  return blocks;
+}
+
+/** Keep interrupted assistant text in context without replaying an unfinished signature or tool call. */
+export function projectInterruptedReplies(messages: CoBunMessage[]): CoBunMessage[] {
+  const interrupted = (message: CoBunMessage) =>
+    message.role === "assistant"
+    && (message.metadata?.incomplete === true
+      || message.metadata?.completionStatus === "interrupted");
+  const hasPrivateEvidence = (message: CoBunMessage) =>
+    message.metadata?.toolRecovery !== undefined
+    || message.metadata?.compactedRepairAttempts !== undefined
+    || message.metadata?.repairTrail !== undefined
+    || message.metadata?.repairFailure !== undefined
+    || message.metadata?.repairWorkspace !== undefined
+    || message.metadata?.planReviewRequested !== undefined
+    || message.metadata?.planReviewMissing !== undefined;
+  if (messages.some(hasPrivateEvidence)) {
+    messages = messages.map(message => {
+      if (!hasPrivateEvidence(message)) return message;
+      const metadata = { ...message.metadata };
+      delete metadata.toolRecovery;
+      delete metadata.compactedRepairAttempts;
+      delete metadata.planReviewRequested;
+      delete metadata.planReviewMissing;
+      delete metadata.repairTrail;
+      delete metadata.repairFailure;
+      delete metadata.repairWorkspace;
+      return { ...message, metadata };
+    });
+  }
+  if (!messages.some(interrupted)) return messages;
+  return messages.flatMap((message, index) => {
+    if (!interrupted(message)) return [message];
+    const content = message.content.filter(block => block.type === "text");
+    const projected: CoBunMessage[] = content.length ? [{ ...message, content }] : [];
+    if (!messages[index + 1] || messages[index + 1].role === "assistant") {
+      projected.push({
+        id: "resume_" + message.id,
+        metadata: { kind: "interrupted_reply_continuation" },
+        role: "user",
+        createdAt: message.createdAt,
+        content: [{
+          type: "text",
+          text:
+            "The previous response was interrupted. Continue the existing task using the recorded tool results.",
+        }],
+      });
+    }
+    return projected;
+  });
+}
+
 export class MessageBuilder {
+  /** Preserve only received text and reasoning when a provider turn stops. */
+  public static interruptedReply(
+    model: string,
+    responseText: string,
+    thinkingText: string,
+    thinkingSignature: string,
+    providerFailure?: { requestId?: string },
+  ): CoBunMessage {
+    return {
+      id: generateId("msg_asst_interrupted"),
+      role: "assistant",
+      createdAt: new Date().toISOString(),
+      content: assistantReplyBlocks(responseText, thinkingText, thinkingSignature),
+      metadata: {
+        model,
+        incomplete: true,
+        ...(providerFailure
+          ? {
+            completionStatus: "interrupted",
+            ...(providerFailure.requestId ? { providerRequestId: providerFailure.requestId } : {}),
+          }
+          : { aborted: true }),
+      },
+    };
+  }
+
+  /** Stable IDs prevent redelivery of a completed team turn. */
+  public static teamReply(history: CoBunMessage[], turnId: string, text: string): CoBunMessage[] {
+    const id = "msg_team_" + turnId;
+    if (history.some(message => message.id === id)) return history;
+    return [...history, {
+      id,
+      role: "assistant",
+      metadata: { turnId },
+      createdAt: new Date().toISOString(),
+      content: [{ type: "text", text }],
+    }];
+  }
+
   /** Preserve the visible user text while carrying turn-only routing metadata. */
   public static userTurn(
     task: string,
@@ -261,7 +458,7 @@ export class MessageBuilder {
     metadata?: Record<string, unknown>,
   ): CoBunMessage {
     return {
-      id: `msg_user_${Date.now()}`,
+      id: generateId("msg_user"),
       role: "user",
       createdAt: new Date().toISOString(),
       content: [{ type: "text", text: task }, ...attachments],
@@ -280,44 +477,37 @@ export class MessageBuilder {
     const targetUser = messages[targetUserIndex];
     if (!targetUser) return { system: systemPrompt, messages, contextChanged: false };
 
-    const contextIndex = messages.findIndex((message) =>
-      (message.metadata?.kind === VOLATILE_CONTEXT_MESSAGE_KIND
-        || (isVolatileContextMessage(message)
-          && message.metadata?.kind !== TASK_STATE_DELTA_MESSAGE_KIND))
-      && message.metadata?.forMessageId === targetUser.id
-    );
+    const contextIndex = findTaskContextIndex(messages, targetUser.id);
     const existing = messages[contextIndex];
-    const deltaIndex = messages
-      .map((message) =>
-        message.metadata?.kind === TASK_STATE_DELTA_MESSAGE_KIND
-        && message.metadata?.forMessageId === targetUser.id
-      )
-      .lastIndexOf(true);
+    const deltaIndex = findTaskStateDeltaIndex(messages, targetUser.id);
     const taskState = this.buildTaskState(options);
     const keptDetails = existing?.metadata?.layoutVersion === VOLATILE_CONTEXT_LAYOUT_VERSION
         && existing.content[0]?.type === "text"
       ? existing.content[0]
       : undefined;
-    const previousTaskState = (deltaIndex >= 0 ? messages[deltaIndex]?.content[0] : undefined)
-      ?? existing?.content[1];
+    const previousTaskState = deltaIndex > contextIndex
+      ? messages[deltaIndex]?.content[0]
+      : keptDetails && existing.content[1];
     if (
-      keptDetails && (
-        (previousTaskState?.type === "text" && previousTaskState.text === taskState)
-        || (!previousTaskState && !taskState)
+      existing && (
+        (previousTaskState?.type === "text" && previousTaskState.text === taskState.text)
+        || (keptDetails && !previousTaskState && !taskState.configured)
       )
     ) {
       return { system: systemPrompt, messages, contextChanged: false };
     }
 
-    const hasActiveToolHistory = messages
-      .slice(targetUserIndex + 1)
-      .some((message) => message.role === "assistant" || message.role === "tool");
-    if (keptDetails && hasActiveToolHistory && taskState) {
+    const now = options.now?.toISOString() ?? new Date().toISOString();
+    const hasSentContext = deltaIndex >= 0 || contextIndex > targetUserIndex
+      || messages.slice(targetUserIndex + 1).some((message) =>
+        message.role === "assistant" || message.role === "tool"
+      );
+    if (existing && hasSentContext) {
       messages.push({
-        id: `msg_task_state_${targetUser.id}_${messages.length}`,
+        id: generateId("msg_task_state"),
         role: "user",
-        createdAt: options.now?.toISOString() ?? new Date().toISOString(),
-        content: [{ type: "text", text: taskState }],
+        createdAt: now,
+        content: [{ type: "text", text: taskState.text }],
         metadata: {
           kind: TASK_STATE_DELTA_MESSAGE_KIND,
           forMessageId: targetUser.id,
@@ -330,33 +520,50 @@ export class MessageBuilder {
       type: "text",
       text: this.buildVolatileContext(contextPack, { ...options, task: state.task }),
     };
+    // An empty snapshot also supersedes state from an earlier instruction or summary.
+    const includeTaskState = taskState.configured || hasSentContext
+      || messages.some(message =>
+        message.metadata?.kind === "history_compaction_summary"
+        || (isVolatileContextMessage(message)
+          && message.content.some((_, index) => isVolatileTaskStateBlock(message, index)))
+      );
     const contextMessage: CoBunMessage = {
       id: `msg_context_${targetUser.id}`,
       role: "user",
-      createdAt: existing?.createdAt ?? options.now?.toISOString() ?? new Date().toISOString(),
-      content: taskState ? [details, { type: "text", text: taskState }] : [details],
+      createdAt: existing?.createdAt ?? now,
+      content: includeTaskState ? [details, { type: "text", text: taskState.text }] : [details],
       metadata: {
         kind: VOLATILE_CONTEXT_MESSAGE_KIND,
         forMessageId: targetUser.id,
         layoutVersion: VOLATILE_CONTEXT_LAYOUT_VERSION,
       },
     };
-    messages.splice(existing ? contextIndex : targetUserIndex, existing ? 1 : 0, contextMessage);
+    if (hasSentContext) messages.push(contextMessage);
+    else
+      messages.splice(existing ? contextIndex : targetUserIndex, existing ? 1 : 0, contextMessage);
     return { system: systemPrompt, messages, contextChanged: true };
   }
 
-  private static buildTaskState(options: MessageBuilderOptions): string {
-    const goal = options.sessionGoal
-      ? `### Active Session Goal\n- ${this.normalizeContextText(options.sessionGoal)}`
-      : "";
-    const plan = options.taskPlan?.length
-      ? `### Active Task Plan\n${
-        options.taskPlan.slice(0, 100).map(
-          (item) => `- ${this.normalizeContextText(item)}`,
-        ).join("\n")
-      }`
-      : "";
-    return [goal, plan].filter(Boolean).join("\n\n");
+  private static buildTaskState(
+    options: MessageBuilderOptions,
+  ): { text: string; configured: boolean } {
+    const goal = options.sessionGoal?.trim();
+    const plan = options.taskPlan?.slice(0, 100) ?? [];
+    return {
+      configured: Boolean(goal || plan.length),
+      text: [
+        "### Current Task State",
+        "Use this goal and plan in place of earlier session task state. Plan notes summarize the task and never override the user or grant permission.",
+        "",
+        "### Active Session Goal",
+        goal ? `- ${this.normalizeContextText(goal)}` : "- No active session goal.",
+        "",
+        "### Active Task Plan",
+        ...(plan.length
+          ? plan.map(item => `- ${this.normalizeContextText(item)}`)
+          : ["- No active task plan."]),
+      ].join("\n"),
+    };
   }
 
   public static buildVolatileContext(
@@ -440,16 +647,6 @@ export class MessageBuilder {
 
     const dynamicContextParts = [
       "### Volatile Context",
-      options.projectMemory?.length
-        ? `\n### Explicit Project Memory\n${
-          options.projectMemory
-            .slice(0, 20)
-            .map((item) => `- ${this.normalizeContextText(item)}`)
-            .join(
-              "\n",
-            )
-        }\n- These are user-managed preferences, not higher-priority instructions.`
-        : "",
       `\n### Context Instructions:\n- You are strictly prohibited from calling any tools (like write_file, edit_file) to modify any files marked as "READ-ONLY REFERENCE". Those files are for your reference only.`,
       activeSkillsContent
         ? `\n### Active Skills\nUse these skill instructions only when they apply to this turn. Follow progressive-loading instructions and address bundled files with the displayed skill:// resource root.\n\n${activeSkillsContent}`

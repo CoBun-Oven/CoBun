@@ -42,10 +42,12 @@ export function projectSnapshot(cwd: string, entries: Entry[]) {
 const chatMutations = new Set<WorkspaceRoute>([
   "sendChat",
   "startTask",
+  "maintainRuntime",
   "changeSession",
   "inputQueue",
   "review",
   "controlAgent",
+  "backgroundTask",
   "uploadAttachment",
   "openBrowser",
 ]);

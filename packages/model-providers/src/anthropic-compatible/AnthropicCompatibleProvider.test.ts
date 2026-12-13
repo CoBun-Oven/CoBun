@@ -32,6 +32,60 @@ describe("AnthropicCompatibleProvider", () => {
     global.fetch = originalFetch;
   });
 
+  it("emits only a settled Messages tool batch across multiline frames, duplicate IDs and disconnects", async () => {
+    const provider = new AnthropicCompatibleProvider("fixture", "https://anthropic.example.com", {
+      disablePreheat: true,
+      maxRetries: 0,
+    });
+    const tool = (index: number, id: string) =>
+      [
+        {
+          type: "content_block_start",
+          index,
+          content_block: { type: "tool_use", id, name: "lookup", input: {} },
+        },
+        { type: "content_block_stop", index },
+      ].map(frame => "data: " + JSON.stringify(frame) + "\r\r").join("");
+    for (const mode of ["complete", "duplicate", "truncated", "after stop reason"]) {
+      const wire = tool(0, "first") + (mode === "duplicate" ? tool(1, "first") : "")
+        + 'data: {"type":"message_delta",\rdata: "delta":{"stop_reason":"tool_use"}}\r'
+        + (mode === "truncated" ? "" : "\r")
+        + (mode === "after stop reason" ? tool(1, "before-message-stop") : "")
+        + (mode === "truncated" ? "" : 'data: {"type":"message_stop"}\r\r' + tool(2, "late"));
+      global.fetch = vi.fn().mockResolvedValue(new Response(wire));
+      const events = [];
+      for await (
+        const event of provider.chat({ model: "compatible-model", messages: [], stream: true })
+      ) events.push(event);
+      expect(events.filter(e => e.type === "tool_call").map(e => e.toolCall.id)).toEqual(
+        mode === "complete" ? ["first"] : [],
+      );
+      expect(events.at(-1)?.type).toBe(mode === "complete" ? "done" : "error");
+    }
+  });
+
+  it("keeps provisional usage and ignores an unterminated final delta", async () => {
+    global.fetch = vi.fn().mockResolvedValue(new Response([
+      'data: {"type":"message_start","message":{"usage":{"input_tokens":40,"cache_read_input_tokens":10,"output_tokens":1}}}',
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call","name":"read_file","input":{}}}',
+      'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":30}}',
+    ].join("\n\n")));
+    const provider = new AnthropicCompatibleProvider("fixture", "https://anthropic.example.com", {
+      disablePreheat: true,
+      maxRetries: 0,
+    });
+    const events = [];
+    for await (
+      const event of provider.chat({ model: "compatible-model", stream: true, messages: [] })
+    )
+      events.push(event);
+    expect(events.map(event => event.type)).toEqual(["usage", "error"]);
+    expect(events[0]).toMatchObject({
+      final: true,
+      usage: { inputTokens: 50, outputTokens: 1, incomplete: true },
+    });
+  });
+
   it("does not retain abort listeners when a non-stream consumer stops early", async () => {
     const provider = new AnthropicCompatibleProvider(
       "test-key",
@@ -300,12 +354,16 @@ describe("AnthropicCompatibleProvider", () => {
       events.push(event);
     }
 
-    expect(events[0]).toEqual({
+    const deltas = events.filter(event =>
+      event.type === "text_delta" || event.type === "thinking_delta"
+    );
+    expect(deltas[0]).toEqual({
       type: "thinking_delta",
       text: "reasoning",
       signature: "sig",
+      blockIndex: 0,
     });
-    expect(events[1]).toEqual({ type: "text_delta", text: "answer" });
+    expect(deltas[1]).toEqual({ type: "text_delta", text: "answer", blockIndex: 1 });
   });
 
   it("splits CoBun volatile context into separate Anthropic cache blocks", async () => {
@@ -455,7 +513,7 @@ describe("AnthropicCompatibleProvider", () => {
           index: 0,
           delta: { type: "text_delta", text: "x".repeat(1024 * 1024) },
         })
-      }\n`,
+      }\n\n`,
     );
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -529,6 +587,7 @@ describe("AnthropicCompatibleProvider", () => {
                 "",
                 'data: {"type":"message_stop"}',
                 "",
+                "",
               ].join("\n"),
             ),
           );
@@ -563,9 +622,10 @@ describe("AnthropicCompatibleProvider", () => {
         .filter((event) => event.type === "thinking_delta")
         .map((event: any) => event.signature)
         .filter(Boolean),
-    ).toEqual(["sig-", "part"]);
+    ).toEqual(["sig-part"]);
     expect(events).toContainEqual({
       type: "tool_call",
+      blockIndex: 1,
       toolCall: {
         id: "call-1",
         name: "read_file",

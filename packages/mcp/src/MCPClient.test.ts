@@ -598,6 +598,70 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     }
   });
 
+  it("cancels a pending host interaction and waits for stdio exit on every stop", async () => {
+    const server = `
+      const readline = require("node:readline");
+      const send = (msg) => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}));
+      let lateResponses = 0;
+      readline.createInterface({input:process.stdin}).on("close", () => {
+        setTimeout(() => process.exit(0), 100);
+      }).on("line", line => {
+        const msg = JSON.parse(line);
+        if (msg.method === "initialize") send({id:msg.id,result:{protocolVersion:"2025-11-25",capabilities:{tools:{}}}});
+        if (msg.method === "tools/list") send({id:msg.id,result:{tools:[]}});
+        if (msg.method === "tools/call") {
+          if (msg.params.name === "begin") send({id:"interaction",method:"roots/list",params:{}});
+          send({id:msg.id,result:{content:[{type:"text",text:String(lateResponses)}]}});
+        }
+        if (msg.id === "interaction") lateResponses++;
+      });
+    `;
+    let observed!: AbortSignal, finish!: () => void;
+    const pending = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const client = new MCPClient(
+      "lifecycle",
+      process.execPath,
+      ["-e", server],
+      {},
+      [],
+      undefined,
+      undefined,
+      {
+        async onRootsList(_request, signal) {
+          observed = signal!;
+          await pending;
+          return { roots: [] };
+        },
+      },
+    );
+    try {
+      await client.start();
+      await client.callTool("begin", {});
+      let closed = false;
+      const closing = client.stop().then(() => {
+        closed = true;
+      });
+      await client.stop();
+      expect(closed).toBe(true);
+      expect(observed.aborted).toBe(true);
+      await closing;
+      await client.start();
+      finish();
+      await new Promise(resolve => setImmediate(resolve));
+      const reply = await client.callTool("count", {});
+      expect(reply.content[0].text).toBe("0");
+      const reconnect = expect(client.reconnect()).rejects.toThrow(/cancelled by shutdown/);
+      await client.stop();
+      await reconnect;
+      expect(client.getRuntimeHealth().connected).toBe(false);
+    } finally {
+      finish();
+      await client.stop();
+    }
+  });
+
   it("answers server-initiated elicitation through an explicit host handler", async () => {
     const interactionServerPath = path.join(
       process.cwd(),

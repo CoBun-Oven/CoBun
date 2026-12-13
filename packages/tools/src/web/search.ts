@@ -1224,6 +1224,7 @@ export class WebSearchTool implements CoBunTool<WebSearchInput, string> {
       ok: false,
       error: "Web search was cancelled.",
       failure: { code: "cancelled", message: "Web search was cancelled.", retryable: false },
+      ...(deepseek ? { metadata: { externalUsageUnknown: false } } : {}),
     });
     if (task && context.abortSignal?.aborted) return cancelled();
     if (!task || (provider === "auto" && this.isWeatherQuery(input.query))) {

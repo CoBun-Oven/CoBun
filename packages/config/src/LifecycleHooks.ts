@@ -1,3 +1,4 @@
+import { ExtensionIntegritySchema } from "./extensions/ExtensionIntegrity.js";
 import { z } from "zod";
 
 export const COBUN_LIFECYCLE_HOOK_EVENTS = [
@@ -35,9 +36,12 @@ export const LifecycleHookCommandSchema = z.object({
     .object({
       id: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,127}$/),
       root: z.string().trim().min(1).max(4096),
+      integrity: ExtensionIntegritySchema.optional(),
     })
     .optional(),
 });
+
+export type LifecycleHookCommand = z.infer<typeof LifecycleHookCommandSchema>;
 
 /** Shared lifecycle contract used by project config and Agent Profiles. */
 export const LifecycleHooksSchema = z

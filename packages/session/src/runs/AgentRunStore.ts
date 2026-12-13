@@ -1,13 +1,18 @@
+import { createHash } from "node:crypto";
 import { dataPath, DATA_DIRECTORY_NAME } from "@cobun-oven/shared";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, unlinkSync } from "fs";
+import { isDeepStrictEqual } from "node:util";
 import { basename, join, resolve } from "path";
 import { z } from "zod";
 import {
   generateId,
+  redactSecrets,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
 } from "@cobun-oven/shared";
+import { AgentRunIndex, type RunSelection } from "./AgentRunIndex.js";
+import { TurnIdSchema } from "./TurnReceiptStore.js";
 import { SessionIdSchema, SessionUsageSchema } from "../types.js";
 import {
   AGENT_RUN_STATUS_VALUES,
@@ -40,6 +45,26 @@ const AgentRunOwnerSchema = z.object({
   expiresAt: z.string().datetime(),
 });
 
+const GitCommit = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+const ManagedWorkspace = z.strictObject({
+  id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),
+  branch: z.string().regex(/^cobun-wt-[a-zA-Z0-9_-]{1,80}$/),
+  head: GitCommit,
+});
+
+/** Durable boundary between completed writer stages and undispatched work. */
+const HandoffSchema = z.strictObject({
+  completedStages: z.number().int().min(1).max(4),
+  plan: z.string().min(1).max(320_000),
+  workspace: ManagedWorkspace,
+  baseCommit: GitCommit,
+  baselineCommit: GitCommit.optional(),
+  destinationRef: z.string().min(1).max(1024).regex(/^(?:HEAD|refs\/heads\/[^\0\r\n]+)$/),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+export type AgentStageHandoff = z.infer<typeof HandoffSchema>;
+
 export const DurableAgentStateSchema = z.object({
   id: AgentIdSchema,
   role: z.string().min(1).max(80),
@@ -47,6 +72,8 @@ export const DurableAgentStateSchema = z.object({
   status: z.enum(AGENT_STATUS_VALUES),
   model: z.string().min(1).max(200),
   sessionId: SessionIdSchema.optional(),
+  workspace: z.union([z.literal("main"), ManagedWorkspace]).optional(),
+  allowedTools: z.array(z.string().min(1).max(128)).max(128).optional(),
   budgetUsd: z.number().finite().nonnegative(),
   costUsd: z.number().finite().nonnegative().prefault(0),
   access: z.object({
@@ -80,11 +107,50 @@ export const AgentRunSchema = z.object({
   ownerPid: z.number().int().positive().optional(),
   agents: z.array(DurableAgentStateSchema).max(128),
   usage: SessionUsageSchema.optional(),
+  assignments: z.array(
+    z.strictObject({
+      id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+      text: z.string().max(600),
+    }),
+  ).max(4).optional(),
+  handoff: HandoffSchema.optional(),
+  reviewPending: z.literal(true).optional(),
+  source: z.strictObject({
+    sessionId: SessionIdSchema,
+    turnId: TurnIdSchema,
+    title: z.string().max(300).optional(),
+  }).optional(),
 });
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
 
+/** Bind a recovery request to the exact persisted state presented to the operator. */
+export function agentRunRevision(run: AgentRun): string {
+  return createHash("sha256").update(JSON.stringify(run)).digest("hex");
+}
+
+/** Shared static eligibility checks. Ownership, checkout and child accounting are checked on claim. */
+export function agentRecoveryBlocker(
+  run: AgentRun,
+  agent: DurableAgentState,
+  limit = run.budgetUsd,
+) {
+  if (run.status === "running" || run.status === "completed" || run.handoff) return "run";
+  if (agent.status !== "failed" && agent.status !== "aborted") return "status";
+  if (!agent.sessionId) return "session";
+  if (
+    run.usage?.costEstimateKnown === false || run.usage?.pendingCostEstimate
+    || (!run.usage && (run.agents.length > 1 || run.costUsd > 0))
+  ) return "charges";
+  if (
+    run.costUsd >= Math.min(limit, run.budgetUsd)
+    || agent.costUsd >= Math.min(limit, agent.budgetUsd)
+  ) return "budget";
+  if (!agent.workspace && agent.access.mode === "write") return "workspace";
+}
+
 export interface CreateAgentRunInput {
+  source?: AgentRun["source"];
   task: string;
   budgetUsd: number;
 }
@@ -95,6 +161,8 @@ export interface AddAgentInput {
   model: string;
   budgetUsd: number;
   access: DurableAgentState["access"];
+  workspace?: DurableAgentState["workspace"];
+  allowedTools?: string[];
 }
 
 export interface AgentRunStoreOptions {
@@ -113,6 +181,7 @@ export interface AgentRunStoreOptions {
  */
 export class AgentRunStore {
   private readonly directory: string;
+  private readonly index = new AgentRunIndex();
   private readonly now: () => Date;
   private readonly ownerPid: number;
   private readonly ownerInstanceId: string;
@@ -151,7 +220,8 @@ export class AgentRunStore {
     const run = AgentRunSchema.parse({
       schemaVersion: 1,
       id: generateId("run"),
-      task: input.task,
+      task: redactSecrets(input.task),
+      source: input.source,
       status: "running",
       budgetUsd: input.budgetUsd,
       costUsd: 0,
@@ -172,6 +242,7 @@ export class AgentRunStore {
       const agent = DurableAgentStateSchema.parse({
         id: generateId("agent"),
         ...input,
+        task: redactSecrets(input.task),
         status: "pending",
         costUsd: 0,
       });
@@ -211,7 +282,11 @@ export class AgentRunStore {
         if (patch.status !== undefined) {
           assertAgentTransition(agent.status, patch.status);
         }
-        updated = DurableAgentStateSchema.parse({ ...agent, ...patch });
+        updated = DurableAgentStateSchema.parse({
+          ...agent,
+          ...patch,
+          ...(patch.error ? { error: redactSecrets(patch.error).slice(0, 4000) } : {}),
+        });
         return updated;
       });
       if (!updated) throw new Error(`Agent not found: ${agentId}`);
@@ -224,6 +299,22 @@ export class AgentRunStore {
         agents,
       });
       return updated;
+    });
+  }
+
+  /** Store only short assignment descriptions for progress, never executable instructions. */
+  public recordAssignments(runId: string, assignments: NonNullable<AgentRun["assignments"]>): void {
+    this.withRunLock(runId, () => {
+      const run = this.requireRun(runId);
+      this.assertWritableRun(run);
+      this.write({
+        ...run,
+        assignments: assignments.map(({ id, text }) => ({
+          id,
+          text: redactSecrets(text).slice(0, 600),
+        })),
+        updatedAt: this.now().toISOString(),
+      });
     });
   }
 
@@ -282,6 +373,7 @@ export class AgentRunStore {
   public finishRun(
     runId: string,
     status: Exclude<AgentRunStatus, "running">,
+    options?: { reviewPending: boolean },
   ): AgentRun {
     return this.withRunLock(runId, () => {
       const run = this.requireRun(runId);
@@ -291,12 +383,30 @@ export class AgentRunStore {
       }
       assertAgentRunTransition(run.status, status);
       this.assertWritableRun(run);
+      const endedAt = this.now().toISOString();
+      if (status === "completed" && run.handoff) throw Error("A staged run still needs review.");
+      const agents = run.agents.map(agent => {
+        if (agent.status !== "pending" && agent.status !== "running") return agent;
+        if (status === "completed") throw Error("Cannot complete a run with unfinished agents.");
+        const terminal = agent.status === "pending" ? "blocked" : "aborted";
+        assertAgentTransition(agent.status, terminal);
+        return {
+          ...agent,
+          status: terminal,
+          endedAt,
+          error: agent.status === "pending"
+            ? "Parent run ended before dispatch."
+            : "Parent run ended before the child reported its result. Inspect the child session before retrying.",
+        };
+      });
       const updated = AgentRunSchema.parse({
         ...run,
         status,
+        agents,
+        ...(options?.reviewPending && status === "failed" ? { reviewPending: true } : {}),
         costUsd: run.usage?.totalCostEstimate
           ?? run.agents.reduce((sum, agent) => sum + agent.costUsd, 0),
-        updatedAt: this.now().toISOString(),
+        updatedAt: endedAt,
         owner: this.createOwnerLease(),
       });
       this.write(updated);
@@ -308,12 +418,13 @@ export class AgentRunStore {
    * Convert records owned by dead processes into explicit recoverable states.
    * A live CoBun process is never interrupted merely because another UI polls.
    */
-  public recoverInterruptedRuns(): number {
+  public recoverInterruptedRuns(runId?: string): number {
     this.assertInitialized();
     let recovered = 0;
     const now = this.now().toISOString();
-    for (const snapshot of this.readRuns()) {
-      if (snapshot.status !== "running") continue;
+    const snapshots = runId === undefined ? this.indexedRuns() : [this.getRun(runId)];
+    for (const snapshot of snapshots) {
+      if (snapshot?.status !== "running") continue;
       const didRecover = this.withRunLock(snapshot.id, () => {
         const run = this.requireRun(snapshot.id);
         if (run.status !== "running" || this.hasActiveOwner(run)) return false;
@@ -351,13 +462,64 @@ export class AgentRunStore {
     return recovered;
   }
 
+  /** Seal after integration or invalidate synchronously before the next side effect. */
+  public setHandoff(runId: string, handoff?: AgentStageHandoff): void {
+    this.withRunLock(runId, () => {
+      const run = this.requireRun(runId);
+      this.assertWritableRun(run);
+      if (handoff) {
+        assertSettled(run);
+        if (run.handoff || redactSecrets(handoff.plan) !== handoff.plan)
+          throw Error("Cannot save a duplicate or sensitive handoff.");
+      }
+      this.write({
+        ...run,
+        handoff,
+        owner: this.createOwnerLease(),
+        updatedAt: this.now().toISOString(),
+      });
+    });
+  }
+
+  /** Acquire exactly the snapshot the caller validated. Retain it until dispatch starts. */
+  public claimHandoff(snapshot: AgentRun): AgentRun {
+    return this.withRunLock(snapshot.id, () => {
+      const run = this.requireRun(snapshot.id);
+      if (
+        !run.handoff || !["aborted", "failed"].includes(run.status)
+        || !isDeepStrictEqual(run, snapshot)
+      )
+        throw Error("The stage handoff is stale or already claimed.");
+      assertSettled(run);
+      const next = AgentRunSchema.parse({
+        ...run,
+        status: "running",
+        ownerPid: this.ownerPid,
+        owner: this.createOwnerLease(),
+        updatedAt: this.now().toISOString(),
+      });
+      this.write(next);
+      return next;
+    });
+  }
+
   /** Reopen one persisted child session under the current CoBun process. */
-  public resumeAgent(runId: string, agentId: string): DurableAgentState {
+  public resumeAgent(
+    runId: string,
+    agentId: string,
+    parentSessionId?: string,
+    expectedRevision?: string,
+    limit?: number,
+  ): DurableAgentState {
     this.assertInitialized();
     AgentIdSchema.parse(agentId);
     return this.withRunLock(runId, () => {
       const run = this.requireRun(runId);
       const target = run.agents.find((agent) => agent.id === agentId);
+      if (parentSessionId && run.source && run.source.sessionId !== parentSessionId)
+        throw Error("This agent belongs to another session.");
+      if (expectedRevision && agentRunRevision(run) !== expectedRevision)
+        throw Error("This recovery request is stale. Refresh the task list.");
       if (!target) throw new Error(`Agent not found: ${agentId}`);
       if (!target.sessionId) {
         throw new Error(`Agent ${agentId} has no persisted child session.`);
@@ -365,9 +527,16 @@ export class AgentRunStore {
       if (run.status === "running" && this.hasActiveOwner(run)) {
         throw new Error(`Agent run ${runId} is still owned by a live process.`);
       }
-      if (target.status === "completed") {
-        throw new Error(`Agent ${agentId} already completed successfully.`);
-      }
+      if (run.status === "completed") throw Error("A completed run cannot be reopened.");
+      if (run.status === "running") throw Error("Recover interrupted agents before resuming.");
+      const blocked = agentRecoveryBlocker(run, target, limit);
+      if (blocked === "charges")
+        throw Error("Run charges are unsettled. Reconcile the budget before resuming.");
+      if (blocked === "budget") throw Error("No remaining run or agent budget.");
+      if (blocked === "run") throw Error("Resume the staged run as a whole.");
+      if (blocked === "status") throw Error("Only failed or aborted agents can be resumed.");
+      if (blocked === "workspace")
+        throw Error("Cannot verify the original writer workspace. Inspect the saved session.");
       const now = this.now().toISOString();
       const resumed = DurableAgentStateSchema.parse({
         ...target,
@@ -379,6 +548,7 @@ export class AgentRunStore {
       this.write({
         ...run,
         status: "running",
+        reviewPending: undefined,
         owner: this.createOwnerLease(now),
         ownerPid: this.ownerPid,
         updatedAt: now,
@@ -444,27 +614,52 @@ export class AgentRunStore {
     return this.read(file);
   }
 
-  public listRuns(limit = 20): AgentRun[] {
-    return this.readRuns().slice(0, Math.max(1, Math.min(100, limit)));
+  /** Retain only the requested recent records even when the workspace has years of history. */
+  public listRuns(limit = 20, include?: (run: AgentRun) => boolean): AgentRun[] {
+    const count = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.floor(limit))) : 20;
+    const recent: AgentRun[] = [];
+    for (const run of this.readRuns()) {
+      if (include && !include(run)) continue;
+      let low = 0, high = recent.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (recent[middle].updatedAt >= run.updatedAt) low = middle + 1;
+        else high = middle;
+      }
+      if (low >= count) continue;
+      recent.splice(low, 0, run);
+      if (recent.length > count) recent.pop();
+    }
+    return recent;
   }
 
-  private readRuns(): AgentRun[] {
-    if (!existsSync(this.directory)) return [];
+  /** Select recent session work before project-only legacy runs, reading fresh records for display. */
+  public listSessionRuns(selection: RunSelection, limit = 12): AgentRun[] {
+    const count = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.floor(limit))) : 12;
+    return this.index.recent(this.indexedRuns(), selection, count, id => this.getRun(id));
+  }
+
+  private indexedRuns() {
+    return this.index.scan(this.runFiles(), file => this.read(resolveSafePath(this.cwd, file)));
+  }
+
+  private *runFiles(): Generator<string> {
+    if (!existsSync(this.directory)) return;
     this.assertRunDirectorySafe();
-    return readdirSync(this.directory)
-      .filter((name) => /^run_[a-z0-9-]+\.json$/.test(name))
-      .flatMap((name) => {
-        try {
-          return [
-            this.read(
-              resolveSafePath(this.cwd, join(DATA_DIRECTORY_NAME, "agent-runs", name)),
-            ),
-          ];
-        } catch {
-          return [];
-        }
-      })
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+    for (const name of readdirSync(this.directory)) {
+      if (!/^run_[a-z0-9-]+\.json$/.test(name)) continue;
+      yield resolve(this.directory, name);
+    }
+  }
+
+  private *readRuns(): Generator<AgentRun> {
+    for (const file of this.runFiles()) {
+      try {
+        yield this.read(resolveSafePath(this.cwd, file));
+      } catch {
+        // A corrupt record cannot hide other runs. Direct inspection still reports its error.
+      }
+    }
   }
 
   private requireRun(runId: string): AgentRun {
@@ -480,7 +675,9 @@ export class AgentRunStore {
       if (raw === undefined) {
         throw new Error("Agent run file is missing.");
       }
-      return AgentRunSchema.parse(JSON.parse(raw));
+      const run = AgentRunSchema.parse(JSON.parse(raw));
+      if (basename(file) !== run.id + ".json") throw Error("Agent run identity mismatch.");
+      return run;
     } catch (error: unknown) {
       throw new Error(
         `Invalid agent run ${basename(file)}: ${
@@ -605,6 +802,15 @@ export class AgentRunStore {
       throw new Error(`Agent run ${run.id} is owned by another process.`);
     }
   }
+}
+
+function assertSettled(run: AgentRun): void {
+  if (
+    !run.usage?.costEstimateKnown || run.usage.pendingCostEstimate
+    || run.costUsd !== run.usage.totalCostEstimate || run.costUsd >= run.budgetUsd
+    || run.agents.some(agent => agent.status === "running" || agent.status === "pending")
+  )
+    throw Error("A stage handoff requires settled agents and remaining budget.");
 }
 
 function isProcessAlive(pid: number | undefined): boolean {

@@ -1,5 +1,11 @@
 import type { TokenUsage } from "@cobun-oven/model-providers";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
+import { countRepairAttemptsForCurrentTask } from "../verification/RepairBudget.js";
+import {
+  projectInterruptedReplies,
+  TASK_STATE_DELTA_MESSAGE_KIND,
+  VOLATILE_CONTEXT_MESSAGE_KIND,
+} from "./MessageBuilder.js";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import type { ModelProvider, CoBunMessage } from "@cobun-oven/model-providers";
 import {
@@ -42,6 +48,32 @@ function stubProvider(
     },
   } as unknown as ModelProvider;
 }
+
+it("respects distinct input and output caps inside a larger context window", () => {
+  const status = resolveContextWindowStatus({
+    model: "future",
+    config: DEFAULT_CONFIG,
+    provider: {
+      ...stubProvider([]),
+      capabilities: {
+        streaming: true,
+        toolCalls: false,
+        jsonMode: false,
+        vision: false,
+        thinking: false,
+        promptCaching: false,
+        maxContextTokens: 100000,
+        maxInputTokens: 5000,
+        maxOutputTokens: 1500,
+      },
+    },
+    history: [],
+  });
+  expect(status.maxContextTokens).toBe(100000);
+  expect(status.compactAtTokens).toBe(5000);
+  expect(status.maxInputTokens).toBe(5000);
+  expect(status.reservedOutputTokens).toBe(1500);
+});
 
 describe("compactHistoryMessages", () => {
   it("exposes dropped turns and the summary message id for refinement", () => {
@@ -93,6 +125,155 @@ describe("compactHistoryMessages", () => {
     );
     expect(results).toEqual(calls);
     expect(results).toContain("call-8");
+  });
+
+  it("protects the latest task snapshot and excludes superseded state from summaries", async () => {
+    const prompt = message("user", "Finish the real request.", 0);
+    const context = {
+      ...message("user", "Workspace details.", 1),
+      content: [
+        { type: "text" as const, text: "Workspace details." },
+        { type: "text" as const, text: "stale-context-goal must not be restored" },
+      ],
+      metadata: { kind: VOLATILE_CONTEXT_MESSAGE_KIND, forMessageId: prompt.id, layoutVersion: 1 },
+    };
+    const old = {
+      ...message("user", "stale-delta-goal must not be restored", 2),
+      metadata: { kind: TASK_STATE_DELTA_MESSAGE_KIND, forMessageId: prompt.id },
+    };
+    const clear = {
+      ...message("user", "No active session goal. No active task plan.", 3),
+      metadata: { kind: TASK_STATE_DELTA_MESSAGE_KIND, forMessageId: prompt.id },
+    };
+    const history = [
+      context,
+      prompt,
+      old,
+      clear,
+      ...Array.from(
+        { length: 12 },
+        (_, index) => message("assistant", "Long observation. ".repeat(120), index + 4),
+      ),
+    ];
+
+    const compacted = compactHistoryMessages(history, { mode: "automatic", compactAtTokens: 1200 });
+    expect(compacted.history.find(entry => entry.id === clear.id)).toEqual(clear);
+    expect(compacted.history.some(entry => entry.id === old.id)).toBe(false);
+    const dropped = [context, old, ...history.slice(4, 6)];
+    const digest = buildCompactionSummary(dropped);
+    expect(digest).toContain("Workspace details.");
+    expect(digest).not.toContain("stale-context-goal");
+    expect(digest).not.toContain("stale-delta-goal");
+    let semanticInput = "";
+    const semantic = await buildSemanticCompactionSummary(dropped, {
+      async *chat(input) {
+        const block = input.messages[0].content[0];
+        if (block?.type === "text") semanticInput = block.text;
+        yield { type: "text_delta", text: "An observation was made." };
+        yield { type: "done" };
+      },
+    }, "fixture-flash");
+    expect(semantic).toContain("An observation was made.");
+    expect(semanticInput).toContain("Workspace details.");
+    expect(semanticInput).not.toContain("stale-context-goal");
+    expect(semanticInput).not.toContain("stale-delta-goal");
+  });
+
+  it("reclaims a large superseded baseline without summarizing a short task history", () => {
+    const user = message("user", "Keep working.", 0);
+    const originalPlan = "Historical plan item. ".repeat(1000);
+    const context: CoBunMessage = {
+      ...message("user", "Workspace rules.", 1),
+      content: [
+        { type: "text", text: "Workspace rules." },
+        { type: "text", text: originalPlan },
+      ],
+      metadata: { kind: VOLATILE_CONTEXT_MESSAGE_KIND, forMessageId: user.id, layoutVersion: 1 },
+    };
+    const clear: CoBunMessage = {
+      ...message("user", "No active task plan.", 3),
+      metadata: { kind: TASK_STATE_DELTA_MESSAGE_KIND, forMessageId: user.id },
+    };
+    const history = [
+      context,
+      user,
+      message("assistant", "Started.", 2),
+      message("assistant", "Checked one file.", 3),
+      message("assistant", "Checked a second file.", 4),
+      clear,
+    ];
+
+    const compacted = compactHistoryMessages(history, { mode: "automatic", compactAtTokens: 1600 });
+    expect(compacted.changed).toBe(true);
+    expect(compacted.droppedMessages).toBe(0);
+    expect(compacted.truncatedContextMessages).toBe(1);
+    expect(compacted.afterTokens).toBeLessThan(1120);
+    expect(compacted.history[0].content).toEqual([{ type: "text", text: "Workspace rules." }]);
+    expect(compacted.history.at(-1)).toEqual(clear);
+    expect(context.content[1]).toEqual({ type: "text", text: originalPlan });
+  });
+
+  it("retains all active corrections in order without pinning earlier tasks", () => {
+    const root = message("user", "Prepare the draft", 1);
+    const steering = {
+      ...message("user", "Check the draft", 55),
+      metadata: { kind: "mid_turn_interjection" },
+    };
+    const correction = { ...message("user", "Keep the old API", 54), metadata: steering.metadata };
+    const history = [
+      message("user", "Previous task", 0),
+      root,
+      correction,
+      ...Array.from(
+        { length: 24 },
+        (_, i) => message("assistant", "observations ".repeat(400), i + 2),
+      ),
+      steering,
+      message("assistant", "tail", 56),
+    ];
+    const compacted = compactHistoryMessages(history, {
+      mode: "manual",
+      compactAtTokens: 512,
+      targetHistoryTokens: 512,
+    });
+    expect(compacted.droppedMessages).toBeGreaterThan(0);
+    expect(
+      compacted.history.filter(m =>
+        m.role === "user" && m.metadata?.kind !== "history_compaction_summary"
+      ),
+    ).toEqual([
+      root,
+      correction,
+      steering,
+    ]);
+  });
+
+  it("counts each removed repair once across repeated compaction and keeps the count local", () => {
+    const root = message("user", "repair draft", 1);
+    let history = [root];
+    for (let round = 1; round <= 2; round++) {
+      history.push({
+        ...message("user", "[Verification Failed] repair draft", round),
+        id: `msg_validation_err_${round}`,
+        metadata: { repairFailure: "hash" + round, repairWorkspace: "snapshot" },
+      });
+      for (let i = 0; i < 16; i++)
+        history.push(message("assistant", "long reply ".repeat(500), 100 * round + i));
+      const compacted = compactHistoryMessages(history, {
+        mode: "manual",
+        compactAtTokens: 512,
+        targetHistoryTokens: 512,
+      });
+      history = compacted.history;
+      expect(history.some(m => m.id.startsWith("msg_validation_err_"))).toBe(false);
+      expect(countRepairAttemptsForCurrentTask(history)).toBe(round);
+      expect(history.find(m => m.id === root.id)?.metadata?.repairFailure).toBe("hash" + round);
+      expect(JSON.stringify(projectInterruptedReplies(history))).not.toContain("repairWorkspace");
+      expect(
+        projectInterruptedReplies(history).find(m => m.id === root.id)?.metadata
+          ?.compactedRepairAttempts,
+      ).toBeUndefined();
+    }
   });
 
   it("omits dropped-history fields when nothing is dropped", () => {
@@ -572,4 +753,81 @@ describe("deep compaction optimizations", () => {
     expect(merged).toContain("src/auth/pkce.ts, src/auth/token.ts");
     expect(merged).toContain("pnpm test:auth (ok)");
   });
+});
+
+it("matches repeated provider IDs within one exchange and never claims failed or unstarted writes", () => {
+  const exchange = (
+    name: string,
+    args: object,
+    status: "ok" | "error" | "missing",
+  ): CoBunMessage[] => {
+    const call = message("assistant", "", 1);
+    call.content = [{
+      type: "tool_call",
+      toolCall: { name, id: "reused", arguments: JSON.stringify(args) },
+    }];
+    const result = message("tool", "", 2);
+    result.content = [{
+      type: "tool_result",
+      toolResult: { name, toolCallId: "reused", content: "done", isError: status === "error" },
+    }];
+    return status === "missing" ? [call] : [call, result];
+  };
+  const summary = buildCompactionSummary([
+    ...exchange("write_file", { path: "kept.ts" }, "ok"),
+    ...exchange("bash", { command: "pnpm build" }, "error"),
+    ...exchange("write_file", { path: "failed.ts" }, "error"),
+    ...exchange("bash", { command: "pnpm test" }, "ok"),
+    ...exchange("write_file", { path: "pending.ts" }, "missing"),
+  ]);
+  expect(summary).toContain("Modified files: kept.ts");
+  expect(summary).not.toContain("failed.ts");
+  expect(summary).not.toContain("pending.ts");
+  expect(summary).toContain("pnpm build (error)");
+  expect(summary).toContain("pnpm test (ok)");
+});
+
+it("keeps unknown execution distinct in mechanical and semantic summaries and refuses fabricated artifacts", async () => {
+  const call = message("assistant", "", 1);
+  call.content = [{
+    type: "tool_call",
+    toolCall: { name: "write_file", id: "pending", arguments: '{"path":"unknown.ts"}' },
+  }];
+  const result = message("tool", "", 2);
+  result.content = [{
+    type: "tool_result",
+    toolResult: {
+      toolCallId: "pending",
+      name: "write_file",
+      content: "interrupted",
+      recovery: "execution_unknown",
+    },
+  }];
+  const history = [call, result];
+  const text = buildCompactionSummary(history);
+  expect(text).toContain("write_file:execution_unknown");
+  expect(text).not.toContain("Modified files:");
+  let prompt = "";
+  const provider: Pick<ModelProvider, "chat"> = {
+    async *chat(input) {
+      const block = input.messages[0].content[0];
+      if (block.type === "text") prompt = block.text;
+      yield {
+        type: "text_delta",
+        text: "Interrupted.\n[Compacted Artifacts]\n- Modified files: invented.ts",
+      };
+      yield { type: "done" };
+    },
+  };
+  const prior = { previousSummary: "旧".repeat(16000), digestTokenBudget: 512 };
+  await buildSemanticCompactionSummary(history, provider, "local", {
+    ...prior,
+    abortSignal: AbortSignal.abort(),
+  });
+  expect(prompt).toBe("");
+  const summary = await buildSemanticCompactionSummary(history, provider, "local", prior);
+  expect(prompt).toContain("write_file execution_unknown");
+  expect(prompt.length).toBeLessThan(2000);
+  expect(summary).toContain("Interrupted.");
+  expect(summary).not.toContain("invented.ts");
 });

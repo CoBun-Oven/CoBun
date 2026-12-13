@@ -1,3 +1,6 @@
+import type { CoBunLanguage } from "@cobun-oven/config";
+import { REQUEST_CONVERSATION, type ConversationTransfer } from "./ProjectConversation.js";
+import { defaultTaskDirectory, STANDALONE_TASKS_ID, standaloneTaskStore } from "./ChatWorkspace.js";
 import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
 import type { RunCoordinator } from "./RunCoordinator.js";
 import { selectCoBunProjectFolder } from "./ProjectFolderPicker.js";
@@ -18,6 +21,8 @@ export interface ProjectLaunchOptions {
   executable?: string;
   launch?: typeof spawn;
   startupTimeoutMs?: number;
+  language?: CoBunLanguage;
+  transfer?: ConversationTransfer;
 }
 
 export const PROJECT_WEB_UI_READY_MESSAGE = "cobun-webui-ready";
@@ -60,7 +65,11 @@ export async function launchCoBunProject(
       "CoBun CLI entry point is unavailable.",
     );
   }
+  const defaultTask = requestedPath === defaultTaskDirectory();
   if (request.action === "create") {
+    if (defaultTask) {
+      mkdirSync(dirname(requestedPath), { recursive: true, mode: 0o700 });
+    }
     ensureProjectDirectory(requestedPath);
   } else {
     requireProjectDirectory(requestedPath);
@@ -68,6 +77,9 @@ export async function launchCoBunProject(
 
   const projectPath = realpathSync.native(requestedPath);
   rejectFilesystemRoot(projectPath);
+  if (defaultTask && projectPath !== requestedPath) {
+    throw new ProjectLaunchError("create_failed", "The default task directory must not be a link.");
+  }
   const launch = options.launch || spawn;
   let child: ReturnType<typeof spawn>;
   try {
@@ -76,6 +88,11 @@ export async function launchCoBunProject(
       [entryPoint, "webui", "--cwd", projectPath],
       {
         ...HIDDEN_CHILD_PROCESS_OPTIONS,
+        env: {
+          ...process.env,
+          COBUN_HANDOFF_LANGUAGE: options.language,
+          COBUN_HANDOFF_INTENT: options.transfer ? "move" : request.newSession ? "new" : undefined,
+        },
         cwd: projectPath,
         detached: true,
         stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -116,6 +133,16 @@ export async function launchCoBunProject(
           );
       };
       const onMessage = (message: unknown) => {
+        if (options.transfer && typeof message === "object" && message !== null) {
+          if ("type" in message && message.type === REQUEST_CONVERSATION) {
+            child.send(options.transfer, error => {
+              if (error) finish(undefined, error);
+            });
+            return;
+          }
+          if (!("movedFrom" in message) || message.movedFrom !== options.transfer.session.id)
+            return;
+        }
         const url = parseReadyUrl(message);
         if (url) finish({ path: projectPath, url });
       };
@@ -236,37 +263,48 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 }
 
 export interface WebUiProjectLoopBridge {
+  sessionManager?: {
+    getSessionStore():
+      & Pick<
+        SessionStore,
+        "getSession" | "getAgentInputQueue" | "recoverStreamingReply" | "getHistory"
+      >
+      & {
+        ownership: Pick<SessionStore["ownership"], "retainSession">;
+      };
+  };
   getSessionId(): string;
   getSessions(): Array<{ id: string; archivedAt?: string }>;
   getHistory(): unknown[];
   resumeSession(sessionId: string): boolean;
   startNewSession?(providerId: string, model: string): string;
-  deleteSession?(sessionId: string): void;
+  deleteSession?(sessionId: string): void | Promise<void>;
   setSessionArchived(sessionId: string, archived: boolean): boolean;
 }
 
 /** Archive, restore, or delete a chat, switching off the active chat cleanly when needed. */
-export function applySessionLifecycleAction(
+export async function applySessionLifecycleAction(
   loop: WebUiProjectLoopBridge,
   action: "archive" | "restore" | "delete",
   sessionId: string,
   providerId: string,
   model: string,
   onSwitched: (history: unknown[], nextId: string, provider: string, activeModel: string) => void,
-): { ok: true; notice: string } | { ok: false; message: string } {
-  if (action === "delete" && !loop.getSessions().some((entry) => entry.id === sessionId)) {
-    return { ok: false, message: `Session not found: ${sessionId}` };
-  }
-  if (
-    action !== "restore"
-    && !switchAwayFromActiveSession(loop, sessionId, providerId, model, onSwitched)
-  ) {
-    return { ok: false, message: "The active session cannot be archived or deleted." };
-  }
+): Promise<{ ok: true; notice: string } | { ok: false; message: string }> {
   if (action === "delete") {
-    loop.deleteSession?.(sessionId);
+    if (!loop.deleteSession) return { ok: false, message: "Chat deletion is unavailable." };
+    if (!loop.getSessions().some((entry) => entry.id === sessionId))
+      return { ok: false, message: `Session not found: ${sessionId}` };
+    if (!switchAwayFromActiveSession(loop, sessionId, providerId, model, onSwitched))
+      return { ok: false, message: "The active session cannot be deleted." };
+    await loop.deleteSession(sessionId);
     return { ok: true, notice: `✔ Deleted session: ${sessionId}` };
   }
+  if (
+    action === "archive"
+    && !switchAwayFromActiveSession(loop, sessionId, providerId, model, onSwitched)
+  )
+    return { ok: false, message: "The active session cannot be archived." };
   const archived = action === "archive";
   if (!loop.setSessionArchived(sessionId, archived)) {
     return { ok: false, message: `Session not found: ${sessionId}` };
@@ -318,11 +356,11 @@ function unpinRegisteredProjectChat(
   return { ok: true };
 }
 
-function deleteArchivedProject(
+async function deleteArchivedProject(
   projectId: string,
   registry: ProjectRegistry,
   context?: WebUiProjectActionContext,
-): WebUiProjectActionResult {
+): Promise<WebUiProjectActionResult> {
   const project = registry.list({ includeArchived: true }).find((entry) => entry.id === projectId);
   if (!project) return { ok: false, message: "Project is no longer registered." };
   if (project.available) {
@@ -333,11 +371,16 @@ function deleteArchivedProject(
         ...sessions.filter((session) => session.id !== activeId),
         ...sessions.filter((session) => session.id === activeId),
       ];
+      if (!context.loop.deleteSession && ordered.length)
+        return { ok: false, message: "Chat deletion is unavailable." };
       for (const session of ordered) {
         try {
-          context.loop.deleteSession?.(session.id);
+          await context.loop.deleteSession?.(session.id);
         } catch {
-          // Ignore locked sibling chats.
+          return {
+            ok: false,
+            message: "A chat could not be deleted. The project remains registered.",
+          };
         }
       }
       context.syncUi?.([]);
@@ -347,7 +390,10 @@ function deleteArchivedProject(
         try {
           store.deleteSession(session.id);
         } catch {
-          // Ignore locked chats while clearing archived metadata.
+          return {
+            ok: false,
+            message: "A chat could not be deleted. The project remains registered.",
+          };
         }
       }
     }
@@ -356,18 +402,19 @@ function deleteArchivedProject(
   return ok ? { ok } : { ok, message: "Project is no longer registered." };
 }
 
-function deleteRegisteredProjectChat(
+async function deleteRegisteredProjectChat(
   projectId: string,
   sessionId: string,
   registry: ProjectRegistry,
   context?: WebUiProjectActionContext,
-): WebUiProjectActionResult {
+): Promise<WebUiProjectActionResult> {
   const project = registry.list({ includeArchived: true }).find((entry) => entry.id === projectId);
   if (!project) return { ok: false, message: "Project is no longer registered." };
   if (!project.available) {
     return { ok: false, message: "Project directory is no longer available." };
   }
   if (context?.cwd && context.loop && sameProjectPath(project.path, context.cwd)) {
+    if (!context.loop.deleteSession) return { ok: false, message: "Chat deletion is unavailable." };
     const sessions = context.loop.getSessions();
     if (!sessions.some((entry) => entry.id === sessionId)) {
       return { ok: false, message: "Chat no longer exists." };
@@ -392,7 +439,7 @@ function deleteRegisteredProjectChat(
         }
       }
     }
-    context.loop.deleteSession?.(sessionId);
+    await context.loop.deleteSession(sessionId);
     context.syncUi?.(context.loop.getHistory());
     return { ok: true };
   }
@@ -403,6 +450,7 @@ function deleteRegisteredProjectChat(
 }
 
 export interface WebUiProjectActionContext {
+  language?: CoBunLanguage;
   cwd?: string;
   sessionRootPath?: string;
   defaultProvider?: string;
@@ -497,6 +545,7 @@ export function webUiProjectHandler(
   runtime: {
     cwd: string;
     config: {
+      language?: CoBunLanguage;
       session: { path: string };
       provider?: { default?: string };
       models?: { default?: string };
@@ -508,6 +557,7 @@ export function webUiProjectHandler(
   return (action) =>
     handleWebUiProjectAction(action, coordinator, undefined, {
       cwd: runtime.cwd,
+      language: runtime.config.language,
       sessionRootPath: runtime.config.session.path,
       defaultProvider: runtime.config.provider?.default,
       defaultModel: runtime.config.models?.default,
@@ -545,6 +595,34 @@ export async function handleWebUiProjectAction(
       message: "Wait for the active task before switching projects.",
     };
   try {
+    if (
+      action.action === "rename-chat"
+      || ((action.action === "restore-chat" || action.action === "delete-chat")
+        && action.projectId === STANDALONE_TASKS_ID)
+    ) {
+      const store = standaloneTaskStore(context?.sessionRootPath);
+      if (
+        action.projectId !== STANDALONE_TASKS_ID || !store || !context?.cwd
+        || sameProjectPath(context.cwd, defaultTaskDirectory())
+      )
+        return { ok: false, message: "This conversation is unavailable." };
+      return store.ownership.withSessionOwnership(action.sessionId, () => {
+        const chat = store.getSession(action.sessionId);
+        if (!chat || !sameProjectPath(chat.cwd, defaultTaskDirectory()))
+          return { ok: false, message: "This conversation is unavailable." };
+        if (action.action === "rename-chat") {
+          const title = action.title.trim();
+          if (chat.archivedAt || !title || title.length > 120)
+            return { ok: false, message: "Cannot rename this conversation." };
+          return { ok: Boolean(store.updateMetadata(chat.id, { title })) };
+        }
+        if (!chat.archivedAt)
+          return { ok: false, message: "This archived conversation is unavailable." };
+        if (action.action === "delete-chat") store.deleteSession(chat.id);
+        else store.updateSession({ ...chat, archivedAt: undefined });
+        return { ok: true };
+      });
+    }
     if (action.action === "restore-chat") {
       return restoreArchivedProjectChat(action.projectId, action.sessionId, registry, context);
     }
@@ -552,10 +630,15 @@ export async function handleWebUiProjectAction(
       return unpinRegisteredProjectChat(action.projectId, action.sessionId, registry, context);
     }
     if (action.action === "delete-chat") {
-      return deleteRegisteredProjectChat(action.projectId, action.sessionId, registry, context);
+      return await deleteRegisteredProjectChat(
+        action.projectId,
+        action.sessionId,
+        registry,
+        context,
+      );
     }
     if (action.action === "delete") {
-      return deleteArchivedProject(action.projectId, registry, context);
+      return await deleteArchivedProject(action.projectId, registry, context);
     }
     if ("projectId" in action) {
       const ok = action.action === "restore"
@@ -567,7 +650,12 @@ export async function handleWebUiProjectAction(
         : registry.archive(action.projectId);
       return ok ? { ok } : { ok, message: "Project is no longer registered." };
     }
-    if (action.action === "open" && action.sessionId) {
+    if (action.action === "open" && action.sessionId && action.path === defaultTaskDirectory()) {
+      const target = standaloneTaskStore(context?.sessionRootPath)?.getSession(action.sessionId);
+      if (!target || target.archivedAt || !sameProjectPath(target.cwd, action.path))
+        return { ok: false, message: "This conversation is unavailable." };
+      writeLocalRuntimeState(action.path, { lastSessionId: target.id });
+    } else if (action.action === "open" && action.sessionId) {
       const registered = registry
         .list({ includeArchived: false })
         .find((entry) => entry.available && sameProjectPath(entry.path, action.path));
@@ -579,7 +667,55 @@ export async function handleWebUiProjectAction(
         }
       }
     }
-    const launched = await launchCoBunProject(action);
+    if (action.move) {
+      const loop = context?.loop;
+      const store = loop?.sessionManager?.getSessionStore();
+      const cwd = context?.cwd;
+      const destination = action.path;
+      const standalone = destination === defaultTaskDirectory();
+      if (
+        !loop || !store || !cwd || sameProjectPath(cwd, destination)
+        || (!standalone
+          && !registry.list({ includeArchived: false }).some(entry =>
+            entry.available && entry.path === destination
+            && realpathSync.native(destination) === destination
+          ))
+      ) return { ok: false, message: "Choose a different available project." };
+      const { sessionId, draft } = action.move;
+      const unlock = store.ownership.retainSession(sessionId);
+      try {
+        const session = store.getSession(sessionId);
+        if (!session || session.archivedAt || !sameProjectPath(session.cwd, cwd))
+          return { ok: false, message: "This conversation is unavailable." };
+        if (store.getAgentInputQueue(sessionId)?.items.length)
+          return { ok: false, message: "Finish queued messages before moving the conversation." };
+        store.recoverStreamingReply(sessionId);
+        const launched = await launchCoBunProject(
+          { action: standalone ? "create" : "open", path: destination },
+          {
+            language: context.language,
+            transfer: { session, history: store.getHistory(sessionId), draft },
+          },
+        );
+        // Keep an archival recovery copy, and never retire the source until the target is ready.
+        const archived = await applySessionLifecycleAction(
+          loop,
+          "archive",
+          sessionId,
+          context.defaultProvider || session.provider,
+          context.defaultModel || session.model,
+          (history, lastSessionId) => {
+            writeLocalRuntimeState(cwd, { lastSessionId });
+            context.syncUi?.(history);
+          },
+        );
+        if (!archived.ok) return archived;
+        return { ok: true, url: launched.url };
+      } finally {
+        unlock();
+      }
+    }
+    const launched = await launchCoBunProject(action, { language: context?.language });
     return {
       ok: true,
       message: `Opening CoBun project: ${launched.path}`,

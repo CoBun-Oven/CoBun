@@ -1,3 +1,4 @@
+import { testEnvironment } from "./testing/environment.mjs";
 import { resolveNpmInvocation } from "./npm-runner.mjs";
 import { spawnSync } from "node:child_process";
 import {
@@ -14,6 +15,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
+const cliEnv = testEnvironment();
 const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const cliRoot = join(repositoryRoot, "packages", "cli");
 // On managed Windows runners, child npm processes may receive a different
@@ -68,9 +70,10 @@ function runInstalledCoBun(args) {
         ...args,
       ],
       temporaryRoot,
+      cliEnv,
     );
   }
-  return run(join(binRoot, "cobun"), args, temporaryRoot);
+  return run(join(binRoot, "cobun"), args, temporaryRoot, cliEnv);
 }
 
 function runNpm(args) {
@@ -253,7 +256,7 @@ try {
     [join(globalPackage, "dist", "index.js"), "uninstall", "--yes"],
     temporaryRoot,
     {
-      ...process.env,
+      ...cliEnv,
       npm_config_prefix: globalPrefix,
     },
   );

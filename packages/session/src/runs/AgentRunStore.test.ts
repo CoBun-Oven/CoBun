@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -25,6 +26,93 @@ describe("AgentRunStore", () => {
     for (const root of roots.splice(0)) {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("claims only the inspected handoff and leaves unrelated interrupted runs untouched", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-staged-runs-"));
+    roots.push(cwd);
+    let tick = Date.now();
+    const now = () => new Date(++tick);
+    const original = new AgentRunStore(cwd, { now });
+    original.initialize();
+    const other = original.createRun({ task: "sibling", budgetUsd: 1 });
+    const run = original.createRun({ task: "stage", budgetUsd: 1 });
+    original.recordUsage(run.id, {
+      totalInputTokens: 42,
+      totalOutputTokens: 2,
+      totalCostEstimate: 0.1,
+      costEstimateKnown: true,
+    });
+    original.setHandoff(run.id, {
+      plan: "{}",
+      completedStages: 1,
+      baseCommit: "a".repeat(40),
+      workspace: { id: "integration_x", branch: "cobun-wt-integration_x-1", head: "b".repeat(40) },
+      destinationRef: "refs/heads/main",
+      digest: "c".repeat(64),
+    });
+    const successor = new AgentRunStore(cwd, { now, isProcessAlive: () => false });
+    successor.initialize();
+    expect(successor.recoverInterruptedRuns(run.id)).toBe(1);
+    expect(successor.getRun(other.id)?.status).toBe("running");
+    const snapshot = successor.getRun(run.id)!;
+    successor.claimHandoff(snapshot);
+    expect(() => original.claimHandoff(snapshot)).toThrow("already claimed");
+    expect(() => original.setHandoff(run.id)).toThrow("another CoBun instance");
+    expect(() => successor.finishRun(run.id, "completed")).toThrow("review");
+    successor.setHandoff(run.id);
+    successor.finishRun(run.id, "completed");
+    expect(() => original.claimHandoff(snapshot)).toThrow("stale");
+    const newest = original.createRun({ task: "latest", budgetUsd: 1 });
+    expect(original.listRuns(2).map(item => item.id)).toEqual([newest.id, run.id]);
+  });
+
+  it("isolates team records by source before applying the display limit", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-team-source-"));
+    roots.push(cwd);
+    const store = new AgentRunStore(cwd);
+    store.initialize();
+    const source = { sessionId: "sess_friendly-panda-123", turnId: "request_1" };
+    const run = store.createRun({ task: "First", source, budgetUsd: 1 });
+    store.recordAssignments(run.id, [{ id: "docs", text: "Bearer private-data" }]);
+    store.createRun({ task: "Other", budgetUsd: 1 });
+    const [record] = store.listRuns(1, item => item.source?.sessionId === source.sessionId);
+    expect(record.source).toEqual(source);
+    expect(record.assignments?.[0].text).not.toContain("private-data");
+    expect(() => store.resumeAgent(run.id, "agent_missing", "sess_red-fox-123")).toThrow(
+      "another session",
+    );
+  });
+
+  it("prioritizes the active team and invalidates headers after replacement, edits and deletion", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-team-list-"));
+    roots.push(cwd);
+    let tick = Date.now();
+    const store = new AgentRunStore(cwd, { now: () => new Date(tick++) });
+    store.initialize();
+    const source = { sessionId: "sess_friendly-panda-123", turnId: "request_1" };
+    const first = store.createRun({ task: "current", source, budgetUsd: 1 });
+    const second = store.createRun({
+      task: "recent",
+      source: { ...source, turnId: "request_2" },
+      budgetUsd: 1,
+    });
+    store.createRun({ task: "legacy", budgetUsd: 1 });
+    const list = () => store.listSessionRuns(source, 2).map(run => run.task);
+    expect(list()).toEqual(["current", "recent"]);
+    expect(store.listSessionRuns({ sessionId: source.sessionId, resumeRunId: first.id }, 1)[0].id)
+      .toBe(first.id);
+    const path = (id: string) => join(cwd, ".cobun", "agent-runs", id + ".json");
+    const replacement = { ...first, source: { ...source, sessionId: "sess_friendly-panda-456" } };
+    writeFileSync(path(first.id) + ".tmp", JSON.stringify(replacement));
+    renameSync(path(first.id) + ".tmp", path(first.id));
+    expect(list()).toEqual(["recent", "legacy"]);
+    writeFileSync(path(first.id), JSON.stringify({ ...first, task: "updated" }));
+    rmSync(path(second.id));
+    expect(list()).toEqual(["updated", "legacy"]);
+    writeFileSync(path(first.id), "{");
+    expect(list()).toEqual(["legacy"]);
+    expect(() => store.getRun(first.id)).toThrow("Invalid agent run");
   });
 
   it("keeps construction side-effect free and persists bounded agent state", () => {
@@ -68,6 +156,31 @@ describe("AgentRunStore", () => {
     expect(steered.sessionId).toBe("sess_friendly-panda-123");
     expect(completed.costUsd).toBe(0.12);
     expect(store.listRuns()).toEqual([completed]);
+  });
+
+  it("closes pending and still-draining children with their parent in one write", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-agent-closure-"));
+    roots.push(cwd);
+    const store = new AgentRunStore(cwd);
+    store.initialize();
+    const run = store.createRun({ task: "cancel", budgetUsd: 1 });
+    const add = (role: string) =>
+      store.addAgent(run.id, {
+        role,
+        task: "fixture",
+        model: "fixture",
+        budgetUsd: 0,
+        access: { mode: "read", scopes: ["*"] },
+      });
+    const child = add("first");
+    add("waiting");
+    store.updateAgent(run.id, child.id, { status: "running" });
+    expect(() => store.finishRun(run.id, "completed")).toThrow("unfinished");
+    const aborted = store.finishRun(run.id, "aborted");
+    expect(aborted.agents.map(agent => agent.status)).toEqual(["aborted", "blocked"]);
+    expect(aborted.agents.every(agent => agent.endedAt === aborted.updatedAt)).toBe(true);
+    expect(() => store.updateAgent(run.id, child.id, { status: "completed" })).toThrow();
+    expect(store.finishRun(run.id, "aborted")).toEqual(aborted);
   });
 
   it("persists shared budget holds without losing them to child completion", () => {
@@ -176,6 +289,7 @@ describe("AgentRunStore", () => {
     const agent = store.addAgent(run.id, {
       role: "coder:1",
       task: "Continue implementation",
+      workspace: "main",
       model: "coder-model",
       budgetUsd: 1,
       access: { mode: "write", scopes: ["workspace"] },
@@ -278,6 +392,7 @@ describe("AgentRunStore", () => {
     const agent = original.addAgent(run.id, {
       role: "coder",
       task: "Continue safely",
+      workspace: "main",
       model: "coder-model",
       budgetUsd: 1,
       access: { mode: "write", scopes: ["workspace"] },

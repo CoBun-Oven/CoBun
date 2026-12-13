@@ -200,8 +200,17 @@ for (const requiredPath of [
   "dist/index.js",
   "dist/index.d.ts",
   "dist/processHost.mjs",
+  "dist/commandGuardian.mjs",
+  "dist/gitCommitPublisher.mjs",
+  "dist/commandLifecycle.mjs",
   "dist/layout/desktop.html",
   "dist/layout/desktop.css",
+  "dist/marks/cobun.png",
+  "dist/marks/huggingface.svg",
+  "dist/marks/openai-dark.svg",
+  "dist/marks/openai.svg",
+  "dist/marks/openrouter-dark.svg",
+  "dist/marks/openrouter.svg",
   ...(process.platform === "darwin" || process.env.COBUN_MAC_BROWSER_BUNDLE
     ? [
       "dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser",

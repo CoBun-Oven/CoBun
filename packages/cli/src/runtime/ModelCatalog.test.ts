@@ -10,6 +10,51 @@ import {
 } from "./ModelCatalog.js";
 
 describe("ModelCatalog", () => {
+  it.each(["openai-compatible", "anthropic-compatible"])(
+    "does not infer models from the %s protocol, profile name or non-chat catalog",
+    type => {
+      const gateway = { type, baseUrl: "https://gateway.example/v1" };
+      const candidates = (
+        provider: typeof gateway & {
+          models?: string[];
+          modelCapabilities?: Record<string, { kind: string }>;
+        },
+      ) =>
+        getProviderModelCandidates({ providers: { "deepseek-proxy": provider } }, "deepseek-proxy");
+      expect(candidates(gateway)).toEqual([]);
+      expect(candidates({ ...gateway, models: [] })).toEqual([]);
+      expect(candidates({
+        ...gateway,
+        models: ["embed"],
+        modelCapabilities: { embed: { kind: "embedding" } },
+      })).toEqual([]);
+      expect(candidates({ ...gateway, models: ["vendor/model", "gpt-5.5"] })).toEqual([
+        "vendor/model",
+        "gpt-5.5",
+      ]);
+    },
+  );
+
+  it("offers Gemini on saved Vertex locations while respecting explicit models and policy", () => {
+    const vertex = {
+      type: "openai-compatible",
+      baseUrl: "https://aiplatform.googleapis.com/v1/projects/example/locations/us",
+    };
+    const config = { providers: { vertex } };
+    expect(getProviderModelCandidates(config, "vertex")).toEqual([
+      "gemini-4-neon",
+      "gemini-4-hydrogen",
+      "gemini-4-carbon",
+    ]);
+    expect(getProviderModelCandidates({
+      ...config,
+      managedPolicy: { allowedModels: ["gemini-4-carbon"] },
+    }, "vertex")).toEqual(["gemini-4-carbon"]);
+    expect(getProviderModelCandidates({
+      providers: { vertex: { ...vertex, models: ["google/custom"] } },
+    }, "vertex")).toEqual(["google/custom"]);
+  });
+
   it("retains current Flash from the official discovered catalog", () => {
     expect(
       getProviderModelCandidates({

@@ -23,6 +23,7 @@ export const LocalRuntimeStateSchema = z.object({
   lastSessionId: z.string().min(1).max(1_000).optional(),
   lastProvider: z.string().min(1).max(256).optional(),
   lastModel: z.string().max(512).optional(),
+  lastModelManual: z.boolean().optional(),
   language: CoBunLanguageSchema.optional(),
   chatSearch: z.object({
     enabled: z.boolean().optional(),
@@ -71,10 +72,16 @@ export function writeLocalRuntimeState(
   patch: LocalRuntimeState,
 ): void {
   const statePath = resolveSafePath(cwd, ".cobun/state.json");
+  const previous = readLocalRuntimeState(cwd);
   const updated = LocalRuntimeStateSchema.parse({
-    ...readLocalRuntimeState(cwd),
+    ...previous,
     ...patch,
   });
+  if (
+    patch.lastModelManual === undefined
+    && (updated.lastProvider !== previous.lastProvider || updated.lastModel !== previous.lastModel)
+  )
+    delete updated.lastModelManual;
   replacePrivateFileAtomically(
     statePath,
     `${JSON.stringify(updated, null, 2)}\n`,

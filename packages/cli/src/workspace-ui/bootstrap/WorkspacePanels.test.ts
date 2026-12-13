@@ -1,3 +1,4 @@
+import { resolveProviderName } from "../../workspace-protocol/ProviderAuth.js";
 import { describe, expect, it, mockTools as vi } from "../../../../../scripts/testing/support.mjs";
 import { bindWorkspacePanels } from "./WorkspacePanels.js";
 
@@ -24,7 +25,7 @@ describe("workspace panel bindings", () => {
         projectPathKey: path => path,
         workspaceName: () => "",
       },
-      { archive, sidebar, provider, fork },
+      { archive, sidebar, provider, resolveProviderName, fork },
       [],
     );
     const [panel] = sidebar.mock.calls[0];

@@ -1,12 +1,20 @@
+import { writeHttpFrame } from "@cobun-oven/shared";
 import type { IncomingMessage, ServerResponse } from "http";
 import { eventBus, type CoBunEventEnvelope } from "@cobun-oven/core";
 import type { ActiveWebTurn } from "./WebUiContracts.js";
 import { sendJson } from "./WebUiHttp.js";
-import { sanitizeWebEventPayload } from "./WebUiSecurity.js";
+import { safeWebText, sanitizeWebEventPayload } from "./WebUiSecurity.js";
+
+import { WebUiEventReplay } from "./WebUiEventReplay.js";
 
 const WEB_UI_SSE_HEARTBEAT_MS = 15_000;
 const WEB_UI_MAX_SSE_CLIENTS = 8;
-const WEB_UI_EVENT_REPLAY_LIMIT = 256;
+interface Connection {
+  after: number;
+  cancelDrain?: () => void;
+  heartbeat?: NodeJS.Timeout;
+  drain(): void;
+}
 
 type WebUiTurnContext = Pick<ActiveWebTurn, "id" | "sessionId">;
 
@@ -16,24 +24,93 @@ type WebUiTurnContext = Pick<ActiveWebTurn, "id" | "sessionId">;
  * runtime can never publish into a replacement runtime.
  */
 export class WebUiEventStream {
-  private readonly clients = new Map<
-    ServerResponse,
-    ReturnType<typeof setInterval>
-  >();
+  private readonly clients = new Map<ServerResponse, Connection>();
+  private readonly desktopClients = new Set<ServerResponse>();
   private readonly getActiveTurn: () => WebUiTurnContext | undefined;
-  private readonly replayBuffer: Array<{ id: number; event: unknown }> = [];
-  private nextEventId = 1;
+  private sessionId?: string;
+  private workspace?: string;
+  private replay = new WebUiEventReplay();
+  private terminal?: ActiveWebTurn;
+  private liveReply?: {
+    turnId: string;
+    sessionId: string;
+    text: string;
+    thinking: string;
+    tools: Map<string, Record<string, unknown>>;
+  };
+
+  public get terminalTurn(): ActiveWebTurn | undefined {
+    return this.terminal && this.terminal.sessionId === (this.getSessionId?.() ?? "")
+      ? this.terminal
+      : undefined;
+  }
+
   private state: "idle" | "started" | "stopped" = "idle";
   private readonly eventBridge = (event: CoBunEventEnvelope): void => {
+    this.refreshScope();
     const payload = sanitizeWebEventPayload(event.type, event.payload);
     if (payload === undefined) return;
-    const turn = this.getActiveTurn();
+    const turn = this.getActiveTurn() ?? this.terminalTurn;
     const identity = extractEventIdentity(payload);
     const sessionId = event.context?.sessionId || identity.sessionId;
     const activeSessionId = this.getSessionId?.() || turn?.sessionId;
     // Never attribute another loop's stream to the currently displayed chat.
-    if (event.context && activeSessionId && sessionId !== activeSessionId)
+    if (
+      activeSessionId
+      && ((sessionId && sessionId !== activeSessionId)
+        || (identity.sessionId && identity.sessionId !== activeSessionId))
+    )
       return;
+    if (payload.source === "terminal" && typeof payload.turnId === "string") {
+      if (event.type === "ui_turn_started") {
+        this.terminal = {
+          id: payload.turnId,
+          sessionId: sessionId ?? this.getSessionId?.() ?? "",
+          startedAt: event.timestamp,
+          cancelRequested: false,
+        };
+      } else if (event.type === "ui_turn_completed" && this.terminal?.id === payload.turnId) {
+        this.terminal = undefined;
+      }
+    }
+    // Queued prompts share their parent's HTTP turn but start a new visible reply.
+    if (payload.source === "web" && event.type === "ui_turn_started") this.liveReply = undefined;
+    if (
+      turn && (!sessionId || sessionId === turn.sessionId)
+      && (!identity.turnId || identity.turnId === turn.id)
+    ) {
+      if (this.liveReply?.turnId !== turn.id || this.liveReply.sessionId !== turn.sessionId) {
+        this.liveReply = {
+          turnId: turn.id,
+          sessionId: turn.sessionId,
+          text: "",
+          thinking: "",
+          tools: new Map(),
+        };
+      }
+      if (
+        (event.type === "tool_proposal" || event.type === "tool_result")
+        && typeof payload.toolCallId === "string"
+      ) {
+        const tools = this.liveReply.tools;
+        const key = payload.toolCallId || String(payload.toolName || "tool");
+        tools.set(key, {
+          ...payload,
+          status: event.type === "tool_proposal" ? "running" : payload.error ? "error" : "success",
+        });
+        if (tools.size > 64) {
+          const oldestCompleted = [...tools].find(([, tool]) => tool.status !== "running");
+          tools.delete(oldestCompleted?.[0] ?? tools.keys().next().value!);
+        }
+      } else if (
+        (event.type === "model_delta" || event.type === "thinking_delta")
+        && typeof payload.text === "string"
+      ) {
+        const key = event.type === "model_delta" ? "text" : "thinking";
+        const next = this.liveReply[key] + payload.text;
+        this.liveReply[key] = next.length <= 524288 ? next : "…" + next.slice(-524287);
+      }
+    }
     this.broadcast({
       kind: "cobun_event",
       schemaVersion: event.schemaVersion,
@@ -56,13 +133,49 @@ export class WebUiEventStream {
   public constructor(
     getActiveTurn: () => WebUiTurnContext | undefined,
     private readonly getSessionId?: () => string | undefined,
+    private readonly getWorkspace?: () => string | undefined,
   ) {
     this.getActiveTurn = getActiveTurn;
   }
 
-  /** Whether at least one authenticated SSE client is currently attached. */
-  public get hasClients(): boolean {
-    return this.clients.size > 0;
+  /** Identify the workspace and session whose status a client has observed. */
+  public get scopeId(): string {
+    this.refreshScope();
+    return this.replay.epoch;
+  }
+
+  /** Start a fresh replay window when the host changes the visible workspace or session. */
+  public refreshScope(force = false): void {
+    const workspace = this.getWorkspace?.();
+    const sessionId = this.getSessionId?.();
+    if (!force && this.workspace === workspace && this.sessionId === sessionId) return;
+    this.workspace = workspace;
+    this.sessionId = sessionId;
+    this.replay = new WebUiEventReplay();
+    this.liveReply = undefined;
+    this.terminal = undefined;
+    for (const [client, connection] of this.clients) {
+      connection.after = -1;
+      this.pump(client, connection);
+    }
+  }
+
+  /** Native commands require one live desktop recipient, even if other WebUI clients are open. */
+  public get hasDesktopBrowser(): boolean {
+    return this.desktopClients.size === 1;
+  }
+
+  /** Deliver a one-shot command without recording it in chat history or the SSE replay buffer. */
+  public sendDesktopBrowserRequest(event: Record<string, unknown>): boolean {
+    if (this.state !== "started" || !this.hasDesktopBrowser) return false;
+    const [client] = this.desktopClients;
+    if (client.destroyed) {
+      this.removeClient(client, false);
+      return false;
+    }
+    const connection = this.clients.get(client);
+    return !!connection && !connection.cancelDrain
+      && this.write(client, connection, `data: ${JSON.stringify(event)}\n\n`);
   }
 
   /** Attach this runtime's event-bus bridge. */
@@ -71,6 +184,7 @@ export class WebUiEventStream {
     if (this.state === "stopped") {
       throw new Error("A stopped Web UI event stream cannot be restarted.");
     }
+    this.refreshScope();
     this.state = "started";
     eventBus.on("*", this.eventBridge);
   }
@@ -96,7 +210,7 @@ export class WebUiEventStream {
   }
 
   /** Register one authenticated SSE connection with this runtime. */
-  public attach(req: IncomingMessage, res: ServerResponse): void {
+  public attach(req: IncomingMessage, res: ServerResponse, queryCursor?: string): void {
     if (this.state !== "started") {
       sendJson(res, 503, { error: "CoBun Web UI is stopping." });
       return;
@@ -106,6 +220,7 @@ export class WebUiEventStream {
       return;
     }
 
+    this.refreshScope();
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
@@ -113,36 +228,39 @@ export class WebUiEventStream {
       "X-Accel-Buffering": "no",
       "X-Content-Type-Options": "nosniff",
     });
-    res.write(
-      `data: ${JSON.stringify({ kind: "system", message: "connected" })}\n\n`,
+    const header = req.headers?.["last-event-id"];
+    const cursor = typeof header === "string" ? header : queryCursor;
+    const after = this.replay.resume(cursor);
+    const connection: Connection = {
+      after: after ?? this.replay.head,
+      drain: () => {
+        if (!this.clients.has(res)) return;
+        connection.cancelDrain = undefined;
+        this.refreshScope();
+        this.pump(res, connection);
+      },
+    };
+    this.clients.set(res, connection);
+    const kind = after === undefined ? "replay_gap" : "system";
+    const snapshot = cursor === undefined || after === undefined;
+    this.write(
+      res,
+      connection,
+      this.replay.frame(connection.after, {
+        kind,
+        message: "connected",
+        ...(snapshot ? this.snapshot() : {}),
+      }),
     );
-    const lastEventId = parseLastEventId(req.headers?.["last-event-id"]);
-    if (lastEventId !== undefined) {
-      const firstBufferedId = this.replayBuffer[0]?.id;
-      if (firstBufferedId !== undefined && lastEventId + 1 < firstBufferedId) {
-        res.write(
-          formatSseEvent({
-            id: firstBufferedId - 1,
-            event: {
-              kind: "replay_gap",
-              afterEventId: lastEventId,
-              firstAvailableEventId: firstBufferedId,
-            },
-          }),
-        );
-      }
-      for (const entry of this.replayBuffer) {
-        if (entry.id > lastEventId) res.write(formatSseEvent(entry));
-      }
-    }
-
-    const heartbeat = setInterval(() => {
-      if (res.destroyed) {
-        this.removeClient(res, false);
-        return;
-      }
-      try {
-        const writable = res.write(
+    this.pump(res, connection);
+    if (!this.clients.has(res)) return;
+    connection.heartbeat = setInterval(() => {
+      if (res.destroyed) return this.removeClient(res, false);
+      this.refreshScope();
+      if (!connection.cancelDrain)
+        this.write(
+          res,
+          connection,
           `data: ${
             JSON.stringify({
               kind: "heartbeat",
@@ -151,13 +269,9 @@ export class WebUiEventStream {
             })
           }\n\n`,
         );
-        if (!writable) this.removeClient(res, true);
-      } catch {
-        this.removeClient(res, true);
-      }
     }, WEB_UI_SSE_HEARTBEAT_MS);
-    heartbeat.unref();
-    this.clients.set(res, heartbeat);
+    connection.heartbeat.unref();
+    if (req.headers?.["user-agent"]?.includes("CoBunDesktop/1")) this.desktopClients.add(res);
 
     // IncomingMessage emits `close` after the request side has completed on
     // supported Node versions. An SSE response intentionally remains open
@@ -170,34 +284,86 @@ export class WebUiEventStream {
   }
 
   /** Publish an event only to clients owned by this running stream. */
-  public broadcast(event: unknown): void {
+  public broadcast(event: Record<string, unknown>, workspace?: string): void {
     if (this.state !== "started") return;
-    const entry = { id: this.nextEventId++, event };
-    this.replayBuffer.push(entry);
-    if (this.replayBuffer.length > WEB_UI_EVENT_REPLAY_LIMIT) {
-      this.replayBuffer.splice(
-        0,
-        this.replayBuffer.length - WEB_UI_EVENT_REPLAY_LIMIT,
-      );
+    this.refreshScope();
+    if (workspace !== undefined && this.getWorkspace && workspace !== this.workspace) return;
+    if (this.sessionId && event.sessionId && event.sessionId !== this.sessionId) return;
+    if (!this.getActiveTurn() && !this.terminalTurn) this.liveReply = undefined;
+    const wire = this.replay.append(event);
+    for (const [client, connection] of this.clients) {
+      if (client.destroyed) this.removeClient(client, false);
+      else if (!connection.cancelDrain && connection.after + 1 === this.replay.head) {
+        connection.after++;
+        this.write(client, connection, wire);
+      } else this.pump(client, connection);
     }
-    const line = formatSseEvent(entry);
-    for (const client of [...this.clients.keys()]) {
-      if (client.destroyed) {
-        this.removeClient(client, false);
-        continue;
+  }
+
+  private snapshot() {
+    const turn = this.getActiveTurn() ?? this.terminalTurn;
+    return {
+      snapshot: true,
+      sessionId: this.getSessionId?.(),
+      activeTurn: turn
+        ? {
+          id: turn.id,
+          sessionId: turn.sessionId,
+          terminal: turn === this.terminal,
+          ...(this.liveReply?.turnId === turn.id && this.liveReply.sessionId === turn.sessionId
+            ? {
+              text: safeWebText(this.liveReply.text, 524288),
+              thinking: safeWebText(this.liveReply.thinking, 524288),
+              tools: [...this.liveReply.tools.values()],
+            }
+            : {}),
+        }
+        : null,
+    };
+  }
+
+  private pump(client: ServerResponse, connection: Connection): void {
+    while (
+      this.clients.has(client) && !connection.cancelDrain && connection.after < this.replay.head
+    ) {
+      const wire = this.replay.get(connection.after + 1);
+      if (wire === undefined) {
+        connection.after = this.replay.head;
+        this.write(
+          client,
+          connection,
+          this.replay.frame(connection.after, { kind: "replay_gap", ...this.snapshot() }),
+        );
+        return;
       }
-      try {
-        if (!client.write(line)) this.removeClient(client, true);
-      } catch {
-        this.removeClient(client, true);
-      }
+      connection.after++;
+      this.write(client, connection, wire);
+    }
+  }
+
+  private write(client: ServerResponse, connection: Connection, wire: string): boolean {
+    try {
+      connection.cancelDrain = writeHttpFrame(
+        client,
+        wire,
+        connection.drain,
+        () => this.removeClient(client, true),
+      );
+      return true;
+    } catch {
+      this.removeClient(client, true);
+      return false;
     }
   }
 
   private removeClient(client: ServerResponse, destroy: boolean): void {
-    const heartbeat = this.clients.get(client);
-    if (heartbeat) clearInterval(heartbeat);
+    const state = this.clients.get(client);
+    if (state) {
+      clearInterval(state.heartbeat);
+      state.cancelDrain?.();
+    }
     this.clients.delete(client);
+    this.desktopClients.delete(client);
     if (destroy && !client.destroyed) client.destroy();
   }
 }
@@ -217,17 +383,4 @@ function extractEventIdentity(payload: unknown): {
     ? record.turnId
     : undefined;
   return { sessionId, turnId };
-}
-
-function parseLastEventId(
-  value: string | string[] | undefined,
-): number | undefined {
-  const text = Array.isArray(value) ? value[0] : value;
-  if (!text || !/^\d+$/.test(text)) return undefined;
-  const parsed = Number(text);
-  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
-}
-
-function formatSseEvent(entry: { id: number; event: unknown }): string {
-  return `id: ${entry.id}\ndata: ${JSON.stringify(entry.event)}\n\n`;
 }

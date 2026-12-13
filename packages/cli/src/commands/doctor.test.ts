@@ -340,6 +340,38 @@ describe("doctor diagnostics", () => {
     );
   });
 
+  it("reports a published index without a live service and detects a missing generation", async () => {
+    const { mkdtempSync, writeFileSync, rmSync, existsSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { SymbolIndexer, peekWorkspaceIndexStatus } = await import("@cobun-oven/context-engine");
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-doctor-disk-"));
+    const config = ConfigSchema.parse(DEFAULT_CONFIG);
+    const options = { exec: () => "", env: {} };
+    try {
+      expect(buildDoctorSnapshot(cwd, config, options).indexStatus).toBeUndefined();
+      expect(existsSync(join(cwd, ".cobun", "index-current"))).toBe(false);
+      writeFileSync(join(cwd, "mod.ts"), "export const landmark = 1;");
+      const run = await new SymbolIndexer(cwd).index();
+      expect(run.status).toBe("published");
+      expect(peekWorkspaceIndexStatus(cwd)).toBeUndefined();
+      expect(buildDoctorSnapshot(cwd, config, options).indexStatus).toEqual({
+        source: "disk",
+        state: "published",
+        publishedGenerationId: run.generationId,
+      });
+      expect(buildDoctorReport(cwd, config, options)).toContain("Live freshness unknown");
+      rmSync(join(cwd, ".cobun", "index-generations"), { recursive: true });
+      const broken = buildDoctorSnapshot(cwd, config, options);
+      expect(broken.indexStatus).toMatchObject({ source: "disk", state: "unavailable" });
+      expect(broken.issues).toContainEqual(
+        expect.objectContaining({ code: "workspace.index.degraded" }),
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   it("surfaces stale workspace index status without leaking raw paths", async () => {
     const { promises: fsPromises } = await import("node:fs");
     const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");

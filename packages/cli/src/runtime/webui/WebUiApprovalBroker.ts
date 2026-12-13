@@ -29,15 +29,30 @@ export class WebUiApprovalBroker {
     return this.pending ? { ...this.pending.snapshot } : undefined;
   }
 
-  public request(request: WebUiApprovalRequest): Promise<boolean> {
+  public request(request: WebUiApprovalRequest, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return Promise.resolve(false);
     if (this.queued.length >= MAX_QUEUED_APPROVALS) {
       throw new Error("Web UI approval queue capacity was reached.");
     }
     const snapshot = sanitizeApprovalRequest(request);
     return new Promise<boolean>((resolve) => {
-      const approval = { snapshot, resolve };
-      if (this.pending) this.queued.push(approval);
-      else this.activate(approval);
+      const onAbort = () => {
+        if (this.pending?.snapshot.id === snapshot.id) this.settle(false);
+        else {
+          const index = this.queued.indexOf(approval);
+          if (index >= 0) this.queued.splice(index, 1)[0]!.resolve(false);
+        }
+      };
+      const approval = {
+        snapshot,
+        resolve: (approved: boolean) => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve(approved);
+        },
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.queued.push(approval);
+      this.activateNext();
     });
   }
 
@@ -69,10 +84,13 @@ export class WebUiApprovalBroker {
       approved,
     });
     pending.resolve(approved);
-    if (activateNext) {
-      const next = this.queued.shift();
-      if (next) this.activate(next);
-    }
+    if (activateNext) this.activateNext();
+  }
+
+  private activateNext(): void {
+    if (this.pending) return;
+    const next = this.queued.shift();
+    if (next) this.activate(next);
   }
 
   private activate(approval: QueuedApproval): void {

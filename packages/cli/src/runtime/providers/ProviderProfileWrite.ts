@@ -19,17 +19,33 @@ export function saveProviderProfile(
   profile: ProviderProfile,
   activate: boolean,
   secret?: string,
-): void {
+): () => void {
   const slot = profile.config.apiKeyEnv;
   const previous = slot && secret ? credentials.getSecret(slot) : null;
   if (slot && secret) credentials.storeSecret(slot, secret);
-  try {
-    store.upsert(profile, { activate });
-  } catch (error: unknown) {
+  const undoCredential = () => {
     if (slot && secret && credentials.getSecret(slot) === secret) {
       if (previous) credentials.storeSecret(slot, previous);
       else credentials.deleteSecret(slot);
     }
+  };
+  try {
+    store.upsert(profile, { activate });
+    return undoCredential;
+  } catch (error) {
+    undoCredential();
     throw error;
   }
+}
+
+/** Keep built-in environment credentials scoped to their intended endpoint. */
+export function endpointCredentialSlot(
+  id: string,
+  baseUrl: string,
+  slot: string,
+  template?: { baseUrl: string; envVar: string },
+): string {
+  if (template && template.envVar === slot && template.baseUrl.replace(/\/$/, "") !== baseUrl)
+    return profileEnvVar(id);
+  return slot;
 }

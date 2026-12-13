@@ -1,15 +1,18 @@
+import { isFileMutationTool, toolTargetPath } from "@cobun-oven/permissions";
+import { extractApplyPatchPaths } from "@cobun-oven/tools";
 import { createHash } from "crypto";
 
 const AUDIT_CONTENT_MAX_CHARS = 40_000;
 
-export function isFileMutationTool(toolName: string): boolean {
-  return [
-    "write_file",
-    "edit_file",
-    "apply_patch",
-    "replace_file_content",
-    "multi_replace_file_content",
-  ].includes(toolName);
+export { isFileMutationTool, toolTargetPath };
+
+/** Include both sides of patch moves. Callers enforce their own workspace boundary. */
+export function editTargetPaths(toolName: string, args: Record<string, unknown>): string[] {
+  if (!isFileMutationTool(toolName)) return [];
+  if (toolName === "apply_patch")
+    return extractApplyPatchPaths(typeof args.patch === "string" ? args.patch : "");
+  const target = toolTargetPath(args);
+  return target ? [target] : [];
 }
 
 export function sha256(value: string): string {

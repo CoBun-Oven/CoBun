@@ -57,7 +57,7 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
     const chatMode = document.body.dataset.mode === 'chat';
     elements.capabilityCreator.setAttribute('aria-busy', String(pending));
     elements.addCapabilityButton.disabled = state.busy || pending || chatMode;
-    elements.addCapabilityButton.title = chatMode ? stageCopy('Open a project in Task mode to add Skills or workflows.', '请先在任务模式下打开项目，再添加 Skill 或工作流。', '請先在任務模式下開啟專案，再新增 Skill 或工作流程。') : '';
+    elements.addCapabilityButton.setAttribute("aria-description", chatMode ? stageCopy('Open a project in Task mode to add Skills or workflows.', '请先在任务模式下打开项目，再添加 Skill 或工作流。', '請先在任務模式下開啟專案，再新增 Skill 或工作流程。') : '');
     elements.capabilityCreator.querySelectorAll('input, textarea, select, button').forEach((control) => {
       control.disabled = state.busy || pending || chatMode;
     });

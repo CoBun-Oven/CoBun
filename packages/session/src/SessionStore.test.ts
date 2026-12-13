@@ -378,6 +378,36 @@ describe("SessionStore file logging", () => {
     expect(store.getHistory(session.id)).toEqual(latest);
   });
 
+  it("keeps a cold writer's history atomic across checkpoint and journal replacement", () => {
+    const store = new SessionStore(tempDir);
+    const id = store.createSession("fixture", "fixture").id;
+    const message = (text: string) => ({
+      id: text,
+      role: "user" as const,
+      createdAt: "2026-07-13T00:00:00.000Z",
+      content: [{ type: "text" as const, text }],
+    });
+    const previous = ["A", "B", "C"].map(message);
+    const next = ["Z", "B", "C", "D"].map(message);
+    for (let length = 1; length <= previous.length; length++)
+      store.saveHistory(id, previous.slice(0, length));
+    const file = join(tempDir, ".cobun", "sessions", id, "history.jsonl");
+    appendFileSync(file, "{partial");
+    const oldJournal = readFileSync(file);
+    new SessionStore(tempDir).saveHistory(id, next);
+    const newJournal = readFileSync(file);
+    expect(new SessionStore(tempDir).getHistory(id)).toEqual(next);
+
+    // The durable state immediately after replacing the snapshot, before replacing the journal.
+    writeFileSync(file, oldJournal);
+    expect(new SessionStore(tempDir).getHistory(id)).toEqual(previous);
+    writeFileSync(file, newJournal);
+    expect(new SessionStore(tempDir).getHistory(id)).toEqual(next);
+    const again = [...next, message("E")];
+    new SessionStore(tempDir).saveHistory(id, again);
+    expect(new SessionStore(tempDir).getHistory(id)).toEqual(again);
+  });
+
   it("ignores malformed history files at the external boundary", () => {
     const store = new SessionStore(tempDir);
     const session = store.createSession("deepseek", "deepseek-flash");

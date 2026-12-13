@@ -1,8 +1,16 @@
+import { TaskPlanNotesSchema } from "@cobun-oven/shared";
 import { z } from "zod";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 
 export const UpdatePlanInputSchema = z
   .object({
+    ...TaskPlanNotesSchema.shape,
+    replaceRequirements: z.boolean().optional().describe(
+      "Only when a later user instruction supersedes prior requirements. Explain the change.",
+    ),
+    supersededBy: z.string().trim().min(1).max(240).optional().describe(
+      "For a reduction quote the latest user correction in full, e.g. 'Only deliver draft.json', 'Replace draft.json with final.json' or 'Skip order.json'. Retain ambiguous requirements. Never quote secrets.",
+    ),
     explanation: z
       .string()
       .trim()
@@ -43,7 +51,7 @@ export type UpdatePlanInput = z.infer<typeof UpdatePlanInputSchema>;
 export class UpdatePlanTool implements CoBunTool<UpdatePlanInput, unknown> {
   public readonly name = "update_plan";
   public readonly description =
-    "Create or replace the current chat's durable task plan. Use for multi-step work and update statuses as work progresses. Keep at most one step in progress.";
+    "Track this instruction's steps, user constraints and acceptance criteria. Set purpose to proposal for planning only or execution for authorized work. For execution, deliverables lists up to 8 exact workspace-relative nonempty files you will create or edit directly. Omit it for reads, deletions or build artifacts. For progress send ONLY plan (all steps, same names, at most one active). Omitted requirements persist. Preserve existing entries verbatim when adding requirements. Mark steps complete only with evidence.";
   public readonly inputSchema = UpdatePlanInputSchema;
   public readonly risk = "write" as const;
 

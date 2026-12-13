@@ -12,6 +12,7 @@ function createLoop() {
   return {
     getProjectMemory: vi.fn(() => memory),
     addProjectMemory: vi.fn((text: string) => ({ id: "mem_two", text })),
+    editProjectMemory: vi.fn(() => true),
     removeProjectMemory: vi.fn(() => true),
     clearProjectMemory: vi.fn(),
     setProjectMemoryEnabled: vi.fn((enabled: boolean) => ({ enabled })),
@@ -47,6 +48,12 @@ describe("handleWorkspaceStateCommand", () => {
         printOutput,
       }),
     ).toBeDefined();
+    handleWorkspaceStateCommand("/memory", "edit 1 Use npm instead", {
+      loop,
+      isZh: false,
+      printOutput,
+    });
+    expect(loop.editProjectMemory).toHaveBeenCalledWith("mem_one", "Use npm instead", "Use pnpm");
     expect(loop.removeProjectMemory).toHaveBeenCalledWith("mem_one");
   });
 

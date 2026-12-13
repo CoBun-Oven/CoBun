@@ -1,3 +1,6 @@
+import { teamReply } from "./webui/WebUiTeam.js";
+import { readTaskPreferences, writeTaskPreferences } from "./TaskPreferences.js";
+import { hostShutdown, withRuntimeScope, type RuntimeScope } from "./RuntimeScope.js";
 import { createBrowserToolRegistry } from "./browser/CoBunBrowserTools.js";
 import { supportsCoBunBrowser } from "./webui/WebUiBrowserLauncher.js";
 import {
@@ -7,24 +10,25 @@ import {
   eventBus,
   AutocompleteEngine,
   type AgentLoopRunOutcome,
+  type TeamInvocation,
   type CoBunEvent,
 } from "@cobun-oven/core";
 import { Prompt, Renderer, DiffView, StatusBar } from "@cobun-oven/tui";
 import picocolors from "picocolors";
-import { rmSync, watch, type FSWatcher } from "fs";
+import { rmSync, watch } from "fs";
 import { dirname, resolve } from "path";
 import { homedir } from "os";
 import http from "http";
 import { randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import { z } from "zod";
-import { SymbolIndexer } from "@cobun-oven/context-engine";
+import { getWorkspaceRetrievalService, indexPolicy } from "@cobun-oven/context-engine";
 import {
   isFullAccessEnabled,
   localizeCoBun,
   type CoBunConfig,
   type RegisteredAgentProfile,
 } from "@cobun-oven/config";
-import type { ModelProvider } from "@cobun-oven/model-providers";
+import { type ModelProvider, validateImageAttachments } from "@cobun-oven/model-providers";
 import { FullscreenTui, pageText } from "../tui/FullscreenTui.js";
 import { sanitizeTerminalText } from "../tui/TerminalText.js";
 import { CommandRouter, getAutocompleteCandidates } from "./CommandRouter.js";
@@ -38,14 +42,11 @@ import {
   resolveSafePath,
 } from "@cobun-oven/shared";
 import { readCliVersion } from "./CliVersion.js";
+import { bindConversation, receiveConversation, takeProjectLaunch } from "./ProjectConversation.js";
 import { SessionOwnershipError } from "@cobun-oven/session";
 import { ensureSessionTitle } from "./SessionTitles.js";
 import { handleInputQueueCommand } from "./commands/InputQueueCommandHandler.js";
-import {
-  readLocalRuntimeState,
-  writeLocalRuntimeState,
-  type LocalRuntimeState,
-} from "./LocalRuntimeState.js";
+import { type LocalRuntimeState } from "./LocalRuntimeState.js";
 import { loadTerminalImage } from "./TerminalAttachments.js";
 import type { CoBunContentBlock } from "@cobun-oven/model-providers";
 import { ScreenReaderOutputGuard } from "./ScreenReaderOutputGuard.js";
@@ -91,7 +92,19 @@ export function formatTerminalRunSummary(
   const detail = getRunOutcomeMessage(outcome);
   const parts = [status];
   if (outcome.receipt) {
-    const { modifiedFiles, verification } = outcome.receipt;
+    const { modifiedFiles, verification, delivery } = outcome.receipt;
+    if (delivery) {
+      const confirmed = delivery.confirmed.length;
+      const total = confirmed + delivery.outstanding.length;
+      parts.push(
+        localizeCoBun(
+          language,
+          "Required files verified " + confirmed + "/" + total,
+          "交付文件已核验 " + confirmed + "/" + total,
+          "交付檔案已核驗 " + confirmed + "/" + total,
+        ),
+      );
+    }
     if (modifiedFiles.length > 0) {
       const count = modifiedFiles.length;
       parts.push(localizeCoBun(
@@ -102,7 +115,14 @@ export function formatTerminalRunSummary(
       ));
     }
     parts.push(
-      verification === "passed"
+      verification === "passed" && delivery?.outstanding.length
+        ? localizeCoBun(
+          language,
+          "Checks passed, delivery incomplete",
+          "检查通过，交付不完整",
+          "檢查通過，交付不完整",
+        )
+        : verification === "passed"
         ? localizeCoBun(language, "Verification passed", "验证通过", "驗證通過")
         : verification === "failed"
         ? localizeCoBun(language, "Verification failed", "验证失败", "驗證失敗")
@@ -155,11 +175,7 @@ export function formatScreenReaderHeader(
 }
 
 export class ReplController {
-  private currentTui: FullscreenTui | null = null;
-  private watchTimeout: NodeJS.Timeout | null = null;
-  private watcher: FSWatcher | null = null;
   private candidates: AutocompleteCandidates | null = null;
-  private autocompleteServer: http.Server | null = null;
   private terminalAttachments: Extract<CoBunContentBlock, { type: "image" }>[] = [];
 
   constructor(
@@ -181,6 +197,7 @@ export class ReplController {
       resumeSessionId?: string;
       continueLastSession?: boolean;
     },
+    private readonly invocation: TeamInvocation = {},
   ) {}
 
   private handleTerminalAttachmentCommand(
@@ -252,22 +269,26 @@ export class ReplController {
     return true;
   }
 
-  private takeTerminalAttachments(): Extract<
-    CoBunContentBlock,
-    { type: "image" }
-  >[] {
-    const attachments = this.terminalAttachments;
-    this.terminalAttachments = [];
-    return attachments;
+  private terminalAttachmentError(loop: AgentLoop): string | undefined {
+    if (!this.terminalAttachments.length) return;
+    const model = loop.getModelOverride() || this.config.models.default;
+    const capabilities = this.providerInstance.getModelCapabilities?.(model)
+      ?? this.providerInstance.capabilities;
+    return validateImageAttachments(
+      model,
+      capabilities,
+      this.terminalAttachments,
+      Boolean(this.multi),
+    );
   }
 
   private getLocalState(): LocalState {
-    return readLocalRuntimeState(this.cwd);
+    return readTaskPreferences(this.cwd);
   }
 
   private saveLocalState(state: LocalState): void {
     try {
-      writeLocalRuntimeState(this.cwd, state);
+      writeTaskPreferences(this.cwd, state);
     } catch (error) {
       eventBus.emitEvent("warning", {
         message: redactSecrets(
@@ -279,7 +300,7 @@ export class ReplController {
     }
   }
 
-  private startAutocompleteServer() {
+  private startAutocompleteServer(signal?: AbortSignal) {
     const engine = new AutocompleteEngine(this.cwd);
     const token = randomBytes(32).toString("base64url");
     const endpointPath = resolveSafePath(
@@ -360,6 +381,10 @@ export class ReplController {
 
     let currentPort = 6018;
     server.once("listening", () => {
+      if (signal?.aborted) {
+        server.close();
+        return;
+      }
       try {
         replacePrivateFileAtomically(
           endpointPath,
@@ -380,6 +405,7 @@ export class ReplController {
       }
     });
     server.on("error", (err: NodeJS.ErrnoException) => {
+      if (signal?.aborted) return;
       if (err.code === "EADDRINUSE" && currentPort < 6037) {
         currentPort++;
         server.listen(currentPort, "127.0.0.1");
@@ -407,16 +433,30 @@ export class ReplController {
   }
 
   public async start(): Promise<void> {
+    if (process.stdin.isTTY === true || this.webUiOnly) return this.runShell();
+    try {
+      await Prompt.withPipedInput(process.stdin, () => this.runShell());
+    } finally {
+      // A paused stdin socket can keep the CLI alive after /exit while its upstream is still open.
+      process.stdin.unref?.();
+    }
+  }
+
+  private runShell(): Promise<void> {
+    return withRuntimeScope(scope => this.runInteractiveSession(scope));
+  }
+
+  private async runInteractiveSession(scope: RuntimeScope): Promise<void> {
     const version = `v${readCliVersion()}`;
     const sigintHandler = () => {
       // Prevent process exit on Ctrl+C during agent execution or REPL waiting.
     };
     process.on("SIGINT", sigintHandler);
+    scope.defer(() => process.off("SIGINT", sigintHandler));
 
     const localState = this.getLocalState();
-    if (localState.language) {
-      this.config.language = localState.language;
-    }
+    const handoff = this.webUiOnly ? takeProjectLaunch() : undefined;
+    this.config.language = handoff?.language ?? localState.language ?? this.config.language;
     if (localState.skills) {
       const saved = localState.skills;
       if (typeof saved.enabled === "boolean") {
@@ -450,6 +490,7 @@ export class ReplController {
     Prompt.setAccessibilityMode(
       screenReaderMode ? "screen-reader" : "standard",
     );
+    scope.defer(() => Prompt.setAccessibilityMode("standard"));
     const useFullscreenTui = shouldUseFullscreenTui({
       stdinIsTty: process.stdin.isTTY === true,
       hasRawMode: typeof process.stdin.setRawMode === "function",
@@ -464,10 +505,11 @@ export class ReplController {
       version,
       this.config,
     );
-    this.currentTui = tui;
+    scope.defer(() => tui.dispose());
     tui.setPermissionsMode(this.config.permissions.mode);
     if (useFullscreenTui) {
       Prompt.setTuiInstance(tui);
+      scope.defer(() => Prompt.setTuiInstance(null));
     }
 
     const tuiInteraction: UserInteraction = {
@@ -482,6 +524,7 @@ export class ReplController {
       askApproval: async (
         reason: string,
         preview?: string,
+        signal?: AbortSignal,
       ): Promise<boolean> => {
         const question = localizeCoBun(
           this.config.language,
@@ -493,7 +536,7 @@ export class ReplController {
           const message = preview
             ? `Risk Warning: ${reason}\nParameters: ${preview}\n${question}`
             : `Risk Warning: ${reason}\n${question}`;
-          return await Prompt.askApproval(message);
+          return await Prompt.askApproval(message, signal);
         }
 
         const wasActive = useFullscreenTui && tui.isActive;
@@ -503,7 +546,7 @@ export class ReplController {
         if (preview) {
           console.log(terminalColors.gray(`Parameters: ${preview}`));
         }
-        const approved = await Prompt.askApproval(question);
+        const approved = await Prompt.askApproval(question, signal);
 
         if (wasActive) tui.start(this.config.budgetLimit);
         return approved;
@@ -539,8 +582,13 @@ export class ReplController {
       },
     };
 
+    const arrival = handoff?.moving
+      ? await receiveConversation(this.cwd, this.config.session.path)
+      : undefined;
     let resumeSessionId: string | undefined;
-    if (this.initialSession?.resumeSessionId) {
+    if (arrival || handoff?.fresh) {
+      resumeSessionId = arrival?.id;
+    } else if (this.initialSession?.resumeSessionId) {
       resumeSessionId = this.initialSession.resumeSessionId;
     } else if (this.initialSession?.continueLastSession && localState.lastSessionId) {
       resumeSessionId = localState.lastSessionId;
@@ -572,8 +620,9 @@ export class ReplController {
           // Budget, cancellation, progress, and the configured hard ceiling remain.
           autoContinueRunaway: isFullAccessEnabled(this.config),
           thinkingEffort: this.agentProfile?.effort,
-          allowedTools: this.agentProfile?.allowedTools,
-          disallowedTools: this.agentProfile?.disallowedTools,
+          allowedTools: this.invocation.allowedTools ?? this.agentProfile?.allowedTools,
+          disallowedTools: this.invocation.disallowedTools ?? this.agentProfile?.disallowedTools,
+          extraRules: this.invocation.extraRules,
           forcedSkills: this.agentProfile?.skills,
           memoryMode: this.agentProfile?.memory,
           systemPromptOverride: this.agentProfile?.systemPrompt,
@@ -598,6 +647,8 @@ export class ReplController {
       }
     }
 
+    scope.defer(() => loop.dispose());
+    if (arrival) bindConversation(loop, arrival);
     tui.setActiveInputHandler((submitted) => {
       try {
         const trimmed = submitted.trim();
@@ -618,11 +669,15 @@ export class ReplController {
           );
           return true;
         }
+        const attachmentError = this.terminalAttachmentError(loop);
+        if (attachmentError) throw Error(attachmentError);
         loop.enqueueUserInput(submitted, {
           mode: "follow_up",
           source: "terminal",
-          attachments: this.takeTerminalAttachments(),
+          attachments: this.terminalAttachments,
         });
+        // Keep the draft intact if queue admission fails (for example when full).
+        this.terminalAttachments = [];
         const queued = localizeCoBun(
           this.config.language,
           "● Follow-up queued.",
@@ -785,25 +840,22 @@ export class ReplController {
     };
 
     const session = () => loop.getSessionId();
-    const unsubscribeEvents = [
-      eventBus.subscribeSession("model_delta", session, onModelDelta),
-      eventBus.subscribeSession("loop_start", session, onLoopStart),
-      eventBus.subscribeSession("model_request", session, onModelRequest),
-      eventBus.subscribeSession("cost_update", session, onCostUpdate),
-      eventBus.subscribeSession("cache_update", session, onCacheUpdate),
-      eventBus.subscribeSession("thinking_delta", session, onThinkingDelta),
-      eventBus.subscribeSession(
-        "background_task_started",
-        session,
-        onBackgroundTaskStarted,
-      ),
-      eventBus.subscribeSession(
-        "background_task_completed",
-        session,
-        onBackgroundTaskCompleted,
-      ),
-    ];
-
+    scope.defer(eventBus.subscribeSession("model_delta", session, onModelDelta));
+    scope.defer(eventBus.subscribeSession("loop_start", session, onLoopStart));
+    scope.defer(eventBus.subscribeSession("model_request", session, onModelRequest));
+    scope.defer(eventBus.subscribeSession("cost_update", session, onCostUpdate));
+    scope.defer(eventBus.subscribeSession("cache_update", session, onCacheUpdate));
+    scope.defer(eventBus.subscribeSession("thinking_delta", session, onThinkingDelta));
+    scope.defer(eventBus.subscribeSession(
+      "background_task_started",
+      session,
+      onBackgroundTaskStarted,
+    ));
+    scope.defer(eventBus.subscribeSession(
+      "background_task_completed",
+      session,
+      onBackgroundTaskCompleted,
+    ));
     // Start background file watcher (Dynamic Incremental Watcher with Config Ignores)
     const ignorePatterns = this.config.context?.ignore || [];
     const ignoreRegexes = ignorePatterns.map((pattern: string) => {
@@ -826,13 +878,14 @@ export class ReplController {
       || dirname(normCwd) === normCwd;
 
     if (!isHomeOrRoot) {
-      const indexer = new SymbolIndexer(this.cwd);
-      this.watcher = watch(
+      const retrieval = getWorkspaceRetrievalService(this.cwd);
+      let timeout: NodeJS.Timeout | undefined;
+      const watcher = watch(
         this.cwd,
         { recursive: true },
         (eventType, filename) => {
           if (
-            filename
+            !scope.signal.aborted && filename
             && /\.(ts|tsx|js|jsx)$/.test(filename)
             && !filename.includes(".cobun")
           ) {
@@ -840,13 +893,24 @@ export class ReplController {
             const isIgnored = ignoreRegexes.some((rx: RegExp) => rx.test(normalized));
             if (isIgnored) return;
 
-            if (this.watchTimeout) clearTimeout(this.watchTimeout);
-            this.watchTimeout = setTimeout(() => {
-              indexer.index().catch(() => {});
+            if (timeout) clearTimeout(timeout);
+            timeout = setTimeout(() => {
+              if (scope.signal.aborted) return;
+              retrieval.invalidate();
+              void retrieval.warm({
+                signal: scope.signal,
+                policy: indexPolicy(this.config, { lexicalOnly: this.multi }),
+              }).catch(
+                () => undefined,
+              );
             }, 500); // debounce 500ms
           }
         },
       );
+      scope.defer(() => watcher.close());
+      scope.defer(() => {
+        if (timeout) clearTimeout(timeout);
+      });
     }
 
     if (useFullscreenTui) {
@@ -899,167 +963,227 @@ export class ReplController {
       undefined,
       handleProjectHandoff,
       this.agentProfile,
+      this.invocation,
     );
 
-    this.autocompleteServer = this.config.autocomplete?.enabled
-      ? this.startAutocompleteServer()
-      : null;
+    if (this.config.autocomplete?.enabled) {
+      const server = this.startAutocompleteServer(scope.signal);
+      scope.defer(async () => {
+        const closed = new Promise<void>((resolve, reject) => server.close(error => {
+          if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING")
+            reject(error);
+          else resolve();
+        }));
+        server.closeAllConnections();
+        await closed;
+      });
+    }
+    scope.defer(() => screenReaderOutputGuard?.stop());
     screenReaderOutputGuard?.start();
-    try {
-      if (this.webUiOnly) {
-        const command = [
-          "/webui",
-          this.webUiOnly.port !== undefined
-            ? `--port ${this.webUiOnly.port}`
-            : "",
-          this.webUiOnly.browser ? "--browser" : this.webUiOnly.open ? "--open" : "--no-open",
-        ]
-          .filter(Boolean)
-          .join(" ");
-        const result = await commandRouter.route(command);
-        if (!result.processed) {
-          throw new Error("CoBun Web UI could not be started.");
-        }
-        let resolveSignal: (() => void) | undefined;
-        let hostWatcher: ReturnType<typeof setInterval> | undefined;
-        const signal = new Promise<void>((resolveStop) => {
-          resolveSignal = resolveStop;
-          process.once("SIGINT", resolveStop);
-          process.once("SIGTERM", resolveStop);
-          const hostPid = Number.parseInt(process.env.COBUN_DESKTOP_HOST_PID || "", 10);
-          if (Number.isInteger(hostPid) && hostPid > 1 && hostPid !== process.pid) {
-            hostWatcher = setInterval(() => {
-              try {
-                process.kill(hostPid, 0);
-              } catch (err) {
-                if ((err as NodeJS.ErrnoException)?.code === "ESRCH") resolveStop();
-              }
-            }, 3000);
-            hostWatcher.unref();
-          }
+    scope.defer(() => stopCoBunWebUi());
+    if (this.webUiOnly) {
+      const command = [
+        "/webui",
+        this.webUiOnly.port !== undefined
+          ? `--port ${this.webUiOnly.port}`
+          : "",
+        this.webUiOnly.browser ? "--browser" : this.webUiOnly.open ? "--open" : "--no-open",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const result = await commandRouter.route(command);
+      if (!result.processed) {
+        throw new Error("CoBun Web UI could not be started.");
+      }
+      await Promise.race([hostShutdown(scope), projectHandoff]);
+      return;
+    }
+
+    while (true) {
+      let input: string | null;
+      if (useFullscreenTui) {
+        input = await tui.askInput({
+          echoSubmitted: (submitted) => {
+            const trimmedSubmitted = submitted.trim();
+            return (
+              !trimmedSubmitted.startsWith("/")
+              && !trimmedSubmitted.startsWith("!")
+            );
+          },
         });
-        await Promise.race([signal, projectHandoff]);
-        if (hostWatcher) clearInterval(hostWatcher);
-        if (resolveSignal) {
-          process.off("SIGINT", resolveSignal);
-          process.off("SIGTERM", resolveSignal);
-        }
-        return;
+      } else {
+        input = await Prompt.askTextWithAutocomplete(
+          "Type your task or command...",
+          this.makeCompleter(),
+          `${terminalColors.bold(terminalColors.magenta("cobun"))}${terminalColors.gray(" ❯ ")}`,
+        );
       }
 
-      while (true) {
-        let input: string | null;
+      if (input === null) {
         if (useFullscreenTui) {
-          input = await tui.askInput({
-            echoSubmitted: (submitted) => {
-              const trimmedSubmitted = submitted.trim();
-              return (
-                !trimmedSubmitted.startsWith("/")
-                && !trimmedSubmitted.startsWith("!")
-              );
-            },
-          });
+          tui.stop();
         } else {
-          input = await Prompt.askTextWithAutocomplete(
-            "Type your task or command...",
-            this.makeCompleter(),
-            `${terminalColors.bold(terminalColors.magenta("cobun"))}${terminalColors.gray(" ❯ ")}`,
+          console.log(
+            terminalColors.yellow(
+              "Exiting CoBun Interactive Shell. Goodbye!",
+            ),
           );
         }
+        break;
+      }
+      if (!input) continue;
 
-        if (input === null) {
-          if (useFullscreenTui) {
-            tui.stop();
-          } else {
-            console.log(
-              terminalColors.yellow(
-                "Exiting CoBun Interactive Shell. Goodbye!",
-              ),
-            );
-          }
+      const trimmed = input.trim();
+      if (!trimmed) continue;
+
+      if (this.handleTerminalAttachmentCommand(trimmed, tuiInteraction)) {
+        continue;
+      }
+
+      const releaseTerminalRun = commandRouter.beginTerminalRun();
+      if (!releaseTerminalRun) {
+        tuiInteraction.showText(
+          this.config.language !== "en"
+            ? "⚠️ Web UI 正在处理任务，请等待完成或在浏览器中停止后再提交终端指令。"
+            : "⚠️ The Web UI is processing a task. Wait for it to finish or stop it in the browser before submitting a terminal command.",
+        );
+        continue;
+      }
+
+      try {
+        const routeResult = await commandRouter.route(trimmed);
+        if (routeResult.shouldExit) {
           break;
         }
-        if (!input) continue;
-
-        const trimmed = input.trim();
-        if (!trimmed) continue;
-
-        if (this.handleTerminalAttachmentCommand(trimmed, tuiInteraction)) {
+        if (routeResult.processed) {
           continue;
         }
+        const routedInput = routeResult.input ?? trimmed;
 
-        const releaseTerminalRun = commandRouter.beginTerminalRun();
-        if (!releaseTerminalRun) {
-          tuiInteraction.showText(
-            this.config.language !== "en"
-              ? "⚠️ Web UI 正在处理任务，请等待完成或在浏览器中停止后再提交终端指令。"
-              : "⚠️ The Web UI is processing a task. Wait for it to finish or stop it in the browser before submitting a terminal command.",
+        const attachmentError = this.terminalAttachmentError(loop);
+        if (attachmentError) {
+          tuiInteraction.showText("✖ " + attachmentError);
+          continue;
+        }
+        const terminalTurnId = randomUUID();
+        loop.prepareUserTurn(
+          routedInput,
+          this.terminalAttachments,
+          this.multi ? { teamTurnId: terminalTurnId } : undefined,
+        );
+        this.terminalAttachments = [];
+        eventBus.emitEvent("ui_turn_started", {
+          turnId: terminalTurnId,
+          source: "terminal",
+          prompt: trimmed,
+        });
+
+        ensureSessionTitle(loop, trimmed);
+
+        let orchestratorInstance: Orchestrator | null = null;
+        if (this.multi) {
+          orchestratorInstance = new Orchestrator(
+            this.cwd,
+            this.config,
+            this.providerInstance,
+            routedInput,
+            tuiInteraction,
+            this.agentProfile,
+            { ...this.invocation, modelOverride: loop.getModelOverride() },
           );
-          continue;
+          tui.setActiveRunnable(orchestratorInstance);
+        } else {
+          tui.setActiveRunnable(loop);
         }
 
-        try {
-          const routeResult = await commandRouter.route(trimmed);
-          if (routeResult.shouldExit) {
-            break;
-          }
-          if (routeResult.processed) {
-            continue;
-          }
-          const routedInput = routeResult.input ?? trimmed;
+        tui.startThinkingInput();
 
-          const attachments = this.takeTerminalAttachments();
-          if (attachments.length > 0 && this.multi) {
-            tuiInteraction.showText(
-              "✖ Image attachments are currently supported by single-agent TUI turns only.",
+        let terminalOutcome: AgentLoopRunOutcome | undefined;
+        try {
+          if (orchestratorInstance) {
+            terminalOutcome = await orchestratorInstance.run({
+              source: { sessionId: loop.getSessionId(), turnId: terminalTurnId },
+            });
+            loop.recordTeamReply(
+              terminalTurnId,
+              teamReply(this.cwd, terminalOutcome, this.config.language),
             );
-            this.terminalAttachments.unshift(...attachments);
-            continue;
+          } else {
+            terminalOutcome = await loop.run();
           }
-          const activeModel = loop.getModelOverride() || this.config.models.default;
-          const activeCapabilities = this.providerInstance.getModelCapabilities?.(activeModel);
-          if (attachments.length > 0 && !activeCapabilities?.vision) {
-            tuiInteraction.showText(
-              `✖ The selected model (${activeModel}) does not support image input.`,
-            );
-            this.terminalAttachments.unshift(...attachments);
-            continue;
-          }
-          loop.prepareUserTurn(routedInput, attachments);
-          const terminalTurnId = randomUUID();
+        } catch (error) {
+          terminalOutcome = {
+            status: "failed",
+            sessionId: loop.getSessionId(),
+            attempts: 0,
+            error: {
+              code: "execution_error",
+              message: redactSecrets(error instanceof Error ? error.message : String(error)),
+            },
+          };
+          // Fallback
+        } finally {
+          tui.stopThinkingInput();
+          tui.setActiveRunnable(null);
+          showTerminalOutcome(terminalTurnId, terminalOutcome);
+        }
+
+        // Inputs that could not be consumed as safe in-turn steering become
+        // ordered outer turns. This also drains follow-ups queued by Web UI.
+        while (terminalOutcome?.status === "completed") {
+          const queuedInput = loop.prepareNextQueuedUserTurn(Boolean(this.multi));
+          if (!queuedInput) break;
+          const guidedTask = queuedInput.text;
+
+          const isZh = this.config.language !== "en";
+          tuiInteraction.showText(
+            isZh
+              ? `\n● 收到引导指令。正在重新规划思考...`
+              : `\n● Guided instruction received. Replanning execution...`,
+          );
+
+          const guidedTurnId = queuedInput.id;
           eventBus.emitEvent("ui_turn_started", {
-            turnId: terminalTurnId,
+            turnId: guidedTurnId,
             source: "terminal",
-            prompt: trimmed,
+            prompt: guidedTask,
           });
 
-          ensureSessionTitle(loop, trimmed);
+          tui.syncFromLoop(loop);
 
-          let orchestratorInstance: Orchestrator | null = null;
+          let subOrchestrator: Orchestrator | null = null;
           if (this.multi) {
-            orchestratorInstance = new Orchestrator(
+            subOrchestrator = new Orchestrator(
               this.cwd,
               this.config,
               this.providerInstance,
-              routedInput,
+              guidedTask,
               tuiInteraction,
+              this.agentProfile,
+              { ...this.invocation, modelOverride: loop.getModelOverride() },
             );
-            tui.setActiveRunnable(orchestratorInstance);
+            tui.setActiveRunnable(subOrchestrator);
           } else {
             tui.setActiveRunnable(loop);
           }
 
           tui.startThinkingInput();
 
-          let terminalOutcome: AgentLoopRunOutcome | undefined;
+          let guidedOutcome: AgentLoopRunOutcome | undefined;
           try {
-            if (orchestratorInstance) {
-              terminalOutcome = await orchestratorInstance.run();
+            if (subOrchestrator) {
+              guidedOutcome = await subOrchestrator.run({
+                source: { sessionId: loop.getSessionId(), turnId: guidedTurnId },
+              });
+              loop.recordTeamReply(
+                guidedTurnId,
+                teamReply(this.cwd, guidedOutcome, this.config.language),
+              );
             } else {
-              terminalOutcome = await loop.run();
+              guidedOutcome = await loop.run();
             }
           } catch (error) {
-            terminalOutcome = {
+            guidedOutcome = {
               status: "failed",
               sessionId: loop.getSessionId(),
               attempts: 0,
@@ -1072,107 +1196,27 @@ export class ReplController {
           } finally {
             tui.stopThinkingInput();
             tui.setActiveRunnable(null);
-            showTerminalOutcome(terminalTurnId, terminalOutcome);
+            showTerminalOutcome(guidedTurnId, guidedOutcome);
           }
-
-          // Inputs that could not be consumed as safe in-turn steering become
-          // ordered outer turns. This also drains follow-ups queued by Web UI.
-          while (terminalOutcome?.status === "completed") {
-            const queuedInput = loop.prepareNextQueuedUserTurn();
-            if (!queuedInput) break;
-            const guidedTask = queuedInput.text;
-
-            const isZh = this.config.language !== "en";
-            tuiInteraction.showText(
-              isZh
-                ? `\n● 收到引导指令。正在重新规划思考...`
-                : `\n● Guided instruction received. Replanning execution...`,
-            );
-
-            const guidedTurnId = randomUUID();
-            eventBus.emitEvent("ui_turn_started", {
-              turnId: guidedTurnId,
-              source: "terminal",
-              prompt: guidedTask,
-            });
-
-            tui.syncFromLoop(loop);
-
-            let subOrchestrator: Orchestrator | null = null;
-            if (this.multi) {
-              subOrchestrator = new Orchestrator(
-                this.cwd,
-                this.config,
-                this.providerInstance,
-                guidedTask,
-                tuiInteraction,
-              );
-              tui.setActiveRunnable(subOrchestrator);
-            } else {
-              tui.setActiveRunnable(loop);
-            }
-
-            tui.startThinkingInput();
-
-            let guidedOutcome: AgentLoopRunOutcome | undefined;
-            try {
-              if (subOrchestrator) {
-                guidedOutcome = await subOrchestrator.run();
-              } else {
-                guidedOutcome = await loop.run();
-              }
-            } catch (error) {
-              guidedOutcome = {
-                status: "failed",
-                sessionId: loop.getSessionId(),
-                attempts: 0,
-                error: {
-                  code: "execution_error",
-                  message: redactSecrets(error instanceof Error ? error.message : String(error)),
-                },
-              };
-              // Fallback
-            } finally {
-              tui.stopThinkingInput();
-              tui.setActiveRunnable(null);
-              showTerminalOutcome(guidedTurnId, guidedOutcome);
-            }
-            terminalOutcome = guidedOutcome;
-          }
-          tui.syncFromLoop(loop);
-          tui.finishAttempt();
-
-          // Refresh candidates in the background asynchronously
-          getAutocompleteCandidates(
-            this.cwd,
-            this.config,
-            buildMcpPromptCommandCandidates(loop.listMcpPrompts()),
-          )
-            .then((c) => {
-              this.candidates = c;
-              tui.setCandidates(c);
-            })
-            .catch(() => {});
-        } finally {
-          releaseTerminalRun();
+          terminalOutcome = guidedOutcome;
         }
-      }
-    } finally {
-      process.off("SIGINT", sigintHandler);
-      this.watcher?.close();
-      if (this.watchTimeout) clearTimeout(this.watchTimeout);
-      for (const unsubscribe of unsubscribeEvents) unsubscribe();
-      if (useFullscreenTui) {
-        Prompt.setTuiInstance(null);
-      }
-      Prompt.setAccessibilityMode("standard");
-      try {
-        await stopCoBunWebUi();
-        await loop.dispose();
-        tui.dispose();
-        this.autocompleteServer?.close();
+        tui.syncFromLoop(loop);
+        tui.finishAttempt();
+
+        // Refresh candidates in the background asynchronously
+        getAutocompleteCandidates(
+          this.cwd,
+          this.config,
+          buildMcpPromptCommandCandidates(loop.listMcpPrompts()),
+        )
+          .then((c) => {
+            if (scope.signal.aborted) return;
+            this.candidates = c;
+            tui.setCandidates(c);
+          })
+          .catch(() => {});
       } finally {
-        screenReaderOutputGuard?.stop();
+        releaseTerminalRun();
       }
     }
   }

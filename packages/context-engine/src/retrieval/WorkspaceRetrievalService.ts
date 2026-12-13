@@ -1,20 +1,27 @@
+import type { IndexWorkOptions } from "../indexing/IndexPolicy.js";
 import {
-  indexCacheRoot,
-  publishedIndexDirectory,
-  readBoundedRegularFileAsync,
-  redactSecrets,
+  indexWorkspaceScope,
+  type IndexWorkspaceScope,
+  currentIndexDirectory,
 } from "@cobun-oven/shared";
-import { withIndexDirectory, getCoBunCachePath } from "../cachePaths.js";
+import { withIndexDirectory } from "../cachePaths.js";
+import { startSharedIndexTask, type SharedIndexTask } from "../indexing/SharedIndexTask.js";
 import { resolve } from "path";
-import type { SearchResult } from "./HybridSearch.js";
-import { HybridSearch } from "./HybridSearch.js";
+import {
+  loadWorkspaceSnapshot,
+  type RetrievalSearch,
+  type WorkspaceSnapshot,
+} from "./WorkspaceSnapshot.js";
+import { HybridSearch } from "../search/HybridSearch.js";
 import {
   SymbolIndexer,
   type IndexRunResult,
-  type IndexRunStatus,
   type SymbolIndexOptions,
 } from "../indexing/SymbolIndexer.js";
 
+import { IndexHealth, type WorkspaceIndexStatus } from "./IndexHealth.js";
+export type { WorkspaceIndexState, WorkspaceIndexStatus } from "./IndexHealth.js";
+export type { RetrievalSearch } from "./WorkspaceSnapshot.js";
 const DEFAULT_REFRESH_INTERVAL_MS = 2_000;
 const DEFAULT_RETRY_BASE_DELAY_MS = 1_000;
 const DEFAULT_RETRY_MAX_DELAY_MS = 60_000;
@@ -26,36 +33,11 @@ interface RetrievalIndex {
   getRepoMapText(maxTokens: number, snapshot?: string): Promise<string>;
 }
 
-export interface RetrievalSearch {
-  load(): Promise<void>;
-  search(
-    query: string,
-    embedFn: (texts: string[]) => Promise<number[][]>,
-    options?: { limit?: number; candidateLimit?: number },
-  ): Promise<SearchResult[]>;
-}
-
-export type WorkspaceIndexState = "idle" | "ready" | "stale" | "unavailable" | "refreshing";
-
-export interface WorkspaceIndexStatus {
-  state: WorkspaceIndexState;
-  lastOutcome: IndexRunStatus | "none";
-  generation: number;
-  publishedGenerationId?: string;
-  lastPublishedAt?: number;
-  lastCheckedAt?: number;
-  lastFailureAt?: number;
-  lastFailureReason?: string;
-  consecutiveFailures: number;
-  nextRetryAt?: number;
-  pendingChanges: boolean;
-  hasSnapshot: boolean;
-  refreshing: boolean;
-  degradedReason?: string;
-}
-
 export interface PreparedWorkspaceRetrieval {
   readonly symbolSnapshot?: string;
+  isCurrentCheckout(): boolean;
+  /** False when a workspace mutation has invalidated these results. */
+  isCurrentEvidence(): boolean;
   search: RetrievalSearch;
   repoMap: string;
   generation: number;
@@ -72,11 +54,7 @@ export interface WorkspaceRetrievalServiceOptions {
   createSearch?: () => RetrievalSearch;
 }
 
-export interface WorkspaceSettleOptions {
-  signal?: AbortSignal;
-  lockTimeoutMs?: number;
-  retryDelayMs?: number;
-}
+export type WorkspaceSettleOptions = IndexWorkOptions;
 
 /**
  * Owns one workspace's searchable snapshot and refresh lifecycle.
@@ -92,22 +70,29 @@ export class WorkspaceRetrievalService {
   private readonly refreshIntervalMs: number;
   private readonly retryBaseDelayMs: number;
   private readonly retryMaxDelayMs: number;
-  private search: RetrievalSearch | undefined;
-  private symbolSnapshot?: string;
-  private loadedDirectory?: string;
-  private refreshPromise: Promise<WorkspaceIndexStatus> | undefined;
-  private lastRefreshCompletedAt = Number.NEGATIVE_INFINITY;
+  private snapshot?: WorkspaceSnapshot;
+  private workspaceScope?: IndexWorkspaceScope;
+  private checkoutError?: string;
+  private activeRefresh?: {
+    task: SharedIndexTask<WorkspaceIndexStatus>;
+    checkout?: string;
+    health: IndexHealth;
+  };
+  private activeEnrichment?: {
+    task: SharedIndexTask<void>;
+    controller: AbortController;
+    generationId: string;
+  };
+  private embeddingReadyAt?: number;
   private generation = 0;
   private mutationRevision = 0;
+  private policyKey?: string;
+  private requestedEmbeddingSpace?: string | null;
   private indexedRevision = -1;
-  private lastOutcome: IndexRunStatus | "none" = "none";
-  private publishedGenerationId?: string;
-  private lastPublishedAt?: number;
-  private lastCheckedAt?: number;
-  private lastFailureAt?: number;
-  private lastFailureReason?: string;
-  private consecutiveFailures = 0;
-  private nextRetryAt?: number;
+  private get publishedGenerationId(): string | undefined {
+    return this.snapshot?.generationId;
+  }
+  private health: IndexHealth;
 
   public constructor(
     private readonly cwd: string,
@@ -128,102 +113,165 @@ export class WorkspaceRetrievalService {
       this.retryBaseDelayMs,
       options.retryMaxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS,
     );
+    this.health = new IndexHealth(this.now, this.retryBaseDelayMs, this.retryMaxDelayMs);
   }
 
   /** Return the current index freshness and degradation state for CLI/WebUI/diagnostics. */
   public getIndexStatus(): WorkspaceIndexStatus {
-    const hasSnapshot = this.search !== undefined;
-    const refreshing = this.refreshPromise !== undefined;
+    this.observeCheckout();
+    return this.describeStatus();
+  }
+
+  private describeStatus(): WorkspaceIndexStatus {
+    const hasSnapshot = this.snapshot !== undefined;
+    const refreshing = this.activeRefresh?.health === this.health && !this.checkoutError
+      && this.activeRefresh.checkout === this.workspaceScope?.checkout;
     const pendingChanges = this.indexedRevision !== this.mutationRevision;
-    const hasFailure = this.consecutiveFailures > 0
-      || this.lastOutcome === "failed"
-      || this.lastOutcome === "skipped";
-
-    let state: WorkspaceIndexState;
-    if (!hasSnapshot) {
-      state = refreshing
-        ? "refreshing"
-        : hasFailure || this.lastOutcome === "aborted"
-        ? "unavailable"
-        : "idle";
-    } else if (hasFailure && (pendingChanges || this.consecutiveFailures > 0)) {
-      state = "stale";
-    } else if (refreshing) {
-      state = "refreshing";
-    } else if (pendingChanges) {
-      state = "stale";
-    } else {
-      state = "ready";
-    }
-
-    let degradedReason: string | undefined;
-    if (state === "unavailable") {
-      degradedReason = this.lastFailureReason
-        ? `Workspace index is unavailable: ${this.lastFailureReason}`
-        : "Workspace index is unavailable.";
-    } else if (state === "stale") {
-      degradedReason = this.lastFailureReason
-        ? `Workspace index is stale (serving previous snapshot): ${this.lastFailureReason}`
-        : "Workspace index is updating to include recent changes.";
-    }
-
-    return {
-      state,
-      lastOutcome: this.lastOutcome,
+    return this.health.describe({
+      checkoutError: this.checkoutError,
       generation: this.generation,
-      ...(this.publishedGenerationId ? { publishedGenerationId: this.publishedGenerationId } : {}),
-      ...(this.lastPublishedAt !== undefined ? { lastPublishedAt: this.lastPublishedAt } : {}),
-      ...(this.lastCheckedAt !== undefined ? { lastCheckedAt: this.lastCheckedAt } : {}),
-      ...(this.lastFailureAt !== undefined ? { lastFailureAt: this.lastFailureAt } : {}),
-      ...(this.lastFailureReason ? { lastFailureReason: this.lastFailureReason } : {}),
-      consecutiveFailures: this.consecutiveFailures,
-      ...(this.nextRetryAt !== undefined ? { nextRetryAt: this.nextRetryAt } : {}),
-      pendingChanges,
+      publishedGenerationId: this.publishedGenerationId,
       hasSnapshot,
       refreshing,
-      ...(degradedReason ? { degradedReason } : {}),
-    };
+      pendingChanges,
+    });
+  }
+
+  private resetSnapshot() {
+    this.invalidate();
+    this.snapshot = undefined;
+    this.embeddingReadyAt = undefined;
+    this.health = new IndexHealth(this.now, this.retryBaseDelayMs, this.retryMaxDelayMs);
+  }
+
+  private usePolicy(options?: WorkspaceSettleOptions) {
+    const key = options?.policy?.key;
+    if (this.policyKey === key) return;
+    this.policyKey = key;
+    this.requestedEmbeddingSpace = options?.policy?.embedding?.space ?? null;
+    this.resetSnapshot();
   }
 
   public async prepare(
     maxRepoMapTokens = 2_048,
-    options?: WorkspaceSettleOptions,
+    options?: WorkspaceSettleOptions & { embeddingSpace?: string | null; requireFresh?: boolean },
   ): Promise<PreparedWorkspaceRetrieval> {
-    if (!this.search) {
-      await this.refresh(options);
-    } else if (!this.refreshPromise && this.needsRefresh()) {
-      void this.refresh().catch(() => undefined);
+    options?.signal?.throwIfAborted();
+    this.usePolicy(options);
+    const space = options?.embeddingSpace;
+    if (space !== undefined && space !== this.requestedEmbeddingSpace) {
+      this.requestedEmbeddingSpace = space;
+      this.invalidate();
+      if (this.activeRefresh) void this.settle(options).catch(() => undefined);
     }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const scope = this.observeCheckout();
+      options?.signal?.throwIfAborted();
+      if (options?.policy?.key !== this.policyKey)
+        throw Error("Workspace retrieval policy changed.");
+      if (this.checkoutError) throw Error(this.describeStatus().degradedReason);
+      if (
+        !this.snapshot
+        || ((options?.requireFresh || options?.policy) && this.needsMutationRefresh())
+      ) {
+        if (this.activeRefresh || this.needsRefresh()) await this.refresh(options);
+        options?.signal?.throwIfAborted();
+        if (!this.isCurrentCheckout(scope) || options?.policy?.key !== this.policyKey) continue;
+      } else if (!this.activeRefresh && this.needsRefresh()) {
+        void this.warm(options).catch(() => undefined);
+      }
 
-    if (!this.search) {
-      const status = this.getIndexStatus();
-      throw new Error(
-        status.degradedReason || "Workspace retrieval index did not become available.",
-      );
+      if (!this.snapshot)
+        throw Error(
+          this.describeStatus().degradedReason ?? "Workspace index did not become available.",
+        );
+
+      if ((options?.requireFresh || options?.policy) && this.needsMutationRefresh()) {
+        if (this.needsRefresh()) continue;
+        throw Error("Workspace changes are not indexed yet.");
+      }
+      const { search, symbolSnapshot } = this.snapshot;
+      const { generation, indexedRevision } = this;
+      const isCurrentEvidence = () =>
+        this.isCurrentCheckout(scope) && indexedRevision === this.mutationRevision;
+      const indexStatus = this.describeStatus();
+      const repoMap = await this.index.getRepoMapText(maxRepoMapTokens, symbolSnapshot);
+      options?.signal?.throwIfAborted();
+      if (this.isCurrentCheckout(scope) && options?.policy?.key === this.policyKey) {
+        if ((options?.requireFresh || options?.policy) && !isCurrentEvidence()) continue;
+        this.requestEnrichment(options);
+        return {
+          search,
+          isCurrentEvidence,
+          isCurrentCheckout: () => this.isCurrentCheckout(scope),
+          symbolSnapshot,
+          repoMap,
+          generation,
+          refreshing: indexStatus.refreshing,
+          indexStatus,
+        };
+      }
     }
-    const search = this.search;
-    const generation = this.generation;
-    const symbolSnapshot = this.symbolSnapshot;
-    const repoMap = await this.index.getRepoMapText(maxRepoMapTokens, symbolSnapshot);
-    return {
-      search,
-      symbolSnapshot,
-      repoMap,
-      generation,
-      refreshing: this.refreshPromise !== undefined,
-      indexStatus: this.getIndexStatus(),
-    };
+    throw Error("Workspace checkout changed repeatedly while preparing retrieval.");
   }
 
-  /** Start or join a refresh without waiting for repo-map serialization. */
+  /** Read the available landmark map without starting an index scan or loading search stores. */
+  public async getPublishedRepoMap(maxTokens = 2_048, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    const scope = this.observeCheckout();
+    if (this.checkoutError || (this.policyKey && !this.snapshot)) return "";
+    const health = this.health;
+
+    let map = "";
+    if (this.snapshot) {
+      map = await this.index.getRepoMapText(maxTokens, this.snapshot.symbolSnapshot);
+    } else if (scope) {
+      const directory = currentIndexDirectory(scope);
+      map = await withIndexDirectory(
+        this.cwd,
+        directory,
+        () => this.index.getRepoMapText(maxTokens),
+      );
+    }
+    signal?.throwIfAborted();
+    return this.isCurrentCheckout(scope) && this.health === health ? map : "";
+  }
+
+  private observeCheckout(): IndexWorkspaceScope | undefined {
+    if (!(this.index instanceof SymbolIndexer)) return;
+    let scope: IndexWorkspaceScope | undefined;
+    try {
+      scope = indexWorkspaceScope(this.cwd);
+      this.checkoutError = undefined;
+    } catch {
+      this.checkoutError = "Git checkout could not be identified.";
+    }
+    if (scope?.checkout !== this.workspaceScope?.checkout) {
+      this.workspaceScope = scope;
+      this.resetSnapshot();
+    }
+    return scope;
+  }
+
+  private isCurrentCheckout(scope: IndexWorkspaceScope | undefined): boolean {
+    return this.observeCheckout()?.checkout === scope?.checkout && !this.checkoutError;
+  }
+
+  /** Start or join a lexical refresh and request background vectors when due. */
   public async warm(options?: WorkspaceSettleOptions): Promise<void> {
-    if (!this.needsRefresh()) return;
-    await this.refresh(options);
+    if (options?.signal?.aborted) return;
+    this.usePolicy(options);
+    this.observeCheckout();
+    if (this.checkoutError) return;
+    if (this.activeRefresh || this.needsRefresh()) await this.refresh(options);
+    this.requestEnrichment(options);
   }
 
   /** Mark the current snapshot stale after a successful workspace mutation. */
   public invalidate(): void {
     this.mutationRevision += 1;
+    this.health.retryNow();
+    this.activeEnrichment?.controller.abort();
   }
 
   /**
@@ -231,16 +279,19 @@ export class WorkspaceRetrievalService {
    * cleanly on cancellation or refresh failure without hot-looping.
    */
   public async settle(options?: WorkspaceSettleOptions): Promise<WorkspaceIndexStatus> {
-    while (this.refreshPromise || this.needsMutationRefresh()) {
+    if (!options?.signal?.aborted) this.usePolicy(options);
+    this.observeCheckout();
+    while (
+      options?.policy?.key === this.policyKey && !this.checkoutError
+      && (this.activeRefresh || this.needsMutationRefresh())
+    ) {
       if (options?.signal?.aborted) {
         return {
           ...this.getIndexStatus(),
           lastOutcome: "aborted",
         };
       }
-      const status = await (this.refreshPromise
-        ? this.waitForInFlight(this.refreshPromise, options?.signal)
-        : this.refresh(options));
+      const status = await this.refresh(options);
       if (
         status.lastOutcome === "failed"
         || status.lastOutcome === "skipped"
@@ -252,142 +303,173 @@ export class WorkspaceRetrievalService {
     return this.getIndexStatus();
   }
 
-  private waitForInFlight(
-    promise: Promise<WorkspaceIndexStatus>,
-    signal?: AbortSignal,
-  ): Promise<WorkspaceIndexStatus> {
-    if (!signal) return promise;
-    if (signal.aborted) {
-      return Promise.resolve({ ...this.getIndexStatus(), lastOutcome: "aborted" });
-    }
-    return new Promise<WorkspaceIndexStatus>((resolveWait) => {
-      let settled = false;
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        resolveWait({ ...this.getIndexStatus(), lastOutcome: "aborted" });
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-      void promise.then((status) => {
-        if (settled) return;
-        settled = true;
-        signal.removeEventListener("abort", onAbort);
-        resolveWait(status);
-      });
-    });
+  /** Drain lexical work and any cancelled enrichment during workspace disposal. */
+  public async drain(): Promise<void> {
+    await this.activeRefresh?.task.result;
+    const enrichment = this.activeEnrichment?.task;
+    if (enrichment?.signal.aborted) await enrichment.result;
   }
 
   private refresh(options?: WorkspaceSettleOptions): Promise<WorkspaceIndexStatus> {
-    if (this.refreshPromise) return this.waitForInFlight(this.refreshPromise, options?.signal);
-    const revision = this.mutationRevision;
-    const refresh = (async (): Promise<WorkspaceIndexStatus> => {
-      let rawResult: IndexRunResult | void;
-      try {
-        rawResult = await this.index.index(options);
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : String(error);
-        rawResult = {
-          status: "failed",
-          reason: redactSecrets(message || "Index refresh failed.").slice(0, 240),
-          completedAt: this.now(),
-        };
-      }
-
-      const result: IndexRunResult =
-        rawResult && typeof rawResult === "object" && "status" in rawResult
-          ? rawResult
-          : { status: "published", completedAt: this.now() };
-
-      if (result.status === "aborted") {
-        this.lastOutcome = "aborted";
-        return this.getIndexStatus();
-      }
-      if (result.status === "failed" || result.status === "skipped") {
-        this.lastOutcome = result.status;
-        this.lastFailureAt = this.now();
-        this.lastFailureReason = redactSecrets(
-          result.reason
-            || (result.status === "skipped" ? "Index refresh skipped." : "Index refresh failed."),
-        ).slice(0, 240);
-        this.consecutiveFailures += 1;
-        const backoff = Math.min(
-          this.retryMaxDelayMs,
-          this.retryBaseDelayMs * 2 ** (this.consecutiveFailures - 1),
-        );
-        this.nextRetryAt = this.now() + backoff;
-        return this.getIndexStatus();
-      }
-
-      let nextSearch: RetrievalSearch | undefined;
-      let nextDirectory: string | undefined;
-      if (this.index instanceof SymbolIndexer) {
-        const root = indexCacheRoot(this.cwd);
-        const currentDirectory = publishedIndexDirectory(root);
-        const needsReload = !this.search
-          || result.status === "published"
-          || currentDirectory !== this.loadedDirectory;
-        if (needsReload) {
-          for (;;) {
-            const directory = publishedIndexDirectory(root);
-            const search = this.createSearch();
-            const raw = await withIndexDirectory(this.cwd, directory, async () => {
-              await search.load();
-              return readBoundedRegularFileAsync(
-                getCoBunCachePath(this.cwd, "symbols.json"),
-                256 * 1024 * 1024,
-              );
-            });
-            if (publishedIndexDirectory(root) !== directory) continue;
-            nextSearch = search;
-            nextDirectory = directory;
-            this.symbolSnapshot = raw ?? "";
-            break;
-          }
-        }
-      } else if (!this.search || result.status === "published") {
-        const search = this.createSearch();
-        await search.load();
-        nextSearch = search;
-      }
-
-      const completedAt = this.now();
-      if (nextSearch) {
-        this.search = nextSearch;
-        this.loadedDirectory = nextDirectory;
-        this.generation += 1;
-        this.lastPublishedAt = completedAt;
-      }
-      this.lastOutcome = result.status;
-      if (result.generationId) {
-        this.publishedGenerationId = result.generationId;
-      }
-      this.indexedRevision = revision;
-      this.lastRefreshCompletedAt = completedAt;
-      this.lastCheckedAt = completedAt;
-      this.consecutiveFailures = 0;
-      this.lastFailureReason = undefined;
-      this.nextRetryAt = undefined;
-      return this.getIndexStatus();
-    })();
-    const tracked = refresh.finally(() => {
-      if (this.refreshPromise === tracked) this.refreshPromise = undefined;
+    const scope = this.observeCheckout();
+    if (this.checkoutError) return Promise.resolve(this.describeStatus());
+    const cancelled = (): WorkspaceIndexStatus => ({
+      ...this.getIndexStatus(),
+      lastOutcome: "aborted",
     });
-    this.refreshPromise = tracked;
-    return this.waitForInFlight(tracked, options?.signal);
+    if (options?.signal?.aborted) return Promise.resolve(cancelled());
+    const previous = this.activeRefresh;
+    if (
+      previous && previous.checkout === scope?.checkout && previous.health === this.health
+      && !previous.task.signal.aborted
+    )
+      return previous.task.wait(options?.signal, cancelled);
+
+    const revision = this.mutationRevision;
+    const health = this.health;
+    const current = () => this.isCurrentCheckout(scope) && health === this.health;
+    const task: SharedIndexTask<WorkspaceIndexStatus> = startSharedIndexTask(async signal => {
+      try {
+        // Serialise restarts of the same checkout. The previous checkout's
+        // snapshot load may still be blocked when a new checkout becomes active.
+        if (previous && previous.checkout === scope?.checkout) await previous.task.result;
+        signal.throwIfAborted();
+        if (current())
+          await this.runRefresh(scope, revision, { ...options, signal }, current);
+      } catch (error) {
+        if (current()) {
+          if (signal.aborted) this.health.aborted();
+          else
+            this.health.recordFailure(
+              "failed",
+              error instanceof Error ? error.message : String(error),
+            );
+        }
+      } finally {
+        if (this.activeRefresh?.task.signal === signal) this.activeRefresh = undefined;
+      }
+      return this.getIndexStatus();
+    });
+    this.activeRefresh = { task, checkout: scope?.checkout, health };
+    return task.wait(options?.signal, cancelled);
+  }
+
+  private async runRefresh(
+    scope: IndexWorkspaceScope | undefined,
+    revision: number,
+    options: WorkspaceSettleOptions & { signal: AbortSignal },
+    current: () => boolean,
+  ): Promise<void> {
+    const { signal } = options;
+    const rawResult = await this.index.index({ ...options, lexicalOnly: true });
+    signal.throwIfAborted();
+    if (!current()) return;
+    const result: IndexRunResult = rawResult ?? { status: "published", completedAt: this.now() };
+    if (result.status === "aborted") {
+      this.health.aborted();
+      return;
+    }
+    if (result.status === "failed" || result.status === "skipped") {
+      this.health.recordFailure(result.status, result.reason);
+      return;
+    }
+
+    await this.adoptSnapshot(scope, result, signal, current);
+    signal.throwIfAborted();
+    if (!current()) return;
+    this.embeddingReadyAt = result.generationId === this.publishedGenerationId
+      ? result.embeddingReadyAt
+      : undefined;
+    this.indexedRevision = revision;
+    this.health.checked(result.status);
+  }
+
+  private requestEnrichment(options?: WorkspaceSettleOptions): void {
+    const { index, publishedGenerationId: generationId, workspaceScope: scope } = this;
+    if (
+      options?.policy?.key !== this.policyKey || !(index instanceof SymbolIndexer) || !generationId
+      || !scope || this.checkoutError
+      || options?.signal?.aborted || this.needsMutationRefresh()
+      || this.embeddingReadyAt === undefined || Date.now() < this.embeddingReadyAt
+    ) return;
+
+    const previous = this.activeEnrichment;
+    const attach = (enrichment: NonNullable<typeof previous>) => {
+      const lifetime = enrichment.controller.signal;
+      const signal = options?.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime;
+      void enrichment.task.wait(signal, () => undefined).catch(() => undefined);
+    };
+    if (previous?.generationId === generationId && !previous.task.signal.aborted) {
+      attach(previous);
+      return;
+    }
+    if (this.activeRefresh) return;
+
+    previous?.controller.abort();
+    const controller = new AbortController();
+    const revision = this.mutationRevision;
+    const task = startSharedIndexTask(async signal => {
+      const stillCurrent = () =>
+        this.mutationRevision === revision && this.isCurrentCheckout(scope);
+      try {
+        if (previous) await previous.task.result;
+        signal.throwIfAborted();
+        if (!stillCurrent()) return;
+        const result = await index.enrich(generationId, { ...options, signal });
+        signal.throwIfAborted();
+        if (!stillCurrent()) return;
+        if (result.status === "published") {
+          await this.adoptSnapshot(scope, result, signal, stillCurrent);
+          if (stillCurrent() && result.generationId === this.publishedGenerationId)
+            this.embeddingReadyAt = result.embeddingReadyAt;
+        } else if (this.publishedGenerationId === generationId) {
+          this.embeddingReadyAt = result.status === "failed"
+            ? Date.now() + this.retryMaxDelayMs
+            : result.embeddingReadyAt;
+        }
+      } catch {
+        if (!signal.aborted && stillCurrent() && this.publishedGenerationId === generationId)
+          this.embeddingReadyAt = Date.now() + this.retryMaxDelayMs;
+      } finally {
+        if (this.activeEnrichment?.task.signal === signal) this.activeEnrichment = undefined;
+      }
+    });
+    this.activeEnrichment = { task, controller, generationId };
+    attach(this.activeEnrichment);
+  }
+
+  private async adoptSnapshot(
+    scope: IndexWorkspaceScope | undefined,
+    result: IndexRunResult,
+    signal: AbortSignal,
+    isStillWanted?: () => boolean,
+  ): Promise<void> {
+    const isCurrent = () => this.isCurrentCheckout(scope) && (!isStillWanted || isStillWanted());
+    const next = await loadWorkspaceSnapshot({
+      cwd: this.cwd,
+      scope,
+      previous: this.snapshot,
+      result,
+      signal,
+      createSearch: this.createSearch,
+      isCurrent,
+    });
+    signal.throwIfAborted();
+    if (next && isCurrent()) {
+      if (this.policyKey && result.generationId && next.generationId !== result.generationId)
+        throw Error("Workspace index publication changed before policy validation.");
+      this.snapshot = next;
+      this.generation += 1;
+      this.health.published();
+    }
   }
 
   private needsRefresh(): boolean {
-    if (this.nextRetryAt !== undefined && this.now() < this.nextRetryAt) {
-      return false;
-    }
-    return (
-      this.needsMutationRefresh()
-      || this.now() - this.lastRefreshCompletedAt >= this.refreshIntervalMs
-    );
+    return this.health.due(this.needsMutationRefresh(), this.refreshIntervalMs);
   }
 
   private needsMutationRefresh(): boolean {
-    return !this.search || this.indexedRevision !== this.mutationRevision;
+    return !this.snapshot || this.indexedRevision !== this.mutationRevision;
   }
 }
 

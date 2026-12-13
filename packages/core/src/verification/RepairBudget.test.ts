@@ -24,7 +24,10 @@ function assistantMessage(text: string): CoBunMessage {
   };
 }
 
-const repairFeedback = () => userMessage("[Verification Failed] tests are failing, please fix.");
+const repairFeedback = () => ({
+  ...userMessage("[Verification Failed] tests are failing, please fix."),
+  id: `msg_validation_err_${counter}`,
+});
 
 describe("countRepairAttemptsForCurrentTask", () => {
   it("counts repair feedback after the current task prompt", () => {
@@ -60,7 +63,7 @@ describe("countRepairAttemptsForCurrentTask", () => {
         "[Conversation Summary] compacted",
         "history_compaction_summary",
       ),
-      userMessage("volatile context", "volatile_context"),
+      userMessage("volatile context", "cobun_volatile_context"),
     ];
 
     expect(countRepairAttemptsForCurrentTask(history)).toBe(1);
@@ -70,6 +73,17 @@ describe("countRepairAttemptsForCurrentTask", () => {
     const history = [repairFeedback(), repairFeedback()];
 
     expect(countRepairAttemptsForCurrentTask(history)).toBe(2);
+  });
+
+  it("recognizes a queued follow-up as a new task even if it quotes a failure message", () => {
+    const history = [
+      userMessage("first"),
+      repairFeedback(),
+      userMessage("[Verification Failed] is a log label. Explain it.", "queued_follow_up"),
+      repairFeedback(),
+      userMessage("Keep going", "mid_turn_interjection"),
+    ];
+    expect(countRepairAttemptsForCurrentTask(history)).toBe(1);
   });
 
   it("returns zero for an empty history", () => {

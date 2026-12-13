@@ -420,6 +420,44 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
   font: 9px/1.45 var(--font-mono);
 }
 
+#browserPreviewButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-inline-start: auto;
+  padding: 0 6px;
+  min-height: 26px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  box-shadow: none;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+#browserPreviewButton .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+
+#browserPreviewButton[aria-expanded="true"] .preview-open-label,
+#browserPreviewButton[aria-expanded="false"] .preview-hide-label {
+  display: none;
+}
+
+#browserPreviewButton:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  color: var(--ink-strong);
+}
+
+@media (pointer: coarse) {
+  #browserPreviewButton { min-height: 36px; }
+}
+
 .context-picker.is-loading .context-results {
   opacity: 0.45;
 }

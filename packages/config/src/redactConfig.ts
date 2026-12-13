@@ -20,6 +20,8 @@ function redactValue(value: unknown, seen: WeakSet<object>): unknown {
   seen.add(value);
 
   const output: Record<string, unknown> = {};
+  const keyDescriptor = Object.getOwnPropertyDescriptor(value, "apiKey");
+  if (keyDescriptor?.get && !keyDescriptor.enumerable) output.apiKey = "[REDACTED]";
   for (const [key, item] of Object.entries(value)) {
     output[key] = SENSITIVE_KEY_PATTERN.test(key) || AUTH_HEADER_PATTERN.test(key)
       ? item === undefined

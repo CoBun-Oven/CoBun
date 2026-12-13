@@ -1,3 +1,6 @@
+import { indexPolicy } from "./IndexPolicy.js";
+import { SYMBOL_INDEX_VERSION } from "./SymbolIndexSnapshot.js";
+import { ConfigLoader, ConfigSchema } from "@cobun-oven/config";
 import { getCoBunCachePath } from "../cachePaths.js";
 import {
   describe,
@@ -14,12 +17,21 @@ import {
   existsSync,
   readFileSync,
   mkdtempSync,
+  promises as fs,
+  statSync,
   utimesSync,
 } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { getEmbeddingProvider, SymbolIndexer, SymbolIndexSchema } from "./SymbolIndexer.js";
-import { HybridSearch } from "../retrieval/HybridSearch.js";
+import {
+  getEmbeddingProvider,
+  type IndexRunResult,
+  SymbolIndexer,
+  SymbolIndexSchema,
+} from "./SymbolIndexer.js";
+import { resolveEmbeddingProfile } from "./EmbeddingProfile.js";
+import { WorkspaceRetrievalService } from "../retrieval/WorkspaceRetrievalService.js";
+import { HybridSearch } from "../search/HybridSearch.js";
 
 describe("SymbolIndexer tests", () => {
   let tempDir: string;
@@ -164,11 +176,14 @@ context:
       releaseIndex = resolve;
     });
     const prototype = SymbolIndexer.prototype as unknown as {
-      performIndex(): Promise<void>;
+      performIndex(): Promise<IndexRunResult>;
     };
     const performIndex = vi
       .spyOn(prototype, "performIndex")
-      .mockImplementation(() => gate);
+      .mockImplementation(async () => {
+        await gate;
+        return { status: "unchanged", completedAt: Date.now() };
+      });
 
     try {
       const first = new SymbolIndexer(tempDir).index();
@@ -269,7 +284,7 @@ export const API_URL = 'http://localhost';
           readFileSync(getCoBunCachePath(tempDir, "symbols.json"), "utf8"),
         ),
       );
-      expect(index.version).toBe(2);
+      expect(index.version).toBe(SYMBOL_INDEX_VERSION);
       expect(index.files["forecast/solver.py"]).toMatchObject({
         language: "python",
         imports: [".models"],
@@ -400,6 +415,78 @@ export class C {
     },
   );
 
+  it("uses the same permitted manifests for freshness and repository ranking", async () => {
+    const config = ConfigLoader.loadSync(tempDir);
+    config.permissions.protectedPaths.push("package.json");
+    config.providers = {};
+    writeFileSync(join(tempDir, "index.ts"), "export const Entry = 1;");
+    writeFileSync(join(tempDir, "package.json"), '{"name":"private-package"}');
+    const service = new WorkspaceRetrievalService(tempDir);
+    const first = await service.prepare(2048, { policy: indexPolicy(config) });
+    const symbols = SymbolIndexSchema.parse(JSON.parse(first.symbolSnapshot!));
+    expect(symbols.repoMap?.manifests).toEqual({});
+    expect(first.repoMap).toContain("Entry");
+  });
+
+  it("pins package import rankings to a generation and republishes manifest-only changes", async () => {
+    mkdirSync(join(tempDir, "library", "src"), { recursive: true });
+    const manifest = join(tempDir, "library", "package.json");
+    writeFileSync(manifest, '{"name":"@fixture/lib"}');
+    writeFileSync(
+      join(tempDir, "root.ts"),
+      'import { Target } from "@fixture/lib";\nexport class Entry {}',
+    );
+    writeFileSync(join(tempDir, "library", "src", "index.ts"), "export class Target {}");
+    writeFileSync(join(tempDir, "a.ts"), "export class FirstAlphabetically {}");
+    const indexer = new SymbolIndexer(tempDir);
+    const service = new WorkspaceRetrievalService(tempDir, { refreshIntervalMs: Infinity });
+    const first = await service.prepare(2_048);
+    const symbols = SymbolIndexSchema.parse(JSON.parse(first.symbolSnapshot!));
+    expect(symbols.repoMap?.order[0]).toBe("library/src/index.ts");
+    expect(await service.getPublishedRepoMap()).toBe(first.repoMap);
+
+    // Legacy snapshots still build the same map before the next lexical refresh adds the ranking.
+    const legacy = { ...symbols, repoMap: undefined };
+    expect(await indexer.getRepoMapText(2_048, JSON.stringify(legacy))).toBe(first.repoMap);
+    expect((await indexer.index()).status).toBe("unchanged");
+
+    const originalTimestamp = symbols.repoMap!.manifests["library/package.json"].mtime;
+    writeFileSync(manifest, '{"name":"@fixture/new"}');
+    utimesSync(manifest, new Date(originalTimestamp), new Date(originalTimestamp));
+    expect(await service.getPublishedRepoMap()).toBe(first.repoMap);
+    service.invalidate();
+    expect((await service.settle()).lastOutcome).toBe("published");
+    const revised = await service.prepare(2_048);
+    expect(revised.generation).toBeGreaterThan(first.generation);
+    const updated = SymbolIndexSchema.parse(JSON.parse(revised.symbolSnapshot!));
+    expect(updated.repoMap?.order[0]).toBe("a.ts");
+    expect(revised.repoMap).not.toBe(first.repoMap);
+    expect((await indexer.index()).status).toBe("unchanged");
+  });
+
+  it("uses one rendered map for the task prompt and concurrent retrievals", async () => {
+    writeFileSync(join(tempDir, "entry.ts"), "export class SharedLandmark {}");
+    await new SymbolIndexer(tempDir).index();
+    const createSearch = vi.fn(() => new HybridSearch(tempDir));
+    const service = new WorkspaceRetrievalService(tempDir, { createSearch });
+    const render = vi.spyOn(
+      SymbolIndexer.prototype as unknown as { renderRepoMap(): Promise<string> },
+      "renderRepoMap",
+    );
+    try {
+      const map = await service.getPublishedRepoMap();
+      expect(map).toContain("SharedLandmark");
+      expect(createSearch).not.toHaveBeenCalled();
+      const [left, right] = await Promise.all([service.prepare(), service.prepare()]);
+      expect(left.repoMap).toBe(map);
+      expect(right.repoMap).toBe(map);
+      expect(createSearch).toHaveBeenCalledOnce();
+      expect(render).toHaveBeenCalledOnce();
+    } finally {
+      render.mockRestore();
+    }
+  });
+
   it("should respect gitignore rules by calling git ls-files if available", async () => {
     const { execSync } = await import("child_process");
     try {
@@ -483,6 +570,134 @@ export class C {
     expect(parsed.files["src/large.ts"]).toBeUndefined();
   });
 
+  it("re-embeds unchanged files when an endpoint changes under the same provider ID and model", async () => {
+    writeFileSync(join(tempDir, "sample.ts"), "export class LexicalAnchor {}");
+    const config = vi.spyOn(ConfigLoader, "loadSync");
+    const configure = (host: string) => config.mockReturnValue(ConfigSchema.parse({
+      provider: { embedding: "local-fixture" },
+      models: { embedding: "shared-model-name" },
+      providers: {
+        "local-fixture": {
+          type: "openai-compatible",
+          baseUrl: "http://" + host,
+          apiKey: "fixture",
+        },
+      },
+    }));
+    const requests: string[] = [];
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url, request) => {
+        const host = new URL(String(url)).hostname;
+        requests.push(host);
+        const { input } = JSON.parse(String(request?.body));
+        return Response.json({
+          data: input.map((_: string, index: number) => ({
+            index,
+            embedding: host.endsWith("1") ? [1, 0] : [0, 1],
+          })),
+        });
+      };
+      const indexer = new SymbolIndexer(tempDir);
+      configure("127.0.0.1:22001");
+      expect((await indexer.index()).status).toBe("published");
+      expect(requests).toEqual(["127.0.0.1"]);
+      const service = new WorkspaceRetrievalService(tempDir, { refreshIntervalMs: Infinity });
+      const originalSpace = resolveEmbeddingProfile(ConfigLoader.loadSync(tempDir))!.space;
+      const original = await service.prepare(2048, { embeddingSpace: originalSpace });
+      configure("127.0.0.2:22001");
+      const newSpace = resolveEmbeddingProfile(ConfigLoader.loadSync(tempDir))!.space;
+      expect(newSpace).not.toBe(originalSpace);
+      const cached = await service.prepare(2048, { embeddingSpace: newSpace });
+      expect(cached.generation).toBe(original.generation);
+      const queryEmbedding = vi.fn(async () => [[0, 1]]);
+      const lexical = await cached.search.search("LexicalAnchor", queryEmbedding, {
+        embeddingSpace: newSpace,
+      });
+      expect(lexical[0]?.text).toContain("LexicalAnchor");
+      expect(queryEmbedding).not.toHaveBeenCalled();
+
+      expect((await service.settle()).lastOutcome).toBe("published");
+      const lexicalGeneration = service.getIndexStatus().generation;
+      await service.warm();
+      await vi.waitFor(() => {
+        expect(service.getIndexStatus().generation).toBeGreaterThan(lexicalGeneration);
+      });
+      expect(requests).toEqual(["127.0.0.1", "127.0.0.2"]);
+      const updated = await service.prepare(2048, { embeddingSpace: newSpace });
+      expect(updated.generation).toBeGreaterThan(cached.generation);
+      const semantic = await updated.search.search("unrelated phrase", queryEmbedding, {
+        embeddingSpace: newSpace,
+      });
+      expect(semantic[0]?.text).toContain("LexicalAnchor");
+      expect(queryEmbedding).toHaveBeenCalledTimes(1);
+      expect((await indexer.index()).status).toBe("unchanged");
+      expect(requests).toHaveLength(2);
+    } finally {
+      globalThis.fetch = originalFetch;
+      config.mockRestore();
+    }
+  });
+
+  it("keeps lexical results through an embedding outage and retries unchanged files after cooldown", async () => {
+    writeFileSync(join(tempDir, "a.ts"), "export class FirstAnchor {}");
+    writeFileSync(join(tempDir, "b.ts"), "export class SecondAnchor {}");
+    const config = vi.spyOn(ConfigLoader, "loadSync").mockReturnValue(ConfigSchema.parse({
+      provider: { embedding: "local-fixture" },
+      providers: {
+        "local-fixture": {
+          type: "openai-compatible",
+          baseUrl: "http://127.0.0.1:22001",
+          apiKey: "fixture",
+          maxRetries: 0,
+        },
+      },
+    }));
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const originalFetch = globalThis.fetch;
+    let healthy = false;
+    let requests = 0;
+    try {
+      globalThis.fetch = async (_url, request) => {
+        requests++;
+        if (!healthy) return Response.json({ error: "fixture outage" }, { status: 503 });
+        const { input } = JSON.parse(String(request?.body));
+        return Response.json({
+          data: input.map((_: string, index: number) => ({ index, embedding: [1, 0] })),
+        });
+      };
+      const indexer = new SymbolIndexer(tempDir);
+      expect((await indexer.index()).status).toBe("published");
+      expect(requests).toBe(1);
+      const symbols = () =>
+        SymbolIndexSchema.parse(JSON.parse(readFileSync(indexer.indexPath, "utf8")));
+      const before = symbols();
+      expect(before.files["a.ts"].pendingEmbedding).toBe(true);
+      expect(before.files["b.ts"].pendingEmbedding).toBe(true);
+      const search = new HybridSearch(tempDir);
+      const query = vi.fn(async () => [[1, 0]]);
+      expect(
+        (await search.search("SecondAnchor", query, { embeddingSpace: before.embeddingSpace }))[0]
+          ?.text,
+      )
+        .toContain("SecondAnchor");
+      expect(query).not.toHaveBeenCalled();
+
+      expect((await indexer.index()).status).toBe("unchanged");
+      expect(requests).toBe(1);
+      healthy = true;
+      now.mockReturnValue(before.embeddingRetryAt!);
+      expect((await indexer.index()).status).toBe("published");
+      expect(requests).toBe(2);
+      expect(symbols().embeddingRetryAt).toBeUndefined();
+      expect(symbols().files["b.ts"].pendingEmbedding).toBeUndefined();
+    } finally {
+      now.mockRestore();
+      globalThis.fetch = originalFetch;
+      config.mockRestore();
+    }
+  });
+
   it("rebuilds search caches when a persisted cache is malformed", async () => {
     const srcDir = join(tempDir, "src");
     mkdirSync(srcDir, { recursive: true });
@@ -505,5 +720,50 @@ export class C {
     expect(
       results.some((result) => result.metadata.filePath === "src/recover.ts"),
     ).toBe(true);
+  });
+
+  it("verifies an unchanged workspace from disk without staging or reading cache payloads", async () => {
+    writeFileSync(join(tempDir, "stable.ts"), "export class StableNeedle {}");
+    const first = await new SymbolIndexer(tempDir).index({ lexicalOnly: true });
+    expect(first.status).toBe("published");
+    const copy = vi.spyOn(fs, "copyFile");
+    const open = vi.spyOn(fs, "open");
+    const mkdir = vi.spyOn(fs, "mkdir");
+    try {
+      const checked = await new SymbolIndexer(tempDir).index({ lexicalOnly: true });
+      expect(checked).toMatchObject({ status: "unchanged", generationId: first.generationId });
+      expect(copy).not.toHaveBeenCalled();
+      expect(
+        open.mock.calls.some(([path]) =>
+          /(?:symbols|vector_store|bm25_store)\.json$/.test(String(path))
+        ),
+      )
+        .toBe(false);
+      expect(mkdir.mock.calls.some(([path]) => /index-generations/.test(String(path)))).toBe(false);
+    } finally {
+      mkdir.mockRestore();
+      open.mockRestore();
+      copy.mockRestore();
+    }
+  });
+
+  it("rebuilds a valid-shaped altered payload even when its size and mtime are restored", async () => {
+    writeFileSync(join(tempDir, "stable.ts"), "export class StableNeedle {}");
+    const first = await new SymbolIndexer(tempDir).index({ lexicalOnly: true });
+    const vectorPath = getCoBunCachePath(tempDir, "vector_store.json");
+    const original = readFileSync(vectorPath, "utf8");
+    const stamp = statSync(vectorPath);
+    const forged = original.replace("StableNeedle", "ForgedNeedle");
+    expect(forged).not.toBe(original);
+    expect(Buffer.byteLength(forged)).toBe(stamp.size);
+    writeFileSync(vectorPath, forged);
+    utimesSync(vectorPath, stamp.atime, stamp.mtime);
+
+    const recovered = await new SymbolIndexer(tempDir).index({ lexicalOnly: true });
+    expect(recovered.status).toBe("published");
+    expect(recovered.generationId).not.toBe(first.generationId);
+    const repaired = readFileSync(getCoBunCachePath(tempDir, "vector_store.json"), "utf8");
+    expect(repaired).toContain("StableNeedle");
+    expect(repaired).not.toContain("ForgedNeedle");
   });
 });

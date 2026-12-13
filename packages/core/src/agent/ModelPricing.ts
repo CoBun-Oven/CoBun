@@ -1,3 +1,4 @@
+import { resolveModelCanonicalName } from "@cobun-oven/model-providers";
 import type { CoBunConfig } from "@cobun-oven/config";
 
 /** Resolves a configured rate in UTC; unspecified weekdays retain daily pricing. */
@@ -28,4 +29,18 @@ export function resolveScheduledModelPrice(
       : minuteOfDay >= startMin || minuteOfDay < endMin;
   });
   return isPeak ? scheduled.peak : scheduled.offPeak;
+}
+
+/** Resolve the canonical model and its currently effective configured rate. */
+export function resolveSessionModelPrice(pricing: CoBunConfig["pricing"], model: string) {
+  const cleanModel = model.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+  const pricingModel = resolveModelCanonicalName(cleanModel);
+  const direct = pricing?.[pricingModel];
+  if (direct) return resolveScheduledModelPrice(direct);
+  for (const key of Object.keys(pricing || {})) {
+    if (key.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "") === pricingModel) {
+      return resolveScheduledModelPrice(pricing[key]);
+    }
+  }
+  return undefined;
 }

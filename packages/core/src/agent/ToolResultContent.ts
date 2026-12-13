@@ -1,4 +1,4 @@
-import { redactSecrets } from "@cobun-oven/shared";
+import { redactSecrets, verificationLog } from "@cobun-oven/shared";
 import type { ToolResult } from "@cobun-oven/tools";
 
 const NETWORK_RESULT_LIMIT = 10;
@@ -21,10 +21,25 @@ export function buildToolResultContent(
   toolName: string,
   result: ToolResult<unknown>,
 ): string {
+  // An unavailable index is not evidence that no callers exist.
+  if (
+    result.ok && (toolName === "search_symbols" || toolName === "find_symbol_references")
+    && Array.isArray(result.data) && !result.data.length && result.display
+  )
+    return truncateToolText(redactSecrets(result.display), TOOL_STATUS_MAX_CHARS);
   const content = result.ok
     ? serializeToolResultData(result.data, result.display)
     : serializeToolFailure(result.error, result.display);
-  const redacted = redactSecrets(content);
+  if (!result.ok && toolName === "run_tests") return verificationLog(content, TOOL_ERROR_MAX_CHARS);
+  if (toolName === "read_file" && result.ok && typeof result.metadata?.fileWindow === "string") {
+    return truncateToolText(
+      redactSecrets("[" + result.metadata.fileWindow + "]\n" + content),
+      TOOL_RESULT_MAX_CHARS,
+    );
+  }
+  const redacted = (result.ok && result.metadata?.truncated && toolName === "find_symbol_references"
+    ? "Partial references. Narrow the search with grep before changing a public interface.\n"
+    : "") + redactSecrets(content);
 
   if (!result.ok || toolName !== "web_search") {
     return truncateToolText(

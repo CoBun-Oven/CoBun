@@ -6,7 +6,7 @@ extension Browser {
     let result: [String: Any] =
       error.map { ["id": id, "error": $0] } ?? ["id": id, "data": data ?? NSNull()]
     let payload: Data
-    if let encoded = try? JSONSerialization.data(withJSONObject: result), encoded.count <= 524288 {
+    if let encoded = try? JSONSerialization.data(withJSONObject: result, options: [.withoutEscapingSlashes]), encoded.count <= 524288 {
       payload = encoded
     } else if let fallback = try? JSONSerialization.data(withJSONObject: [
       "id": id, "error": "Response too large",
@@ -70,6 +70,11 @@ extension Browser {
       reply(id, error: "CoBun Browser window is hidden or minimized.")
       return
     }
+    let current = revision
+    @MainActor func stillShared() -> Bool {
+      current == revision && grantedSite == grant && site(guest.url) == grant &&
+        !pagePane.isCollapsed && window.isVisible && !window.isMiniaturized
+    }
     if action == "console" {
       let levelFilter = (message["level"] as? String) ?? "all"
       let limit = max(1, min(50, (message["limit"] as? Int) ?? 30))
@@ -79,115 +84,65 @@ extension Browser {
       reply(id, ["site": grant, "total": diagnostics.count, "entries": Array(filtered.suffix(limit))])
       return
     }
+    guard !capturingSnapshot else {
+      reply(id, error: "A screenshot is in progress. Retry after it finishes.")
+      return
+    }
     if action == "screenshot" {
-      let annotate = (message["annotate"] as? Bool) ?? false
-      let current = revision
-      let takeActual: ([[String: Any]]?) -> Void = { [weak self] annotations in
-        guard let self else { return }
-        let cleanup: () -> Void = {
-          if annotate {
-            self.guest.callAsyncJavaScript(
-              "return globalThis.cobunAnnotate(false)", arguments: [:], in: nil, in: self.world,
-              completionHandler: nil)
-          }
-        }
-        guard current == self.revision, self.grantedSite == grant else {
-          cleanup()
-          self.reply(id, error: "The page or control permission changed. Try again.")
-          return
-        }
-        let config = WKSnapshotConfiguration()
-        config.snapshotWidth = NSNumber(value: min(Int(max(self.guest.bounds.width, 320)), 1280))
-        self.guest.takeSnapshot(with: config) { [weak self] image, error in
-          cleanup()
-          guard let self else { return }
-          guard current == self.revision, self.grantedSite == grant else {
-            self.reply(id, error: "The page or control permission changed. Try again.")
-            return
-          }
-          guard error == nil, let image, let encoded = Self.encodeGuestJPEG(image, maxWidth: 1280) else {
-            self.reply(id, error: "Could not capture a screenshot of the current page.")
-            return
-          }
-          var cleanURL = grant
-          if let u = self.guest.url, var comps = URLComponents(url: u, resolvingAgainstBaseURL: false) {
-            comps.query = nil
-            comps.fragment = nil
-            cleanURL = comps.url?.absoluteString ?? grant
-          }
-          var response: [String: Any] = [
-            "mediaType": "image/jpeg",
-            "data": encoded.data.base64EncodedString(),
-            "width": encoded.width,
-            "height": encoded.height,
-            "size": encoded.data.count,
-            "site": grant,
-            "url": cleanURL,
-            "title": String((self.guest.title ?? "").prefix(160)),
-          ]
-          if let annotations {
-            response["annotations"] = annotations
-          }
-          self.reply(id, response)
-        }
-      }
-      if annotate {
-        guest.callAsyncJavaScript(
-          "return globalThis.cobunAnnotate(true)", arguments: [:], in: nil, in: world
-        ) { [weak self] result in
-          let annotations: [[String: Any]]?
-          if case .success(let output) = result,
-            let dict = output as? [String: Any],
-            let list = dict["annotations"] as? [[String: Any]]
-          {
-            annotations = list
-            if let self, current == self.revision {
-              self.observedRevision = current
-              self.observedCount = list.count
-            }
-          } else {
-            annotations = nil
-          }
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-            takeActual(annotations)
-          }
-        }
+      if message["viewport"] is String {
+        reply(id, error: "Viewport presets are available in the desktop Browser panel. Omit viewport to capture this window.")
         return
       }
-      takeActual(nil)
+      let annotate = (message["annotate"] as? Bool) ?? false
+      capturingSnapshot = true
+      if annotate { observedRevision = nil; observedCount = nil }
+      Task { @MainActor in
+        defer { capturingSnapshot = false }
+        do {
+          let result = try await BrowserSnapshot.capture(guest, world: world, grant: grant,
+                                                         annotate: annotate, stillShared: stillShared)
+          guard stillShared() else { throw BrowserSnapshot.CaptureError.changed }
+          if let labels = result["annotations"] as? [[String: Any]] {
+            observedRevision = current
+            observedCount = labels.count
+            sync()
+          }
+          reply(id, result)
+        } catch {
+          reply(id, error: error.localizedDescription)
+        }
+      }
       return
     }
     if action == "navigate" {
       let op = (message["operation"] as? String) ?? "goto"
       func navReply(sameOrigin: Bool? = nil) {
+        let shared = grantedSite != nil && grantedSite == site(guest.url)
+        let page = BrowserPageMetadata(url: guest.url, title: guest.title, shared: shared)
         var payload: [String: Any] = [
           "ok": true,
           "operation": op,
           "activeTabId": "main",
-          "url": guest.url?.absoluteString ?? "",
-          "title": String((guest.title ?? "").prefix(160)),
-          "agentGranted": grantedSite != nil && grantedSite == site(guest.url),
+          "url": page.url,
+          "title": page.title,
+          "agentGranted": shared,
           "loading": guest.isLoading,
           "tabs": [[
             "id": "main",
             "active": true,
-            "url": guest.url?.absoluteString ?? "",
-            "title": String((guest.title ?? "").prefix(160)),
-            "agentGranted": grantedSite != nil && grantedSite == site(guest.url),
+            "url": page.url,
+            "title": page.title,
+            "agentGranted": shared,
           ]],
         ]
         if let sameOrigin { payload["sameOrigin"] = sameOrigin }
         reply(id, payload)
       }
-      func awaitGuestNav(sameOrigin: Bool? = nil) {
-        var settled = false
-        let fire: () -> Void = {
-          guard !settled else { return }
-          settled = true
-          navReply(sameOrigin: sameOrigin)
+      func awaitGuestNav(_ navigation: WKNavigation?, sameOrigin: Bool? = nil) {
+        agentNavigation.wait(for: navigation) { error in
+          if let error { self.reply(id, error: error) }
+          else { navReply(sameOrigin: sameOrigin) }
         }
-        pendingNavWaiters.append(fire)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: fire)
       }
       switch op {
       case "list_tabs":
@@ -198,27 +153,24 @@ extension Browser {
           return
         }
         let sameOrigin = site(url) == grant
-        openPage(url)
+        let navigation = openPage(url)
         if sameOrigin { grantedSite = grant }
         sync()
-        awaitGuestNav(sameOrigin: sameOrigin)
+        awaitGuestNav(navigation, sameOrigin: sameOrigin)
       case "reload":
-        guest.reload()
-        awaitGuestNav()
+        awaitGuestNav(guest.reload())
       case "back":
         guard guest.canGoBack else {
           reply(id, error: "Cannot go back further in browser history.")
           return
         }
-        guest.goBack()
-        awaitGuestNav()
+        awaitGuestNav(guest.goBack())
       case "forward":
         guard guest.canGoForward else {
           reply(id, error: "Cannot go forward further in browser history.")
           return
         }
-        guest.goForward()
-        awaitGuestNav()
+        awaitGuestNav(guest.goForward())
       default:
         reply(id, error: "Multi-tab navigation is available in the embedded desktop Browser panel.")
       }
@@ -228,10 +180,20 @@ extension Browser {
       reply(id, error: "Page is still loading; wait briefly and observe again.")
       return
     }
-    let current = revision
     let complete: (Result<Any, Error>) -> Void = { [weak self] result in
       guard let self else { return }
-      let samePage = current == self.revision && self.grantedSite == grant
+      let samePage = stillShared()
+      if action == "type", case .success(let output) = result, let edit = output as? [String: Any],
+        let controls = edit["submitControls"] as? [[String: Any]], let label = edit["label"] as? String {
+        if samePage {
+          self.observedRevision = current
+          self.observedCount = controls.count
+          self.lastClickedLabel = String(label.prefix(120))
+          self.sync()
+          self.reply(id, edit)
+        } else { self.reply(id, true) }
+        return
+      }
       // A link or form submission can navigate and revoke the grant before WebKit acknowledges the action.
       if (action == "click" || action == "type"), case .success(let output) = result,
         let label = output as? String, !label.isEmpty
@@ -241,10 +203,6 @@ extension Browser {
           self.sync()
         }
         self.reply(id, true)
-        return
-      }
-      if action == "wait", case .success(let output) = result {
-        self.reply(id, output)
         return
       }
       guard samePage else {
@@ -272,7 +230,7 @@ extension Browser {
     if action == "observe" {
       observedRevision = nil
       guest.callAsyncJavaScript(
-        "return globalThis.cobunObserve()", arguments: [:], in: nil, in: world,
+        "return globalThis.cobunObserve(options)", arguments: ["options": message.filter { ["offset", "limit", "query"].contains($0.key) }], in: nil, in: world,
         completionHandler: complete)
     } else if action == "click", let target = message["target"] as? String,
       UUID(uuidString: target) != nil, observedRevision == current
@@ -289,7 +247,7 @@ extension Browser {
       let clear = (message["clear"] as? Bool) ?? true
       let submit = (message["submit"] as? Bool) ?? false
       guest.callAsyncJavaScript(
-        "return globalThis.cobunType(target, text, { clear, submit })",
+        "return globalThis.cobunType(target, text, { clear, submit, includeSubmitControls: true })",
         arguments: ["target": target, "text": text, "clear": clear, "submit": submit],
         in: nil, in: world, completionHandler: complete)
     } else if action == "press_key", let key = message["key"] as? String, !key.isEmpty {
@@ -311,10 +269,11 @@ extension Browser {
         in: nil, in: world, completionHandler: complete)
     } else if action == "read" {
       let offset = message["offset"] as? Int ?? 0
-      let maxChars = message["maxChars"] as? Int ?? 4000
+      let query = message["query"] as? String ?? ""
+      let maxChars = message["maxChars"] as? Int ?? (query.isEmpty ? 4000 : 600)
       guest.callAsyncJavaScript(
-        "return globalThis.cobunRead(offset, maxChars)",
-        arguments: ["offset": offset, "maxChars": maxChars],
+        "return globalThis.cobunRead(offset, maxChars, query)",
+        arguments: ["offset": offset, "maxChars": maxChars, "query": query],
         in: nil, in: world, completionHandler: complete)
     } else if action == "wait" {
       let text = (message["text"] as? String) ?? ""
@@ -329,33 +288,4 @@ extension Browser {
     }
   }
 
-  private static func encodeGuestJPEG(
-    _ image: NSImage, maxWidth: CGFloat
-  ) -> (data: Data, width: Int, height: Int)? {
-    let size = image.size
-    guard size.width > 1, size.height > 1 else { return nil }
-    let scale = min(1.0, maxWidth / size.width)
-    let targetW = max(1, Int(round(size.width * scale)))
-    let targetH = max(1, Int(round(size.height * scale)))
-    guard let rep = NSBitmapImageRep(
-      bitmapDataPlanes: nil, pixelsWide: targetW, pixelsHigh: targetH,
-      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-    ) else { return nil }
-    rep.size = NSSize(width: targetW, height: targetH)
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    NSGraphicsContext.current?.imageInterpolation = .high
-    image.draw(in: NSRect(x: 0, y: 0, width: targetW, height: targetH))
-    NSGraphicsContext.restoreGraphicsState()
-    guard var jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.78]) else {
-      return nil
-    }
-    if jpeg.count > 260_000,
-      let smaller = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.55])
-    {
-      jpeg = smaller
-    }
-    return (jpeg, targetW, targetH)
-  }
 }

@@ -1,8 +1,17 @@
+import type { ReasoningEffort, ModelProvider } from "@cobun-oven/model-providers";
+import type { WebUiTaskAction } from "../../workspace-protocol/TaskActions.js";
+export type { WebUiTaskAction } from "../../workspace-protocol/TaskActions.js";
+import type { McpPromptDescriptor } from "@cobun-oven/core";
+import type { MaintenanceAction } from "./WebUiRequestSchemas.js";
+import type { MaintenanceResult } from "./WebUiMaintenance.js";
+import type { TaskPlanNotes } from "@cobun-oven/shared";
+import type { QueueReceipt, QueueRequest } from "@cobun-oven/session";
 import type { CoBunConfig, CoBunLanguage } from "@cobun-oven/config";
 import type {
   WebUiApprovalSnapshot,
   WebUiBackgroundTaskSnapshot,
   WebUiVerificationCheck,
+  WebUiMissionControlSnapshot,
 } from "../../workspace-protocol/Snapshots.js";
 
 export type {
@@ -38,8 +47,11 @@ export interface WebUiLoopSnapshot {
     enabled: boolean;
     entries: Array<{ id: string; text: string }>;
   };
+  getTaskOutcome?: () => WebUiMissionControlSnapshot["task"]["outcome"];
+  getTaskDelivery?: () => { confirmed: string[]; outstanding: string[] } | undefined;
   getTaskPlan?: () =>
     | {
+      binding?: TaskPlanNotes;
       items: Array<{
         id: string;
         text: string;
@@ -62,16 +74,26 @@ export interface WebUiLoopSnapshot {
       resumedCount: number;
     }
     | undefined;
+  inspectBackgroundTask?: (
+    id: string,
+    stop: boolean,
+  ) => Promise<{ stdout: string; stderr: string; unavailable: boolean; truncated: boolean }>;
   getBackgroundTasks?: () => WebUiBackgroundTaskSnapshot[];
+  listMcpPrompts?: () => McpPromptDescriptor[];
   listMcpHealth?: () => Array<{
     serverName: string;
     status: "healthy" | "refreshing" | "degraded" | "failed";
     connected: boolean;
     registeredTools: number;
+    retryable?: boolean;
     recoveryCount: number;
     protocol?: string;
     lastError?: string;
   }>;
+  settleQueuedInputRequest?: (request: QueueRequest) => QueueReceipt;
+  getQueuedInputText?: (id: string) => string | undefined;
+  getQueuedInputReceipt?: (requestId: string) => QueueReceipt | undefined;
+  getQueuedInputHeaders?: () => WebUiQueuedInputSnapshot[];
   getQueuedInputs?: () => Array<{
     id: string;
     mode: "follow_up" | "steer";
@@ -99,14 +121,21 @@ export interface WebUiLoopSnapshot {
     readOnly?: boolean;
   }>;
   getHistory?: () => unknown[];
+  /** Changes whenever visible source messages may have changed, including same-length edits. */
+  getHistoryRevision?: () => string | number | undefined;
+  /** Return all source rows for indexing, or just the supplied positions for rendering. */
+  readTranscript?: (indices?: readonly number[]) => unknown[];
   getSessionCost?: () => number;
   isSessionCostKnown?: () => boolean;
   getTotalInputTokens?: () => number;
   getTotalCacheReadTokens?: () => number;
   getTotalOutputTokens?: () => number;
+  getTaskEffort?: () => ReasoningEffort | undefined;
+  getProvider?: () => ModelProvider;
   getModelOverride?: () => string | undefined;
   clearModelOverride?: () => void;
   getContextWindowStatus?: () => {
+    capabilitySource?: "provider" | "safe-default";
     model: string;
     maxContextTokens: number;
     compactAtTokens: number;
@@ -141,6 +170,7 @@ export interface WebUiLoopSnapshot {
 
 /** Settings that may be changed from the local Web UI. */
 export interface WebUiSettingsPatch {
+  reasoning?: { effort: ReasoningEffort | "auto"; provider: string; model: string };
   language?: CoBunLanguage;
   provider?: string;
   model?: string;
@@ -202,8 +232,16 @@ export interface WebUiLayoutPatch {
 /** Open a project, ensure one exists, or manage pin/archive/layout state without deleting files. */
 export type WebUiProjectAction =
   | { action: "pick" }
-  | { action: "open" | "create"; path: string; sessionId?: string; layout?: WebUiLayoutPatch }
+  | {
+    action: "open" | "create";
+    path: string;
+    sessionId?: string;
+    newSession?: boolean;
+    move?: { sessionId: string; draft: string };
+    layout?: WebUiLayoutPatch;
+  }
   | { action: "remove" | "archive" | "restore" | "pin" | "unpin" | "delete"; projectId: string }
+  | { action: "rename-chat"; projectId: string; sessionId: string; title: string }
   | { action: "restore-chat" | "unpin-chat" | "delete-chat"; projectId: string; sessionId: string }
   | ({ action: "layout" } & WebUiLayoutPatch)
   | { action: "mode"; mode: "chat" | "task" };
@@ -219,23 +257,20 @@ export type WebUiAgentAction =
   | { action: "steer"; agentId: string; prompt: string }
   | { action: "resume"; runId: string; agentId: string };
 
-/** A fixed, server-owned task recipe launched from Mission Control. */
-export type WebUiTaskAction = {
-  action: "plan" | "parallel-improve";
-};
-
 /** Mutations for the session-owned prompt queue shared across local UIs. */
 export type WebUiInputQueueAction =
   | {
     action: "enqueue";
     prompt: string;
     mode: "follow_up" | "steer";
+    admission?: QueueRequest;
     attachments: WebUiImageAttachment[];
   }
   | {
     action: "update";
     inputId: string;
     prompt?: string;
+    expectedTextRevision?: string;
     mode?: "follow_up" | "steer";
   }
   | { action: "move"; inputId: string; direction: "up" | "down" }
@@ -261,6 +296,15 @@ export interface WebUiApprovalDecision {
 
 /** Dependencies and callbacks needed to host the local Web UI. */
 
+export interface WebUiTurnResult {
+  ok: boolean;
+  message?: string;
+  /** The executor's final observation takes precedence over an accepted stop request. */
+  status?: "completed" | "failed" | "aborted";
+}
+
+export type SettledWebTurn = WebUiTurnResult & { status: "completed" | "failed" | "aborted" };
+
 export interface WebUiOptions {
   cwd: string;
   workspaceMode?: "chat" | "task";
@@ -281,14 +325,18 @@ export interface WebUiOptions {
     archivedAt?: string;
     available: boolean;
   }>;
+  recoverAgentRuns?: () => number;
   getAgentRuns?: () => unknown[];
   submitPrompt?: (
     prompt: string,
     attachments?: WebUiImageAttachment[],
-  ) => Promise<{ ok: boolean; message?: string }>;
+    turnId?: string,
+  ) => Promise<WebUiTurnResult>;
+  maintainRuntime?: (action: MaintenanceAction) => Promise<MaintenanceResult>;
   startTask?: (
     action: WebUiTaskAction,
-  ) => Promise<{ ok: boolean; message?: string }>;
+    turnId?: string,
+  ) => Promise<WebUiTurnResult>;
   updateInputQueue?: (
     action: WebUiInputQueueAction,
   ) =>
@@ -297,6 +345,7 @@ export interface WebUiOptions {
   cancelPrompt?: () =>
     | { ok: boolean; message?: string }
     | Promise<{ ok: boolean; message?: string }>;
+  refreshCatalog?: (id: string) => Promise<boolean>;
   updateSettings?: (
     patch: WebUiSettingsPatch,
   ) => Promise<{ ok: boolean; message?: string }>;
@@ -318,6 +367,7 @@ export interface WebUiOptions {
   updateReview?: (
     action: WebUiReviewAction,
   ) => Promise<{ ok: boolean; message?: string }>;
+  canControlAgent?: (id: string) => boolean;
   controlAgent?: (
     action: WebUiAgentAction,
   ) =>
@@ -336,6 +386,8 @@ export interface WebUiOptions {
 
 /** Handle returned for a running Web UI server. */
 export interface WebUiHandle {
+  /** Settles when this instance releases its listening socket. */
+  closed?: Promise<void>;
   url: string;
   port: number;
   /** @deprecated CoBun no longer opens a browser automatically. */

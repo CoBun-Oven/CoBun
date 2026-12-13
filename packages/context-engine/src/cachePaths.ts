@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { basename, dirname, join, resolve } from "node:path";
-import { indexCacheRoot, publishedIndexDirectory, resolveSafePath } from "@cobun-oven/shared";
+import { currentIndexDirectory, indexWorkspaceScope, resolveSafePath } from "@cobun-oven/shared";
 
 const scope = new AsyncLocalStorage<{ cwd: string; directory: string; writable: boolean }>();
 
@@ -21,7 +21,7 @@ export function getCoBunCachePath(cwd: string, fileName: string): string {
   const pinned = scope.getStore();
   const dir = pinned?.cwd === resolve(cwd)
     ? pinned.directory
-    : publishedIndexDirectory(indexCacheRoot(cwd));
+    : currentIndexDirectory(indexWorkspaceScope(cwd));
   return resolveSafePath(cwd, join(dir, fileName));
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
-import { resolveAgentTeam } from "./AgentTeamPresets.js";
+import { resolveAgentTeam, writerRepairPolicy } from "./AgentTeamPresets.js";
 
 describe("resolveAgentTeam", () => {
   it("keeps the default team balanced and provider-neutral", () => {
@@ -45,4 +45,14 @@ describe("resolveAgentTeam", () => {
     expect(thorough.maxReviewConcurrency).toBe(3);
     expect(thorough.maxAttempts).toBe(2);
   });
+});
+
+it("reserves the last writer repair without replenishing the original attempt count", () => {
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.context.autoRepair = true;
+  config.context.maxRepairAttempts = 2;
+  config.budgetLimit = 40;
+  expect(writerRepairPolicy(config, 2)).toEqual({ innerRepairs: 1, budgetUsd: 9 });
+  config.context.autoRepair = false;
+  expect(writerRepairPolicy(config, 2)).toEqual({ innerRepairs: 2, budgetUsd: 0 });
 });

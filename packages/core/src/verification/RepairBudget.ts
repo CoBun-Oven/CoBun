@@ -1,47 +1,25 @@
 import type { CoBunMessage } from "@cobun-oven/model-providers";
+import { latestTaskRoot } from "../agent/MessageBuilder.js";
 
-const VERIFICATION_FAILED_MARKER = "[Verification Failed]";
-
-function messageText(message: CoBunMessage): string {
-  return message.content
-    .filter(
-      (block): block is Extract<typeof block, { type: "text" }> => block.type === "text",
-    )
-    .map((block) => block.text)
-    .join("\n");
+/** Generated feedback has a reserved message ID, including transcripts from older releases. */
+export function isVerificationFeedback(message: CoBunMessage): boolean {
+  return message.role === "user" && message.id.startsWith("msg_validation_err_");
 }
 
-/**
- * Count auto-repair attempts for the CURRENT task only.
- *
- * Repair feedback is injected as plain user messages, so counting every
- * `[Verification Failed]` in the persistent history makes later tasks in a
- * long session inherit an already-exhausted budget. The current task starts
- * at the most recent real user prompt: a user message that is neither
- * bookkeeping (has a `metadata.kind`) nor itself repair feedback.
- */
-export function countRepairAttemptsForCurrentTask(
-  history: CoBunMessage[],
-): number {
-  let taskStartIndex = -1;
-  for (let index = history.length - 1; index >= 0; index--) {
-    const message = history[index];
-    if (message.role !== "user") continue;
-    if (message.metadata?.kind) continue;
-    if (messageText(message).includes(VERIFICATION_FAILED_MARKER)) continue;
-    taskStartIndex = index;
-    break;
-  }
+export function archivedRepairAttempts(instruction: CoBunMessage): number {
+  const count = instruction.metadata?.compactedRepairAttempts;
+  if (count === undefined) return 0;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+    throw Error("Invalid saved verification repair count.");
+  return count;
+}
 
-  let attempts = 0;
-  for (let index = taskStartIndex + 1; index < history.length; index++) {
-    const message = history[index];
-    if (
-      message.role === "user"
-      && messageText(message).includes(VERIFICATION_FAILED_MARKER)
-    ) {
-      attempts++;
-    }
+/** Count only feedback belonging to this instruction, including feedback removed during compaction. */
+export function countRepairAttemptsForCurrentTask(history: readonly CoBunMessage[]): number {
+  const root = latestTaskRoot(history);
+  let attempts = root ? archivedRepairAttempts(root) : 0;
+  for (let i = root ? history.indexOf(root) + 1 : 0; i < history.length; i++) {
+    if (isVerificationFeedback(history[i])) attempts++;
   }
   return attempts;
 }

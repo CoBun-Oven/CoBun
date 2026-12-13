@@ -1,3 +1,4 @@
+import { TaskPlanNotesSchema, TaskInstructionIdSchema } from "@cobun-oven/shared";
 import { z } from "zod";
 
 const SafeObjectKeySchema = z
@@ -71,6 +72,8 @@ export const SessionUsageSchema = z.object({
   totalCacheReadTokens: z.number().int().nonnegative().optional(),
 });
 
+export type SessionUsage = z.infer<typeof SessionUsageSchema>;
+
 export const SessionSchema = z.object({
   ...SessionUsageSchema.shape,
   schemaVersion: z.literal(1).prefault(1),
@@ -116,6 +119,10 @@ export const TaskPlanSchema = z.object({
   schemaVersion: z.literal(1).prefault(1),
   sessionId: SessionIdSchema,
   goal: z.string().trim().min(1).max(4000).optional(),
+  binding: TaskPlanNotesSchema.extend({
+    instructionId: TaskInstructionIdSchema,
+    deliveryInstructionId: TaskInstructionIdSchema.optional(),
+  }).optional(),
   items: z.array(TaskPlanItemSchema).max(100),
   updatedAt: z.string().datetime(),
 });
@@ -160,25 +167,45 @@ export const QueuedAgentInputSchema = z.object({
   createdAt: z.string().datetime(),
 });
 
+export const MAX_QUEUED_INPUTS = 12;
+export const MAX_QUEUED_INPUT_CHARS = 64_000_000;
+
+/** Combined text and image transport size used by snapshot validation and queue admission. */
+export function queuedInputSize(item: z.infer<typeof QueuedAgentInputSchema>): number {
+  return item.attachments.reduce(
+    (total, attachment) => total + attachment.data.length,
+    item.text.length,
+  );
+}
+
 export const AgentInputQueueSchema = z
   .object({
     schemaVersion: z.literal(1).prefault(1),
     sessionId: SessionIdSchema,
-    items: z.array(QueuedAgentInputSchema).max(12),
+    items: z.array(QueuedAgentInputSchema).max(MAX_QUEUED_INPUTS),
     updatedAt: z.string().datetime(),
   })
   .superRefine((queue, context) => {
-    const encodedBytes = queue.items.reduce(
-      (total, item) =>
-        total
-        + item.text.length
-        + item.attachments.reduce(
-          (attachmentTotal, attachment) => attachmentTotal + attachment.data.length,
-          0,
-        ),
-      0,
-    );
-    if (encodedBytes > 64_000_000) {
+    const ids = new Set<string>();
+    for (const [index, item] of queue.items.entries()) {
+      if (item.sessionId !== queue.sessionId) {
+        context.addIssue({
+          code: "custom",
+          path: ["items", index, "sessionId"],
+          message: "Input belongs to another session.",
+        });
+      }
+      if (ids.has(item.id)) {
+        context.addIssue({
+          code: "custom",
+          path: ["items", index, "id"],
+          message: "Duplicate input ID in the session queue.",
+        });
+      }
+      ids.add(item.id);
+    }
+    const encodedBytes = queue.items.reduce((total, item) => total + queuedInputSize(item), 0);
+    if (encodedBytes > MAX_QUEUED_INPUT_CHARS) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         message: "The queued-input snapshot exceeds the 64 MB limit.",
@@ -221,6 +248,14 @@ export const RunJournalSchema = z.object({
   phase: z.string().trim().min(1).max(200),
   attempt: z.number().int().nonnegative().prefault(0),
   activeToolCallId: z.string().min(1).max(512).optional(),
+  instructionId: TaskInstructionIdSchema.optional(),
+  /** Last member of this ordered batch admitted to tool or hook execution. */
+  toolDispatch: z.object({
+    messageId: z.string().min(1).max(200),
+    throughCallId: z.string().min(1).max(512).optional(),
+  }).optional(),
+  /** Serial dispatch cursor written by earlier hosts. */
+  serialToolMessageId: z.string().min(1).max(200).optional(),
   startedAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   recoveryCount: z.number().int().nonnegative().prefault(0),
@@ -252,6 +287,8 @@ const StoredToolResultSchema = z.object({
   name: z.string().min(1),
   content: z.string(),
   isError: z.boolean().optional(),
+  recovery: z.enum(["not_started", "execution_unknown", "returned_success", "returned_error"])
+    .optional(),
 });
 
 export const StoredContentBlockSchema = z.discriminatedUnion("type", [
@@ -272,6 +309,7 @@ export const StoredContentBlockSchema = z.discriminatedUnion("type", [
     text: z.string(),
     signature: z.string().optional(),
   }),
+  z.object({ type: z.literal("redacted_thinking"), data: z.string().min(1) }),
 ]);
 
 export const StoredHistoryMessageSchema = z.object({
@@ -282,9 +320,10 @@ export const StoredHistoryMessageSchema = z.object({
   metadata: safeJsonRecord().optional(),
 });
 
+export const MAX_HISTORY_MESSAGES = 100_000;
 export const StoredHistorySchema = z
   .array(StoredHistoryMessageSchema)
-  .max(100_000);
+  .max(MAX_HISTORY_MESSAGES);
 export type StoredHistoryMessage = z.infer<typeof StoredHistoryMessageSchema>;
 
 export const ToolCallRecordSchema = z.object({

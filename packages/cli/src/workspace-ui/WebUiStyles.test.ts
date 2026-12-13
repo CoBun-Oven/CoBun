@@ -250,8 +250,8 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toContain(".message-progress");
     expect(WEB_UI_STYLES).toContain(".control-turn.is-running");
     expect(WEB_UI_STYLES).toContain(".jump-earlier.is-visible");
-    expect(WEB_UI_STYLES).toContain(".archive-toggle");
-    expect(WEB_UI_STYLES).toContain(".archived-panel");
+    expect(WEB_UI_STYLES).toContain("#standaloneBody");
+    expect(WEB_UI_STYLES).not.toContain(".archived-panel");
     expect(WEB_UI_STYLES).toContain(".session-action.is-danger:hover");
     expect(WEB_UI_STYLES).toContain(".session-delete-dialog");
     expect(WEB_UI_STYLES).toMatch(
@@ -316,7 +316,7 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toContain("--accent-glow:");
     expect(WEB_UI_STYLES).toContain("--sidebar-faint: #6c645c");
     expect(WEB_UI_STYLES).toContain("--faint: #6f675f");
-    expect(WEB_UI_STYLES).toContain("--faint: #847c73");
+    expect(WEB_UI_STYLES).toContain("--faint: #a1988f");
     expect(WEB_UI_STYLES).toContain(".send-button:disabled");
     expect(WEB_UI_STYLES).toContain("@media (max-width: 900px)");
     expect(WEB_UI_STYLES).toContain("@media (min-width: 901px)");

@@ -68,7 +68,7 @@ export async function runSessionRetention(
     return { applied: false, plan };
   }
   if (!options.json) printPlan(plan, write);
-  if (plan.candidates.length === 0) {
+  if (plan.candidates.length === 0 && !options.yes) {
     if (options.json)
       write(JSON.stringify({ schemaVersion: 1, applied: false, plan }));
     return { applied: false, plan };
@@ -93,6 +93,9 @@ export async function runSessionRetention(
   if (options.json) {
     write(JSON.stringify(result));
   } else {
+    for (const warning of result.plan.warnings) {
+      if (!plan.warnings.includes(warning)) write(picocolors.yellow("  ⚠ " + warning));
+    }
     write(
       picocolors.green(
         `✔ Retention removed ${result.deleted.length} session(s); skipped ${result.skipped.length}.`,
@@ -110,7 +113,9 @@ function printPlan(
   write(
     `  ● ${plan.totalSessions} session(s) · ${
       formatBytes(plan.totalBytes)
-    } total · ${plan.protectedActiveSessions} active protected`,
+    } total · ${plan.protectedActiveSessions} active protected · ${
+      plan.protectedWriterSessions ?? 0
+    } additional live writer(s) protected`,
   );
   if (plan.candidates.length === 0) {
     write(picocolors.gray("  No sessions match the retention policy."));

@@ -1,5 +1,41 @@
+/** Consume only a confirmed history prefix, including prefixes spanning several stream frames. */
+export function consumeSavedPrefix(
+  streaming: { savedText?: string; savedThinking?: string },
+  chunk: string,
+  key: "savedText" | "savedThinking",
+): string {
+  const saved = streaming[key];
+  if (!saved || !chunk) return chunk;
+  if (saved.startsWith(chunk)) {
+    streaming[key] = saved.slice(chunk.length);
+    return "";
+  }
+  streaming[key] = "";
+  return chunk.startsWith(saved) ? chunk.slice(saved.length) : chunk;
+}
+
+function findStreamingToolCard(
+  streaming: { root: HTMLElement; savedMessageId?: string },
+  tools: Map<string, HTMLElement>,
+  id: string,
+) {
+  const previous = tools.get(id);
+  if (!previous || previous.isConnected) return previous;
+  const saved = streaming.root.previousElementSibling;
+  if (!(saved instanceof HTMLElement) || saved.dataset.messageId !== streaming.savedMessageId)
+    return;
+  const card = Array.from(saved.querySelectorAll<HTMLElement>(".tool-card")).find(node =>
+    node.dataset.toolId === id
+  );
+  if (card) tools.set(id, card);
+  return card;
+}
+
 /** Rich-text, message history, and streaming response rendering. */
-export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(parent, text) {
+export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
+  .raw`  const consumeSavedPrefix = (${consumeSavedPrefix.toString()});
+  const findStreamingToolCard = (${findStreamingToolCard.toString()});
+  function appendInline(parent, text) {
     const pattern = /(\u0060[^\u0060\n]+\u0060|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\s][^*\n]*\*|(?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_])|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
     let cursor = 0;
     let match;
@@ -579,7 +615,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
     if (state.streaming.progress) state.streaming.progress.hidden = true;
     const id = String(payload.toolCallId || payload.toolName || 'tool');
     const block = { type: 'tool', id, name: payload.toolName || copy.tool, status, detail: payload.error || payload.detail || payload.explanation || '', summary: payload.display || '', isError: status === 'error' };
-    let card = state.streamingTools.get(id);
+    let card = findStreamingToolCard(state.streaming, state.streamingTools, id);
     if (card) { updateToolCard(card, block); } else {
       card = createToolCard(block);
       state.streamingTools.set(id, card);
@@ -598,6 +634,55 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
       state.streaming.content.append(block);
     }
     if (state.stickToBottom) scrollToBottom();
+  }
+
+  function progressThinkingLabel() {
+    if (document.body.dataset.mode !== 'chat') return copy.thinking;
+    return language === 'en' ? 'Thinking…' : '正在思考…';
+  }
+
+  function replyFailureNotice(message) {
+    const notice = document.createElement('div');
+    notice.className = 'reply-failure';
+    notice.setAttribute('role', 'status');
+    const reason = document.createElement('span');
+    const provider = message.keyProvider && providerAuth.builtinName(message.keyProvider);
+    reason.textContent = provider && message.missingKey
+      ? provider + (language === 'en' ? ' is not connected.' : chinese(' 尚未连接。', ' 尚未連接。'))
+      : message.failureMessage;
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'message-action';
+    const previous = message.retryable && message.turnId && message.position === state.messageTotal - 1
+      && Array.from(state.messageCache.values()).find(item => item.position === message.position - 1);
+    const retry = previous && previous.role === 'user' && previous.turnId === message.turnId
+      && previous.text && !isControlCommand(previous.text) && previous.blocks?.every(block => block.type === 'text');
+    if (retry) {
+      action.textContent = language === 'en' ? 'Retry' : chinese('重试', '重試');
+      action.addEventListener('click', () => {
+        if (state.busy || message.position !== state.messageTotal - 1) return;
+        void submitTurn(previous.text, { restoreDraft: elements.prompt.value });
+      });
+    } else if (message.quotaAccount) {
+      const hearth = message.quotaAccount === 'hearth';
+      action.textContent = hearth ? (language === 'en' ? 'Check balance' : chinese('查看余额', '查看餘額'))
+        : (language === 'en' ? 'Switch model' : chinese('切换模型', '切換模型'));
+      action.addEventListener('click', () => {
+        openModelSettings(action);
+        if (hearth) (byId('hearthBalance') || byId('hearthSignIn')).focus();
+        else if (!elements.settingsModelSelect.hidden) elements.settingsModelSelect.focus();
+      });
+    } else {
+      action.textContent = !provider ? (language === 'en' ? 'Model settings' : chinese('模型设置', '模型設定'))
+        : message.missingKey ? (language === 'en' ? 'Add key' : chinese('添加密钥', '新增金鑰'))
+        : (language === 'en' ? 'Check key' : chinese('检查密钥', '檢查金鑰'));
+      action.addEventListener('click', () => {
+        openModelSettings(action);
+        if (provider && !state.busy) providerAuth.openKeyEditor(message.keyProvider);
+      });
+    }
+    notice.append(reason, action);
+    return notice;
   }
 
   function createMessage(message, streaming) {
@@ -630,9 +715,18 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         const model = document.createElement('span');
         model.className = 'message-model';
         model.textContent = message.model;
-        model.title = message.model;
         modelBadge = model;
         roleLine.append(model);
+      }
+      if (['aborted', 'failed', 'interrupted'].includes(message.completionStatus)) {
+        const outcome = document.createElement('span');
+        outcome.className = message.failureMessage ? 'message-time reply-failed' : 'message-time';
+        outcome.textContent = message.completionStatus === 'interrupted'
+          ? (language === 'en' ? 'Reply interrupted' : chinese('回答已中断', '回答已中斷'))
+          : message.completionStatus === 'aborted' ? copy.stopped
+          : message.failureMessage ? (language === 'en' ? 'Reply failed' : chinese('回复失败', '回覆失敗'))
+          : copy.failed;
+        roleLine.append(outcome);
       }
       roleLine.append(time);
       content.append(roleLine);
@@ -645,7 +739,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         indicator.className = 'message-progress-indicator';
         indicator.innerHTML = renderOvenThinkSvg();
         progressLabel = document.createElement('span');
-        progressLabel.textContent = copy.thinking;
+        progressLabel.textContent = progressThinkingLabel();
         progress.append(indicator, progressLabel);
         content.append(progress);
       }
@@ -690,11 +784,14 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         const attachment = document.createElement('span');
         attachment.className = 'message-attachment';
         attachment.textContent = '▧ ' + (block.name || 'image');
-        attachment.title = block.mediaType || 'image';
+        attachment.setAttribute("aria-description", block.mediaType || 'image');
         content.append(attachment);
       } else if (block.type === 'tool') {
         content.append(createToolCard(block));
       }
+    }
+    if (role === 'assistant' && !streaming && message.failureMessage) {
+      content.append(replyFailureNotice(message));
     }
     if (role === 'assistant' && !streaming) {
       const responseText = blocks
@@ -708,7 +805,6 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         copyResponse.type = 'button';
         copyResponse.className = 'message-action';
         copyResponse.setAttribute('aria-label', copy.copyResponse);
-        copyResponse.title = copy.copyResponse;
         copyResponse.innerHTML = '<span aria-hidden="true">\u2398</span><span>' + copy.copy + '</span>';
         copyResponse.addEventListener('click', async () => {
           try {
@@ -722,7 +818,6 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
         regenerateResponse.type = 'button';
         regenerateResponse.className = 'message-action';
         regenerateResponse.setAttribute('aria-label', copy.regenerate);
-        regenerateResponse.title = copy.regenerate;
         regenerateResponse.innerHTML = '<span aria-hidden="true">\u21BB</span><span>' + copy.regenerate + '</span>';
         regenerateResponse.addEventListener('click', () => {
           if (state.busy) return;
@@ -753,7 +848,6 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
           editButton.type = 'button';
           editButton.className = 'message-action user-edit-action';
           editButton.setAttribute('aria-label', copy.editResend);
-          editButton.title = copy.editResend;
           editButton.textContent = '\u270E';
           editButton.addEventListener('click', () => {
             if (state.busy) return;
@@ -890,7 +984,6 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
   function setStreamingModel(model) {
     if (!state.streaming || !state.streaming.modelBadge || !model) return;
     state.streaming.modelBadge.textContent = model;
-    state.streaming.modelBadge.title = model;
   }
 
   function flushStream() {
@@ -898,6 +991,8 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String.raw`  function appendInline(
     state.streamFlushTimer = 0;
     state.animationFrame = 0;
     if (!state.streaming) return;
+    state.pendingDelta = consumeSavedPrefix(state.streaming, state.pendingDelta, 'savedText');
+    state.pendingThinking = consumeSavedPrefix(state.streaming, state.pendingThinking, 'savedThinking');
     if (state.pendingDelta) {
       state.streamText += state.pendingDelta;
       state.pendingDelta = '';

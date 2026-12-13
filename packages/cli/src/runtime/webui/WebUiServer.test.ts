@@ -1,6 +1,11 @@
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { request } from "node:http";
+import { CoBunWebUiRuntime } from "./WebUiRuntime.js";
 import { PROVIDER_FORM_PRESETS } from "../providers/ProviderTemplates.js";
 import {
   afterEach,
+  beforeEach,
   describe,
   expect,
   it,
@@ -9,6 +14,7 @@ import {
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { eventBus } from "@cobun-oven/core";
 import { ConfigSchema } from "@cobun-oven/config";
 import {
   parseWebUiArgs,
@@ -118,8 +124,13 @@ async function readSseEvent(
 }
 
 describe("WebUiServer", () => {
+  let workspaceRoot: string;
+  beforeEach(() => {
+    workspaceRoot = mkdtempSync(join(tmpdir(), "cobun-webui-workspace-"));
+  });
   afterEach(async () => {
     await stopCoBunWebUi();
+    rmSync(workspaceRoot, { recursive: true, force: true });
   });
 
   it("opens by default and respects explicit browser launch flags", () => {
@@ -194,7 +205,7 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain('lang="zh-CN"');
     expect(localizedPage).toContain("准备从哪里开始");
     expect(localizedPage).toContain('id="fullAccessDialog"');
-    expect(localizedPage).toContain("授予完整 Full Access？");
+    expect(localizedPage).toContain("开启完整访问？");
     const traditionalPage = renderWebUiPage({
       providerPresets: PROVIDER_FORM_PRESETS,
       language: "zh-TW",
@@ -204,7 +215,7 @@ describe("WebUiServer", () => {
     });
     expect(traditionalPage).toContain('lang="zh-TW"');
     expect(traditionalPage).toContain("準備從哪裡開始");
-    expect(traditionalPage).toContain("授予完整 Full Access？");
+    expect(traditionalPage).toContain("開啟完整取用？");
     expect(traditionalPage).toContain('data-language-value="zh-TW"');
     expect(localizedPage).toContain('class="cobun-mark workspace-mark"');
     expect(localizedPage).toContain('class="cobun-bun-dome"');
@@ -235,8 +246,9 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain("项目聊天将在当前标签页打开");
     expect(localizedPage).toContain("上级目录须已存在");
     expect(localizedPage).toContain('id="providerSelect"');
-    expect(localizedPage).toContain('id="providerSelectTrigger"');
-    expect(localizedPage).toContain('id="providerSelectMenu"');
+    expect(localizedPage).toContain('id="modelSelectTrigger"');
+    expect(localizedPage).toContain('id="modelPicker"');
+    expect(localizedPage).toContain('id="effortSelectTrigger"');
     expect(localizedPage).toContain('id="settingsModelSelect"');
     expect(localizedPage).toContain('id="settingsAgentProfileSelect"');
     expect(localizedPage).toContain(
@@ -250,8 +262,10 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain('aria-label="对话"');
     expect(localizedPage).not.toContain(">undefined</svg>");
     expect(localizedPage).not.toContain('id="activeTaskTitle"');
-    expect(localizedPage).toContain('id="archivedSessions"');
-    expect(localizedPage).toContain('id="archiveToggle"');
+    expect(localizedPage).not.toContain('id="archivedSessions"');
+    expect(localizedPage).not.toContain('id="archiveToggle"');
+    expect(localizedPage).toContain('id="archivedChatRows"');
+    expect(localizedPage).toContain('id="standaloneSessions"');
     expect(localizedPage).toContain('id="sessionDeleteDialog"');
     expect(localizedPage).toContain(
       'rel="icon" type="image/svg+xml" href="/assets/cobun-mark.svg"',
@@ -337,7 +351,6 @@ describe("WebUiServer", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("ensureStreamingTurn(event.turnId)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("void reconcileStatus()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("state.eventRetryAttempt");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("Math.min(8000");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "elements.events.querySelector('.activity-row')",
     );
@@ -582,6 +595,52 @@ describe("WebUiServer", () => {
     }
   });
 
+  it("refreshes cached file completions immediately after a checkout in a nested workspace", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "cobun-webui-checkout-"));
+    const cwd = join(repo, "app");
+    const git = (...args: string[]) =>
+      execFileSync("git", [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ], { cwd: repo, stdio: "ignore" });
+    try {
+      git("init", "-b", "main");
+      mkdirSync(cwd);
+      writeFileSync(join(cwd, "first.ts"), "export {}");
+      git("add", "app");
+      git("commit", "-m", "first");
+      git("checkout", "-b", "second");
+      git("mv", "app/first.ts", "app/second.ts");
+      git("commit", "-m", "second");
+      git("checkout", "main");
+      const handle = await startCoBunWebUi({
+        cwd,
+        port: 0,
+        open: false,
+        config: ConfigSchema.parse({}),
+      });
+      const url = new URL(handle.url);
+      const headers = {
+        Authorization: "Bearer " + new URLSearchParams(url.hash.slice(1)).get("token"),
+      };
+      const candidates = async () =>
+        (await fetch(url.origin + "/api/completions", { headers })).json();
+      expect(await candidates()).toMatchObject({ files: ["first.ts"] });
+      git("checkout", "second");
+      expect(await candidates()).toMatchObject({ files: ["second.ts"] });
+      git("checkout", "main");
+      expect(await candidates()).toMatchObject({ files: ["first.ts"] });
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("enforces one consistent pending attachment capacity", async () => {
     const handle = await startCoBunWebUi({
       cwd: process.cwd(),
@@ -677,13 +736,14 @@ describe("WebUiServer", () => {
     const sessionActions: unknown[] = [];
     const approvalDecisions: unknown[] = [];
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({
         provider: { default: "deepseek-openai" },
         providers: {
           "deepseek-openai": {
             type: "openai-compatible",
+            models: ["deepseek-flash"],
             baseUrl:
               "https://api-user:api-password@api.deepseek.com/v1?api_key=query-secret#Bearer-sensitive-token",
           },
@@ -925,7 +985,7 @@ describe("WebUiServer", () => {
     );
     expect(htmlResponse.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(htmlResponse.headers.get("set-cookie")).toBeNull();
-    expect(status.workspace).toBe("D:/repo");
+    expect(status.workspace).toBe(workspaceRoot);
     expect(status.provider.id).toBe("deepseek-openai");
     expect(status.provider.baseUrl).toBe("https://api.deepseek.com/v1");
     expect(status.permissions).toEqual({
@@ -1092,7 +1152,7 @@ describe("WebUiServer", () => {
     let finishTurn: (() => void) | undefined;
     const cancelled: string[] = [];
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       loop: { getSessionId: () => "sess-cancel" },
@@ -1163,7 +1223,7 @@ describe("WebUiServer", () => {
     const deferred = createDeferred<{ ok: boolean }>();
     const updateInputQueue = vi.fn(() => ({ ok: true }));
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       loop: { getSessionId: () => "sess-queue" },
@@ -1184,12 +1244,20 @@ describe("WebUiServer", () => {
     });
     expect(active.status).toBe(202);
 
-    const stale = await fetch(`${handleUrl.origin}/api/input-queue`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ action: "enqueue", sessionId: "previous", prompt: "old chat" }),
-    });
-    expect(stale.status).toBe(409);
+    for (const mutation of [
+      { action: "enqueue", prompt: "old chat" },
+      { action: "clear" },
+      { action: "remove", inputId: "input_web_1" },
+      { action: "move", inputId: "input_web_1", direction: "up" },
+      { action: "update", inputId: "input_web_1", prompt: "stale edit" },
+    ]) {
+      const stale = await fetch(`${handleUrl.origin}/api/input-queue`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...mutation, sessionId: "previous" }),
+      });
+      expect(stale.status).toBe(409);
+    }
     expect(updateInputQueue).not.toHaveBeenCalled();
     const queued = await fetch(`${handleUrl.origin}/api/input-queue`, {
       method: "POST",
@@ -1229,6 +1297,7 @@ describe("WebUiServer", () => {
       headers,
       body: JSON.stringify({
         action: "move",
+        sessionId: "sess-queue",
         inputId: "input_web_1",
         direction: "up",
       }),
@@ -1257,10 +1326,46 @@ describe("WebUiServer", () => {
     deferred.resolve({ ok: true });
   });
 
+  it("validates background controls, rejects stale sessions and redacts output", async () => {
+    const taskId = "bg_0123456789abcdef";
+    const inspectBackgroundTask = vi.fn(async (_id: string, _stop: boolean) => ({
+      stdout: "x".repeat(3000) + " password=PRIVATEVALUE",
+      stderr: "warning",
+      truncated: false,
+      unavailable: false,
+    }));
+    const handle = await startCoBunWebUi({
+      cwd: workspaceRoot,
+      port: 0,
+      config: ConfigSchema.parse({}),
+      loop: { getSessionId: () => "owner", inspectBackgroundTask },
+    });
+    const url = new URL(handle.url);
+    const send = (action: string, sessionId = "owner", id = taskId) =>
+      fetch(url.origin + "/api/background-task", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + new URLSearchParams(url.hash.slice(1)).get("token"),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action, sessionId, taskId: id }),
+      });
+    expect((await send("stop", "stale")).status).toBe(409);
+    expect((await send("inspect", "owner", "invalid")).status).toBe(400);
+    expect(inspectBackgroundTask).not.toHaveBeenCalled();
+    const result = await (await send("inspect")).json();
+    expect(result).toMatchObject({ truncated: true, taskId });
+    expect(result.output).toContain("warning");
+    expect(result.output).not.toContain("PRIVATEVALUE");
+    expect(result.output.length).toBeLessThan(2100);
+    expect(await (await send("stop")).json()).toMatchObject({ ok: true, output: "" });
+    expect(inspectBackgroundTask).toHaveBeenCalledWith(taskId, true);
+  });
+
   it("validates and forwards targeted agent steering", async () => {
     const controlAgent = vi.fn(() => ({ ok: true }));
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       controlAgent,
@@ -1349,7 +1454,7 @@ describe("WebUiServer", () => {
         }
     );
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       openProject,
@@ -1422,7 +1527,7 @@ describe("WebUiServer", () => {
     const firstResult = createDeferred<{ ok: boolean; path?: string }>();
     const openProject = vi.fn(async () => firstResult.promise);
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       openProject,
@@ -1474,7 +1579,7 @@ describe("WebUiServer", () => {
     };
     const switchWorkspaceMode = vi.fn(async (mode: "chat" | "task") => {
       updateCoBunWebUiOptions({
-        cwd: mode === "chat" ? "D:/chats" : "D:/repo",
+        cwd: mode === "chat" ? "D:/chats" : workspaceRoot,
         workspaceMode: mode,
         config: ConfigSchema.parse({}),
         loop: mode === "chat" ? chatLoop : taskLoop,
@@ -1484,7 +1589,7 @@ describe("WebUiServer", () => {
     });
 
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       workspaceMode: "task",
       port: 0,
       config: ConfigSchema.parse({}),
@@ -1502,7 +1607,7 @@ describe("WebUiServer", () => {
       headers: { Authorization: `Bearer ${token}` },
     }).then((r) => r.json());
     expect(initialStatus.canSwitchWorkspaceMode).toBe(true);
-    expect(initialStatus.workspace).toBe("D:/repo");
+    expect(initialStatus.workspace).toBe(workspaceRoot);
 
     const toChat = await fetch(`${handleUrl.origin}/api/project`, {
       method: "POST",
@@ -1527,20 +1632,43 @@ describe("WebUiServer", () => {
     const taskStatus = await fetch(`${handleUrl.origin}/api/status`, {
       headers: { Authorization: `Bearer ${token}` },
     }).then((r) => r.json());
-    expect(taskStatus.workspace).toBe("D:/repo");
+    expect(taskStatus.workspace).toBe(workspaceRoot);
     expect(taskStatus.session.activeId).toBe("task-1");
   });
 
   it("forwards cancellation for a turn owned by another local surface", async () => {
     const cancelPrompt = vi.fn(() => ({ ok: true }));
+    const submitPrompt = vi.fn(async () => ({ ok: true }));
+    const switchWorkspaceMode = vi.fn(async () => ({ ok: true }));
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       cancelPrompt,
+      submitPrompt,
+      switchWorkspaceMode,
     });
     const handleUrl = new URL(handle.url);
     const token = new URLSearchParams(handleUrl.hash.slice(1)).get("token");
+    eventBus.emitEvent("ui_turn_started", {
+      source: "terminal",
+      turnId: "terminal-turn",
+      prompt: "Test",
+    });
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+    const post = (path: string, body: object) =>
+      fetch(handleUrl.origin + path, { method: "POST", headers, body: JSON.stringify(body) });
+    expect((await post("/api/chat", { prompt: "simultaneous" })).status).toBe(409);
+    expect((await post("/api/project", { action: "mode", mode: "chat" })).status).toBe(409);
+    expect(submitPrompt).not.toHaveBeenCalled();
+    expect(switchWorkspaceMode).not.toHaveBeenCalled();
+    const stale = await fetch(handleUrl.origin + "/api/cancel", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ turnId: "prior-terminal-turn" }),
+    });
+    expect(stale.status).toBe(409);
+    expect(cancelPrompt).not.toHaveBeenCalled();
     const response = await fetch(`${handleUrl.origin}/api/cancel`, {
       method: "POST",
       headers: {
@@ -1552,11 +1680,18 @@ describe("WebUiServer", () => {
 
     expect(response.status).toBe(200);
     expect(cancelPrompt).toHaveBeenCalledOnce();
+    eventBus.emitEvent("ui_turn_completed", {
+      source: "terminal",
+      turnId: "terminal-turn",
+      status: "aborted",
+    });
+    expect((await post("/api/chat", { prompt: "next" })).status).toBe(202);
+    expect(submitPrompt).toHaveBeenCalledOnce();
   });
 
   it("redacts failed turn messages before broadcasting them", async () => {
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       loop: { getSessionId: () => "sess-redaction" },
@@ -1590,7 +1725,7 @@ describe("WebUiServer", () => {
     const taskResult = createDeferred<{ ok: boolean }>();
     const startTask = vi.fn(async () => taskResult.promise);
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       loop: { getSessionId: () => "session-task" },
@@ -1626,7 +1761,7 @@ describe("WebUiServer", () => {
     await vi.waitFor(() =>
       expect(startTask).toHaveBeenCalledWith({
         action: "parallel-improve",
-      })
+      }, "mission_control_turn")
     );
 
     const conflicting = await fetch(`${url.origin}/api/task`, {
@@ -1647,7 +1782,7 @@ describe("WebUiServer", () => {
 
   it("keeps the event stream available when a browser cannot retain its cookie", async () => {
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
     });
@@ -1669,12 +1804,14 @@ describe("WebUiServer", () => {
 
   it("can restart after a handle is closed directly", async () => {
     const options = {
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
     };
     const first = await startCoBunWebUi(options);
+    expect(first.closed).toBeDefined();
     await first.close();
+    await first.closed;
 
     const second = await startCoBunWebUi(options);
 
@@ -1708,7 +1845,7 @@ describe("WebUiServer", () => {
 
   it("honors stop requested while the local listener is starting", async () => {
     const started = startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
     });
@@ -1720,6 +1857,71 @@ describe("WebUiServer", () => {
     }
   });
 
+  it("releases the actual listening port when a runtime stops during binding", async () => {
+    const options = { cwd: workspaceRoot, port: 0, config: ConfigSchema.parse({}) };
+    const runtime = new CoBunWebUiRuntime(options);
+    const [handle] = await Promise.all([runtime.start(), runtime.stop()]);
+    await expect(fetch(new URL(handle.url).origin)).rejects.toThrow();
+    const replacement = new CoBunWebUiRuntime({ ...options, port: handle.port });
+    try {
+      expect((await replacement.start()).port).toBe(handle.port);
+    } finally {
+      await replacement.stop();
+    }
+  });
+
+  it("drops an unfinished cancellation at shutdown and drains a fully received action", async () => {
+    const entered = createDeferred<void>();
+    const finish = createDeferred<void>();
+    const cancelPrompt = vi.fn(() => ({ ok: true }));
+    const runtime = new CoBunWebUiRuntime({
+      cwd: workspaceRoot,
+      port: 0,
+      config: ConfigSchema.parse({}),
+      cancelPrompt,
+      async updateReview() {
+        entered.resolve();
+        await finish.promise;
+        return { ok: true };
+      },
+    });
+    const url = new URL((await runtime.start()).url);
+    const headers = {
+      Authorization: "Bearer " + new URLSearchParams(url.hash.slice(1)).get("token"),
+      "Content-Type": "application/json",
+    };
+    const slow = request(url.origin + "/api/cancel", {
+      method: "POST",
+      headers: { ...headers, Expect: "100-continue" },
+    });
+    const disconnected = new Promise<void>(resolve => slow.once("close", resolve));
+    slow.on("error", () => {});
+    const review = fetch(url.origin + "/api/review", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action: "rollback-file", path: "sample.ts" }),
+    });
+    try {
+      const ready = once(slow, "continue");
+      slow.flushHeaders();
+      await ready;
+      slow.write("{");
+      await entered.promise;
+      const stopping = runtime.stop();
+      // The incomplete body disconnects even while the accepted action is still running.
+      await vi.waitFor(() => expect(slow.destroyed).toBe(true));
+      await disconnected;
+      finish.resolve();
+      expect(await (await review).json()).toMatchObject({ ok: true });
+      await stopping;
+      expect(cancelPrompt).not.toHaveBeenCalled();
+    } finally {
+      slow.destroy();
+      finish.resolve();
+      await Promise.allSettled([review, runtime.stop()]);
+    }
+  });
+
   it("isolates late turn completion events from a replacement runtime", async () => {
     const turnId = "shared_turn_123";
     const firstResult = createDeferred<{ ok: boolean }>();
@@ -1728,7 +1930,7 @@ describe("WebUiServer", () => {
     let secondPromptReturned = false;
 
     const firstHandle = await startCoBunWebUi({
-      cwd: "D:/repo-a",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       loop: { getSessionId: () => "session-a" },
@@ -1753,7 +1955,7 @@ describe("WebUiServer", () => {
     await stopCoBunWebUi();
 
     const secondHandle = await startCoBunWebUi({
-      cwd: "D:/repo-b",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       loop: { getSessionId: () => "session-b" },
@@ -1828,7 +2030,7 @@ describe("WebUiServer", () => {
     }> = [];
     const reviewActions: unknown[] = [];
     const handle = await startCoBunWebUi({
-      cwd: "D:/repo",
+      cwd: workspaceRoot,
       port: 0,
       config: ConfigSchema.parse({}),
       loop: {

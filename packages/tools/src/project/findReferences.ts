@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { existsSync } from "fs";
 import {
-  publishedSymbolsPath,
+  createSymbolReferenceMatcher,
+  prioritizeReferenceFiles,
+  symbolUsageIndex,
+  redactSecrets,
+  pinPublishedSymbols,
   readBoundedRegularFileAsync,
   resolveSafePath,
 } from "@cobun-oven/shared";
@@ -31,10 +35,6 @@ export interface SymbolReferenceEntry {
   content: string;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export class FindSymbolReferencesTool implements
   CoBunTool<
     FindSymbolReferencesInput,
@@ -43,7 +43,7 @@ export class FindSymbolReferencesTool implements
 {
   name = "find_symbol_references";
   description =
-    "Find all references, call sites, and usages of a specific symbol in the workspace files.";
+    "Find references, call sites, and usages of a literal symbol in the current workspace files.";
   inputSchema = FindSymbolReferencesInputSchema;
   risk = "read" as const;
 
@@ -52,7 +52,8 @@ export class FindSymbolReferencesTool implements
     ctx: ToolContext,
   ): Promise<ToolResult<SymbolReferenceEntry[]>> {
     try {
-      const indexPath = publishedSymbolsPath(ctx.cwd);
+      ctx.abortSignal?.throwIfAborted();
+      const { path: indexPath, assertCurrentCheckout } = pinPublishedSymbols(ctx.cwd);
       if (!existsSync(indexPath)) {
         return {
           ok: true,
@@ -66,6 +67,7 @@ export class FindSymbolReferencesTool implements
         indexPath,
         MAX_SYMBOL_INDEX_BYTES,
       );
+      assertCurrentCheckout();
       const index = rawIndex === undefined ? null : parseSymbolIndex(rawIndex);
       if (!index) {
         return {
@@ -75,66 +77,55 @@ export class FindSymbolReferencesTool implements
         };
       }
 
-      const results: SymbolReferenceEntry[] = [];
+      const primary: SymbolReferenceEntry[] = [];
+      const extra: SymbolReferenceEntry[] = [];
+      const limit = 300;
       let truncated = false;
-      const escapedSymbol = escapeRegExp(input.symbol);
-      const symbolRegex = new RegExp(
-        `(?<![\\p{ID_Continue}$\\u200C\\u200D])${escapedSymbol}(?![\\p{ID_Continue}$\\u200C\\u200D])`,
-        "u",
-      );
+      const isReference = createSymbolReferenceMatcher(input.symbol, {
+        includeLocalDeclarations: true,
+      });
 
       for (const file of Object.keys(index.files)) {
-        let absPath: string;
+        ctx.abortSignal?.throwIfAborted();
+        let content: string | undefined;
         try {
-          absPath = resolveSafePath(ctx.cwd, file);
+          content = await readBoundedRegularFileAsync(
+            resolveSafePath(ctx.cwd, file),
+            MAX_SYMBOL_SOURCE_BYTES,
+          );
         } catch {
           continue;
         }
-        if (existsSync(absPath)) {
-          let lines: string[];
-          try {
-            const content = await readBoundedRegularFileAsync(
-              absPath,
-              MAX_SYMBOL_SOURCE_BYTES,
-            );
-            if (content === undefined) continue;
-            lines = content.split("\n");
-          } catch {
-            continue;
-          }
-          for (let idx = 0; idx < lines.length; idx++) {
-            const line = lines[idx];
-            const trimmed = line.trim();
-
-            // Skip comments to avoid false positives
-            if (
-              trimmed.startsWith("//")
-              || trimmed.startsWith("*")
-              || trimmed.startsWith("/*")
-            ) {
-              continue;
-            }
-
-            if (
-              symbolRegex.test(line)
-              && !line.includes("export ")
-              && !line.includes("symbols.some")
-            ) {
-              results.push({
-                file,
-                line: idx + 1,
-                content: trimmed.slice(0, 500),
-              });
-              if (results.length >= 300) {
-                truncated = true;
-                break;
-              }
-            }
-          }
+        if (content === undefined) continue;
+        const lines = content.split("\n");
+        const first = symbolUsageIndex(lines, isReference);
+        if (first < 0) continue;
+        const entry = (index: number) => ({
+          file,
+          line: index + 1,
+          content: redactSecrets(lines[index].trim()).slice(0, 500),
+        });
+        primary.push(entry(first));
+        if (primary.length >= limit) {
+          truncated = true;
+          break;
         }
-        if (truncated) break;
+        // Never let a generated or heavily used module consume every available slot.
+        for (const [index, line] of lines.entries()) {
+          if (index === first || !isReference(line)) continue;
+          if (primary.length + extra.length >= limit) {
+            truncated = true;
+            break;
+          }
+          extra.push(entry(index));
+        }
       }
+      prioritizeReferenceFiles(primary, item => item.file);
+      truncated ||= primary.length + extra.length > limit;
+      const results = primary.concat(extra).slice(0, limit);
 
+      ctx.abortSignal?.throwIfAborted();
+      assertCurrentCheckout();
       const display = results.length > 0
         ? `Found ${results.length} references for symbol "${input.symbol}":\n`
           + results

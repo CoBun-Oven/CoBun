@@ -82,6 +82,9 @@ function emitInspection(run: AgentRun, json: boolean): void {
     task: redactSecrets(run.task),
     budgetUsd: run.budgetUsd,
     costUsd: run.costUsd,
+    costEstimateKnown: run.usage?.costEstimateKnown,
+    pendingCostUsd: run.usage?.pendingCostEstimate ?? 0,
+    completedStages: run.handoff?.completedStages,
     createdAt: run.createdAt,
     updatedAt: run.updatedAt,
     owner: run.owner
@@ -101,6 +104,7 @@ function emitInspection(run: AgentRun, json: boolean): void {
       costUsd: agent.costUsd,
       sessionId: agent.sessionId,
       access: agent.access,
+      workspace: agent.workspace,
       steering: agent.steering,
       startedAt: agent.startedAt,
       endedAt: agent.endedAt,
@@ -117,6 +121,17 @@ function emitInspection(run: AgentRun, json: boolean): void {
   console.log(
     `  Cost: ${formatCost(view.costUsd)} / ${formatCost(view.budgetUsd)}`,
   );
+  if (view.completedStages)
+    console.log(
+      picocolors.cyan(
+        "  Saved writer stages: " + view.completedStages + " · --multi --resume-run " + run.id
+          + " with the original task",
+      ),
+    );
+  if (view.pendingCostUsd || view.costEstimateKnown === false)
+    console.log(
+      picocolors.yellow("  ⚠ Unsettled charges. Reserved " + formatCost(view.pendingCostUsd)),
+    );
   console.log(`  Updated: ${view.updatedAt}`);
   if (view.owner) {
     console.log(
@@ -135,6 +150,12 @@ function emitInspection(run: AgentRun, json: boolean): void {
       `    ${statusColor(agent.status)(agent.status)} ${agent.id} · ${agent.role} · ${agent.model}`,
     );
     console.log(picocolors.gray(`      ${agent.task}`));
+    if (typeof agent.workspace === "object")
+      console.log(
+        picocolors.gray(
+          "      " + agent.workspace.branch + " at " + agent.workspace.head.slice(0, 12),
+        ),
+      );
     if (agent.error) console.log(picocolors.red(`      ${agent.error}`));
   }
 }
@@ -178,6 +199,7 @@ function toRunSummary(run: AgentRun) {
     task: redactSecrets(run.task),
     budgetUsd: run.budgetUsd,
     costUsd: run.costUsd,
+    completedStages: run.handoff?.completedStages,
     agentCount: run.agents.length,
     agentsByStatus,
     createdAt: run.createdAt,

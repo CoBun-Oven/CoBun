@@ -9,7 +9,7 @@ function syncSelectedValue(
   const option = select.selectedOptions[0] ?? select.options[0];
   const label = option?.dataset.displayLabel || option?.textContent || "—";
   if (value.textContent !== label) value.textContent = label;
-  value.title = select.id === "permissionSelect" ? label : option?.textContent || "";
+  if (select.id === "permissionSelect") trigger.dataset.value = select.value;
   value.id = select.id + "SelectedValue";
   trigger.setAttribute("aria-describedby", value.id);
 }

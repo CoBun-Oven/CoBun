@@ -3,7 +3,11 @@ import picocolors from "picocolors";
 import { createHash, randomUUID } from "crypto";
 import { resolve } from "path";
 import { z } from "zod";
-import type { ModelProvider, CoBunMessage } from "@cobun-oven/model-providers";
+import {
+  readCompletedModelStream,
+  type ModelProvider,
+  type CoBunMessage,
+} from "@cobun-oven/model-providers";
 import { redactSecrets } from "@cobun-oven/shared";
 import { createProviderFromConfig } from "../runtime/ProviderFactory.js";
 import {
@@ -75,7 +79,7 @@ async function runSingleBench(
       },
     });
 
-    for await (const event of stream) {
+    for await (const event of readCompletedModelStream(stream)) {
       if (event.type === "text_delta" || event.type === "thinking_delta") {
         // Signature-only thinking events carry no generated output and must not
         // be mistaken for first-token latency.
@@ -96,13 +100,6 @@ async function runSingleBench(
         cacheReadTokens = event.usage.cacheReadTokens || 0;
         cacheMissTokens = event.usage.cacheMissTokens || 0;
         reasoningTokens = event.usage.reasoningTokens || 0;
-      } else if (event.type === "error") {
-        error = redactSecrets(
-          event.error instanceof Error
-            ? event.error.message
-            : String(event.error),
-        );
-        break;
       }
     }
   } catch (caught: unknown) {

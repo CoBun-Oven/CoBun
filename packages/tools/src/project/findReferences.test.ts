@@ -5,8 +5,11 @@ import {
   beforeEach,
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
+import { execFileSync } from "node:child_process";
+import { promises as fs } from "node:fs";
+import { indexCacheRoot } from "@cobun-oven/shared";
 import { writeFileSync, rmSync, mkdirSync } from "fs";
-import { basename, join } from "path";
+import { basename, join, resolve } from "path";
 import { tmpdir } from "os";
 import { FindSymbolReferencesInputSchema, FindSymbolReferencesTool } from "./findReferences.js";
 
@@ -25,6 +28,34 @@ describe("FindSymbolReferencesTool tests", () => {
     for (const outsideFile of outsideFiles) {
       rmSync(outsideFile, { force: true });
     }
+  });
+
+  it("retains actual calls and tests when one file fills the result budget", async () => {
+    mkdirSync(join(tempDir, ".cobun"));
+    const files = ["main.ts", "other.ts", "main.test.ts"];
+    writeFileSync(
+      join(tempDir, ".cobun", "symbols.json"),
+      JSON.stringify({
+        files: Object.fromEntries(files.map(file => [file, { mtime: 1, symbols: [] }])),
+        indexedAt: new Date().toISOString(),
+      }),
+    );
+    for (const file of files) writeFileSync(join(tempDir, file), "runBatch();");
+    writeFileSync(
+      join(tempDir, files[0]),
+      "import { runBatch } from './api';\n" + "runBatch();\n".repeat(350),
+    );
+    const result = await new FindSymbolReferencesTool().execute(
+      { symbol: "runBatch" },
+      { cwd: tempDir, sessionId: "test" },
+    );
+    expect(result.data?.length).toBe(300);
+    expect(result.metadata?.truncated).toBe(true);
+    expect(result.data?.slice(0, 3).map(e => [e.file, e.line])).toEqual([
+      ["main.ts", 2],
+      ["main.test.ts", 1],
+      ["other.ts", 1],
+    ]);
   });
 
   it("should find symbol references in actual workspace files", async () => {
@@ -75,6 +106,76 @@ describe("FindSymbolReferencesTool tests", () => {
 
     const files = result.data!.map((r) => r.file);
     expect(files).toContain("src/main.ts");
+
+    writeFileSync(
+      join(tempDir, "src/main.ts"),
+      "export function changed() { return formatDate(); }",
+    );
+    const updated = await tool.execute(
+      { symbol: "formatDate" },
+      { cwd: tempDir, sessionId: "test" },
+    );
+    expect(updated.data).toEqual([{
+      file: "src/main.ts",
+      line: 1,
+      content: "export function changed() { return formatDate(); }",
+    }]);
+  });
+
+  it("drops references if Git switches while a source file is being read", async () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ], { cwd: tempDir, stdio: "ignore" });
+    git("init", "-b", "main");
+    const source = join(tempDir, "uses.ts");
+    writeFileSync(source, "const old = target();");
+    git("add", "uses.ts");
+    git("commit", "-m", "fixture");
+    git("checkout", "-b", "second");
+    writeFileSync(source, "const next = target();");
+    git("add", "uses.ts");
+    git("commit", "-m", "alternate");
+    git("checkout", "main");
+    const root = indexCacheRoot(tempDir);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      join(root, "symbols.json"),
+      JSON.stringify({
+        files: { "uses.ts": { mtime: 1, symbols: [] } },
+        indexedAt: new Date().toISOString(),
+      }),
+    );
+    const open = fs.open;
+    let switched = false;
+    try {
+      fs.open = async (...args) => {
+        if (!switched && typeof args[0] === "string" && resolve(args[0]) === source) {
+          switched = true;
+          // The loaded index still describes the original checkout.
+          git("checkout", "second");
+        }
+        return open(...args);
+      };
+      const result = await new FindSymbolReferencesTool().execute(
+        { symbol: "target" },
+        { cwd: tempDir, sessionId: "test" },
+      );
+      expect(switched).toBe(true);
+      expect(result).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("checkout changed"),
+      });
+      expect(result.data).toBeUndefined();
+    } finally {
+      fs.open = open;
+    }
   });
 
   it("treats regex metacharacters in symbol names literally", async () => {

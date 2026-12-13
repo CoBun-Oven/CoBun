@@ -1,6 +1,7 @@
-import { extname } from "path";
-import { SymbolEntry } from "./SymbolIndexer.js";
-import { Document } from "../retrieval/VectorStore.js";
+import { chunkHeader } from "../search/ChunkFormat.js";
+export { indexedChunkSource } from "../search/ChunkFormat.js";
+import type { SymbolEntry } from "./SymbolIndexer.js";
+import type { Document } from "../search/VectorStore.js";
 
 export class ASTChunker {
   /**
@@ -131,26 +132,11 @@ export class ASTChunker {
     const rawId = `${relativePath}#${symbolName || symbolType}_${startLine}_${endLine}`;
     const id = Buffer.from(rawId).toString("base64");
 
-    // Prepend location context to the chunk text to give LLM/Embedding maximum semantic signals
-    const comment = [".py", ".pyw"].includes(
-        extname(relativePath).toLowerCase(),
-      )
-      ? "#"
-      : "//";
-    const contextHeader = symbolName
-      ? `${comment} File: ${relativePath}\n${comment} Symbol: ${symbolType} ${symbolName} (lines ${startLine}-${endLine})\n`
-      : `${comment} File: ${relativePath} (lines ${startLine}-${endLine})\n`;
-
+    const metadata = { filePath: relativePath, symbolName, symbolType, startLine, endLine };
     return {
       id,
-      text: contextHeader + codeText,
-      metadata: {
-        filePath: relativePath,
-        symbolName,
-        symbolType,
-        startLine,
-        endLine,
-      },
+      text: chunkHeader(metadata) + codeText,
+      metadata,
     };
   }
 }

@@ -1,3 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DaemonClient } from "./DaemonClient.js";
+import { DaemonServer } from "./DaemonServer.js";
+import { DaemonStore } from "./DaemonStore.js";
+import { DaemonTokenStore } from "./DaemonTokenStore.js";
 import { generateKeyPairSync, sign } from "crypto";
 import { describe, expect, it } from "../../../scripts/testing/support.mjs";
 import { JwtDaemonAuthenticator } from "./DaemonIdentity.js";
@@ -21,6 +28,44 @@ describe("JwtDaemonAuthenticator", () => {
   if (!jwk.n || !jwk.e)
     throw new Error("RSA fixture is missing public parameters");
   const publicJwk = { kty: "RSA" as const, n: jwk.n, e: jwk.e };
+
+  it("carries signed identities through the typed client and enforces their scopes", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-identity-"));
+    const issuer = "https://issuer.example.test";
+    const audience = "cobun-daemon";
+    const server = new DaemonServer({
+      store: new DaemonStore(cwd),
+      tokenStore: new DaemonTokenStore(join(cwd, "token")),
+      allowedRoots: [cwd],
+      runner: {
+        async run() {
+          throw Error("Unexpected dispatch");
+        },
+      },
+      authenticators: [
+        new JwtDaemonAuthenticator({ issuer, audience, keys: { "key-1": publicJwk } }),
+      ],
+    });
+    try {
+      const { port } = await server.start();
+      const baseUrl = "http://127.0.0.1:" + port;
+      const token = createToken(keys.privateKey, {
+        iss: issuer,
+        aud: audience,
+        sub: "reader",
+        scope: "read",
+        exp: Math.floor(Date.now() / 1000) + 60,
+      });
+      const client = new DaemonClient({ baseUrl, token });
+      expect((await client.health()).ok).toBe(true);
+      await expect(client.shutdown()).rejects.toThrow(/forbidden|scope/i);
+      expect(() => new DaemonClient({ baseUrl, token: "a".repeat(16385) })).toThrow(/bounded/);
+      expect(() => new DaemonClient({ baseUrl, token: "a\nb" })).toThrow(/bounded/);
+    } finally {
+      await server.stop();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
 
   it("verifies issuer, audience, time, signature, and mapped scopes", () => {
     const authenticator = new JwtDaemonAuthenticator({
@@ -47,6 +92,29 @@ describe("JwtDaemonAuthenticator", () => {
       scopes: ["control", "submit", "read"],
       keyId: "key-1",
     });
+  });
+
+  it("keeps distinct long subjects distinct when used to scope task submissions", () => {
+    const issuer = "https://issuer.example.test";
+    const authenticator = new JwtDaemonAuthenticator({
+      issuer,
+      audience: "cobun-daemon",
+      keys: { "key-1": publicJwk },
+    });
+    const subjectId = (suffix: string) => {
+      const token = createToken(keys.privateKey, {
+        iss: issuer,
+        aud: "cobun-daemon",
+        sub: "a".repeat(123) + suffix,
+        scope: "submit",
+        exp: Math.floor(Date.now() / 1000) + 60,
+      });
+      return authenticator.authenticate({ authorization: "Bearer " + token })?.id;
+    };
+    const id = subjectId("x");
+    expect(id).toBeDefined();
+    expect(subjectId("x")).toBe(id);
+    expect(subjectId("y")).not.toBe(id);
   });
 
   it("fails closed for expired, wrong-audience, unsigned, and insufficient-scope tokens", () => {

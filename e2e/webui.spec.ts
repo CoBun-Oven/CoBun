@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { CoBunWebUiRuntime } from "../packages/cli/src/runtime/webui/WebUiRuntime.js";
@@ -34,6 +35,7 @@ let projectFailureMessage: string | undefined;
 let projectFailureCode: WebUiProjectErrorCode | undefined;
 let projectFixtures: Array<{
   archivedAt?: string;
+  pinnedAt?: string;
   id: string;
   path: string;
   name: string;
@@ -233,10 +235,10 @@ for (const width of [1280, 390]) {
       await page.locator("#settingsModelsTab").click();
       const select = page.locator("#settingsModelSelect");
       await expect(select).toHaveAccessibleName(/model/i);
-      await expect(select.locator("option")).toHaveText([
-        "Auto · deepseek-flash / deepseek-v4-pro",
-        "deepseek-flash",
-        "deepseek-v4-pro",
+      await expect(select.locator('option[data-provider-id="deepseek"]')).toHaveText([
+        "DeepSeek / Auto",
+        "DeepSeek / deepseek-flash",
+        "DeepSeek / deepseek-v4-pro",
       ]);
       await select.focus();
       await navigateTab(page);
@@ -257,17 +259,14 @@ for (const width of [1280, 390]) {
     await expect(trigger).toHaveAccessibleName(/model/i);
     await trigger.focus();
     await page.keyboard.press("ArrowDown");
-    const menu = page.locator("#modelSelectMenu");
+    const menu = page.locator("#modelPicker");
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole("option")).toHaveText([
-      "Auto · deepseek-flash / deepseek-v4-pro",
-      "deepseek-flash",
-      "deepseek-v4-pro",
-    ]);
-    await page.keyboard.press("ArrowDown");
-    await expect(
-      menu.getByRole("option", { name: "deepseek-flash", exact: true }),
-    ).toBeFocused();
+    const tiles = menu.locator(".tile");
+    await expect(tiles).toHaveCount(3);
+    await expect(tiles.first()).toBeFocused();
+    await expect(menu.locator("#mp-lens")).toBeHidden();
+    await page.keyboard.press("ArrowRight");
+    await expect(menu.locator('[data-id="deepseek-flash"]')).toBeFocused();
     const bounds = await menu.boundingBox();
     expect(bounds).not.toBeNull();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
@@ -297,6 +296,42 @@ test.describe("native browser chat", () => {
   });
 });
 
+test("keeps the composer steady on the first line and grows upward for longer drafts", async ({ page }) => {
+  historyFixtures = [];
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  const prompt = page.locator("#prompt");
+  await expect(page.locator(".empty-composer-slot #prompt")).toBeVisible();
+  const initialHeight = await prompt.evaluate(el => el.clientHeight);
+  historyFixtures.push({
+    id: "first",
+    role: "user",
+    createdAt: new Date().toISOString(),
+    content: [{ type: "text", text: "Hello" }],
+  });
+  await prompt.fill("Hello");
+  await prompt.press("Enter");
+  await expect(page.locator(".conversation > .composer-dock #prompt")).toBeVisible();
+  await expect(prompt).toHaveValue("");
+
+  const bounds = () =>
+    page.locator("#composer").evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return { height: rect.height, gap: window.innerHeight - rect.bottom };
+    });
+  const empty = await bounds();
+  await prompt.fill("hi");
+  expect(await prompt.evaluate(el => el.clientHeight)).toBe(initialHeight);
+  expect(await bounds()).toEqual(empty);
+  expect(empty.gap).toBeGreaterThanOrEqual(20);
+  await prompt.fill("one\ntwo\nthree");
+  const multiline = await bounds();
+  expect(multiline.height).toBeGreaterThan(empty.height);
+  expect(multiline.gap).toBe(empty.gap);
+  await prompt.clear();
+  expect(await bounds()).toEqual(empty);
+});
+
 test("keeps input method confirmation separate from sending a draft", async ({ page }) => {
   await page.goto(handle.url);
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
@@ -323,6 +358,152 @@ test("keeps input method confirmation separate from sending a draft", async ({ p
   expect(submittedPrompts).toEqual([]);
   await prompt.press("Enter");
   await expect.poll(() => submittedPrompts).toEqual(["中文草稿"]);
+});
+
+for (const status of ["failed", "interrupted"] as const) {
+  test(`shows a ${status} reply's status after reloading history`, async ({ page }) => {
+    historyFixtures = [{
+      id: "partial-reply",
+      role: "assistant",
+      createdAt: "2026-09-19T00:00:00.000Z",
+      metadata: { turnId: "partial_reply_turn", completionStatus: status, model: "deepseek-flash" },
+      content: [{ type: "text", text: "Only the first paragraph arrived." }],
+    }];
+    await page.goto(handle.url);
+    await page.reload();
+    const reply = page.locator(".message.assistant").filter({
+      hasText: "Only the first paragraph arrived.",
+    });
+    await expect(reply.locator(".message-role")).toContainText(new RegExp(status, "i"));
+  });
+}
+
+async function dropTurnEvents(page: Page) {
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        this.addEventListener("message", event => {
+          if (["turn_started", "turn_done"].includes(JSON.parse(event.data).kind)) {
+            event.stopImmediatePropagation();
+          }
+        });
+      }
+    };
+  });
+}
+
+test("recovers a dropped chat acknowledgement without restoring a submitted draft", async ({ page }) => {
+  await dropTurnEvents(page);
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await page.route("**/api/chat", async route => {
+    const accepted = await route.fetch();
+    expect(accepted.status()).toBe(202);
+    await accepted.dispose();
+    await route.abort("connectionreset");
+  }, { times: 1 });
+  const receipt = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/turn"
+  );
+  const prompt = page.getByTestId("composer-input");
+  await prompt.fill("Submit exactly once");
+  await prompt.press("Enter");
+  expect(await (await receipt).json()).toMatchObject({
+    sessionId: "e2e-session",
+    status: "completed",
+  });
+  await expect(prompt).toHaveValue("");
+  expect(submittedPrompts).toEqual(["Submit exactly once"]);
+});
+
+test("reuses a chat turn after both acknowledgement and lookup are lost, including after reload", async ({ page }) => {
+  await dropTurnEvents(page);
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  const requests: string[] = [];
+  await page.route("**/api/chat", async route => {
+    const body = route.request().postDataJSON();
+    requests.push(body.turnId);
+    if (requests.length === 1) {
+      const accepted = await route.fetch();
+      expect(accepted.status()).toBe(202);
+      await accepted.dispose();
+      await route.abort("connectionreset");
+    } else await route.continue();
+  });
+  await page.route("**/api/turn?*", route => route.abort("connectionreset"), { times: 1 });
+  const prompt = page.getByTestId("composer-input");
+  const text = "Preserve the identity of this uncertain submission";
+  await prompt.fill(text);
+  await prompt.press("Enter");
+  await expect.poll(() => submittedPrompts.length).toBe(1);
+  await expect(prompt).toHaveValue(text);
+  await page.reload();
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await expect(prompt).toHaveValue(text);
+  const retry = page.waitForResponse(response => new URL(response.url()).pathname === "/api/chat");
+  await prompt.press("Enter");
+  expect(await (await retry).json()).toMatchObject({ turnId: requests[0], replayed: true });
+  expect(requests).toEqual([requests[0], requests[0]]);
+  expect(submittedPrompts).toEqual([text]);
+  await expect(prompt).toHaveValue("");
+  await prompt.fill(text);
+  await prompt.press("Enter");
+  await expect.poll(() => submittedPrompts.length).toBe(2);
+  expect(requests[2]).not.toBe(requests[0]);
+});
+
+test("keeps an uncertain task distinct from another action and replays it after reload", async ({ page }) => {
+  await dropTurnEvents(page);
+  await page.goto(handle.url);
+  await page.getByTestId("tasks").click();
+  await page.route("**/api/task", async route => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(202);
+    await response.dispose();
+    await route.abort("connectionreset");
+  }, { times: 1 });
+  await page.route("**/api/turn?*", route => route.abort("connectionreset"), { times: 1 });
+  const plan = page.locator("#buildPlanButton");
+  await plan.click();
+  await expect.poll(() => taskActions).toEqual(["plan"]);
+  await expect(plan).toBeEnabled();
+  await page.locator("#parallelImproveButton").click();
+  await expect.poll(() => taskActions).toEqual(["plan", "parallel-improve"]);
+  await page.reload();
+  await page.getByTestId("tasks").click();
+  const receipt = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/task"
+  );
+  await plan.click();
+  expect(await (await receipt).json()).toMatchObject({ replayed: true, status: "completed" });
+  expect(taskActions).toEqual(["plan", "parallel-improve"]);
+});
+
+test("confirms a task over the event stream while its HTTP acknowledgement is delayed", async ({ page }) => {
+  await page.goto(handle.url);
+  await page.getByTestId("tasks").click();
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route("**/api/task", async route => {
+    const response = await route.fetch();
+    await response.dispose();
+    await wait;
+    await route.abort("connectionreset");
+  }, { times: 1 });
+  const button = page.locator("#buildPlanButton");
+  try {
+    await button.click();
+    await expect.poll(() => taskActions).toEqual(["plan"]);
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect.poll(() => taskActions).toEqual(["plan", "plan"]);
+  } finally {
+    release();
+  }
 });
 
 test("retains a folded paste if sending fails and includes it once on retry", async ({ page }) => {
@@ -365,8 +546,19 @@ test("keeps the browser desktop-sized and restores the chat at narrower widths",
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(handle.url);
   await page.locator("#prompt").fill("Keep this draft while browsing.");
-  await page.locator("#contextPickerButton").click();
-  await page.locator("#browserPreviewButton").click();
+  const contextButton = page.locator("#contextPickerButton");
+  const previewButton = page.locator("#browserPreviewButton");
+  await contextButton.click();
+  await expect(previewButton).toHaveAccessibleName("Open browser");
+  await previewButton.click();
+  await expect(page.locator("#browserPreviewPanel")).toBeVisible();
+  await contextButton.click();
+  await expect(previewButton).toHaveAccessibleName("Hide browser");
+  await previewButton.click();
+  await expect(page.locator("#workbench")).toBeHidden();
+  await expect(contextButton).toBeFocused();
+  await contextButton.click();
+  await previewButton.click();
   await expect(page.locator("#conversation")).toBeVisible();
   await expect
     .poll(
@@ -555,7 +747,9 @@ for (const width of [1280, 390]) {
       await page.reload();
       await expect(page.locator("#archivedWorkspace")).toBeVisible();
       await expect(page.locator("#recentSessions .session-row")).toHaveCount(0);
-      await expect(page.locator("#archivedSessions .session-row")).toHaveCount(2);
+      await expect(page.locator("#archiveToggle, #archivedSessions")).toHaveCount(0);
+      await expect(page.locator("#projectArchiveRows [data-archive-action='restore-chat']"))
+        .toHaveCount(2);
       await expect(page.locator("#conversation")).toBeHidden();
       const blocked = await page.evaluate(async () =>
         (await fetch("/api/chat", {
@@ -568,8 +762,8 @@ for (const width of [1280, 390]) {
       await page.locator("#restoreCurrentProject").click();
       await expect(page.locator("#conversation")).toBeVisible();
       await expect(page.locator("#recentSessions")).toContainText("Current chat");
-      await expect(page.locator("#archivedSessions .session-row")).toHaveCount(1);
-      await expect(page.locator("#archivedSessions")).toContainText("Older chat");
+      await expect(page.locator("#recentSessions")).not.toContainText("Older chat");
+      await expect(page.locator("#archivedChatRows")).toContainText("Older chat");
     },
   );
 }
@@ -602,8 +796,8 @@ test("archiving another project keeps the current chat open", async ({ page }) =
   await otherRow.locator("[data-project-action=archive]").click();
   await page.locator("#inspectorButton").click();
   await page.locator("#settingsArchivedTab").click();
-  await expect(page.locator("#projectArchiveRows [data-path-tip]")).toHaveAttribute(
-    "data-path-tip",
+  await expect(page.locator("#projectArchiveRows .archive-project-name")).toHaveAttribute(
+    "aria-description",
     other.path,
   );
   const restore = page.locator("#projectArchiveRows button.archive-row-action:not(.is-delete)");
@@ -615,6 +809,34 @@ test("archiving another project keeps the current chat open", async ({ page }) =
   await page.keyboard.press("Escape");
   await expect(otherRow.locator(".registered-project-open")).toBeVisible();
   await expect(page.locator("#recentSessions")).toContainText("Keep this chat open");
+});
+
+test("shows a pinned project path within a narrow sidebar view without opening it", async ({ page }) => {
+  const path = join(process.cwd(), "Studio", "very-long-folder-".repeat(5));
+  projectFixtures = [{
+    id: "proj_pinned_path",
+    path,
+    name: "Studio",
+    lastOpenedAt: "2026-09-27T08:00:00.000Z",
+    pinnedAt: "2026-09-27T08:00:00.000Z",
+    available: true,
+  }];
+  await page.setViewportSize({ width: 390, height: 690 });
+  await page.goto(handle.url);
+  await page.locator("#menuButton").click();
+  const folder = page.locator("#pinnedSection .registered-project-open").filter({
+    hasText: "Studio",
+  });
+  await folder.hover();
+  const card = page.locator(".sidebar-project-path");
+  await expect(card).toHaveText(path);
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await card.hover();
+  await page.waitForTimeout(200);
+  await expect(card).toBeVisible();
+  await page.mouse.move(5, 5);
+  await expect(card).toBeHidden();
+  expect(projectActions).toEqual([]);
 });
 
 test("keeps sidebar metadata and browser state readable without widening the shell", async ({
@@ -646,6 +868,8 @@ test("keeps sidebar metadata and browser state readable without widening the she
     if (message.type() === "error") browserErrors.push(message.text());
   });
   page.on("pageerror", (error) => browserErrors.push(error.message));
+  // This is the empty-state layout. Other local tests can start real project servers.
+  await page.route("**/api/browser/ports*", route => route.fulfill({ json: { ports: [] } }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(handle.url);
   await page.locator("#contextPickerButton").click();
@@ -661,6 +885,21 @@ test("keeps sidebar metadata and browser state readable without widening the she
   const browserStatus = page.locator("#browserPreviewPanel #browserPortsEmpty");
   await expect(projectButton).toHaveText(projectFixtures[0]!.name);
   await expect(projectButton).toHaveAttribute("data-sidebar-tip", projectFixtures[0]!.path);
+  const pathCard = page.locator(".sidebar-project-path");
+  await page.locator("#projectToggle").hover();
+  await expect(pathCard).toHaveText(process.cwd());
+  await projectButton.hover();
+  await expect(pathCard).toHaveText(projectFixtures[0]!.path);
+  await expect(projectButton).not.toHaveAttribute("title");
+  await pathCard.hover();
+  await page.waitForTimeout(200);
+  await expect(pathCard).toBeVisible();
+  expect(await pathCard.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await projectButton.hover();
+  await page.waitForTimeout(200);
+  await expect(pathCard).toBeVisible();
+  await page.mouse.move(5, 5);
+  await expect(pathCard).toBeHidden();
   await expect(sessionMeta).toBeVisible();
   await expect(browserStatus).toBeVisible();
   expect(
@@ -704,7 +943,7 @@ test("keeps sidebar metadata and browser state readable without widening the she
 });
 
 test(
-  "keeps model search stable across status refreshes and fits its menu beside the composer",
+  "keeps model search stable across status refreshes in the model dialog",
   async ({
     page,
   }, testInfo) => {
@@ -717,7 +956,7 @@ test(
       const status = await response.json();
       status.modelOptions.push(
         ...Array.from({ length: 24 }, (_, index) => ({
-          id: `review-model-${index}`,
+          id: `review-model-${index}${catalogRevision ? "-updated" : ""}`,
           label: `Review model ${index}${catalogRevision ? " updated" : ""}`,
         })),
       );
@@ -729,14 +968,9 @@ test(
     await page.locator("#contextPickerButton").click();
     await page.locator("#browserPreviewButton").click();
     await page.locator("#modelSelectTrigger").click();
-    const menu = page.locator("#modelSelectMenu");
-    const placement = await menu.getAttribute("data-placement");
-    const bounds = await menu.boundingBox();
-    const trigger = await page.locator("#modelSelectTrigger").boundingBox();
-    expect(
-      bounds!.y + bounds!.height <= trigger!.y - 5
-        || bounds!.y >= trigger!.y + trigger!.height + 5,
-    ).toBe(true);
+    const menu = page.locator("#modelPicker");
+    await expect(menu).toBeVisible();
+    await menu.locator("#mp-lens").click();
     await menu.getByRole("searchbox").fill("Review model 2");
     const refreshed = page.waitForResponse("**/api/status");
     eventBus.emitEvent("cost_update", {
@@ -750,8 +984,8 @@ test(
     await refreshed;
     await expect(menu.getByRole("searchbox")).toHaveValue("Review model 2");
     await expect(menu.getByRole("searchbox")).toBeFocused();
-    await expect(menu.getByRole("option")).toHaveCount(5);
-    await expect(menu).toHaveAttribute("data-placement", placement!);
+    // Matching all search terms includes review-model-12 as well as 2 and 20–23.
+    await expect(menu.locator(".tile")).toHaveCount(6);
     catalogRevision++;
     const catalogRefresh = page.waitForResponse("**/api/status");
     eventBus.emitEvent("cost_update", {
@@ -763,16 +997,18 @@ test(
       totalOutputTokens: 0,
     });
     await catalogRefresh;
-    await expect(menu.getByRole("option").first()).toContainText("updated");
+    await expect(menu.locator(".tile").first()).toContainText("updated");
     await expect(menu.getByRole("searchbox")).toHaveValue("Review model 2");
     await expect(menu.getByRole("searchbox")).toBeFocused();
     await page.screenshot({
       path: testInfo.outputPath("model-search-workbench.png"),
       animations: "disabled",
     });
-    await navigateTab(page);
+    await page.keyboard.press("Escape");
+    await expect(menu.getByRole("searchbox")).toBeHidden();
+    await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
-    await expect(page.locator("#permissionSelectTrigger")).toBeFocused();
+    await expect(page.locator("#modelSelectTrigger")).toBeFocused();
     historyFixtures = [
       {
         id: "model-picker-ready",
@@ -785,15 +1021,10 @@ test(
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
     await page.locator("#modelSelectTrigger").click();
-    await expect(menu).toHaveAttribute("data-placement", "top");
-    const bottomComposer = await page
-      .locator("#modelSelectTrigger")
-      .boundingBox();
-    const upperMenu = await menu.boundingBox();
-    expect(upperMenu!.y).toBeGreaterThanOrEqual(10);
-    expect(upperMenu!.y + upperMenu!.height).toBeLessThanOrEqual(
-      bottomComposer!.y - 5,
-    );
+    await expect(menu).toBeVisible();
+    const space = await menu.locator("#mp-space").boundingBox();
+    expect(space!.y).toBeGreaterThan(0);
+    expect(space!.y + space!.height).toBeLessThan(900);
     await page.screenshot({
       path: testInfo.outputPath("model-search-desktop-dark.png"),
       animations: "disabled",
@@ -806,7 +1037,7 @@ test("keeps floating selects inside modal boundaries and preserves the next keyb
   await page.goto(handle.url);
   await page.locator("#modelSelectTrigger").click();
   await page.keyboard.press("Control+,");
-  await expect(page.locator("#modelSelectMenu")).toBeHidden();
+  await expect(page.locator("#modelPicker")).toBeHidden();
   await expect(page.locator("#inspectorClose")).toBeFocused();
   await page.locator("#settingsModelsTab").click();
   await page.locator("#searchProviderTrigger").focus();
@@ -947,16 +1178,15 @@ test("locks composer selects immediately when a run starts and restores them on 
   });
   await page.goto(handle.url);
   await page.locator("#modelSelectTrigger").click();
-  await expect(page.locator("#modelSelectMenu")).toBeVisible();
+  await expect(page.locator("#modelPicker")).toBeVisible();
   running = true;
   eventBus.emitEvent("ui_turn_started", {
     turnId: "picker-busy-turn",
     source: "terminal",
     prompt: "Inspect the project",
   });
-  await expect(page.locator("#modelSelectMenu")).toBeHidden();
+  await expect(page.locator("#modelPicker")).toBeHidden();
   for (const id of [
-    "providerSelectTrigger",
     "modelSelectTrigger",
     "permissionSelectTrigger",
   ])
@@ -968,15 +1198,97 @@ test("locks composer selects immediately when a run starts and restores them on 
     status: "aborted",
   });
   for (const id of [
-    "providerSelectTrigger",
     "modelSelectTrigger",
     "permissionSelectTrigger",
   ])
     await expect(page.locator(`#${id}`)).toBeEnabled();
   await page.locator("#modelSelectTrigger").focus();
   await page.keyboard.press("ArrowDown");
-  await expect(page.locator("#modelSelectMenu")).toBeVisible();
+  await expect(page.locator("#modelPicker")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("model picker refreshes a large catalog, keeps effort separate from permissions and sends the exact ID", async ({ page }) => {
+  await stopCoBunWebUi();
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.provider.default = "oauth-openrouter";
+  config.providers["oauth-openrouter"] = {
+    type: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    apiKey: "fixture",
+    models: ["org/baseline"],
+  };
+  config.models.default = "org/baseline";
+  let model = "org/baseline";
+  const patches: unknown[] = [];
+  handle = await startCoBunWebUi({
+    cwd: process.cwd(),
+    config,
+    port: 0,
+    open: false,
+    workspaceMode: "task",
+    loop: { getModelOverride: () => model },
+    refreshCatalog: async id => {
+      const profile = config.providers[id];
+      profile.models = [
+        "org/baseline",
+        ...Array.from({ length: 409 }, (_, n) => "org/next-" + n + ":free"),
+      ];
+      profile.modelCapabilities = {
+        "org/next-408:free": {
+          thinking: true,
+          reasoningEfforts: ["low", "high"],
+          maxContextTokens: 128000,
+          maxOutputTokens: 8192,
+          inputModalities: ["text", "video"],
+          outputModalities: ["text"],
+          toolCalls: true,
+        },
+      };
+      return true;
+    },
+    updateSettings: async patch => {
+      patches.push(patch);
+      if (patch.model) model = patch.model;
+      return { ok: true };
+    },
+  });
+  await page.goto(handle.url);
+  const trigger = page.locator("#modelSelectTrigger");
+  await expect(trigger).toHaveText("baseline");
+  await expect(trigger.locator("img")).toBeVisible();
+  await expect(page.locator("#effortSelectTrigger")).toBeHidden();
+  await expect(page.locator(".topbar-actions #permissionSelectTrigger")).toBeVisible();
+  await trigger.click();
+  await expect(page.locator("#mp-lens")).toBeVisible();
+  expect(await page.locator("#mp-cards .tile").count()).toBeLessThan(30);
+  await page.locator("#mp-lens").click();
+  await page.locator("#mp-filter").fill("next-408");
+  const card = page.locator("#mp-cards .tile");
+  await expect(card).not.toContainText(/Video|视频|影片/);
+  await expect(page.locator("[title], [role=tooltip]")).toHaveCount(0);
+  await page.locator("#mp-cards .tile").click();
+  await expect(trigger).toHaveText("next-408:free");
+  await page.locator("#contextMeter").hover();
+  await expect(page.locator("#runtimeSpecs")).toBeVisible();
+  await page.locator("#runtimeSpecs").hover();
+  await page.waitForTimeout(200);
+  await expect(page.locator("#runtimeSpecs")).toContainText(/Video|视频|影片/);
+  await expect(page.locator("#runtimeSpecs")).toContainText(/8,?192/);
+  await expect(page.locator(".runtime-popover")).toBeVisible();
+  await page.mouse.move(5, 5);
+  await expect(page.locator(".runtime-popover")).toBeHidden();
+  await page.locator("#contextMeter").click();
+  await expect(page.locator(".runtime-popover")).toBeVisible();
+  await page.locator("#contextMeter").click();
+  await expect(page.locator(".runtime-popover")).toBeHidden();
+  await page.locator("#effortSelectTrigger").click();
+  await expect(page.locator("#effortSelectMenu [data-value]")).toHaveCount(3);
+  await page.locator('#effortSelectMenu [data-value="high"]').click();
+  await expect.poll(() => patches).toEqual([
+    { provider: "oauth-openrouter", model: "org/next-408:free" },
+    { reasoning: { provider: "oauth-openrouter", model: "org/next-408:free", effort: "high" } },
+  ]);
 });
 
 test("does not recreate retired model options from a stale session override", async ({ page }) => {
@@ -998,10 +1310,21 @@ test("does not recreate retired model options from a stale session override", as
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
   for (const id of ["modelSelect", "settingsModelSelect"]) {
     const options = page.locator(`#${id} option`);
+    if (id === "settingsModelSelect") {
+      await expect(options.first()).toBeDisabled();
+      await expect(options.first()).toHaveText("Select a supported model");
+      await expect(page.locator('#settingsModelSelect option[data-provider-id="deepseek"]'))
+        .toHaveText([
+          "DeepSeek / Auto",
+          "DeepSeek / deepseek-flash",
+          "DeepSeek / deepseek-v4-pro",
+        ]);
+      continue;
+    }
     await expect(options).toHaveText([
       "Select a supported model",
-      "deepseek-flash",
       "Auto · deepseek-flash / deepseek-v4-pro",
+      "deepseek-flash",
       "deepseek-v4-pro",
     ]);
     await expect(options.first()).toBeDisabled();
@@ -1266,6 +1589,8 @@ test("reviews earlier messages and keeps slash-command progress in the timeline"
 
 test("edits and reorders the durable follow-up queue without crowding the composer", async ({ page }) => {
   await stopCoBunWebUi();
+  let sessionId = "queue-e2e-session";
+  let clearCalls = 0;
   let queuedInputs: Array<{
     id: string;
     mode: "follow_up" | "steer";
@@ -1296,11 +1621,12 @@ test("edits and reorders the durable follow-up queue without crowding the compos
     config: DEFAULT_CONFIG,
     port: 0,
     loop: {
-      getSessionId: () => "queue-e2e-session",
+      getSessionId: () => sessionId,
       getHistory: () => [],
       getQueuedInputs: () => queuedInputs,
     },
     updateInputQueue: (action) => {
+      if (action.action === "clear") clearCalls++;
       if (action.action === "update") {
         queuedInputs = queuedInputs.map((item) =>
           item.id === action.inputId
@@ -1366,6 +1692,18 @@ test("edits and reorders the durable follow-up queue without crowding the compos
   await expect(
     page.getByRole("button", { name: "Remove queued message" }).first(),
   ).toBeVisible();
+  // Model a second window switching the host session while this clear request is in transit.
+  await page.route("**/api/input-queue", async route => {
+    expect(route.request().postDataJSON()).toMatchObject({ action: "clear", sessionId });
+    sessionId = "another-queue-session";
+    await route.continue();
+  }, { times: 1 });
+  const clear = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/input-queue"
+  );
+  await page.locator("#clearQueueButton").click();
+  expect((await clear).status()).toBe(409);
+  expect(clearCalls).toBe(0);
 });
 
 test("keeps active files out of the typing area and manages them in the context popover", async ({
@@ -1448,6 +1786,7 @@ test("creates chats and remains responsive without horizontal overflow", async (
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
 
   await page.getByTestId("new-chat").click();
+  await page.locator("#taskWorkspaceList .is-active").click();
   await expect.poll(() => sessionActions).toContain("new");
 
   for (const viewport of [
@@ -1978,6 +2317,49 @@ test("attributes concurrent work approvals to the requesting agent", async ({ pa
   await expect(approvalPanel).toBeHidden();
 });
 
+test("shows verified files independently of completed plan steps", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/api/status", async route => {
+    const response = await route.fetch();
+    const status = await response.json();
+    await route.fulfill({
+      json: {
+        ...status,
+        agentRuns: [],
+        backgroundTasks: [],
+        turn: { ...status.turn, active: false },
+        plan: {
+          ...status.plan,
+          count: 2,
+          completed: 2,
+          purpose: "execution",
+          delivery: { confirmed: ["ledger.json"], outstanding: ["totals.json"] },
+        },
+      },
+    });
+  });
+  await page.goto(handle.url);
+  await page.getByTestId("tasks").focus();
+  await page.keyboard.press("Enter");
+  const overview = page.locator("#taskOverview");
+  await expect(overview).toContainText("2 / 2");
+  await expect(overview).toContainText("Pending verification — totals.json");
+  await expect(overview).toContainText("Verified 1/2");
+  await expect(page.locator("#runTabDot")).toHaveClass(/is-pending/);
+  await overview.screenshot({ path: testInfo.outputPath("delivery.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(overview).toBeVisible();
+  await expect(overview).toContainText("Verified 1/2");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await overview.screenshot({ path: testInfo.outputPath("delivery-mobile.png") });
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#workbench")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test("keeps the task center keyboard reachable on desktop and mobile", async ({
   page,
 }, testInfo) => {
@@ -2120,8 +2502,32 @@ test("discovers terminal-style slash commands and argument suggestions", async (
   expect(browserErrors).toEqual([]);
 });
 
-test.describe("desktop update settings", () => {
+test.describe("desktop window", () => {
   test.use({ userAgent: "Mozilla/5.0 AppleWebKit/605.1.15 CoBunDesktop/1" });
+
+  test("keeps the sidebar toggle under the pointer at desktop and compact widths", async ({ page }) => {
+    await page.goto(handle.url);
+    const expand = page.locator("#menuButton");
+    const collapse = page.locator("#sidebarCollapseButton");
+    const newChat = page.locator("#newTaskButton");
+    for (const width of [1180, 480]) {
+      await page.setViewportSize({ width, height: 720 });
+      const first = width === 1180 ? collapse : expand;
+      const second = width === 1180 ? expand : collapse;
+      await expect(first).toBeVisible();
+      const point = { x: 111, y: 26 };
+      const underPointer = () =>
+        page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.id, point);
+      await expect.poll(underPointer).toBe(await first.getAttribute("id"));
+      const box = await first.boundingBox();
+      await page.mouse.click(point.x, point.y);
+      await expect.poll(underPointer).toBe(await second.getAttribute("id"));
+      await expect.poll(() => second.boundingBox()).toEqual(box);
+      await page.mouse.click(point.x, point.y);
+      await expect.poll(underPointer).toBe(await first.getAttribute("id"));
+      if (width === 1180) expect((await newChat.boundingBox())!.x).toBeGreaterThan(point.x + 30);
+    }
+  });
 
   test("prepares updates in the background and leaves installation to the user", async ({ page }) => {
     await page.addInitScript(() => {
@@ -2253,8 +2659,594 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
   expect(browserErrors).toEqual([]);
 });
 
+test("guides a disconnected Chat to settings without sending or losing the draft", async ({ page }) => {
+  await stopCoBunWebUi();
+  const sent: string[] = [];
+  handle = await startCoBunWebUi({
+    cwd: process.cwd(),
+    workspaceMode: "chat",
+    config: { ...structuredClone(DEFAULT_CONFIG), language: "zh" },
+    port: 0,
+    open: false,
+    async submitPrompt(prompt) {
+      sent.push(prompt);
+      return { ok: true };
+    },
+  });
+  await page.route("**/api/settings", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...data,
+        providerProfiles: [
+          { id: "deepseek", name: "DeepSeek", requiresApiKey: true, hasKey: false },
+        ],
+      },
+    });
+  });
+  await page.goto(handle.url);
+  const connect = page.locator("#connectModel");
+  await expect(connect).toHaveText("连接模型");
+  await expect(page.locator("#modelSelectTrigger")).toBeHidden();
+  await expect(page.locator("#sendButton")).toBeHidden();
+  await page.locator("#prompt").fill("保留我的草稿");
+  await page.locator("#prompt").press("Enter");
+  await expect(page.locator("#modelDisconnected")).toBeVisible();
+  await expect(page.locator("#settingsModelSelect")).toBeHidden();
+  await expect(page.locator("#providerAuthList")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#prompt")).toHaveValue("保留我的草稿");
+  await connect.click();
+  await page.locator("#providerAuthAddBtn").click();
+  await page.locator('#providerPicker [data-preset="deepseek"]').click();
+  await expect(page.locator("#providerAuthKey")).toHaveAttribute(
+    "placeholder",
+    "粘贴 DeepSeek API 密钥",
+  );
+  expect(sent).toEqual([]);
+});
+
+test("keeps a failed Chat reply visible and links to model settings after reload", async ({ page }) => {
+  await stopCoBunWebUi();
+  const history: CoBunMessage[] = [];
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.providers.deepseek.apiKey = "fixture-only";
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  handle = await startCoBunWebUi({
+    cwd: process.cwd(),
+    workspaceMode: "chat",
+    config: { ...config, language: "zh" },
+    port: 0,
+    open: false,
+    loop: { getHistory: () => history, getSessionId: () => "sess-chat-error-123" },
+    async submitPrompt(prompt, _, turnId) {
+      const createdAt = new Date().toISOString();
+      history.push(
+        {
+          id: "question",
+          role: "user",
+          createdAt,
+          content: [{ type: "text", text: prompt }],
+          metadata: { turnId },
+        },
+        {
+          id: "failed",
+          role: "assistant",
+          createdAt,
+          content: [],
+          metadata: {
+            turnId,
+            completionStatus: "failed",
+            failure: "missing_key",
+            providerId: "deepseek",
+          },
+        },
+      );
+      throw Error("private fixture error");
+    },
+  });
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await page.locator("#prompt").fill("Hello");
+  await page.locator("#prompt").press("Enter");
+  const failure = page.locator(".message.assistant .reply-failure");
+  await expect(failure).toContainText("DeepSeek 尚未连接。");
+  await expect(page.locator(".toast.is-error")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.reload();
+  await expect(failure).toContainText("DeepSeek 尚未连接。");
+  await expect(page.locator(".message.assistant")).toHaveCount(1);
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+  const settings = failure.getByRole("button", { name: "添加密钥" });
+  await settings.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#settingsModels")).toBeVisible();
+  await expect(page.locator("#providerAuthKey")).toBeFocused();
+  await expect(page.locator("#providerAuthBaseUrl")).toHaveValue("https://api.deepseek.com");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#providerEditor")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("retries a transient failure with only the original text and keeps a new draft", async ({ page }) => {
+  await stopCoBunWebUi();
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.providers.deepseek.apiKey = "fixture-only";
+  const createdAt = new Date().toISOString();
+  const turnId = "turn_network";
+  let finish!: () => void;
+  const waiting = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  const sent: string[] = [];
+  const history: CoBunMessage[] = [
+    {
+      id: "ask",
+      role: "user",
+      createdAt,
+      content: [{ type: "text", text: "first" }],
+      metadata: { turnId },
+    },
+    {
+      id: "fail",
+      role: "assistant",
+      createdAt,
+      content: [],
+      metadata: { turnId, failure: "timeout", completionStatus: "failed" },
+    },
+  ];
+  handle = await startCoBunWebUi({
+    cwd: process.cwd(),
+    workspaceMode: "chat",
+    config: { ...config, language: "zh" },
+    port: 0,
+    open: false,
+    loop: { getHistory: () => history, getSessionId: () => "sess-chat-retry-123" },
+    async submitPrompt(prompt) {
+      sent.push(prompt);
+      await waiting;
+      return { ok: true };
+    },
+  });
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await page.locator("#prompt").fill("next");
+  try {
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await expect.poll(() => sent).toEqual(["first"]);
+    await expect(page.locator("#prompt")).toHaveValue("next");
+    await expect(page.locator(".message-progress.is-running")).toHaveText("正在思考…");
+    await expect(page.locator("#turnStatus")).toBeHidden();
+    await expect(page.locator("#sendButton.is-stop")).toBeEnabled();
+  } finally {
+    finish();
+  }
+});
+
+test("offers configured models if the active Chat provider has lost its key", async ({ page }) => {
+  await stopCoBunWebUi();
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.providers.deepseek.apiKeyEnv = "COBUN_TEST_UNSET";
+  config.providers.ollama.models = ["org/model"];
+  handle = await startCoBunWebUi({
+    cwd: process.cwd(),
+    config,
+    workspaceMode: "chat",
+    port: 0,
+    open: false,
+    updateSettings: async patch => {
+      if (patch.provider) config.provider.default = patch.provider;
+      if (patch.model) config.models.default = patch.model;
+      return { ok: true };
+    },
+  });
+  await page.route("**/api/settings", async route => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...data,
+        providerProfiles: [
+          { id: "deepseek", name: "DeepSeek", requiresApiKey: true, hasKey: false },
+          {
+            id: "ollama",
+            name: "Ollama",
+            requiresApiKey: false,
+            hasKey: true,
+            modelOptions: [{ id: "org/model", label: "org/model" }],
+          },
+        ],
+      },
+    });
+  });
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await expect(page.locator("#connectModel")).toBeVisible();
+  await page.locator("#connectModel").click();
+  const select = page.locator("#settingsModelSelect");
+  await expect(select).toBeFocused();
+  await expect(select.locator('option[data-provider-id="deepseek"]')).toHaveCount(0);
+  await select.selectOption("ollama/org/model");
+  await expect(page.locator("#connectModel")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#sendButton")).toBeVisible();
+  await expect(page.locator("#modelSelectTrigger")).toContainText("org/model");
+  await expect(page.locator("#prompt")).toBeFocused();
+});
+
+test("adds OAuth services in a compact chooser without showing endpoints", async ({ page }) => {
+  const ids = ["minimax-cn", "minimax", "huggingface", "openrouter"];
+  const connected: string[] = [];
+  await page.route("**/api/settings", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const providerProfiles = connected.map(id => ({
+      id: "oauth-" + id,
+      name: id,
+      savedProfile: true,
+      hasKey: true,
+      keySource: "oauth",
+      baseUrl: "https://hidden.example/v1",
+    }));
+    await route.fulfill({ response, json: { ...data, providerProfiles } });
+  });
+  await page.route("**/api/provider", async route => {
+    const payload = route.request().postDataJSON();
+    if (payload.action === "delete") {
+      expect(payload.providerId).toBe("oauth-minimax-cn");
+      connected.splice(connected.indexOf("minimax-cn"), 1);
+    } else {
+      expect(payload).toEqual({ action: "oauth-login", providerId: ids[connected.length] });
+      connected.push(payload.providerId);
+    }
+    await route.fulfill({ json: { ok: true, discoveredModels: 1 } });
+  });
+  await page.setViewportSize({ width: 390, height: 580 });
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await page.keyboard.press("Control+,");
+  await page.locator("#settingsModelsTab").click();
+  const connect = page.locator("#oauthConnect");
+  const picker = page.locator("#oauthPicker");
+  const list = page.locator("#oauthAccountList");
+  await connect.click();
+  await expect(picker.locator("[data-oauth]:visible")).toHaveCount(5);
+  const regions = picker.getByRole("group", { name: "MiniMax" });
+  const [china, global] = await regions.getByRole("button").all();
+  const left = (await china.boundingBox())!;
+  const right = (await global.boundingBox())!;
+  expect(left.y).toBe(right.y);
+  expect(left.x + left.width).toBeLessThan(right.x);
+  await expect(picker).not.toContainText(/https?:|\.com|\.io|\.co\b/);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(connect).toBeFocused();
+  for (const [index, id] of ids.entries()) {
+    await connect.click();
+    await expect(picker.locator("[data-oauth]:visible")).toHaveCount(5 - index);
+    await picker.locator('[data-oauth="' + id + '"]').click();
+    await expect(list.locator(".provider-auth-row")).toHaveCount(Math.max(1, index));
+    await expect(list.locator("[data-sign-out]")).toHaveCount(index + 1);
+    await expect(list.locator(".provider-auth-host")).toHaveCount(0);
+    await expect(list).not.toContainText("hidden.example");
+    await expect(page.locator("#oauthWelcome")).toBeHidden();
+    await expect(page.locator("#oauthPending")).toBeHidden();
+  }
+  await expect(list).toContainText("Hugging Face");
+  await expect(list).toContainText("OpenRouter");
+  await connect.click();
+  await expect(picker.locator("[data-oauth]:visible")).toHaveCount(1);
+  await expect(picker.locator('[data-oauth="chatgpt"]')).toBeVisible();
+  await expect(picker.locator(".oauth-regions")).toBeHidden();
+  await page.keyboard.press("Escape");
+  const logout = list.locator('[data-provider-id="oauth-minimax-cn"]');
+  await logout.click();
+  await logout.click();
+  await expect(logout).toHaveCount(0);
+  await expect(list.locator('[data-provider-id="oauth-minimax"]')).toBeVisible();
+  await connect.click();
+  await expect(china).toBeVisible();
+  await expect(global).toBeHidden();
+});
+
+test("keeps ChatGPT OAuth separate from OpenAI API keys", async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    const returns: unknown[] = [];
+    const postMessage = (message: { kind: string }) => {
+      if (message.kind === "oauth-connected") returns.push(message);
+    };
+    Object.defineProperty(window, "webkit", {
+      value: { messageHandlers: { cobunDesktopNotify: { postMessage } } },
+    });
+    Object.defineProperty(window, "oauthReturns", { value: returns });
+  });
+  const desktopReturns = () => page.evaluate(() => Reflect.get(window, "oauthReturns"));
+  let connected = false;
+  let attempts = 0;
+  let release: () => void = () => {};
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route("**/api/settings", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const api = {
+      id: "openai",
+      name: "OpenAI",
+      savedProfile: true,
+      hasKey: true,
+      baseUrl: "https://api.openai.com/v1",
+      keySource: "keychain",
+    };
+    const providerProfiles = [api];
+    if (connected)
+      providerProfiles.push({ ...api, id: "chatgpt", name: "ChatGPT", keySource: "oauth" });
+    await route.fulfill({ response, json: { ...data, providerProfiles } });
+  });
+  await page.route("**/api/provider", async route => {
+    const payload = route.request().postDataJSON();
+    if (payload.action === "chatgpt-login") {
+      expect(payload).toEqual({ action: "chatgpt-login" });
+      if (++attempts === 1) {
+        await wait;
+        await route.abort().catch(() => undefined);
+        return;
+      }
+      if (attempts === 2) {
+        await route.fulfill({ json: { ok: false, message: "Sign-in failed" } });
+        return;
+      }
+      connected = true;
+    } else {
+      expect(payload).toEqual({ action: "delete", providerId: "chatgpt" });
+      connected = false;
+    }
+    await route.fulfill({ json: { ok: true, discoveredModels: 2, firstSignIn: connected } });
+  });
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await page.keyboard.press("Control+,");
+  await page.locator("#settingsModelsTab").click();
+  const connect = page.locator("#oauthConnect");
+  const api = page.locator("#providerAuthList");
+  await expect(api).toContainText("OpenAI");
+  await connect.click();
+  await page.locator('[data-oauth="chatgpt"]').click();
+  await expect.poll(() => attempts).toBe(1);
+  await expect(page.locator("#oauthPending")).toBeVisible();
+  await connect.click();
+  await expect(page.locator("#oauthPending")).toBeHidden();
+  release();
+  expect(await desktopReturns()).toEqual([]);
+  await connect.click();
+  await page.locator('[data-oauth="chatgpt"]').click();
+  await expect(page.getByText("Sign-in failed", { exact: true })).toBeVisible();
+  expect(await desktopReturns()).toEqual([]);
+  await connect.click();
+  await page.locator('[data-oauth="chatgpt"]').click();
+  await page.getByRole("button", { name: "Got it", exact: true }).click();
+  expect(await desktopReturns()).toEqual([{ kind: "oauth-connected" }]);
+  const oauth = page.locator("#oauthAccountList");
+  await expect(oauth).toContainText("ChatGPT");
+  await expect(connect).toBeVisible();
+  await expect(oauth.locator(".provider-auth-host")).toHaveCount(0);
+  await connect.click();
+  await expect(page.locator('[data-oauth="chatgpt"]')).toBeHidden();
+  await expect(page.locator('[data-oauth="minimax-cn"]')).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(oauth.locator("button")).toHaveCount(1);
+  await expect(api).not.toContainText("ChatGPT");
+  await expect(api).toContainText("OpenAI");
+  await page.screenshot({
+    path: testInfo.outputPath("oauth-connected.png"),
+    animations: "disabled",
+  });
+  const logout = oauth.locator("button[data-sign-out]");
+  await logout.click();
+  await expect(logout).toHaveAccessibleName("Confirm sign out · ChatGPT");
+  await logout.click();
+  await expect(connect).toBeVisible();
+  await expect(oauth).toBeHidden();
+  await expect(api).toContainText("OpenAI");
+  expect(await desktopReturns()).toEqual([{ kind: "oauth-connected" }]);
+});
+
+test("signs in to Hearth and clears password fields in Settings", async ({ page }, testInfo) => {
+  let signedIn = false;
+  let attempts = 0;
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.name));
+  await page.route("**/api/settings", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const providerProfiles = signedIn
+      ? [{
+        id: "hearth",
+        hearthAccount: true,
+        hearthRevision: "fixture",
+        name: "Hearth · sample",
+        active: true,
+        savedProfile: true,
+        hasKey: true,
+        keySource: "keychain",
+        baseUrl: "https://api.norabrown.studio/v1",
+      }]
+      : [];
+    await route.fulfill({ response, json: { ...data, providerProfiles } });
+  });
+  await page.route("**/api/provider", async route => {
+    const payload = route.request().postDataJSON();
+    if (payload.action === "hearth-login") {
+      expect(Object.keys(payload).sort()).toEqual(["action", "activate", "contact", "password"]);
+      if (++attempts === 1) {
+        await route.fulfill({ status: 400, json: { ok: false, message: "Retry login" } });
+        return;
+      }
+      signedIn = true;
+    } else {
+      expect(payload).toEqual({ action: "delete", providerId: "hearth" });
+      signedIn = false;
+    }
+    await route.fulfill({ json: { ok: true, discoveredModels: 2 } });
+  });
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await page.keyboard.press("Control+,");
+  await page.locator("#settingsModelsTab").click();
+  let readings = 0;
+  await page.route("**/api/hearth/balance", async route => {
+    await route.fulfill({
+      json: { revision: "fixture", availableMicros: [12345678, 1, 0, null][readings++] },
+    });
+  });
+  const login = page.locator("#hearthSignIn");
+  const password = page.locator("#hearthPassword");
+  const dialog = page.getByRole("dialog", { name: "Sign in to Hearth" });
+  const settings = page.locator("#inspectorContent");
+  const initialScroll = await settings.evaluate(el => el.scrollTop);
+  await login.click();
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(el => el.matches(":modal"))).toBe(true);
+  await expect(page.locator("#providerAuthForm")).toBeHidden();
+  await page.screenshot({
+    path: testInfo.outputPath("hearth-desktop.png"),
+    animations: "disabled",
+  });
+  await expect(page.locator("#hearthContact")).toBeFocused();
+  await expect(page.locator("#providerAuthBaseUrl")).toBeHidden();
+  await expect(page.locator("#hearthSubmit")).toBeDisabled();
+  await password.fill("temporary");
+  await dialog.getByRole("button", { name: "Show password" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await dialog.getByRole("button", { name: "Hide password" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+  await dialog.getByRole("button", { name: "Show password" }).click();
+  await page.keyboard.press("Escape");
+  await expect(password).toHaveValue("");
+  await expect(dialog).toBeHidden();
+  await expect(login).toBeFocused();
+  expect(await settings.evaluate(el => el.scrollTop)).toBe(initialScroll);
+  await login.click();
+  await page.locator("#hearthClose").click();
+  await expect(dialog).toBeHidden();
+  await login.click();
+  await page.mouse.click(22, 25);
+  await expect(dialog).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await login.click();
+  await page.locator("#hearthActivate").uncheck();
+  await page.locator("#hearthClose").click();
+  await login.click();
+  await expect(page.locator("#hearthActivate")).toBeChecked();
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("hearth-mobile.png"), animations: "disabled" });
+  await expect(password).toHaveAttribute("type", "password");
+  const account = dialog.getByLabel("Email or phone");
+  await account.fill("sample-with-a-long-email-address@example.test");
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await account.fill("sample@example.test");
+  await page.keyboard.press("Tab");
+  await expect(password).toBeFocused();
+  await password.fill("invalid-password");
+  await expect(page.locator("#hearthSubmit")).toBeEnabled();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("Retry login");
+  await expect(password).toBeFocused();
+  await expect(password).toHaveValue("");
+  await password.fill("fixture password");
+  await page.keyboard.press("Enter");
+  const logout = page.locator("#hearthAccountList button[data-sign-out]");
+  await expect(page.locator("#hearthAccountList")).toContainText("api.norabrown.studio");
+  const balance = page.locator("#hearthBalance");
+  const visibleText = { useInnerText: true };
+  await page.mouse.move(5, 5);
+  await expect(balance).toHaveText("Balance $12.35", visibleText);
+  await expect(balance).toHaveAccessibleName("Balance $12.345678 · Refresh Hearth balance");
+  await balance.hover();
+  await expect(balance).toHaveText("Balance $12.345678", visibleText);
+  await page.mouse.move(5, 5);
+  await logout.focus();
+  const optionTab = testInfo.project.name === "webkit" && process.platform === "darwin";
+  await page.keyboard.press(optionTab ? "Alt+Shift+Tab" : "Shift+Tab");
+  await expect(balance).toBeFocused();
+  await expect(balance).toHaveText("Balance $12.345678", visibleText);
+  await page.keyboard.press("Enter");
+  await expect(balance).toHaveText("Balance $0.000001", visibleText);
+  await expect(balance).toBeFocused();
+  await page.keyboard.press(optionTab ? "Alt+Tab" : "Tab");
+  await expect(logout).toBeFocused();
+  await expect(balance).toHaveText("Balance <$0.01", visibleText);
+  await balance.click();
+  await expect(balance).toHaveText("Balance $0.00", visibleText);
+  await balance.click();
+  await expect(balance).toHaveText("Balance —", visibleText);
+  await expect(page.locator("#providerAuthList")).not.toContainText("Hearth");
+  await expect(logout).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(login).toBeHidden();
+  expect(await page.locator("#inspectorContent").evaluate(el => el.scrollWidth <= el.clientWidth))
+    .toBe(true);
+  await logout.click();
+  await expect(logout).toHaveText("Confirm sign out");
+  await logout.click();
+  await expect(login).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("syncs settings and composer across providers with shared model names", async ({ page }) => {
+  await stopCoBunWebUi();
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.providers.deepseek.apiKey = "fixture-only";
+  config.providers.ollama.models = ["deepseek-flash", "org/model"];
+  config.models.default = "deepseek-flash";
+  const changes: unknown[] = [];
+  handle = await startCoBunWebUi({
+    cwd: process.cwd(),
+    config,
+    workspaceMode: "chat",
+    port: 0,
+    open: false,
+    updateSettings: async patch => {
+      changes.push(patch);
+      if (patch.provider) config.provider.default = patch.provider;
+      if (patch.model) config.models.default = patch.model;
+      return { ok: true };
+    },
+  });
+  await page.goto(handle.url);
+  await page.keyboard.press("Control+,");
+  await page.locator("#settingsModelsTab").click();
+  const settings = page.locator("#settingsModelSelect");
+  const provider = page.locator("#providerSelect");
+  const model = page.locator("#modelSelect");
+  await expect(settings).toHaveValue("deepseek/deepseek-flash");
+  await settings.selectOption("ollama/deepseek-flash");
+  await expect(provider).toHaveValue("ollama");
+  await expect(model).toHaveValue("deepseek-flash");
+  expect(changes).toEqual([{ provider: "ollama", model: "deepseek-flash" }]);
+  await page.locator('#providerAuthList [data-provider-id="deepseek"][data-provider-action="edit"]')
+    .click();
+  await expect(page.locator("#providerAuthActivate")).not.toBeChecked();
+  await page.locator("#providerAuthCancel").click();
+  await model.selectOption("org/model", { force: true });
+  await expect(settings).toHaveValue("ollama/org/model");
+  await settings.selectOption("deepseek/deepseek-flash");
+  await expect(provider).toHaveValue("deepseek");
+  await expect(model).toHaveValue("deepseek-flash");
+  await provider.selectOption("ollama", { force: true });
+  await expect(settings).toHaveValue("ollama/deepseek-flash");
+});
+
 test(
-  "manages API keys inline in Settings Models & Reasoning without modals or secret leaks",
+  "manages API keys in dialogs without leaking secrets across providers",
   async ({
     page,
   }, testInfo) => {
@@ -2273,6 +3265,18 @@ test(
         keySource: "keychain",
         modelCount: 2,
       },
+      {
+        id: "openai",
+        name: "OpenAI",
+        type: "openai",
+        baseUrl: "https://api.openai.com",
+        active: false,
+        savedProfile: false,
+        requiresApiKey: true,
+        hasKey: false,
+        keySource: "none",
+        modelCount: 0,
+      },
     ];
     const providerPayloads: Array<Record<string, unknown>> = [];
     await page.route("**/api/settings", async (route) => {
@@ -2284,7 +3288,11 @@ test(
       const payload = route.request().postDataJSON() as Record<string, unknown>;
       providerPayloads.push(payload);
       if (payload.action === "save") {
-        const id = String(payload.providerId || payload.preset || "custom");
+        if (payload.preset === "openai") {
+          await route.fulfill({ status: 400, json: { ok: false, message: "Retry connection" } });
+          return;
+        }
+        const id = String(payload.providerId || "openrouter");
         const name = String(payload.name || "OpenAI");
         const activate = payload.activate !== false;
         if (activate) profiles = profiles.map((p) => ({ ...p, active: false }));
@@ -2306,12 +3314,6 @@ test(
         await route.fulfill({ json: { ok: true, providerId: id, discoveredModels: 3 } });
         return;
       }
-      if (payload.action === "activate") {
-        const id = String(payload.providerId || "");
-        profiles = profiles.map((p) => ({ ...p, active: p.id === id }));
-        await route.fulfill({ json: { ok: true, providerId: id } });
-        return;
-      }
       if (payload.action === "delete") {
         const id = String(payload.providerId || "");
         profiles = profiles.filter((p) => p.id !== id);
@@ -2329,21 +3331,109 @@ test(
     await expect(page.locator("#providerAuthSection")).toBeVisible();
     await expect(page.locator(".provider-auth-row")).toHaveCount(1);
     await expect(page.locator(".provider-auth-row").first()).toContainText("DeepSeek");
-    await expect(page.locator(".provider-auth-row").first()).toContainText("Active");
+    await expect(page.locator("#providerAuthList")).toContainText("api.deepseek.com");
+    await expect(page.locator("#providerAuthList")).not.toContainText("OpenAI");
+    await expect(page.locator("#providerAuthList")).not.toContainText("Active");
 
-    await page.locator("#providerAuthAddBtn").click();
-    await expect(page.locator("#providerAuthForm")).toBeVisible();
+    const add = page.locator("#providerAuthAddBtn");
+    const picker = page.getByRole("dialog", { name: "Add API" });
+    const editor = page.locator("#providerEditor");
+    const key = page.locator("#providerAuthKey");
+    const back = page.getByRole("button", { name: "Back to providers" });
+    const url = page.locator("#providerAuthBaseUrl");
+    const save = page.locator("#providerAuthSave");
+    const nameField = page.locator("#providerAuthName");
+    await page.locator('#providerAuthList [data-provider-action="edit"]').click();
+    await expect(editor).toHaveAccessibleName("Edit · DeepSeek");
+    await expect(key).toHaveValue("");
+    await expect(key).toBeFocused();
+    await expect(key).toHaveAccessibleName(/leave blank/);
+    await expect(save).toBeEnabled();
+    await expect(url).toHaveValue(DEFAULT_CONFIG.providers.deepseek.baseUrl!);
+    await expect(url).not.toBeEditable();
+    await page.locator("#providerAuthCancel").click();
+    await add.click();
+    await expect(picker).toBeVisible();
+    await expect(editor).toBeHidden();
+    await expect(picker.locator("[data-preset] span")).toHaveText([
+      "OpenAI",
+      "Anthropic",
+      "TokenDance",
+      "Ollama (local)",
+      "OpenAI",
+      "Anthropic",
+    ]);
+    const custom = picker.getByRole("group", { name: "Custom" });
+    await expect(custom.getByRole("button")).toHaveText(["OpenAI", "Anthropic"]);
+    expect(
+      await custom.evaluate(el =>
+        el.querySelectorAll("button")[0].offsetTop === el.querySelectorAll("button")[1].offsetTop
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath("settings-api-picker.png"),
+      animations: "disabled",
+    });
+    const rows = picker.locator(".provider-choice");
+    await expect(picker.locator('[data-preset="deepseek"]')).toHaveCount(0);
+    await expect(rows.locator("svg")).toHaveCount(0);
+    await expect(rows.first()).toBeFocused();
+    for (const index of [1, 2]) {
+      await rows.nth(index).hover();
+      const highlighted = await rows.evaluateAll(buttons => buttons.flatMap((button, i) => {
+        const style = getComputedStyle(button);
+        return style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.boxShadow !== "none"
+          ? [i]
+          : [];
+      }));
+      expect(highlighted).toEqual([index]);
+    }
+    await page.keyboard.press("Enter");
+    await expect(editor).toHaveAccessibleName("OpenAI");
+    await expect(page.locator("#providerAuthModel")).toBeHidden();
+    await back.click();
+    for (const id of ["anthropic", "tokendance"] as const) {
+      await picker.locator(`[data-preset="${id}"]`).click();
+      await expect(url).toHaveValue(DEFAULT_CONFIG.providers[id].baseUrl!);
+      await expect(url).not.toBeEditable();
+      await back.click();
+    }
+    const openai = picker.locator('[data-preset="openai"]');
+    await openai.click();
+    await expect(picker).toBeHidden();
+    await expect(editor).toHaveAccessibleName("OpenAI");
+    await expect(page.locator("#providerAuthModel")).toBeHidden();
+    await expect(key).toBeFocused();
     await expect(page.locator("#providerAuthBaseUrl")).toHaveValue(
-      DEFAULT_CONFIG.providers.deepseek.baseUrl!,
+      DEFAULT_CONFIG.providers.openai.baseUrl!,
     );
-    await page.locator("#providerAuthPreset").selectOption("ollama");
+    await expect(save).toBeDisabled();
+    await key.fill("fixture-private");
+    await save.click();
+    await expect(editor.getByRole("alert")).toContainText("Retry connection");
+    await expect(url).not.toBeEditable();
+    await expect(save).toBeEnabled();
+    await page.locator("#providerAuthKeyToggle").click();
+    await back.click();
+    await expect(openai).toBeFocused();
+    await expect(key).toHaveValue("");
+    await expect(key).toHaveAttribute("type", "password");
+    await picker.locator('[data-preset="ollama"]').click();
     await expect(page.locator("#providerAuthBaseUrl")).toHaveValue(
       DEFAULT_CONFIG.providers.ollama.baseUrl!,
     );
+    await expect(url).toBeFocused();
+    await expect(url).toBeEditable();
     await expect(page.locator("#providerAuthKeyField")).toBeHidden();
-    await page.locator("#providerAuthPreset").selectOption("custom-openai");
+    await expect(save).toBeEnabled();
+    await expect(editor.getByRole("alert")).toBeHidden();
+    await back.click();
+    await picker.locator('[data-preset="custom-openai"]').click();
+    await expect(page.locator("#providerAuthBaseUrl")).toHaveValue("");
+    await expect(page.locator("#providerAuthName")).toBeFocused();
     await expect(page.locator("#providerAuthNameField")).toBeVisible();
     await page.locator("#providerAuthName").fill("OpenRouter");
+    await page.locator("#providerAuthModel").fill("vendor/model-a");
     await page.locator("#providerAuthBaseUrl").fill("https://openrouter.ai/api/v1");
     await page.locator("#providerAuthKey").fill("sk-e2e-demo-secret-12345");
     await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "password");
@@ -2367,12 +3457,36 @@ test(
       animations: "disabled",
     });
 
-    // Switch active back to DeepSeek, then test 2-click crimson delete on OpenRouter
-    await page.locator(".provider-auth-row", { hasText: "DeepSeek" }).locator(".provider-auth-use")
-      .click();
-    await expect(page.locator(".provider-auth-row", { hasText: "DeepSeek" })).toContainText(
-      "Active",
-    );
+    await expect(page.locator('[data-provider-action="activate"]')).toHaveCount(0);
+    await page.locator(".provider-auth-row", { hasText: "OpenRouter" }).locator(
+      '[data-provider-action="edit"]',
+    ).click();
+    await expect(url).toBeEditable();
+    await expect(save).toBeEnabled();
+    await nameField.fill("  DEEPSEEK  ");
+    await expect(editor.getByRole("alert")).toContainText("already in use");
+    await expect(save).toBeDisabled();
+    await nameField.fill("OpenRouter");
+    await expect(save).toBeEnabled();
+    await url.fill("https://example.invalid/v1");
+    await expect(key).toHaveJSProperty("required", true);
+    await expect(save).toBeDisabled();
+    await page.locator("#providerAuthCancel").click();
+
+    await add.click();
+    await picker.locator('[data-preset="custom-anthropic"]').click();
+    await expect(page.locator("#providerAuthModel")).toHaveValue("");
+    await url.fill("https://other.invalid/v1");
+    await key.fill("fixture-only");
+    await nameField.fill("  OPENrouter ");
+    await expect(nameField).toHaveAttribute("aria-invalid", "true");
+    await expect(save).toBeDisabled();
+    await nameField.press("Enter");
+    await expect(editor).toBeVisible();
+    await nameField.fill("Another gateway");
+    await expect(editor.getByRole("alert")).toBeHidden();
+    await expect(save).toBeEnabled();
+    await page.locator("#providerAuthCancel").click();
 
     await page.emulateMedia({ colorScheme: "dark" });
     const deleteBtn = page
@@ -2397,7 +3511,27 @@ test(
       animations: "disabled",
     });
 
-    expect(providerPayloads.map((p) => p.action)).toEqual(["save", "activate", "delete"]);
+    expect(await picker.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await picker.locator('[data-preset="custom-anthropic"]').click();
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await key.fill("fixture-mobile");
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
+    await expect(key).toHaveValue("");
+    await expect(add).toBeFocused();
+    await add.click();
+    await page.mouse.click(12, 12);
+    await expect(picker).toBeHidden();
+    await expect(add).toBeFocused();
+    const removeDeepSeek = page.locator('#providerAuthList [data-provider-action="delete"]');
+    await removeDeepSeek.click();
+    await removeDeepSeek.click();
+    await expect(page.locator("#providerAuthList .provider-auth-row")).toHaveCount(0);
+    await add.click();
+    await expect(picker.locator('[data-preset="deepseek"]')).toBeFocused();
+    expect(providerPayloads.map((p) => p.action)).toEqual(["save", "save", "delete", "delete"]);
+    expect(providerPayloads[1]?.preset).toBe("custom-openai");
+    expect(providerPayloads[1]?.modelId).toBe("vendor/model-a");
     expect(browserErrors).toEqual([]);
   },
 );
@@ -2856,6 +3990,20 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
 
     await page.keyboard.press("Control+,");
     await page.locator("#settingsSecurityTab").click();
+    const trigger = page.locator("#permissionSelectTrigger");
+    const modeMasks = new Set<string>();
+    for (const mode of ["strict", "plan", "normal"]) {
+      await page.locator("#permissionSegments [data-mode=" + mode + "]").click();
+      await expect(trigger).toHaveAttribute("data-value", mode);
+      const icon = await trigger.locator(".access-icon").evaluate(el =>
+        getComputedStyle(el).maskImage
+      );
+      expect(icon).toEqual(
+        await page.locator("#permissionSelectMenu [data-value=" + mode + "]")
+          .evaluate(el => getComputedStyle(el, "::before").maskImage),
+      );
+      modeMasks.add(icon);
+    }
     const fullAccessButton = page.locator('[data-mode="auto"]');
     await fullAccessButton.focus();
     await expect(fullAccessButton).toBeFocused();
@@ -2871,6 +4019,12 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
       "permission policy will approve every enabled tool action without asking or requesting post-write review",
     );
     await expect(fullAccessDialog).toContainText("local/private network calls");
+    await expect(page.locator("#fullAccessMore p")).toBeHidden();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#fullAccessMore summary")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#fullAccessMore p")).toBeVisible();
+    await page.keyboard.press("Enter");
     await expect(fullAccessDialog).toContainText(
       "child commands inherit the CoBun process environment",
     );
@@ -2890,6 +4044,13 @@ test("enables unrestricted Full Access from settings across desktop and narrow l
 
     await expect(page.locator("#appShell")).not.toHaveAttribute("inert", "");
     await expect(fullAccessButton).toHaveAttribute("aria-pressed", "true");
+    await expect(trigger).toHaveAttribute("data-value", "auto");
+    modeMasks.add(
+      await trigger.locator(".access-icon").evaluate(el => getComputedStyle(el).maskImage),
+    );
+    expect(modeMasks.has("none")).toBe(false);
+    expect(modeMasks.size).toBe(4);
+    await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(page.locator("#permissionSummary")).toContainText(
       "Unrestricted Full Access is on",
     );

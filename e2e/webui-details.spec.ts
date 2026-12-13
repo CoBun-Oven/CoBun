@@ -66,11 +66,31 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         .boundingBox();
       expect(activeTitle).not.toBeNull();
       expect(previousTitle).not.toBeNull();
+      const label = previous.locator(".recent-session-title-text");
+      await expect(label).toHaveCSS("white-space", "nowrap");
+      await expect(label).toHaveCSS("text-overflow", "ellipsis");
+      const resizer = page.locator("#sidebarResizer");
+      for (let step = 0; step < 5; step++) await resizer.press("ArrowLeft");
+      await expect(page.locator("#sidebar")).toHaveCSS("width", "196px");
+      const hint = page.locator("#dropFolderHint");
+      await expect(hint).toHaveText(
+        {
+          en: "Drop a local folder",
+          zh: "拖入本地文件夹",
+          "zh-TW": "拖入本機資料夾",
+        }[language],
+      );
+      await expect(hint).toBeVisible();
+      await expect(hint).toHaveCSS("white-space", "nowrap");
+      expect(await hint.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       expect(
-        await previous.locator(".recent-session-title").evaluate(node =>
-          node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)
+        await label.evaluate(node =>
+          node.scrollWidth > node.clientWidth
+          && node.clientHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight))
         ),
-      ).toBeGreaterThan(1.5);
+      ).toBe(true);
+      await expect(page.locator(".sidebar-footer kbd")).toHaveCount(0);
+      await resizer.press("Home");
       expect(Math.abs(activeTitle!.width - previousTitle!.width)).toBeLessThan(
         1,
       );
@@ -78,6 +98,13 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         '[data-session-menu][data-session-id="previous"]',
       );
       const location = page.locator("#workspaceLocation summary");
+      await location.hover();
+      await expect(page.locator("#workspaceFolder")).toBeVisible();
+      await page.locator("#workspaceFolder").hover();
+      await page.waitForTimeout(200);
+      await expect(page.locator("#workspaceFolder")).toBeVisible();
+      await page.mouse.move(5, 5);
+      await expect(page.locator("#workspaceFolder")).toBeHidden();
       await location.click();
       await expect(page.locator("#workspaceFolder")).toHaveText(process.cwd());
       await expect(page.locator("#workspaceFolder")).toBeVisible();
@@ -154,8 +181,8 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
           touchPage.locator("#modelSelectTrigger .select-value"),
         ).toHaveText(automatic);
         await expect(
-          touchPage.locator("#providerSelectTrigger .select-value"),
-        ).not.toContainText(" · ");
+          touchPage.locator("#modelSelectTrigger img"),
+        ).toBeVisible();
         for (const id of [
           "contextPickerButton",
           "attachmentButton",
@@ -168,7 +195,10 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
             .locator("span")
             .filter({ hasText: /\S/ })
             .first();
-          await expect(label).toBeVisible();
+          if (await label.isHidden()) {
+            await expect(control).toHaveAccessibleName(/.+/);
+            await expect(control.locator("svg").first()).toBeVisible();
+          } else await expect(label).toBeVisible();
           const box = await control.boundingBox();
           expect(box!.x).toBeGreaterThanOrEqual(0);
           expect(box!.x + box!.width).toBeLessThanOrEqual(width);
@@ -205,10 +235,10 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         await touchPage.locator("#modelSelectTrigger").focus();
         await touchPage.keyboard.press("ArrowDown");
         const autoOption = touchPage.locator(
-          '#modelSelectMenu [data-value="__auto__"]',
+          '#mp-cards [data-id="__auto__"]',
         );
         await expect(autoOption).toBeFocused();
-        await expect(autoOption).toContainText("deepseek-flash");
+        await expect(autoOption).toContainText(automatic);
         await touchPage.keyboard.press("Escape");
         await expect(touchPage.locator("#modelSelectTrigger")).toBeFocused();
         await touchPage.screenshot({

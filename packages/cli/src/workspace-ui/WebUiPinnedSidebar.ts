@@ -35,6 +35,8 @@ export function createPinnedSidebar(deps: {
   const otherHost = document.getElementById("pinnedOtherProjects");
   const projectHeading = document.querySelector(".project-heading");
   const projectSection = document.getElementById("projectSection");
+  const recentProjects = document.getElementById("recentProjectsShell");
+  const standaloneTasks = () => document.body.classList.contains("task-no-project");
   const pinCurrentBtn = document.getElementById("pinCurrentProject") as HTMLButtonElement | null;
 
   const folderSvg =
@@ -114,8 +116,12 @@ export function createPinnedSidebar(deps: {
     if (projectSection && currentSlot && projectHeading) {
       if (currentPinned && projectSection.parentElement !== currentSlot) {
         currentSlot.append(projectSection);
-      } else if (!currentPinned && projectSection.parentElement === currentSlot) {
-        projectHeading.after(projectSection);
+      } else if (!currentPinned) {
+        const anchor = standaloneTasks() && recentProjects ? recentProjects : projectHeading;
+        if (projectSection.previousElementSibling !== anchor) anchor.after(projectSection);
+        if (standaloneTasks())
+          projectSection.setAttribute("aria-labelledby", "standaloneTasksHeading");
+        else projectSection.removeAttribute("aria-labelledby");
       }
     }
 
@@ -185,6 +191,7 @@ export function createPinnedSidebar(deps: {
       const nameText = project.name || deps.workspaceName(project.path);
       openBtn.setAttribute("aria-label", openPrefix + nameText);
       openBtn.dataset.sidebarTip = project.path;
+      openBtn.setAttribute("aria-description", project.path);
       const icon = document.createElement("span");
       icon.className = "registered-project-icon project-folder-icon";
       icon.innerHTML = folderSvg;
@@ -242,6 +249,7 @@ export function createPinnedSidebar(deps: {
       const nameText = project.name || deps.workspaceName(project.path);
       openBtn.setAttribute("aria-label", openPrefix + nameText);
       openBtn.dataset.sidebarTip = project.path;
+      openBtn.setAttribute("aria-description", project.path);
       const icon = document.createElement("span");
       icon.className = "registered-project-icon project-folder-icon";
       icon.innerHTML = folderSvg;
@@ -329,9 +337,12 @@ export function createPinnedSidebar(deps: {
       const chatMode = isChatMode();
       hasCurrentPinnedChats = !chatMode && count > 0;
       if (currentChatsWrap) currentChatsWrap.hidden = !hasCurrentPinnedChats;
+      const showFolder = hasCurrentPinnedChats && !standaloneTasks();
       if (currentFolder) {
-        currentFolder.hidden = !hasCurrentPinnedChats;
-        if (hasCurrentPinnedChats) {
+        currentFolder.hidden = !showFolder;
+        currentFolder.dataset.sidebarTip = showFolder ? lastWorkspace : "";
+        currentFolder.setAttribute("aria-description", currentFolder.dataset.sidebarTip);
+        if (showFolder) {
           const nameText = deps.workspaceName(lastWorkspace);
           currentFolder.innerHTML = '<span class="registered-project-icon project-folder-icon">'
             + folderSvg
@@ -341,7 +352,7 @@ export function createPinnedSidebar(deps: {
         }
       }
       if (currentChatsHost) {
-        currentChatsHost.classList.toggle("is-indented", hasCurrentPinnedChats);
+        currentChatsHost.classList.toggle("is-indented", showFolder);
       }
       updateVisibility();
     },

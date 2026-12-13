@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 const source = readFileSync("native/cobun-browser/Targets.js", "utf8");
 const diagnosticsSource = readFileSync("native/cobun-browser/Diagnostics.js", "utf8");
 interface Surface {
-  cobunObserve(): {
+  cobunObserve(options?: { query?: string; offset?: number; limit?: number }): {
+    nextOffset?: number;
+    truncated?: number;
     controls: {
       id: string;
       label: string;
@@ -21,7 +23,14 @@ interface Surface {
     options?: { clear?: boolean; submit?: boolean },
   ): string | false;
   cobunScroll(direction?: string, amount?: number): { y: number; height: number; atTop: boolean };
-  cobunRead(offset?: number, maxChars?: number): { text: string; truncated: boolean };
+  cobunRead(offset?: number, maxChars?: number, query?: string): {
+    text: string;
+    truncated: boolean;
+    offset: number;
+    totalLength: number;
+    matchOffset?: number | null;
+    nextSearchOffset?: number;
+  };
   cobunWait(options?: { text?: string; gone?: string; timeoutMs?: number }): Promise<{
     matched: boolean;
     reason: string;
@@ -349,4 +358,384 @@ test("resolves React dev Fiber component and source location cleanly via Diagnos
     component: "PricingCard",
     source: "src/components/PricingCard.tsx:42:7",
   });
+});
+
+test("chat can continue a long paragraph and reads the clean page address without editable drafts", async ({ page }) => {
+  const paragraph = "0123456789".repeat(350) + " END";
+  await page.route(
+    "https://cobun.example/**",
+    route =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<main><p>" + paragraph
+          + '</p><div contenteditable="true">Unsent editor draft</div></main>',
+      }),
+  );
+  await page.goto("https://cobun.example/guide?q=private#position");
+  await page.addScriptTag({ content: source });
+  const chunks = await page.evaluate(() => {
+    const reader = (window as unknown as Surface).cobunRead;
+    return [reader(0, 2000), reader(2000, 2000)];
+  });
+  expect(chunks[0]).toMatchObject({ url: "https://cobun.example/guide", truncated: true });
+  expect(chunks[1].truncated).toBe(false);
+  expect(chunks.map(chunk => chunk.text).join("")).toBe(paragraph);
+});
+
+test("paginates rendered text consistently and waits across the whole page", async ({ page }) => {
+  const paragraph = "0123456789".repeat(1350);
+  await page.setContent(
+    "<header>Outside article</header><main><p>" + paragraph
+      + '</p><div id="host"><b slot="shown">chapter</b><i>not projected</i></div>'
+      + '<div id="pending">Loading</div><div hidden>hidden text</div></main>',
+  );
+  await page.evaluate(() => {
+    document.querySelector("#host")!.attachShadow({ mode: "open" }).innerHTML =
+      'Final <slot name="shown"></slot>';
+  });
+  await page.addScriptTag({ content: source });
+  const expected = paragraph + " Final chapter Loading";
+  const parts = await page.evaluate(() => {
+    const browser = window as unknown as Surface;
+    return [0, 6000, 12000].map(offset => browser.cobunRead(offset, 6000));
+  });
+  expect(parts.map(part => part.text).join("")).toBe(expected);
+  for (const part of parts) expect(part).toMatchObject({ totalLength: expected.length });
+  const wait = (options: { text?: string; gone?: string }) =>
+    page.evaluate(
+      options => (window as unknown as Surface).cobunWait({ ...options, timeoutMs: 500 }),
+      options,
+    );
+  expect(await wait({ text: "final chapter" })).toMatchObject({ matched: true });
+  expect(await wait({ text: "Outside article" })).toMatchObject({ matched: true });
+  expect(await wait({ gone: "Loading" })).toMatchObject({ matched: false, reason: "timeout" });
+  expect(await wait({ text: "Outside article", gone: "Loading" })).toMatchObject({
+    matched: false,
+  });
+  await page.locator("#pending").evaluate(node => node.remove());
+  expect(await wait({ text: "final chapter", gone: "Loading" })).toMatchObject({ matched: true });
+});
+
+test("reports a timeout when visible text keeps changing", async ({ page }) => {
+  await page.setContent("<p>Updating</p>");
+  await page.addScriptTag({ content: source });
+  const result = await page.evaluate(async () => {
+    const shadow = document.querySelector("p")!.attachShadow({ mode: "open" });
+    const text = document.createTextNode("Updating");
+    shadow.append(text);
+    const timer = setInterval(() => {
+      text.nodeValue += ".";
+    }, 50);
+    try {
+      return await (window as unknown as Surface).cobunWait({ timeoutMs: 600 });
+    } finally {
+      clearInterval(timer);
+    }
+  });
+  expect(result).toMatchObject({ matched: false, reason: "timeout" });
+  expect(await page.evaluate(() => (window as unknown as Surface).cobunWait()))
+    .toMatchObject({ matched: true, reason: "settled" });
+});
+
+test("observes only reachable controls throughout long documents and respects readonly fields", async ({ page }) => {
+  await page.route("https://cobun.example/**", route => route.fulfill({
+    contentType: "text/html",
+    body: "<main>" + "<span></span>".repeat(3000)
+      + '<button style="pointer-events:none">Unavailable</button><input aria-label="Fixed" readonly value="original">'
+      + '<div style="position:relative;width:340px"><iframe srcdoc="<button>Frame action</button>" style="border:12px solid black;transform:scale(.8);transform-origin:top left"></iframe>'
+      + '<div id="cover" style="position:absolute;inset:0;background:white"></div></div><button>Continue</button></main>',
+  }));
+  await page.goto("https://cobun.example/controls");
+  await page.addScriptTag({ content: source });
+  const observe = () => page.evaluate(() => (window as unknown as Surface).cobunObserve());
+  const result = await observe();
+  expect(result.controls.map(item => item.label)).toEqual(["Fixed", "Continue"]);
+  expect(
+    await page.evaluate(
+      id => (window as unknown as Surface).cobunType(id, "changed"),
+      result.controls[0]!.id,
+    ),
+  ).toBe(false);
+  await expect(page.getByRole("textbox")).toHaveValue("original");
+  await page.locator("#cover").evaluate(node => node.remove());
+  expect((await observe()).controls.map(item => item.label)).toContain("Frame action");
+});
+
+test("routes Enter to the focused form control and honors cancelled keyboard events", async ({ page }) => {
+  await page.setContent(
+    '<form><textarea></textarea><input type="checkbox"><button>Send</button></form>',
+  );
+  await page.addScriptTag({ content: source });
+  const result = await page.evaluate(() => {
+    const api = window as unknown as Surface;
+    const form = document.querySelector("form")!;
+    const editor = document.querySelector("textarea")!;
+    const checkbox = document.querySelector("input")!;
+    let submits = 0;
+    form.onsubmit = event => {
+      event.preventDefault();
+      submits++;
+    };
+    editor.focus();
+    api.cobunPressKey("Enter");
+    checkbox.focus();
+    api.cobunPressKey("Space");
+    const checked = checkbox.checked;
+    checkbox.addEventListener("keydown", event => event.preventDefault(), { once: true });
+    api.cobunPressKey("Space");
+    return { submits, text: editor.value, checked, afterCancel: checkbox.checked };
+  });
+  expect(result).toEqual({ submits: 0, text: "\n", checked: true, afterCancel: true });
+});
+
+test("an observation expires when a form value or switch changes", async ({ page }) => {
+  await page.route(
+    "https://cobun.example/**",
+    route =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<label><input type="checkbox">Alerts</label><input aria-label="Notes">',
+      }),
+  );
+  await page.goto("https://cobun.example/form");
+  await page.addScriptTag({ content: source });
+  const result = await page.evaluate(() => {
+    const api = window as unknown as Surface;
+    const checkbox = document.querySelector("input")!;
+    const text = document.querySelectorAll("input")[1]!;
+    const checkboxId = api.cobunObserve().controls.find(c => c.label === "Alerts")!.id;
+    checkbox.checked = true;
+    const click = api.cobunClick(checkboxId);
+    text.value = "x".repeat(100);
+    const textId = api.cobunObserve().controls.find(c => c.label === "Notes")!.id;
+    text.value += " user edit";
+    const typed = api.cobunType(textId, "replacement");
+    return {
+      click,
+      checked: checkbox.checked,
+      typed,
+      preserved: text.value.endsWith(" user edit"),
+    };
+  });
+  expect(result).toEqual({ click: false, checked: true, typed: false, preserved: true });
+});
+
+test("a native capture detects shifted annotations and retires their IDs", async ({ page }) => {
+  await page.route(
+    "https://cobun.example/**",
+    route => route.fulfill({ contentType: "text/html", body: "<button>Save draft</button>" }),
+  );
+  await page.goto("https://cobun.example/snapshot");
+  await page.addScriptTag({ content: source });
+  const result = await page.evaluate(() => {
+    const api = window as unknown as Surface & { cobunFinishAnnotations: () => boolean };
+    const first = api.cobunAnnotate(true).annotations![0]!;
+    document.querySelector("button")!.style.marginLeft = "80px";
+    const stable = api.cobunFinishAnnotations();
+    const oldAction = api.cobunClick(first.id);
+    const second = api.cobunAnnotate(true).annotations![0]!;
+    return [stable, oldAction, api.cobunFinishAnnotations(), api.cobunClick(second.id)];
+  });
+  expect(result).toEqual([false, false, true, "Save draft"]);
+});
+
+test("form entry preserves existing values and rich text when a requested edit cannot be applied", async ({ page }) => {
+  await page.route("https://cobun.example/**", route => route.fulfill({
+    contentType: "text/html",
+    body:
+      '<input type="number" aria-label="Count" value="3"><input aria-label="Code" maxlength="4" value="123">'
+      + '<select aria-label="Names" multiple><option value="same" selected>One</option><option value="same">Two</option></select>'
+      + '<div aria-label="Editor" contenteditable><strong>Draft</strong></div>',
+  }));
+  await page.goto("https://cobun.example/form");
+  await page.addScriptTag({ content: source });
+  const data = await page.evaluate(() => {
+    const api = window as unknown as Surface;
+    const type = (name: string, value: string, clear = true) =>
+      api.cobunType(api.cobunObserve().controls.find(item => item.label === name)!.id, value, {
+        clear,
+      });
+    const number = type("Count", "abc");
+    const code = type("Code", "45", false);
+    const ambiguous = type("Names", "same");
+    const second = type("Names", "Two", false);
+    const edited = type("Editor", " more", false);
+    return {
+      number,
+      code,
+      ambiguous,
+      second,
+      edited,
+      values: Array.from(document.querySelectorAll("input"), el => el.value),
+      selected: Array.from(document.querySelector("select")!.selectedOptions, opt => opt.label),
+      html: document.querySelector("[contenteditable]")!.innerHTML,
+    };
+  });
+  expect(data).toEqual({
+    number: false,
+    code: false,
+    ambiguous: false,
+    second: "Names",
+    edited: "Editor",
+    values: ["3", "123"],
+    selected: ["One", "Two"],
+    html: "<strong>Draft</strong> more",
+  });
+});
+
+test("scrolls the primary reading pane in app layouts and reports the new position immediately", async ({ page }) => {
+  await page.setContent(`<style>
+    html,body {height:100%; margin:0; overflow:hidden}
+    body {display:flex} nav, .reader {height:90vh; overflow-y:auto; scroll-behavior:smooth}
+    nav {width:20%} main {width:80%}
+    </style><nav><div style="height:4000px">Topics</div></nav>
+    <main><section class="reader"><h1>Article</h1><div style="height:3200px"></div>End</section></main>`);
+  await page.addScriptTag({ content: source });
+  const results = await page.evaluate(() => {
+    const api = window as unknown as Surface;
+    const down = api.cobunScroll("down", 450);
+    const end = api.cobunScroll("bottom");
+    const start = api.cobunScroll("top");
+    return { down, end, start, sidebar: document.querySelector("nav")!.scrollTop };
+  });
+  expect(results.down).toMatchObject({ y: 450, atBottom: false });
+  expect(results.end).toMatchObject({ atBottom: true });
+  expect(results.start).toMatchObject({ y: 0, atTop: true });
+  expect(results.sidebar).toBe(0);
+});
+
+test("typing issues fresh submit handles only for the edited form", async ({ page }) => {
+  await page.route(
+    "https://cobun.example/**",
+    route =>
+      route.fulfill({
+        contentType: "text/html",
+        body:
+          '<form id="entry"><label>Batch<input></label><button>Save</button><button disabled>Unavailable</button></form><form><button>Other form</button></form>',
+      }),
+  );
+  await page.goto("https://cobun.example/form");
+  await page.addScriptTag({ content: source });
+  const result = await page.evaluate(() => {
+    const api = window as unknown as Omit<Surface, "cobunType"> & {
+      cobunType(
+        id: string,
+        text: string,
+        opts: { includeSubmitControls: true },
+      ): { submitControls: { id: string; label: string }[] };
+    };
+    const form = document.querySelector("form")!;
+    let saves = 0;
+    form.onsubmit = e => {
+      e.preventDefault();
+      saves++;
+    };
+    function edit() {
+      const controls = api.cobunObserve().controls;
+      const old = controls.find(c => c.label === "Save")!.id;
+      const input = controls.find(c => c.label === "Batch")!.id;
+      const fresh =
+        api.cobunType(input, "batch-code", { includeSubmitControls: true }).submitControls;
+      return { old, fresh };
+    }
+    const first = edit();
+    const oldClick = api.cobunClick(first.old);
+    const second = edit();
+    document.querySelector("input")!.value = "user edit";
+    const staleClick = api.cobunClick(second.fresh[0]!.id);
+    const next = edit();
+    form.action = "/other";
+    const redirected = api.cobunClick(next.fresh[0]!.id);
+    const last = edit();
+    const clicked = api.cobunClick(last.fresh[0]!.id);
+    return {
+      labels: first.fresh.map(x => x.label),
+      oldClick,
+      staleClick,
+      redirected,
+      clicked,
+      saves,
+    };
+  });
+  expect(result).toEqual({
+    labels: ["Save"],
+    oldClick: false,
+    staleClick: false,
+    redirected: false,
+    clicked: "Save",
+    saves: 1,
+  });
+});
+
+test("reads sibling articles and finds literal evidence across inline markup", async ({ page }) => {
+  await page.setContent(
+    "<article>First offer <b>£</b><span>17</span>.90</article><article>"
+      + "<span>pad </span>".repeat(800)
+      + "<p>检查<span>条目</span> <strong>A+(B)</strong> costs <span>£</span>51.77</p>"
+      + "<p>Second a+(b) costs £22.10</p><textarea>Private note</textarea></article>",
+  );
+  await page.addScriptTag({ content: source });
+  const result = await page.evaluate(async () => {
+    const api = window as unknown as Surface;
+    const full = api.cobunRead(0, 6000);
+    const hit = api.cobunRead(0, 200, "目 a+(b)");
+    const first = api.cobunRead(0, 200, "A+(B)");
+    const next = api.cobunRead(first.nextSearchOffset, 200, "A+(B)");
+    const missing = api.cobunRead(0, 200, "Private note");
+    const wait = await api.cobunWait({ text: "£51.77", timeoutMs: 500 });
+    return { full, hit, first, next, missing, wait };
+  });
+  expect(result.full.text).toContain("First offer £17.90");
+  expect(result.full.text).toContain("检查条目 A+(B) costs £51.77 Second a+(b) costs £22.10");
+  expect(result.hit.matchOffset).toBe(result.full.text.indexOf("目 A+(B)"));
+  expect(result.hit.text).toBe(result.full.text.slice(result.hit.offset, result.hit.offset + 200));
+  expect(result.first.matchOffset).toBe(result.full.text.indexOf("A+(B)"));
+  expect(result.next.matchOffset).toBe(result.full.text.indexOf("a+(b)"));
+  expect(result.missing).toMatchObject({ text: "", matchOffset: null, truncated: false });
+  expect(result.wait.matched).toBe(true);
+  await page.evaluate(() => {
+    document.body.innerHTML =
+      "<details><summary>Info</summary><article>Collapsed text</article></details>"
+      + "<p>Public list</p>";
+  });
+  const visible = await page.evaluate(() => (window as unknown as Surface).cobunRead().text);
+  expect(visible).toContain("Public list");
+  expect(visible).not.toContain("Collapsed text");
+});
+
+test("filters and pages dense control lists before assigning one-use IDs", async ({ page }) => {
+  await page.route(
+    "https://cobun.example/**",
+    route =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<main style="display:grid;grid-template-columns:repeat(10,1fr)">'
+          + Array.from(
+            { length: 72 },
+            (_, i) =>
+              '<button onclick="this.dataset.clicked=1">Item ' + String(i + 1).padStart(2, "0")
+              + "</button>",
+          ).join("")
+          + "<button hidden>Item private</button></main>",
+      }),
+  );
+  await page.goto("https://cobun.example/list");
+  await page.addScriptTag({ content: source });
+  const data = await page.evaluate(() => {
+    const api = window as unknown as Surface;
+    const first = api.cobunObserve();
+    const last = api.cobunObserve({ offset: first.nextOffset });
+    const stale = api.cobunClick(first.controls[0]!.id);
+    const filtered = api.cobunObserve({ query: "ITEM 6", limit: 3 });
+    const more = api.cobunObserve({ query: "ITEM 6", offset: filtered.nextOffset, limit: 3 });
+    const clicked = api.cobunClick(more.controls[0]!.id);
+    return { first, last, stale, filtered, more, clicked };
+  });
+  expect(data.first.nextOffset).toBe(48);
+  expect(data.last.controls).toHaveLength(24);
+  expect(data.last.controls[0]?.label).toBe("Item 49");
+  expect(data.stale).toBe(false);
+  expect(data.filtered).toMatchObject({ nextOffset: 3, truncated: 7 });
+  expect(data.more.controls.map(c => c.label)).toEqual(["Item 63", "Item 64", "Item 65"]);
+  expect(data.clicked).toBe("Item 63");
 });

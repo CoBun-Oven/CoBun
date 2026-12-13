@@ -1,12 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { CoBunConfig } from "@cobun-oven/config";
-import type { PermissionEngine } from "@cobun-oven/permissions";
+import {
+  assertExtensionIntegrity,
+  type LifecycleHookCommand,
+  type CoBunConfig,
+} from "@cobun-oven/config";
+import { assertPermissionCurrent, type PermissionEngine } from "@cobun-oven/permissions";
 import { sandboxInvocation } from "@cobun-oven/sandbox";
-import { resolveCommandShellInvocation } from "@cobun-oven/tools";
+import {
+  guardProcessPolicy,
+  buildToolProcessSandboxPolicy,
+  resolveCommandShellInvocation,
+} from "@cobun-oven/tools";
 import { buildSanitizedChildEnvironment, redactSecrets } from "@cobun-oven/shared";
 import { eventBus } from "../events/EventBus.js";
-import type { UserInteraction } from "./AgentInteraction.js";
+import { waitForAgentAnswer, type UserInteraction } from "./AgentInteraction.js";
 import { resolveLifecycleHookSandboxMode } from "./LifecycleHooks.js";
 import { executeManagedHookProcess } from "./ManagedHookProcess.js";
 import { safeHookOutput, hookErrorOutput } from "./AgentTextTransforms.js";
@@ -18,6 +26,7 @@ export interface AgentHookExecutionContext {
   permissionEngine: Pick<PermissionEngine, "evaluate">;
   interaction: Pick<UserInteraction, "askApproval">;
   signal?: AbortSignal;
+  beforeExecute?(): void;
   buildChildEnvironment(extra: Record<string, string>): NodeJS.ProcessEnv;
 }
 
@@ -44,8 +53,10 @@ export async function executeAgentHook(
   environment: Record<string, string>,
   timeoutMs: number,
   abortable = true,
-  extension?: { id: string; root: string },
+  extension?: LifecycleHookCommand["extension"],
 ): Promise<AgentHookExecutionOutput> {
+  const signal = abortable ? context.signal : undefined;
+  signal?.throwIfAborted();
   if (hookCommand.includes("{file}")) {
     return {
       ok: false,
@@ -84,9 +95,9 @@ export async function executeAgentHook(
     return { ok: false, output: decision.reason };
   }
   if (decision.action === "ask") {
-    const approved = await context.interaction.askApproval(
-      decision.reason,
-      redactSecrets(hookCommand),
+    const approved = await waitForAgentAnswer(
+      signal,
+      () => context.interaction.askApproval(decision.reason, redactSecrets(hookCommand), signal),
     );
     eventBus.emitEvent("tool_approval", {
       toolCallId,
@@ -110,7 +121,25 @@ export async function executeAgentHook(
     });
   }
 
+  signal?.throwIfAborted();
+  context.beforeExecute?.();
   try {
+    const beforeSpawn = () => {
+      signal?.throwIfAborted();
+      // A project can disable model shell access. It must not disable trusted policy hooks.
+      const policy = context.config.managedPolicy;
+      if (
+        extension
+        && (policy?.disableExtensionHooks
+          || (policy?.allowedExtensions && !policy.allowedExtensions.includes(extension.id)))
+      )
+        throw Error("Extension hooks disabled by policy.");
+      assertPermissionCurrent(
+        decision,
+        context.permissionEngine.evaluate("bash", { command: hookCommand }, "execute"),
+      );
+    };
+    beforeSpawn();
     const childEnvironment = extension
       ? buildSanitizedChildEnvironment({
         mode: "minimal",
@@ -128,7 +157,7 @@ export async function executeAgentHook(
     const sandboxed = sandboxInvocation(shell, {
       cwd: extension?.root ?? context.cwd,
       mode: resolveLifecycleHookSandboxMode(extension, context.config),
-      network: extension ? "deny" : context.config.tools.bash.network,
+      network: extension ? "deny" : buildToolProcessSandboxPolicy(context).network,
       environment: childEnvironment,
       trustRoots: context.config.security.windowsSandboxTrustRoots,
       ...(extension
@@ -140,6 +169,10 @@ export async function executeAgentHook(
     });
     const { stdout, stderr } = await executeManagedHookProcess(
       {
+        beforeSpawn: guardProcessPolicy(context, () => {
+          beforeSpawn();
+          if (extension?.integrity) assertExtensionIntegrity(extension.root, extension.integrity);
+        }),
         command: hookCommand,
         invocation: sandboxed,
         sessionId: context.sessionId,
@@ -151,7 +184,7 @@ export async function executeAgentHook(
         timeoutMs: Math.min(timeoutMs, context.config.tools.bash.timeoutMs),
         sandbox: { mode: "off", network: "inherit" }, // Already sandboxed above.
       },
-      abortable ? context.signal : undefined,
+      signal,
     );
     const trimmedStdout = stdout.trim();
     let structured: z.infer<typeof HookStructuredOutputSchema> | undefined;

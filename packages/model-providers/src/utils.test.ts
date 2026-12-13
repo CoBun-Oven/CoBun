@@ -330,3 +330,40 @@ describe("sanitizeProviderErrorText", () => {
     expect(sanitized.length).toBeLessThanOrEqual(1001);
   });
 });
+
+it("does not redispatch an ambiguous POST even with transport retries configured", async () => {
+  for (const failure of ["reset", 504]) {
+    const impl = vi.fn(async () => {
+      if (failure === "reset")
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("socket reset"), { code: "ECONNRESET" }),
+        });
+      return new Response("gateway timeout", { status: 504 });
+    });
+    vi.stubGlobal("fetch", impl);
+    try {
+      const sent = fetchWithRetry("https://provider.example.test/chat", { method: "POST" }, 3);
+      if (failure === "reset") await expect(sent).rejects.toThrow("fetch failed");
+      else expect((await sent).status).toBe(504);
+      expect(impl).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+});
+
+it("returns a long Retry-After to the caller without replaying earlier than requested", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.fetch = async () => {
+      calls++;
+      return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+    };
+    const response = await fetchWithRetry("https://gateway.invalid", { method: "POST" }, 1);
+    expect(response.status).toBe(429);
+    expect(calls).toBe(1);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

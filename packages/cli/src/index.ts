@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { initializeHttpTransport } from "@cobun-oven/core";
 import { Command, Option } from "commander";
 import picocolors from "picocolors";
-import { redactSecrets } from "@cobun-oven/shared";
+import { redactSecrets, TaskInstructionIdSchema } from "@cobun-oven/shared";
 import {
   parseExecMaxTurns,
   parseOutputFormat,
@@ -55,7 +55,7 @@ import { resolve } from "path";
 import { createCliRunOverrides } from "./runtime/CliRunOverrides.js";
 
 initializeHttpTransport();
-const program = new Command();
+const program = new Command().enablePositionalOptions();
 
 function addDaemonRemoteOptions(command: Command): Command {
   return command
@@ -97,6 +97,12 @@ program
     "enable unrestricted Full Access and approve every enabled tool action",
   )
   .option("--multi", "run in multi-agent planning/coding/review mode")
+  .option(
+    "--pause-after-stage <n>",
+    "pause --multi after a verified writer stage",
+    parseExecMaxTurns,
+  )
+  .option("--resume-run <id>", "resume a verified --multi stage with the original task")
   .option("--direct", "run interactive REPL in direct console streaming mode")
   .option("-c, --continue", "continue the most recent session in this workspace")
   .option("--resume <session>", "resume an interactive session by ID or prefix")
@@ -147,6 +153,8 @@ program
       : task;
     const outcome = await runAgent(cwd, effectiveTask, overrides, !!options.multi, {
       agentProfile: options.agentProfile,
+      resumeRunId: options.resumeRun,
+      pauseAfterStage: options.pauseAfterStage,
       continueLastSession: !!options.continue,
       resumeSessionId: typeof options.resume === "string" ? options.resume : undefined,
       nonInteractive,
@@ -285,7 +293,7 @@ sessionsCommand
   .option("--json", "print a machine-readable plan or result")
   .action(async (options, command: Command) => {
     try {
-      await runSessionRetention(process.cwd(), {
+      const result = await runSessionRetention(process.cwd(), {
         olderThanDays: options.olderThan,
         maxSessions: options.maxSessions,
         maxBytes: options.maxBytes,
@@ -293,6 +301,8 @@ sessionsCommand
         yes: !!command.optsWithGlobals().yes,
         json: !!options.json,
       });
+      if ("skipped" in result && result.skipped.some(item => item.reason === "failed"))
+        process.exitCode = 1;
     } catch (error: unknown) {
       console.error(
         picocolors.red(
@@ -314,11 +324,27 @@ backupCommand
   )
   .option("-o, --output <file>", "backup output path")
   .option("--json", "print a machine-readable summary")
-  .action((options) => {
-    runBackupCreate(process.cwd(), {
+  .action(async (options) => {
+    await runBackupCreate(process.cwd(), {
       output: options.output,
       json: !!options.json,
     });
+  });
+
+backupCommand
+  .command("recover")
+  .description("roll back an interrupted project restore and report its outcome")
+  .option("--json", "print a machine-readable result")
+  .action(async (options) => {
+    const { recoverProjectRestore } = await import("./runtime/backup/ProjectRestoreTransaction.js");
+    const rolledBack = recoverProjectRestore(process.cwd());
+    if (options.json) console.log(JSON.stringify({ schemaVersion: 1, rolledBack }));
+    else
+      console.log(
+        rolledBack
+          ? `✔ Rolled back ${rolledBack} interrupted project restore(s).`
+          : "✔ No interrupted project restore.",
+      );
   });
 
 backupCommand
@@ -952,6 +978,7 @@ program
 program
   .command("doctor")
   .description("diagnose local environment and API configs")
+  .option("--provider <provider>", "select the provider to diagnose")
   .option("--probe", "perform a lightweight live provider capability probe")
   .option(
     "--deepseek",
@@ -959,8 +986,8 @@ program
   )
   .option("--json", "print a redacted machine-readable diagnostic snapshot")
   .option("--strict", "return a non-zero status for warnings or errors")
-  .action(async (_localOptions, command) => {
-    const options = command.optsWithGlobals();
+  .action(async (localOptions, command) => {
+    const options = { ...command.optsWithGlobals(), ...localOptions };
     await runDoctor(process.cwd(), {
       probe: !!options.probe,
       deepseek: !!options.deepseek,
@@ -1016,12 +1043,8 @@ program
     "fail when sample error rate exceeds a ratio or percentage",
   )
   .option("--json", "print benchmark samples as JSON")
-  .action(async (_localOptions, command) => {
-    // Commander stores options shared with the parent command (notably
-    // --model and --provider) on the parent even when they appear after
-    // `bench`. Read the merged view so an explicit benchmark model wins over
-    // the configured fast-model fallback.
-    const options = parseBenchOptions(command.optsWithGlobals());
+  .action(async (localOptions, command) => {
+    const options = parseBenchOptions({ ...command.optsWithGlobals(), ...localOptions });
     await runBench(process.cwd(), {
       provider: options.provider,
       model: options.model,
@@ -1057,6 +1080,14 @@ program
     "fail when this run regresses against a prior same-suite report",
   )
   .option(
+    "--max-tool-regression-percent <percent>",
+    "allowed increase in tool runs per successful task against a baseline",
+  )
+  .option(
+    "--max-cost-regression-percent <percent>",
+    "allowed increase in cost per successful task against a priced baseline",
+  )
+  .option(
     "--max-duration-regression-percent <percent>",
     "allowed median-duration increase when comparing a baseline",
     "25",
@@ -1070,6 +1101,8 @@ program
       allowCommands: !!localOptions.allowCommands,
       json: !!localOptions.json,
       baseline: localOptions.baseline,
+      maxToolRegressionPercent: localOptions.maxToolRegressionPercent,
+      maxCostRegressionPercent: localOptions.maxCostRegressionPercent,
       maxDurationRegressionPercent: localOptions.maxDurationRegressionPercent,
     });
   });
@@ -1116,6 +1149,9 @@ program
 program
   .command("webui")
   .description("start CoBun as a browser-first local coding workspace")
+  .option("--provider <provider>", "specify model provider")
+  .option("--model <model>", "specify model name")
+  .option("--yes", "enable unrestricted Full Access")
   .option("--port <port>", "preferred loopback port (default: 6047)")
   .option("--cwd <path>", "open a specific project directory")
   .option("--chat", "start standalone Chat without a project folder")
@@ -1128,7 +1164,7 @@ program
   .option("--safari-extension-path", "print the bundled Safari extension folder and exit")
   .addOption(new Option("--no-open").hideHelp())
   .action(async (localOptions, command) => {
-    const options = command.optsWithGlobals();
+    const options = { ...command.optsWithGlobals(), ...localOptions };
     if (localOptions.safariExtensionPath) {
       const directory = fileURLToPath(new URL("../dist/safari-extension", import.meta.url));
       if (!existsSync(resolve(directory, "manifest.json")))
@@ -1279,11 +1315,14 @@ addDaemonRemoteOptions(daemonAuditCommand).action(async (options) => {
 const daemonSubmitCommand = daemonCommand
   .command("submit <prompt>")
   .description("submit a durable task to the authenticated daemon")
+  .option("--idempotency-key <key>", "reuse the same task when retrying this submission")
+  .option("--receipt-only", "look up the original submission without starting work")
   .option("--cwd <path>", "task workspace (defaults to current directory)")
   .option("--provider <provider>", "provider override for this task")
   .option("--model <model>", "model override for this task")
   .option("--agent-profile <name>", "Agent Profile override for this task")
   .option("--full-access", "request unrestricted Full Access for this task")
+  .addOption(new Option("--yes", "alias for --full-access").hideHelp())
   .option("--json", "print the durable task record as JSON");
 addDaemonRemoteOptions(daemonSubmitCommand).action(
   async (prompt, localOptions, command) => {
@@ -1291,6 +1330,8 @@ addDaemonRemoteOptions(daemonSubmitCommand).action(
     process.exitCode = await runDaemonCommand("submit", {
       prompt,
       taskCwd: options.cwd,
+      idempotencyKey: options.idempotencyKey,
+      receiptOnly: !!options.receiptOnly,
       provider: options.provider,
       model: options.model,
       agentProfile: options.agentProfile,
@@ -1358,9 +1399,12 @@ for (const action of ["cancel", "resume", "remove"] as const) {
         : "remove one explicitly selected terminal daemon task and its journal",
     )
     .option("--json", "print the resulting durable task record as JSON");
+  if (action !== "remove")
+    command.option("--attempt <number>", "apply only to this observed task attempt", Number);
   addDaemonRemoteOptions(command).action(async (task, options) => {
     process.exitCode = await runDaemonCommand(action, {
       taskId: task,
+      expectedAttempt: options.attempt,
       json: !!options.json,
       remoteUrl: options.url,
       tokenEnv: options.tokenEnv,
@@ -1371,6 +1415,7 @@ for (const action of ["cancel", "resume", "remove"] as const) {
 program
   .command("exec")
   .description("run a task in non-interactive mode and stream events or JSON")
+  .option("--yes", "enable unrestricted Full Access")
   .argument("[prompt]", "task to execute (omit or use - to read a UTF-8 pipe)")
   .option("--max-turns <count>", "cap loop iterations for this invocation", parseExecMaxTurns)
   .option("--provider <provider>", "specify model provider")
@@ -1381,6 +1426,11 @@ program
   )
   .option("-c, --continue", "continue the most recent session in this workspace")
   .option("--resume <session>", "continue a paused or interrupted task, or pass a new instruction")
+  .option(
+    "--resume-instruction <id>",
+    "resume only the recorded instruction in the selected session",
+    (value: string) => TaskInstructionIdSchema.parse(value),
+  )
   .option("--output-format <format>", "output format: plain, json, or jsonl")
   .option(
     "-o, --output-last-message <file>",
@@ -1404,8 +1454,6 @@ program
   .option("-w, --worktree [name]", "run inside an isolated temporary git worktree")
   .option("--jsonl", "output event logs in JSONL format")
   .action(async (prompt, localOptions, command) => {
-    // Commander may store options shared with the root command on the parent
-    // even when they appear after `exec`; always consume the merged view.
     const options = { ...command.optsWithGlobals(), ...localOptions };
     const cwd = process.cwd();
     const overrides = createCliRunOverrides({
@@ -1438,6 +1486,13 @@ program
         worktree: localOptions.worktree ?? options.worktree,
         continueLastSession: !!(localOptions.continue || options.continue),
         resumeSessionId: options.resume,
+        resumeInstructionId: options.resumeInstruction,
+        daemonLaunch: process.env.COBUN_CHILD_PROCESS === "1" && process.env.COBUN_MANAGED_EXECUTION
+          ? (await import("@cobun-oven/daemon")).DaemonStore.openInstructionLaunch(
+            JSON.parse(process.env.COBUN_MANAGED_EXECUTION),
+            cwd,
+          )
+          : undefined,
         agentProfile: options.agentProfile,
       },
     );

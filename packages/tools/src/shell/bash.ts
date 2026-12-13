@@ -1,19 +1,22 @@
 import { z } from "zod";
-import { execa } from "execa";
+import {
+  foregroundExecutionContract,
+  foregroundFailure,
+  runForegroundCommand,
+} from "./foregroundCommand.js";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, LogTruncator, redactSecrets } from "@cobun-oven/shared";
+import { LogTruncator, redactSecrets } from "@cobun-oven/shared";
 import {
   PROCESS_OUTPUT_MAX_BYTES,
   processOutputLimitExceeded,
   readProcessFailureMessage,
   safeProcessFailureMessage,
 } from "./processLimits.js";
-import { resolveCommandShellInvocation } from "./commandShell.js";
 import {
+  guardProcessPolicy,
   buildToolChildEnvironment,
   buildToolProcessSandboxPolicy,
 } from "../runtime/toolEnvironment.js";
-import { sandboxInvocation } from "@cobun-oven/sandbox";
 
 export const BashInputSchema = z.object({
   command: z.string().min(1).max(100_000),
@@ -38,6 +41,12 @@ export class BashTool implements CoBunTool<BashInput, BashOutput> {
     : "Run a command in non-interactive Bash/POSIX sh. The working directory is already the project root; do not prepend cd. A failed result already includes captured stdout/stderr, so diagnose that output instead of rerunning the same command through redirection. Set background=true only for dev servers, watchers, or long builds.";
   inputSchema = BashInputSchema;
   risk = "execute" as const;
+  execution = foregroundExecutionContract;
+
+  /** Changing how long the client waits or where it waits cannot undo a command's effects. */
+  recoveryIdentity(input: BashInput, workspaceRoot: string) {
+    return { workspaceRoot, command: input.command };
+  }
 
   async execute(
     input: BashInput,
@@ -60,7 +69,10 @@ export class BashTool implements CoBunTool<BashInput, BashOutput> {
         };
       }
       try {
+        ctx.abortSignal?.throwIfAborted();
         const task = await runtime.startCommand({
+          beforeSpawn: guardProcessPolicy(ctx, ctx.assertCommandAuthorized),
+          signal: ctx.abortSignal,
           command: input.command,
           cwd: ctx.cwd,
           sessionId: ctx.sessionId,
@@ -68,6 +80,10 @@ export class BashTool implements CoBunTool<BashInput, BashOutput> {
           sandbox: buildToolProcessSandboxPolicy(ctx),
           ...(input.timeoutMs !== undefined ? { timeoutMs: timeout } : {}),
         });
+        if (ctx.abortSignal?.aborted) {
+          await runtime.killTask(ctx.sessionId, task.id);
+          return { ok: false, error: "Background command was interrupted during startup." };
+        }
         return {
           ok: true,
           data: {
@@ -93,36 +109,19 @@ export class BashTool implements CoBunTool<BashInput, BashOutput> {
       }
     }
     try {
-      const invocation = resolveCommandShellInvocation(input.command);
-      const sandboxed = sandboxInvocation(invocation, {
-        cwd: ctx.cwd,
-        ...buildToolProcessSandboxPolicy(ctx),
-        environment: buildToolChildEnvironment(ctx),
-      });
-      const result = await execa(sandboxed.file, sandboxed.args, {
-        ...HIDDEN_CHILD_PROCESS_OPTIONS,
-        cwd: ctx.cwd,
-        env: buildToolChildEnvironment(ctx),
-        extendEnv: false,
+      const { result, sandboxed, invocation } = await runForegroundCommand(
+        input.command,
+        ctx,
         timeout,
-        reject: false,
-        signal: ctx.abortSignal,
-        maxBuffer: PROCESS_OUTPUT_MAX_BYTES,
-      });
+      );
 
       const stdout = result.stdout || "";
       const stderr = result.stderr || "";
-      if (result.isCanceled || ctx.abortSignal?.aborted) {
-        return {
-          ok: false,
-          error: "Command execution was interrupted by the user.",
-        };
-      }
       const failureMessage = readProcessFailureMessage(result, {
         sandboxBackend: sandboxed.backend,
       });
       const outputLimitExceeded = result.failed && processOutputLimitExceeded(result);
-      const exitCode = result.exitCode ?? (result.failed ? 1 : 0);
+      const exitCode = result.exitCode ?? null;
 
       const displayStdout = redactSecrets(
         LogTruncator.truncate(stdout, 150, 20000),
@@ -137,7 +136,7 @@ export class BashTool implements CoBunTool<BashInput, BashOutput> {
       const display = [
         displayStdout ? `Stdout:\n${displayStdout}` : "",
         displayStderr ? `Stderr:\n${displayStderr}` : "",
-        `Exit code: ${exitCode}`,
+        `Exit code: ${exitCode ?? "unavailable"}`,
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -150,7 +149,9 @@ export class BashTool implements CoBunTool<BashInput, BashOutput> {
           exitCode,
         },
         display,
-        error: result.timedOut
+        error: result.isCanceled
+          ? "Command execution was interrupted by the user."
+          : result.timedOut
           ? `Command timed out after ${timeout}ms.`
           : outputLimitExceeded
           ? `Command output exceeded the ${
@@ -161,6 +162,7 @@ export class BashTool implements CoBunTool<BashInput, BashOutput> {
           : result.failed
           ? `Command failed: ${failureMessage}`
           : undefined,
+        failure: foregroundFailure(result, timeout),
         metadata: {
           truncated,
           sandboxBackend: sandboxed.backend,

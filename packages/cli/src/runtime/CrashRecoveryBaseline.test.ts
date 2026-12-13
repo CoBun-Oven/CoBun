@@ -7,7 +7,7 @@ import { CheckpointManager, RollbackManager } from "@cobun-oven/sandbox";
 import { AgentRunStore, SessionManager } from "@cobun-oven/session";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { buildDoctorSnapshot } from "../commands/doctor.js";
-import { createProjectBackup, restoreProjectBackup } from "./ProjectBackup.js";
+import { createProjectBackup, restoreProjectBackup } from "./backup/ProjectBackup.js";
 
 describe("P0 crash recovery, permission boundary, and redacted diagnostics baseline", () => {
   it("recovers cleanly after a mid-turn exit following file mutation, without replaying side effects", async () => {
@@ -130,7 +130,7 @@ describe("P0 crash recovery, permission boundary, and redacted diagnostics basel
     }
   });
 
-  it("enforces permission denial without mutations and keeps secrets/locks out of backups and doctor snapshots", () => {
+  it("enforces permission denial without mutations and keeps secrets/locks out of backups and doctor snapshots", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "cobun-security-baseline-"));
     const restoreDir = mkdtempSync(join(tmpdir(), "cobun-restore-baseline-"));
     let sessionMgr: SessionManager | undefined;
@@ -177,7 +177,7 @@ describe("P0 crash recovery, permission boundary, and redacted diagnostics basel
       );
       writeFileSync(join(cwd, ".cobun", "sessions", ".ownership", "lock.sqlite"), "locked");
 
-      const backup = createProjectBackup(cwd);
+      const backup = await createProjectBackup(cwd);
       expect(JSON.stringify(backup)).not.toContain("sk-cobun-synthetic-test-secret-9999");
       const restore = restoreProjectBackup(restoreDir, backup, { force: true });
       expect(existsSync(join(restoreDir, ".cobun", "secrets.json"))).toBe(false);

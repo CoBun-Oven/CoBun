@@ -18,7 +18,15 @@ export function shouldHandleCoBunEvent(
   )
     return false;
   if (
-    (event.type === "model_delta" || event.type === "thinking_delta")
+    [
+      "model_delta",
+      "thinking_delta",
+      "model_request",
+      "model_response",
+      "tool_proposal",
+      "tool_result",
+      "file_diff",
+    ].includes(event.type)
     && event.turnId
     && active.turnId
     && event.turnId !== active.turnId
@@ -44,6 +52,7 @@ export interface WebUiStreamEvent extends BrowserEventScope {
     | "heartbeat"
     | "sessions_changed"
     | "replay_gap"
+    | "turn_cancel_state"
     | "turn_started"
     | "turn_done"
     | "cobun_event"
@@ -71,6 +80,7 @@ export function parseWebUiStreamEvent(raw: unknown): WebUiStreamEvent | null {
       "heartbeat",
       "sessions_changed",
       "replay_gap",
+      "turn_cancel_state",
       "turn_started",
       "turn_done",
       "cobun_event",
@@ -86,6 +96,10 @@ export function parseWebUiStreamEvent(raw: unknown): WebUiStreamEvent | null {
       return null;
   }
   if (
+    event.kind === "turn_cancel_state"
+    && (typeof event.turnId !== "string" || typeof event.cancelRequested !== "boolean")
+  ) return null;
+  if (
     event.kind === "turn_started"
     && (typeof event.turnId !== "string" || !event.turnId)
   )
@@ -95,7 +109,7 @@ export function parseWebUiStreamEvent(raw: unknown): WebUiStreamEvent | null {
     && (typeof event.turnId !== "string"
       || !event.turnId
       || typeof event.status !== "string"
-      || !["completed", "failed", "aborted"].includes(event.status))
+      || !["completed", "failed", "aborted", "interrupted"].includes(event.status))
   )
     return null;
   if (event.kind === "cobun_event") {
@@ -119,6 +133,34 @@ export function parseWebUiStreamEvent(raw: unknown): WebUiStreamEvent | null {
       && typeof payload.sessionId !== "string"
     )
       return null;
+  }
+  if (event.snapshot === true && (event.kind === "system" || event.kind === "replay_gap")) {
+    const turn = event.activeTurn;
+    if (turn !== null) {
+      if (!turn || typeof turn !== "object" || Array.isArray(turn)) return null;
+      const snapshot = turn as Record<string, unknown>;
+      if (
+        typeof snapshot.id !== "string" || !snapshot.id || snapshot.id.length > 256
+        || typeof snapshot.sessionId !== "string" || snapshot.sessionId.length > 256
+        || (event.sessionId !== undefined && event.sessionId !== snapshot.sessionId)
+      ) return null;
+      for (const key of ["text", "thinking"]) {
+        const part = snapshot[key];
+        if (part !== undefined && (typeof part !== "string" || part.length > 524288)) return null;
+      }
+      if (
+        snapshot.tools !== undefined
+        && (!Array.isArray(snapshot.tools) || snapshot.tools.length > 64
+          || !snapshot.tools.every(tool =>
+            tool && typeof tool === "object" && typeof tool.toolCallId === "string"
+            && typeof tool.toolName === "string"
+            && ["running", "success", "error"].includes(tool.status)
+            && ["detail", "explanation", "display", "error"].every(key =>
+              tool[key] === undefined || typeof tool[key] === "string"
+            )
+          ))
+      ) return null;
+    }
   }
   if (event.kind === "desktop_browser_request") {
     if (
@@ -144,7 +186,11 @@ export function requiresSessionRefresh(event: WebUiStreamEvent, activeId?: strin
   if (event.kind === "sessions_changed") return true;
   if (!event.sessionId || event.sessionId === activeId) return false;
   return event.kind === "heartbeat"
-    || Boolean(activeId && (event.kind === "turn_started" || event.kind === "turn_done"));
+    || Boolean(
+      activeId
+        && (event.kind === "turn_started" || event.kind === "turn_done"
+          || event.kind === "turn_cancel_state"),
+    );
 }
 
 export const WEB_UI_CLIENT_STREAM_PARSER_SCRIPT =

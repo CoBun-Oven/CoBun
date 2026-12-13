@@ -1,3 +1,5 @@
+import { defaultTaskDirectory } from "../runtime/ChatWorkspace.js";
+import { recoverProjectRestore } from "../runtime/backup/ProjectRestoreTransaction.js";
 import {
   applyPermissionModePreset,
   ConfigLoader,
@@ -37,165 +39,24 @@ import { WorktreeManager, type WorktreeSession } from "@cobun-oven/sandbox";
 import type { ExecOutputFormat } from "./execInput.js";
 import type { ModelProvider } from "@cobun-oven/model-providers";
 import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
-import { readLocalRuntimeState, type LocalRuntimeState } from "../runtime/LocalRuntimeState.js";
+import { readTaskPreferences } from "../runtime/TaskPreferences.js";
 
 export { previousCodePointIndex, nextCodePointIndex, parseMouseWheelDirection };
 
-export function shouldUseStoredModel(cliOverrides: unknown): boolean {
-  return getExplicitModelOverride(cliOverrides) === undefined;
-}
-
-export function shouldUseStoredProvider(cliOverrides: unknown): boolean {
-  return getExplicitProviderOverride(cliOverrides) === undefined;
-}
-
-export function shouldUseStoredPermissionMode(cliOverrides: unknown): boolean {
-  if (
-    typeof cliOverrides !== "object"
-    || cliOverrides === null
-    || Array.isArray(cliOverrides)
-  ) {
-    return true;
-  }
-  const permissions = (cliOverrides as Record<string, unknown>).permissions;
-  return !(
-    typeof permissions === "object"
-    && permissions !== null
-    && !Array.isArray(permissions)
-    && typeof (permissions as Record<string, unknown>).mode === "string"
-  );
-}
-
-export function shouldUseStoredAgentMaxIterations(
-  cliOverrides: unknown,
-): boolean {
-  if (
-    typeof cliOverrides !== "object"
-    || cliOverrides === null
-    || Array.isArray(cliOverrides)
-  ) {
-    return true;
-  }
-  const agent = (cliOverrides as Record<string, unknown>).agent;
-  return !(
-    typeof agent === "object"
-    && agent !== null
-    && !Array.isArray(agent)
-    && typeof (agent as Record<string, unknown>).maxIterations === "number"
-  );
-}
-
-/** Return a validated one-shot model override supplied by the CLI. */
-export function getExplicitModelOverride(
-  cliOverrides: unknown,
-): string | undefined {
-  if (
-    typeof cliOverrides !== "object"
-    || cliOverrides === null
-    || Array.isArray(cliOverrides)
-  ) {
-    return undefined;
-  }
-  const models = (cliOverrides as Record<string, unknown>).models;
-  if (typeof models !== "object" || models === null || Array.isArray(models)) {
-    return undefined;
-  }
-  const selected = (models as Record<string, unknown>).default;
-  if (typeof selected !== "string") return undefined;
-  const normalized = selected.trim();
-  return normalized || undefined;
-}
-
-/** Return a validated one-shot provider override supplied by the CLI. */
-export function getExplicitProviderOverride(
-  cliOverrides: unknown,
-): string | undefined {
-  if (
-    typeof cliOverrides !== "object"
-    || cliOverrides === null
-    || Array.isArray(cliOverrides)
-  ) {
-    return undefined;
-  }
-  const provider = (cliOverrides as Record<string, unknown>).provider;
-  if (
-    typeof provider !== "object"
-    || provider === null
-    || Array.isArray(provider)
-  ) {
-    return undefined;
-  }
-  const selected = (provider as Record<string, unknown>).default;
-  if (typeof selected !== "string") return undefined;
-  const normalized = selected.trim();
-  return normalized || undefined;
-}
-
-/** Return a validated one-shot Agent Profile name from CLI overrides. */
-export function getExplicitAgentProfileOverride(
-  cliOverrides: unknown,
-): string | undefined {
-  if (
-    typeof cliOverrides !== "object"
-    || cliOverrides === null
-    || Array.isArray(cliOverrides)
-  ) {
-    return undefined;
-  }
-  const selected = (cliOverrides as Record<string, unknown>).agentProfile;
-  if (typeof selected !== "string") return undefined;
-  const normalized = selected.trim();
-  return normalized || undefined;
-}
-
-/** Restore a compatible persisted provider/model pair after config loading. */
-export function applyStoredRuntimeSelection(
-  config: CoBunConfig,
-  localState: LocalRuntimeState,
-  cliOverrides: unknown,
-): void {
-  if (
-    shouldUseStoredProvider(cliOverrides)
-    && localState.lastProvider
-    && config.providers[localState.lastProvider]
-  ) {
-    config.provider.default = localState.lastProvider;
-  }
-  const storedModelMatchesProvider = !localState.lastProvider
-    || localState.lastProvider === config.provider.default;
-  if (
-    shouldUseStoredModel(cliOverrides)
-    && storedModelMatchesProvider
-    && localState.lastModel
-  ) {
-    config.models.default = localState.lastModel;
-  }
-  if (
-    shouldUseStoredPermissionMode(cliOverrides)
-    && localState.permissionMode
-  ) {
-    applyPermissionModePreset(config, localState.permissionMode);
-  }
-  if (
-    shouldUseStoredAgentMaxIterations(cliOverrides)
-    && localState.agentMaxIterations
-  ) {
-    config.agent.maxIterations = Math.min(
-      localState.agentMaxIterations,
-      config.managedPolicy?.maxIterations ?? MAX_AGENT_MAX_ITERATIONS,
-    );
-  }
-  if (
-    !getExplicitAgentProfileOverride(cliOverrides)
-    && localState.agentProfile !== undefined
-  ) {
-    config.agents.defaultProfile = localState.agentProfile || undefined;
-  }
-}
+import {
+  applyStoredRuntimeSelection,
+  getExplicitAgentProfileOverride,
+  getExplicitProviderOverride,
+  getExplicitModelOverride,
+  shouldUseStoredAgentMaxIterations,
+} from "../runtime/RuntimeSelection.js";
+export * from "../runtime/RuntimeSelection.js";
 
 export interface RunAgentOptions {
+  daemonLaunch?: ReturnType<typeof import("@cobun-oven/daemon").DaemonStore.openInstructionLaunch>;
   /** Cap this invocation after policy, profile and stored defaults have resolved. */
   maxTurns?: number;
+  maxBudgetUsd?: number;
   nonInteractive?: boolean;
   /** Continue periodic loop checkpoints; Full Access enables this implicitly. */
   autoContinueRunaway?: boolean;
@@ -214,7 +75,10 @@ export interface RunAgentOptions {
   worktree?: boolean | string;
   /** Optional callback receiving redacted final assistant text. */
   onResultText?: (text: string) => void;
+  resumeRunId?: string;
+  pauseAfterStage?: number;
   resumeSessionId?: string;
+  resumeInstructionId?: string;
   /** Continue the most recent workspace session without an interactive prompt. */
   continueLastSession?: boolean;
   /** Select a validated user/project Agent Profile for one task run. */
@@ -235,8 +99,8 @@ export function resolveRunToolFilters(
   cliDisallowed?: string[],
 ): { allowedTools?: string[]; disallowedTools?: string[] } {
   let allowedTools: string[] | undefined;
-  if (cliAllowed && cliAllowed.length > 0) {
-    if (profileAllowed && profileAllowed.length > 0) {
+  if (cliAllowed) {
+    if (profileAllowed) {
       const cliSet = new Set(cliAllowed);
       allowedTools = profileAllowed.filter((name) => cliSet.has(name));
     } else {
@@ -272,6 +136,17 @@ export async function runAgent(
   multi?: boolean,
   options?: RunAgentOptions,
 ): Promise<AgentLoopRunOutcome | undefined> {
+  if (options?.resumeRunId !== undefined || options?.pauseAfterStage !== undefined) {
+    if (
+      !multi || !task?.trim() || options.worktree || options.resumeSessionId
+      || options.continueLastSession
+    )
+      throw Error(
+        "Stage controls require --multi with a task in the original workspace and no session flags.",
+      );
+  }
+  if (multi && task && (options?.resumeSessionId || options?.continueLastSession))
+    throw Error("Use --resume-run to continue a staged multi-agent task.");
   const effectiveOutputFormat: ExecOutputFormat = options?.jsonl
     ? "jsonl"
     : (options?.outputFormat ?? "plain");
@@ -287,6 +162,8 @@ export async function runAgent(
   let lastAssistantText = "";
 
   try {
+    if (recoverProjectRestore(cwd))
+      console.error("✔ Rolled back an interrupted project restore before opening the workspace.");
     let effectiveCwd = cwd;
     if (options?.worktree) {
       worktreeManager = new WorktreeManager(cwd);
@@ -313,7 +190,7 @@ export async function runAgent(
     }
 
     try {
-      new ProjectRegistry().register(cwd);
+      if (cwd !== defaultTaskDirectory()) new ProjectRegistry().register(cwd);
     } catch (error: unknown) {
       eventBus.emitEvent("warning", {
         message: redactSecrets(
@@ -327,9 +204,10 @@ export async function runAgent(
     const explicitModelOverride = getExplicitModelOverride(cliOverrides);
     const explicitProviderOverride = getExplicitProviderOverride(cliOverrides);
     const explicitAgentProfileOverride = getExplicitAgentProfileOverride(cliOverrides);
+    const preferences = readTaskPreferences(cwd);
     applyStoredRuntimeSelection(
       config,
-      readLocalRuntimeState(cwd),
+      preferences,
       cliOverrides,
     );
 
@@ -418,13 +296,20 @@ export async function runAgent(
       }
     }
 
+    if (options?.maxBudgetUsd !== undefined) {
+      config.budgetLimit = Math.min(config.budgetLimit, options.maxBudgetUsd);
+    }
     if (options?.maxTurns !== undefined) {
       config.agent.maxIterations = Math.min(config.agent.maxIterations, options.maxTurns);
     }
 
     const sessionRoot = config.session.store === "jsonl" ? config.session.path : undefined;
-    let resumeSessionId = options?.resumeSessionId?.trim() || undefined;
-    if (resumeSessionId) {
+    const daemonLaunch = options?.daemonLaunch;
+    if (daemonLaunch && daemonLaunch.instructionId !== options?.resumeInstructionId)
+      throw Error("The CLI instruction differs from the daemon task binding.");
+    let resumeSessionId = daemonLaunch?.sessionId
+      ?? (options?.resumeSessionId?.trim() || undefined);
+    if (resumeSessionId && !daemonLaunch?.sessionId) {
       const store = new SessionStore(cwd, sessionRoot);
       const exact = store.getSession(resumeSessionId);
       if (exact) {
@@ -443,9 +328,9 @@ export async function runAgent(
           );
         }
       }
-    } else if (options?.continueLastSession) {
+    } else if (!resumeSessionId && options?.continueLastSession) {
       const store = new SessionStore(cwd, sessionRoot);
-      const lastId = readLocalRuntimeState(cwd).lastSessionId;
+      const lastId = preferences.lastSessionId;
       if (lastId && store.getSession(lastId)) {
         resumeSessionId = lastId;
       } else {
@@ -455,6 +340,8 @@ export async function runAgent(
 
     const interactiveResume = !options?.nonInteractive && effectiveOutputFormat === "plain";
     const continueSavedTask = !task && !interactiveResume && Boolean(resumeSessionId);
+    if (options?.resumeInstructionId && (!continueSavedTask || !options.resumeSessionId))
+      throw Error("Pass --resume-instruction with --resume and no new prompt.");
     let providerInstance: ModelProvider;
     try {
       if (resumeSessionId && (continueSavedTask || interactiveResume)) {
@@ -473,6 +360,11 @@ export async function runAgent(
         config.provider.default = provider;
         config.models.default = model;
       }
+      const violation = validateManagedRuntimeChange(config, {
+        provider: explicitProviderOverride ?? config.provider.default,
+        model: explicitModelOverride ?? config.models.default,
+      });
+      if (violation) throw new Error(violation);
       providerInstance = createProviderFromConfig(config);
     } catch (error: unknown) {
       const message = redactSecrets(
@@ -557,6 +449,7 @@ export async function runAgent(
       options?.allowedTools,
       options?.disallowedTools,
     );
+    const invocation = { ...toolFilters, extraRules: options?.extraRules };
     const activeTask = task ?? "";
     let finalOutcome: AgentLoopRunOutcome | undefined;
 
@@ -577,6 +470,7 @@ export async function runAgent(
             continueLastSession: options?.continueLastSession,
           }
           : undefined,
+        invocation,
       );
       await controller.start();
       return;
@@ -590,8 +484,19 @@ export async function runAgent(
         activeTask,
         interaction,
         selectedProfile,
+        {
+          ...invocation,
+          modelOverride: explicitModelOverride,
+          nonInteractive: options?.nonInteractive,
+          autoContinueRunaway: shouldAutoContinueRunaway(config, options),
+        },
       );
-      finalOutcome = await orchestrator.run();
+      finalOutcome = await orchestrator.run({
+        resumeRunId: options?.resumeRunId,
+        pauseAfterStage: options?.pauseAfterStage,
+      });
+      if (finalOutcome.status === "failed" && effectiveOutputFormat === "plain")
+        interaction.showText("✖ " + finalOutcome.error.message);
     } else {
       let loop: AgentLoop | undefined;
       try {
@@ -606,7 +511,9 @@ export async function runAgent(
             thinkingEffort: selectedProfile?.effort,
             sessionId: resumeSessionId,
             requireSession: Boolean(resumeSessionId),
+            instructionLaunch: daemonLaunch?.instructionId ? undefined : daemonLaunch,
             continueSavedTask,
+            resumeInstructionId: options?.resumeInstructionId,
             disableStatusBar: !!options?.nonInteractive || effectiveOutputFormat !== "plain",
             nonInteractive: !!options?.nonInteractive,
             autoContinueRunaway: shouldAutoContinueRunaway(config, options),
@@ -628,7 +535,7 @@ export async function runAgent(
               : {}),
           },
         );
-        if (resumeSessionId && activeTask) loop.prepareUserTurn(activeTask);
+        if (resumeSessionId && activeTask && !daemonLaunch) loop.prepareUserTurn(activeTask);
         finalOutcome = await loop.run();
         lastAssistantText = typeof loop.getLastAssistantText === "function"
           ? loop.getLastAssistantText()
@@ -695,6 +602,10 @@ export async function runAgent(
         status: finalOutcome.status,
         sessionId: finalOutcome.sessionId,
         attempts: finalOutcome.attempts,
+        ...(finalOutcome.agentRunId ? { agentRunId: finalOutcome.agentRunId } : {}),
+        ...(finalOutcome.status === "aborted"
+          ? { message: redactSecrets(finalOutcome.message) }
+          : {}),
         text: sanitizedText,
         ...(finalOutcome.receipt ? { receipt: finalOutcome.receipt } : {}),
         ...(finalOutcome.status === "failed" ? { error: finalOutcome.error } : {}),

@@ -1,12 +1,12 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, expect } from "../../../../scripts/testing/support.mjs";
-import { publishedSymbolsPath } from "@cobun-oven/shared";
+import { indexCacheRoot, indexWorkspaceScope, publishedSymbolsPath } from "@cobun-oven/shared";
 import { SymbolIndexer } from "./SymbolIndexer.js";
-import { HybridSearch } from "../retrieval/HybridSearch.js";
+import { HybridSearch } from "../search/HybridSearch.js";
 
 it("keeps readers on the complete index after a writer dies and a contending process takes over", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "cobun-index-owner-"));
@@ -73,7 +73,7 @@ it("makes two successful processes base their updates on the preceding complete 
   const loader = new URL("../../../../scripts/testing/register.mjs", import.meta.url).href;
   const publisher = new URL("./IndexPublication.ts", import.meta.url).href;
   const paths = new URL("../cachePaths.ts", import.meta.url).href;
-  const search = new URL("../retrieval/HybridSearch.ts", import.meta.url).href;
+  const search = new URL("../search/HybridSearch.ts", import.meta.url).href;
   const run = (id: string) =>
     spawn(process.execPath, [
       "--import",
@@ -279,6 +279,274 @@ it("keeps a prepared repository map and search on the same snapshot across exter
     expect((await refreshed.search.search("ReplacementLandmark", async () => []))[0]?.text)
       .toContain("ReplacementLandmark");
   } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it("switches search and landmarks to a different checkout without waiting for the freshness interval", async () => {
+  const { WorkspaceRetrievalService } = await import("../retrieval/WorkspaceRetrievalService.js");
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-index-branch-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", [
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ], { cwd, stdio: "ignore" });
+  try {
+    git("init", "-b", "feature/topic");
+    const file = join(cwd, "landmarks.ts");
+    writeFileSync(file, "export class FirstBranchLandmark {}");
+    git("add", "landmarks.ts");
+    git("commit", "-m", "first");
+    const service = new WorkspaceRetrievalService(cwd, { refreshIntervalMs: Infinity });
+    const firstRoot = indexCacheRoot(cwd);
+    const first = await service.prepare();
+    expect(first.symbolSnapshot).toContain("FirstBranchLandmark");
+
+    let signalLoad!: () => void, releaseLoad!: () => void;
+    const firstLoad = new Promise<void>(resolve => {
+      signalLoad = resolve;
+    });
+    const release = new Promise<void>(resolve => {
+      releaseLoad = resolve;
+    });
+    let loadCount = 0;
+    const waiting = new WorkspaceRetrievalService(cwd, {
+      createSearch: () => {
+        const search = new HybridSearch(cwd);
+        const load = search.load.bind(search);
+        search.load = async () => {
+          if (++loadCount === 1) {
+            signalLoad();
+            await release;
+          }
+          await load();
+        };
+        return search;
+      },
+    });
+    const pending = waiting.prepare();
+    try {
+      await firstLoad;
+
+      git("checkout", "-b", "feature_topic");
+      writeFileSync(file, "export class SecondBranchLandmark {}");
+      git("add", "landmarks.ts");
+      git("commit", "-m", "second");
+      expect(await service.getPublishedRepoMap()).toBe("");
+      const second = await service.prepare();
+      expect(second.isCurrentCheckout()).toBe(true);
+      expect(second.symbolSnapshot).toContain("SecondBranchLandmark");
+      expect(second.symbolSnapshot).not.toContain("FirstBranchLandmark");
+      expect(second.repoMap).toContain("SecondBranchLandmark");
+      expect(await service.getPublishedRepoMap()).toBe(second.repoMap);
+      expect((await second.search.search("SecondBranchLandmark", async () => []))[0]?.text)
+        .toContain("SecondBranchLandmark");
+      expect(indexCacheRoot(cwd)).not.toBe(firstRoot);
+
+      const whilePreviousLoads = await waiting.prepare(2048, { signal: AbortSignal.timeout(2000) });
+      expect(whilePreviousLoads.symbolSnapshot).toContain("SecondBranchLandmark");
+    } finally {
+      releaseLoad();
+      expect((await pending).symbolSnapshot).toContain("SecondBranchLandmark");
+    }
+
+    expect(first.isCurrentCheckout()).toBe(false);
+    git("checkout", "--detach", "feature/topic");
+    const firstDetached = indexCacheRoot(cwd);
+    expect((await service.prepare()).symbolSnapshot).toContain("FirstBranchLandmark");
+    git("checkout", "--detach", "feature_topic");
+    expect(indexCacheRoot(cwd)).not.toBe(firstDetached);
+    expect((await service.prepare()).symbolSnapshot).toContain("SecondBranchLandmark");
+    git("checkout", "feature/topic");
+    expect((await service.prepare()).symbolSnapshot).toContain("FirstBranchLandmark");
+    const linked = join(cwd, "linked");
+    git("worktree", "add", "--detach", linked, "feature_topic");
+    const linkedService = new WorkspaceRetrievalService(linked);
+    expect((await linkedService.prepare()).symbolSnapshot).toContain("SecondBranchLandmark");
+    git("-C", linked, "checkout", "--detach", "feature/topic");
+    expect((await linkedService.prepare()).symbolSnapshot).toContain("FirstBranchLandmark");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it("refreshes a fast-forward and hard reset on the same branch without serving its previous revision", async () => {
+  const { WorkspaceRetrievalService } = await import("../retrieval/WorkspaceRetrievalService.js");
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-index-same-branch-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", [
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ], { cwd, stdio: "ignore" });
+  try {
+    git("init", "-b", "main");
+    git("config", "core.logAllRefUpdates", "false");
+    const file = join(cwd, "landmarks.ts");
+    writeFileSync(file, "export class OriginalRevision {}");
+    git("add", "landmarks.ts");
+    git("commit", "-m", "original");
+    git("tag", "original");
+    git("checkout", "-b", "next");
+    writeFileSync(file, "export class MergedRevision {}");
+    git("add", "landmarks.ts");
+    git("commit", "-m", "next");
+    git("checkout", "main");
+    git("pack-refs", "--all");
+    const index = new WorkspaceRetrievalService(cwd, { refreshIntervalMs: Infinity });
+    const first = await index.prepare();
+    const scope = indexWorkspaceScope(cwd);
+    expect(first.symbolSnapshot).toContain("OriginalRevision");
+
+    git("merge", "--ff-only", "next");
+    expect(indexCacheRoot(cwd)).toBe(scope.root);
+    expect(indexWorkspaceScope(cwd).checkout).not.toBe(scope.checkout);
+    expect(first.isCurrentCheckout()).toBe(false);
+    expect(() => publishedSymbolsPath(cwd)).toThrow(/previous checkout/);
+    const merged = await index.prepare();
+    expect(merged.repoMap).toContain("MergedRevision");
+    expect(readFileSync(publishedSymbolsPath(cwd), "utf8")).toContain("MergedRevision");
+
+    git("commit", "--allow-empty", "-m", "no code changes");
+    expect(() => publishedSymbolsPath(cwd)).toThrow(/previous checkout/);
+    expect((await index.prepare()).repoMap).toContain("MergedRevision");
+    expect(readFileSync(publishedSymbolsPath(cwd), "utf8")).toContain("MergedRevision");
+
+    git("reset", "--hard", "original");
+    expect(merged.isCurrentCheckout()).toBe(false);
+    expect((await index.prepare()).repoMap).toContain("OriginalRevision");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+for (const move of ["switch away and back", "commit on the same branch"] as const)
+  it("does not publish a scan if Git changes during the pointer write: " + move, async () => {
+    const { promises: fs } = await import("node:fs");
+    const { currentPublishedGenerationId, publishIndex } = await import("./IndexPublication.js");
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-index-checkout-race-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ], { cwd, stdio: "ignore" });
+    const realWriteFile = fs.writeFile;
+    try {
+      git("init", "-b", "main");
+      git("commit", "--allow-empty", "-m", "fixture");
+      git("branch", "other");
+      const root = indexCacheRoot(cwd);
+      const before = await publishIndex(cwd, async () => true);
+      let switched = false;
+      fs.writeFile = async (...args) => {
+        await realWriteFile(...args);
+        if (String(args[0]).endsWith("pointer.tmp")) {
+          if (move === "switch away and back") {
+            git("checkout", "other");
+            git("checkout", "main");
+          } else {
+            git("commit", "--allow-empty", "-m", "concurrent commit");
+          }
+          switched = true;
+        }
+      };
+      expect((await publishIndex(cwd, async () => true)).status).toBe("skipped");
+      expect(switched).toBe(true);
+      expect(indexCacheRoot(cwd)).toBe(root);
+      expect(currentPublishedGenerationId(root)).toBe(before.generationId);
+    } finally {
+      fs.writeFile = realWriteFile;
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+it("discards a cancelled build before publishing its pointer and releases the writer", async () => {
+  const { readdirSync } = await import("node:fs");
+  const { indexCacheRoot } = await import("@cobun-oven/shared");
+  const { currentPublishedGenerationId, publishIndex } = await import("./IndexPublication.js");
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-cancel-publication-"));
+  try {
+    const root = indexCacheRoot(cwd);
+    const published = await publishIndex(cwd, async () => true);
+    for (const changed of [true, false]) {
+      const controller = new AbortController();
+      const result = await publishIndex(cwd, async () => {
+        controller.abort();
+        return changed;
+      }, { signal: controller.signal });
+      expect(result).toMatchObject({ status: "aborted", generationId: published.generationId });
+      expect(currentPublishedGenerationId(root)).toBe(published.generationId);
+      expect(readdirSync(join(root, "index-generations"))).toEqual([published.generationId]);
+    }
+    expect((await publishIndex(cwd, async () => true, { lockTimeoutMs: 0 })).status).toBe(
+      "published",
+    );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it("honors cancellation during pointer flush, before the atomic rename", async () => {
+  const { promises: fs } = await import("node:fs");
+  const { indexCacheRoot } = await import("@cobun-oven/shared");
+  const { currentPublishedGenerationId, publishIndex } = await import("./IndexPublication.js");
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-cancel-pointer-"));
+  const realWriteFile = fs.writeFile;
+  try {
+    const previous = await publishIndex(cwd, async () => true);
+    const controller = new AbortController();
+    fs.writeFile = async (...args) => {
+      await realWriteFile(...args);
+      if (String(args[0]).endsWith("pointer.tmp")) controller.abort();
+    };
+    const result = await publishIndex(cwd, async () => true, { signal: controller.signal });
+    expect(result.status).toBe("aborted");
+    expect(currentPublishedGenerationId(indexCacheRoot(cwd))).toBe(previous.generationId);
+  } finally {
+    fs.writeFile = realWriteFile;
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it("reports a committed generation even when expired snapshot cleanup fails", async () => {
+  const { promises: fs } = await import("node:fs");
+  const { currentPublishedGenerationId, publishIndex } = await import("./IndexPublication.js");
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-index-expiration-"));
+  const remove = fs.rm;
+  try {
+    await publishIndex(cwd, async () => true);
+    const root = indexCacheRoot(cwd);
+    const expired = join(root, "index-generations", "index-11111111-1111-1111-1111-111111111111");
+    await fs.mkdir(expired);
+    await fs.utimes(expired, 1, 1);
+    let attemptedCleanup = false;
+    fs.rm = async (...args) => {
+      if (String(args[0]) === expired) {
+        attemptedCleanup = true;
+        throw new Error("snapshot held by a reader");
+      }
+      return remove(...args);
+    };
+    const result = await publishIndex(cwd, async () => true);
+    expect(attemptedCleanup).toBe(true);
+    expect(result.status).toBe("published");
+    expect(currentPublishedGenerationId(root)).toBe(result.generationId);
+  } finally {
+    fs.rm = remove;
     rmSync(cwd, { recursive: true, force: true });
   }
 });

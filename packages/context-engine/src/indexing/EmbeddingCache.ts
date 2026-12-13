@@ -10,6 +10,7 @@ const EMBEDDING_CACHE_MAX_ENTRIES = 50_000;
 
 export const EmbeddingCacheFileSchema = z.object({
   model: z.string().min(1).max(1024),
+  space: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   cache: z
     .record(
       z.string().regex(/^[0-9a-f]{64}$/),
@@ -30,6 +31,7 @@ export class EmbeddingCache {
   constructor(
     private cwd: string,
     private modelName: string,
+    private space?: string,
   ) {}
 
   /** Resolve cache location and hydrate persisted vectors for the active model. */
@@ -47,7 +49,9 @@ export class EmbeddingCache {
         );
         if (raw === undefined) return;
         const parsed = EmbeddingCacheFileSchema.safeParse(JSON.parse(raw));
-        if (parsed.success && parsed.data.model === this.modelName) {
+        if (
+          parsed.success && parsed.data.model === this.modelName && parsed.data.space === this.space
+        ) {
           this.cache = new Map(Object.entries(parsed.data.cache));
           this.trim();
         } else {
@@ -70,6 +74,7 @@ export class EmbeddingCache {
       }
       const data = {
         model: this.modelName,
+        space: this.space,
         cache: Object.fromEntries(this.cache),
       };
       tmpPath = `${this.cachePath}.${process.pid}.${randomUUID()}.tmp`;

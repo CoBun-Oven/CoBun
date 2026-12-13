@@ -228,3 +228,52 @@ describe("AgentTaskScheduler", () => {
     }
   });
 });
+
+it("rejects a cycle before even an independent writer can start", async () => {
+  const run = vi.fn(async () => 1);
+  const results = await new AgentTaskScheduler().run([
+    { id: "writer", run },
+    { id: "a", dependsOn: ["b"], run },
+    { id: "b", dependsOn: ["a"], run },
+  ]);
+  expect(results.map(t => t.status)).toEqual(["blocked", "blocked", "blocked"]);
+  expect(run).not.toHaveBeenCalled();
+});
+it("does not enter a scheduled callback cancelled in the launch turn", async () => {
+  const scheduler = new AgentTaskScheduler();
+  const run = vi.fn(async () => 1);
+  const result = scheduler.run([{ id: "one", run }]);
+  scheduler.abort();
+  expect((await result)[0].status).toBe("aborted");
+  expect(run).not.toHaveBeenCalled();
+});
+it("pins runner, identifiers, dependencies and order at submission", async () => {
+  const tasks = [
+    { id: "first", run: async () => 1 },
+    { id: "other", dependsOn: ["first"], run: async () => 2 },
+  ];
+  const result = new AgentTaskScheduler().run(tasks);
+  tasks[1].dependsOn?.push("cycle");
+  tasks[0].id = "replaced";
+  tasks[1].run = async () => 3;
+  tasks.reverse();
+  expect(await result).toEqual([
+    { id: "first", status: "completed", value: 1 },
+    { id: "other", status: "completed", value: 2 },
+  ]);
+});
+it("keeps workspace ownership visible after the cancellation grace period", async () => {
+  let release!: () => void;
+  const task = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const scheduler = new AgentTaskScheduler({ abortGraceMs: 100 });
+  const result = scheduler.run([{ id: "writer", run: () => task }]);
+  await Promise.resolve();
+  scheduler.abort();
+  await result;
+  expect(scheduler.draining).toBe(true);
+  release();
+  await scheduler.drain();
+  expect(scheduler.draining).toBe(false);
+});

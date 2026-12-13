@@ -10,7 +10,11 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
-import type { ModelChatInput, ModelProvider } from "@cobun-oven/model-providers";
+import {
+  ProviderError,
+  type ModelChatInput,
+  type ModelProvider,
+} from "@cobun-oven/model-providers";
 import type { UserInteraction } from "./AgentLoop.js";
 
 /**
@@ -172,6 +176,50 @@ describe("AgentLoop weak-model harness regressions", () => {
     expect(readFileSync(notesPath, "utf8")).toContain("harness works");
   });
 
+  it("pauses repeated unchanged reads, preserves full evidence and resumes on demand", async () => {
+    const file = "evidence.txt";
+    const text = "alpha beta gamma ".repeat(300);
+    writeFileSync(join(cwd, file), text);
+    let requests = 0;
+    const prompts: string[] = [];
+    const chat: ModelProvider["chat"] = async function*(input) {
+      prompts.push(textOf(input));
+      if (++requests <= 8)
+        yield {
+          type: "tool_call",
+          toolCall: {
+            id: "r" + requests,
+            name: "read_file",
+            arguments: JSON.stringify({ path: file }),
+          },
+        };
+      else yield { type: "text_delta", text: "Resumed and finished." };
+      yield { type: "done" };
+    };
+    const config = createConfig();
+    config.agent.maxIterations = 30;
+    const loop = agentLoops.initialize(
+      cwd,
+      config,
+      { id: "test-provider", type: "openai-compatible", capabilities, chat },
+      "inspect this file",
+      interaction,
+      { disableStatusBar: true },
+    );
+    const paused = await loop.run();
+    expect(paused).toMatchObject({ status: "aborted", reason: "iteration_limit", attempts: 8 });
+    expect(requests).toBe(8);
+    expect(prompts[7]).toContain("Fresh read");
+    expect(prompts[7]).toContain("[Loop guard]");
+    expect(
+      loop.getHistory().filter(message =>
+        message.role === "tool" && JSON.stringify(message).includes(text)
+      ),
+    ).toHaveLength(8);
+    expect((await loop.run()).status).toBe("completed");
+    expect(requests).toBe(9);
+  });
+
   it("injects a loop-guard nudge after repeated identical failing calls", async () => {
     let sawNudge = false;
     const chat: ModelProvider["chat"] & {
@@ -227,7 +275,7 @@ describe("AgentLoop weak-model harness regressions", () => {
       modelsSeen.push(input.model);
       const call = chat.mock.calls.length;
       if (call === 1) {
-        throw new Error("HTTP 503 upstream temporarily unavailable");
+        throw new ProviderError("OVERLOADED", "Primary lane has no capacity", { retryable: false });
       }
       if (call === 2 || call === 3) {
         yield {
@@ -272,6 +320,59 @@ describe("AgentLoop weak-model harness regressions", () => {
       "deepseek-flash",
       "deepseek-v4-pro",
     ]);
+  });
+
+  it("does not repeat a paid turn when an adapter only reports a timeout or an ambiguous server failure", async () => {
+    for (const error of [
+      new Error("request timed out"),
+      new ProviderError("SERVER", "upstream failure", { retryable: true }),
+    ]) {
+      const models: string[] = [];
+      const provider: ModelProvider = {
+        id: "gateway",
+        type: "openai-compatible",
+        capabilities,
+        async *chat(input) {
+          models.push(input.model);
+          yield { type: "error", error };
+        },
+      };
+      const loop = agentLoops.initialize(
+        cwd,
+        createConfig(),
+        provider,
+        "diagnose the data",
+        interaction,
+        { disableStatusBar: true },
+      );
+      expect((await loop.run()).status).toBe("failed");
+      expect(models).toEqual(["deepseek-v4-pro"]);
+    }
+  });
+
+  it("does not replay a request after opaque thinking even if a late error says overloaded", async () => {
+    const models: string[] = [];
+    const provider: ModelProvider = {
+      id: "gateway",
+      type: "anthropic-compatible",
+      capabilities,
+      async *chat(input) {
+        models.push(input.model);
+        yield { type: "redacted_thinking", data: "opaque-fixture", blockIndex: 0 };
+        throw new ProviderError("OVERLOADED", "late overload", { retryable: false });
+      },
+    };
+    const loop = agentLoops.initialize(
+      cwd,
+      createConfig(),
+      provider,
+      "diagnose the data",
+      interaction,
+      { disableStatusBar: true },
+    );
+    expect((await loop.run()).status).toBe("failed");
+    expect(models).toEqual(["deepseek-v4-pro"]);
+    expect(loop.isSessionCostKnown()).toBe(false);
   });
 
   it("keeps a locked DeepSeek model when its provider is unavailable", async () => {

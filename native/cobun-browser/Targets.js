@@ -2,7 +2,7 @@
 (() => {
   const targets = new Map();
   let observedURL;
-  let observedOrder = [];
+  let annotatedFrame;
   let pickerActive = false;
   let pickerCleanup = null;
   let lastPickedEl = null;
@@ -53,6 +53,11 @@
       .slice(0, max);
   }
 
+  function pageAddress() {
+    const address = location.origin + location.pathname;
+    return address.length <= 2048 ? address : location.origin;
+  }
+
   function isSensitiveField(el) {
     if (!el) return false;
     const tag = el.tagName?.toLowerCase();
@@ -74,27 +79,29 @@
     if (el.parentElement) return el.parentElement;
     const root = el.getRootNode?.();
     if (root && root.host) return root.host;
-    return null;
+    return root?.defaultView?.frameElement || null;
   }
 
   function visible(el, cache) {
     if (!el?.isConnected) return false;
+    const path = [];
+    let result = true;
     for (let current = el; current; current = parentNodeAcrossShadow(current)) {
-      let ok = cache?.get(current);
-      if (ok === false) return false;
-      if (ok === undefined) {
-        if (current.matches?.("[inert],[hidden],[aria-hidden=true]")) {
-          ok = false;
-        } else {
-          const win = viewOf(current);
-          const style = win.getComputedStyle(current);
-          ok = !(parseFloat(style.opacity) < 0.1 || style.visibility !== "visible" || style.display === "none");
-        }
-        cache?.set(current, ok);
-        if (!ok) return false;
+      const known = cache?.get(current);
+      if (known !== undefined) {
+        result = known;
+        break;
+      }
+      path.push(current);
+      const style = viewOf(current).getComputedStyle(current);
+      if (current.matches("[inert],[hidden],[aria-hidden=true]") ||
+          parseFloat(style.opacity) < 0.1 || style.visibility !== "visible" || style.display === "none") {
+        result = false;
+        break;
       }
     }
-    return true;
+    for (const node of path) cache?.set(node, result);
+    return result;
   }
 
   function isEditableInput(el) {
@@ -132,34 +139,40 @@
     }
   }
 
-  function frameOffset(el) {
-    let x = 0;
-    let y = 0;
-    let doc = el?.ownerDocument;
-    let depth = 0;
-    while (doc && doc !== document && depth < 6) {
-      const frameEl = doc.defaultView?.frameElement;
-      if (!frameEl) break;
-      const fr = frameEl.getBoundingClientRect();
-      x += fr.left;
-      y += fr.top;
-      doc = frameEl.ownerDocument;
-      depth++;
+  function frameTransform(frame) {
+    const rect = frame.getBoundingClientRect();
+    const sx = rect.width / (frame.offsetWidth || 1);
+    const sy = rect.height / (frame.offsetHeight || 1);
+    return { x: rect.left + frame.clientLeft * sx, y: rect.top + frame.clientTop * sy, sx, sy };
+  }
+
+  function pagePoint(win, x, y) {
+    for (let current = win; current && current !== window; current = current.parent) {
+      const frame = current.frameElement;
+      if (!frame) break;
+      const t = frameTransform(frame);
+      x = t.x + x * t.sx;
+      y = t.y + y * t.sy;
     }
     return { x, y };
   }
 
   function topRect(el) {
     const r = el.getBoundingClientRect();
-    const off = frameOffset(el);
-    return {
-      left: r.left + off.x,
-      top: r.top + off.y,
-      right: r.right + off.x,
-      bottom: r.bottom + off.y,
-      width: r.width,
-      height: r.height,
-    };
+    const win = viewOf(el);
+    const start = pagePoint(win, r.left, r.top);
+    const end = pagePoint(win, r.right, r.bottom);
+    return { left: start.x, top: start.y, right: end.x, bottom: end.y,
+      width: end.x - start.x, height: end.y - start.y };
+  }
+
+  function readableLabel(el, limit) {
+    let value = "";
+    for (const text of readableChunks(el, false)) {
+      value += text.slice(0, limit - value.length);
+      if (value.length >= limit) break;
+    }
+    return value.slice(0, limit);
   }
 
   function labelOf(el, cache, isInput) {
@@ -169,8 +182,8 @@
     const editable = "input,textarea,select,[contenteditable]:not([contenteditable=false])";
     const named = refs.filter(Boolean)
       .map(id => (typeof root.getElementById === "function" ? root.getElementById(id) : null) || doc.getElementById(id))
-      .filter(node => visible(node, cache) && !node.closest(editable) && !node.querySelector(editable))
-      .map(node => node.innerText?.trim().slice(0, 120)).filter(Boolean).join(" ");
+      .filter(node => visible(node, cache) && !node.closest(editable))
+      .map(node => readableLabel(node, 120)).filter(Boolean).join(" ");
     let associatedLabel = "";
     const tag = el.tagName?.toLowerCase();
     const needsLabelLookup = isInput || (tag === "input" && ["checkbox", "radio"].includes((el.getAttribute("type") || "").toLowerCase()));
@@ -178,14 +191,12 @@
       const esc = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(el.id) : el.id;
       const lbl = (typeof root.querySelector === "function" ? root.querySelector(`label[for="${esc}"]`) : null)
         || doc.querySelector(`label[for="${esc}"]`);
-      if (lbl && visible(lbl, cache)) associatedLabel = lbl.innerText?.trim() || "";
+      if (lbl && visible(lbl, cache)) associatedLabel = readableLabel(lbl, 120);
     }
     if (needsLabelLookup && !associatedLabel) {
       const parentLabel = el.closest("label");
       if (parentLabel && visible(parentLabel, cache)) {
-        const clone = parentLabel.cloneNode(true);
-        clone.querySelectorAll?.(editable).forEach(n => n.remove());
-        associatedLabel = clone.textContent?.trim() || "";
+        associatedLabel = readableLabel(parentLabel, 120);
       }
     }
     const icon = !isInput ? el.querySelector("img[alt],svg") : null;
@@ -195,48 +206,50 @@
       : "";
     const fallback = isInput
       ? (el.getAttribute("placeholder") || el.getAttribute("name") || el.title || "")
-      : (el.innerText?.trim() || buttonValue || iconName || el.title || "");
+      : (readableLabel(el, 120) || buttonValue || iconName || el.title || "");
     return cleanText(named || el.getAttribute("aria-label")?.trim() || associatedLabel || fallback, 120);
   }
 
-  function scrollMetrics() {
-    const height = Math.max(
-      document.documentElement?.scrollHeight || 0,
-      document.body?.scrollHeight || 0,
-      innerHeight,
-    );
-    const y = Math.max(0, Math.round(window.scrollY || 0));
-    const vh = Math.max(1, Math.round(innerHeight || 0));
-    return {
-      y,
-      height: Math.round(height),
-      viewportHeight: vh,
-      atTop: y <= 2,
-      atBottom: y + vh >= height - 2,
-    };
+  function scrollViewportHeight(el) {
+    return el === el.ownerDocument.scrollingElement ? viewOf(el).innerHeight : el.clientHeight;
   }
 
-  function hitTestControl(el, localX, localY) {
-    const doc = el.ownerDocument || document;
-    const root = el.getRootNode?.();
-    if (root && typeof root.elementFromPoint === "function") {
-      const hit = root.elementFromPoint(localX, localY);
-      if (hit && (el.contains(hit) || hit.contains(el))) return true;
-    }
-    let hit = doc.elementFromPoint(localX, localY);
-    let depth = 0;
-    while (hit && depth < 10) {
-      if (el.contains(hit) || hit.contains(el)) return true;
-      if (hit.shadowRoot && typeof hit.shadowRoot.elementFromPoint === "function") {
-        const inner = hit.shadowRoot.elementFromPoint(localX, localY);
-        if (!inner || inner === hit) break;
-        hit = inner;
-        depth++;
-      } else {
-        break;
+  function canScroll(el) {
+    if (el.clientWidth < 2 || el.scrollHeight <= scrollViewportHeight(el) + 2 ||
+        el.matches("textarea,select,input") || el.isContentEditable) return false;
+    const win = viewOf(el);
+    let overflow = win.getComputedStyle(el).overflowY;
+    if (el === el.ownerDocument.scrollingElement) {
+      if (overflow === "visible" && el.ownerDocument.body) {
+        overflow = win.getComputedStyle(el.ownerDocument.body).overflowY;
       }
+      return overflow !== "hidden" && overflow !== "clip";
     }
-    return false;
+    return ["auto", "scroll", "overlay"].includes(overflow);
+  }
+
+  // Keep ordinary pages on their document scroller. In fixed-height app shells,
+  // follow the content under the reading area's center to its enclosing scroll pane.
+  function readingPane() {
+    const root = document.scrollingElement || document.documentElement;
+    if (canScroll(root)) return root;
+    const main = readingRoot(document);
+    const r = main?.getBoundingClientRect();
+    const left = Math.max(0, r?.left ?? 0), right = Math.min(innerWidth, r?.right ?? innerWidth);
+    const top = Math.max(0, r?.top ?? 0), bottom = Math.min(innerHeight, r?.bottom ?? innerHeight);
+    const x = right > left ? (left + right) / 2 : innerWidth / 2;
+    const y = bottom > top ? (top + bottom) / 2 : innerHeight / 2;
+    for (let el = elementAtPointDeep(x, y); el; el = el.assignedSlot || parentNodeAcrossShadow(el)) {
+      if (canScroll(el)) return el;
+    }
+    return root;
+  }
+
+  function scrollMetrics(el = readingPane()) {
+    const vh = Math.max(1, Math.round(scrollViewportHeight(el)));
+    const height = Math.max(el.scrollHeight, vh);
+    const y = Math.max(0, Math.round(el.scrollTop));
+    return { y, height, viewportHeight: vh, atTop: y <= 2, atBottom: y + vh >= height - 2 };
   }
 
   function inspect(el, cache) {
@@ -251,18 +264,25 @@
     if (tr.right <= 0 || tr.bottom <= 0 || tr.left >= innerWidth || tr.top >= innerHeight) return;
     const localX = (Math.max(0, r.left) + Math.min(win.innerWidth, r.right)) / 2;
     const localY = (Math.max(0, r.top) + Math.min(win.innerHeight, r.bottom)) / 2;
-    if (!hitTestControl(el, localX, localY)) return;
+    const point = pagePoint(win, localX, localY);
+    let hit = elementAtPointDeep(point.x, point.y);
+    while (hit && hit !== el) hit = hit.assignedSlot || parentNodeAcrossShadow(hit);
+    if (!hit) return;
     const role = isLink ? "link" : isInput ? "input" : "button";
     const label = labelOf(el, cache, isInput);
     if (!label) return;
     let value = "";
-    if (isInput && !isSensitiveField(el)) {
+    let editValue;
+    if (isInput) {
       const rawVal = el.tagName?.toLowerCase() === "select"
         ? (el.selectedOptions?.[0]?.textContent || el.value || "")
         : el.isContentEditable
         ? (el.innerText || "")
         : (el.value || "");
       value = cleanText(rawVal, 80);
+      editValue = el.localName === "select"
+        ? JSON.stringify(Array.from(el.selectedOptions, option => [option.index, option.value, option.label]))
+        : rawVal;
     }
     const href = el.matches("a[href]") ? el.href : "";
     const hrefHint = isLink ? sanitizeHrefHint(href) : "";
@@ -271,6 +291,9 @@
       role,
       label,
       href,
+      editValue,
+      frameURL: el.ownerDocument.URL,
+      kind: el.type || el.getAttribute("role") || el.localName,
       ...(hrefHint ? { hrefHint } : {}),
       ...(value ? { value } : {}),
       ...(checked !== undefined ? { checked } : {}),
@@ -287,47 +310,80 @@
     }
   }
 
-  function collectCandidates(root, out, state, depth) {
-    if (!root || depth > 8 || state.visited >= 2500) return;
-    const elements = root.querySelectorAll?.("*") || [];
-    for (const el of elements) {
-      if (state.visited >= 2500) break;
+  function* candidates(root, depth = 0) {
+    if (!root || depth > 8) return;
+    const walker = (root.ownerDocument || root).createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    let el;
+    while ((el = walker.nextNode())) {
       if (el === overlayHost) continue;
-      state.visited++;
-      if (el.matches?.(CONTROL_SELECTOR)) out.push(el);
-      if (el.shadowRoot) collectCandidates(el.shadowRoot, out, state, depth + 1);
-      if (el.tagName?.toLowerCase() === "iframe") {
-        const frameDoc = sameOriginFrameDocument(el);
-        if (frameDoc) collectCandidates(frameDoc, out, state, depth + 1);
-      }
+      if (el.matches(CONTROL_SELECTOR)) yield el;
+      if (el.shadowRoot) yield* candidates(el.shadowRoot, depth + 1);
+      if (el.localName === "iframe") yield* candidates(sameOriginFrameDocument(el), depth + 1);
     }
   }
 
-  function extractReadableText(root, skip, cache, chunks, state, depth) {
-    if (!root || depth > 8 || state.totalCollected > state.maxCollect) return;
-    const doc = root.ownerDocument || (root.nodeType === 9 ? root : document);
-    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      if (state.totalCollected > state.maxCollect) break;
-      if (node.nodeType === Node.ELEMENT_NODE) {
-        if (node === overlayHost) continue;
-        if (node.shadowRoot && !node.matches?.(skip) && visible(node, cache)) {
-          extractReadableText(node.shadowRoot, skip, cache, chunks, state, depth + 1);
-        }
-        if (node.tagName?.toLowerCase() === "iframe" && visible(node, cache)) {
-          const frameDoc = sameOriginFrameDocument(node);
-          const frameRoot = frameDoc?.querySelector("main,article,[role=main]") || frameDoc?.body;
-          if (frameRoot) extractReadableText(frameRoot, skip, cache, chunks, state, depth + 1);
+  const unreadable = "script,style,noscript,svg,template,input,textarea,select,[contenteditable]:not([contenteditable=false])";
+
+  function readingRoot(doc) {
+    for (const selector of ["main,[role=main]", "article"]) {
+      let first;
+      for (const el of doc.querySelectorAll(selector)) {
+        if (first?.contains(el) || el.closest(unreadable) || !visible(el)) continue;
+        // Let the composed traversal decide what is rendered in collapsed or unboxed subtrees.
+        if (first || el.closest("details:not([open])") || !el.getClientRects().length) return doc.body;
+        first = el;
+      }
+      if (first) return first;
+    }
+    return doc.body;
+  }
+
+  // Keep source whitespace between inline runs, and separate adjacent rendered blocks.
+  // The same stream drives excerpts, labels and waits, including through slots and frames.
+  function* readableChunks(root, articleOnly) {
+    if (!root || root.closest(unreadable)) return;
+    const cache = new WeakMap();
+    const stack = [{ children: [root].values(), boundary: false }];
+    let pendingSpace = false, hasText = false;
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      const step = frame.children.next();
+      if (step.done) {
+        if (frame.boundary) pendingSpace = true;
+        stack.pop();
+        continue;
+      }
+      const node = step.value;
+      if (node.nodeType === Node.TEXT_NODE) {
+        const raw = node.nodeValue.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ");
+        if (raw.startsWith(" ")) pendingSpace = true;
+        const text = raw.trim();
+        if (text) {
+          yield hasText && pendingSpace ? " " + text : text;
+          hasText = true;
+          pendingSpace = raw.endsWith(" ");
         }
         continue;
       }
-      const parent = node.parentElement;
-      if (!parent || parent === overlayHost || parent.closest(skip) || !visible(parent, cache)) continue;
-      const text = cleanText(node.nodeValue, 1000);
-      if (!text) continue;
-      chunks.push(text);
-      state.totalCollected += text.length + 1;
+      if (node.nodeType !== Node.ELEMENT_NODE || node === overlayHost ||
+          node.matches(unreadable) || !visible(node, cache)) continue;
+      const display = viewOf(node).getComputedStyle(node).display;
+      const boundary = node.localName === "br" || node.localName === "iframe" ||
+        !(display === "contents" || display.startsWith("inline") || display === "ruby" || display.startsWith("ruby-"));
+      if (boundary) pendingSpace = true;
+      let children = node.shadowRoot?.childNodes || node.childNodes;
+      if (node.localName === "iframe") {
+        const doc = sameOriginFrameDocument(node);
+        const frameRoot = doc && (articleOnly ? readingRoot(doc) : doc.body);
+        children = frameRoot ? [frameRoot] : [];
+      } else if (node.localName === "slot") {
+        const assigned = node.assignedNodes();
+        if (assigned.length) children = assigned;
+      } else if (node.localName === "details" && !node.open) {
+        const summary = node.querySelector(":scope > summary");
+        children = summary ? [summary] : [];
+      }
+      if (children.length) stack.push({ children: children.values(), boundary });
     }
   }
 
@@ -539,9 +595,10 @@
       if (hit.tagName?.toLowerCase() === "iframe") {
         const frameDoc = sameOriginFrameDocument(hit);
         if (!frameDoc) break;
-        const fr = hit.getBoundingClientRect();
-        x -= fr.left;
-        y -= fr.top;
+        const t = frameTransform(hit);
+        if (!t.sx || !t.sy) break;
+        x = (x - t.x) / t.sx;
+        y = (y - t.y) / t.sy;
         const inner = frameDoc.elementFromPoint(x, y);
         if (!inner) break;
         hit = inner;
@@ -571,7 +628,7 @@
       120,
     );
     return {
-      url: location.origin + location.pathname,
+      url: pageAddress(),
       title: cleanText(document.title, 160),
       tag,
       ...(id ? { id } : {}),
@@ -603,25 +660,65 @@
 
   // --- Public Isolated Automation & Inspect API ---
 
-  globalThis.cobunObserve = () => {
+  function matchesObservation(target, cache) {
+    if (!target || observedURL !== location.href) return false;
+    const current = inspect(target.el, cache);
+    return Boolean(current && current.kind === target.kind && current.role === target.role &&
+      current.label === target.label && current.href === target.href && current.frameURL === target.frameURL &&
+      current.checked === target.checked && current.editValue === target.editValue && current.value === target.value);
+  }
+
+  function rememberControl(el, info, extra = {}) {
+    const id = crypto.randomUUID();
+    targets.set(id, { el, ...info, ...extra });
+    return id;
+  }
+
+  function submitDestination(button, form) {
+    const attribute = (name) => Element.prototype.getAttribute.call(form, name);
+    return JSON.stringify([button.ownerDocument.baseURI, button.getAttribute("formaction") ?? attribute("action"),
+      button.getAttribute("formmethod") ?? attribute("method"), button.getAttribute("formtarget") ?? attribute("target"),
+      button.getAttribute("formenctype") ?? attribute("enctype"), button.name, button.value]);
+  }
+
+  function freshSubmitControls(field, form) {
+    const cache = new WeakMap();
+    const info = inspect(field, cache);
+    if (!info || !form?.isConnected || (field.form || field.closest("form")) !== form) return [];
+    const edited = { el: field, ...info };
+    const controls = [];
+    const elements = Object.getOwnPropertyDescriptor(viewOf(field).HTMLFormElement.prototype, "elements").get.call(form);
+    for (const button of elements) {
+      if (button.type !== "submit" || !button.matches("button,input") || button.form !== form) continue;
+      const info = inspect(button, cache);
+      if (!info || info.role !== "button") continue;
+      const id = rememberControl(button, info, { form, edited, destination: submitDestination(button, form) });
+      controls.push({ id, label: info.label });
+      if (controls.length === 3) break;
+    }
+    return controls;
+  }
+
+  globalThis.cobunObserve = (options = {}) => {
+    const offset = Math.max(0, Math.floor(Number(options.offset) || 0));
+    const limit = Math.max(1, Math.min(48, Math.floor(Number(options.limit) || 48)));
+    const query = cleanText(options.query, 160).toLowerCase();
+    let matches = 0;
     targets.clear();
-    observedOrder = [];
+    annotatedFrame = null;
     observedURL = location.href;
     const cache = new WeakMap();
-    const candidates = [];
-    collectCandidates(document, candidates, { visited: 0 }, 0);
     const controls = [];
     let truncated = 0;
-    for (const el of candidates) {
+    for (const el of candidates(document)) {
       const info = inspect(el, cache);
-      if (!info) continue;
-      if (controls.length >= 48) {
+      if (!info || (query && !info.label.toLowerCase().includes(query))) continue;
+      if (matches++ < offset) continue;
+      if (controls.length >= limit) {
         truncated++;
         continue;
       }
-      const id = crypto.randomUUID();
-      targets.set(id, { el, ...info });
-      observedOrder.push(id);
+      const id = rememberControl(el, info);
       controls.push({
         id,
         label: info.label,
@@ -633,16 +730,19 @@
     }
     return {
       site: location.origin,
-      url: location.origin + location.pathname,
+      url: pageAddress(),
       title: cleanText(document.title, 160),
       scroll: scrollMetrics(),
       truncated,
+      ...(offset || options.limit || query ? { offset } : {}),
+      ...(truncated ? { nextOffset: offset + controls.length } : {}),
       controls,
     };
   };
 
   globalThis.cobunAnnotate = (show = true) => {
     if (!show) {
+      annotatedFrame = null;
       if (overlayShadow) {
         overlayShadow.getElementById("som")?.replaceChildren();
         cleanupOverlayIfEmpty();
@@ -655,18 +755,20 @@
     if (!somLayer) return { active: false, annotations: [] };
     somLayer.replaceChildren();
     const annotations = [];
+    const positions = new Map();
     obs.controls.forEach((ctrl, idx) => {
       const entry = targets.get(ctrl.id);
       if (!entry?.el?.isConnected) return;
       const r = topRect(entry.el);
       if (r.width < 2 || r.height < 2) return;
+      positions.set(ctrl.id, r);
       const num = idx + 1;
       const box = document.createElement("div");
       box.className = "som-box";
       box.style.left = `${Math.max(0, r.left)}px`;
       box.style.top = `${Math.max(0, r.top)}px`;
-      box.style.width = `${Math.min(innerWidth, r.width)}px`;
-      box.style.height = `${Math.min(innerHeight, r.height)}px`;
+      box.style.width = `${Math.min(innerWidth, r.right) - Math.max(0, r.left)}px`;
+      box.style.height = `${Math.min(innerHeight, r.bottom) - Math.max(0, r.top)}px`;
 
       const tag = document.createElement("div");
       tag.className = "som-tag";
@@ -681,6 +783,7 @@
         label: ctrl.label,
       });
     });
+    annotatedFrame = { positions, width: innerWidth, height: innerHeight };
     return {
       active: true,
       count: annotations.length,
@@ -688,60 +791,88 @@
     };
   };
 
+  // Validate the labels against the page after WebKit captures the pixels. Only a
+  // successful capture leaves numbered handles available for the next action.
+  globalThis.cobunFinishAnnotations = () => {
+    const frame = annotatedFrame;
+    let valid = Boolean(frame && overlayHost?.isConnected && observedURL === location.href &&
+      frame.width === innerWidth && frame.height === innerHeight && frame.positions.size === targets.size);
+    if (valid) {
+      const cache = new WeakMap();
+      for (const [id, previous] of frame.positions) {
+        const target = targets.get(id);
+        if (!matchesObservation(target, cache)) { valid = false; break; }
+        const current = topRect(target.el);
+        if (["left", "top", "right", "bottom"].some(key => Math.abs(current[key] - previous[key]) > 0.5)) {
+          valid = false;
+          break;
+        }
+      }
+    }
+    globalThis.cobunAnnotate(false);
+    if (!valid) targets.clear();
+    return valid;
+  };
+
   globalThis.cobunClick = id => {
     const target = targets.get(id);
     targets.clear();
-    observedOrder = [];
-    const now = observedURL === location.href && target && inspect(target.el, new WeakMap());
-    if (!now || now.label !== target.label || now.role !== target.role || now.href !== target.href) return false;
-    showAgentFeedback(target.el, `CoBun · ${now.label}`);
+    const cache = new WeakMap();
+    if (!matchesObservation(target, cache)) return false;
+    if (target.form && (target.el.form !== target.form ||
+        (target.edited.el.form || target.edited.el.closest("form")) !== target.form ||
+        submitDestination(target.el, target.form) !== target.destination ||
+        !matchesObservation(target.edited, cache))) return false;
+    showAgentFeedback(target.el, `CoBun · ${target.label}`);
     target.el.click();
-    return now.label;
+    return target.label;
   };
 
   globalThis.cobunType = (id, text, options = {}) => {
     const target = targets.get(id);
     targets.clear();
-    observedOrder = [];
-    const now = observedURL === location.href && target && inspect(target.el, new WeakMap());
-    if (
-      !now
-      || now.role !== "input"
-      || now.label !== target.label
-      || isSensitiveField(target.el)
-      || typeof text !== "string"
-    ) {
-      return false;
-    }
+    if (!matchesObservation(target, new WeakMap()) || target.role !== "input" ||
+        target.el.matches("[readonly],[aria-readonly=true]") || typeof text !== "string") return false;
     const el = target.el;
+    const form = el.form || el.closest("form");
     const nextText = text.slice(0, 4000);
     const shouldClear = options.clear !== false;
-    showAgentFeedback(el, `CoBun · ${now.label}`);
     el.focus();
+    if (!matchesObservation(target, new WeakMap()) || el.matches("[readonly],[aria-readonly=true]")) return false;
     const tag = el.tagName?.toLowerCase();
     if (tag === "select") {
-      const opt = Array.from(el.options || []).find(
-        o => o.value === nextText || cleanText(o.textContent, 120).toLowerCase() === nextText.trim().toLowerCase(),
-      );
-      if (!opt) return false;
-      el.value = opt.value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+      const options = Array.from(el.options);
+      const byValue = options.filter(option => option.value === nextText);
+      const matches = byValue.length ? byValue : options.filter(option =>
+        cleanText(option.label).toLowerCase() === nextText.trim().toLowerCase());
+      if (matches.length !== 1 || matches[0].matches(":disabled")) return false;
+      const option = matches[0];
+      if (el.multiple && !shouldClear) option.selected = true;
+      else el.selectedIndex = option.index;
+      el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     } else if (tag === "input" || tag === "textarea") {
       const win = viewOf(el);
       const proto = tag === "textarea" ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
       const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
       const finalValue = shouldClear ? nextText : (el.value || "") + nextText;
+      // Validate WebKit's type-specific normalization without touching the current value.
+      if (el.maxLength >= 0 && finalValue.length > el.maxLength) return false;
+      const probe = el.cloneNode(false);
+      probe.value = finalValue;
+      if (probe.value !== finalValue.replace(/\r\n?/g, "\n")) return false;
       if (setter) setter.call(el, finalValue);
       else el.value = finalValue;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     } else if (el.isContentEditable) {
-      el.textContent = shouldClear ? nextText : (el.textContent || "") + nextText;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+      if (shouldClear) el.textContent = nextText;
+      else el.append(el.ownerDocument.createTextNode(nextText));
+      el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     } else {
       return false;
     }
+    showAgentFeedback(el, `CoBun · ${target.label}`);
     if (options.submit === true) {
       const down = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true });
       const notCancelled = el.dispatchEvent(down);
@@ -750,8 +881,17 @@
         if (typeof el.form.requestSubmit === "function") el.form.requestSubmit();
         else el.form.submit();
       }
+    } else if (options.includeSubmitControls && form && observedURL === location.href &&
+               el.ownerDocument.URL === target.frameURL) {
+      try {
+        const submitControls = freshSubmitControls(el, form);
+        if (submitControls.length) return { ok: true, label: target.label, site: location.origin, submitControls };
+      } catch {
+        // The edit already happened. A form re-render must not turn it into a retryable write.
+        targets.clear();
+      }
     }
-    return now.label;
+    return target.label;
   };
 
   globalThis.cobunPressKey = (rawKey, modifiers = {}) => {
@@ -759,45 +899,42 @@
     if (!ALLOWED_KEYS.has(key)) return false;
     const active = deepestActiveElement();
     if (!active || isSensitiveField(active)) return false;
-    const codeMap = {
-      " ": "Space",
-      Enter: "Enter",
-      Escape: "Escape",
-      Tab: "Tab",
-      ArrowUp: "ArrowUp",
-      ArrowDown: "ArrowDown",
-      ArrowLeft: "ArrowLeft",
-      ArrowRight: "ArrowRight",
-      Backspace: "Backspace",
-      Home: "Home",
-      End: "End",
-      PageUp: "PageUp",
-      PageDown: "PageDown",
-    };
     const init = {
       key,
-      code: codeMap[key] || key,
+      code: key === " " ? "Space" : key,
       shiftKey: Boolean(modifiers.shift),
       altKey: Boolean(modifiers.alt),
       ctrlKey: Boolean(modifiers.ctrl),
       metaKey: Boolean(modifiers.meta),
       bubbles: true,
       cancelable: true,
+      composed: true,
     };
     if (active !== document.body && active !== document.documentElement) {
       showAgentFeedback(active, `CoBun · ${rawKey}`);
     }
-    const down = new KeyboardEvent("keydown", init);
-    const notCancelled = active.dispatchEvent(down);
-    if (key === "Enter" && notCancelled) {
-      if (active.tagName?.toLowerCase() === "button" || active.matches?.("[role=button],a[href]")) {
+    const keyboard = viewOf(active).KeyboardEvent;
+    const allowDefault = active.dispatchEvent(new keyboard("keydown", init));
+    const plain = !init.ctrlKey && !init.altKey && !init.metaKey && !init.shiftKey;
+    const button = active.matches("button,input[type=button],input[type=submit],input[type=reset]");
+    if (allowDefault && plain && key === "Enter") {
+      if (button || active.matches("a[href],[role=button]")) {
         active.click();
-      } else if (active.form) {
-        if (typeof active.form.requestSubmit === "function") active.form.requestSubmit();
-        else active.form.submit();
+      } else if (active.matches("textarea") || active.isContentEditable) {
+        if (!active.readOnly) active.ownerDocument.execCommand("insertLineBreak");
+      } else if (active.form && active.matches("input") &&
+                 ["text", "search", "email", "url", "tel", "number"].includes(active.type)) {
+        const submitter = Array.from(active.form.elements).find(control => control.type === "submit");
+        if (submitter) {
+          if (!submitter.matches(":disabled")) submitter.click();
+        } else {
+          active.form.requestSubmit();
+        }
       }
     }
-    active.dispatchEvent(new KeyboardEvent("keyup", init));
+    const allowKeyUp = active.dispatchEvent(new keyboard("keyup", init));
+    if (allowDefault && allowKeyUp && plain && key === " " &&
+        (button || active.matches("input[type=checkbox],input[type=radio]"))) active.click();
     return {
       ok: true,
       key: rawKey,
@@ -807,35 +944,50 @@
 
   globalThis.cobunScroll = (direction = "down", amount) => {
     targets.clear();
-    observedOrder = [];
-    const delta = Math.max(100, Math.min(4000, Number.isFinite(amount) ? Math.round(amount) : Math.round(innerHeight * 0.75)));
-    if (direction === "top") window.scrollTo(0, 0);
-    else if (direction === "bottom") window.scrollTo(0, document.documentElement?.scrollHeight || document.body?.scrollHeight || 0);
-    else if (direction === "up") window.scrollBy(0, -delta);
-    else window.scrollBy(0, delta);
-    return scrollMetrics();
+    const pane = readingPane();
+    const delta = Math.max(100, Math.min(4000, Math.round(Number.isFinite(amount) ? amount : scrollViewportHeight(pane) * 0.75)));
+    const top = direction === "top" ? 0 : direction === "bottom" ? pane.scrollHeight :
+      pane.scrollTop + (direction === "up" ? -delta : delta);
+    pane.scrollTo({ top, behavior: "instant" });
+    return scrollMetrics(pane);
   };
 
-  globalThis.cobunRead = (offset = 0, maxChars = 4000) => {
-    const startOffset = Math.max(0, Math.floor(Number(offset) || 0));
-    const limit = Math.max(200, Math.min(6000, Math.floor(Number(maxChars) || 4000)));
-    const root = document.querySelector("main,article,[role=main]") || document.body;
-    if (!root) {
-      return { site: location.origin, title: cleanText(document.title, 160), text: "", totalLength: 0, offset: 0, truncated: false };
+  globalThis.cobunRead = (offset = 0, maxChars, query = "") => {
+    const start = Math.max(0, Math.floor(Number(offset) || 0));
+    const needle = cleanText(query, 160);
+    const limit = Math.max(200, Math.min(6000, Math.floor(Number(maxChars) || (needle ? 600 : 4000))));
+    const pattern = needle ? new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "igu") : null;
+    const before = Math.min(160, Math.floor(limit / 3), limit - needle.length);
+    let matchOffset = null, nextSearchOffset;
+    let offsetInPage = start, totalLength = 0, text = "", tail = "";
+    for (const chunk of readableChunks(readingRoot(document), true)) {
+      let base = totalLength;
+      totalLength += chunk.length;
+      let available = chunk;
+      if (pattern && matchOffset === null) {
+        // Retain only the context needed for a match spanning a chunk boundary.
+        available = tail + chunk;
+        base -= tail.length;
+        pattern.lastIndex = Math.max(0, start - base);
+        const hit = totalLength > start ? pattern.exec(available) : null;
+        if (!hit) {
+          tail = available.slice(-(before + needle.length));
+          continue;
+        }
+        matchOffset = base + hit.index;
+        nextSearchOffset = matchOffset + hit[0].length;
+        offsetInPage = Math.max(0, matchOffset - before);
+        tail = "";
+      }
+      const from = Math.max(0, offsetInPage - base);
+      const to = Math.min(available.length, offsetInPage + limit - base);
+      if (from < to) text += available.slice(from, to);
     }
-    const skip = "script,style,noscript,svg,template,input,textarea,select,[hidden],[inert],[aria-hidden=true]";
-    const cache = new WeakMap();
-    const chunks = [];
-    extractReadableText(root, skip, cache, chunks, { totalCollected: 0, maxCollect: startOffset + limit + 2000 }, 0);
-    const full = chunks.join(" ");
-    const slice = full.slice(startOffset, startOffset + limit);
     return {
-      site: location.origin,
-      title: cleanText(document.title, 160),
-      text: slice,
-      totalLength: full.length,
-      offset: startOffset,
-      truncated: startOffset + slice.length < full.length,
+      site: location.origin, url: pageAddress(), title: cleanText(document.title, 160),
+      text, totalLength, offset: offsetInPage,
+      truncated: (!pattern || matchOffset !== null) && offsetInPage + text.length < totalLength,
+      ...(pattern ? { matchOffset, ...(nextSearchOffset !== undefined ? { nextSearchOffset } : {}) } : {}),
     };
   };
 
@@ -844,15 +996,18 @@
     const timeoutMs = Math.max(500, Math.min(10000, Math.floor(Number(options.timeoutMs) || 4000)));
     const needle = typeof options.text === "string" ? cleanText(options.text, 200).toLowerCase() : "";
     const goneNeedle = typeof options.gone === "string" ? cleanText(options.gone, 200).toLowerCase() : "";
-    const hasText = target => {
-      if (!target) return false;
-      const read = globalThis.cobunRead(0, 6000);
-      return read.text.toLowerCase().includes(target);
-    };
     const isConditionMet = () => {
-      if (needle) return hasText(needle);
-      if (goneNeedle) return !hasText(goneNeedle);
-      return false;
+      let found = !needle;
+      let tail = "";
+      const overlap = Math.max(needle.length, goneNeedle.length) - 1;
+      for (const text of readableChunks(document.body, false)) {
+        const chunk = tail + text.toLowerCase();
+        if (goneNeedle && chunk.includes(goneNeedle)) return false;
+        if (!found && chunk.includes(needle)) found = true;
+        if (found && !goneNeedle) return true;
+        tail = overlap > 0 ? chunk.slice(-overlap) : "";
+      }
+      return found;
     };
     return new Promise(resolve => {
       let done = false;
@@ -871,40 +1026,62 @@
           matched,
           reason,
           elapsedMs: Date.now() - started,
-          url: location.origin + location.pathname,
+          url: pageAddress(),
         });
       };
       if (needle || goneNeedle) {
-        if (isConditionMet()) {
-          finish(true, needle ? "text_visible" : "text_gone");
-          return;
-        }
+        const reason = needle && goneNeedle ? "conditions_met" : needle ? "text_visible" : "text_gone";
         const check = () => {
-          if (isConditionMet()) finish(true, needle ? "text_visible" : "text_gone");
+          if (isConditionMet()) finish(true, reason);
         };
-        if (typeof MutationObserver !== "undefined" && document.documentElement) {
-          observer = new MutationObserver(check);
-          observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true });
+        check();
+        if (!done) {
+          // Polling also sees frame and shadow changes outside the main document's observer.
+          poll = setInterval(check, 150);
+          hardTimer = setTimeout(() => {
+            check();
+            if (!done) finish(false, "timeout");
+          }, timeoutMs);
         }
-        poll = setInterval(check, 200);
-        hardTimer = setTimeout(() => finish(false, "timeout"), timeoutMs);
         return;
       }
+      const watched = new WeakSet();
+      // A document observer cannot see inside frame documents or shadow roots. Discover new
+      // roots again before confirming quiet, including shadows attached without a DOM mutation.
+      const watchRoots = () => {
+        let ready = true;
+        const roots = [document];
+        while (roots.length) {
+          const root = roots.pop();
+          if (!watched.has(root)) {
+            watched.add(root);
+            observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true });
+            ready = false;
+          }
+          if (root.nodeType === Node.DOCUMENT_NODE && root.readyState !== "complete") ready = false;
+          const walker = (root.ownerDocument || root).createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+          let el;
+          while ((el = walker.nextNode())) {
+            if (el.shadowRoot) roots.push(el.shadowRoot);
+            if (el.localName === "iframe") {
+              const frameDoc = sameOriginFrameDocument(el);
+              if (frameDoc) roots.push(frameDoc);
+            }
+          }
+        }
+        return ready;
+      };
       const scheduleQuiet = () => {
         clearTimeout(quietTimer);
-        if (document.readyState === "complete") {
-          quietTimer = setTimeout(() => finish(true, "settled"), 250);
-        }
+        quietTimer = setTimeout(() => {
+          if (watchRoots()) finish(true, "settled");
+          else scheduleQuiet();
+        }, 250);
       };
-      if (typeof MutationObserver !== "undefined" && document.documentElement) {
-        observer = new MutationObserver(scheduleQuiet);
-        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-      }
-      if (document.readyState !== "complete") {
-        window.addEventListener("load", scheduleQuiet, { once: true });
-      }
+      observer = new MutationObserver(scheduleQuiet);
+      watchRoots();
       scheduleQuiet();
-      hardTimer = setTimeout(() => finish(true, "timeout_settled"), timeoutMs);
+      hardTimer = setTimeout(() => finish(false, "timeout"), timeoutMs);
     });
   };
 
@@ -955,28 +1132,7 @@
     }
   }
 
-  function windowTopOffset(win) {
-    let x = 0;
-    let y = 0;
-    let current = win;
-    let depth = 0;
-    while (current && current !== window && depth < 6) {
-      try {
-        const frameEl = current.frameElement;
-        if (!frameEl) break;
-        const fr = frameEl.getBoundingClientRect();
-        x += fr.left;
-        y += fr.top;
-        current = frameEl.ownerDocument?.defaultView;
-        depth++;
-      } catch {
-        break;
-      }
-    }
-    return { x, y };
-  }
-
-  globalThis.cobunStartPicker = () => {
+  globalThis.cobunStartPicker = (pickId) => {
     globalThis.cobunStopPicker();
     lastPickedEl = null;
     pickerActive = true;
@@ -994,7 +1150,7 @@
     let currentEl = null;
     const postPicker = payload => {
       try {
-        window.webkit?.messageHandlers?.cobunBrowserPicker?.postMessage(payload);
+        window.webkit?.messageHandlers?.cobunBrowserPicker?.postMessage({ ...payload, pickId });
       } catch {
         // Ignore bridge errors.
       }
@@ -1017,8 +1173,8 @@
       box.style.display = "block";
       box.style.left = `${Math.max(0, r.left)}px`;
       box.style.top = `${Math.max(0, r.top)}px`;
-      box.style.width = `${Math.min(innerWidth, r.width)}px`;
-      box.style.height = `${Math.min(innerHeight, r.height)}px`;
+      box.style.width = `${Math.min(innerWidth, r.right) - Math.max(0, r.left)}px`;
+      box.style.height = `${Math.min(innerHeight, r.bottom) - Math.max(0, r.top)}px`;
 
       const tag = el.tagName?.toLowerCase() || "el";
       const idPart = el.id ? `#${cleanText(el.id, 24)}` : "";
@@ -1059,17 +1215,15 @@
         const prevCursor = docEl?.style?.cursor || "";
         if (docEl?.style) docEl.style.cursor = "crosshair";
         const onMove = event => {
-          const off = windowTopOffset(targetWin);
-          const hit = elementAtPointDeep(event.clientX + off.x, event.clientY + off.y);
+          const { x, y } = pagePoint(targetWin, event.clientX, event.clientY);
+          const hit = elementAtPointDeep(x, y);
           renderHover(hit);
         };
         const onClick = event => {
           event.preventDefault();
           event.stopPropagation();
           event.stopImmediatePropagation?.();
-          const off = windowTopOffset(targetWin);
-          const topX = event.clientX + off.x;
-          const topY = event.clientY + off.y;
+          const { x: topX, y: topY } = pagePoint(targetWin, event.clientX, event.clientY);
           const chosen = elementAtPointDeep(topX, topY) || currentEl;
           globalThis.cobunStopPicker();
           if (chosen) {

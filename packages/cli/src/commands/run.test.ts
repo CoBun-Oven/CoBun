@@ -574,6 +574,11 @@ describe("input history search", () => {
     ).toBeNull();
   });
 
+  it("preserves an empty tool allowlist across profile and CLI composition", () => {
+    expect(resolveRunToolFilters([], undefined, ["bash"]).allowedTools).toEqual([]);
+    expect(resolveRunToolFilters(["bash"], undefined, []).allowedTools).toEqual([]);
+  });
+
   it("intersects CLI allowedTools with profile allowlist and merges disallowedTools", () => {
     expect(
       resolveRunToolFilters(
@@ -594,4 +599,19 @@ describe("input history search", () => {
       disallowedTools: ["bash"],
     });
   });
+});
+
+it("ignores the entire saved provider/model pair when policy rejects the model", () => {
+  const config = ConfigSchema.parse({
+    provider: { default: "first" },
+    providers: { first: { type: "openai" }, second: { type: "openai" } },
+    models: { default: "safe" },
+    managedPolicy: { allowedModels: ["safe"] },
+  });
+  applyStoredRuntimeSelection(
+    config,
+    { lastProvider: "second", lastModel: "restricted" },
+    undefined,
+  );
+  expect([config.provider.default, config.models.default]).toEqual(["first", "safe"]);
 });

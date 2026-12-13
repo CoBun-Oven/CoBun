@@ -46,6 +46,7 @@ describe("acceptance suite", () => {
         cacheReadTokens: 3_000,
         cacheHitRate: 0.6,
         costUsd: 0.02,
+        costKnown: true,
       },
     });
 
@@ -55,6 +56,52 @@ describe("acceptance suite", () => {
       resolvedModels: ["deepseek-v4-pro"],
       usage: expect.objectContaining({ cacheHitRate: 0.6 }),
     });
+  });
+
+  it("rejects missing, mismatched and contradictory verification evidence", () => {
+    const input = {
+      task: { ...task, limits: undefined },
+      agentStatus: "completed" as const,
+      durationMs: 1,
+      changedFiles: ["src/runtime/fix.ts"],
+    };
+    const check = { name: "tests", passed: true, durationMs: 1, exitCode: 0, summary: "" };
+    for (const checks of [[], [{ ...check, name: "other" }], [check, check]]) {
+      expect(scoreAcceptanceTask({ ...input, checks }).failureReasons).toContain(
+        "verification_evidence_mismatch",
+      );
+    }
+    expect(scoreAcceptanceTask({ ...input, checks: [{ ...check, exitCode: 2 }] }).failureReasons)
+      .toContain("verification_failed:tests");
+  });
+
+  it("requires settled charges for a cost ceiling and keeps reliability independent of usage", () => {
+    const input = {
+      task: { ...task, limits: { maxCostUsd: 0.2 } },
+      agentStatus: "completed" as const,
+      durationMs: 1,
+      changedFiles: ["src/runtime/fix.ts"],
+      checks: [{ name: "tests", passed: true, durationMs: 1, exitCode: 0, summary: "" }],
+    };
+    for (const fields of [{}, { costKnown: false }, { costKnown: true, pendingCostUsd: 0.01 }]) {
+      expect(
+        scoreAcceptanceTask({
+          ...input,
+          usage: {
+            inputTokens: 3,
+            outputTokens: 2,
+            cacheReadTokens: 0,
+            cacheHitRate: 0,
+            costUsd: 0,
+            ...fields,
+          },
+        }).failureReasons,
+      ).toEqual(["cost_unconfirmed"]);
+    }
+    expect(
+      scoreAcceptanceTask({ ...input, task: { ...task, limits: { maxToolFailures: 1 } } })
+        .failureReasons,
+    ).toEqual(["reliability_missing"]);
   });
 
   it("reports every independent failure reason", () => {

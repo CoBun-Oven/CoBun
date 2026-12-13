@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import {
   BUILTIN_PROVIDER_IDS,
+  resolveProviderName,
   type ProviderFormPreset,
 } from "../../workspace-protocol/ProviderAuth.js";
 
@@ -34,7 +35,7 @@ function builtin(
     baseUrl: provider.baseUrl ?? "",
     envVar: provider.apiKeyEnv ?? "",
     requiresApiKey: provider.type !== "ollama",
-    discoverModels: provider.type !== "anthropic",
+    discoverModels: true,
     deepSeekApiFormat: provider.deepSeekApiFormat,
   };
 }
@@ -63,10 +64,5 @@ export function profileEnvVar(id: string): string {
 
 /** Normalize a user-facing profile name into its bounded storage ID. */
 export function slugifyProviderId(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "")
-    .slice(0, 64);
+  return resolveProviderName(value).id;
 }

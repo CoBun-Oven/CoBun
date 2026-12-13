@@ -61,6 +61,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private var servicePort: Int?
     private var shuttingDown = false
     private var workspaceReady = false
+    private weak var paletteItem: NSMenuItem?
     private var activeLogURL: URL?
     private var pendingAttentionCount = 0
     private var workspacePort: Int?
@@ -119,6 +120,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopBrowser")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopWindowDrag")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopNotify")
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopMode")
         web.navigationDelegate = self
         web.uiDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
@@ -170,6 +172,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         newChat.target = self
         let palette = fileMenu.addItem(withTitle: zh ? "命令与 Skills…" : "Commands & Skills…", action: #selector(openCommandPalette), keyEquivalent: "k")
         palette.target = self
+        paletteItem = palette
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: zh ? "关闭窗口" : "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
@@ -434,8 +437,28 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             replyHandler(["ok": true], nil)
             return
         }
+        if message.name == "cobunDesktopMode" {
+            guard let mode = body["mode"] as? String, mode == "chat" || mode == "task" else {
+                replyHandler(nil, "Invalid workspace mode.")
+                return
+            }
+            paletteItem?.title = mode == "chat"
+                ? (isChineseLanguage ? "搜索对话…" : "Search Chats…")
+                : (isChineseLanguage ? "命令与 Skills…" : "Commands & Skills…")
+            replyHandler(["ok": true], nil)
+            return
+        }
         if message.name == "cobunDesktopNotify" {
             let kind = (body["kind"] as? String) ?? "completed"
+            if kind == "oauth-connected" {
+                guard !shuttingDown, workspaceReady else {
+                    replyHandler(nil, "CoBun workspace unavailable.")
+                    return
+                }
+                returnToWorkspace()
+                replyHandler(["ok": true], nil)
+                return
+            }
             if kind == "clear" {
                 clearDockAttention()
                 replyHandler(["ok": true, "notified": false], nil)
@@ -606,11 +629,23 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     func applicationDidBecomeActive(_ notification: Notification) {
         clearDockAttention()
     }
+    private func showWorkspaceWindow() {
+        guard let window else { return }
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+    private func returnToWorkspace() {
+        showWorkspaceWindow()
+        NSApp.activate()
+    }
+    // A manual return link can only focus the app. Authorization stays on loopback.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !shuttingDown, urls.contains(where: { $0.absoluteString == "cobun://oauth/return" }) else { return }
+        returnToWorkspace()
+    }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, let window {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
-        }
+        if !flag { showWorkspaceWindow() }
         return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -623,6 +658,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopBrowser", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopWindowDrag", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopNotify", contentWorld: .page)
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopMode", contentWorld: .page)
         if let service, service.isRunning {
             service.terminationHandler = nil
             service.terminate()

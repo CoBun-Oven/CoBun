@@ -110,5 +110,19 @@ describe("HistoryBudgetController", () => {
         messages: history,
       }),
     ).rejects.toMatchObject({ code: "execution_error" });
+    history = [{
+      id: "partial",
+      role: "assistant",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      content: [{ type: "thinking", text: "x".repeat(30000), signature: "unfinished" }],
+      metadata: { incomplete: true },
+    }];
+    expect(
+      await enforceRequestContextBudget(context, {
+        model: "small-model",
+        system: "system",
+        messages: history,
+      }),
+    ).toBeNull();
   });
 });

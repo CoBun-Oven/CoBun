@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { CoBunTool } from "./types.js";
 import {
   isParallelTool,
+  isReadOnlyTool,
   resolveToolExecutionContract,
   validateToolResult,
 } from "./ToolContract.js";
@@ -44,6 +45,10 @@ describe("ToolContract v2", () => {
     });
 
     expect(isParallelTool(parallel)).toBe(true);
+    for (const risk of ["write", "execute", "dangerous"] as const) {
+      expect(isParallelTool({ ...parallel, risk })).toBe(false);
+      expect(isReadOnlyTool({ ...parallel, risk })).toBe(false);
+    }
   });
 
   it("rejects successful data that violates the output schema", () => {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CredentialsManager } from "@cobun-oven/config";
+import { CredentialsManager, HEARTH_CREDENTIAL_SLOT } from "@cobun-oven/config";
 import { readResponseTextWithinLimit } from "@cobun-oven/shared";
 import type { ToolContext, ToolResult } from "../types.js";
 import { assertPublicHttpUrl } from "./publicHttpUrl.js";
@@ -67,10 +67,10 @@ export async function executeDeepSeekWeb(
 ): Promise<ToolResult<string>> {
   const parsed = RequestSchema.safeParse(request);
   if (!parsed.success)
-    return {
-      ok: false,
-      error: "Invalid DeepSeek web request. Search queries must contain 1–128 Unicode characters.",
-    };
+    return failure(
+      "invalid_input",
+      "Invalid DeepSeek web request. Search queries must contain 1–128 Unicode characters.",
+    );
   request = parsed.data;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -84,6 +84,15 @@ export async function executeDeepSeekWeb(
   try {
     const configuredKeyName = context.config?.tools.webSearch.deepseekApiKeyEnv;
     const keyName = configuredKeyName ?? "DEEPSEEK_API_KEY";
+    if (
+      keyName === HEARTH_CREDENTIAL_SLOT
+      || (!configuredKeyName
+        && context.config?.providers?.deepseek?.apiKeyEnv === HEARTH_CREDENTIAL_SLOT)
+    )
+      return failure(
+        "unavailable",
+        "Hearth account credentials cannot be used for DeepSeek web requests.",
+      );
     const readSecret = dependencies.readSecret
       ?? ((name: string) => new CredentialsManager().getSecret(name));
     const key = process.env[keyName]
@@ -143,7 +152,6 @@ export async function executeDeepSeekWeb(
       4 * 1024 * 1024,
       "DeepSeek web response",
     );
-    controller.signal.throwIfAborted();
     const json: unknown = JSON.parse(text);
     let data: string;
     let billable: boolean;
@@ -188,6 +196,10 @@ export async function executeDeepSeekWeb(
       },
     };
     context.reportUsage?.(metadata);
+    if (controller.signal.aborted) {
+      const reason = context.abortSignal?.aborted ? "cancelled" : "timeout";
+      return { ...failure(reason, "DeepSeek web request " + reason + "."), metadata };
+    }
     return {
       ok: true,
       data,
@@ -203,25 +215,22 @@ export async function executeDeepSeekWeb(
         ? "cancelled"
         : "timeout"
       : "invalid_response";
-    return {
-      ...failure(
-        reason,
-        `DeepSeek ${request.operation} ${
-          reason.replaceAll("_", " ")
-        }. No automatic retry was made.`,
-      ),
-      ...(dispatched ? { metadata: { externalUsageUnknown: true } } : {}),
-    };
+    return failure(
+      reason,
+      `DeepSeek ${request.operation} ${reason.replaceAll("_", " ")}. No automatic retry was made.`,
+      dispatched,
+    );
   } finally {
     clearTimeout(timer);
     context.abortSignal?.removeEventListener("abort", abort);
   }
 }
 
-function failure(code: string, message: string): ToolResult<string> {
+function failure(code: string, message: string, unknown = false): ToolResult<string> {
   return {
     ok: false,
     error: message,
     failure: { code, message, retryable: false },
+    metadata: { externalUsageUnknown: unknown },
   };
 }

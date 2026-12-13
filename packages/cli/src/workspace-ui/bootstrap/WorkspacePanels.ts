@@ -1,4 +1,7 @@
-import type { ProviderAuthPreset } from "../../workspace-protocol/ProviderAuth.js";
+import type {
+  ProviderAuthPreset,
+  resolveProviderName,
+} from "../../workspace-protocol/ProviderAuth.js";
 import type { ArchiveAction, bindProjectArchive } from "../WebUiProjectArchive.js";
 import type { createPinnedSidebar } from "../WebUiPinnedSidebar.js";
 import type { createProviderAuthController } from "../WebUiClientProviderAuth.js";
@@ -6,7 +9,13 @@ import type { createForkUi } from "../WebUiForkUi.js";
 import type { WorkspaceApi } from "../WebUiClientTransport.js";
 
 interface PanelHost {
-  state: { ready: boolean; busy: boolean; sessionChanging: boolean; projectLaunchPending: boolean };
+  state: {
+    status?: { provider?: { id?: string } };
+    ready: boolean;
+    busy: boolean;
+    sessionChanging: boolean;
+    projectLaunchPending: boolean;
+  };
   getLanguage(): string;
   api: WorkspaceApi;
   loadStatus(): Promise<unknown>;
@@ -31,6 +40,7 @@ export function bindWorkspacePanels(
     archive: typeof bindProjectArchive;
     sidebar: typeof createPinnedSidebar;
     provider: typeof createProviderAuthController;
+    resolveProviderName: typeof resolveProviderName;
     fork: typeof createForkUi;
   },
   presets: readonly ProviderAuthPreset[],
@@ -80,10 +90,20 @@ export function bindWorkspacePanels(
   });
   const providerAuth = factories.provider({
     presets,
-    async request(json) {
-      const response = await host.api("manageProvider", { json });
+    resolveProviderName: factories.resolveProviderName,
+    activeProvider: () => host.state.status?.provider?.id,
+    async hearthBalance(revision, signal) {
+      const data = await host.api("hearthBalance", { signal });
+      return data.revision === revision && typeof data.availableMicros === "number"
+          && Number.isSafeInteger(data.availableMicros)
+        ? data.availableMicros
+        : null;
+    },
+    async request(json, signal, onDeviceCode) {
+      const response = await host.api("manageProvider", { json, signal, onDeviceCode });
       return {
         ok: response.ok === true,
+        firstSignIn: response.firstSignIn === true,
         message: typeof response.message === "string" ? response.message : undefined,
         discoveredModels: typeof response.discoveredModels === "number"
           ? response.discoveredModels

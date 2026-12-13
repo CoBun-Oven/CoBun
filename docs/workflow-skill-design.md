@@ -41,8 +41,10 @@ do not install unreviewed third-party procedures.
 Each run has a unique ID, original session, definition hash, redacted input,
 ordered stage states, artifact hashes, and final status. State writes are atomic.
 Only one workflow executes in a workspace at a time. A live owner cannot be
-stolen. A crashed owner is recovered only during an explicit resume; a previously
-running stage becomes interrupted and is rerun, never presumed successful.
+stolen. After a writer exits unexpectedly, status reports the run and its active
+stage as interrupted. Checking status preserves the saved evidence. Explicit
+resume validates completed stages before retrying the first unfinished stage.
+The final stage and the run reach completion in the same snapshot.
 Completed stages are not repeated. Cancellation stops the active AgentLoop,
 persists an interrupted state, and does not undo prior successful stages.
 

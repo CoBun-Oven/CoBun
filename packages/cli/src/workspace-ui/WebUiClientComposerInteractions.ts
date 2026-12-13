@@ -94,7 +94,6 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
       const label = expanded
         ? stageCopy("Collapse editor", "收起编辑框", "收合編輯框")
         : stageCopy("Expand editor", "展开编辑框", "展開編輯框");
-      composerExpandButton.title = label;
       composerExpandButton.setAttribute("aria-label", label);
     }
     autoSizePrompt();
@@ -123,10 +122,13 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
       const trigger = document.createElement("button");
       trigger.type = "button";
       trigger.className = "chip-pasted-trigger";
-      trigger.title = stageCopy(
-        "Preview or restore pasted text",
-        "点击预览或还原到输入框",
-        "點擊預覽或還原至輸入框",
+      trigger.setAttribute(
+        "aria-description",
+        stageCopy(
+          "Preview or restore pasted text",
+          "点击预览或还原到输入框",
+          "點擊預覽或還原至輸入框",
+        ),
       );
       trigger.innerHTML =
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span></span><span class="chip-pasted-meta"></span>';
@@ -187,12 +189,17 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
     ));
   }
 
-  function submitComposer(mode?: "steer" | "follow_up"): Promise<void> {
+  function readComposer() {
     const rawText = elements.prompt.value;
     const snippets = state.pastedSnippets.slice();
     const value = snippets.length
       ? [rawText.trim(), ...snippets.map(item => item.text)].filter(Boolean).join("\n\n")
       : rawText;
+    return { value, rawText, snippets };
+  }
+
+  function submitComposer(mode?: "steer" | "follow_up"): Promise<void> {
+    const { value, rawText, snippets } = readComposer();
     if (mode) return queuePrompt(value, mode, { rawText, snippets });
     return submitTurn(value, { snippets });
   }
@@ -243,13 +250,14 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
     changeSubmittedSnippets,
     closePastePreview,
     setComposerExpanded,
+    readComposer,
     submitComposer,
     foldPastedText,
   };
 }
 
 export const WEB_UI_CLIENT_COMPOSER_INTERACTIONS_SCRIPT =
-  `const { readPastedSnippets, writePastedSnippets, changeSubmittedSnippets, closePastePreview, setComposerExpanded, submitComposer, foldPastedText } =
+  `const { readPastedSnippets, writePastedSnippets, changeSubmittedSnippets, closePastePreview, setComposerExpanded, readComposer, submitComposer, foldPastedText } =
   (${bindComposerInteractions.toString()})({
     elements, state, drafts, autoSizePrompt, updateSendButtonState, stageCopy, showToast, submitTurn, queuePrompt,
   });

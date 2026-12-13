@@ -87,6 +87,8 @@ describe("AgentLoop model-aware context compaction", () => {
         disableStatusBar: true,
       }),
       interaction,
+      provider,
+      config,
     };
   }
 
@@ -103,6 +105,19 @@ describe("AgentLoop model-aware context compaction", () => {
       ],
     };
   }
+
+  it("allows explicit local compaction without a provider call", async () => {
+    const { loop, provider } = createLoop();
+    const state = (loop as unknown as { state: { history: CoBunMessage[] } }).state;
+    state.history = Array.from({ length: 16 }, (_, index) => message(index));
+    const revision = loop.getHistoryRevision();
+    const result = await loop.compactHistoryPublic("local");
+    expect(result.changed).toBe(true);
+    expect(result.afterTokens).toBeLessThan(result.beforeTokens);
+    expect(loop.getHistoryRevision()).not.toBe(revision);
+    expect(provider.chat).not.toHaveBeenCalled();
+    expect(loop.getHistory().at(-1)?.id).toBe("message-15");
+  });
 
   it("recognizes common provider context-limit errors", () => {
     expect(
@@ -143,6 +158,29 @@ describe("AgentLoop model-aware context compaction", () => {
       reservedOutputTokens: 1024,
       compactAtTokens: 24_000,
     });
+  });
+
+  it("reuses history token estimates across status polls and updates them for edits, model, and provider changes", () => {
+    const { loop, provider, config } = createLoop();
+    const estimate = vi.fn(() => 1234);
+    provider.estimateImageTokens = estimate;
+    loop.prepareUserTurn("image", [{ type: "image", mediaType: "image/png", data: "AA==" }]);
+    const first = loop.getContextWindowStatus();
+    expect(estimate).toHaveBeenCalledTimes(1);
+    config.context.compactThreshold = 0.5;
+    expect(loop.getContextWindowStatus().compactAtTokens).toBeLessThan(first.compactAtTokens);
+    expect(estimate).toHaveBeenCalledTimes(1);
+    loop.getContextWindowStatus("large-model");
+    expect(estimate).toHaveBeenCalledTimes(2);
+    loop.prepareUserTurn("continued");
+    loop.getContextWindowStatus("large-model");
+    expect(estimate).toHaveBeenCalledTimes(3);
+    const alternate = vi.fn(() => 2500);
+    loop.setProvider({ ...provider, estimateImageTokens: alternate });
+    expect(loop.getContextWindowStatus("large-model").estimatedHistoryTokens).toBeGreaterThan(
+      first.estimatedHistoryTokens,
+    );
+    expect(alternate).toHaveBeenCalledTimes(1);
   });
 
   it("preserves conversation history while switching provider and context window", () => {

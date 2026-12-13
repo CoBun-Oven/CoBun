@@ -45,7 +45,7 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
       const parts = contextFileParts(path);
       const chip = document.createElement('div');
       chip.className = 'context-file-chip' + (file.readOnly ? ' is-read-only' : '');
-      chip.title = path;
+      chip.setAttribute("aria-description", path);
       const icon = document.createElement('span');
       icon.className = 'context-file-chip-icon';
       icon.setAttribute('aria-hidden', 'true');
@@ -69,7 +69,6 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
       remove.className = 'context-file-remove';
       remove.disabled = state.busy;
       remove.setAttribute('aria-label', copy.removeContext + ': ' + path);
-      remove.title = copy.removeContext;
       remove.textContent = '×';
       remove.addEventListener('click', () => removeContextFile(path));
       chip.append(remove);

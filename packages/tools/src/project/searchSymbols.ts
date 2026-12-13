@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { existsSync } from "fs";
 import {
-  publishedSymbolsPath,
+  pinPublishedSymbols,
   readBoundedRegularFileAsync,
   resolveSafePath,
 } from "@cobun-oven/shared";
@@ -78,7 +78,7 @@ export class SearchSymbolsTool implements
     ctx: ToolContext,
   ): Promise<ToolResult<SymbolSearchResult[]>> {
     try {
-      const indexPath = publishedSymbolsPath(ctx.cwd);
+      const { path: indexPath, assertCurrentCheckout } = pinPublishedSymbols(ctx.cwd);
       if (!existsSync(indexPath)) {
         return {
           ok: true,
@@ -91,6 +91,7 @@ export class SearchSymbolsTool implements
         indexPath,
         MAX_SYMBOL_INDEX_BYTES,
       );
+      assertCurrentCheckout();
       const index = raw === undefined ? null : parseSymbolIndex(raw);
       if (!index) {
         return {

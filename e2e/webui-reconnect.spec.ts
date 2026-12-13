@@ -1,0 +1,705 @@
+import { expect, test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
+import { applyPermissionModePreset } from "../packages/config/src/index.js";
+import { AgentLoop, eventBus } from "../packages/core/dist/index.js";
+import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
+import { WebUiApprovalBroker } from "../packages/cli/src/runtime/webui/WebUiApprovalBroker.js";
+import type { CoBunMessage, ModelProvider } from "../packages/model-providers/src/types.js";
+
+async function instrumentStream(page: Page) {
+  await page.addInitScript(() => {
+    const NativeEvents = window.EventSource;
+    window.EventSource = class extends NativeEvents {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        window.addEventListener("test-disconnect", () => this.dispatchEvent(new Event("error")), {
+          once: true,
+        });
+        this.addEventListener("message", event => {
+          const wire = JSON.parse(event.data);
+          if (wire.type === "web_approval_requested")
+            document.documentElement.dataset.testApproval = wire.payload.approvalId;
+        });
+      }
+    };
+  });
+}
+
+for (const overflow of [false, true])
+  test(
+    "two pages reconcile ordered replies and cancellation after "
+      + (overflow ? "replay expiry" : "disconnection"),
+    async ({ context, page }) => {
+      const cwd = mkdtempSync(join(tmpdir(), "cobun-sse-webkit-"));
+      const sessionId = "sess-reconnect-001";
+      const history: CoBunMessage[] = [];
+      let finish!: () => void;
+      let cancels = 0;
+      let starts = 0;
+      const pending = new Promise<void>(resolve => {
+        finish = resolve;
+      });
+      const handle = await startCoBunWebUi({
+        cwd,
+        config: DEFAULT_CONFIG,
+        port: 0,
+        open: false,
+        loop: {
+          getSessionId: () => sessionId,
+          getHistory: () => history,
+          getHistoryRevision: () => history.length,
+        },
+        async submitPrompt(prompt) {
+          starts++;
+          history.push({ id: "user-1", role: "user", content: [{ type: "text", text: prompt }] });
+          await pending;
+          history.push({
+            id: "reply-1",
+            role: "assistant",
+            content: [{ type: "text", text: "Final saved reply" }],
+          });
+          return { ok: true };
+        },
+        cancelPrompt() {
+          cancels++;
+          return { ok: true };
+        },
+      });
+      const second = await context.newPage();
+      const errors: string[] = [];
+      for (const p of [page, second]) p.on("pageerror", error => errors.push(error.message));
+      await instrumentStream(second);
+      let reconnect!: () => void;
+      const disconnected = new Promise<void>(resolve => {
+        reconnect = resolve;
+      });
+      try {
+        await Promise.all([page.goto(handle.url), second.goto(handle.url)]);
+        for (const p of [page, second])
+          await expect(p.locator("#connectionState")).toHaveClass(/is-connected/);
+        await page.locator("#prompt").fill("One shared prompt");
+        await page.locator("#sendButton").click();
+        await expect.poll(() => starts).toBe(1);
+        await expect(second.locator("#sendButton")).toHaveClass(/is-stop/);
+        eventBus.emitEvent("tool_proposal", {
+          toolCallId: "disconnected-read",
+          toolName: "read_file",
+          arguments: { path: "fixture.txt" },
+        });
+        eventBus.emitEvent("model_delta", { text: "Live prefix " });
+        await expect(second.locator("#messages")).toContainText("Live prefix");
+        let cursor = "";
+        await second.route("**/api/events?**", async route => {
+          cursor = new URL(route.request().url()).searchParams.get("cursor") ?? "";
+          await disconnected;
+          await route.continue();
+        });
+        await second.evaluate(() => window.dispatchEvent(new Event("test-disconnect")));
+        await expect.poll(() => cursor).toMatch(/^[0-9a-f-]+:\d+$/);
+        if (overflow) {
+          for (let i = 0; i < 270; i++) eventBus.emitEvent("model_delta", { text: "" });
+        }
+        eventBus.emitEvent("model_request", { model: "fixture", messages: [] });
+        eventBus.emitEvent("tool_result", {
+          toolCallId: "disconnected-read",
+          toolName: "read_file",
+          display: "verified-during-disconnect",
+        });
+        eventBus.emitEvent("model_delta", { text: "received during disconnect" });
+        await page.locator("#sendButton").click();
+        await expect.poll(() => cancels).toBe(1);
+        reconnect();
+        await expect(second.locator("#messages")).toContainText(
+          "Live prefix received during disconnect",
+        );
+        await expect(second.locator("#connectionState")).toHaveClass(/is-connected/);
+        for (const p of [page, second]) {
+          await expect(p.locator("#sendButton")).toBeDisabled();
+          await expect(p.locator("#messages .tool-card")).toHaveCount(1);
+          await expect(p.locator("#messages .tool-card")).toContainText(
+            "verified-during-disconnect",
+          );
+        }
+        finish();
+        for (const p of [page, second]) {
+          const messages = p.locator("#messages .message-content");
+          await expect(messages).toHaveCount(2);
+          await expect(messages.nth(0)).toContainText("One shared prompt");
+          await expect(messages.nth(1)).toContainText("Final saved reply");
+          await expect(p.locator("#sendButton")).not.toHaveClass(/is-stop/);
+        }
+        expect(starts).toBe(1);
+        expect(cancels).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        reconnect();
+        finish();
+        await second.close();
+        await stopCoBunWebUi();
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
+
+test("a delayed approval click cannot accept the next run's change", async ({ page }) => {
+  const broker = new WebUiApprovalBroker();
+  const controller = new AbortController();
+  const received = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-approval-race-"));
+  const handle = await startCoBunWebUi({
+    cwd,
+    config: DEFAULT_CONFIG,
+    port: 0,
+    open: false,
+    getPendingApproval: () => broker.getPending(),
+    respondToApproval: async decision => {
+      received.resolve();
+      await release.promise;
+      return broker.respond(decision);
+    },
+  });
+  try {
+    const first = broker.request({
+      kind: "tool",
+      title: "First request",
+      reason: "Review this tool",
+    }, controller.signal);
+    const next = broker.request({
+      kind: "change",
+      title: "Second request",
+      reason: "Review this change",
+    });
+    await page.goto(handle.url);
+    await expect(page.locator("#approvalTitle")).toHaveText("First request");
+    const stale = page.waitForResponse(response => response.url().endsWith("/api/approval"));
+    await page.locator("#approveApprovalButton").click();
+    await received.promise;
+    controller.abort();
+    expect(await first).toBe(false);
+    release.resolve();
+    expect((await stale).status()).toBe(409);
+    await expect(page.locator("#approvalTitle")).toHaveText("Second request");
+    await page.locator("#denyApprovalButton").click();
+    expect(await next).toBe(false);
+    await expect(page.locator("#approvalPanel")).toBeHidden();
+  } finally {
+    release.resolve();
+    broker.cancel();
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("a stale cursor switches sessions while an approval changes during snapshot recovery", async ({ page }) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-session-reconnect-"));
+  const first = "sess-first-001", second = "sess-second-002";
+  const initialApproval = "b2a4c5ce-0000-4000-8000-000000000081";
+  const nextApproval = "b2a4c5ce-0000-4000-8000-000000000082";
+  let active = first, approval = initialApproval;
+  const decisions: string[] = [];
+  const committed: CoBunMessage[] = [];
+  const handle = await startCoBunWebUi({
+    cwd,
+    config: DEFAULT_CONFIG,
+    port: 0,
+    open: false,
+    loop: {
+      getSessionId: () => active,
+      getHistory: () => [{
+        id: active,
+        role: "user",
+        content: [{ type: "text", text: "history-" + active }],
+      }, ...committed],
+      getHistoryRevision: () => committed.length + 1,
+    },
+    getPendingApproval: () => ({
+      id: approval,
+      kind: "tool",
+      title: approval,
+      reason: "Review",
+      requestedAt: new Date().toISOString(),
+    }),
+    respondToApproval: async decision => {
+      decisions.push(decision.id);
+      return { ok: true };
+    },
+  });
+  const reconnect = Promise.withResolvers<void>(), status = Promise.withResolvers<void>();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await instrumentStream(page);
+    await page.goto(handle.url);
+    await expect(page.locator("#messages")).toContainText("history-" + first);
+    await expect(page.locator("#approveApprovalButton")).toBeEnabled();
+    let hasCursor = false, holdingStatus = false;
+    await page.route("**/api/events?**", async route => {
+      hasCursor = Boolean(new URL(route.request().url()).searchParams.get("cursor"));
+      await reconnect.promise;
+      await route.continue();
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("test-disconnect")));
+    await expect.poll(() => hasCursor).toBe(true);
+    active = second;
+    eventBus.emitEvent("ui_turn_started", {
+      source: "terminal",
+      turnId: "turn-second",
+      prompt: "session B prompt",
+    });
+    eventBus.emitEvent("model_delta", { text: "Saved lead." });
+    committed.push({
+      id: "already-on-disk",
+      role: "assistant",
+      createdAt: new Date().toISOString(),
+      metadata: { turnId: "turn-second" },
+      content: [
+        { type: "text", text: "Saved lead." },
+        { type: "tool_call", toolCall: { id: "b-read", name: "read_file", arguments: "{}" } },
+      ],
+    });
+    eventBus.emitEvent("model_delta", { text: "Snapshot prefix" });
+    eventBus.emitEvent("tool_proposal", {
+      toolCallId: "b-read",
+      toolName: "read_file",
+      arguments: {},
+    });
+    await page.route("**/api/status", async route => {
+      const response = await route.fetch();
+      if (!holdingStatus) {
+        holdingStatus = true;
+        await status.promise;
+      }
+      await route.fulfill({ response });
+    });
+    reconnect.resolve();
+    await expect.poll(() => holdingStatus).toBe(true);
+    eventBus.emitEvent("model_delta", { text: " plus buffered suffix" });
+    eventBus.emitEvent("tool_result", {
+      toolCallId: "b-read",
+      toolName: "read_file",
+      display: "B tool finished",
+    });
+    approval = nextApproval;
+    eventBus.emitEvent("web_approval_resolved", { approvalId: initialApproval, approved: false });
+    eventBus.emitEvent("web_approval_requested", {
+      approvalId: nextApproval,
+      kind: "tool",
+      title: nextApproval,
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-test-approval", nextApproval);
+    await expect(page.locator("#approveApprovalButton")).toBeDisabled();
+    status.resolve();
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    const messages = page.locator("#messages");
+    await expect(messages).toContainText("history-" + second);
+    await expect(messages).not.toContainText("history-" + first);
+    await expect(messages.getByText("Snapshot prefix plus buffered suffix", { exact: true }))
+      .toHaveCount(1);
+    await expect(messages.getByText("Saved lead.", { exact: true })).toHaveCount(1);
+    await expect(messages.locator(".tool-card")).toHaveCount(1);
+    await expect(messages.locator(".tool-card")).toContainText("B tool finished");
+    await expect(page.locator("#approvalTitle")).toHaveText(nextApproval);
+    await page.locator("#approveApprovalButton").click();
+    await expect.poll(() => decisions).toEqual([nextApproval]);
+  } finally {
+    reconnect.resolve();
+    status.resolve();
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("reconnect recovers the task failure after its completion event expired", async ({ page }) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-offline-result-"));
+  const work = Promise.withResolvers<void>(), reconnect = Promise.withResolvers<void>();
+  const sessionId = "sess-offline-result";
+  let starts = 0;
+  const handle = await startCoBunWebUi({
+    cwd,
+    config: DEFAULT_CONFIG,
+    port: 0,
+    open: false,
+    loop: { getSessionId: () => sessionId, getHistory: () => [] },
+    async submitPrompt() {
+      starts++;
+      await work.promise;
+      return { ok: false, status: "failed", message: "Verification failed in fixture.txt" };
+    },
+  });
+  try {
+    await instrumentStream(page);
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.locator("#prompt").fill("Run the workspace check");
+    await page.locator("#sendButton").click();
+    await expect.poll(() => starts).toBe(1);
+    await expect(page.locator("#sendButton")).toHaveClass(/is-stop/);
+    const offline = Promise.withResolvers<void>();
+    await page.route("**/api/events?**", async route => {
+      offline.resolve();
+      await reconnect.promise;
+      await route.continue();
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("test-disconnect")));
+    await offline.promise;
+    work.resolve();
+    await expect.poll(async () =>
+      (await (await page.request.get(new URL("/api/turn", handle.url).href)).json()).status
+    ).toBe("failed");
+    for (let i = 0; i < 270; i++) eventBus.emitEvent("model_delta", { text: "" });
+    reconnect.resolve();
+    await expect(page.locator(".toast.is-error")).toContainText(
+      "Verification failed in fixture.txt",
+    );
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await expect(page.locator("#sendButton")).not.toHaveClass(/is-stop/);
+    expect(starts).toBe(1);
+  } finally {
+    work.resolve();
+    reconnect.resolve();
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("a newly opened observer page follows a live task owned by a second host", async ({ page }) => {
+  const { CoBunWebUiRuntime } = await import("../packages/cli/src/runtime/webui/WebUiRuntime.js");
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-observed-task-"));
+  const work = Promise.withResolvers<void>();
+  const sessionId = "sess-webkit-observer";
+  let starts = 0, cancellations = 0;
+  const options = {
+    cwd,
+    config: DEFAULT_CONFIG,
+    port: 0,
+    open: false,
+    loop: { getSessionId: () => sessionId, getHistory: () => [] },
+    async startTask() {
+      starts++;
+      await work.promise;
+      return { ok: false, message: "Check the observer fixture" };
+    },
+    cancelPrompt() {
+      cancellations++;
+      return { ok: true };
+    },
+  };
+  const owner = new CoBunWebUiRuntime(options), observer = new CoBunWebUiRuntime(options);
+  try {
+    const ownerUrl = new URL((await owner.start()).url);
+    const headers = {
+      Authorization: "Bearer " + new URLSearchParams(ownerUrl.hash.slice(1)).get("token"),
+    };
+    expect((await page.request.post(new URL("/api/task", ownerUrl).href, {
+      headers,
+      data: { sessionId, turnId: "webkit_observed_task", action: "plan" },
+    })).status()).toBe(202);
+    await page.goto((await observer.start()).url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await expect(page.locator("#sendButton")).toHaveClass(/is-stop/);
+    await expect(page.locator("#sendButton")).toBeDisabled();
+    work.resolve();
+    // There is no completion event on the observer's stream. Its real server heartbeat reconciles the receipt.
+    await expect(page.locator(".toast.is-error")).toContainText("Check the observer fixture", {
+      timeout: 20000,
+    });
+    await expect(page.locator("#sendButton")).not.toHaveClass(/is-stop/);
+    expect(starts).toBe(1);
+    expect(cancellations).toBe(0);
+  } finally {
+    work.resolve();
+    await observer.stop();
+    await owner.stop();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("two pages recover one cancelled command and its usage after the workspace host restarts", async ({ page, context }) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-tabs-restart-"));
+  writeFileSync(
+    join(cwd, "once.cjs"),
+    [
+      'require("node:fs").appendFileSync("executions", "x");',
+      "setInterval(() => {}, 1000);",
+    ].join("\n"),
+  );
+  const prompt = "Run the fixture once.";
+  const config = structuredClone(DEFAULT_CONFIG);
+  applyPermissionModePreset(config, "auto");
+  config.tools.bash.enabled = true;
+  config.pricing[config.models.default] = { inputCostPer1M: 1, outputCostPer1M: 2 };
+  let requests = 0;
+  const provider: ModelProvider = {
+    id: "fixture",
+    type: "openai-compatible",
+    capabilities: {
+      streaming: true,
+      toolCalls: true,
+      jsonMode: false,
+      thinking: false,
+      vision: false,
+      promptCaching: false,
+    },
+    async *chat() {
+      if (++requests > 1) throw Error("Unexpected duplicate model request");
+      yield {
+        type: "tool_call",
+        toolCall: {
+          id: "command",
+          name: "bash",
+          arguments: '{"command":"node once.cjs","background":false}',
+        },
+      };
+      yield {
+        type: "usage",
+        final: true,
+        usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+      };
+      yield { type: "done" };
+    },
+  };
+  const openLoop = (sessionId?: string) =>
+    AgentLoop.initialize(
+      cwd,
+      config,
+      provider,
+      sessionId ? "" : prompt,
+      { askApproval: async () => true, showText() {}, showDiff() {} },
+      {
+        nonInteractive: true,
+        disableMcp: true,
+        ...(sessionId ? { sessionId, requireSession: true } : {}),
+      },
+    );
+  let loop = openLoop();
+  const openHost = (loop: AgentLoop, port: number) => startCoBunWebUi({
+    cwd,
+    config,
+    loop,
+    port,
+    open: false,
+    async submitPrompt() {
+      const result = await loop.run();
+      return { ok: result.status === "completed", status: result.status };
+    },
+    cancelPrompt() {
+      loop.abort("immediate");
+      return { ok: true };
+    },
+  });
+  const second = await context.newPage();
+  try {
+    const first = await openHost(loop, 0);
+    const sessionId = loop.getSessionId();
+    await Promise.all([page.goto(first.url), second.goto(first.url)]);
+    for (const tab of [page, second])
+      await expect(tab.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.locator("#prompt").fill(prompt);
+    const submitted = page.waitForRequest(request => request.url().endsWith("/api/chat"));
+    await page.locator("#sendButton").click();
+    const body = (await submitted).postDataJSON();
+    await expect.poll(() => existsSync(join(cwd, "executions"))).toBe(true);
+    await page.goto("about:blank");
+    await expect(second.locator("#sendButton")).toHaveClass(/is-stop/);
+    await second.locator("#sendButton").click();
+    const receiptPath = "/api/turn?turnId=" + body.turnId;
+    const original = new URL(first.url);
+    await expect.poll(async () =>
+      (await (await second.request.get(original.origin + receiptPath)).json()).status
+    ).toBe("aborted");
+    const usage =
+      (await (await second.request.get(original.origin + "/api/status")).json()).session;
+    expect(usage).toMatchObject({ inputTokens: 100, outputTokens: 20, costKnown: true });
+    expect(usage.cost).toBeCloseTo(0.00014, 9);
+    await stopCoBunWebUi();
+    await loop.dispose();
+    loop = openLoop(sessionId);
+    const replacement = await openHost(loop, first.port);
+    expect(replacement.port).toBe(first.port);
+    for (const tab of [page, second]) {
+      await tab.goto(replacement.url);
+      await expect(tab.locator("#connectionState")).toHaveClass(/is-connected/);
+      await expect(tab.locator("#sendButton")).not.toHaveClass(/is-stop/);
+      const snapshot = await tab.evaluate(async path => ({
+        receipt: await (await fetch(path)).json(),
+        session: (await (await fetch("/api/status")).json()).session,
+      }), receiptPath);
+      expect(snapshot.receipt).toMatchObject({ status: "aborted", turnId: body.turnId, sessionId });
+      expect(snapshot.session).toMatchObject({
+        activeId: sessionId,
+        inputTokens: 100,
+        outputTokens: 20,
+        cost: usage.cost,
+        costKnown: true,
+      });
+    }
+    const replay = await second.request.post(original.origin + "/api/chat", { data: body });
+    expect(await replay.json()).toMatchObject({ replayed: true, status: "aborted" });
+    expect(requests).toBe(1);
+    expect(readFileSync(join(cwd, "executions"), "utf8")).toBe("x");
+  } finally {
+    loop.abort("immediate");
+    await second.close();
+    await stopCoBunWebUi();
+    await loop.dispose();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("a session action delayed in one tab cannot create a chat after the other tab switches", async ({ page, context }) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-tabs-navigation-"));
+  let created = 0;
+  const session = () => "sess-navigation-" + created;
+  const received = Promise.withResolvers<void>(), deliver = Promise.withResolvers<void>();
+  const second = await context.newPage();
+  const handle = await startCoBunWebUi({
+    cwd,
+    config: DEFAULT_CONFIG,
+    port: 0,
+    open: false,
+    loop: { getSessionId: session, getHistory: () => [] },
+    async updateSession() {
+      created++;
+      return { ok: true };
+    },
+  });
+  try {
+    await Promise.all([page.goto(handle.url), second.goto(handle.url)]);
+    for (const tab of [page, second])
+      await expect(tab.locator("#connectionState")).toHaveClass(/is-connected/);
+    await second.route("**/api/session", async route => {
+      received.resolve();
+      await deliver.promise;
+      await route.continue();
+    }, { times: 1 });
+    const stale = second.waitForResponse(response => response.url().endsWith("/api/session"));
+    await second.getByTestId("new-chat").click();
+    await received.promise;
+    await page.getByTestId("new-chat").click();
+    await expect.poll(() => created).toBe(1);
+    deliver.resolve();
+    expect((await stale).status()).toBe(409);
+    expect(created).toBe(1);
+    await second.reload();
+    await expect(second.locator("#connectionState")).toHaveClass(/is-connected/);
+    await second.getByTestId("new-chat").click();
+    await expect.poll(() => created).toBe(2);
+  } finally {
+    deliver.resolve();
+    await second.close();
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("retries a chat with its original ID after SQLite contention and a page reload", async ({ page }) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-busy-receipt-"));
+  const sessionId = "sess_red-fox-123";
+  const directory = join(cwd, DEFAULT_CONFIG.session.path, sessionId, "turns");
+  mkdirSync(directory, { recursive: true });
+  const blocker = new DatabaseSync(join(directory, "receipts.sqlite"));
+  const prompts: string[] = [];
+  try {
+    const handle = await startCoBunWebUi({
+      cwd,
+      config: DEFAULT_CONFIG,
+      open: false,
+      port: 0,
+      loop: { getSessionId: () => sessionId, getHistory: () => [] },
+      async submitPrompt(prompt) {
+        prompts.push(prompt);
+        return { ok: true };
+      },
+    });
+    await page.goto(handle.url);
+    const input = page.getByTestId("composer-input");
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    const text = "Keep this prompt through a busy admission";
+    blocker.exec("BEGIN IMMEDIATE");
+    await input.fill(text);
+    const receipt = () =>
+      page.waitForResponse(response => new URL(response.url()).pathname === "/api/chat");
+    const first = receipt();
+    await input.press("Enter");
+    const rejected = await first;
+    expect(rejected.status()).toBe(503);
+    const id = rejected.request().postDataJSON().turnId;
+    expect(id).toBeTruthy();
+    await expect(input).toHaveValue(text);
+    expect(prompts).toEqual([]);
+    blocker.exec("ROLLBACK");
+    await page.reload();
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await expect(input).toHaveValue(text);
+    const second = receipt();
+    await input.press("Enter");
+    const accepted = await second;
+    expect(accepted.status()).toBe(202);
+    expect(accepted.request().postDataJSON().turnId).toBe(id);
+    await expect.poll(() => prompts).toEqual([text]);
+  } finally {
+    blocker.close();
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("the context picker refreshes its file candidates after checkout and fast-forward", async ({ page }) => {
+  const repo = mkdtempSync(join(tmpdir(), "cobun-webkit-checkout-"));
+  const cwd = join(repo, "app");
+  const git = (...args: string[]) =>
+    execFileSync("git", [
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ], { cwd: repo, stdio: "ignore" });
+  try {
+    git("init", "-b", "main");
+    mkdirSync(cwd);
+    writeFileSync(join(cwd, "first-candidate.ts"), "export {}");
+    git("add", "app");
+    git("commit", "-m", "first");
+    git("checkout", "-b", "other");
+    git("mv", "app/first-candidate.ts", "app/second-candidate.ts");
+    git("commit", "-m", "second");
+    git("checkout", "main");
+    const handle = await startCoBunWebUi({
+      cwd,
+      config: DEFAULT_CONFIG,
+      open: false,
+      port: 0,
+      workspaceMode: "task",
+      loop: { getSessionId: () => "sess_checkout-test-001" },
+    });
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.locator("#contextPickerButton").click();
+    const search = page.locator("#contextSearch");
+    const results = page.locator("#contextResults");
+    await search.fill("first");
+    await expect(results).toContainText("first-candidate.ts");
+    git("checkout", "other");
+    await search.fill("candidate");
+    await expect(results).toContainText("second-candidate.ts");
+    await expect(results).not.toContainText("first-candidate.ts");
+    git("checkout", "main");
+    await search.fill("first");
+    await expect(results).toContainText("first-candidate.ts");
+    git("merge", "--ff-only", "other");
+    await search.fill("second");
+    await expect(results).toContainText("second-candidate.ts");
+    await expect(results).not.toContainText("first-candidate.ts");
+  } finally {
+    await stopCoBunWebUi();
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

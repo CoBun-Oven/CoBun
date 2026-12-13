@@ -7,8 +7,7 @@ export function resolveWebUiPromptMode(
   prompt: string,
 ): { useMulti: boolean; error?: string } {
   const useMulti = executionMode === "multi"
-    || (executionMode === "default" && defaultMulti)
-    || worktreeIsolation;
+    || (executionMode === "default" && (defaultMulti || worktreeIsolation));
   if (!prompt) return { useMulti, error: "Prompt is empty." };
   if (useMulti && imageCount > 0)
     return {

@@ -48,7 +48,14 @@ describe("runs command", () => {
     });
     store.initialize();
     const run = store.createRun({ task: "Review the workspace", budgetUsd: 2 });
+    store.recordUsage(run.id, {
+      totalCostEstimate: 0.1,
+      totalInputTokens: 2,
+      totalOutputTokens: 1,
+      pendingCostEstimate: 0.2,
+    });
     store.addAgent(run.id, {
+      workspace: "main",
       role: "reviewer",
       task: "Check files",
       model: "deepseek-v4-pro",
@@ -59,6 +66,8 @@ describe("runs command", () => {
 
     expect(runRunsCommand("inspect", run.id, { cwd, json: true })).toBe(0);
     const output = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(output.pendingCostUsd).toBe(0.2);
+    expect(output.agents[0].workspace).toBe("main");
     expect(output.agents).toHaveLength(1);
     expect(output.owner).not.toHaveProperty("pid");
     expect(output.agents[0]).toMatchObject({

@@ -14,10 +14,21 @@ import {
 } from "@cobun-oven/shared";
 import { FileBackup, Checkpoint } from "../types.js";
 
+const contentDigest = z.string().regex(/^[a-f0-9]{64}$/);
+const FileWriteReceiptSchema = z.object({
+  beforeHash: contentDigest.nullable(),
+  afterHash: contentDigest,
+});
+
 const SafePathSegmentSchema = z
   .string()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 const CheckpointIdSchema = z.string().regex(/^cp_[a-f0-9]{32}$/);
+const PatchCheckpointSchema = z.object({
+  group: z.uuid(),
+  originalMode: z.number().int().min(0).max(0o777).optional(),
+  expectedMode: z.number().int().min(0).max(0o777).optional(),
+}).strict();
 const PersistedCheckpointMetadataSchema = z
   .object({
     id: CheckpointIdSchema,
@@ -25,6 +36,8 @@ const PersistedCheckpointMetadataSchema = z
     toolCallId: z.string().min(1).max(256),
     filePath: z.string().min(1).max(4096),
     exists: z.boolean(),
+    guarded: z.literal(true).optional(),
+    patch: PatchCheckpointSchema.optional(),
   })
   .strict();
 
@@ -156,17 +169,22 @@ export class CheckpointManager {
           128,
         );
         const expectedHash = afterState === undefined
-          ? undefined
+          ? (meta.guarded || meta.patch ? null : undefined)
+          : meta.patch && afterState === '"absent"'
+          ? "absent"
           : this.parseExpectedHash(afterState);
         loaded.push({
           id: meta.id,
           sessionId: this.sessionId,
           timestamp: meta.timestamp,
           toolCallId: meta.toolCallId,
+          patchGroup: meta.patch?.group,
           backups: [
             {
               path: meta.filePath,
               originalContent,
+              originalMode: meta.patch?.originalMode,
+              expectedMode: meta.patch?.expectedMode,
               ...(expectedHash !== undefined ? { expectedHash } : {}),
             },
           ],
@@ -214,6 +232,38 @@ export class CheckpointManager {
     filePath: string,
     guardRollback = false,
   ): Promise<Checkpoint> {
+    return this.captureFile(toolCallId, filePath, guardRollback);
+  }
+
+  /** Persist the preimage before a patch step and bind its receipt only after publication. */
+  public async preparePatchFile(
+    toolCallId: string,
+    group: string,
+    filePath: string,
+    before: { text: string; mode: number } | null,
+    after: { text: string; mode: number } | null,
+  ): Promise<{ confirm(): void; discard(): void }> {
+    const patch = PatchCheckpointSchema.parse({
+      group,
+      originalMode: before?.mode,
+      expectedMode: after?.mode,
+    });
+    const checkpoint = await this.captureFile(toolCallId, filePath, true, patch);
+    const discard = () => this.removeCheckpoint(checkpoint.id);
+    if (checkpoint.backups[0].originalContent !== (before?.text ?? null)) {
+      discard();
+      throw new Error(`File changed before the patch checkpoint: ${filePath}`);
+    }
+    const hash = after ? createHash("sha256").update(after.text).digest("hex") : "absent";
+    return { confirm: () => this.recordAfterHash(checkpoint, hash), discard };
+  }
+
+  private async captureFile(
+    toolCallId: string,
+    filePath: string,
+    guardRollback: boolean,
+    patch?: z.infer<typeof PatchCheckpointSchema>,
+  ): Promise<Checkpoint> {
     const validToolCallId = z.string().min(1).max(256).parse(toolCallId);
     const validFilePath = z.string().min(1).max(4096).parse(filePath);
     const safePath = resolveSafePath(this.cwd, validFilePath);
@@ -223,15 +273,18 @@ export class CheckpointManager {
       if (!stats.isFile() && !stats.isSymbolicLink()) {
         throw new Error(`Checkpoint target must be a file: ${validFilePath}`);
       }
-      originalContent = readBoundedRegularFile(safePath, CHECKPOINT_CONTENT_MAX_BYTES) ?? null;
-      if (originalContent === null) {
+      const bytes = readBoundedRegularFileBuffer(safePath, CHECKPOINT_CONTENT_MAX_BYTES);
+      if (bytes === undefined) {
         throw new Error(`Checkpoint target disappeared: ${validFilePath}`);
       }
+      originalContent = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     }
 
     const backup: FileBackup = {
       path: validFilePath,
       originalContent,
+      originalMode: patch?.originalMode,
+      expectedMode: patch?.expectedMode,
       ...(guardRollback ? { expectedHash: null } : {}),
     };
 
@@ -241,6 +294,7 @@ export class CheckpointManager {
       timestamp: new Date().toISOString(),
       toolCallId: validToolCallId,
       backups: [backup],
+      patchGroup: patch?.group,
     };
 
     const sessionDir = this.getSessionCheckpointDir();
@@ -275,6 +329,8 @@ export class CheckpointManager {
           toolCallId: validToolCallId,
           filePath: validFilePath,
           exists: originalContent !== null,
+          patch,
+          ...(guardRollback ? { guarded: true } : {}),
         }),
       );
       renameSync(stagingDir, checkpointDir);
@@ -295,12 +351,44 @@ export class CheckpointManager {
     return /^"[a-f0-9]{64}"$/.test(raw) ? raw.slice(1, -1) : null;
   }
 
+  /** Recheck the captured input after hooks and admission waits, just before an editor starts. */
+  public assertBeforeEdit(checkpoint: Checkpoint): void {
+    for (const backup of checkpoint.backups) {
+      const current = readBoundedRegularFileBuffer(
+        resolveSafePath(this.cwd, backup.path),
+        CHECKPOINT_CONTENT_MAX_BYTES,
+      );
+      const matches = backup.originalContent === null
+        ? current === undefined
+        : current?.equals(Buffer.from(backup.originalContent));
+      if (!matches)
+        throw new Error(
+          `The file changed since checkpoint capture: ${backup.path}. Re-read it before editing.`,
+        );
+    }
+  }
+
+  /** Bind rollback to the writer's input and output, even if another writer has since run. */
+  public recordWriteReceipt(checkpoint: Checkpoint, receipt: unknown): void {
+    const parsed = FileWriteReceiptSchema.parse(receipt);
+    const original = checkpoint.backups[0]?.originalContent;
+    const before = original == null ? null : createHash("sha256").update(original).digest("hex");
+    if (before !== parsed.beforeHash)
+      throw new Error(
+        "The file changed between checkpoint capture and editing. Automatic rollback is unavailable.",
+      );
+    this.recordAfterHash(checkpoint, parsed.afterHash);
+  }
+
   /** Record the exact bytes eligible for a guarded restore. */
   public recordAfterContent(checkpoint: Checkpoint, content: string | Buffer): void {
+    this.recordAfterHash(checkpoint, createHash("sha256").update(content).digest("hex"));
+  }
+
+  private recordAfterHash(checkpoint: Checkpoint, hash: string): void {
     const backup = checkpoint.backups[0];
     if (!backup || backup.expectedHash === undefined) return;
     if (!this.checkpoints.includes(checkpoint)) throw new Error("Checkpoint is no longer active.");
-    const hash = createHash("sha256").update(content).digest("hex");
     const marker = resolveSafePath(
       this.getSessionCheckpointDir(),
       join(checkpoint.id, "after.json"),
@@ -318,9 +406,6 @@ export class CheckpointManager {
     if (!CheckpointIdSchema.safeParse(checkpointId).success) {
       throw new Error(`Invalid checkpoint id: ${checkpointId}`);
     }
-    this.checkpoints = this.checkpoints.filter(
-      (checkpoint) => checkpoint.id !== checkpointId,
-    );
     const checkpointDir = resolveSafePath(
       this.getSessionCheckpointDir(),
       checkpointId,
@@ -328,5 +413,8 @@ export class CheckpointManager {
     if (existsSync(checkpointDir)) {
       rmSync(checkpointDir, { recursive: true, force: true });
     }
+    this.checkpoints = this.checkpoints.filter(
+      (checkpoint) => checkpoint.id !== checkpointId,
+    );
   }
 }

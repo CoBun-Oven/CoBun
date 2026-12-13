@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { canonicalizeJson, canonicalJsonStringify } from "@cobun-oven/shared";
 import type { ModelChatInput, CoBunToolDefinition } from "../types.js";
-import { zodToJsonSchema } from "../utils.js";
+import { zodToJsonSchema } from "./ToolSchema.js";
 
 const MAX_PROVIDER_TOOLS = 128;
 const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;

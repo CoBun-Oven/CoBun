@@ -1,53 +1,10 @@
-import { z } from "zod";
-import { AgentTaskAccessSchema, agentOwnershipScopesOverlap } from "./AgentOwnership.js";
-
-const AgentTaskGraphSchema = z
-  .array(
-    z.object({
-      id: z.string().min(1).max(128),
-      dependsOn: z.array(z.string().min(1).max(128)).max(64).prefault([]),
-      access: AgentTaskAccessSchema.optional(),
-    }),
-  )
-  .max(128)
-  .superRefine((tasks, context) => {
-    const ids = new Set<string>();
-    for (const [index, task] of tasks.entries()) {
-      if (ids.has(task.id)) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [index, "id"],
-          message: `Duplicate task id: ${task.id}`,
-        });
-      }
-      ids.add(task.id);
-    }
-    for (const [index, task] of tasks.entries()) {
-      for (const dependency of task.dependsOn) {
-        if (!ids.has(dependency)) {
-          context.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: [index, "dependsOn"],
-            message: `Unknown dependency: ${dependency}`,
-          });
-        }
-      }
-    }
-  });
-
-export interface AgentTaskAccess {
-  mode: "read" | "write";
-  /** Normalized logical ownership scopes. `*` conflicts with every scope. */
-  scopes: string[];
-}
-
-export interface AgentTask<T> {
-  id: string;
-  dependsOn?: string[];
-  timeoutMs?: number;
-  access?: AgentTaskAccess;
-  run(signal: AbortSignal): Promise<T>;
-}
+import {
+  compileTaskGraph,
+  conflicts,
+  type ScheduledTask,
+  type AgentTask,
+} from "./AgentTaskGraph.js";
+export type { AgentTask, AgentTaskAccess } from "./AgentTaskGraph.js";
 
 export type AgentTaskResult<T> =
   | { id: string; status: "completed"; value: T }
@@ -67,12 +24,18 @@ export interface AgentTaskSchedulerOptions {
  * parallel; independent read-only reviewers can fan out safely.
  */
 export class AgentTaskScheduler {
+  private readonly outstanding = new Set<Promise<unknown>>();
   private readonly controller = new AbortController();
   private readonly maxConcurrency: number;
   private readonly abortGraceMs: number;
   private state: "idle" | "running" | "finished" = "idle";
 
   public constructor(options: AgentTaskSchedulerOptions = {}) {
+    if (
+      !Number.isFinite(options.maxConcurrency ?? 2)
+      || !Number.isFinite(options.abortGraceMs ?? 5000)
+    )
+      throw Error("Invalid agent scheduler limits.");
     this.maxConcurrency = Math.max(
       1,
       Math.min(16, Math.floor(options.maxConcurrency ?? 2)),
@@ -93,28 +56,38 @@ export class AgentTaskScheduler {
     if (this.state !== "idle") {
       throw new Error("AgentTaskScheduler instances can only run once.");
     }
-    AgentTaskGraphSchema.parse(
-      tasks.map((task) => ({
-        id: task.id,
-        dependsOn: task.dependsOn ?? [],
-        access: task.access,
-      })),
-    );
+    const { plan, blocked } = compileTaskGraph(tasks);
     this.state = "running";
     try {
-      return await this.runGraph(tasks);
+      if (blocked.length)
+        return plan.map(({ id }) => ({
+          id,
+          status: "blocked",
+          error: Error("Task dependency cycle or deadlock: " + blocked.join(", ")),
+        }));
+      return await this.runGraph(plan);
     } finally {
       this.state = "finished";
     }
   }
 
+  /** A timeout can return before a non-cooperative runner releases its workspace. */
+  public get draining(): boolean {
+    return this.outstanding.size > 0;
+  }
+
+  /** Wait for real runner settlement before disposing resources it owns. */
+  public async drain(): Promise<void> {
+    await Promise.allSettled(this.outstanding);
+  }
+
   private async runGraph<T>(
-    tasks: AgentTask<T>[],
+    tasks: ScheduledTask<T>[],
   ): Promise<AgentTaskResult<T>[]> {
     const pending = new Map(tasks.map((task) => [task.id, task]));
     const running = new Map<
       string,
-      { task: AgentTask<T>; promise: Promise<AgentTaskResult<T>> }
+      { task: ScheduledTask<T>; promise: Promise<AgentTaskResult<T>> }
     >();
     const results = new Map<string, AgentTaskResult<T>>();
 
@@ -131,7 +104,7 @@ export class AgentTaskScheduler {
       }
 
       this.blockFailedDependents(pending, results);
-      let launched = false;
+
       for (const task of pending.values()) {
         if (running.size >= this.maxConcurrency) break;
         if (!dependenciesCompleted(task, results)) continue;
@@ -142,34 +115,14 @@ export class AgentTaskScheduler {
         }
         pending.delete(task.id);
         running.set(task.id, { task, promise: this.runTask(task) });
-        launched = true;
       }
 
-      if (running.size === 0) {
-        if (pending.size === 0) break;
-        const cycle = [...pending.keys()].join(", ");
-        for (const task of pending.values()) {
-          results.set(task.id, {
-            id: task.id,
-            status: "blocked",
-            error: new Error(`Task dependency cycle or deadlock: ${cycle}`),
-          });
-        }
-        pending.clear();
-        break;
-      }
-
-      if (
-        !launched
-        || running.size >= this.maxConcurrency
-        || pending.size === 0
-      ) {
-        const settled = await Promise.race(
-          [...running.values()].map(({ promise }) => promise),
-        );
-        running.delete(settled.id);
-        results.set(settled.id, settled);
-      }
+      if (running.size === 0) break;
+      const settled = await Promise.race(
+        [...running.values()].map(({ promise }) => promise),
+      );
+      running.delete(settled.id);
+      results.set(settled.id, settled);
     }
 
     return tasks.map((task) => {
@@ -180,7 +133,7 @@ export class AgentTaskScheduler {
   }
 
   private blockFailedDependents<T>(
-    pending: Map<string, AgentTask<T>>,
+    pending: Map<string, ScheduledTask<T>>,
     results: Map<string, AgentTaskResult<T>>,
   ): void {
     let changed = true;
@@ -203,7 +156,7 @@ export class AgentTaskScheduler {
     }
   }
 
-  private async runTask<T>(task: AgentTask<T>): Promise<AgentTaskResult<T>> {
+  private async runTask<T>(task: ScheduledTask<T>): Promise<AgentTaskResult<T>> {
     const taskController = new AbortController();
     const signal = AbortSignal.any([
       this.controller.signal,
@@ -242,7 +195,10 @@ export class AgentTaskScheduler {
       if (this.controller.signal.aborted) onAbort();
     });
     const runResult: Promise<AgentTaskResult<T>> = Promise.resolve()
-      .then(() => task.run(signal))
+      .then(() => {
+        signal.throwIfAborted();
+        return task.run(signal);
+      })
       .then<AgentTaskResult<T>>((value) => ({
         id: task.id,
         status: "completed",
@@ -255,6 +211,8 @@ export class AgentTaskScheduler {
           error: toError(error),
         };
       });
+    this.outstanding.add(runResult);
+    void runResult.then(() => this.outstanding.delete(runResult));
     try {
       const result = await Promise.race([
         runResult,
@@ -292,20 +250,11 @@ export class AgentTaskScheduler {
 }
 
 function dependenciesCompleted<T>(
-  task: AgentTask<T>,
+  task: ScheduledTask<T>,
   results: Map<string, AgentTaskResult<T>>,
 ): boolean {
   return (task.dependsOn ?? []).every(
     (dependency) => results.get(dependency)?.status === "completed",
-  );
-}
-
-function conflicts<T>(left: AgentTask<T>, right: AgentTask<T>): boolean {
-  const leftAccess = left.access ?? { mode: "read" as const, scopes: ["*"] };
-  const rightAccess = right.access ?? { mode: "read" as const, scopes: ["*"] };
-  if (leftAccess.mode === "read" && rightAccess.mode === "read") return false;
-  return leftAccess.scopes.some((leftScope) =>
-    rightAccess.scopes.some((rightScope) => agentOwnershipScopesOverlap(leftScope, rightScope))
   );
 }
 

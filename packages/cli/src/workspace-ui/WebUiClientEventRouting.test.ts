@@ -80,6 +80,22 @@ describe("browser SSE boundary", () => {
       expect(parseWebUiStreamEvent(JSON.stringify(event))).toEqual(event);
     }
   });
+  it("accepts older snapshots and validates the scope and projected tools in new snapshots", () => {
+    const turn = { id: "turn-a", sessionId: "session-a", text: "reply" };
+    const parse = (activeTurn: unknown) => parseWebUiStreamEvent(JSON.stringify({
+      kind: "replay_gap",
+      sessionId: "session-a",
+      snapshot: true,
+      activeTurn,
+    }));
+    expect(parse(turn)).not.toBeNull();
+    expect(parse({ ...turn, sessionId: "session-b" })).toBeNull();
+    expect(parse({ ...turn, text: "x".repeat(524289) })).toBeNull();
+    const tool = { toolCallId: "read", toolName: "read_file", status: "success" };
+    expect(parse({ ...turn, tools: [tool] })).not.toBeNull();
+    expect(parse({ ...turn, tools: [{ ...tool, status: "unknown" }] })).toBeNull();
+    expect(parse({ ...turn, tools: Array(65).fill(tool) })).toBeNull();
+  });
   it("rejects oversized frames before parsing", () => {
     expect(parseWebUiStreamEvent("x".repeat(8 * 1024 * 1024 + 1))).toBeNull();
   });

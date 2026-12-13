@@ -43,6 +43,8 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
   let paletteSelection = 0;
   let paletteReturnFocus = null;
   let navigationPalette = false;
+  const paletteFooter = elements.commandPalette.querySelector('.command-palette-footer');
+  const commandHint = paletteFooter.textContent;
   const commandSearchLabel = elements.commandSearch.placeholder;
   const commandDialogLabel = byId('commandPaletteTitle').textContent;
 
@@ -62,11 +64,36 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
     closeSlashCommands();
   }
 
+  function appendChatActions(actions, status) {
+    const session = status.session || {};
+    for (const item of session.recent || []) {
+      if (item.active && !navigationPalette) continue;
+      actions.push({
+        navigation: 'chat', current: item.active, icon: '○',
+        label: item.title || copy.untitledTask,
+        detail: navigationPalette
+          ? [item.active ? stageCopy('Current chat', '当前聊天', '目前對話') : '', item.model, relativeSessionTime(item.updatedAt)].filter(Boolean).join(' · ')
+          : copy.recentSession + ' · ' + workspaceName(status.workspace),
+        keywords: 'session recent history ' + item.id + ' ' + (item.model || ''),
+        idle: true,
+        run: () => item.active ? focusMessageComposer() : updateSession({ action: 'resume', sessionId: item.id }),
+      });
+    }
+  }
+
   function buildPaletteActions() {
+    if (document.body.dataset.mode === 'chat') {
+      const chats = [];
+      appendChatActions(chats, state.status || {});
+      return chats;
+    }
     const menuShortcut = (key) => appleKeyboard && document.body.dataset.desktop === 'true' ? '⌘' + key : controlShortcut(key);
+    const snapshot = state.status;
     const actions = [
-      { icon: '+', label: language !== 'en' ? chinese('新建任务', '新增任務') : 'New task', detail: menuShortcut('N'), keywords: 'new session task', idle: true, run: () => updateSession({ action: 'new' }) },
+      { icon: '+', label: language !== 'en' ? chinese('新建任务', '新增任務') : 'New task', detail: menuShortcut('N'), keywords: 'new session task', idle: true, run: () => requestNewTask() },
+      ...(document.body.dataset.mode === 'task' ? [{ icon: 'Ⅱ', label: stageCopy('Pause after first writer stage', '首阶段后暂停并行改进', '首階段後暫停平行改進'), detail: elements.parallelImproveButton.dataset.taskLabel, keywords: 'pause stage team 分阶段', idle: true, run: () => startTaskAction({ dataset: { taskAction: 'parallel-staged', taskLabel: elements.parallelImproveButton.dataset.taskLabel } }) }] : []),
       { icon: '⑂', label: language !== 'en' ? chinese('分支当前会话', '分支目前工作階段') : 'Fork conversation', detail: '/fork', keywords: 'fork branch session copy duplicate 分支', idle: true, run: () => updateSession({ action: 'fork' }) },
+      ...(snapshot?.context?.revision ? [{ icon: '↘', label: stageCopy('Compact conversation locally', '本地压缩会话', '本機壓縮對話'), detail: stageCopy('No model call', '无需调用模型', '無需呼叫模型'), keywords: 'compact history context 压缩 上下文 壓縮', idle: true, run: () => maintainRuntime(snapshot) }] : []),
       { icon: '↓', label: language !== 'en' ? chinese('导出 Markdown 对话记录', '匯出 Markdown 對話記錄') : 'Export Markdown transcript', detail: '/export', keywords: 'export markdown save transcript 导出 匯出', run: exportConversationMarkdown },
       { icon: '▣', label: language !== 'en' ? chinese('添加或创建项目', '加入或建立專案') : 'Add or create project', detail: language !== 'en' ? chinese('选择项目文件夹', '選擇專案資料夾') : 'Choose a project folder', keywords: 'add new open create project workspace folder', idle: true, run: openProjectDialog },
       { icon: '›', label: copy.focusComposer, detail: language !== 'en' ? chinese('发送消息', '傳送訊息') : 'Message CoBun', keywords: 'focus prompt message composer', run: focusMessageComposer },
@@ -127,25 +154,12 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
     const status = state.status || {};
     for (const button of elements.projectList.querySelectorAll('[data-project-path]')) {
       actions.push({
-        navigation: 'project', icon: '▱', label: button.querySelector('strong').textContent, detail: button.title,
+        navigation: 'project', icon: '▱', label: button.querySelector('strong').textContent, detail: button.dataset.projectPath,
         keywords: 'project workspace folder 项目 專案 ' + button.dataset.projectPath,
         idle: true, run: () => button.click(),
       });
     }
-    const session = status.session || {};
-    for (const item of session.recent || []) {
-      if (item.active && !navigationPalette) continue;
-      actions.push({
-        navigation: 'chat', current: item.active, icon: '○',
-        label: item.title || copy.untitledTask,
-        detail: navigationPalette
-          ? [item.active ? stageCopy('Current chat', '当前聊天', '目前對話') : '', item.model, relativeSessionTime(item.updatedAt)].filter(Boolean).join(' · ')
-          : copy.recentSession + ' · ' + workspaceName(status.workspace),
-        keywords: 'session recent history ' + item.id + ' ' + (item.model || ''),
-        idle: true,
-        run: () => item.active ? focusMessageComposer() : updateSession({ action: 'resume', sessionId: item.id }),
-      });
-    }
+    appendChatActions(actions, status);
     for (const model of status.modelOptions || []) {
       if (model.id === status.activeModel) continue;
       actions.push({
@@ -187,6 +201,7 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
         heading.className = 'navigation-results-heading';
         heading.id = 'navigation-' + groupKind;
         heading.textContent = groupKind === 'project' ? stageCopy('Projects', '项目', '專案')
+          : document.body.dataset.mode === 'chat' ? stageCopy('Recent chats', '最近对话', '最近對話')
           : stageCopy('Chats', '聊天', '對話') + ' · ' + workspaceName(state.status?.workspace);
         container.setAttribute('aria-labelledby', heading.id);
         container.append(heading);
@@ -241,10 +256,14 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
 
   function openCommandPalette(mode, trigger) {
     if (!elements.commandPalette.hidden) return;
-    navigationPalette = mode === 'navigation';
-    const label = navigationPalette ? byId('findConversation').title : commandSearchLabel;
+    const chat = document.body.dataset.mode === 'chat';
+    navigationPalette = chat || mode === 'navigation';
+    const label = navigationPalette ? byId('findConversation').getAttribute('aria-label') : commandSearchLabel;
     elements.commandPalette.classList.toggle('is-navigation', navigationPalette);
-    elements.commandEmpty.textContent = navigationPalette ? stageCopy('No matching projects or chats', '没有匹配的项目或聊天', '沒有相符的專案或對話') : elements.commandEmpty.dataset.default;
+    elements.commandEmpty.textContent = chat ? copy.noMatchingChats : navigationPalette ? stageCopy('No matching projects or chats', '没有匹配的项目或聊天', '沒有相符的專案或對話') : elements.commandEmpty.dataset.default;
+    paletteFooter.textContent = chat
+      ? stageCopy('↑↓ Select · Enter to open · Esc to close', '↑↓ 选择 · Enter 打开 · Esc 关闭', '↑↓ 選擇 · Enter 開啟 · Esc 關閉')
+      : commandHint;
     elements.commandSearch.placeholder = label;
     elements.commandSearch.setAttribute('aria-label', label);
     byId('commandPaletteTitle').textContent = navigationPalette ? label : commandDialogLabel;

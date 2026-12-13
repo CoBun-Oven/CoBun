@@ -71,3 +71,31 @@ describe("handleShellCommand", () => {
     expect(tui.syncFromLoop).toHaveBeenCalledOnce();
   });
 });
+
+it.each(["disabled", "revoked", "prompt error"] as const)(
+  "restores the terminal without running a %s shell command",
+  async scenario => {
+    const config = createConfig("normal");
+    const tui = createTui();
+    const execute = vi.fn(async () => ({ status: 0 }));
+    const askApproval = vi.fn(async () => {
+      if (scenario === "prompt error") throw Error("closed");
+      config.permissions.mode = "plan";
+      return true;
+    });
+    config.tools.bash.enabled = scenario !== "disabled";
+    await handleShellCommand("/run echo test", {
+      config,
+      cwd: process.cwd(),
+      loop: {},
+      tui,
+      useFullscreenTui: true,
+      execute,
+      prompt: { askApproval, askText: async () => "" },
+      writeLine: vi.fn(),
+    });
+    expect(askApproval).toHaveBeenCalledTimes(scenario === "disabled" ? 0 : 1);
+    expect(execute).not.toHaveBeenCalled();
+    expect(tui.start).toHaveBeenCalledOnce();
+  },
+);

@@ -20,4 +20,5 @@ export type {
   WebUiSessionAction,
   WebUiSettingsPatch,
   WebUiTaskAction,
+  WebUiTurnResult,
 } from "./WebUiContracts.js";

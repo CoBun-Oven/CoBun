@@ -1,3 +1,4 @@
+import { workspaceDeadline } from "../verification/WorkspaceDeadline.js";
 import { createHash } from "crypto";
 import { createReadStream } from "fs";
 import { lstat, readlink } from "fs/promises";
@@ -28,8 +29,19 @@ export async function captureWorkspaceMutationSnapshot(
   cwd: string,
   options: { signal?: AbortSignal; timeoutMs?: number; ignoreCoBunState?: boolean } = {},
 ): Promise<WorkspaceMutationSnapshot | undefined> {
-  const deadline = AbortSignal.timeout(options.timeoutMs ?? 120_000);
-  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const deadline = workspaceDeadline(options.signal, options.timeoutMs);
+  try {
+    return await captureGitState(cwd, deadline.signal, options.ignoreCoBunState);
+  } finally {
+    deadline.dispose();
+  }
+}
+
+async function captureGitState(
+  cwd: string,
+  signal: AbortSignal,
+  ignoreCoBunState = false,
+): Promise<WorkspaceMutationSnapshot | undefined> {
   const workTree = await readGitOutput(cwd, [
     "rev-parse",
     "--is-inside-work-tree",
@@ -38,7 +50,7 @@ export async function captureWorkspaceMutationSnapshot(
   const workTreeInfo = workTree?.toString("utf8");
   if (!workTreeInfo?.startsWith("true\n")) return undefined;
   const prefix = workTreeInfo.slice("true\n".length, -1);
-  const pathspec = options.ignoreCoBunState ? ["--", ".", ":(exclude).cobun"] : ["--", "."];
+  const pathspec = ignoreCoBunState ? ["--", ".", ":(exclude).cobun"] : ["--", "."];
 
   const [trackedFingerprint, statusOutput, indexOutput] = await Promise.all([
     hashCompleteTrackedDiff(cwd, pathspec, signal),

@@ -1,12 +1,23 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 
 import { describe, expect, it } from "./support.mjs";
 
 import { workspaceAliases } from "./workspace.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+
+it("isolates the test home and shadows native credential helpers without invoking them", () => {
+  const root = dirname(tmpdir());
+  expect(homedir()).toBe(join(root, "home"));
+  if (process.platform === "win32") return;
+  const bin = process.env.PATH.split(delimiter)[0];
+  expect(bin).toBe(join(root, "bin"));
+  expect(readFileSync(join(bin, "security"), "utf8")).toBe("#!/bin/sh\nexit 44\n");
+  expect(readFileSync(join(bin, "secret-tool"), "utf8")).toBe("#!/bin/sh\nexit 1\n");
+});
 
 describe("native test workspace aliases", () => {
   it("maps every workspace package to an existing source entry", () => {

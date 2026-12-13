@@ -28,9 +28,9 @@ export function parseJsonObjectToolArguments(
 
 export function validateJsonObjectToolArguments(argumentsText: string): void {
   parseJsonObjectToolArguments(argumentsText, {
-    oversized: "DeepSeek returned oversized JSON tool arguments.",
-    malformed: "DeepSeek returned malformed JSON tool arguments.",
-    invalid: "DeepSeek tool arguments must be a JSON object.",
+    oversized: "Provider returned oversized JSON tool arguments.",
+    malformed: "Provider returned malformed JSON tool arguments.",
+    invalid: "Provider tool arguments must be a JSON object.",
   });
 }
 

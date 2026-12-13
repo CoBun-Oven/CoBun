@@ -1,4 +1,8 @@
-import type { ProviderFormPreset } from "../workspace-protocol/ProviderAuth.js";
+import {
+  hasFixedProviderUrl,
+  type ProviderAuthPreset,
+  type ProviderFormPreset,
+} from "../workspace-protocol/ProviderAuth.js";
 import { renderCoBunMark } from "./WebUiBrand.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import type { WebUiCopy, WebUiLanguage } from "./WebUiCopy.js";
@@ -51,7 +55,14 @@ export function renderWebUiSettings(
     settingsAbout: t("Shortcuts & About", "快捷键与关于", "快速鍵與關於"),
   };
 
-  const row = (title: string, description: string, control: string) => `<div class="settings-row">
+  const modeText = (chat: string, task: string) =>
+    `<span class="chat-label">${chat}</span><span class="task-label">${task}</span>`;
+  const row = (
+    title: string,
+    description: string,
+    control: string,
+    taskOnly = false,
+  ) => `<div class="settings-row${taskOnly ? " task-label" : ""}">
       <div class="settings-row-info">
         <h3 class="settings-row-title">${title}</h3>${
           description ? `<p class="settings-row-desc">${description}</p>` : ""
@@ -136,7 +147,10 @@ export function renderWebUiSettings(
     t("Language & Interaction", "语言与交互", "語言與互動"),
     row(
       copy.language,
-      copy.languageDescription,
+      modeText(
+        t("Choose the interface language", "选择界面显示语言", "選擇介面顯示語言"),
+        copy.languageDescription,
+      ),
       `<div class="settings-segmented segmented language-options" id="languageOptions" role="group" aria-label="${copy.language}">
         <button type="button" data-language-value="zh" aria-pressed="false">${copy.languageSimplified}</button>
         <button type="button" data-language-value="zh-TW" aria-pressed="false">${copy.languageTraditional}</button>
@@ -144,10 +158,17 @@ export function renderWebUiSettings(
       </div>`,
     ) + row(
       t("Default startup view", "默认启动视图", "預設啟動檢視"),
-      t(
-        "Choose which view opens when starting the local workspace.",
-        "选择打开本地工作区时显示的视图",
-        "選擇開啟本機工作區時顯示的檢視",
+      modeText(
+        t(
+          "Choose what opens when CoBun starts",
+          "选择启动 CoBun 时打开的视图",
+          "選擇啟動 CoBun 時開啟的檢視",
+        ),
+        t(
+          "Choose which view opens when starting the local workspace.",
+          "选择打开本地工作区时显示的视图",
+          "選擇開啟本機工作區時顯示的檢視",
+        ),
       ),
       `<div class="settings-segmented segmented" id="startupOptions" role="group" aria-label="${
         t("Default startup view", "默认启动视图", "預設啟動檢視")
@@ -157,10 +178,13 @@ export function renderWebUiSettings(
       </div>`,
     ) + row(
       t("3D specimen entrance", "标本盒 3D 入场动效", "標本盒 3D 進場動效"),
-      t(
-        "Animate the six boxes when the empty Chat view opens.",
-        "切入 Chat 空状态时播放立体翻倒与接力动效",
-        "切入 Chat 空白檢視時播放立體翻倒與接力動效",
+      modeText(
+        t("Animate the boxes in new chats", "新建对话时播放入场动画", "新增對話時播放進場動畫"),
+        t(
+          "Animate the six boxes when the empty Chat view opens.",
+          "切入 Chat 空状态时播放立体翻倒与接力动效",
+          "切入 Chat 空白檢視時播放立體翻倒與接力動效",
+        ),
       ),
       toggle(
         "settingsSpecimenMotion",
@@ -169,138 +193,327 @@ export function renderWebUiSettings(
     ),
   ) + updates;
 
+  const providerChoice = (
+    id: ProviderAuthPreset,
+    name: string,
+    url = "",
+    needsKey = true,
+    title = name,
+  ) => `<button type="button" class="${
+    id.startsWith("custom-") ? "provider-auth-add-btn" : "provider-choice"
+  }" data-preset="${id}" data-title="${escapeMarkup(title)}"
+      data-base-url="${escapeMarkup(url)}" data-fixed-url="${
+        hasFixedProviderUrl(id)
+      }" data-needs-key="${needsKey}"
+      aria-haspopup="dialog" aria-controls="providerEditor">
+      <span>${escapeMarkup(name)}</span>
+      ${url ? "<small></small>" : ""}
+    </button>`;
+
+  const revealLabels = `data-show="${t("Show", "显示", "顯示")}" data-hide="${
+    t("Hide", "隐藏", "隱藏")
+  }"`;
+
   const apiKeysCard = `<section class="provider-auth-section" id="providerAuthSection"
-    data-add="${t("Add API", "添加 API", "新增 API")}"
-    data-connect="${t("Connect", "连接", "連線")}"
+    data-balance="${t("Balance", "余额", "餘額")}"
+    data-refresh-balance="${
+      t("Refresh Hearth balance", "刷新 Hearth 余额", "重新整理 Hearth 餘額")
+    }"
+    data-pairing="${t("Pairing code {code}", "配对码 {code}", "配對碼 {code}")}"
+    data-oauth-cancel="${t("Cancel", "取消", "取消")}"
+    data-oauth-success="${
+      t(
+        "{name} connected. Pick a model and start chatting",
+        "已连接 {name}，选个模型，趁热开聊吧",
+        "已連接 {name}，選個模型，趁熱開聊吧",
+      )
+    }"
+    data-oauth-error="${
+      t("Could not connect. Try again.", "连接失败，请重试。", "連接失敗，請重試。")
+    }"
+    data-sign-in="${t("Sign in", "登录", "登入")}"
+    data-signing-in="${t("Signing in…", "登录中…", "登入中…")}"
+    data-signed-in="${t("Signed in to Hearth", "已登录 Hearth", "已登入 Hearth")}"
+    data-sign-out="${t("Sign out", "退出登录", "登出")}"
+    data-sign-out-region="${t("Sign out of {region}", "退出{region}", "登出{region}")}"
+    data-confirm-out="${t("Confirm sign out", "确认退出", "確認登出")}"
+    data-signed-out="${t("Signed out on this device", "已退出本机登录", "已登出此裝置")}"
     data-edit="${t("Edit", "编辑", "編輯")}"
-    data-use="${t("Use", "使用", "使用")}"
-    data-active="${t("Active", "当前", "目前")}"
-    data-saved="${t("Key saved", "已保存", "已儲存")}"
-    data-env="${t("Env", "环境变量", "環境變數")}"
-    data-local="${t("Local", "本地", "本機")}"
-    data-missing="${t("No key", "未配置", "未設定")}"
     data-delete="${t("Delete", "删除", "刪除")}"
     data-confirm-delete="${t("Confirm delete", "确认删除", "確認刪除")}"
     data-saving="${t("Saving…", "保存中…", "儲存中…")}"
     data-save="${t("Save", "保存", "儲存")}"
-    data-key-placeholder="${t("Paste API key", "粘贴 API Key", "貼上 API Key")}"
+    data-key-label="${t("API key", "API 密钥", "API 金鑰")}"
     data-key-keep="${
-      t("Leave blank to keep saved key", "留空则保留已保存密钥", "留空則保留已儲存金鑰")
+      t("API key (leave blank to keep)", "API 密钥（留空保留原密钥）", "API 金鑰（留空保留原金鑰）")
     }"
-    data-empty="${t("No API keys added yet.", "尚未添加 API。", "尚未新增 API。")}"
-    data-invalid-url="${
-      t("Enter a valid API URL.", "请输入有效的接口地址。", "請輸入有效的介面位址。")
+    data-key-placeholder="${
+      t("Paste your {name} API key", "粘贴 {name} API 密钥", "貼上 {name} API 金鑰")
     }"
-    data-missing-key="${t("Enter an API key.", "请输入 API Key。", "請輸入 API Key。")}"
+    data-custom-key="${t("Paste your API key", "粘贴 API 密钥", "貼上 API 金鑰")}"
     data-save-error="${t("Could not save provider.", "保存失败，请重试。", "儲存失敗，請重試。")}"
     data-models-unit="${t("models", "个模型", "個模型")}"
     data-saved-toast="${t("API key saved", "API 已保存", "API 已儲存")}"
-    data-activated-toast="${t("Switched provider", "已切换服务商", "已切換服務商")}"
     data-deleted-toast="${t("Credential removed", "已移除凭据", "已移除憑證")}">
     <div class="provider-auth-header">
+      <h3 class="settings-group-label">${t("Hearth account", "Hearth 账户", "Hearth 帳戶")}</h3>
+      <button class="provider-auth-add-btn" id="hearthSignIn" type="button" aria-haspopup="dialog" aria-controls="hearthDialog">${
+        t("Sign in to Hearth", "登录 Hearth", "登入 Hearth")
+      }</button>
+    </div>
+    <div class="settings-card provider-auth-card" id="hearthAccountList" hidden></div>
+    <div class="provider-auth-header">
+      <h3 class="settings-group-label">${t("OAuth", "OAuth 授权", "OAuth 授權")}</h3>
+      <span id="oauthPending" role="status" hidden>${
+        t("Continue in browser…", "请在浏览器中授权…", "請在瀏覽器中授權…")
+      }</span>
+      <button class="provider-auth-add-btn" id="oauthConnect" type="button" aria-haspopup="dialog" aria-controls="oauthPicker">${
+        renderUiIcon("add")
+      }<span>${t("Add OAuth", "添加 OAuth", "新增 OAuth")}</span></button>
+    </div>
+    <div class="settings-card provider-auth-card" id="oauthAccountList" hidden></div>
+    <dialog class="auth-dialog" id="oauthPicker" aria-labelledby="oauthPickerTitle">
+      <div class="provider-picker-content">
+        <div class="auth-heading">
+          <h3 id="oauthPickerTitle">${t("Add OAuth", "添加 OAuth", "新增 OAuth")}</h3>
+          <button class="icon-button" id="oauthPickerClose" type="button" aria-label="${copy.close}">${
+            renderUiIcon("close")
+          }</button>
+        </div>
+        <div class="provider-choices">
+          <button type="button" class="provider-choice" data-oauth="chatgpt">ChatGPT</button>
+          <div class="provider-choice-group oauth-regions" role="group" aria-label="MiniMax">
+            <span>MiniMax</span>
+            <button type="button" class="provider-auth-add-btn" data-oauth="minimax-cn">${
+              t("China", "中国区", "中國區")
+            }</button>
+            <button type="button" class="provider-auth-add-btn" data-oauth="minimax">${
+              t("Global", "国际区", "國際區")
+            }</button>
+          </div>
+          <button type="button" class="provider-choice" data-oauth="huggingface">Hugging Face</button>
+          <button type="button" class="provider-choice" data-oauth="openrouter">OpenRouter</button>
+        </div>
+      </div>
+    </dialog>
+    <div class="provider-auth-header">
       <h3 class="settings-group-label">${t("API Keys", "API 密钥", "API 金鑰")}</h3>
-      <button class="provider-auth-add-btn" id="providerAuthAddBtn" type="button">${
+      <button class="provider-auth-add-btn" id="providerAuthAddBtn" type="button" aria-haspopup="dialog" aria-controls="providerPicker">${
         renderUiIcon("add")
       }<span>${t("Add API", "添加 API", "新增 API")}</span></button>
     </div>
-    <div class="settings-card provider-auth-card">
-      <div class="provider-auth-list" id="providerAuthList"></div>
-      <form class="provider-auth-form" id="providerAuthForm" novalidate hidden>
-        <div class="provider-auth-grid">
-          <label class="provider-auth-field">
-            <span>${t("Provider", "服务商", "服務商")}</span>
-            <select class="field-control" id="providerAuthPreset">
-              ${
-                providerPresets.map((preset) =>
-                  `<option value="${preset.id}" data-base-url="${
-                    escapeMarkup(preset.baseUrl)
-                  }" data-needs-key="${preset.requiresApiKey}">${
-                    escapeMarkup(preset.name)
-                  }</option>`
-                ).join("")
-              }
-              <option value="custom-openai" data-custom="true" data-needs-key="true">${
-                t("Custom (OpenAI-compatible)", "自定义（OpenAI 兼容）", "自訂（OpenAI 相容）")
-              }</option>
-              <option value="custom-anthropic" data-custom="true" data-needs-key="true">${
-                t(
-                  "Custom (Anthropic-compatible)",
-                  "自定义（Anthropic 兼容）",
-                  "自訂（Anthropic 相容）",
-                )
-              }</option>
-            </select>
-          </label>
-          <label class="provider-auth-field" id="providerAuthNameField" hidden>
-            <span>${t("Name", "名称", "名稱")}</span>
-            <input class="field-control" id="providerAuthName" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="OpenRouter" />
-          </label>
-          <label class="provider-auth-field">
-            <span>${t("Base URL", "接口地址", "介面位址")}</span>
-            <input class="field-control" id="providerAuthBaseUrl" type="url" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com" required />
-          </label>
-          <label class="provider-auth-field" id="providerAuthKeyField">
-            <span>API Key</span>
-            <span class="provider-auth-key-wrap">
-              <input class="field-control" id="providerAuthKey" type="password" maxlength="16384" autocomplete="off" spellcheck="false" placeholder="${
-                t("Paste API key", "粘贴 API Key", "貼上 API Key")
-              }" />
-              <button class="provider-auth-eye" id="providerAuthKeyToggle" type="button" aria-label="${
-                t("Show or hide API key", "显示或隐藏密钥", "顯示或隱藏金鑰")
-              }" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.6"/></svg></button>
-            </span>
-          </label>
+    <dialog class="auth-dialog" id="oauthWelcome" aria-labelledby="oauthWelcomeTitle" aria-describedby="oauthPlanNote">
+      <form method="dialog">
+        <div class="auth-heading"><h3 id="oauthWelcomeTitle">${
+          t("ChatGPT connected", "已连接 ChatGPT", "已連接 ChatGPT")
+        }</h3></div>
+        <p id="oauthPlanNote">${
+          t(
+            "Choose a ChatGPT model to use your plan. You can manage usage in ChatGPT settings. Your default model is unchanged.",
+            "选择 ChatGPT 下的模型会使用你的套餐额度。用量可在 ChatGPT 设置中管理。默认模型保持不变。",
+            "選擇 ChatGPT 下的模型會使用你的方案額度。用量可在 ChatGPT 設定中管理。預設模型保持不變。",
+          )
+        }</p>
+        <button class="primary-button" type="submit" autofocus>${
+          t("Got it", "知道了", "知道了")
+        }</button>
+      </form>
+    </dialog>
+    <dialog class="auth-dialog" id="hearthDialog" aria-labelledby="hearthTitle" aria-describedby="hearthNote">
+      <form id="hearthForm">
+        <div class="auth-heading">
+          <h3 id="hearthTitle">${t("Sign in to Hearth", "登录 Hearth", "登入 Hearth")}</h3>
+          <button type="button" class="icon-button" id="hearthClose" aria-label="${copy.close}">${
+            renderUiIcon("close")
+          }</button>
         </div>
-        <p class="provider-auth-feedback" id="providerAuthFeedback" role="alert" hidden></p>
-        <div class="provider-auth-form-footer">
-          <label class="provider-auth-check"><input id="providerAuthActivate" type="checkbox" checked /><span>${
-            t("Set as active", "设为当前默认", "設為目前預設")
-          }</span></label>
-          <div class="provider-auth-form-actions">
-            <button class="text-button" id="providerAuthCancel" type="button">${copy.cancel}</button>
-            <button class="primary-button" id="providerAuthSave" type="submit">${
-              t("Save", "保存", "儲存")
-            }</button>
+        <div class="auth-credentials">
+          <div class="auth-field">
+            <label for="hearthContact">${
+              t("Email or phone", "邮箱或手机号", "電郵或手機號碼")
+            }</label>
+            <input id="hearthContact" type="text" placeholder=" " maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+          </div>
+          <div class="auth-field">
+            <label for="hearthPassword">${t("Password", "密码", "密碼")}</label>
+            <input id="hearthPassword" type="password" placeholder=" " maxlength="128" autocomplete="current-password" autocapitalize="none" spellcheck="false" required />
+            <button type="button" id="hearthReveal" aria-controls="hearthPassword"
+              ${revealLabels}
+              data-show-label="${t("Show password", "显示密码", "顯示密碼")}" data-hide-label="${
+                t("Hide password", "隐藏密码", "隱藏密碼")
+              }"></button>
           </div>
         </div>
+        <p id="hearthNote">${
+          t(
+            "Uses your Hearth balance. CoBun does not save your password.",
+            "使用 Hearth 账户余额。CoBun 不保存密码。",
+            "使用 Hearth 帳戶餘額。CoBun 不儲存密碼。",
+          )
+        }</p>
+        <p class="provider-auth-feedback" id="hearthFeedback" role="alert" hidden></p>
+        <label class="provider-auth-check"><input id="hearthActivate" type="checkbox" checked /><span>${
+          t("Set as default provider", "设为默认服务商", "設為預設服務商")
+        }</span></label>
+        <button class="primary-button" id="hearthSubmit" type="submit" disabled>${
+          t("Sign in", "登录", "登入")
+        }</button>
       </form>
-    </div>
+    </dialog>
+    <div class="settings-card provider-auth-card provider-auth-list" id="providerAuthList" hidden></div>
+    <dialog class="auth-dialog" id="providerPicker" aria-labelledby="providerPickerTitle">
+      <div class="provider-picker-content">
+        <div class="auth-heading">
+          <h3 id="providerPickerTitle">${t("Add API", "添加 API", "新增 API")}</h3>
+          <button class="icon-button" id="providerPickerClose" type="button" aria-label="${copy.close}">${
+            renderUiIcon("close")
+          }</button>
+        </div>
+        <div class="provider-choices" id="providerBuiltinChoices">
+          ${
+            providerPresets.map(preset =>
+              providerChoice(preset.id, preset.name, preset.baseUrl, preset.requiresApiKey)
+            ).join("")
+          }
+        </div>
+        <div class="provider-choices">
+          <div class="provider-choice-group" role="group" aria-labelledby="customProviderLabel">
+            <span id="customProviderLabel">${t("Custom", "自定义", "自訂")}</span>
+            ${
+              providerChoice(
+                "custom-openai",
+                "OpenAI",
+                "",
+                true,
+                t("OpenAI-compatible", "OpenAI 兼容接口", "OpenAI 相容介面"),
+              )
+            }
+            ${
+              providerChoice(
+                "custom-anthropic",
+                "Anthropic",
+                "",
+                true,
+                t("Anthropic-compatible", "Anthropic 兼容接口", "Anthropic 相容介面"),
+              )
+            }
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="auth-dialog" id="providerEditor" aria-labelledby="providerEditorTitle">
+      <form id="providerAuthForm">
+        <div class="auth-heading">
+          <button class="icon-button" type="button" id="providerAuthBack" aria-label="${
+            t("Back to providers", "返回服务商列表", "返回服務商清單")
+          }">${t("Back", "返回", "返回")}</button>
+          <h3 id="providerEditorTitle"></h3>
+          <button class="icon-button" type="button" id="providerAuthCancel" aria-label="${copy.close}">${
+            renderUiIcon("close")
+          }</button>
+        </div>
+        <div class="auth-credentials">
+          <div class="auth-field" id="providerAuthNameField" hidden>
+            <label for="providerAuthName">${t("Name", "名称", "名稱")}</label>
+            <input id="providerAuthName" aria-errormessage="providerNameError" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder=" " />
+          </div>
+          <p class="provider-auth-feedback" id="providerNameError" role="alert" hidden>${
+            t(
+              "This name is already in use. Choose another name.",
+              "此名称已被使用，请换一个名称。",
+              "此名稱已被使用，請換一個名稱。",
+            )
+          }</p>
+          <div class="auth-field">
+            <label id="providerAuthBaseUrlLabel" for="providerAuthBaseUrl">${
+              t("Base URL", "接口地址", "介面位址")
+            }</label>
+            <input id="providerAuthBaseUrl" aria-labelledby="providerAuthBaseUrlLabel" type="url" maxlength="4096" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " required />
+          </div>
+          <div class="auth-field" id="providerAuthKeyField">
+            <label for="providerAuthKey" id="providerAuthKeyLabel"></label>
+            <input id="providerAuthKey" type="password" maxlength="16384" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " />
+            <button id="providerAuthKeyToggle" type="button" aria-controls="providerAuthKey" ${revealLabels}
+              data-show-label="${t("Show API key", "显示 API 密钥", "顯示 API 金鑰")}"
+              data-hide-label="${t("Hide API key", "隐藏 API 密钥", "隱藏 API 金鑰")}"></button>
+          </div>
+          <div class="auth-field" id="providerAuthModelField" hidden>
+            <label for="providerAuthModel">${
+              t(
+                "Model ID (blank for auto-detection)",
+                "模型 ID（留空自动获取）",
+                "模型 ID（留空自動取得）",
+              )
+            }</label>
+            <input id="providerAuthModel" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " />
+          </div>
+        </div>
+        <p class="provider-auth-feedback" id="providerAuthFeedback" role="alert" hidden></p>
+        <label class="provider-auth-check"><input id="providerAuthActivate" type="checkbox" checked /><span>${
+          t("Set as default provider", "设为默认服务商", "設為預設服務商")
+        }</span></label>
+        <button class="primary-button" id="providerAuthSave" type="submit">${
+          t("Save", "保存", "儲存")
+        }</button>
+      </form>
+    </dialog>
   </section>`;
 
+  const modelSync = t("Synced with the composer", "与输入框的模型同步", "與輸入框的模型同步");
   const models = apiKeysCard + card(
-    t("Default profile", "默认主力配置", "預設主要設定"),
+    modeText(t("Model", "模型", "模型"), t("Models and agents", "模型与智能体", "模型與智慧體")),
     row(
-      t("Default chat and coding model", "默认对话与编程模型", "預設對話與程式設計模型"),
-      t(
-        "Updates the model shown in the composer.",
-        "同步更新输入框的模型选择器",
-        "同步更新輸入框的模型選擇器",
-      ),
-      `<select class="field-control settings-select" id="settingsModelSelect" aria-label="${copy.model}"></select>`,
+      t("Default model", "默认模型", "預設模型"),
+      modelSync,
+      `<span id="modelDisconnected" hidden data-connected="${modelSync}" data-hint="${
+        t(
+          "Switch models in the composer once connected",
+          "连接后可在输入框中切换",
+          "連接後可在輸入框中切換",
+        )
+      }">${t("Not connected", "尚未连接", "尚未連接")}</span>
+      <select class="field-control settings-select" id="settingsModelSelect" aria-label="${copy.model}"></select>`,
     )
       + row(
         copy.agentProfile,
         copy.agentProfileDescription,
         `<select class="field-control settings-select" id="settingsAgentProfileSelect" aria-label="${copy.agentProfile}"><option value="">${copy.agentProfileAutomatic}</option></select>`,
+        true,
       )
       + row(
         `<label for="customModel">${copy.customModel}</label>`,
         "",
         `<div class="inline-field settings-model-field">
-        <input id="customModel" type="text" maxlength="200" placeholder="deepseek-v4-pro" />
+        <input id="customModel" type="text" maxlength="200" placeholder="${
+          t("Enter model ID", "输入模型 ID", "輸入模型 ID")
+        }" />
         <button class="secondary-button" id="applyModel" type="button" disabled>${copy.apply}</button>
       </div>`,
       ),
   ) + card(
     t("Web Search", "联网搜索", "網路搜尋"),
-    row(copy.webSearch, copy.webSearchDescription, toggle("searchEnabled", copy.webSearch))
+    row(
+      modeText(t("Search the web", "允许联网搜索", "允許網路搜尋"), copy.webSearch),
+      modeText(
+        t("Find up-to-date information when needed", "需要时查询最新信息", "需要時查詢最新資訊"),
+        copy.webSearchDescription,
+      ),
+      toggle("searchEnabled", copy.webSearch),
+    )
       + `<div id="searchDependencies">${
         row(
           `<span id="searchProviderLabel">${copy.searchProvider}</span>`,
-          t(
-            "Uses the search configuration shared with the CLI.",
-            "与 CLI 共享搜索引擎配置",
-            "與 CLI 共用搜尋引擎設定",
+          modeText(
+            t(
+              "Choose how CoBun searches the web",
+              "选择联网搜索使用的服务",
+              "選擇網路搜尋使用的服務",
+            ),
+            t(
+              "Uses the search configuration shared with the CLI.",
+              "与 CLI 共享搜索引擎配置",
+              "與 CLI 共用搜尋引擎設定",
+            ),
           ),
           `<div class="select-control field-select-control settings-select-control" data-select-control>
         <select class="native-select-proxy" id="searchProvider" aria-labelledby="searchProviderLabel" tabindex="-1" aria-hidden="true" hidden>
@@ -474,15 +687,27 @@ export function renderWebUiSettings(
       </div>`,
   );
 
-  const shortcut = (label: string, key: string) =>
-    row(label, "", `<kbd class="settings-key" data-primary-key="${key}">Ctrl ${key}</kbd>`);
+  const shortcut = (label: string, key: string, taskOnly = false) =>
+    row(
+      label,
+      "",
+      `<kbd class="settings-key" data-primary-key="${key}">Ctrl ${key}</kbd>`,
+      taskOnly,
+    );
   const about = card(
     t("Global Shortcuts", "全局快捷键", "全域快速鍵"),
-    shortcut(t("Open Commands & Skills", "打开命令与 Skills 面板", "開啟命令與 Skills 面板"), "K")
+    shortcut(
+      modeText(
+        copy.searchChats,
+        t("Open Commands & Skills", "打开命令与 Skills 面板", "開啟命令與 Skills 面板"),
+      ),
+      "K",
+    )
       + shortcut(t("Toggle the left sidebar", "展开 / 折叠左侧导航栏", "展開／收合左側導覽列"), "B")
       + shortcut(
         t("Toggle the Task workbench", "展开 / 收起右侧工作台", "展開／收合右側工作臺"),
         "\\",
+        true,
       )
       + shortcut(t("Open preferences", "打开偏好设置", "開啟偏好設定"), ","),
   ) + card(
@@ -497,7 +722,7 @@ export function renderWebUiSettings(
         } 127.0.0.1</p></div>
       </div>${
         desktop
-          ? `<button class="settings-badge settings-badge-btn" id="aboutUpdateBadge" type="button" title="${
+          ? `<button class="settings-badge settings-badge-btn" id="aboutUpdateBadge" type="button" aria-description="${
             t("Open software update settings", "前往软件更新设置", "前往軟體更新設定")
           }" hidden>${t("Up to date", "已是最新", "已是最新")}</button>`
           : ""
@@ -532,7 +757,7 @@ export function renderWebUiSettings(
       <div class="settings-sheet" id="settingsPanel">
         <header class="inspector-header settings-head">
           <h2 id="settingsTitle">${titles.settingsGeneral}</h2>
-          <button class="icon-button" id="inspectorClose" type="button" aria-label="${copy.close}" title="${copy.close} (Esc)">${
+          <button class="icon-button" id="inspectorClose" type="button" aria-label="${copy.close}">${
             renderUiIcon("close")
           }</button>
         </header>
@@ -547,7 +772,11 @@ export function renderWebUiSettings(
               }" tabindex="${id === "settingsGeneral" ? 0 : -1}">
               <svg class="ui-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">${
                 paneIcons[id]
-              }</svg><span>${titles[id]}</span>
+              }</svg><span${
+                id === "settingsModels"
+                  ? ` data-chat-title="${t("Models & Search", "模型与搜索", "模型與搜尋")}"`
+                  : ""
+              }>${titles[id]}</span>
             </button>`).join("")
             }
           </nav>

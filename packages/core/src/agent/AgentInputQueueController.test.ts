@@ -41,6 +41,9 @@ describe("AgentInputQueueController", () => {
     expect(controller.remove(first.id)).toBe(true);
 
     expect(controller.list()).toEqual([]);
+    controller.enqueue("one more", { mode: "follow_up", source: "web" });
+    expect(controller.clear()).toBe(1);
+    expect(controller.clear()).toBe(0);
     const serializedEvents = JSON.stringify(
       emit.mock.calls.map(([type, payload]) => ({ type, payload })),
     );
@@ -53,6 +56,22 @@ describe("AgentInputQueueController", () => {
         toIndex: 0,
       }),
     );
+  });
+
+  it("retries a lost acknowledgement before selecting another instruction in the same live session", () => {
+    const sessions = createSessions();
+    const controller = new AgentInputQueueController(sessions);
+    const first = controller.enqueue("already in history", { mode: "follow_up", source: "web" });
+    const second = controller.enqueue("pending", { mode: "follow_up", source: "web" });
+    const ack = vi.spyOn(sessions, "acknowledgeAgentInputs").mockImplementationOnce(() => {
+      throw Error("busy");
+    });
+    expect(() => controller.acknowledge([first])).toThrow("busy");
+    expect(sessions.getAgentInputCount()).toBe(2);
+    expect(controller.list("first")).toEqual([second]);
+    expect(ack).toHaveBeenCalledTimes(2);
+    expect(controller.headers().map(item => item.id)).toEqual([second.id]);
+    expect(sessions.getAgentInputCount()).toBe(1);
   });
 
   it("drains only steering while preserving ordered follow-ups", () => {

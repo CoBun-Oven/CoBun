@@ -1,7 +1,11 @@
 import { describe, expect, it } from "../../../scripts/testing/support.mjs";
-import { daemonRequestError } from "./DaemonRequestError.js";
+import { DaemonStorageBusy, daemonRequestError } from "./DaemonRequestError.js";
 
 describe("daemon public errors", () => {
+  it("reports transition contention as a retryable service failure", () => {
+    expect(daemonRequestError(new DaemonStorageBusy()).status).toBe(503);
+  });
+
   it.each([
     ["not found /private/project", 404],
     ["already running with credential=hidden", 409],

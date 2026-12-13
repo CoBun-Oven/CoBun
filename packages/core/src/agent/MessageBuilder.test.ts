@@ -1,6 +1,8 @@
 import { describe, it, expect } from "../../../../scripts/testing/support.mjs";
 import {
   appendToolVisualObservation,
+  collectToolVisualAttachments,
+  type ToolVisualAttachment,
   formatVerificationDetail,
   isTaskInstructionMessage,
   isVolatileContextMessage,
@@ -383,6 +385,92 @@ describe("MessageBuilder prompt caching", () => {
     expect(repeated.messages).toEqual(updated.messages);
   });
 
+  it("appends explicit goal and plan clears without rewriting a sent turn", () => {
+    const state = createInitialState("session-state-clear", "Continue the current task");
+    const user = MessageBuilder.userTurn(state.task, []);
+    const context: ContextPack = {
+      projectIndex: createProjectIndex(),
+      projectInstructions: "",
+      relevantFiles: [],
+      recentChanges: "",
+      currentDiff: "",
+      previousErrors: "",
+      tokenBudget: { max: 2000, usedEstimate: 100 },
+    };
+    state.history = [user];
+    const initial = MessageBuilder.build("System", state, context, {
+      sessionGoal: "Original goal",
+      taskPlan: ["[in_progress] Original plan"],
+    });
+    state.history = [...initial.messages, {
+      id: "signed-assistant",
+      role: "assistant",
+      createdAt: user.createdAt,
+      content: [{ type: "thinking", text: "prior reasoning", signature: "fixture-sig" }],
+    }];
+    const preservePrefix = (
+      options: Parameters<typeof MessageBuilder.build>[3],
+      expected: string[],
+    ) => {
+      const before = state.history;
+      const updated = MessageBuilder.build("System", state, context, options);
+      expect(updated.contextChanged).toBe(true);
+      expect(updated.messages.slice(0, -1)).toEqual(before);
+      expect(updated.messages.at(-1)?.metadata?.kind).toBe(TASK_STATE_DELTA_MESSAGE_KIND);
+      for (const text of expected) expect(textAt(updated.messages.at(-1)!)).toContain(text);
+      state.history = JSON.parse(JSON.stringify(updated.messages));
+      expect(MessageBuilder.build("System", state, context, options)).toMatchObject({
+        contextChanged: false,
+        messages: state.history,
+      });
+    };
+    preservePrefix({ taskPlan: ["[in_progress] Original plan"] }, [
+      "No active session goal.",
+      "Original plan",
+    ]);
+    preservePrefix({ taskPlan: [] }, ["No active session goal.", "No active task plan."]);
+    preservePrefix({ sessionGoal: "Replacement goal" }, [
+      "Replacement goal",
+      "No active task plan.",
+    ]);
+    expect(state.history.filter(isTaskInstructionMessage)).toEqual([user]);
+  });
+
+  it("appends freshly cleared state when a persisted turn has legacy or missing context", () => {
+    const context: ContextPack = {
+      projectIndex: createProjectIndex(),
+      projectInstructions: "",
+      relevantFiles: [],
+      recentChanges: "",
+      currentDiff: "",
+      previousErrors: "",
+      tokenBudget: { max: 2000, usedEstimate: 100 },
+    };
+    for (const hasLegacyContext of [true, false]) {
+      const state = createInitialState("session-state-imported", "Continue the imported task");
+      const user = MessageBuilder.userTurn(state.task, []);
+      const legacy: CoBunMessage = {
+        id: "msg_context_" + user.id,
+        role: "user",
+        createdAt: user.createdAt,
+        content: [{ type: "text", text: "Imported context and a prior goal" }],
+      };
+      state.history = [...(hasLegacyContext ? [legacy] : []), user, {
+        id: "old-assistant",
+        role: "assistant",
+        createdAt: user.createdAt,
+        content: [{ type: "text", text: "Started." }],
+      }];
+      const migrated = MessageBuilder.build("System", state, context);
+      expect(migrated.messages.slice(0, -1)).toEqual(state.history);
+      const last = migrated.messages.at(-1)!;
+      expect(last.content.map(block => block.type === "text" ? block.text : "").join(""))
+        .toContain("No active task plan.");
+      state.history = migrated.messages;
+      expect(MessageBuilder.build("System", state, context).contextChanged).toBe(false);
+    }
+  });
+
   it("excludes tool visual observation messages from primary task instructions", () => {
     expect(
       isTaskInstructionMessage({
@@ -449,4 +537,30 @@ describe("MessageBuilder prompt caching", () => {
     expect(detail).toContain("missing required file: dist/index.js");
     expect(detail).toContain("lint");
   });
+});
+
+it("retains the first four images by requested order under reverse completion", () => {
+  const observations: ToolVisualAttachment[] = [];
+  for (const index of [4, 3, 2, 1, 0]) {
+    const visualAttachments = ["left", "right"].map(name => ({
+      type: "image",
+      mediaType: "image/png",
+      data: "aW1hZ2U=",
+      name: index + "-" + name,
+    }));
+    collectToolVisualAttachments(
+      observations,
+      "reader",
+      { ok: true, metadata: { visualAttachments } },
+      4,
+      index,
+    );
+    expect(observations.length).toBeLessThanOrEqual(4);
+  }
+  expect(observations.map(entry => entry.image.name)).toEqual([
+    "0-left",
+    "0-right",
+    "1-left",
+    "1-right",
+  ]);
 });

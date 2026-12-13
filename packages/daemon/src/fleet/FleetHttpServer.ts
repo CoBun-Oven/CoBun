@@ -1,43 +1,54 @@
-import {
-  createServer as createHttpServer,
-  type IncomingHttpHeaders,
-  type IncomingMessage,
-  type Server as HttpServer,
-  type ServerResponse,
-} from "http";
-import { createServer as createHttpsServer, type Server as HttpsServer } from "https";
+import { type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "http";
 import { timingSafeEqual } from "crypto";
-import { readFileSync } from "fs";
+import { isIP } from "node:net";
 import { URL } from "url";
 import { z } from "zod";
-import { redactSecrets } from "@cobun-oven/shared";
 import { DaemonAuditLog } from "../DaemonAudit.js";
-import { FleetCoordinator, type FleetCompletion } from "./FleetCoordinator.js";
+import { FleetCoordinator } from "./FleetCoordinator.js";
 import {
+  FleetStorageBusy,
+  FleetStorageCapacity,
+  FleetStorageUnavailable,
+} from "./FleetPersistence.js";
+import { FleetReceiptError, redactFleetSecrets } from "./FleetReceipt.js";
+import {
+  FleetClaimKeySchema,
   FleetJobIdSchema,
+  FleetJobStatusSchema,
   FleetSignedEnvelopeSchema,
   FleetWorkerIdSchema,
   verifyFleetEnvelope,
 } from "./FleetProtocol.js";
 import {
   FLEET_HTTP_PROTOCOL_VERSION,
-  MAX_FLEET_HTTP_BODY_BYTES,
   MAX_FLEET_HTTP_RESPONSE_BYTES,
   FleetClaimRequestSchema,
   FleetCompletionRequestSchema,
   FleetHttpPrincipalSchema,
-  FleetJobListQuerySchema,
+  FleetJobPageQuerySchema,
   FleetLeaseRequestSchema,
   FleetHttpErrorSchema,
   type FleetHttpPrincipal,
   type FleetHttpScope,
 } from "./FleetHttpProtocol.js";
+import { decodeFleetJobCursor, encodeFleetJobCursor, fitFleetJobPage } from "./FleetPagination.js";
+import { FleetHttpListener, type FleetHttpServerAddress } from "./FleetHttpListener.js";
+import {
+  FleetHttpInputError,
+  fleetResponseClosed,
+  readFleetJson,
+  waitForFleetAuthentication,
+} from "./FleetHttpRequest.js";
+
+export type { FleetHttpServerAddress } from "./FleetHttpListener.js";
 
 const MAX_HOST_LENGTH = 256;
+const AUTH_TIMEOUT_MS = 5_000;
 
 export interface FleetHttpAuthenticator {
   authenticate(
     headers: IncomingHttpHeaders,
+    signal?: AbortSignal,
   ): FleetHttpPrincipal | undefined | Promise<FleetHttpPrincipal | undefined>;
 }
 
@@ -76,12 +87,6 @@ export class FleetHttpTokenAuthenticator implements FleetHttpAuthenticator {
   }
 }
 
-export interface FleetHttpServerAddress {
-  protocol: "http" | "https";
-  host: string;
-  port: number;
-}
-
 export interface FleetHttpServerOptions {
   coordinator: FleetCoordinator;
   signerKeys: Record<string, string | Buffer>;
@@ -100,6 +105,12 @@ export interface FleetHttpServerOptions {
   requireAudit?: boolean;
 }
 
+type FleetListenerState =
+  | { phase: "idle" }
+  | { phase: "starting"; listener: FleetHttpListener; ready: Promise<FleetHttpServerAddress> }
+  | { phase: "running"; listener: FleetHttpListener; address: FleetHttpServerAddress }
+  | { phase: "draining"; stopped: Promise<void> };
+
 /**
  * Authenticated HTTP transport for the provider-neutral FleetCoordinator.
  * The transport is deployment-neutral: it can run locally, behind a reverse
@@ -110,9 +121,7 @@ export class FleetHttpServer {
   private readonly port: number;
   private readonly allowedHosts: Set<string>;
   private readonly serverOptions: FleetHttpServerOptions;
-  private server: HttpServer | HttpsServer | undefined;
-  private address: FleetHttpServerAddress | undefined;
-  private stopping: Promise<void> | undefined;
+  private lifecycle: FleetListenerState = { phase: "idle" };
 
   public constructor(options: FleetHttpServerOptions) {
     this.serverOptions = options;
@@ -127,8 +136,8 @@ export class FleetHttpServer {
     const configuredHosts = options.allowedHosts ?? [this.host, "localhost"];
     this.allowedHosts = new Set(
       configuredHosts
-        .map((value) => value.trim().toLowerCase())
-        .filter((value) => value.length > 0 && value.length <= MAX_HOST_LENGTH),
+        .map(normalizeHost)
+        .filter((value): value is string => value !== undefined),
     );
     if (this.allowedHosts.size === 0) {
       throw new Error("Fleet HTTP requires at least one allowed Host value.");
@@ -136,77 +145,77 @@ export class FleetHttpServer {
   }
 
   public async start(): Promise<FleetHttpServerAddress> {
-    if (this.server) return this.address!;
-    const handler = (request: IncomingMessage, response: ServerResponse) => {
-      void this.handle(request, response);
-    };
-    const server = this.serverOptions.tls
-      ? createHttpsServer(
-        {
-          cert: readFileSync(this.serverOptions.tls.certFile),
-          key: readFileSync(this.serverOptions.tls.keyFile),
-        },
-        handler,
-      )
-      : createHttpServer(handler);
-    this.server = server;
-    await new Promise<void>((resolveListen, reject) => {
-      const onError = (error: Error) => {
-        server.off("listening", onListening);
-        reject(error);
-      };
-      const onListening = () => {
-        server.off("error", onError);
-        resolveListen();
-      };
-      server.once("error", onError);
-      server.once("listening", onListening);
-      server.listen(this.port, this.host);
-    });
-    const address = server.address();
-    if (!address || typeof address === "string") {
-      await this.stop();
-      throw new Error("Fleet HTTP server did not expose a TCP address.");
+    const state = this.lifecycle;
+    if (state.phase === "running") return state.address;
+    if (state.phase === "starting") return state.ready;
+    if (state.phase === "draining") {
+      await state.stopped;
+      return this.start();
     }
-    this.address = {
-      protocol: this.serverOptions.tls ? "https" : "http",
+    const listener = new FleetHttpListener({
       host: this.host,
-      port: address.port,
-    };
-    return this.address;
+      port: this.port,
+      tls: this.serverOptions.tls,
+    });
+    const ready = this.bind(listener);
+    this.lifecycle = { phase: "starting", listener, ready };
+    return ready;
+  }
+
+  private async bind(listener: FleetHttpListener): Promise<FleetHttpServerAddress> {
+    try {
+      const address = await listener.bind((request, response) => {
+        void this.handle(listener, request, response);
+      });
+      if (!listener.accepting) throw new Error("Fleet HTTP startup was interrupted by shutdown.");
+      this.lifecycle = { phase: "running", listener, address };
+      return address;
+    } catch (error) {
+      if (listener.accepting) await listener.close();
+      if (this.lifecycle.phase === "starting" && this.lifecycle.listener === listener)
+        this.lifecycle = { phase: "idle" };
+      throw error;
+    }
   }
 
   public getAddress(): FleetHttpServerAddress {
-    if (!this.address) throw new Error("Fleet HTTP server is not running.");
-    return this.address;
+    if (this.lifecycle.phase !== "running") throw new Error("Fleet HTTP server is not running.");
+    return this.lifecycle.address;
   }
 
   public async stop(): Promise<void> {
-    if (this.stopping) return this.stopping;
-    this.stopping = new Promise<void>((resolveStop) => {
-      const server = this.server;
-      this.server = undefined;
-      this.address = undefined;
-      if (!server) return resolveStop();
-      server.closeIdleConnections?.();
-      server.close(() => resolveStop());
+    const state = this.lifecycle;
+    if (state.phase === "idle") return;
+    if (state.phase === "draining") return state.stopped;
+    const { listener } = state;
+    listener.beginDrain();
+    const stopped = (async () => {
+      if (state.phase === "starting") await state.ready.catch(() => undefined);
+      await listener.close();
+    })().finally(() => {
+      this.lifecycle = { phase: "idle" };
     });
-    return this.stopping;
+    this.lifecycle = { phase: "draining", stopped };
+    return stopped;
   }
 
   private async handle(
+    listener: FleetHttpListener,
     request: IncomingMessage,
     response: ServerResponse,
   ): Promise<void> {
     let principal: FleetHttpPrincipal | undefined;
+    const disconnected = new AbortController();
+    const onClose = () => disconnected.abort();
+    response.once("close", onClose);
+    const signal = AbortSignal.any([listener.signal, disconnected.signal]);
     try {
       if (!this.validHost(request.headers.host)) {
         this.sendError(response, 403, "invalid_host", "Invalid Host header.");
         return;
       }
-      principal = await this.serverOptions.authenticator.authenticate(
-        request.headers,
-      );
+      principal = await this.authenticate(request.headers, signal);
+      if (signal.aborted || fleetResponseClosed(response)) return;
       if (!principal) {
         if (!this.audit(undefined, "auth", "denied")) {
           this.sendError(
@@ -256,22 +265,28 @@ export class FleetHttpServer {
           schemaVersion: FLEET_HTTP_PROTOCOL_VERSION,
           ok: true,
           protocolVersion: FLEET_HTTP_PROTOCOL_VERSION,
-          accepting: true,
-          jobs: this.serverOptions.coordinator.list(10_000).length,
+          accepting: listener.accepting,
+          jobs: this.serverOptions.coordinator.count(),
         });
         return;
       }
       if (parts.length === 2 && parts[1] === "jobs") {
-        await this.handleJobs(request, response, url, principal);
+        await this.handleJobs(listener, request, response, url, principal);
         return;
       }
       if (
         parts.length === 3
         && parts[1] === "jobs"
-        && parts[2] === "claim"
+        && (parts[2] === "claim" || parts[2] === "claim-receipt")
         && request.method === "POST"
       ) {
-        await this.handleClaim(request, response, principal);
+        await this.handleClaim(
+          listener,
+          request,
+          response,
+          principal,
+          parts[2] === "claim-receipt",
+        );
         return;
       }
       if (parts.length >= 3 && parts[1] === "jobs") {
@@ -287,10 +302,29 @@ export class FleetHttpServer {
       }
       this.sendError(response, 404, "not_found", "Unknown Fleet endpoint.");
     } catch (error: unknown) {
-      const message = redactSecrets(
+      if (signal.aborted || fleetResponseClosed(response)) return;
+      const message = redactFleetSecrets(
         error instanceof Error ? error.message : String(error),
       ).slice(0, 4_000);
       this.audit(principal, "request", "failed", { error: message });
+      if (error instanceof FleetHttpInputError) {
+        if (!request.complete) response.setHeader("Connection", "close");
+        this.sendError(response, error.status, error.code, message);
+        return;
+      }
+      if (error instanceof FleetStorageBusy || error instanceof FleetStorageUnavailable) {
+        const code = error instanceof FleetStorageBusy ? "storage_busy" : "storage_unavailable";
+        this.sendError(response, 503, code, message);
+        return;
+      }
+      if (error instanceof FleetStorageCapacity) {
+        this.sendError(response, 507, "storage_capacity", message);
+        return;
+      }
+      if (error instanceof FleetReceiptError) {
+        this.sendError(response, error.status, error.code, message);
+        return;
+      }
       const status = /not found/i.test(message)
         ? 404
         : /unauthorized|requires scope/i.test(message)
@@ -299,10 +333,38 @@ export class FleetHttpServer {
         ? 409
         : 400;
       this.sendError(response, status, "request_failed", message);
+    } finally {
+      response.off("close", onClose);
+    }
+  }
+
+  private async authenticate(
+    headers: IncomingHttpHeaders,
+    signal: AbortSignal,
+  ): Promise<FleetHttpPrincipal | undefined> {
+    const deadline = AbortSignal.timeout(AUTH_TIMEOUT_MS);
+    const authentication = AbortSignal.any([signal, deadline]);
+    try {
+      authentication.throwIfAborted();
+      const principal = await waitForFleetAuthentication(
+        this.serverOptions.authenticator.authenticate(headers, authentication),
+        authentication,
+      );
+      authentication.throwIfAborted();
+      return principal === undefined ? undefined : FleetHttpPrincipalSchema.parse(principal);
+    } catch {
+      if (deadline.aborted)
+        throw new FleetHttpInputError(503, "auth_timeout", "Fleet authentication timed out.");
+      throw new FleetHttpInputError(
+        503,
+        "auth_unavailable",
+        "Fleet authentication is unavailable.",
+      );
     }
   }
 
   private async handleJobs(
+    listener: FleetHttpListener,
     request: IncomingMessage,
     response: ServerResponse,
     url: URL,
@@ -310,21 +372,45 @@ export class FleetHttpServer {
   ): Promise<void> {
     if (request.method === "GET") {
       if (!this.requireScope(principal, "read", response)) return;
-      const query = FleetJobListQuerySchema.parse({
+      const query = FleetJobPageQuerySchema.parse({
         limit: url.searchParams.get("limit") ?? undefined,
+        cursor: url.searchParams.get("cursor") ?? undefined,
       });
+      const coordinator = this.serverOptions.coordinator;
+      const records = query.cursor
+        ? coordinator.listByCreation(
+          query.limit + 1,
+          query.cursor === "start" ? undefined : decodeFleetJobCursor(query.cursor),
+        )
+        : coordinator.list(query.limit);
+      const jobs = fitFleetJobPage(records, query.limit);
+      if (records.length > 0 && jobs.length === 0) {
+        this.sendError(
+          response,
+          413,
+          "job_too_large",
+          "A Fleet job exceeds the list response limit.",
+        );
+        return;
+      }
+      const last = jobs.at(-1);
       this.sendJson(response, 200, {
         schemaVersion: FLEET_HTTP_PROTOCOL_VERSION,
         ok: true,
-        jobs: this.serverOptions.coordinator.list(query.limit),
+        jobs,
+        nextCursor: query.cursor && last && records.length > jobs.length
+          ? encodeFleetJobCursor(last)
+          : undefined,
       });
       return;
     }
     if (request.method === "POST") {
       if (!this.requireScope(principal, "submit", response)) return;
+      if (!this.requireAccepting(listener, response)) return;
       const envelope = FleetSignedEnvelopeSchema.parse(
-        await this.readJson(request),
+        await readFleetJson(request),
       );
+      if (fleetResponseClosed(response) || !this.requireAccepting(listener, response)) return;
       const key = this.serverOptions.signerKeys[envelope.signerId];
       if (!key || !verifyEnvelope(envelope, key)) {
         this.sendError(
@@ -342,7 +428,7 @@ export class FleetHttpServer {
       this.sendJson(response, 202, {
         schemaVersion: FLEET_HTTP_PROTOCOL_VERSION,
         ok: true,
-        job,
+        job: FleetJobStatusSchema.parse(job),
       });
       return;
     }
@@ -355,15 +441,30 @@ export class FleetHttpServer {
   }
 
   private async handleClaim(
+    listener: FleetHttpListener,
     request: IncomingMessage,
     response: ServerResponse,
     principal: FleetHttpPrincipal,
+    receiptOnly: boolean,
   ): Promise<void> {
     if (!this.requireScope(principal, "worker", response)) return;
-    const claim = FleetClaimRequestSchema.parse(await this.readJson(request));
+    if (!receiptOnly && !this.requireAccepting(listener, response)) return;
+    const claim = FleetClaimRequestSchema.parse(await readFleetJson(request));
+    if (
+      fleetResponseClosed(response) || (!receiptOnly && !this.requireAccepting(listener, response))
+    )
+      return;
     if (!this.requireWorkerIdentity(principal, claim.workerId, response))
       return;
-    const job = this.serverOptions.coordinator.claim(claim.workerId);
+    const header = request.headers["idempotency-key"];
+    const key = FleetClaimKeySchema.optional().parse(header);
+    const coordinator = this.serverOptions.coordinator;
+    const job = receiptOnly
+      ? coordinator.lookupClaim(claim.workerId, {
+        key: FleetClaimKeySchema.parse(key),
+        principalId: principal.id,
+      })
+      : coordinator.claim(claim.workerId, key ? { key, principalId: principal.id } : undefined);
     if (!job) {
       response.writeHead(204);
       response.end();
@@ -398,7 +499,7 @@ export class FleetHttpServer {
       this.sendJson(response, 200, {
         schemaVersion: FLEET_HTTP_PROTOCOL_VERSION,
         ok: true,
-        job,
+        job: FleetJobStatusSchema.parse(job),
       });
       return;
     }
@@ -413,18 +514,20 @@ export class FleetHttpServer {
     }
     if (suffix[0] === "cancel") {
       if (!this.requireScope(principal, "control", response)) return;
-      await this.readJson(request);
+      await readFleetJson(request);
+      if (fleetResponseClosed(response)) return;
       const job = this.serverOptions.coordinator.cancel(jobId);
       this.sendJson(response, 202, {
         schemaVersion: FLEET_HTTP_PROTOCOL_VERSION,
         ok: true,
-        job,
+        job: FleetJobStatusSchema.parse(job),
       });
       return;
     }
     if (suffix[0] === "heartbeat") {
       if (!this.requireScope(principal, "worker", response)) return;
-      const input = FleetLeaseRequestSchema.parse(await this.readJson(request));
+      const input = FleetLeaseRequestSchema.parse(await readFleetJson(request));
+      if (fleetResponseClosed(response)) return;
       if (!this.requireWorkerIdentity(principal, input.workerId, response))
         return;
       const job = this.serverOptions.coordinator.heartbeat(
@@ -439,19 +542,19 @@ export class FleetHttpServer {
       });
       return;
     }
-    if (suffix[0] === "complete") {
+    if (suffix[0] === "complete" || suffix[0] === "completion-receipt") {
       if (!this.requireScope(principal, "worker", response)) return;
       const input = FleetCompletionRequestSchema.parse(
-        await this.readJson(request),
+        await readFleetJson(request),
       );
+      if (fleetResponseClosed(response)) return;
       if (!this.requireWorkerIdentity(principal, input.workerId, response))
         return;
-      const job = this.serverOptions.coordinator.complete(
-        jobId,
-        input.workerId,
-        input.leaseId,
-        input.completion as FleetCompletion,
-      );
+      const coordinator = this.serverOptions.coordinator;
+      const args = [jobId, input.workerId, input.leaseId, input.completion] as const;
+      const job = suffix[0] === "complete"
+        ? coordinator.complete(...args)
+        : coordinator.lookupCompletion(...args);
       this.sendJson(response, 200, {
         schemaVersion: FLEET_HTTP_PROTOCOL_VERSION,
         ok: true,
@@ -462,35 +565,21 @@ export class FleetHttpServer {
     this.sendError(response, 404, "not_found", "Unknown Fleet job operation.");
   }
 
-  private async readJson(request: IncomingMessage): Promise<unknown> {
-    const contentType = String(request.headers["content-type"] ?? "");
-    if (!contentType.toLowerCase().startsWith("application/json")) {
-      throw new Error("Fleet requests require application/json.");
-    }
-    const declaredLength = Number(request.headers["content-length"] ?? 0);
-    if (
-      Number.isFinite(declaredLength)
-      && declaredLength > MAX_FLEET_HTTP_BODY_BYTES
-    ) {
-      throw new Error("Fleet request body is too large.");
-    }
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of request) {
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      size += buffer.length;
-      if (size > MAX_FLEET_HTTP_BODY_BYTES)
-        throw new Error("Fleet request body is too large.");
-      chunks.push(buffer);
-    }
-    if (chunks.length === 0) return {};
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  private requireAccepting(listener: FleetHttpListener, response: ServerResponse): boolean {
+    if (listener.accepting) return true;
+    response.setHeader("Connection", "close");
+    this.sendError(
+      response,
+      503,
+      "shutting_down",
+      "Fleet is draining and no longer accepts new jobs or claims.",
+    );
+    return false;
   }
 
   private validHost(value: string | undefined): boolean {
-    if (!value || value.length > MAX_HOST_LENGTH) return false;
-    const host = value.toLowerCase().replace(/:\d+$/, "");
-    return this.allowedHosts.has(host);
+    const host = value && normalizeHost(value);
+    return host !== undefined && this.allowedHosts.has(host);
   }
 
   private requireScope(
@@ -535,7 +624,7 @@ export class FleetHttpServer {
     metadata?: Record<string, unknown>,
   ): boolean {
     const log = this.serverOptions.auditLog;
-    if (!log) return true;
+    if (!log) return !this.serverOptions.requireAudit;
     try {
       log.append({
         principalId: principal?.id ?? "anonymous",
@@ -555,6 +644,7 @@ export class FleetHttpServer {
     status: number,
     value: unknown,
   ): void {
+    if (response.headersSent || fleetResponseClosed(response)) return;
     const body = JSON.stringify(value);
     if (Buffer.byteLength(body, "utf8") > MAX_FLEET_HTTP_RESPONSE_BYTES) {
       this.sendError(
@@ -582,10 +672,21 @@ export class FleetHttpServer {
     const body = FleetHttpErrorSchema.parse({
       schemaVersion: FLEET_HTTP_PROTOCOL_VERSION,
       ok: false,
-      error: { code, message: redactSecrets(message).slice(0, 4_000) },
+      error: { code, message: redactFleetSecrets(message).slice(0, 4_000) },
     });
     this.sendJson(response, status, body);
   }
+}
+
+function normalizeHost(value: string): string | undefined {
+  if (value.length > MAX_HOST_LENGTH) return undefined;
+  const host = value.trim().toLowerCase();
+  if (isIP(host) === 6) return host;
+  if (host.startsWith("[")) {
+    const literal = /^\[([^\]]+)\](?::\d+)?$/.exec(host)?.[1];
+    return literal && isIP(literal) === 6 ? literal : undefined;
+  }
+  return /^([^:[\]\s/?#@\\]+)(?::\d+)?$/.exec(host)?.[1];
 }
 
 function isLoopbackHost(host: string): boolean {

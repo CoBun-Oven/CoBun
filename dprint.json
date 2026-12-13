@@ -20,7 +20,7 @@
     "packages/*/README.md",
     "editors/*/src/**/*.ts",
     "editors/vscode/test/**/*.mjs",
-    "packages/shared/src/processHost.mjs",
+    "packages/shared/src/*.{mjs,d.mts}",
     "editors/safari/*.{js,json,md}",
     "e2e/**/*.ts",
     "docs/**/*.md",

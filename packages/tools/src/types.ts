@@ -1,3 +1,4 @@
+import type { TaskPlanNotes, WorkspaceCommandAdmission } from "@cobun-oven/shared";
 import { z } from "zod";
 import { ToolRisk } from "@cobun-oven/shared";
 import type { CoBunConfig } from "@cobun-oven/config";
@@ -8,10 +9,23 @@ export interface ToolContext {
   sessionId: string;
   config?: CoBunConfig;
   logger?: ToolLogger;
+  fileVersions?: Pick<
+    import("./fs/fileVersions.js").FileVersions,
+    "observe" | "record" | "assertCurrent" | "assertComplete"
+  >;
   abortSignal?: AbortSignal;
   services?: ToolRuntimeServices;
+  /** Revalidate a command after any additional process admission wait. */
+  assertCommandAuthorized?: () => void;
   /** Report billing state before cancellable I/O; the runner preserves it even on abort. */
   reportUsage?: (metadata: Record<string, unknown>) => void;
+  /** A session-owned recovery record opened before each workspace patch mutation. */
+  checkpointPatchFile?: (
+    path: string,
+    before: { text: string; mode: number } | null,
+    after: { text: string; mode: number } | null,
+  ) => Promise<{ confirm(): void; discard(): void }>;
+
   /**
    * Extra read-only roots (e.g. registered skill directories under the user
    * home) that read tools may access in addition to the workspace. Write
@@ -32,13 +46,16 @@ export interface ToolTaskPlanItem {
   status: "pending" | "in_progress" | "completed";
 }
 
-export interface ToolTaskPlanUpdate {
+export interface ToolTaskPlanUpdate extends TaskPlanNotes {
+  replaceRequirements?: boolean;
+  supersededBy?: string;
   explanation?: string;
   plan: ToolTaskPlanItem[];
 }
 
 /** Loop-scoped capabilities that tools may use without importing core state. */
 export interface ToolRuntimeServices {
+  workspaceFence?: WorkspaceCommandAdmission;
   updatePlan?(update: ToolTaskPlanUpdate): Promise<unknown> | unknown;
   /** Session-scoped lifecycle for long-running commands and future monitors. */
   backgroundTasks?: BackgroundTaskService;
@@ -77,7 +94,7 @@ export interface ToolResult<O = unknown> {
 }
 
 export type ToolConcurrencyMode = "exclusive" | "parallel";
-export type ToolCancellationMode = "boundary" | "cooperative";
+export type ToolCancellationMode = "boundary" | "cooperative" | "managed-process";
 
 /**
  * Versioned execution semantics used by the scheduler and runtime boundary.
@@ -113,6 +130,8 @@ export interface CoBunTool<I = unknown, O = unknown> {
    * execution boundary with `inputSchema`.
    */
   inputJsonSchema?: Record<string, unknown>;
+  /** Pure identity of a validated operation for interrupted-call recovery. */
+  recoveryIdentity?(input: I, workspaceRoot: string): unknown;
   risk: ToolRisk;
   execution?: ToolExecutionContract<O>;
   execute(input: I, ctx: ToolContext): Promise<ToolResult<O>>;

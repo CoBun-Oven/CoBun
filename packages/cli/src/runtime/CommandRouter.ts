@@ -1,9 +1,10 @@
+import { taskEfforts } from "./CatalogEfforts.js";
 import {
   AgentLoop,
   eventBus,
-  ORCHESTRATED_AGENT_SESSION_PATH,
   Orchestrator,
   type AgentLoopRunOutcome,
+  type TeamInvocation,
   UserInteraction,
 } from "@cobun-oven/core";
 import { FullscreenTui, pageText } from "../tui/FullscreenTui.js";
@@ -19,14 +20,23 @@ import {
   type CoBunConfig,
   validateManagedRuntimeChange,
 } from "@cobun-oven/config";
-import type { ModelCapabilities, ModelProvider } from "@cobun-oven/model-providers";
+import {
+  readCompletedModelStream,
+  validateImageAttachments,
+  type ModelProvider,
+} from "@cobun-oven/model-providers";
 import { DiffView, Prompt } from "@cobun-oven/tui";
 import picocolors from "picocolors";
 import { expandCustomCommand, loadCustomCommands } from "../commands/customCommands.js";
-import { findMcpPromptCommand, parseMcpPromptArguments } from "./McpPromptCommands.js";
+import {
+  findMcpPromptCommand,
+  mcpDisplayText,
+  parseMcpPromptArguments,
+} from "./McpPromptCommands.js";
 import {
   formatModelOptionLabel,
   getProviderModelCandidates,
+  isCompatibleGateway,
   isOfficialDeepSeekProvider,
 } from "./ModelCatalog.js";
 import { buildDoctorReport } from "../commands/doctor.js";
@@ -36,18 +46,28 @@ import {
   type WebUiImageAttachment,
   type WebUiInputQueueAction,
   type WebUiTaskAction,
+  type WebUiTurnResult,
 } from "./webui/index.js";
 import { createLocalChatOptions } from "./LocalChat.js";
+import type { SettledWebTurn } from "./webui/WebUiContracts.js";
+import { recoverWebAgent } from "./webui/WebUiAgentRecovery.js";
 import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
+import {
+  teamObjective,
+  resumeTeamObjective,
+  teamReply,
+  type WebTeamTurn,
+} from "./webui/WebUiTeam.js";
 import { resolveWebUiPromptMode } from "./webui/WebUiPromptMode.js";
 import { launchWorkspaceWebUi } from "./webui/WebUiLauncher.js";
-import { AgentRunStore, SessionManager } from "@cobun-oven/session";
 import { peekWorkspaceIndexStatus } from "@cobun-oven/context-engine";
 import {
   buildInheritedChildEnvironment,
   buildSanitizedChildEnvironment,
   HIDDEN_CHILD_PROCESS_OPTIONS,
+  redactSecrets,
 } from "@cobun-oven/shared";
+import { maintainWebRuntime } from "./webui/WebUiMaintenance.js";
 import { RunCoordinator } from "./RunCoordinator.js";
 import { buildSlashCommandHelp } from "../tui/SlashCommandHelp.js";
 import { BUILTIN_SLASH_COMMANDS } from "../workspace-input/SlashCommandCatalog.js";
@@ -62,7 +82,7 @@ import { handleRollbackCommand } from "./commands/RollbackCommandHandler.js";
 import { handleSessionCommand } from "./commands/SessionCommandHandler.js";
 import { ensureSessionTitle } from "./SessionTitles.js";
 import { createProviderFromConfig } from "./ProviderFactory.js";
-import { discoverProviderModels } from "./ModelDiscovery.js";
+import { refreshCatalog } from "./RefreshCatalog.js";
 import {
   applySessionLifecycleAction,
   PROJECT_WEB_UI_READY_MESSAGE,
@@ -96,6 +116,10 @@ function stripAnsi(value: string): string {
   return value.replace(/\u001b\[[0-9;]*m/g, "");
 }
 
+function recoveryError(error: unknown): string {
+  return redactSecrets(error instanceof Error ? error.message : String(error));
+}
+
 function getRunOutcomeMessage(
   outcome: AgentLoopRunOutcome | undefined,
 ): string | undefined {
@@ -126,6 +150,7 @@ export class CommandRouter {
     private updateCoBun: typeof runUpdate = runUpdate,
     private onProjectHandoff?: () => void,
     private activeAgentProfile?: RegisteredAgentProfile,
+    private readonly invocation: TeamInvocation = {},
   ) {}
 
   /** Acquires the shared agent loop for a terminal turn. */
@@ -157,6 +182,7 @@ export class CommandRouter {
   ): Promise<{
     shouldExit: boolean;
     processed: boolean;
+    turnStatus?: AgentLoopRunOutcome["status"];
     input?: string;
     error?: string;
   }> {
@@ -221,30 +247,32 @@ export class CommandRouter {
         commandToken,
         loop.listMcpPrompts(),
       );
-      if (descriptor) {
-        const rawArguments = trimmed.slice(commandToken.length + 1).trim();
-        try {
-          trimmed = await loop.expandMcpPrompt(
-            descriptor.serverName,
-            descriptor.prompt.name,
-            parseMcpPromptArguments(
-              rawArguments,
-              descriptor.prompt.arguments ?? [],
-            ),
-          );
-          tui.addLog(
-            `${
-              config.language !== "en" ? "已展开 MCP prompt" : "Expanded MCP prompt"
-            } /${commandToken}`,
-          );
-        } catch (error: unknown) {
-          this.printOutput(
-            picocolors.red(
-              `✖ ${error instanceof Error ? error.message : String(error)}`,
-            ),
-          );
-          return { shouldExit: false, processed: true };
-        }
+      try {
+        if (!descriptor)
+          throw Error("MCP prompt unavailable or ambiguous. Refresh the server catalog.");
+        const declared = descriptor.prompt.arguments ?? [];
+        const args = parseMcpPromptArguments(trimmed.slice(commandToken.length + 1), declared);
+        const missing = declared.some(arg =>
+          arg.required && (!Object.hasOwn(args, arg.name) || !args[arg.name]?.trim())
+        );
+        if (missing) throw Error("Provide all required MCP prompt arguments.");
+        const expanded = await loop.expandMcpPrompt(
+          descriptor.serverName,
+          descriptor.prompt.name,
+          args,
+        );
+        if (!expanded.trim()) throw Error("The MCP prompt returned no text.");
+        tui.addLog(
+          `${config.language !== "en" ? "已展开 MCP prompt" : "Expanded MCP prompt"} /${
+            mcpDisplayText(commandToken)
+          }`,
+        );
+        // The server supplies model input. Never dispatch its response as another local command.
+        return { shouldExit: false, processed: false, input: expanded };
+      } catch (error: unknown) {
+        const message = mcpDisplayText(error) || "MCP prompt failed.";
+        this.printOutput(picocolors.red(`✖ ${message}`));
+        return { shouldExit: false, processed: true, error: message };
       }
     }
 
@@ -260,7 +288,15 @@ export class CommandRouter {
       const health = action.toLowerCase() === "refresh"
         ? await loop.refreshMcpCatalogs(serverName)
         : loop.listMcpHealth();
-      if (health.length === 0) {
+      const selected = serverName
+        ? health.filter(entry => entry.serverName === serverName)
+        : health;
+      if (serverName && !selected.length) {
+        const error = config.language === "en" ? "Unknown MCP server." : "找不到指定的 MCP 服务。";
+        this.printOutput(picocolors.yellow(error));
+        return { shouldExit: false, processed: true, error };
+      }
+      if (selected.length === 0) {
         this.printOutput(
           config.language === "en"
             ? "● No MCP servers are running."
@@ -268,12 +304,14 @@ export class CommandRouter {
         );
       } else {
         this.printOutput(
-          health
+          selected
             .map(
               (server) =>
                 `${
                   server.status === "healthy" ? "✔" : server.status === "refreshing" ? "●" : "⚠️"
-                } ${server.serverName} · ${server.status} · tools=${server.registeredTools} · recoveries=${server.recoveryCount}${
+                } ${
+                  mcpDisplayText(server.serverName)
+                } · ${server.status} · tools=${server.registeredTools} · recoveries=${server.recoveryCount}${
                   server.protocol ? ` · ${server.protocol}` : ""
                 }${server.lastError ? ` · ${server.lastError}` : ""}`,
             )
@@ -438,16 +476,28 @@ export class CommandRouter {
           createChatOptions: (shared) =>
             createLocalChatOptions({
               ...shared,
+              projectCoordinator: runCoordinator,
               onProjectHandoff: this.onProjectHandoff,
             }),
           taskHandlers: {
-            submitPrompt: (prompt, attachments) =>
-              this.submitWebPrompt(prompt, attachments, "default"),
+            submitPrompt: (prompt, attachments, turnId) =>
+              this.submitWebPrompt(prompt, attachments, "default", {
+                turnId: turnId ?? randomUUID(),
+              }),
             updateInputQueue: (action) => this.updateWebUiInputQueue(action),
-            startTask: (action) => this.startWebUiTask(action),
+            maintainRuntime: action =>
+              maintainWebRuntime({
+                loop,
+                config,
+                runCoordinator,
+                busy: () => tui.hasActiveRunnable(),
+                sync: () => tui.syncFromLoop(loop),
+              }, action),
+            startTask: (action, turnId) => this.startWebUiTask(action, turnId),
             cancelPrompt: () => this.cancelWebPrompt(),
             updateSettings: (patch) => this.updateWebUiSettings(patch),
-            activateProvider: (providerId) => this.updateWebUiSettings({ provider: providerId }),
+            activateProvider: (providerId) =>
+              this.updateWebUiSettings({ provider: providerId }, true),
             updateSession: (action) => this.updateWebUiSession(action),
             updateReview: async (action) => {
               if (action.action === "rewind") {
@@ -469,9 +519,16 @@ export class CommandRouter {
                   : `No restorable checkpoint was found for ${action.path}.`,
               };
             },
+            canControlAgent: id =>
+              this.webUiRunnable instanceof Orchestrator
+                ? this.webUiRunnable.hasActiveAgent(id)
+                : this.webUiResumedAgentId === id,
             controlAgent: (action) => {
               if (action.action === "resume") {
-                return this.resumeWebUiAgent(action.runId, action.agentId);
+                return {
+                  ok: false,
+                  message: "Refresh the workspace to resume from the latest task state.",
+                };
               }
               const runnable = this.webUiRunnable;
               if (runnable instanceof Orchestrator) {
@@ -1072,6 +1129,7 @@ export class CommandRouter {
             this.saveLocalState({
               lastProvider: this.currentProviderId(),
               lastModel: finalModel,
+              ...(selectedModel === "custom" ? { lastModelManual: true } : {}),
             });
           }
           announceModel(finalModel);
@@ -1107,6 +1165,7 @@ export class CommandRouter {
         this.saveLocalState({
           lastProvider: this.currentProviderId(),
           lastModel: modelArg,
+          ...(isCompatibleGateway(config) ? { lastModelManual: true } : {}),
         });
         return { shouldExit: false, processed: true };
       }
@@ -1216,7 +1275,7 @@ export class CommandRouter {
             });
 
             let generatedMessage = "";
-            for await (const event of stream) {
+            for await (const event of readCompletedModelStream(stream)) {
               if (event.type === "text_delta") {
                 generatedMessage += event.text;
               }
@@ -1240,7 +1299,9 @@ export class CommandRouter {
         } catch (error: unknown) {
           this.printOutput(
             picocolors.red(
-              `✖ Commit failed: ${error instanceof Error ? error.message : String(error)}`,
+              `✖ Commit failed: ${
+                redactSecrets(error instanceof Error ? error.message : String(error))
+              }`,
             ),
           );
         }
@@ -1507,12 +1568,11 @@ export class CommandRouter {
         return { shouldExit: false, processed: true };
       }
 
-      this.printOutput(
-        picocolors.red(
-          `Unknown command: ${trimmed}. Type /help for available commands.`,
-        ),
-      );
-      return { shouldExit: false, processed: true };
+      const message = `Unknown command: ${
+        trimmed.split(/\s+/, 1)[0]
+      }. Type /help for available commands.`;
+      this.printOutput(picocolors.red(message));
+      return { shouldExit: false, processed: true, error: message, turnStatus: "failed" };
     }
 
     if (trimmed.includes("@")) {
@@ -1534,7 +1594,8 @@ export class CommandRouter {
     prompt: string,
     attachments: WebUiImageAttachment[] = [],
     executionMode: "default" | "single" | "multi" = "default",
-  ): Promise<{ ok: boolean; message?: string }> {
+    turn: WebTeamTurn = { turnId: randomUUID() },
+  ): Promise<WebUiTurnResult> {
     const trimmed = prompt.trim();
     const { useMulti, error: modeError } = resolveWebUiPromptMode(
       executionMode,
@@ -1590,54 +1651,141 @@ export class CommandRouter {
             "Structured workflows currently accept text input only. Remove image attachments before running this command.",
         };
       }
-      const routeResult = await this.route(trimmed, "web");
+      const routeResult = executionMode === "default"
+        ? await this.route(trimmed, "web")
+        : { processed: false, input: trimmed, turnStatus: undefined, error: undefined };
+      if (routeResult.turnStatus) {
+        return {
+          ok: routeResult.turnStatus === "completed",
+          status: routeResult.turnStatus,
+          message: routeResult.error,
+        };
+      }
       if (routeResult.error) return { ok: false, message: routeResult.error };
       if (routeResult.processed) {
         return { ok: true };
       }
       const routedPrompt = routeResult.input ?? trimmed;
 
+      const label = turn.recipe
+        ? (this.config.language === "en"
+          ? turn.resumeRunId ? "Resume team" : "Parallel improve"
+          : turn.resumeRunId
+          ? this.config.language === "zh-TW" ? "繼續團隊任務" : "继续团队任务"
+          : this.config.language === "zh-TW"
+          ? "平行改進"
+          : "并行改进")
+        : routedPrompt;
       if (this.tui.isActive) {
-        this.tui.addUserMessage(trimmed);
+        this.tui.addUserMessage(turn.recipe ? label : trimmed);
       } else {
-        console.log(picocolors.cyan(`web › ${trimmed}`));
+        console.log(picocolors.cyan(`web › ${turn.recipe ? label : trimmed}`));
       }
       this.loop.prepareUserTurn(
-        routedPrompt,
+        label,
         attachments.map((attachment) => ({
           type: "image" as const,
           mediaType: attachment.mediaType,
           data: attachment.data,
           name: attachment.name,
         })),
+        executionMode === "single"
+          ? { planningOnly: true, webRecipe: true }
+          : useMulti
+          ? {
+            teamTurnId: turn.turnId,
+            ...(turn.resumeRunId ? { resumeRunId: turn.resumeRunId } : {}),
+            webRecipe: !!turn.recipe,
+          }
+          : undefined,
       );
-      ensureSessionTitle(this.loop, trimmed);
+      ensureSessionTitle(this.loop, turn.title || label);
       this.saveLocalState({
         lastSessionId: this.loop.getSessionId(),
         lastProvider: this.currentProviderId(),
         lastModel: this.loop.getModelOverride() || this.config.models.default,
       });
 
-      const webInteraction = this.createWebUiInteraction();
-      this.loop.setUserInteraction(webInteraction);
+      const result = await this.runWebAgentTurn(routedPrompt, useMulti, turn);
+      return await this.drainWebQueue(result, useMulti);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, status: "failed", message };
+    } finally {
+      releaseRun();
+    }
+  }
 
-      let runnable: AgentLoop | Orchestrator = this.loop;
-      if (useMulti) {
-        runnable = new Orchestrator(
+  private async drainWebQueue(
+    initial: SettledWebTurn,
+    useMulti: boolean,
+  ): Promise<WebUiTurnResult> {
+    let result = initial;
+    while (result.status === "completed") {
+      const queuedInput = this.loop.prepareNextQueuedUserTurn(useMulti);
+      if (!queuedInput) break;
+      ensureSessionTitle(this.loop, queuedInput.text);
+      if (this.tui.isActive) this.tui.addUserMessage(queuedInput.text);
+      const turnId = queuedInput.id;
+      eventBus.emitEvent("ui_turn_started", {
+        turnId,
+        source: "web",
+        prompt: queuedInput.text,
+      });
+      result = await this.runWebAgentTurn(queuedInput.text, useMulti, { turnId });
+      eventBus.emitEvent("ui_turn_completed", {
+        turnId,
+        source: "web",
+        status: result.status,
+        message: result.message,
+      });
+    }
+    return result;
+  }
+
+  private async runWebAgentTurn(
+    prompt: string,
+    useMulti: boolean,
+    turn: WebTeamTurn,
+  ): Promise<SettledWebTurn> {
+    try {
+      const interaction = this.createWebUiInteraction();
+      const runnable = useMulti
+        ? new Orchestrator(
           this.cwd,
           this.config,
           this.providerInstance,
-          routedPrompt,
-          webInteraction,
+          prompt,
+          interaction,
           this.activeAgentProfile,
-        );
-      }
-
-      this.tui.setActiveRunnable(runnable);
-      this.webUiRunnable = runnable;
-      let outcome: AgentLoopRunOutcome | undefined;
+          { ...this.invocation, modelOverride: this.loop.getModelOverride() },
+        )
+        : this.loop;
+      this.loop.setUserInteraction(interaction);
       try {
-        outcome = await runnable.run();
+        this.tui.setActiveRunnable(runnable);
+        this.webUiRunnable = runnable;
+        const outcome = runnable instanceof Orchestrator
+          ? await runnable.run({
+            source: {
+              sessionId: this.loop.getSessionId(),
+              turnId: turn.turnId,
+              ...(turn.title ? { title: turn.title } : {}),
+            },
+            sessionGoal: this.loop.getGoal(),
+            resumeRunId: turn.resumeRunId,
+            resumeRevision: turn.resumeRevision,
+            pauseAfterStage: turn.pauseAfterStage,
+          })
+          : await runnable.run();
+        if (!outcome) throw new Error("CoBun did not produce a run outcome.");
+        if (useMulti)
+          this.loop.recordTeamReply(
+            turn.turnId,
+            teamReply(this.cwd, outcome, this.config.language),
+          );
+        if (outcome.status === "completed") return { ok: true, status: "completed" };
+        return { ok: false, status: outcome.status, message: getRunOutcomeMessage(outcome) };
       } finally {
         this.webApprovalBroker.cancel();
         this.loop.setUserInteraction(this.tuiInteraction);
@@ -1646,289 +1794,54 @@ export class CommandRouter {
         this.tui.syncFromLoop(this.loop);
         this.tui.finishAttempt();
       }
-      if (!outcome) {
-        throw new Error("CoBun did not produce a run outcome.");
-      }
-      while (outcome.status === "completed") {
-        const queuedInput = this.loop.prepareNextQueuedUserTurn();
-        if (!queuedInput) break;
-        ensureSessionTitle(this.loop, queuedInput.text);
-        if (this.tui.isActive) {
-          this.tui.addUserMessage(queuedInput.text);
-        }
-        const queuedInteraction = this.createWebUiInteraction();
-        this.loop.setUserInteraction(queuedInteraction);
-        const queuedRunnable: AgentLoop | Orchestrator = useMulti
-          ? new Orchestrator(
-            this.cwd,
-            this.config,
-            this.providerInstance,
-            queuedInput.text,
-            queuedInteraction,
-            this.activeAgentProfile,
-          )
-          : this.loop;
-        const turnId = randomUUID();
-        eventBus.emitEvent("ui_turn_started", {
-          turnId,
-          source: "web",
-          prompt: queuedInput.text,
-        });
-        this.tui.setActiveRunnable(queuedRunnable);
-        this.webUiRunnable = queuedRunnable;
-        try {
-          outcome = await queuedRunnable.run();
-        } finally {
-          this.webApprovalBroker.cancel();
-          this.loop.setUserInteraction(this.tuiInteraction);
-          if (this.webUiRunnable === queuedRunnable) this.webUiRunnable = null;
-          this.tui.setActiveRunnable(null);
-          this.tui.syncFromLoop(this.loop);
-          this.tui.finishAttempt();
-          eventBus.emitEvent("ui_turn_completed", {
-            turnId,
-            source: "web",
-            status: outcome?.status || "failed",
-            message: getRunOutcomeMessage(outcome),
-          });
-        }
-        if (!outcome) {
-          throw new Error("CoBun did not produce a queued-turn outcome.");
-        }
-      }
-      if (outcome.status === "failed") {
-        return { ok: false, message: outcome.error.message };
-      }
-      if (outcome.status === "aborted") {
-        return { ok: false, message: outcome.message };
-      }
-      return { ok: true };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return { ok: false, message };
-    } finally {
-      releaseRun();
+      const message = redactSecrets(error instanceof Error ? error.message : String(error));
+      return { ok: false, status: "failed", message };
     }
   }
 
-  /** Start one persisted child session without blocking the control request. */
-  private resumeWebUiAgent(
-    runId: string,
-    agentId: string,
-  ): { ok: boolean; message?: string } {
-    if (this.tui.hasActiveRunnable()) {
-      return {
-        ok: false,
-        message: "CoBun is already processing another request.",
-      };
-    }
-
-    const store = new AgentRunStore(this.cwd);
+  /** A recovered child is a normal durable web turn, including its final reply and follow-ups. */
+  private async resumeWebUiAgent(
+    task: Extract<WebUiTaskAction, { action: "resume-agent" }>,
+    turnId: string,
+  ): Promise<WebUiTurnResult> {
+    const release = !this.tui.hasActiveRunnable() && this.runCoordinator.acquire("web");
+    if (!release) return { ok: false, message: "CoBun is already processing another request." };
     try {
-      store.initialize();
-      store.recoverInterruptedRuns();
-      const run = store.getRun(runId);
-      const agent = run?.agents.find((candidate) => candidate.id === agentId);
-      if (!run || !agent) {
-        return { ok: false, message: "The persisted agent was not found." };
-      }
-      if (!agent.sessionId) {
-        return {
-          ok: false,
-          message: "This agent has no persisted session to resume.",
-        };
-      }
-      if (agent.status === "completed") {
-        return {
-          ok: false,
-          message: "This agent already completed successfully.",
-        };
-      }
-      const persistedSession = new SessionManager(
-        this.cwd,
-        ORCHESTRATED_AGENT_SESSION_PATH,
-      )
-        .getSessionStore()
-        .getSession(agent.sessionId);
-      if (!persistedSession) {
-        return {
-          ok: false,
-          message: "The persisted child session is missing or unreadable.",
-        };
-      }
-      if (persistedSession.provider !== this.providerInstance.id) {
-        return {
-          ok: false,
-          message: `Switch to provider ${persistedSession.provider} before resuming this agent.`,
-        };
-      }
-
-      const releaseRun = this.runCoordinator.acquire("web");
-      if (!releaseRun) {
-        return {
-          ok: false,
-          message: "CoBun is already processing another request.",
-        };
-      }
-
-      const resumePrompt = [
-        `Resume the interrupted ${agent.role} task: ${agent.task}`,
-        "Inspect the current workspace state before continuing because the previous isolated execution may have ended unexpectedly.",
-        "Continue only the original delegated task, respect the stored access mode and scopes, verify your result, and do not commit or merge.",
-      ].join("\n\n");
-      const readTools = [
-        "read_file",
-        "list_files",
-        "glob",
-        "grep",
-        "git_status",
-        "git_diff",
-        "detect_project",
-        "inspect_project",
-      ];
-      const writeTools = [
-        "read_file",
-        "write_file",
-        "edit_file",
-        "list_files",
-        "glob",
-        "grep",
-        "git_status",
-        "git_diff",
-      ];
-      let child: AgentLoop | undefined;
+      let result: SettledWebTurn;
       try {
-        child = AgentLoop.initialize(
-          this.cwd,
-          this.config,
-          this.providerInstance,
-          resumePrompt,
-          this.createWebUiInteraction(),
+        result = await recoverWebAgent(
           {
-            modelOverride: agent.model,
-            systemPromptOverride:
-              `You are a resumed CoBun ${agent.role} agent. Continue the original delegated task from its persisted session. Your access mode is ${agent.access.mode}; your logical scopes are ${
-                agent.access.scopes.join(", ")
-              }. Inspect current state before acting, stay within those boundaries, and do not commit or merge.`,
-            allowedTools: agent.access.mode === "write" ? writeTools : readTools,
-            disableMcp: true,
-            sessionId: agent.sessionId,
-            requireSession: true,
-            agent: { id: agent.id, role: agent.role },
-            sessionStorage: {
-              workspaceRoot: this.cwd,
-              path: ORCHESTRATED_AGENT_SESSION_PATH,
+            cwd: this.cwd,
+            config: this.config,
+            provider: this.providerInstance,
+            interaction: this.createWebUiInteraction(),
+            parent: this.loop,
+            activate: child => {
+              this.webUiRunnable = child;
+              this.webUiResumedAgentId = task.agentId;
+              this.tui.setActiveRunnable(child);
             },
           },
+          task,
+          turnId,
         );
-        child.prepareUserTurn(resumePrompt);
-        store.resumeAgent(runId, agentId);
-      } catch (error: unknown) {
-        if (child) void child.dispose();
-        releaseRun();
-        return {
-          ok: false,
-          message: error instanceof Error ? error.message : String(error),
-        };
-      }
-      if (!child) {
-        releaseRun();
-        return { ok: false, message: "CoBun could not initialize the agent." };
-      }
-
-      this.tui.setActiveRunnable(child);
-      this.webUiRunnable = child;
-      this.webUiResumedAgentId = agentId;
-      eventBus.emitEvent("agent_spawn", {
-        parentId: runId,
-        childId: agentId,
-        role: agent.role,
-        task: resumePrompt,
-      });
-      void this.runResumedWebUiAgent(store, runId, agentId, child, releaseRun);
-      return { ok: true, message: "Persisted agent resume started." };
-    } catch (error: unknown) {
-      return {
-        ok: false,
-        message: error instanceof Error ? error.message : String(error),
-      };
-    }
-  }
-
-  /** Persist and broadcast the complete lifecycle of a resumed child. */
-  private async runResumedWebUiAgent(
-    store: AgentRunStore,
-    runId: string,
-    agentId: string,
-    child: AgentLoop,
-    releaseRun: () => void,
-  ): Promise<void> {
-    let stopLeaseHeartbeat = (): void => undefined;
-    try {
-      stopLeaseHeartbeat = store.startLeaseHeartbeat(runId);
-      const outcome = await child.run();
-      const status = outcome.status === "completed"
-        ? "completed"
-        : outcome.status === "aborted"
-        ? "aborted"
-        : "failed";
-      store.updateAgent(runId, agentId, {
-        status,
-        costUsd: child.getSessionCost(),
-        endedAt: new Date().toISOString(),
-        error: getRunOutcomeMessage(outcome),
-      });
-      store.finishRun(runId, status);
-      eventBus.emitEvent("agent_completed", {
-        taskId: agentId,
-        success: status === "completed",
-        status,
-        ...(status === "completed"
-          ? {}
-          : {
-            error: getRunOutcomeMessage(outcome) || "Agent did not complete.",
-          }),
-      });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      try {
-        store.updateAgent(runId, agentId, {
-          status: "failed",
-          costUsd: child.getSessionCost(),
-          endedAt: new Date().toISOString(),
-          error: message,
-        });
-        store.finishRun(runId, "failed");
-      } catch {
-        // The live failure is still surfaced through the central event stream.
-      }
-      eventBus.emitEvent("agent_completed", {
-        taskId: agentId,
-        success: false,
-        status: "failed",
-        error: message,
-      });
-    } finally {
-      stopLeaseHeartbeat();
-      try {
-        await child.dispose();
-      } catch (error: unknown) {
-        eventBus.emitEvent("warning", {
-          message: `Failed to dispose resumed agent ${agentId}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        });
       } finally {
         this.webApprovalBroker.cancel();
-        if (this.webUiRunnable === child) this.webUiRunnable = null;
-        if (this.webUiResumedAgentId === agentId) {
-          this.webUiResumedAgentId = null;
-        }
+        this.webUiRunnable = null;
+        this.webUiResumedAgentId = null;
         this.tui.setActiveRunnable(null);
         this.tui.syncFromLoop(this.loop);
         this.tui.finishAttempt();
-        releaseRun();
       }
+      return await this.drainWebQueue(
+        result,
+        !!this.multi || this.activeAgentProfile?.isolation === "worktree",
+      );
+    } catch (error) {
+      return { ok: false, status: "failed", message: recoveryError(error) };
+    } finally {
+      release();
     }
   }
 
@@ -1953,7 +1866,7 @@ export class CommandRouter {
           message: "Queued message cannot move farther in that direction.",
         };
     }
-    const orchestrated = this.webUiRunnable instanceof Orchestrator
+    const orchestrated = !!this.webUiResumedAgentId || this.webUiRunnable instanceof Orchestrator
       || (this.multi && this.runCoordinator.isActive("terminal"));
     if (action.mode === "steer" && (orchestrated || !this.tui.hasActiveRunnable())) {
       return { ok: false, message: unavailableSteeringMessage(this.config.language) };
@@ -1961,6 +1874,9 @@ export class CommandRouter {
     if (action.action === "update") {
       return this.loop.updateQueuedInput(action.inputId, {
           ...(action.prompt !== undefined ? { text: action.prompt } : {}),
+          ...(action.expectedTextRevision
+            ? { expectedTextRevision: action.expectedTextRevision }
+            : {}),
           ...(action.mode !== undefined ? { mode: action.mode } : {}),
         })
         ? { ok: true, message: "Queued message updated." }
@@ -1997,6 +1913,7 @@ export class CommandRouter {
     this.loop.enqueueUserInput(action.prompt, {
       mode: action.mode,
       source: "web",
+      ...(action.admission ? { admission: action.admission } : {}),
       attachments: action.attachments.map((attachment) => ({
         type: "image" as const,
         mediaType: attachment.mediaType,
@@ -2012,25 +1929,34 @@ export class CommandRouter {
     };
   }
 
-  private startWebUiTask(
+  private async startWebUiTask(
     action: WebUiTaskAction,
-  ): Promise<{ ok: boolean; message?: string }> {
+    turnId: string = randomUUID(),
+  ): Promise<WebUiTurnResult> {
     const isEnglish = this.config.language === "en";
     const isTraditional = this.config.language === "zh-TW";
+    if (action.action === "resume-agent") return this.resumeWebUiAgent(action, turnId);
     if (action.action === "plan") {
       const prompt = isEnglish
         ? "Planning only: review the current chat goal and workspace context, then create or update a concise, recoverable execution plan with clear verification steps. Do not modify files or run write-capable tools; return after the plan is ready."
         : isTraditional
         ? "僅進行規劃：審視目前對話目標與工作區脈絡，建立或更新一份精簡、可恢復並包含明確驗證步驟的執行計畫。不要修改檔案或執行具寫入能力的工具；計畫完成後直接返回。"
         : "仅进行规划：审视当前对话目标与工作区上下文，创建或更新一份简洁、可恢复并包含明确验证步骤的执行计划。不要修改文件或运行具备写入能力的工具；计划完成后直接返回。";
-      return this.submitWebPrompt(prompt, [], "single");
+      return this.submitWebPrompt(prompt, [], "single", { turnId });
     }
-    const prompt = isEnglish
-      ? "Improve the current workspace with the highest-impact changes justified by the current chat goal. Use the isolated multi-agent planner, coder, and reviewer flow; verify the result and merge only reviewed changes. Preserve unrelated user work."
-      : isTraditional
-      ? "依照目前對話目標，對工作區進行影響最大的改進。使用隔離的多智慧體規劃、實作與審查流程，驗證結果且只合併通過審查的變更，並保留不相關的使用者工作。"
-      : "根据当前对话目标，对工作区进行影响最大的改进。使用隔离的多智能体规划、实现与审查流程，验证结果且只合并通过审查的变更，并保留不相关的用户工作。";
-    return this.submitWebPrompt(prompt, [], "multi");
+    const resumeRevision = action.action === "resume-run" ? action.revision : undefined;
+    const resumeRunId = action.action === "resume-run" ? action.runId : undefined;
+    const { prompt, title } = resumeRunId
+      ? resumeTeamObjective(this.cwd, this.loop.getSessionId(), resumeRunId, resumeRevision)
+      : teamObjective(this.loop, this.config.language);
+    return this.submitWebPrompt(prompt, [], "multi", {
+      turnId,
+      recipe: true,
+      title,
+      resumeRunId,
+      resumeRevision,
+      pauseAfterStage: action.action === "parallel-staged" ? 1 : undefined,
+    });
   }
 
   private cancelWebPrompt(): { ok: boolean; message?: string } {
@@ -2053,13 +1979,13 @@ export class CommandRouter {
   private createWebUiInteraction(): UserInteraction {
     const isZh = this.config.language !== "en";
     return {
-      askApproval: (reason, preview) =>
+      askApproval: (reason, preview, signal) =>
         this.webApprovalBroker.request({
           kind: "action",
           title: isZh ? "需要确认操作" : "Confirm this action",
           reason,
           preview,
-        }),
+        }, signal),
       askToolApproval: ({
         toolCallId,
         toolName,
@@ -2067,7 +1993,7 @@ export class CommandRouter {
         preview,
         agentId,
         agentRole,
-      }) =>
+      }, signal) =>
         this.webApprovalBroker.request({
           kind: "tool",
           title: isZh
@@ -2078,8 +2004,8 @@ export class CommandRouter {
           toolCallId,
           agentId,
           agentRole,
-        }),
-      reviewFileChange: ({ filePath, before, after, agentId, agentRole }) =>
+        }, signal),
+      reviewFileChange: ({ filePath, before, after, agentId, agentRole }, signal) =>
         this.webApprovalBroker.request({
           kind: "change",
           title: isZh
@@ -2095,7 +2021,7 @@ export class CommandRouter {
           preview: DiffView.renderPlain(filePath, before, after),
           agentId,
           agentRole,
-        }),
+        }, signal),
       showText: (text) => this.tuiInteraction.showText(text),
       showDiff: (filePath, before, after) => {
         eventBus.emitEvent("file_diff", {
@@ -2108,6 +2034,7 @@ export class CommandRouter {
 
   private async updateWebUiSettings(
     patch: WebUiSettingsPatch,
+    reloadProvider = false,
   ): Promise<{ ok: boolean; message?: string }> {
     const release = this.runCoordinator.acquire("web");
     if (!release || this.tui.hasActiveRunnable()) {
@@ -2118,6 +2045,8 @@ export class CommandRouter {
       };
     }
     try {
+      if (reloadProvider && patch.provider)
+        return await this.switchProvider(patch.provider, patch.model, { refreshCatalog: false });
       return await this.applyWebUiSettings(patch);
     } finally {
       release();
@@ -2127,6 +2056,25 @@ export class CommandRouter {
   private async applyWebUiSettings(
     patch: WebUiSettingsPatch,
   ): Promise<{ ok: boolean; message?: string }> {
+    if (patch.reasoning) {
+      const { model, provider, effort } = patch.reasoning;
+      const active = this.loop.getModelOverride();
+      if (
+        Object.keys(patch).length !== 1 || provider !== this.config.provider.default
+        || model !== (active || "__auto__")
+        || (effort !== "auto"
+          && !taskEfforts(this.providerInstance, active || this.config.models.default).includes(
+            effort,
+          ))
+      ) {
+        return {
+          ok: false,
+          message: "The model or supported effort levels changed. Select the model again.",
+        };
+      }
+      this.loop.setTaskEffort(effort === "auto" ? undefined : effort);
+      return { ok: true };
+    }
     let resolvedProfile = this.activeAgentProfile;
     if (patch.agentProfile !== undefined) {
       if (!patch.agentProfile) {
@@ -2160,6 +2108,15 @@ export class CommandRouter {
       }
     }
 
+    if (resolvedProfile) {
+      const denied = validateManagedRuntimeChange(this.config, {
+        provider: resolvedProfile.provider,
+        model: resolvedProfile.model,
+        permissionMode: resolvedProfile.permissionMode,
+        agentMaxIterations: resolvedProfile.maxTurns,
+      });
+      if (denied) return { ok: false, message: denied };
+    }
     const changesProvider = Boolean(patch.provider) && patch.provider !== this.providerInstance.id;
     if (patch.model && patch.model !== "__auto__" && !changesProvider) {
       const providerId = this.config.provider.default;
@@ -2170,7 +2127,11 @@ export class CommandRouter {
       const currentOverride = this.loop.getModelOverride();
       const allowExistingUnlisted = !isOfficialDeepSeekProvider(this.config, providerId)
         && patch.model === currentOverride;
-      if (!availableModels.includes(patch.model) && !allowExistingUnlisted) {
+      if (
+        !availableModels.includes(patch.model) && !allowExistingUnlisted
+        && (!isCompatibleGateway(this.config, providerId)
+          || this.config.providers[providerId].oauth)
+      ) {
         return {
           ok: false,
           message: `Model is not available for provider ${providerId}: ${patch.model}`,
@@ -2262,6 +2223,10 @@ export class CommandRouter {
         this.saveLocalState({
           lastProvider: this.currentProviderId(),
           lastModel: patch.model,
+          ...(isCompatibleGateway(this.config)
+              && !getProviderModelCandidates(this.config).includes(patch.model)
+            ? { lastModelManual: true }
+            : {}),
         });
       }
     }
@@ -2353,36 +2318,7 @@ export class CommandRouter {
     providerId: string,
     options: { timeoutMs?: number } = {},
   ): Promise<boolean> {
-    const provider = this.config.providers[providerId];
-    if (
-      !provider?.baseUrl
-      || (provider.type !== "openai"
-        && provider.type !== "openai-compatible"
-        && provider.type !== "ollama")
-    ) {
-      return false;
-    }
-    try {
-      const discovered = await discoverProviderModels({
-        baseUrl: provider.baseUrl,
-        apiKey: provider.apiKey,
-        ...(provider.type === "ollama" ? { providerType: "ollama" } : {}),
-        ...(options.timeoutMs !== undefined
-          ? { timeoutMs: options.timeoutMs }
-          : {}),
-      });
-      provider.baseUrl = discovered.baseUrl;
-      provider.models = discovered.models;
-      provider.modelCapabilities = {
-        ...(provider.modelCapabilities || {}),
-        ...discovered.modelCapabilities,
-      };
-      return true;
-    } catch {
-      // A cached configured catalog remains usable when a provider blocks or
-      // temporarily fails its model-list endpoint.
-      return false;
-    }
+    return refreshCatalog(this.config, providerId, options.timeoutMs);
   }
 
   private async switchProvider(
@@ -2407,6 +2343,7 @@ export class CommandRouter {
       await this.refreshProviderModels(providerId);
     }
     const previousProviderId = this.config.provider.default;
+    const previousDefaultModel = this.config.models.default;
     const previousProviderInstance = this.providerInstance;
     const previousModelOverride = this.loop.getModelOverride();
     try {
@@ -2419,6 +2356,16 @@ export class CommandRouter {
       const currentModel = previousModelOverride || this.config.models.default;
       const cleanPreferredModel = preferredModel?.trim();
       const automaticRouting = cleanPreferredModel === "__auto__";
+      if (
+        cleanPreferredModel && !automaticRouting && !options.allowUnlistedModel
+        && !models.includes(cleanPreferredModel)
+        && !this.config.providers[providerId].models?.includes(cleanPreferredModel)
+      ) {
+        return {
+          ok: false,
+          message: "This model is no longer in the provider catalog. Select a model again.",
+        };
+      }
       const nextModel = cleanPreferredModel
           && !automaticRouting
           && (options.allowUnlistedModel || models.includes(cleanPreferredModel))
@@ -2429,7 +2376,21 @@ export class CommandRouter {
         ? this.config.models.default
         : models.find((model) => model.includes("deepseek-flash"))
           || models[0];
+      const gateway = isCompatibleGateway(this.config, providerId);
+      if (gateway && !nextModel)
+        return { ok: false, message: "Enter a model ID in this provider's settings." };
+      const defaultModel = nextModel && !models.includes(previousDefaultModel)
+        ? nextModel
+        : previousDefaultModel;
+      const denied = validateManagedRuntimeChange(this.config, {
+        provider: providerId,
+        model: automaticRouting
+          ? defaultModel
+          : nextModel ?? defaultModel,
+      });
+      if (denied) return { ok: false, message: denied };
       this.config.provider.default = providerId;
+      this.config.models.default = defaultModel;
       this.providerInstance = provider;
       this.setProviderInstance(provider);
       this.loop.setProvider(provider);
@@ -2444,10 +2405,12 @@ export class CommandRouter {
       this.saveLocalState({
         lastProvider: providerId,
         lastModel: persistedModel,
+        ...(options.allowUnlistedModel && persistedModel ? { lastModelManual: true } : {}),
       });
       return { ok: true };
     } catch (error: unknown) {
       this.config.provider.default = previousProviderId;
+      this.config.models.default = previousDefaultModel;
       if (this.providerInstance !== previousProviderInstance) {
         this.providerInstance = previousProviderInstance;
         try {
@@ -2551,7 +2514,7 @@ export class CommandRouter {
         }
         this.printOutput(`✔ Renamed session: ${action.title}`);
       } else {
-        const outcome = applySessionLifecycleAction(
+        const outcome = await applySessionLifecycleAction(
           this.loop,
           action.action,
           action.sessionId,
@@ -2587,30 +2550,4 @@ export class CommandRouter {
   }
 }
 
-export function validateImageAttachments(
-  model: string,
-  capabilities: ModelCapabilities,
-  attachments: WebUiImageAttachment[],
-): string | undefined {
-  if (!capabilities.vision) {
-    return `The selected model (${model}) does not support image input. Switch to a vision-capable model or remove the attachment.`;
-  }
-  if (
-    typeof capabilities.maxImages === "number"
-    && attachments.length > capabilities.maxImages
-  ) {
-    return `The selected model (${model}) accepts at most ${capabilities.maxImages} image(s) per turn.`;
-  }
-  const maxImageBytes = capabilities.maxImageBytes;
-  if (typeof maxImageBytes === "number") {
-    const oversized = attachments.find(
-      (attachment) => attachment.size > maxImageBytes,
-    );
-    if (oversized) {
-      return `Image "${oversized.name}" exceeds the ${
-        Math.floor(maxImageBytes / (1024 * 1024))
-      } MiB limit for ${model}.`;
-    }
-  }
-  return undefined;
-}
+export { validateImageAttachments } from "@cobun-oven/model-providers";

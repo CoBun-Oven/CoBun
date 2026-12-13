@@ -1,32 +1,47 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ServerResponse } from "node:http";
 import { redactSecrets } from "@cobun-oven/shared";
 import { ProviderAuthActionSchema } from "../../workspace-protocol/ProviderAuth.js";
 import { applyWebUiProviderAuthAction } from "../providers/ProviderAuthService.js";
 import type { WebUiOptions } from "./WebUiContracts.js";
-import { readJsonBody, sendJson } from "./WebUiHttp.js";
+import { sendJson } from "./WebUiHttp.js";
 import { safeWebErrorMessage, webRequestErrorStatus } from "./WebUiSecurity.js";
 
 /** Handle authenticated POST /api/provider requests inside WebUiRuntime. */
 export async function handleWebUiProviderAuthRequest(
-  req: IncomingMessage,
+  body: unknown,
   res: ServerResponse,
   options: WebUiOptions,
-  busy: boolean,
 ): Promise<void> {
-  if (busy) {
-    sendJson(res, 409, {
-      ok: false,
-      message: "Wait for the current operation before changing provider credentials.",
-    });
-    return;
-  }
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  res.once("close", cancel);
+  const finish = (status: number, payload: unknown) => {
+    if (controller.signal.aborted) return;
+    if (res.headersSent) res.end(JSON.stringify(payload));
+    else sendJson(res, status, payload);
+  };
   try {
-    const action = ProviderAuthActionSchema.parse(await readJsonBody(req));
+    const action = ProviderAuthActionSchema.parse(body);
     const result = await applyWebUiProviderAuthAction(options.config, action, {
+      signal: controller.signal,
       activateProvider: options.activateProvider,
+      onDeviceCode(code) {
+        // Only the requesting window needs the pairing prompt. Never broadcast or persist it.
+        if (controller.signal.aborted || res.headersSent) return;
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff",
+          "X-CoBun-Pairing-Code": code,
+        });
+        res.write(" ");
+      },
     });
-    sendJson(res, result.ok ? 200 : 400, {
+    if (controller.signal.aborted) return;
+    finish(result.ok ? 200 : 400, {
       ok: result.ok,
+      ...(result.firstSignIn ? { firstSignIn: true } : {}),
       ...(result.providerId ? { providerId: result.providerId } : {}),
       ...(result.discoveredModels !== undefined
         ? { discoveredModels: result.discoveredModels }
@@ -34,9 +49,11 @@ export async function handleWebUiProviderAuthRequest(
       ...(result.message ? { message: redactSecrets(result.message).slice(0, 500) } : {}),
     });
   } catch (error: unknown) {
-    sendJson(res, webRequestErrorStatus(error), {
+    finish(webRequestErrorStatus(error), {
       ok: false,
       message: safeWebErrorMessage(error),
     });
+  } finally {
+    res.off("close", cancel);
   }
 }

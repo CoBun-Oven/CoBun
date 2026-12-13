@@ -1,15 +1,16 @@
 import { z } from "zod";
-import { HIDDEN_CHILD_PROCESS_OPTIONS, readBoundedRegularFile } from "@cobun-oven/shared";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
 import { CoBunTool, ToolContext, ToolResult } from "../types.js";
-import type ts from "typescript";
+import { verifySyntax, replaceDeclaration } from "./editSyntax.js";
+import { replaceProse } from "./editText.js";
 import { MAX_TOOL_FILE_BYTES } from "./fileLimits.js";
-import { atomicWriteToolFile } from "./atomicWrite.js";
-import { hasFullHostAccess, resolveToolPath } from "./toolPaths.js";
+import { atomicWriteToolFile, fileWriteReceipt } from "./atomicWrite.js";
+import { hasFullHostAccess, recoveryFilePath, resolveToolPath } from "./toolPaths.js";
 import { buildToolChildEnvironment } from "../runtime/toolEnvironment.js";
 
 export const EditFileInputSchema = z.object({
   path: z.string().trim().min(1).max(4096),
-  oldText: z.string().max(5_000_000),
+  oldText: z.string().min(1).max(5_000_000),
   newText: z.string().max(5_000_000),
   replaceAll: z.boolean().optional(),
 });
@@ -23,6 +24,15 @@ export class EditFileTool implements CoBunTool<EditFileInput, void> {
   inputSchema = EditFileInputSchema;
   risk = "write" as const;
 
+  recoveryIdentity(input: EditFileInput, workspaceRoot: string) {
+    return {
+      path: recoveryFilePath(workspaceRoot, input.path),
+      oldText: input.oldText.replace(/\r\n/g, "\n"),
+      newText: input.newText.replace(/\r\n/g, "\n"),
+      replaceAll: input.replaceAll ?? false,
+    };
+  }
+
   async execute(
     input: EditFileInput,
     ctx: ToolContext,
@@ -33,6 +43,7 @@ export class EditFileTool implements CoBunTool<EditFileInput, void> {
         safePath,
         MAX_TOOL_FILE_BYTES,
       );
+      ctx.fileVersions?.assertCurrent(safePath, originalContent, input.path);
       if (originalContent === undefined) {
         return { ok: false, error: `File not found: ${input.path}` };
       }
@@ -42,242 +53,78 @@ export class EditFileTool implements CoBunTool<EditFileInput, void> {
       const oldTextNorm = input.oldText.replace(/\r\n/g, "\n");
       const newTextNorm = input.newText.replace(/\r\n/g, "\n");
 
-      // 1. Exact Match
-      if (fileContent.includes(oldTextNorm)) {
-        const parts = fileContent.split(oldTextNorm);
-        if (parts.length - 1 > 1 && !input.replaceAll) {
+      if (!oldTextNorm) return { ok: false, error: "oldText must not be empty." };
+      const first = fileContent.indexOf(oldTextNorm);
+      if (first >= 0) {
+        const next = first + oldTextNorm.length;
+        if (!input.replaceAll && fileContent.indexOf(oldTextNorm, first + 1) >= 0) {
           return {
             ok: false,
             error:
               `Found multiple occurrences of oldText in "${input.path}". Please make it unique or enable replaceAll.`,
           };
         }
-        const updated = fileContent.split(oldTextNorm).join(newTextNorm);
-        const writeError = await this.checkAndWrite(
+        let length = fileContent.length;
+        const updated = input.replaceAll
+          ? fileContent.replaceAll(oldTextNorm, () => {
+            length += newTextNorm.length - oldTextNorm.length;
+            if (length > MAX_TOOL_FILE_BYTES)
+              throw Error("Replacement exceeds the file size limit.");
+            return newTextNorm;
+          })
+          : fileContent.slice(0, first) + newTextNorm + fileContent.slice(next);
+        const write = await this.checkAndWrite(
           ctx,
           input.path,
           safePath,
           updated,
           originalContent,
         );
-        if (writeError) return writeError;
+        if (!write.ok) return write;
         return {
-          ok: true,
+          ...write,
           display: `Successfully replaced content in ${input.path}`,
         };
       }
 
-      // If exact match fails, perform line-based cascading matches
-      const fileLines = fileContent.split("\n");
-      const oldLines = oldTextNorm.split("\n");
-      const newLines = newTextNorm.split("\n");
-
-      // 2. Whitespace-insensitive Match
-      const normOld = oldLines.map((l) => l.replace(/\s+/g, ""));
-      const normFile = fileLines.map((l) => l.replace(/\s+/g, ""));
-      const M = oldLines.length;
-      const N = fileLines.length;
-
-      let matchedIndex: number | null = null;
-      let occurrences = 0;
-      const matchedIndices: number[] = [];
-
-      if (M > 0 && N >= M) {
-        for (let i = 0; i <= N - M; i++) {
-          let match = true;
-          for (let j = 0; j < M; j++) {
-            if (normFile[i + j] !== normOld[j]) {
-              match = false;
-              break;
-            }
-          }
-          if (match) {
-            occurrences++;
-            matchedIndex = i;
-            matchedIndices.push(i);
-          }
-        }
-      }
-
-      // 3. Indentation-corrected Match
-      if (occurrences === 1 && matchedIndex !== null) {
-        const matchedFileLines = fileLines.slice(
-          matchedIndex,
-          matchedIndex + M,
-        );
-        const adjustedNewLines = adjustIndentation(
-          newLines,
-          matchedFileLines,
-          oldLines,
-        );
-
-        fileLines.splice(matchedIndex, M, ...adjustedNewLines);
-        const updated = fileLines.join("\n");
-        const writeError = await this.checkAndWrite(
-          ctx,
+      ctx.fileVersions?.assertComplete(safePath, input.path);
+      // A failed search in a large document must not start a quadratic comparison.
+      const miss =
+        `Could not find target content in "${input.path}". Use read_file with query to locate a unique exact oldText.`;
+      if (fileContent.length > 512_000 || oldTextNorm.length > 64_000)
+        return { ok: false, error: miss };
+      let fallback: { updated: string; display: string } | null = null;
+      if (/\.(?:txt|md|rst)$/i.test(input.path)) {
+        fallback = replaceProse(
           input.path,
-          safePath,
-          updated,
-          originalContent,
+          fileContent,
+          oldTextNorm,
+          newTextNorm,
+          input.replaceAll,
         );
-        if (writeError) return writeError;
-        return {
-          ok: true,
-          display: `Successfully replaced content in ${input.path} (indentation corrected)`,
-        };
-      }
-
-      if (occurrences > 1 && !input.replaceAll) {
-        return {
-          ok: false,
-          error:
-            `Found multiple whitespace-insensitive occurrences of oldText in "${input.path}". Please provide more surrounding lines.`,
-        };
-      }
-
-      if (occurrences > 1 && input.replaceAll) {
-        for (const index of matchedIndices.reverse()) {
-          const matchedFileLines = fileLines.slice(index, index + M);
-          const adjustedNewLines = adjustIndentation(
-            newLines,
-            matchedFileLines,
-            oldLines,
-          );
-          fileLines.splice(index, M, ...adjustedNewLines);
-        }
-        const writeError = await this.checkAndWrite(
-          ctx,
+      } else if (!input.replaceAll) {
+        const updated = await replaceDeclaration(
           input.path,
-          safePath,
-          fileLines.join("\n"),
-          originalContent,
+          fileContent,
+          oldTextNorm,
+          newTextNorm,
+          buildToolChildEnvironment(ctx),
         );
-        if (writeError) return writeError;
-        return {
-          ok: true,
-          display:
-            `Successfully replaced ${occurrences} whitespace-insensitive matches in ${input.path}`,
-        };
-      }
-
-      // 4. Levenshtein Fuzzy Match (similarity threshold > 80%)
-      if (M > 0 && N >= M) {
-        let bestIndex = -1;
-        let bestSim = 0;
-
-        for (let i = 0; i <= N - M; i++) {
-          let sumSim = 0;
-          for (let j = 0; j < M; j++) {
-            sumSim += lineSimilarity(fileLines[i + j], oldLines[j]);
-          }
-          const avgSim = sumSim / M;
-          if (avgSim > bestSim) {
-            bestSim = avgSim;
-            bestIndex = i;
-          }
-        }
-
-        if (bestSim >= 0.8) {
-          // A fuzzy edit at the wrong location is worse than a failed edit.
-          // Refuse when a second non-overlapping window also clears the bar.
-          let runnerUpSim = 0;
-          let runnerUpIndex = -1;
-          for (let i = 0; i <= N - M; i++) {
-            if (Math.abs(i - bestIndex) < M) continue;
-            let sumSim = 0;
-            for (let j = 0; j < M; j++) {
-              sumSim += lineSimilarity(fileLines[i + j], oldLines[j]);
-            }
-            const avgSim = sumSim / M;
-            if (avgSim > runnerUpSim) {
-              runnerUpSim = avgSim;
-              runnerUpIndex = i;
-            }
-          }
-          if (runnerUpSim >= 0.8) {
-            return {
-              ok: false,
-              error: `Fuzzy match is ambiguous in "${input.path}": lines ${bestIndex + 1}-${
-                bestIndex + M
-              } (${(bestSim * 100).toFixed(1)}%) and lines ${runnerUpIndex + 1}-${
-                runnerUpIndex + M
-              } (${
-                (runnerUpSim * 100).toFixed(1)
-              }%) both resemble oldText. Provide more surrounding lines to disambiguate.`,
-            };
-          }
-
-          const matchedFileLines = fileLines.slice(bestIndex, bestIndex + M);
-          const adjustedNewLines = adjustIndentation(
-            newLines,
-            matchedFileLines,
-            oldLines,
-          );
-
-          fileLines.splice(bestIndex, M, ...adjustedNewLines);
-          const updated = fileLines.join("\n");
-          const writeError = await this.checkAndWrite(
-            ctx,
-            input.path,
-            safePath,
+        if (updated !== null)
+          fallback = {
             updated,
-            originalContent,
-          );
-          if (writeError) return writeError;
-          return {
-            ok: true,
-            display: [
-              `Fuzzy-matched replacement in ${input.path} at lines ${bestIndex + 1}-${
-                bestIndex + M
-              } (${(bestSim * 100).toFixed(1)}% similarity, not an exact match).`,
-              "Replaced original block:",
-              boundReplacedSnippet(matchedFileLines.join("\n")),
-              "Verify this targeted the intended location; if not, restore it with edit_file using the block above.",
-            ].join("\n"),
+            display: `AST-matched replacement in ${input.path}. Verify the changed declaration.`,
           };
-        }
       }
-
-      // 5. AST-based Match Fallback
-      const astUpdated = await astMatchAndReplace(
+      if (!fallback) return { ok: false, error: miss };
+      const write = await this.checkAndWrite(
+        ctx,
         input.path,
-        fileContent,
-        oldTextNorm,
-        newTextNorm,
-        buildToolChildEnvironment(ctx),
+        safePath,
+        fallback.updated,
+        originalContent,
       );
-      if (astUpdated) {
-        const writeError = await this.checkAndWrite(
-          ctx,
-          input.path,
-          safePath,
-          astUpdated,
-          originalContent,
-        );
-        if (writeError) return writeError;
-        const replacedRegion = describeReplacedRegion(fileContent, astUpdated);
-        return {
-          ok: true,
-          display: [
-            `AST-matched replacement in ${input.path}${
-              replacedRegion ? ` starting at line ${replacedRegion.startLine}` : ""
-            } (symbol-based fallback, not an exact text match).`,
-            ...(replacedRegion
-              ? [
-                "Replaced original block:",
-                boundReplacedSnippet(replacedRegion.replacedText),
-              ]
-              : []),
-            "Verify this targeted the intended symbol; if not, restore it with edit_file using the block above.",
-          ].join("\n"),
-        };
-      }
-
-      return {
-        ok: false,
-        error:
-          `Could not find target content "oldText" in "${input.path}", even with fuzzy matching (threshold 80%) or AST symbol matching. Ensure the text matches the file contents.`,
-      };
+      return write.ok ? { ...write, display: fallback.display } : write;
     } catch (error: unknown) {
       return {
         ok: false,
@@ -292,7 +139,9 @@ export class EditFileTool implements CoBunTool<EditFileInput, void> {
     safePath: string,
     updated: string,
     originalContent: string,
-  ): Promise<ToolResult<void> | null> {
+  ): Promise<ToolResult<void>> {
+    if (updated.length > MAX_TOOL_FILE_BYTES)
+      return { ok: false, error: "Replacement exceeds the file size limit." };
     const syntaxError = await verifySyntax(
       filePath,
       updated,
@@ -308,496 +157,13 @@ export class EditFileTool implements CoBunTool<EditFileInput, void> {
     const finalContent = originalContent.includes("\r\n")
       ? updated.replace(/\n/g, "\r\n")
       : updated;
+    if (Buffer.byteLength(finalContent) > MAX_TOOL_FILE_BYTES)
+      return { ok: false, error: "Replacement exceeds the file size limit." };
     atomicWriteToolFile(ctx.cwd, safePath, finalContent, originalContent, {
       allowOutsideWorkspace: hasFullHostAccess(ctx),
     });
-    return null;
+    const fileWrite = fileWriteReceipt(originalContent, finalContent);
+    ctx.fileVersions?.record(safePath, fileWrite.afterHash);
+    return { ok: true, metadata: { fileWrite } };
   }
-}
-
-async function verifySyntax(
-  filePath: string,
-  content: string,
-  environment: NodeJS.ProcessEnv,
-): Promise<string | null> {
-  const ext = filePath.split(".").pop()?.toLowerCase();
-  if (ext === "json") {
-    try {
-      JSON.parse(content);
-      return null;
-    } catch (error: unknown) {
-      return `JSON Syntax Error: ${error instanceof Error ? error.message : String(error)}`;
-    }
-  }
-
-  if (["js", "jsx", "mjs", "cjs", "ts", "tsx"].includes(ext ?? "")) {
-    try {
-      const tsModule = await import("typescript");
-      const ts = tsModule.default || tsModule;
-      const scriptKind = ext === "tsx"
-        ? ts.ScriptKind.TSX
-        : ext === "jsx"
-        ? ts.ScriptKind.JSX
-        : ext === "ts"
-        ? ts.ScriptKind.TS
-        : ts.ScriptKind.JS;
-      const sourceFile = ts.createSourceFile(
-        filePath,
-        content,
-        ts.ScriptTarget.Latest,
-        true,
-        scriptKind,
-      );
-      const diagnostics = (
-        sourceFile as typeof sourceFile & {
-          parseDiagnostics?: readonly ts.Diagnostic[];
-        }
-      ).parseDiagnostics ?? [];
-      if (diagnostics.length > 0) {
-        const errors = diagnostics.map((diagnostic) => {
-          const start = diagnostic.start ?? 0;
-          const { line, character } = sourceFile.getLineAndCharacterOfPosition(start);
-          const message = ts.flattenDiagnosticMessageText(
-            diagnostic.messageText,
-            "\n",
-          );
-          return `Line ${line + 1}, Char ${character + 1}: ${message}`;
-        });
-        const language = ext === "ts" || ext === "tsx" ? "TypeScript" : "JavaScript";
-        return `${language} Syntax Error:\n${errors.join("\n")}`;
-      }
-      return null;
-    } catch {
-      // Gracefully fall back if typescript package can't be resolved at runtime
-      return null;
-    }
-  }
-
-  if (ext === "py") {
-    try {
-      const cp = await import("child_process");
-      const result = cp.spawnSync(
-        "python",
-        ["-c", "import sys; compile(sys.stdin.read(), 'file.py', 'exec')"],
-        {
-          ...HIDDEN_CHILD_PROCESS_OPTIONS,
-          env: environment,
-          input: content,
-          encoding: "utf8",
-        },
-      );
-      if (result.error || result.status === null) {
-        return null;
-      }
-      if (result.status !== 0) {
-        const diagnostic = (result.stderr || result.stdout || "").trim();
-        // Windows' Python app alias can exit nonzero without running Python.
-        // Only an actual parser diagnostic should block the edit.
-        if (
-          /(?:^|\r?\n)(?:SyntaxError|IndentationError|TabError):/.test(
-            diagnostic,
-          )
-        )
-          return `Python Syntax Error:\n${diagnostic}`;
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  }
-
-  return null;
-}
-
-function adjustIndentation(
-  newLines: string[],
-  matchedFileLines: string[],
-  oldLines: string[],
-): string[] {
-  let fileIndentLen = 0;
-  let oldIndentLen = 0;
-  let hasIndentation = false;
-
-  for (let j = 0; j < oldLines.length; j++) {
-    const oLine = oldLines[j];
-    const fLine = matchedFileLines[j];
-    if (oLine.trim() && fLine && fLine.trim()) {
-      const oInd = oLine.match(/^\s*/)?.[0] || "";
-      const fInd = fLine.match(/^\s*/)?.[0] || "";
-      if (oInd.length > 0 && fInd.length > 0) {
-        oldIndentLen = oInd.length;
-        fileIndentLen = fInd.length;
-        hasIndentation = true;
-        break;
-      }
-    }
-  }
-
-  if (!hasIndentation || oldIndentLen === 0) {
-    return newLines;
-  }
-
-  const scale = fileIndentLen / oldIndentLen;
-
-  let indentChar = " ";
-  for (const line of matchedFileLines) {
-    if (line.startsWith("\t")) {
-      indentChar = "\t";
-      break;
-    }
-  }
-
-  return newLines.map((line) => {
-    if (!line.trim()) return "";
-    const currentIndent = line.match(/^\s*/)?.[0] || "";
-    const newIndentLen = Math.round(currentIndent.length * scale);
-    return indentChar.repeat(newIndentLen) + line.trimStart();
-  });
-}
-
-function levenshteinDistance(s1: string, s2: string): number {
-  const m = s1.length;
-  const n = s2.length;
-  if (m === 0) return n;
-  if (n === 0) return m;
-
-  let prevRow = Array(n + 1);
-  let currRow = Array(n + 1);
-
-  for (let j = 0; j <= n; j++) prevRow[j] = j;
-
-  for (let i = 1; i <= m; i++) {
-    currRow[0] = i;
-    for (let j = 1; j <= n; j++) {
-      if (s1[i - 1] === s2[j - 1]) {
-        currRow[j] = prevRow[j - 1];
-      } else {
-        currRow[j] = Math.min(
-          prevRow[j] + 1, // Deletion
-          currRow[j - 1] + 1, // Insertion
-          prevRow[j - 1] + 1, // Substitution
-        );
-      }
-    }
-    const temp = prevRow;
-    prevRow = currRow;
-    currRow = temp;
-  }
-  return prevRow[n];
-}
-
-function lineSimilarity(l1: string, l2: string): number {
-  const t1 = l1.trim();
-  const t2 = l2.trim();
-  if (!t1 && !t2) return 1.0;
-  if (!t1 || !t2) return 0.0;
-
-  const maxLen = Math.max(t1.length, t2.length);
-  // Math Pruning: If difference in lengths is > 20% of maxLen, similarity is guaranteed to be < 80%
-  if (Math.abs(t1.length - t2.length) > 0.2 * maxLen) {
-    return 0.0;
-  }
-
-  const dist = levenshteinDistance(t1, t2);
-  return 1.0 - dist / maxLen;
-}
-
-const REPLACED_SNIPPET_MAX_LINES = 10;
-const REPLACED_SNIPPET_MAX_CHARS = 600;
-
-/** Quote the replaced block for the tool result, bounded for context budget. */
-function boundReplacedSnippet(replacedText: string): string {
-  const lines = replacedText.split("\n");
-  const kept = lines.slice(0, REPLACED_SNIPPET_MAX_LINES);
-  let snippet = kept.map((line) => `> ${line}`).join("\n");
-  if (snippet.length > REPLACED_SNIPPET_MAX_CHARS) {
-    snippet = `${snippet.slice(0, REPLACED_SNIPPET_MAX_CHARS)}…`;
-  }
-  const omitted = lines.length - kept.length;
-  return omitted > 0 ? `${snippet}\n> … (+${omitted} more lines)` : snippet;
-}
-
-/**
- * Locate the region that changed between the original and updated content by
- * trimming the common prefix and suffix. Works for any replacement strategy,
- * including the Python AST path which only returns the whole updated file.
- */
-function describeReplacedRegion(
-  original: string,
-  updated: string,
-): { replacedText: string; startLine: number } | null {
-  if (original === updated) return null;
-  const minLength = Math.min(original.length, updated.length);
-  let prefix = 0;
-  while (prefix < minLength && original[prefix] === updated[prefix]) prefix++;
-  let originalEnd = original.length;
-  let updatedEnd = updated.length;
-  while (
-    originalEnd > prefix
-    && updatedEnd > prefix
-    && original[originalEnd - 1] === updated[updatedEnd - 1]
-  ) {
-    originalEnd--;
-    updatedEnd--;
-  }
-  return {
-    replacedText: original.slice(prefix, originalEnd),
-    startLine: original.slice(0, prefix).split("\n").length,
-  };
-}
-
-async function astMatchAndReplace(
-  filePath: string,
-  fileContent: string,
-  oldText: string,
-  newText: string,
-  environment: NodeJS.ProcessEnv,
-): Promise<string | null> {
-  const ext = filePath.split(".").pop()?.toLowerCase();
-  if (
-    ext !== "ts"
-    && ext !== "tsx"
-    && ext !== "js"
-    && ext !== "jsx"
-    && ext !== "py"
-  ) {
-    return null;
-  }
-
-  if (ext === "py") {
-    try {
-      const cp = await import("child_process");
-      const pythonScript = `
-import ast
-import sys
-
-def run():
-    try:
-        file_content = sys.argv[1]
-        old_text = sys.argv[2]
-        new_text = sys.argv[3]
-        
-        file_tree = ast.parse(file_content)
-        old_tree = ast.parse(old_text)
-        
-        def find_named_decls(tree):
-            decls = {}
-            for node in ast.walk(tree):
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                    decls[node.name] = node
-            return decls
-            
-        old_decls = find_named_decls(old_tree)
-        if not old_decls:
-            # Try wrapping in class
-            wrapped_lines = []
-            for l in old_text.splitlines():
-                wrapped_lines.append("    " + l)
-            wrapped_tree = ast.parse("class Dummy:\\n" + "\\n".join(wrapped_lines))
-            old_decls = find_named_decls(wrapped_tree)
-            
-        if not old_decls:
-            sys.exit(1)
-            
-        primary_name = list(old_decls.keys())[0]
-        file_decls = find_named_decls(file_tree)
-        
-        if primary_name in file_decls:
-            target_node = file_decls[primary_name]
-            lines = file_content.splitlines(keepends=True)
-            start_line = target_node.lineno - 1
-            end_line = target_node.end_lineno
-            
-            # Preserve original indentation
-            start_indent = ""
-            if start_line < len(lines):
-                line_str = lines[start_line]
-                start_indent = line_str[:len(line_str) - len(line_str.lstrip())]
-                
-            indented_new = []
-            for l in new_text.splitlines(keepends=True):
-                indented_new.append(start_indent + l)
-            
-            new_lines = lines[:start_line] + ["".join(indented_new)] + lines[end_line:]
-            sys.stdout.write("".join(new_lines))
-            sys.exit(0)
-    except Exception as e:
-        sys.exit(2)
-
-if __name__ == "__main__":
-    run()
-`;
-      const result = cp.spawnSync(
-        "python",
-        ["-c", pythonScript, fileContent, oldText, newText],
-        {
-          ...HIDDEN_CHILD_PROCESS_OPTIONS,
-          env: environment,
-          encoding: "utf8",
-        },
-      );
-      if (result.status === 0 && result.stdout) {
-        return result.stdout;
-      }
-    } catch {
-      // Fallback
-    }
-    return null;
-  }
-
-  try {
-    const tsModule = await import("typescript");
-    const ts = tsModule.default || tsModule;
-
-    // Parse file content
-    const sourceFile = ts.createSourceFile(
-      filePath,
-      fileContent,
-      ts.ScriptTarget.Latest,
-      true,
-    );
-
-    // Parse oldText
-    const oldSourceFile = ts.createSourceFile(
-      "oldText.ts",
-      oldText,
-      ts.ScriptTarget.Latest,
-      true,
-    );
-
-    const bindParents = (node: ts.Node, parent?: ts.Node): void => {
-      if (parent) {
-        const mutableNode = node as ts.Node & { parent: ts.Node };
-        mutableNode.parent = parent;
-      }
-      ts.forEachChild(node, (child) => bindParents(child, node));
-    };
-
-    bindParents(sourceFile);
-    bindParents(oldSourceFile);
-
-    interface DeclInfo {
-      name: string;
-      kind: ts.SyntaxKind;
-      node: ts.Node;
-    }
-
-    const getDeclarations = (node: ts.Node): DeclInfo[] => {
-      const decls: DeclInfo[] = [];
-      const visit = (n: ts.Node) => {
-        if (
-          (ts.isClassDeclaration(n)
-            || ts.isInterfaceDeclaration(n)
-            || ts.isFunctionDeclaration(n)
-            || ts.isMethodDeclaration(n)
-            || ts.isTypeAliasDeclaration(n)
-            || ts.isEnumDeclaration(n)
-            || ts.isModuleDeclaration(n))
-          && n.name
-          && ts.isIdentifier(n.name)
-        ) {
-          decls.push({ name: n.name.text, kind: n.kind, node: n });
-        } else if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name)) {
-          decls.push({ name: n.name.text, kind: n.kind, node: n });
-        }
-        ts.forEachChild(n, visit);
-      };
-      visit(node);
-      return decls;
-    };
-
-    const getSymbolPath = (node: ts.Node): string => {
-      const pathParts: string[] = [];
-      let current: ts.Node | undefined = node;
-      while (current) {
-        if (
-          (ts.isClassDeclaration(current)
-            || ts.isInterfaceDeclaration(current)
-            || ts.isModuleDeclaration(current)
-            || ts.isMethodDeclaration(current)
-            || ts.isFunctionDeclaration(current))
-          && current.name
-          && ts.isIdentifier(current.name)
-        ) {
-          pathParts.unshift(current.name.text);
-        }
-        current = current.parent;
-      }
-      return pathParts.join(".");
-    };
-
-    let oldDecls = getDeclarations(oldSourceFile);
-    let isWrapped = false;
-    if (oldDecls.length === 0) {
-      const wrappedOldSourceFile = ts.createSourceFile(
-        "oldText.ts",
-        `class Dummy {\n${oldText}\n}`,
-        ts.ScriptTarget.Latest,
-        true,
-      );
-      oldDecls = getDeclarations(wrappedOldSourceFile);
-      bindParents(wrappedOldSourceFile);
-      isWrapped = true;
-    }
-    if (oldDecls.length === 0) {
-      return null;
-    }
-
-    const primary = isWrapped
-      ? oldDecls.find(
-        (d) => !(d.name === "Dummy" && d.kind === ts.SyntaxKind.ClassDeclaration),
-      )
-      : oldDecls[0];
-
-    if (!primary) {
-      return null;
-    }
-
-    const fileDecls = getDeclarations(sourceFile);
-
-    // Find nodes matching name and kind
-    const candidates = fileDecls.filter(
-      (d) => d.name === primary.name && d.kind === primary.kind,
-    );
-
-    if (candidates.length === 0) {
-      return null;
-    }
-
-    let bestMatch: ts.Node | null = null;
-    if (candidates.length === 1) {
-      bestMatch = candidates[0].node;
-    } else {
-      // If multiple candidates exist, match parent symbol paths
-      const primaryPath = getSymbolPath(primary.node);
-      const filtered = candidates.filter((c) => {
-        const candidatePath = getSymbolPath(c.node);
-        return candidatePath.endsWith(primaryPath);
-      });
-      if (filtered.length === 1) {
-        bestMatch = filtered[0].node;
-      }
-    }
-
-    if (bestMatch) {
-      const start = bestMatch.getStart(sourceFile);
-      const end = bestMatch.getEnd();
-
-      const prefix = fileContent.substring(0, start);
-      const suffix = fileContent.substring(end);
-
-      // Re-indent newText relative to oldText and target indentation
-      const newLines = newText.split("\n");
-      const oldLines = oldText.split("\n");
-      const matchedNodeText = fileContent.substring(start, end);
-      const matchedLines = matchedNodeText.split("\n");
-
-      const adjusted = adjustIndentation(newLines, matchedLines, oldLines);
-      return prefix + adjusted.join("\n") + suffix;
-    }
-  } catch {
-    // Fall back
-  }
-
-  return null;
 }

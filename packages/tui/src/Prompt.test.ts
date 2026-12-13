@@ -137,6 +137,24 @@ describe("screen-reader prompt parsing", () => {
     expect(resolvePlainMultiSelection("1, missing", options)).toBeNull();
   });
 
+  it("releases plain input if the run is cancelled as the question is displayed", async () => {
+    const controller = new AbortController();
+    const inputListeners = process.stdin.listenerCount("data");
+    Prompt.setAccessibilityMode("screen-reader");
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => {
+      controller.abort();
+      return true;
+    });
+    try {
+      await expect(Prompt.askText("Filename", "", { signal: controller.signal })).resolves
+        .toBeNull();
+      expect(process.stdin.listenerCount("data")).toBe(inputListeners);
+    } finally {
+      write.mockRestore();
+      Prompt.setAccessibilityMode("standard");
+    }
+  });
+
   it("reads an interactive password without echoing secret bytes", async () => {
     const isTtyDescriptor = Object.getOwnPropertyDescriptor(
       process.stdin,

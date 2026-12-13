@@ -83,6 +83,19 @@ existing bootstrap path, preserving the saved draft.
 - Update Chinese and English copy together. Closed mobile drawers and the
   inspector must remain inert and keyboard-safe.
 
+## Team execution
+
+`WebUiTeam.ts` freezes the current objective before the generated launcher
+message enters history. `WebUiTurns.ts` includes the run ID in the retry identity
+for a staged resume. The browser supplies no replacement plan or budget.
+The owning session, turn and run determine which assignments appear as current.
+Project-only checkpoints retain their CLI provenance. Child recovery and
+whole-team continuation use separate core admission paths.
+
+Background task queries and stops require the active session and one exact
+task ID. The status stream contains metadata only. Output is fetched on
+demand, redacted and bounded separately for stdout and stderr.
+
 ## Focused verification
 
 From the repository root:

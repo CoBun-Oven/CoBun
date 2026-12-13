@@ -93,7 +93,212 @@ async function collect(
   return events;
 }
 
+function responsesStream(frames: unknown[]) {
+  global.fetch = vi.fn().mockResolvedValue(
+    new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join("")),
+  );
+  return chatWithDeepSeekResponses(input({ messages: [] }), {
+    endpoint: "https://api.deepseek.com/v1/responses",
+    headers: {},
+    apiKey: "test-key",
+    runtime: { maxRetries: 0 },
+    profile: profile(),
+  });
+}
+
 describe("DeepSeek Responses API", () => {
+  it("preserves content order when different parts and items arrive interleaved", async () => {
+    const events = await collect(responsesStream([
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "first" },
+      { type: "response.output_text.delta", item_id: "later", content_index: 0, delta: " third" },
+      { type: "response.output_text.delta", output_index: 0, content_index: 1, delta: " second" },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: " complete" },
+      {
+        type: "response.completed",
+        response: {
+          status: "completed",
+          output: [
+            {
+              type: "message",
+              content: [
+                { type: "output_text", text: "first complete" },
+                { type: "output_text", text: " second" },
+              ],
+            },
+            { type: "message", id: "later", content: [{ type: "output_text", text: " third" }] },
+          ],
+        },
+      },
+    ]));
+    expect(events.filter(event => event.type === "text_delta").map(event => event.text).join(""))
+      .toBe("first complete second third");
+    expect(events.at(-1)).toEqual({ type: "done" });
+  });
+
+  it("keeps the usage receipt but refuses a tool when terminal text contradicts the stream", async () => {
+    const stream = responsesStream([
+      { type: "response.output_text.delta", output_index: 0, delta: "draft" },
+      {
+        type: "response.completed",
+        response: {
+          status: "completed",
+          output: [
+            { type: "message", content: [{ type: "output_text", text: "different" }] },
+            { type: "function_call", call_id: "call-1", name: "read_file", arguments: "{}" },
+          ],
+          usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 },
+        },
+      },
+    ]);
+    const events: ModelEvent[] = [];
+    await expect((async () => {
+      for await (const event of stream) events.push(event);
+    })()).rejects.toMatchObject({ code: "MALFORMED_RESPONSE", delivery: "uncertain" });
+    expect(events.some(event => event.type === "tool_call" || event.type === "done")).toBe(false);
+    expect(events.filter(event => event.type === "usage")).toMatchObject([{
+      final: true,
+      usage: { inputTokens: 7, outputTokens: 3 },
+    }]);
+  });
+
+  it.each([true, false])(
+    "rejects invalid terminal output without dropping correlated billing, stream %s",
+    async (stream) => {
+      const response = {
+        id: "response-bad-output",
+        status: "completed",
+        output: [{ type: "message", content: [{ type: "output_text", text: 123 }] }],
+        usage: { input_tokens: 8, output_tokens: 4 },
+      };
+      const result = stream
+        ? responsesStream([{ type: "response.completed", response }])
+        : chatWithDeepSeekResponses(input({ messages: [], stream: false }), {
+          endpoint: "https://api.deepseek.com/v1/responses",
+          headers: {},
+          runtime: { maxRetries: 0 },
+          profile: profile(),
+        });
+      if (!stream) global.fetch = vi.fn().mockResolvedValue(Response.json(response));
+      const events: ModelEvent[] = [];
+      await expect((async () => {
+        for await (const event of result) events.push(event);
+      })()).rejects.toBeDefined();
+      expect(events.filter(event => event.type === "usage")).toMatchObject([{
+        final: true,
+        usage: { inputTokens: 8, outputTokens: 4 },
+      }]);
+      expect(events.some(event => event.type === "done" || event.type === "tool_call")).toBe(false);
+    },
+  );
+
+  it("rejects a terminal snapshot and usage belonging to a different response", async () => {
+    const stream = responsesStream([
+      { type: "response.created", response: { id: "first", status: "in_progress" } },
+      {
+        type: "response.completed",
+        response: {
+          id: "second",
+          output: [{ type: "message", content: [{ type: "output_text", text: "wrong" }] }],
+          usage: { input_tokens: 7, output_tokens: 3 },
+        },
+      },
+    ]);
+    const events: ModelEvent[] = [];
+    await expect((async () => {
+      for await (const event of stream) events.push(event);
+    })()).rejects.toMatchObject({ code: "MALFORMED_RESPONSE", delivery: "uncertain" });
+    expect(events.map(event => event.type)).toEqual(["response_metadata"]);
+  });
+
+  for (const scenario of ["failed", "incomplete", "conflicting status", "omitted tool"]) {
+    it("rejects uncommitted tools and retains billing: " + scenario, async () => {
+      const item = {
+        type: "function_call",
+        id: "item",
+        call_id: "call",
+        name: "lookup",
+        arguments: "{}",
+      };
+      const frames = [
+        { type: "response.output_item.added", item, output_index: 0 },
+        {
+          type: scenario === "omitted tool"
+            ? "response.completed"
+            : scenario === "incomplete"
+            ? "response.incomplete"
+            : "response.failed",
+          response: {
+            status: scenario === "conflicting status" || scenario === "omitted tool"
+              ? "completed"
+              : undefined,
+            output: scenario === "omitted tool" ? [] : [item],
+            usage: { input_tokens: 5, output_tokens: 2 },
+          },
+        },
+      ];
+      global.fetch = vi.fn().mockResolvedValue(new Response(
+        frames.map(frame => "data: " + JSON.stringify(frame) + "\n\n").join(""),
+      ));
+      const provider = new OpenAICompatibleProvider("fixture", "https://api.deepseek.com", {
+        deepSeekApiFormat: "responses",
+        maxRetries: 0,
+        disablePreheat: true,
+      });
+      const events = await collect(provider.chat(input({ messages: [] })));
+      expect(events.filter(event => event.type === "usage")).toHaveLength(1);
+      expect(events.find(event => event.type === "usage")).toMatchObject({
+        final: true,
+        usage: { inputTokens: 5, outputTokens: 2 },
+      });
+      expect(events.filter(event => event.type === "tool_call")).toHaveLength(0);
+      expect(events.at(-1)?.type).toBe("error");
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  for (const malformedTool of [false, true]) {
+    it(
+      "preserves Responses billing independently of output validation: " + malformedTool,
+      async () => {
+        const response = {
+          status: "completed",
+          model: "deepseek-flash",
+          id: "receipt-test",
+          output: malformedTool
+            ? [{ type: "function_call", name: "read_file", call_id: "call-1", arguments: "{" }]
+            : [{ type: "message", content: [{ type: "output_text", text: "ok" }] }],
+          usage: malformedTool ? { input_tokens: 9, output_tokens: 0 } : null,
+        };
+        const frame = { type: "response.completed", response };
+        global.fetch = vi.fn().mockResolvedValue(
+          new Response("data: " + JSON.stringify(frame) + "\n\n"),
+        );
+        const stream = chatWithDeepSeekResponses(input({ messages: [] }), {
+          endpoint: "https://api.deepseek.com/v1/responses",
+          headers: {},
+          apiKey: "test-key",
+          runtime: { maxRetries: 0 },
+          profile: profile(),
+        });
+        const events: ModelEvent[] = [];
+        const consume = async () => {
+          for await (const event of stream) events.push(event);
+        };
+        if (malformedTool) await expect(consume()).rejects.toThrow("malformed JSON tool arguments");
+        else await consume();
+        const receipts = events.filter(event => event.type === "usage");
+        expect(receipts).toHaveLength(malformedTool ? 1 : 0);
+        if (malformedTool)
+          expect(receipts[0]).toMatchObject({
+            final: true,
+            usage: { inputTokens: 9, outputTokens: 0 },
+          });
+        expect(events.some(event => event.type === "tool_call")).toBe(false);
+        expect(events.some(event => event.type === "done")).toBe(!malformedTool);
+      },
+    );
+  }
+
   it("builds stateless V4 requests with native reasoning and flat function tools", () => {
     const body = buildDeepSeekResponsesRequest(input(), profile(), {
       previous_response_id: "must-not-survive",
@@ -246,8 +451,8 @@ describe("DeepSeek Responses API", () => {
           usage: null,
         },
       },
-      { event: "response.reasoning_text.delta", delta: "reason" },
-      { event: "response.output_text.delta", delta: "answer" },
+      { event: "response.reasoning_text.delta", output_index: 0, delta: "reason" },
+      { event: "response.output_text.delta", output_index: 1, delta: "answer" },
       {
         event: "response.output_item.added",
         output_index: 2,
@@ -276,6 +481,8 @@ describe("DeepSeek Responses API", () => {
           model: "deepseek-flash",
           status: "completed",
           output: [
+            { type: "reasoning", content: [{ type: "reasoning_text", text: "reason" }] },
+            { type: "message", content: [{ type: "output_text", text: "answer" }] },
             {
               id: "item-call",
               type: "function_call",
@@ -334,6 +541,7 @@ describe("DeepSeek Responses API", () => {
     });
     expect(events).toContainEqual({
       type: "usage",
+      final: true,
       usage: {
         inputTokens: 100,
         outputTokens: 20,

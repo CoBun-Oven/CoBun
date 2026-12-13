@@ -37,8 +37,9 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
   const extractMentionToken = ${extractTrailingAtMention.toString()};
 
   function slashCommandQuery() {
+    if (document.body.dataset.mode === 'chat') return null;
     const value = elements.prompt.value.trimStart();
-    if (/^\/[a-z0-9_-]*$/i.test(value)) {
+    if (/^\/[a-z0-9_-]*$/i.test(value) || /^\/mcp__[a-z0-9_.-]*$/i.test(value)) {
       return { kind: 'command', value: value.toLowerCase() };
     }
     const argumentMatch = value.match(/^(\/[a-z0-9_-]+)\s+(.*)$/i);
@@ -190,7 +191,7 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
         : [];
     } else {
       slashCommandMatches = slashCommands
-        .filter((definition) => definition.command.startsWith(query.value))
+        .filter((definition) => definition.command.toLowerCase().startsWith(query.value))
         .sort((left, right) => {
           const leftExact = left.command === query.value ? 0 : 1;
           const rightExact = right.command === query.value ? 0 : 1;
@@ -201,9 +202,16 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
     renderSlashMenuNodes();
   }
 
+  let slashRequest = 0;
   async function loadSlashCommands() {
+    const request = ++slashRequest;
+    if (document.body.dataset.mode === 'chat') {
+      closeSlashCommands();
+      return;
+    }
     try {
       const result = await api('completions');
+      if (request !== slashRequest) return;
       if (Array.isArray(result.files)) cachedWorkspaceFiles = result.files;
       const available = new Set(Array.isArray(result.commands) ? result.commands : []);
       const customDetails = new Map(
@@ -212,7 +220,9 @@ export const WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT = String
           .map((detail) => [detail.command, detail]),
       );
       const custom = Array.from(available)
-        .filter((command) => /^\/[a-z0-9][a-z0-9_-]{0,47}$/i.test(command))
+        .filter((command) => customDetails.get(command)?.source === 'mcp'
+          ? /^\/mcp__[a-z0-9_.-]{1,120}__[a-z0-9_.-]{1,128}$/i.test(command)
+          : /^\/[a-z0-9][a-z0-9_-]{0,47}$/i.test(command))
         .filter((command) => !reservedSlashCommands.has(command))
         .map((command) => {
           const detail = customDetails.get(command) || {};

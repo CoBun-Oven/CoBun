@@ -1,18 +1,20 @@
 import type { AgentLoop } from "@cobun-oven/core";
 import { localizeCoBun, type CoBunLanguage } from "@cobun-oven/config";
-import type { QueuedAgentInput } from "@cobun-oven/session";
+import type { QueuedInputHeader } from "@cobun-oven/session";
 
 type CommandResult = { shouldExit: false; processed: true };
 
 interface InputQueueCommandContext {
-  loop: Pick<
-    AgentLoop,
-    | "getQueuedInputs"
-    | "removeQueuedInput"
-    | "clearQueuedInputs"
-    | "updateQueuedInput"
-    | "moveQueuedInput"
-  >;
+  loop:
+    & Pick<
+      AgentLoop,
+      | "getQueuedInputs"
+      | "removeQueuedInput"
+      | "clearQueuedInputs"
+      | "updateQueuedInput"
+      | "moveQueuedInput"
+    >
+    & Partial<Pick<AgentLoop, "getQueuedInputHeaders">>;
   language: CoBunLanguage;
   canSteer: boolean;
   printOutput: (text: string) => void;
@@ -26,9 +28,9 @@ function compactPreview(text: string): string {
 }
 
 function findQueuedInput(
-  items: QueuedAgentInput[],
+  items: QueuedInputHeader[],
   reference: string | undefined,
-): QueuedAgentInput | undefined {
+): QueuedInputHeader | undefined {
   if (!reference) return undefined;
   if (/^\d+$/.test(reference)) {
     return items[Number(reference) - 1];
@@ -60,7 +62,9 @@ export function handleInputQueueCommand(
 ): CommandResult | undefined {
   if (command !== "/queue") return undefined;
   const isZh = context.language !== "en";
-  const items = context.loop.getQueuedInputs();
+  const items = context.loop.getQueuedInputHeaders?.() ?? context.loop.getQueuedInputs().map(
+    ({ attachments, ...item }) => ({ ...item, attachmentCount: attachments.length }),
+  );
   const trimmed = rawArguments.trim();
   const [action, reference] = (trimmed || "list").split(/\s+/, 3);
 
@@ -75,7 +79,7 @@ export function handleInputQueueCommand(
       (item, index) =>
         `${String(index + 1).padStart(2, " ")}. ${item.mode === "steer" ? "↯" : "·"} ${
           compactPreview(item.text)
-        }${item.attachments.length ? ` · 📎 ${item.attachments.length}` : ""}`,
+        }${item.attachmentCount ? ` · 📎 ${item.attachmentCount}` : ""}`,
     );
     context.printOutput(
       `${isZh ? "待发送队列" : "Queued inputs"} (${items.length}/12)\n${rows.join("\n")}`,

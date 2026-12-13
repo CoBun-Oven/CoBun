@@ -54,7 +54,7 @@ function createInspectorController(runtime: InspectorRuntime) {
   function navigateSettingsSection(id: string, focusContent = true): void {
     const selected = sectionButtons.find((button) => button.dataset.settingsTarget === id);
     const target = document.getElementById(id);
-    if (!selected || !target || !elements.settingsPanel.contains(target)) return;
+    if (!selected || selected.hidden || !target || !elements.settingsPanel.contains(target)) return;
 
     if (activeSection !== id) {
       sectionScrollPositions.set(activeSection, elements.inspectorContent.scrollTop);

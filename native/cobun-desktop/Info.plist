@@ -4,6 +4,11 @@
 <key>CFBundleIconFile</key><string>CoBun</string>
 <key>CFBundleIdentifier</key><string>com.cobun-oven.desktop.local</string>
 <key>CFBundleName</key><string>CoBun</string>
+<key>CFBundleURLTypes</key>
+<array><dict>
+<key>CFBundleURLName</key><string>com.cobun-oven.desktop.return</string>
+<key>CFBundleURLSchemes</key><array><string>cobun</string></array>
+</dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>

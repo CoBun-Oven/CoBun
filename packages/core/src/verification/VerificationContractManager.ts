@@ -4,7 +4,7 @@ import fs from "fs";
 import { eventBus } from "../events/EventBus.js";
 import { CheckpointManager } from "@cobun-oven/sandbox";
 import {
-  LogTruncator,
+  verificationLog,
   compileChangedFilePattern,
   readBoundedRegularFile,
   redactSecrets,
@@ -49,7 +49,7 @@ function safeFailureOutput(error: unknown): string {
     .join("\n")
     .trim();
   const message = error instanceof Error ? error.message : String(error);
-  return LogTruncator.truncate(redactSecrets(output || message), 80, 8000);
+  return verificationLog(output || message);
 }
 
 export const VerificationContractSchema = z.object({
@@ -69,7 +69,7 @@ export class VerificationContractManager {
   constructor(
     private cwd: string,
     private sessionId: string,
-    private checkpointManager: CheckpointManager,
+    private checkpointManager: CheckpointManager | undefined,
     private trusted = false,
     private commandTimeoutMs = 120000,
   ) {}
@@ -101,6 +101,47 @@ export class VerificationContractManager {
         || contract.allowedModifiedFiles?.length || contract.requiredFiles?.length
       ),
     );
+  }
+
+  /** Reuse only the trusted caller's pinned rules. Intermediate commits are part of the full delta. */
+  public forIntegration(
+    cwd: string,
+    changed: readonly string[],
+    tests: readonly string[] = [],
+  ): VerificationContractManager {
+    const manager = new VerificationContractManager(
+      cwd,
+      this.sessionId,
+      undefined,
+      this.trusted,
+      this.commandTimeoutMs,
+    );
+    manager.contract = this.contract;
+    manager.loadError = this.loadError;
+    manager.integrationDelta = [...changed];
+    if (this.trusted && !manager.hasContract() && tests.length) {
+      manager.contract = VerificationContractSchema.parse({
+        suites: Object.fromEntries(
+          tests.map((command, index) => ["integration-" + (index + 1), command]),
+        ),
+      });
+    }
+    return manager;
+  }
+
+  private integrationDelta?: readonly string[];
+
+  private async changedPaths(signal?: AbortSignal): Promise<readonly string[] | undefined> {
+    if (this.integrationDelta) return this.integrationDelta;
+    const after = await captureWorkspaceMutationSnapshot(this.cwd, {
+      signal,
+      timeoutMs: this.commandTimeoutMs,
+      ignoreCoBunState: true,
+    });
+    if (!after || (this.baseline && !this.baseline.snapshot)) return;
+    return this.baseline
+      ? compareWorkspaceMutationSnapshots(this.baseline.snapshot, after)?.paths ?? []
+      : after.paths;
   }
 
   /** Keep the original boundary across a pause or crash; older sessions use the full diff. */
@@ -148,6 +189,10 @@ export class VerificationContractManager {
     }
   }
 
+  public get requiredFiles(): readonly string[] {
+    return this.contract?.requiredFiles ?? [];
+  }
+
   public getMaxRepairAttempts(): number {
     return this.contract?.maxRepairAttempts ?? 0;
   }
@@ -155,6 +200,7 @@ export class VerificationContractManager {
   public async runVerification(
     execute?: ProjectCommandRunner,
     signal?: AbortSignal,
+    confirmInputs?: () => Promise<string | undefined>,
   ): Promise<{
     success: boolean;
     error?: string;
@@ -205,21 +251,13 @@ export class VerificationContractManager {
         eventBus.emitEvent("info", {
           message: "Checking modified files bounds...",
         });
-        const after = await captureWorkspaceMutationSnapshot(this.cwd, {
-          signal,
-          timeoutMs: this.commandTimeoutMs,
-          ignoreCoBunState: true,
-        });
-        if (!after || (this.baseline && !this.baseline.snapshot)) {
+        const modifiedFiles = await this.changedPaths(signal);
+        if (!modifiedFiles) {
           const message =
             "Unable to verify modified-file bounds because Git workspace state could not be captured.";
           eventBus.emitEvent("verification_ended", { success: false, results: { error: message } });
           return { success: false, error: message };
         }
-        const modifiedFiles = this.baseline
-          ? compareWorkspaceMutationSnapshots(this.baseline.snapshot, after)?.paths ?? []
-          : after.paths;
-
         const patterns = this.contract.allowedModifiedFiles;
         const rules = patterns.map(compileChangedFilePattern);
         for (const file of modifiedFiles) {
@@ -263,6 +301,8 @@ export class VerificationContractManager {
       }
 
       signal?.throwIfAborted();
+      const stale = await confirmInputs?.();
+      if (stale) throw new Error(stale);
       eventBus.emitEvent("verification_ended", { success: true });
       return { success: true };
     } catch (error: unknown) {

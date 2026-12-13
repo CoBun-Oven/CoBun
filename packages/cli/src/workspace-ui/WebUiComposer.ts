@@ -83,9 +83,7 @@ export function renderComposer(
         }" placeholder="${
           generalChat ? t("Message…", "输入消息…", "輸入訊息…") : copy.inputPlaceholder
         }" aria-autocomplete="list" aria-controls="slashCommandResults" aria-expanded="false"></textarea>
-        <button class="composer-expand-btn" id="composerExpandButton" type="button" title="${
-          t("Expand editor", "展开编辑框", "展開編輯框")
-        }" aria-label="${
+        <button class="composer-expand-btn" id="composerExpandButton" type="button" aria-label="${
           t("Expand editor", "展开编辑框", "展開編輯框")
         }" aria-pressed="false" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
@@ -101,50 +99,43 @@ export function renderComposer(
       </section>
       <div class="composer-toolbar">
         <div class="composer-models" role="group" aria-label="${copy.model}">
-          <div class="select-control provider-control" data-select-control data-select-placement="top" title="${copy.provider}">
-            <select class="native-select-proxy" id="providerSelect" aria-label="${copy.provider}" tabindex="-1" aria-hidden="true" hidden></select>
-            <button class="select-trigger provider-select-trigger" id="providerSelectTrigger" type="button" aria-label="${copy.provider}" aria-haspopup="listbox" aria-controls="providerSelectMenu" aria-expanded="false">
-              <span class="select-value">—</span>${renderUiIcon("down")}
+          <select id="providerSelect" aria-label="${copy.provider}" hidden></select>
+          <select id="modelSelect" aria-label="${copy.model}" hidden></select>
+          <button type="button" id="modelSelectTrigger" aria-label="${copy.model}" aria-haspopup="dialog" aria-controls="modelPicker" aria-expanded="false">—</button>
+          <div class="select-control effort-control" data-select-control data-select-placement="top" hidden>
+            <select id="effortSelect" aria-label="${
+              t("Thinking effort", "思考强度", "思考強度")
+            }" hidden></select>
+            <button type="button" class="select-trigger" id="effortSelectTrigger" aria-label="${
+              t("Thinking effort", "思考强度", "思考強度")
+            }" aria-haspopup="listbox" aria-controls="effortSelectMenu" aria-expanded="false">
+              <span class="select-value"></span>
             </button>
-            <div class="select-menu provider-select-menu" id="providerSelectMenu" role="listbox" aria-label="${copy.provider}" hidden></div>
-          </div>
-          <div class="select-control model-control" data-select-control data-select-placement="top" title="${copy.model}">
-            <select class="native-select-proxy" id="modelSelect" aria-label="${copy.model}" tabindex="-1" aria-hidden="true" hidden></select>
-            <button class="select-trigger model-select-trigger" id="modelSelectTrigger" type="button" aria-label="${copy.model}" aria-haspopup="listbox" aria-controls="modelSelectMenu" aria-expanded="false">
-              <span class="select-value">—</span>${renderUiIcon("down")}
-            </button>
-            <div class="select-menu model-select-menu" id="modelSelectMenu" role="listbox" aria-label="${copy.model}" hidden></div>
-          </div>
-          <div class="select-control composer-select-control" data-select-control data-select-placement="top">
-            <select class="native-select-proxy" id="permissionSelect" aria-label="${copy.permission}" tabindex="-1" aria-hidden="true" hidden>
-              <option value="strict">${copy.modeStrict}</option>
-              <option value="normal">${copy.modeNormal}</option>
-              <option value="auto">${copy.modeAuto}</option>
-              <option value="plan">${copy.modePlan}</option>
-            </select>
-            <button class="select-trigger composer-select-trigger" id="permissionSelectTrigger" type="button" aria-label="${copy.permission}" aria-haspopup="listbox" aria-controls="permissionSelectMenu" aria-expanded="false">
-              <span class="select-value">${copy.modeNormal}</span>${renderUiIcon("down")}
-            </button>
-            <div class="select-menu" id="permissionSelectMenu" role="listbox" aria-label="${copy.permission}" hidden></div>
+            <div id="effortSelectMenu" class="select-menu" role="listbox" aria-label="${
+              t("Thinking effort", "思考强度", "思考強度")
+            }" hidden></div>
           </div>
         </div>
         <div class="composer-tools">
-          <button class="composer-chip" id="attachmentButton" title="${copy.attachImage}" type="button" aria-label="${copy.attachImage}">${
+          <button class="composer-chip" id="attachmentButton" type="button" aria-label="${copy.attachImage}">${
             renderUiIcon("add")
           }<span>${copy.attachments}</span><span class="context-chip-count" id="attachmentCount" aria-label="0" hidden>0</span></button>
-          <button class="composer-chip" id="composerCommands" type="button" aria-label="${copy.commands}" title="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">/</button>
+          <button class="composer-chip task-label" id="composerCommands" type="button" aria-label="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">/</button>
           <span class="composer-sep" aria-hidden="true"></span>
           <input id="attachmentInput" data-testid="attachment-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden />
-          <button class="composer-chip" id="searchToggle" type="button" aria-label="${copy.webSearch}" aria-pressed="false" title="${copy.webSearch}"><svg class="ui-icon search-globe-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>${copy.webSearch}</span></button>
+          <button class="composer-chip" id="searchToggle" type="button" aria-label="${copy.webSearch}" aria-pressed="false"><svg class="ui-icon search-globe-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>${copy.webSearch}</span></button>
           <button class="composer-chip" id="contextPickerButton" type="button" data-open-context aria-label="${copy.context}" aria-haspopup="dialog" aria-controls="contextPicker" aria-expanded="false">${
             renderUiIcon("context")
           }<span>${copy.context}</span><span class="context-chip-count" id="contextChipCount" aria-label="0" hidden>0</span></button>
         </div>
         <div class="composer-actions">
-          <button class="queue-button is-secondary" id="queueButton" type="button" title="${copy.queueMessage} (Enter)" hidden>${copy.queueMessage}</button>
-          <button class="queue-button is-steer" id="steerButton" type="button" title="${
+          <button class="queue-button is-secondary" id="queueButton" type="button" aria-description="${copy.queueMessage} (Enter)" hidden>${copy.queueMessage}</button>
+          <button class="queue-button is-steer" id="steerButton" type="button" aria-description="${
             t("Steer now (⌘↵)", "立即引导 (⌘↵)", "立即引導 (⌘↵)")
           }" hidden>${t("Steer now", "立即引导", "立即引導")}</button>
+          <button id="connectModel" type="button" hidden aria-haspopup="dialog" data-connect="${
+            t("Connect model", "连接模型", "連接模型")
+          }" data-choose="${t("Choose model", "选择模型", "選擇模型")}"></button>
           <button class="send-button" id="sendButton" data-testid="composer-send" type="submit" aria-label="${
             t("Send message", "发送消息", "傳送訊息")
           }"><span id="sendGlyph" aria-hidden="true">↑</span></button>
@@ -175,11 +166,37 @@ export function renderComposer(
         <p class="context-empty" id="contextEmpty" role="status">${copy.contextPickerEmpty}</p>
         <div class="context-picker-footer">
           <p class="context-picker-hint">${copy.contextPickerHint}</p>
-          <button class="secondary-button" id="browserPreviewButton" type="button" aria-expanded="false" aria-controls="workbench">${
-            renderUiIcon("panel")
-          }<span>Safari</span></button>
+          <button id="browserPreviewButton" type="button" aria-expanded="false" aria-controls="browserPreviewPanel">
+            ${renderUiIcon("compass")}
+            <span class="preview-open-label">${t("Open browser", "打开浏览器", "開啟瀏覽器")}</span>
+            <span class="preview-hide-label">${t("Hide browser", "收起浏览器", "收合瀏覽器")}</span>
+          </button>
         </div>
       </section>
     </form>
+    <dialog id="modelPicker" aria-label="${
+      t("Choose a provider and model", "选择供应商和模型", "選擇供應商與模型")
+    }" tabindex="-1">
+<div id="mp-veil"></div><div id="mp-space">
+<div role="group" aria-label="${t("Provider", "供应商", "供應商")}" id="mp-brands"></div>
+<div id="mp-deck">
+<div id="mp-finder" class="paper" role="search">
+  <div id="mp-query" hidden><input aria-label="${
+    t("Search models", "搜索模型", "搜尋模型")
+  }" id="mp-filter" type="search" spellcheck="false" autocomplete="off">
+  <button type="button" id="mp-clear" aria-label="${
+    t("Clear search", "清除搜索", "清除搜尋")
+  }" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+  <button type="button" id="mp-lens" aria-label="${
+    t("Search models", "搜索模型", "搜尋模型")
+  }" aria-expanded="false" aria-controls="mp-query"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.7 4.7"/></svg></button>
+</div>
+<div id="mp-stream" role="group" aria-label="${
+  t("Models", "模型", "模型")
+}" tabindex="-1"><div id="mp-cards"></div></div>
+<div class="sr-only" role="status" id="mp-summary"></div></div></div></dialog>
+<template id="mp-noResults"><div class="paper" id="mp-empty">${
+  t("No matching models", "没有匹配的模型", "沒有符合的模型")
+}<button id="mp-reset">${t("Clear search", "清除搜索", "清除搜尋")}</button></div></template>
   </div>`;
 }

@@ -8,6 +8,7 @@ import {
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { tryAcquireLocalWriterLock } from "@cobun-oven/shared";
 import { parseProjectMemory, ProjectMemoryStore } from "./ProjectMemoryStore.js";
 
 describe("ProjectMemoryStore", () => {
@@ -40,6 +41,60 @@ describe("ProjectMemoryStore", () => {
     expect(raw).not.toContain("sk-12345678901234567890");
     expect(store.remove(entry.id)).toBe(true);
     expect(store.read().entries).toHaveLength(0);
+  });
+
+  it("keeps stable entries and rejects conflicting edits from another session", () => {
+    const first = new ProjectMemoryStore(cwd);
+    const second = new ProjectMemoryStore(cwd);
+    const rule = first.add("Use npm");
+    expect(second.add(" Use   npm ")).toEqual(rule);
+    const other = second.add("Run tests");
+    expect(first.edit(rule.id, "Use pnpm", rule.text)).toBe(true);
+    expect(second.edit(rule.id, "Use yarn", rule.text)).toBe(false);
+    expect(second.edit(rule.id, other.text)).toBe(false);
+    const [edited, last] = second.read().entries;
+    expect(edited.id).toBe(rule.id);
+    expect(edited.text).toBe("Use pnpm");
+    expect(last).toEqual(other);
+  });
+
+  it("never restores old, removed or disabled rules after primary corruption", () => {
+    const store = new ProjectMemoryStore(cwd);
+    const file = join(cwd, ".cobun", "memory.json");
+    const a = store.add("obsolete");
+    store.add("keep this");
+    expect(store.edit(a.id, "use staging password=privateValue123")).toBe(true);
+    for (const path of [file, file + ".bak"]) {
+      const raw = readFileSync(path, "utf8");
+      expect(raw).not.toContain("obsolete");
+      expect(raw).not.toContain("privateValue123");
+    }
+    writeFileSync(file, "{");
+    expect(store.read().entries[0].text).toContain("use staging");
+    store.remove(a.id);
+    writeFileSync(file, "{");
+    expect(store.read().entries.map(e => e.text)).toEqual(["keep this"]);
+    store.setEnabled(false);
+    writeFileSync(file, "{");
+    expect(store.read().enabled).toBe(false);
+    store.clear();
+    writeFileSync(file, "{");
+    expect(store.read().entries).toEqual([]);
+    expect(store.read().enabled).toBe(false);
+  });
+
+  it("refuses a contended write and retries against the latest state", () => {
+    const store = new ProjectMemoryStore(cwd);
+    store.add("original");
+    const release = tryAcquireLocalWriterLock(join(cwd, ".cobun", "memory.json.lock"));
+    if (!release) throw Error("Failed to acquire fixture lock");
+    try {
+      expect(() => store.add("retry")).toThrow(/being updated/);
+    } finally {
+      release();
+    }
+    store.add("retry");
+    expect(store.read().entries.map(e => e.text)).toEqual(["original", "retry"]);
   });
 
   it("preserves the last known-good backup when the primary is corrupt", () => {

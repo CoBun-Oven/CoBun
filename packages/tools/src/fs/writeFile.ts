@@ -3,9 +3,9 @@ import { createHash } from "crypto";
 import { readBoundedRegularFile } from "@cobun-oven/shared";
 import { existsSync } from "fs";
 import { CoBunTool, ToolContext, ToolResult } from "../types.js";
-import { atomicWriteToolFile } from "./atomicWrite.js";
+import { atomicWriteToolFile, fileWriteReceipt } from "./atomicWrite.js";
 import { MAX_TOOL_FILE_BYTES } from "./fileLimits.js";
-import { hasFullHostAccess, resolveToolPath } from "./toolPaths.js";
+import { hasFullHostAccess, recoveryFilePath, resolveToolPath } from "./toolPaths.js";
 
 export const WriteFileInputSchema = z.object({
   path: z.string().trim().min(1).max(4096),
@@ -25,6 +25,15 @@ export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
     "Atomically write complete content inside the project, or to any host path when unrestricted Full Access is active. Use intent=create or overwrite when existence matters, and expectedHash to reject concurrent changes.";
   inputSchema = WriteFileInputSchema;
   risk = "write" as const;
+
+  recoveryIdentity(input: WriteFileInput, workspaceRoot: string) {
+    return {
+      ...input,
+      path: recoveryFilePath(workspaceRoot, input.path),
+      intent: input.intent ?? "upsert",
+      ...(input.expectedHash ? { expectedHash: input.expectedHash.toLowerCase() } : {}),
+    };
+  }
 
   async execute(
     input: WriteFileInput,
@@ -50,6 +59,8 @@ export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
       if (input.intent === "overwrite" && !fileExists) {
         return { ok: false, error: `File does not exist: ${input.path}` };
       }
+      ctx.fileVersions?.assertCurrent(safePath, current, input.path, currentContentKnown);
+      ctx.fileVersions?.assertComplete(safePath, input.path);
       if (input.expectedHash) {
         if (!currentContentKnown) {
           return {
@@ -82,9 +93,15 @@ export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
         },
       );
 
+      const fileWrite = currentContentKnown
+        ? fileWriteReceipt(current ?? null, input.content)
+        : undefined;
+      if (fileWrite) ctx.fileVersions?.record(safePath, fileWrite.afterHash);
+      else ctx.fileVersions?.observe(safePath, input.content);
       return {
         ok: true,
         display: `Wrote file to ${input.path}`,
+        ...(fileWrite ? { metadata: { fileWrite } } : {}),
       };
     } catch (error: unknown) {
       return {

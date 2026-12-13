@@ -119,16 +119,21 @@ export function buildSanitizedChildEnvironment(
 }
 
 /**
- * Preserve the caller's complete process environment for an explicitly
+ * Preserve the caller's environment for an explicitly
  * unrestricted child process. The returned object is detached from
  * `process.env`, so callers cannot mutate the parent environment accidentally.
  */
 export function buildInheritedChildEnvironment(
   options: InheritedChildEnvironmentOptions = {},
 ): NodeJS.ProcessEnv {
-  return {
+  const environment: NodeJS.ProcessEnv = {
     ...(options.source ?? process.env),
     ...options.extra,
     COBUN_CHILD_PROCESS: "1",
   };
+  // Only the managed supervisor can pass the daemon ticket to its trusted CLI.
+  for (const key of Object.keys(environment)) {
+    if (key.toUpperCase() === "COBUN_MANAGED_EXECUTION") delete environment[key];
+  }
+  return environment;
 }

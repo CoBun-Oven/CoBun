@@ -1,5 +1,6 @@
 import type { CoBunConfig } from "@cobun-oven/config";
 import {
+  ChatGPTProvider,
   AnthropicProvider,
   AnthropicCompatibleProvider,
   DeepSeekProvider,
@@ -9,35 +10,42 @@ import {
   OllamaProvider,
   OpenAIProvider,
   type ModelProvider,
+  providerRuntimeOptions,
 } from "@cobun-oven/model-providers";
+
+import { profileSession } from "./oauth/ProfileSession.js";
 
 export function createProviderFromConfig(config: CoBunConfig): ModelProvider {
   const providerName = config.provider.default;
   const pConfig = config.providers[providerName];
-  if (!pConfig) {
+  if (!Object.hasOwn(config.providers, providerName) || !pConfig) {
     throw new Error(
       `Provider "${providerName}" is not defined in configuration.`,
     );
   }
 
-  const providerOptions = {
-    id: providerName,
-    apiKeyEnv: pConfig.apiKeyEnv,
-    apiKeyHeader: pConfig.apiKeyHeader,
-    apiKeyPrefix: pConfig.apiKeyPrefix,
-    headers: pConfig.headers,
-    requestTimeoutMs: pConfig.requestTimeoutMs,
-    streamTimeoutMs: pConfig.streamTimeoutMs,
-    totalTimeoutMs: pConfig.totalTimeoutMs,
-    maxRetries: pConfig.maxRetries,
-    disablePreheat: pConfig.disablePreheat,
-    deepSeekApiFormat: pConfig.deepSeekApiFormat,
-    deepSeekFiles: pConfig.deepSeekFiles,
-    extraBody: pConfig.extraBody,
-    capabilities: pConfig.capabilities,
-    modelCapabilities: pConfig.modelCapabilities,
-    apiKeyResolver: () => pConfig.apiKey,
-  };
+  // Keep a stable reference so background discoveries also reach a running adapter.
+  pConfig.modelCapabilities ??= {};
+  if (pConfig.oauth) {
+    const session = profileSession(providerName, pConfig);
+    const accessToken = (signal?: AbortSignal) => session.accessToken(signal);
+    if (pConfig.oauth === "chatgpt") {
+      return new ChatGPTProvider(
+        pConfig.models ??= [],
+        accessToken,
+        fetch,
+        pConfig.modelCapabilities,
+      );
+    }
+    return new OpenAICompatibleProvider(undefined, pConfig.baseUrl, {
+      id: providerName,
+      modelCapabilities: pConfig.modelCapabilities,
+      accessToken,
+      disablePreheat: true,
+    });
+  }
+
+  const providerOptions = providerRuntimeOptions(providerName, pConfig);
   const baseUrl = pConfig.baseUrl;
 
   if (
@@ -79,14 +87,14 @@ export function createProviderFromConfig(config: CoBunConfig): ModelProvider {
   }
   if (pConfig.type === "openai") {
     return new OpenAIProvider(
-      pConfig.apiKey,
+      undefined,
       baseUrl ?? "https://api.openai.com/v1",
       providerOptions,
     );
   }
   if (pConfig.type === "anthropic") {
     return new AnthropicProvider(
-      pConfig.apiKey,
+      undefined,
       baseUrl ?? "https://api.anthropic.com",
       providerOptions,
     );

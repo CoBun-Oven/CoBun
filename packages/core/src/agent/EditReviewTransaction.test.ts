@@ -86,6 +86,62 @@ describe("edit review transaction", () => {
       expect(existsSync(options.absolutePath)).toBe(false);
     },
   );
+  it.each(["file", "hunks", "concurrent edit"])(
+    "resolves a cancelled %s review while its host still waits",
+    async stage => {
+      const options = await fixture();
+      const controller = new AbortController();
+      let opened!: () => void;
+      const pending = new Promise<void>(resolve => {
+        opened = resolve;
+      });
+      let answer!: () => void;
+      const late = new Promise<void>(resolve => {
+        answer = resolve;
+      });
+      if (stage === "hunks") {
+        options.interaction.prompt!.askMultiSelect = async (_message, _options, config) => {
+          expect(config?.signal).toBe(controller.signal);
+          opened();
+          await late;
+          return ["0"];
+        };
+      } else {
+        options.interaction.reviewFileChange = async (_request, signal) => {
+          expect(signal).toBe(controller.signal);
+          opened();
+          await late;
+          return true;
+        };
+      }
+      const review = reviewEditTransaction({ ...options, signal: controller.signal });
+      try {
+        await Promise.race([
+          pending,
+          review.then(() => {
+            throw Error("Review never opened");
+          }),
+        ]);
+        if (stage === "concurrent edit") writeFileSync(options.absolutePath, "newer");
+        controller.abort();
+        await expect(review).resolves.toMatchObject({
+          ok: false,
+          error: expect.stringContaining(
+            stage === "concurrent edit" ? "preserve newer" : "rolled back",
+          ),
+        });
+      } finally {
+        answer();
+      }
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(readFileSync(options.absolutePath, "utf8")).toBe(
+        stage === "concurrent edit" ? "newer" : options.before,
+      );
+      expect(options.checkpoints.getCheckpoints()).toHaveLength(
+        stage === "concurrent edit" ? 1 : 0,
+      );
+    },
+  );
   it("preserves concurrent file changes while review is pending", async () => {
     const options = await fixture();
     options.interaction.prompt!.askMultiSelect = async () => {

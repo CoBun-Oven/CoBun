@@ -1,0 +1,4 @@
+{
+  "archive": { "trim": false, "lowercaseKeys": true },
+  "display": { "trim": true, "lowercaseKeys": false }
+}

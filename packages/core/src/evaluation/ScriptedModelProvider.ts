@@ -1,5 +1,10 @@
 import { z } from "zod";
-import type { ModelChatInput, ModelEvent, ModelProvider } from "@cobun-oven/model-providers";
+import {
+  providerHttpError,
+  type ModelChatInput,
+  type ModelEvent,
+  type ModelProvider,
+} from "@cobun-oven/model-providers";
 
 const ScriptedProviderTypeSchema = z.enum([
   "openai",
@@ -55,6 +60,11 @@ const ScriptedActionSchema = z.discriminatedUnion("type", [
       honorAbort: z.boolean().prefault(true),
     })
     .strict(),
+  z.object({
+    type: z.literal("http_error"),
+    status: z.number().int().min(400).max(599),
+    message: z.string().max(20000),
+  }).strict(),
   z.object({ type: z.literal("throw"), ...ScriptedFaultFields }).strict(),
   z.object({ type: z.literal("error_event"), ...ScriptedFaultFields }).strict(),
 ]);
@@ -66,6 +76,10 @@ const ScriptedStepSchema = z
       .object({
         model: z.string().trim().min(1).max(300).optional(),
         messageIncludes: z
+          .array(z.string().min(1).max(20_000))
+          .max(32)
+          .prefault([]),
+        messageExcludes: z
           .array(z.string().min(1).max(20_000))
           .max(32)
           .prefault([]),
@@ -283,6 +297,8 @@ export class ScriptedModelProvider implements ModelProvider {
       await this.controller.wait(action.gate, signal, action.honorAbort);
       return undefined;
     }
+    if (action.type === "http_error")
+      throw providerHttpError(this.id, action.status, action.message, [], { retryAfter: "0" });
     if (action.type === "throw" || action.type === "error_event") {
       const fault = new ScriptedProviderFault(
         action.message,
@@ -336,6 +352,11 @@ function assertRequest(
   for (const fragment of expectation.messageIncludes) {
     if (!messages.includes(fragment)) {
       throw contractError(stepId, `request messages omitted "${fragment}"`);
+    }
+  }
+  for (const fragment of expectation.messageExcludes) {
+    if (messages.includes(fragment)) {
+      throw contractError(stepId, "request messages contained excluded text");
     }
   }
   const availableTools = new Set((input.tools ?? []).map((tool) => tool.name));

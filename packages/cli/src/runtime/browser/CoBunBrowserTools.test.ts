@@ -8,6 +8,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../../../scripts/testing/support.mjs";
+import { summarizeWebToolValue } from "../webui/WebUiSecurity.js";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import { CoBunBrowserSession } from "./CoBunBrowserSession.js";
 import {
@@ -22,6 +23,20 @@ import {
 
 describe("workspace-owned browser tools", () => {
   const workspace = "http://127.0.0.1:6047/#token=" + "a".repeat(43);
+  const replyWith = async (requestId: string, body: Record<string, unknown>) => {
+    const req = Object.assign(
+      Readable.from([Buffer.from(JSON.stringify({ requestId, ...body }))]),
+      {
+        headers: { "content-type": "application/json" },
+      },
+    ) as unknown as IncomingMessage;
+    const res = {
+      writeHead: () => res,
+      end: () => res,
+    } as unknown as ServerResponse;
+    await handleBrowserBridgeReply(req, res, workspace);
+  };
+
   afterEach(() => {
     closeCoBunBrowser(workspace);
     vi.restoreAllMocks();
@@ -54,6 +69,99 @@ describe("workspace-owned browser tools", () => {
     expect((await click.execute({ target }, { ...ctx, sessionId })).ok).toBe(true);
     expect(transport).toHaveBeenLastCalledWith({ action: "click", target }, undefined);
   });
+  it("rejects search and pagination results from a host that silently ignores the options", async () => {
+    vi.spyOn(CoBunBrowserSession.prototype, "start").mockResolvedValue(undefined);
+    vi.spyOn(CoBunBrowserSession.prototype, "open", "get").mockReturnValue(true);
+    const transport = vi.spyOn(CoBunBrowserSession.prototype, "request");
+    const registry = createBrowserToolRegistry();
+    const ctx = { cwd: "/project", sessionId: "catalog" };
+    await launchCoBunBrowser(workspace, {
+      cwd: ctx.cwd,
+      config: DEFAULT_CONFIG,
+      loop: { getSessionId: () => ctx.sessionId },
+    });
+    const page = { site: "https://example.org", title: "Catalog" };
+    transport.mockResolvedValueOnce({ ...page, controls: [] });
+    const list = await registry.get("browser_observe")!.execute({ offset: 48, limit: 10 }, ctx);
+    expect(list.ok).toBe(false);
+    expect(transport).toHaveBeenLastCalledWith(
+      { action: "observe", offset: 48, limit: 10 },
+      undefined,
+    );
+    const read = registry.get("browser_read")!;
+    const excerpt = { ...page, text: "", totalLength: 30, offset: 0, truncated: false };
+    transport.mockResolvedValueOnce(excerpt);
+    expect((await read.execute({ query: "absent" }, ctx)).ok).toBe(false);
+    expect(transport).toHaveBeenLastCalledWith({ action: "read", query: "absent" }, undefined);
+    transport.mockResolvedValueOnce({ ...excerpt, matchOffset: null });
+    expect((await read.execute({ query: "absent" }, ctx)).ok).toBe(true);
+  });
+  it("keeps observed control descriptions with their own browser", async () => {
+    vi.spyOn(CoBunBrowserSession.prototype, "start").mockResolvedValue(undefined);
+    vi.spyOn(CoBunBrowserSession.prototype, "open", "get").mockReturnValue(true);
+    const transport = vi.spyOn(CoBunBrowserSession.prototype, "request");
+    const second = workspace.replace("6047", "6159");
+    const observe = createBrowserToolRegistry().get("browser_observe")!;
+    const firstId = "ac5d2696-133d-45aa-bdd9-c7420901b800";
+    const secondId = "5365da22-cd37-4b5a-bfe6-988f2d76fcca";
+    try {
+      for (
+        const [url, id, cwd] of [[workspace, firstId, "/one"], [second, secondId, "/two"]] as const
+      ) {
+        await launchCoBunBrowser(url, {
+          cwd,
+          config: DEFAULT_CONFIG,
+          loop: { getSessionId: () => cwd },
+        });
+        transport.mockResolvedValueOnce({
+          site: "https://example.org",
+          title: "",
+          controls: [{ id, label: cwd, role: "button" }],
+        });
+        expect((await observe.execute({}, { cwd, sessionId: cwd })).ok).toBe(true);
+      }
+      expect(summarizeWebToolValue({ target: firstId })).toContain('button "/one"');
+      closeCoBunBrowser(workspace);
+      expect(summarizeWebToolValue({ target: firstId })).toContain(firstId);
+      expect(summarizeWebToolValue({ target: secondId })).toContain('button "/two"');
+    } finally {
+      closeCoBunBrowser(second);
+    }
+  });
+
+  it("describes a fresh submit button and expires the previous form controls", async () => {
+    vi.spyOn(CoBunBrowserSession.prototype, "start").mockResolvedValue(undefined);
+    vi.spyOn(CoBunBrowserSession.prototype, "open", "get").mockReturnValue(true);
+    const transport = vi.spyOn(CoBunBrowserSession.prototype, "request");
+    const ctx = { cwd: "/project", sessionId: "form" };
+    await launchCoBunBrowser(workspace, {
+      cwd: ctx.cwd,
+      config: DEFAULT_CONFIG,
+      loop: { getSessionId: () => ctx.sessionId },
+    });
+    const registry = createBrowserToolRegistry();
+    const field = "ac5d2696-133d-45aa-bdd9-c7420901b800";
+    const button = { id: "5365da22-cd37-4b5a-bfe6-988f2d76fcca", label: "Save" };
+    const site = "https://example.org";
+    transport.mockResolvedValueOnce({
+      site,
+      title: "Form",
+      controls: [{ id: field, role: "input", label: "Batch" }],
+    });
+    await registry.get("browser_observe")!.execute({}, ctx);
+    transport.mockResolvedValueOnce({ ok: true, label: "Batch", site, submitControls: [button] });
+    const result = await registry.get("browser_type")!.execute(
+      { target: field, text: "CB-1" },
+      ctx,
+    );
+    expect(result.data).toMatchObject({ typed: true, submitControls: [button] });
+    expect(summarizeWebToolValue({ target: field })).toContain(field);
+    expect(summarizeWebToolValue({ target: button.id })).toContain('button "Save"');
+    transport.mockResolvedValueOnce(true);
+    await registry.get("browser_click")!.execute({ target: button.id }, ctx);
+    expect(summarizeWebToolValue({ target: button.id })).toContain(button.id);
+  });
+
   it("hands only the authenticated native chat to its destination project, before retiring the source", async () => {
     vi.spyOn(CoBunBrowserSession.prototype, "start").mockResolvedValue(undefined);
     vi.spyOn(CoBunBrowserSession.prototype, "open", "get").mockReturnValue(true);
@@ -82,6 +190,82 @@ describe("workspace-owned browser tools", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("drops retired chat replies and confirms revocation after a disconnected host returns", async () => {
+    let sessionId = "first";
+    let connected = true;
+    const owner = {
+      cwd: "/project",
+      config: DEFAULT_CONFIG,
+      loop: { getSessionId: () => sessionId },
+    };
+    const sent: Array<{ requestId: string; action: string }> = [];
+    registerEmbeddedBrowserBridge(workspace, owner, request => {
+      if (!connected) return false;
+      sent.push(request);
+      return true;
+    });
+    const observe = createBrowserToolRegistry().get("browser_observe")!;
+    const pending = observe.execute({}, { cwd: owner.cwd, sessionId });
+    const oldId = sent[0]!.requestId;
+    connected = false;
+    sessionId = "second";
+    await updateBrowserChat(workspace, owner);
+    expect((await pending).ok).toBe(false);
+    const page = { site: "https://example.org", title: "New page", controls: [] };
+    await replyWith(oldId, { ok: true, data: page });
+    connected = true;
+    const fresh = observe.execute({}, { cwd: owner.cwd, sessionId });
+    expect(sent.map(request => request.action)).toEqual(["agentObserve", "revokeAgent"]);
+    await replyWith(sent[1]!.requestId, { ok: true, data: {} });
+    await vi.waitFor(() =>
+      expect(sent.map(request => request.action)).toEqual([
+        "agentObserve",
+        "revokeAgent",
+        "agentObserve",
+      ])
+    );
+    await replyWith(sent[2]!.requestId, { ok: true, data: page });
+    expect((await fresh).ok).toBe(true);
+  });
+
+  it("blocks duplicate submissions until the late reply and a fresh observation", async () => {
+    const ctx = { cwd: "/project", sessionId: "chat" };
+    let sent = 0;
+    let late = "";
+    registerEmbeddedBrowserBridge(workspace, {
+      ...ctx,
+      config: DEFAULT_CONFIG,
+      loop: { getSessionId: () => ctx.sessionId },
+    }, request => {
+      if (request.action === "agentObserve") {
+        void replyWith(request.requestId, {
+          ok: true,
+          data: { site: "example", title: "Receipt", controls: [] },
+        });
+      } else if (++sent === 1) late = request.requestId;
+      else void replyWith(request.requestId, { ok: true, data: true });
+      return true;
+    });
+    const tools = createBrowserToolRegistry();
+    const controller = new AbortController();
+    const submit = (abortSignal?: AbortSignal) =>
+      tools.get("browser_type")!.execute(
+        { target: "ac5d2696-133d-45aa-bdd9-c7420901b800", text: "order", submit: true },
+        { ...ctx, abortSignal },
+      );
+    const first = submit(controller.signal);
+    expect((await submit()).error).toContain("another action");
+    controller.abort();
+    expect((await first).error).toContain("may have succeeded");
+    expect((await submit()).error).toContain("Do not repeat");
+    await replyWith(late, { ok: true, data: true });
+    expect((await submit()).error).toContain("browser_observe");
+    expect(sent).toBe(1);
+    expect((await tools.get("browser_observe")!.execute({}, ctx)).ok).toBe(true);
+    expect((await submit()).ok).toBe(true);
+    expect(sent).toBe(2);
+  });
+
   it("routes all five browser tools through the embedded desktop browser bridge and revokes on chat switch", async () => {
     const dispatched: Array<{
       requestId: string;
@@ -93,20 +277,6 @@ describe("workspace-owned browser tools", () => {
       cwd: "/project",
       config: DEFAULT_CONFIG,
       loop: { getSessionId: () => sessionId },
-    };
-
-    const replyWith = async (requestId: string, body: Record<string, unknown>) => {
-      const req = Object.assign(
-        Readable.from([Buffer.from(JSON.stringify({ requestId, ...body }))]),
-        {
-          headers: { "content-type": "application/json" },
-        },
-      ) as unknown as IncomingMessage;
-      const res = {
-        writeHead: () => res,
-        end: () => res,
-      } as unknown as ServerResponse;
-      await handleBrowserBridgeReply(req, res, workspace);
     };
 
     const targetId = "ac5d2696-133d-45aa-bdd9-c7420901b800";
@@ -203,12 +373,19 @@ describe("workspace-owned browser tools", () => {
           ok: true,
           data: {
             site: "https://docs.example.com",
-            total: 1,
+            total: 3,
             entries: [
+              { level: "error", source: "console", message: "old", timestamp: 1699999999000 },
               {
                 level: "error",
                 source: "console",
-                message: "TypeError: boom",
+                message: "TypeError: boom token=secret123",
+                timestamp: 1699999999999,
+              },
+              {
+                level: "error",
+                source: "console",
+                message: "TypeError: boom token=secret123",
                 timestamp: 1700000000000,
               },
             ],
@@ -232,7 +409,11 @@ describe("workspace-owned browser tools", () => {
       ctx,
     );
     expect(typed.ok).toBe(true);
-    expect(typed.data).toEqual({ typed: true, label: "Search docs" });
+    expect(typed.data).toEqual({
+      typed: true,
+      label: "Search docs",
+      next: "Read or wait for the result before taking another action.",
+    });
 
     const scrolled = await registry.get("browser_scroll")!.execute(
       { direction: "down", amount: 600 },
@@ -275,11 +456,20 @@ describe("workspace-owned browser tools", () => {
     expect(navRes.ok).toBe(true);
     expect((navRes.data as { url: string; sameOrigin?: boolean }).sameOrigin).toBe(true);
 
-    const diag = await registry.get("browser_console")!.execute({ level: "error" }, ctx);
+    const diag = await registry.get("browser_console")!.execute({
+      level: "error",
+      since: 1699999999999,
+    }, ctx);
     expect(diag.ok).toBe(true);
-    expect(
-      (diag.data as { entries: Array<{ message: string }> }).entries[0]?.message,
-    ).toBe("TypeError: boom");
+    expect(diag.data).toMatchObject({
+      sampled: 3,
+      entries: [{
+        message: expect.stringContaining("TypeError: boom"),
+        occurrences: 2,
+        timestamp: 1700000000000,
+      }],
+    });
+    expect(JSON.stringify(diag.data)).not.toContain("secret123");
 
     sessionId = "chat-2";
     await updateBrowserChat(workspace, owner);

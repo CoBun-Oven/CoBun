@@ -84,18 +84,19 @@ function createHarness(initialStatus: TaskWorkspaceStatus) {
   menu.append(search, list, openFolder, noneButton);
 
   let status = initialStatus;
-  const storage = new Map<string, string>();
   const launchProject = vi.fn();
   const openProjectDialog = vi.fn();
   const showWorkspaceMode = vi.fn();
   const windowListeners = new Map<string, Array<() => void>>();
 
   const deps: TaskWorkspacePickerDeps = {
+    createHover: () => ({ enter: vi.fn(), leave: vi.fn(), clear: vi.fn() }),
     isReady: () => true,
-    getStatus: () => status,
+    getStatus: () => ({ ...status, defaultTaskPath: "/Users/test/.cobun/default-task" }),
     getChatPath: () => "/Users/test/.cobun/chats",
     projectPathKey: (value) => value.replace(/\\/g, "/").replace(/\/+$/, ""),
     launchProject,
+    createTask: vi.fn(),
     openProjectDialog,
     showWorkspaceMode,
     folderIconSvg: "<svg></svg>",
@@ -113,9 +114,6 @@ function createHarness(initialStatus: TaskWorkspaceStatus) {
       addEventListener: () => {},
     },
     window: {
-      sessionStorage: {
-        setItem: (k: string, v: string) => storage.set(k, v),
-      },
       addEventListener: (type: string, fn: () => void) => {
         const group = windowListeners.get(type) ?? [];
         group.push(fn);
@@ -133,7 +131,6 @@ function createHarness(initialStatus: TaskWorkspaceStatus) {
     list,
     openFolder,
     noneButton,
-    storage,
     launchProject,
     openProjectDialog,
     showWorkspaceMode,
@@ -210,7 +207,15 @@ describe("WebUiClientWorkspacePicker", () => {
 
     ui.trigger.emit("click");
     ui.noneButton.emit("click");
-    expect(ui.storage.get("cobun.webui.pendingMode")).toBe("task");
-    expect(ui.launchProject).toHaveBeenCalledWith("/Users/test/.cobun/chats", ui.trigger, true);
+    expect(ui.launchProject).toHaveBeenCalledWith(
+      "/Users/test/.cobun/default-task",
+      ui.trigger,
+      true,
+    );
+    ui.setStatus({ workspace: "/Users/test/.cobun/default-task" });
+    expect(ui.label.textContent).toBe("Work without a project");
+    ui.noneButton.emit("click");
+    expect(ui.launchProject).toHaveBeenCalledTimes(1);
+    expect(ui.showWorkspaceMode).toHaveBeenCalledWith("task", false);
   });
 });

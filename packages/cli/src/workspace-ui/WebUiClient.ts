@@ -1,5 +1,5 @@
 import { bindWorkspacePanels } from "./bootstrap/WorkspacePanels.js";
-import { PROVIDER_AUTH_PRESETS } from "../workspace-protocol/ProviderAuth.js";
+import { PROVIDER_AUTH_PRESETS, resolveProviderName } from "../workspace-protocol/ProviderAuth.js";
 import { WORKSPACE_ROUTES } from "../workspace-protocol/Routes.js";
 import { projectPathKey } from "../workspace-protocol/ProjectHandoff.js";
 import { bindProjectArchive } from "./WebUiProjectArchive.js";
@@ -16,12 +16,8 @@ import {
   shouldFoldToolSequence,
 } from "./WebUiToolTimeline.js";
 import { WEB_UI_CLIENT_BROWSER_SCRIPT } from "./browser-preview/BrowserController.js";
-import {
-  bindSidebarTooltips,
-  bindWorkspaceLocation,
-  createNavigationRows,
-  projectFolderHints,
-} from "./WebUiNavigationRows.js";
+import { bindHoverCards } from "./WebUiHoverCards.js";
+import { createNavigationRows, projectFolderHints } from "./WebUiNavigationRows.js";
 import { WEB_UI_CLIENT_DRAFTS_SCRIPT } from "./WebUiClientDrafts.js";
 import { WEB_UI_CLIENT_COMPOSER_INTERACTIONS_SCRIPT } from "./WebUiClientComposerInteractions.js";
 import { WEB_UI_CLIENT_BINDINGS_SCRIPT } from "./WebUiClientBindings.js";
@@ -53,6 +49,7 @@ import { WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT } from "./WebUiClientSlashCommands.
 import { WEB_UI_CLIENT_AUTHENTICATION_SCRIPT } from "./WebUiClientAuthentication.js";
 import { WEB_UI_CLIENT_SPECIMENS_SCRIPT } from "./WebUiClientSpecimens.js";
 import { WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT } from "./WebUiClientDesktopPolish.js";
+import { MODEL_PICKER_SCRIPT } from "./model-picker/Picker.js";
 import { WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT } from "./WebUiClientWorkspacePicker.js";
 
 const WEB_UI_CLIENT_PREAMBLE = String.raw`(() => {
@@ -99,20 +96,21 @@ export const WEB_UI_CLIENT_SCRIPT = [
   `const reconcileNavigation = (${createNavigationRows.toString()})();`,
   `const { projectArchive, pinnedSidebar, providerAuth, forkUi } = (${bindWorkspacePanels.toString()})(
     { state, getLanguage: () => language, api, loadStatus, loadSettingsCatalog, updateSendButtonState, updateSession, showToast, projectPathKey, workspaceName },
-    { archive: ${bindProjectArchive.toString()}, sidebar: ${createPinnedSidebar.toString()}, provider: ${createProviderAuthController.toString()}, fork: ${createForkUi.toString()} },
+    { archive: ${bindProjectArchive.toString()}, sidebar: ${createPinnedSidebar.toString()}, provider: ${createProviderAuthController.toString()}, resolveProviderName: ${resolveProviderName.toString()}, fork: ${createForkUi.toString()} },
     ${JSON.stringify(PROVIDER_AUTH_PRESETS)}
   );`,
   WEB_UI_CLIENT_SESSION_SCRIPT,
   WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT,
   WEB_UI_CLIENT_PALETTE_SCRIPT,
   WEB_UI_CLIENT_AUTHENTICATION_SCRIPT,
-  `const bindHoverCard = (${bindWorkspaceLocation.toString()}); const wl = byId('workspaceLocation'); if (wl) bindHoverCard(wl); const rs = byId('runtimeStatus'); if (rs) bindHoverCard(rs); (${bindSidebarTooltips.toString()})(byId('sidebar')); (${bindMessageOutline.toString()})();`,
+  `const createHover = (${bindHoverCards.toString()})(); (${bindMessageOutline.toString()})();`,
   WEB_UI_CLIENT_BROWSER_SCRIPT,
   WEB_UI_CLIENT_SPECIMENS_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT,
   WEB_UI_CLIENT_COMPOSER_INTERACTIONS_SCRIPT,
   WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT,
+  MODEL_PICKER_SCRIPT,
   WEB_UI_CLIENT_BINDINGS_SCRIPT,
   WEB_UI_CLIENT_EPILOGUE,
 ].join("");

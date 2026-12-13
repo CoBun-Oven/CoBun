@@ -50,13 +50,14 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
   var workspace: URL?
   var grantedSite: String?
   var revision = 0
+  var capturingSnapshot = false
   var observedRevision: Int?
   var observedCount: Int?
   var lastClickedLabel: String?
   var narrowChat = false
   var chinese = false
   var diagnostics: [[String: Any]] = []
-  var pendingNavWaiters: [() -> Void] = []
+  let agentNavigation = BrowserNavigationTracker()
   private var chatCrashReloadCount = 0
 
   init(script: String, diagnosticsScript: String? = nil) {
@@ -90,7 +91,6 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     button.target = self
     button.action = action
     button.setAccessibilityLabel(name ?? text)
-    button.toolTip = name ?? text
   }
 
   func start(_ url: URL, language: String) {
@@ -152,10 +152,10 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     share.isEnabled = shared || available
     share.title = shared ? t("Take over", "收回控制") : t("Allow agent", "允许 CoBun 操作")
     share.setAccessibilityLabel(share.title)
-    share.toolTip =
+    share.setAccessibilityHelp(
       shared
       ? t("Return control to you", "收回此网页的控制权")
-      : t("Let this chat inspect and click controls on this site", "允许当前对话查看和点击此站点的控件")
+      : t("Let this chat inspect and click controls on this site", "允许当前对话查看和点击此站点的控件"))
     share.bezelColor = shared ? browserAccent : nil
     authorityIcon.image = glyph(shared ? "cursorarrow.rays" : "hand.raised", size: 14)
     authorityIcon.contentTintColor = shared ? browserAccent : .secondaryLabelColor
@@ -165,7 +165,6 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
       : t("You control this page", "由你控制网页")
     status.stringValue = ownership
     status.textColor = shared ? browserAccent : .labelColor
-    status.toolTip = status.stringValue
     let detail: String?
     if let notice {
       detail = notice
@@ -184,7 +183,6 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     }
     activity.stringValue = detail ?? ""
     activity.isHidden = detail == nil
-    activity.toolTip = detail
     activity.textColor = notice == nil ? .secondaryLabelColor : .systemRed
     updateStage(empty: reading == nil && !loading, failed: failedPage != nil)
   }
@@ -313,7 +311,6 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     let name = wideChatVisible ? t("Hide chat", "隐藏对话") : t("Show chat", "显示对话")
     toggle.title = name
     toggle.setAccessibilityLabel(name)
-    toggle.toolTip = name
     sync()
   }
   func windowDidResize(_ notification: Notification) {
@@ -363,13 +360,14 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     window.makeFirstResponder(guest)
     openPage(url)
   }
-  func openPage(_ url: URL) {
+  @discardableResult
+  func openPage(_ url: URL) -> WKNavigation? {
     notice = nil
     failedPage = nil
     requestedPage = url
     if address.currentEditor() != nil { window.makeFirstResponder(nil) }
     address.stringValue = url.absoluteString
-    guest.load(URLRequest(url: url))
+    return guest.load(URLRequest(url: url))
   }
 
   func revoke() {
@@ -555,32 +553,28 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         guest.isInspectable = host == "localhost" || host == "127.0.0.1" || host == "::1"
       }
       sync()
-      flushNavWaiters()
+      agentNavigation.finish(navigation)
     }
   }
-  func flushNavWaiters() {
-    guard !pendingNavWaiters.isEmpty else { return }
-    let list = pendingNavWaiters
-    pendingNavWaiters.removeAll()
-    for cb in list { cb() }
-  }
-  func failed(_ webView: WKWebView, _ error: Error) {
-    guard webView === guest, (error as NSError).code != NSURLErrorCancelled else { return }
+  func failed(_ webView: WKWebView, navigation: WKNavigation?, _ error: Error) {
+    guard webView === guest else { return }
+    agentNavigation.finish(navigation, error: "Page navigation failed or was cancelled.")
+    guard (error as NSError).code != NSURLErrorCancelled else { return }
     revoke()
     let failing = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL
     failedPage = [failing, requestedPage, guest.url].compactMap { $0 }.first(where: allowed)
     sync()
-    flushNavWaiters()
   }
   func webView(
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error
-  ) { failed(webView, error) }
+  ) { failed(webView, navigation: navigation, error) }
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    failed(webView, error)
+    failed(webView, navigation: navigation, error)
   }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     if webView === guest {
+      agentNavigation.cancel("The page process terminated during navigation.")
       revoke()
       failedPage = [guest.url, requestedPage].compactMap { $0 }.first(where: allowed)
       sync()

@@ -43,14 +43,15 @@ export async function runStructuredWorkflow(
 ): Promise<WorkflowRun> {
   const stages = WorkflowStagesSchema.parse(options.command.stages);
   const store = new WorkflowStore(options.cwd);
-  const release = store.acquire(Boolean(options.resumeId));
+  const id = options.resumeId ?? `wf_${randomUUID()}`;
+  const release = store.acquireRun(id, Boolean(options.resumeId));
   try {
     const now = new Date().toISOString();
     const run: WorkflowRun = options.resumeId
       ? store.read(options.resumeId)
       : {
         schemaVersion: 1,
-        id: `wf_${randomUUID()}`,
+        id,
         command: options.command.name,
         definitionHash: workflowDefinitionHash(options.command),
         sessionId: options.sessionId,
@@ -106,6 +107,16 @@ export async function runStructuredWorkflow(
       run.updatedAt = new Date().toISOString();
       store.save(run);
     };
+    if (run.status === "completed") {
+      if (unfinished) throw new Error("Completed workflow contains unfinished stages.");
+      return run;
+    }
+    // Older snapshots may have persisted the last stage just before the final run status.
+    if (!unfinished) {
+      run.status = "completed";
+      save();
+      return run;
+    }
     run.status = "running";
     save();
     eventBus.emitEvent("info", {
@@ -192,6 +203,7 @@ export async function runStructuredWorkflow(
               );
         }
         state.status = "completed";
+        if (index === stages.length - 1) run.status = "completed";
         save();
       } catch (error: unknown) {
         state.status = options.signal.aborted ? "interrupted" : "failed";
@@ -206,8 +218,6 @@ export async function runStructuredWorkflow(
         return run;
       }
     }
-    run.status = "completed";
-    save();
     eventBus.emitEvent("info", {
       message: `✔ Workflow ${run.id} completed with all stage gates passed.`,
     });

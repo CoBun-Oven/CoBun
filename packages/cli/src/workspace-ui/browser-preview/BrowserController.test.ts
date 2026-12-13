@@ -107,6 +107,7 @@ describe("embedded native desktop browser bridge", () => {
       return nodes.get(id)!;
     };
     get("cobunBrowserLaunchRow").dataset.local = "true";
+    get("prompt").dataset.cobunDraftTarget = "1";
     get("browserAddressError").dataset = { invalid: "Invalid URL" };
     get("browserViewport").dataset.title = "Website preview";
     get("browserDiagnosticsDrawer").hidden = true;
@@ -141,6 +142,7 @@ describe("embedded native desktop browser bridge", () => {
           storage.set(key, value);
         },
       },
+      crypto: globalThis.crypto,
       location: { origin: "http://127.0.0.1:8199" },
       navigator: { platform: "MacIntel" },
       URL,
@@ -564,6 +566,53 @@ describe("embedded native desktop browser bridge", () => {
     expect(ui.messages.some(m => m.action === "clearFind")).toBe(true);
   });
 
+  it("discards a delayed element and its image after switching conversation drafts", () => {
+    const ui = browserHarness();
+    ui.emitNativeState({ active: true, url: "http://localhost:3000/form", activeTabId: "tab" });
+    ui.get("browserInspectBtn").dispatchEvent({ type: "click" });
+    const pickId = ui.messages.filter(message => message.action === "startInspect").at(-1)?.pickId;
+    expect(typeof pickId).toBe("string");
+    ui.get("prompt").dataset.cobunDraftTarget = "2";
+    ui.emitPicked({
+      pickId,
+      tag: "button",
+      text: "Old chat",
+      screenshot: "image",
+      screenshotMediaType: "image/jpeg",
+    });
+    expect(ui.get("prompt").value).toBe("");
+    expect(ui.attachImage).not.toHaveBeenCalled();
+  });
+
+  it("captures the requested viewport and page together, without applying a competing preset", async () => {
+    const ui = browserHarness();
+    ui.emitNativeState({
+      active: true,
+      url: "http://localhost:3000/",
+      activeTabId: "tab",
+      documentRevision: 4,
+    });
+    const capture = (requestId: string, viewport: string) =>
+      ui.triggerDesktopRequest({ requestId, action: "agentScreenshot", payload: { viewport } });
+    capture("first", "mobile");
+    capture("second", "tablet");
+    expect(ui.get("browserViewport").dataset.viewportMode).toBe("mobile");
+    expect(ui.messages.filter(m => m.action === "agentScreenshot")).toEqual([{
+      action: "agentScreenshot",
+      expectedPage: { tabId: "tab", revision: 4 },
+      frame: { visible: true, x: 680, y: 82, width: 480, height: 640, cornerRadius: 18 },
+    }]);
+    expect(ui.replyBridge).toHaveBeenCalledWith({
+      requestId: "second",
+      ok: false,
+      error: "A screenshot is in progress. Retry after it finishes.",
+    });
+    await Promise.resolve();
+    capture("third", "tablet");
+    expect(ui.get("browserViewport").dataset.viewportMode).toBe("tablet");
+    expect(ui.messages.filter(m => m.action === "agentScreenshot")).toHaveLength(2);
+  });
+
   it("supports Inspect element to chat (with cropped screenshot) and responsive viewport presets", () => {
     const ui = browserHarness();
     ui.emitNativeState({
@@ -603,6 +652,7 @@ describe("embedded native desktop browser bridge", () => {
     expect(ui.messages.some(m => m.action === "startInspect")).toBe(true);
 
     ui.emitPicked({
+      pickId: ui.messages.filter(message => message.action === "startInspect").at(-1)?.pickId,
       url: "http://localhost:3000/dashboard",
       tag: "button",
       id: "save-btn",

@@ -13,6 +13,44 @@ import {
 } from "./WebUiData.js";
 
 describe("WebUiData", () => {
+  it("separates claimed progress from verified outputs and redacts plan metadata", () => {
+    const config = ConfigSchema.parse({});
+    const loop = {
+      getTaskOutcome: () => "paused" as const,
+      getTaskPlan: () => ({
+        items: [{
+          id: "step_a",
+          text: "Check token=test-secret-value",
+          status: "in_progress" as const,
+        }],
+        binding: {
+          purpose: "execution" as const,
+          deliverables: ["results.json", "report.txt"],
+          constraints: ["password=test-secret-value"],
+          acceptance: ["Check both files"],
+        },
+      }),
+    };
+    const snapshot = collectWebUiStatus({ cwd: "D:/repo", config, loop }, undefined);
+    expect(snapshot.task.outcome).toBe("paused");
+    const pending = snapshot.plan;
+    expect(pending.delivery).toEqual({
+      confirmed: [],
+      outstanding: ["results.json", "report.txt"],
+    });
+    expect(JSON.stringify(pending)).not.toContain("test-secret-value");
+    const checked = collectWebUiStatus({
+      cwd: "D:/repo",
+      config,
+      loop: {
+        ...loop,
+        getTaskDelivery: () => ({ confirmed: ["results.json"], outstanding: ["report.txt"] }),
+      },
+    }, undefined).plan;
+    expect(checked.delivery).toEqual({ confirmed: ["results.json"], outstanding: ["report.txt"] });
+    expect(checked.acceptance).toEqual(["Check both files"]);
+  });
+
   it("reports the effective unrestricted Full Access state", () => {
     const config = ConfigSchema.parse({});
     applyPermissionModePreset(config, "auto");
@@ -45,6 +83,43 @@ describe("WebUiData", () => {
       collectWebUiStatus({ cwd: "D:/repo", config }, undefined).permissions
         .fullAccess,
     ).toBe(false);
+  });
+
+  it("shows verified writer progress on a paused team without exposing the stored plan", () => {
+    const data = collectWebUiStatus({
+      cwd: "D:/repo",
+      config: ConfigSchema.parse({}),
+      getAgentRuns: () => [{
+        id: "run_stage",
+        current: true,
+        status: "aborted",
+        source: { title: "User objective" },
+        handoff: { completedStages: 1, plan: "hidden plan" },
+        budgetUsd: 2,
+        usage: { costEstimateKnown: true },
+        agents: [
+          {
+            id: "agent_plan",
+            role: "planner",
+            task: "internal",
+            access: { scopes: ["*"] },
+            status: "completed",
+          },
+          {
+            id: "agent_api",
+            role: "writer:api",
+            task: "internal",
+            access: { scopes: ["api.ts"] },
+            status: "completed",
+          },
+        ],
+        assignments: [{ id: "api", text: "Define API" }, { id: "client", text: "Update client" }],
+      }],
+    }, undefined);
+    expect(data.plan).toMatchObject({ count: 2, completed: 1 });
+    expect(data.task.outcome).toBe("paused");
+    expect(data.agentRuns[0].agents.map(agent => agent.task)).toEqual(["User objective", "api.ts"]);
+    expect(JSON.stringify(data.agentRuns)).not.toContain("hidden plan");
   });
 
   it("reports the effective bounded agent-team recipe", () => {
@@ -568,6 +643,22 @@ describe("WebUiData", () => {
     expect(settings.agentProfileOptions).toEqual([]);
   });
 
+  it("does not offer a different provider's default or Auto on empty compatible gateways", () => {
+    for (const type of ["openai-compatible", "anthropic-compatible"]) {
+      const config = ConfigSchema.parse({
+        provider: { default: "custom" },
+        providers: { custom: { type, baseUrl: "https://gateway.example/v1" } },
+        models: { default: "gpt-5.5" },
+      });
+      const options = { cwd: "D:/repo", config };
+      expect(collectWebUiSettings(options).modelOptions).toEqual([]);
+      config.providers.custom.models = ["vendor/chat"];
+      expect(collectWebUiSettings({ ...options, workspaceMode: "chat" }).modelOptions).toEqual([
+        { id: "vendor/chat", label: "vendor/chat" },
+      ]);
+    }
+  });
+
   it("does not mix global role models into the active provider picker", () => {
     const config = ConfigSchema.parse({
       provider: { default: "deepseek" },
@@ -752,6 +843,30 @@ describe("WebUiData", () => {
       estimatedHistoryTokens: 24_000,
       utilization: 0.1875,
     });
+  });
+
+  it("uses the image-free queue header path when available", () => {
+    let fullReads = 0;
+    const status = collectWebUiStatus({
+      cwd: "D:/repo",
+      config: ConfigSchema.parse({}),
+      loop: {
+        getQueuedInputHeaders: () => [{
+          id: "input_header",
+          mode: "follow_up",
+          source: "web",
+          text: "check this",
+          attachmentCount: 3,
+          createdAt: "2026-08-03T01:00:00.000Z",
+        }],
+        getQueuedInputs: () => {
+          fullReads++;
+          return [];
+        },
+      },
+    }, undefined);
+    expect(status.inputQueue).toMatchObject([{ id: "input_header", attachmentCount: 3 }]);
+    expect(fullReads).toBe(0);
   });
 
   it("reports the shared input queue without exposing attachment bodies", () => {

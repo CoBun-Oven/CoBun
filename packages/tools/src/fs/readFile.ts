@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { readBoundedRegularFile } from "@cobun-oven/shared";
 import { CoBunTool, ToolContext, ToolResult } from "../types.js";
+import { fileWindow } from "./fileWindow.js";
 import { MAX_TOOL_FILE_BYTES } from "./fileLimits.js";
 import { resolveReadableFile } from "./skillPaths.js";
 import { hasFullHostAccess } from "./toolPaths.js";
 
 export const ReadFileInputSchema = z.object({
   path: z.string().min(1).max(4096),
+  query: z.string().min(1).max(512).regex(/^[^\r\n]+$/).optional(),
   startLine: z.number().int().positive().optional(),
   endLine: z.number().int().positive().optional(),
 });
@@ -16,7 +18,7 @@ export type ReadFileInput = z.infer<typeof ReadFileInputSchema>;
 export class ReadFileTool implements CoBunTool<ReadFileInput, string> {
   name = "read_file";
   description =
-    "Read a project file, any host file when unrestricted Full Access is active, or an active Skill resource addressed as skill://<skill-name>/<path>. Defaults to at most 400 lines and bounds oversized output for the model context.";
+    "Read a project file, any host file when unrestricted Full Access is active, or an active Skill resource addressed as skill://<skill-name>/<path>. Defaults to 400 lines. Use query for the first literal match and nearby lines, optionally within startLine/endLine. Prefer exact edit_file on excerpts.";
   inputSchema = ReadFileInputSchema;
   risk = "read" as const;
   execution = {
@@ -39,25 +41,16 @@ export class ReadFileTool implements CoBunTool<ReadFileInput, string> {
         allowSymbolicLink: hasFullHostAccess(ctx),
       });
       if (content === undefined) {
+        ctx.fileVersions?.observe(safePath, content);
         throw new Error(`File not found: ${input.path}`);
       }
-
-      const lines = content.split("\n");
-      const start = input.startLine !== undefined ? Math.max(1, input.startLine) : 1;
-      const end = input.endLine !== undefined
-        ? Math.min(lines.length, input.endLine)
-        : Math.min(lines.length, start + 399);
-
-      const slicedLines = lines.slice(start - 1, end);
-      const rawDisplayContent = slicedLines.join("\n");
-      const displayContent = rawDisplayContent.length > 120_000
-        ? `${rawDisplayContent.slice(0, 119_940)}\n... [truncated by read_file]`
-        : rawDisplayContent;
-
+      const view = fileWindow(content, input);
+      ctx.fileVersions?.observe(safePath, content, view.coverage);
       return {
         ok: true,
-        data: displayContent,
-        display: `Read lines ${start}-${end} of ${input.path}`,
+        data: view.data,
+        display: `Read ${view.range} in ${input.path}`,
+        ...(view.hint ? { metadata: { fileWindow: view.hint } } : {}),
       };
     } catch (error: unknown) {
       return {

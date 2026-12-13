@@ -37,12 +37,16 @@ export interface WorktreeSession {
   branchName: string;
   /** Commit from which this managed branch was created. */
   baseCommit?: string;
+  /** Original checkout, including detached HEAD, at creation time. */
+  destinationRef?: string;
   /** Optional committed snapshot of the user's dirty workspace. */
   baselineCommit?: string;
 }
 
 export interface CreateWorktreeOptions {
   snapshotWorkingTree?: boolean;
+  /** Immutable Git object for an isolated writer. Never re-snapshot the user's current files. */
+  baseCommit?: string;
 }
 
 export interface WorktreeMergeResult {
@@ -58,6 +62,7 @@ export interface WorktreeIntegrationResult extends WorktreeMergeResult {
 
 export class WorktreeManager {
   private readonly worktreeRoot: string;
+  private readonly pinnedWriters = new WeakMap<WorktreeSession, string>();
 
   constructor(private cwd: string) {
     this.worktreeRoot = dataPath(cwd, "worktrees");
@@ -84,26 +89,26 @@ export class WorktreeManager {
       throw new Error(`Invalid subagent id: ${subagentId}`);
     }
 
-    const branchName = `cobun-wt-${subagentId}-${generateId("lbl").slice(0, 8)}`;
+    const branchName = `cobun-wt-${subagentId}-${generateId().slice(0, 8)}`;
+    this.assertManagedRoot();
     fs.mkdirSync(this.worktreeRoot, { recursive: true });
+    this.assertManagedRoot();
     const worktreePath = resolveSafePath(this.worktreeRoot, subagentId);
 
-    if (fs.existsSync(worktreePath)) {
-      try {
-        this.git(["worktree", "remove", "--force", worktreePath]);
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(
-          `Existing worktree could not be removed safely: ${message}`,
-        );
-      }
-    }
-
-    const baseCommit = this.git(["rev-parse", "HEAD"]).trim();
-    this.git(["worktree", "add", "-b", branchName, worktreePath, "HEAD"]);
+    if (fs.existsSync(worktreePath))
+      throw new Error("Managed worktree already exists. Preserve it for recovery.");
+    if (
+      options.baseCommit !== undefined && (options.snapshotWorkingTree
+        || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(options.baseCommit))
+    )
+      throw Error("Expected a pinned commit without a second workspace snapshot.");
+    const destinationRef = this.git(["rev-parse", "--symbolic-full-name", "HEAD"]).trim();
+    const baseCommit = options.baseCommit ?? this.git(["rev-parse", "HEAD"]).trim();
+    this.git(["worktree", "add", "-b", branchName, worktreePath, baseCommit]);
     const session: WorktreeSession = {
       path: worktreePath,
       branchName,
+      destinationRef,
       baseCommit,
     };
     if (options.snapshotWorkingTree) {
@@ -123,9 +128,117 @@ export class WorktreeManager {
     return session;
   }
 
+  /** Persist only a managed identifier and Git identity, never an absolute path. */
+  public identifyWorkspace(cwd: string) {
+    if (path.resolve(cwd) === path.resolve(this.cwd)) return "main" as const;
+    this.assertManagedRoot();
+    const id = path.basename(cwd);
+    if (!SUBAGENT_ID_PATTERN.test(id) || path.resolve(cwd) !== path.resolve(this.worktreeRoot, id))
+      throw Error("Unknown child workspace.");
+    const directory = resolveSafePath(this.cwd, path.resolve(cwd));
+    if (!fs.lstatSync(directory).isDirectory()) throw Error("Missing child worktree.");
+    const git = (...args: string[]) => this.git(["rev-parse", ...args], directory).trim();
+    const branch = git("--abbrev-ref", "HEAD");
+    if (
+      !WORKTREE_BRANCH_PATTERN.test(branch) || !branch.startsWith("cobun-wt-" + id + "-")
+      || fs.realpathSync(git("--show-toplevel")) !== fs.realpathSync(directory)
+      || fs.realpathSync(git("--path-format=absolute", "--git-common-dir"))
+        !== fs.realpathSync(
+          this.git(["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim(),
+        )
+    )
+      throw Error("Child workspace does not belong to this repository.");
+    return { id, branch, head: git("HEAD") };
+  }
+
+  /** Reattach only to the original checkout. Never substitute the parent working tree. */
+  public reopenWorkspace(reference: { id: string; branch: string; head: string }): string {
+    if (!SUBAGENT_ID_PATTERN.test(reference.id)) throw Error("Invalid child workspace.");
+    const directory = path.resolve(this.worktreeRoot, reference.id);
+    const actual = this.identifyWorkspace(directory);
+    if (actual === "main" || actual.branch !== reference.branch || actual.head !== reference.head)
+      throw Error("Child checkout changed since dispatch. Inspect the saved worktree.");
+    return directory;
+  }
+
+  /** Resume a clean, managed integration on the same destination and ancestry. */
+  public reopenIntegration(saved: {
+    workspace: { id: string; branch: string; head: string };
+    baseCommit: string;
+    baselineCommit?: string;
+    destinationRef: string;
+  }): WorktreeSession {
+    const { workspace, baseCommit, baselineCommit, destinationRef } = saved;
+    if (
+      !workspace.id.startsWith("integration_")
+      || ![baseCommit, baselineCommit ?? baseCommit].every(id =>
+        /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id)
+      )
+    )
+      throw Error("Invalid integration checkpoint.");
+    const directory = this.reopenWorkspace(workspace);
+    const session = {
+      path: directory,
+      branchName: workspace.branch,
+      baseCommit,
+      baselineCommit,
+      destinationRef,
+    };
+    this.assertDestination(session);
+    this.git(
+      ["merge-base", "--is-ancestor", baseCommit, baselineCommit ?? workspace.head],
+      directory,
+    );
+    if (baselineCommit)
+      this.git(["merge-base", "--is-ancestor", baselineCommit, workspace.head], directory);
+    if (
+      this.git(
+        ["status", "--porcelain=v1", "--untracked-files=all", "--", ".", ":(exclude).cobun"],
+        directory,
+      )
+    )
+      throw Error("Integration workspace changed after the checkpoint.");
+    return session;
+  }
+
+  /** Freeze a validated integration stage for dependent writers, retaining the original merge base. */
+  public checkpointIntegration(session: WorktreeSession): string {
+    this.assertManagedSession(session);
+    this.commitWorktreeChanges(session);
+    return this.git(["rev-parse", "HEAD"], session.path).trim();
+  }
+
+  /** Freeze a writer before comparing the workspace with its verification receipt. */
+  public pinWriter(session: WorktreeSession): void {
+    if (this.pinnedWriters.has(session)) throw Error("Writer already finalized.");
+    this.pinnedWriters.set(session, this.checkpointIntegration(session));
+  }
+
+  private writerRevision(session: WorktreeSession): string {
+    const revision = this.pinnedWriters.get(session);
+    if (!revision) return this.checkpointIntegration(session);
+    const status = this.git([
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--",
+      ".",
+      ":(exclude).cobun",
+    ], session.path);
+    if (
+      status || this.git(["rev-parse", "HEAD"], session.path).trim() !== revision
+      || this.git(["rev-parse", "--symbolic-full-name", "HEAD"], session.path).trim()
+        !== "refs/heads/" + session.branchName
+    )
+      throw Error("Writer changed after handoff. Preserving the worktree.");
+    return revision;
+  }
+
   public mergeAndCleanup(session: WorktreeSession): WorktreeMergeResult {
     try {
       this.assertManagedSession(session);
+      this.assertDestination(session);
     } catch (error: unknown) {
       return { success: false, error: toErrorMessage(error), preserved: true };
     }
@@ -147,21 +260,20 @@ export class WorktreeManager {
       };
     }
 
+    // A checkout can also move while Git is preparing the agent commit.
+    try {
+      this.assertDestination(session);
+    } catch (error) {
+      return { success: false, error: toErrorMessage(error), preserved: true };
+    }
     try {
       if (session.baselineCommit) {
         this.applyAgentDelta(session);
       } else {
-        this.git(["merge", "--no-edit", session.branchName]);
+        this.git(["merge", "--ff-only", "--no-edit", session.branchName]);
       }
     } catch (error: unknown) {
       const conflictFiles = session.baselineCommit ? [] : this.getConflictFiles();
-      if (!session.baselineCommit) {
-        try {
-          this.git(["merge", "--abort"]);
-        } catch {
-          // Preserve Git's conflict state if abort is not possible.
-        }
-      }
       return {
         success: false,
         conflictFiles,
@@ -214,8 +326,9 @@ export class WorktreeManager {
 
     let integratedCount = 0;
     try {
+      const deltas: Buffer[] = [];
       for (const source of sources) {
-        this.commitWorktreeChanges(source);
+        const revision = this.writerRevision(source);
         const baseline = source.baselineCommit || source.baseCommit;
         if (!baseline) {
           throw new Error(
@@ -230,28 +343,16 @@ export class WorktreeManager {
             "--src-prefix=a/",
             "--dst-prefix=b/",
             baseline,
-            source.branchName,
+            revision,
           ],
           source.path,
         );
-        if (delta.length > 0) {
-          execFileSync("git", ["apply", "--whitespace=nowarn", "-"], {
-            ...HIDDEN_CHILD_PROCESS_OPTIONS,
-            cwd: target.path,
-            input: delta,
-            stdio: ["pipe", "pipe", "pipe"],
-            maxBuffer: 64 * 1024 * 1024,
-          });
-        }
-        integratedCount += 1;
+        if (delta.length) deltas.push(delta);
       }
+      // Validate the full patch before changing files. Never reset or clean unrelated edits.
+      if (deltas.length) this.applyPatch(target.path, Buffer.concat(deltas));
+      integratedCount = sources.length;
     } catch (error: unknown) {
-      try {
-        this.git(["reset", "--hard", "HEAD"], target.path);
-        this.git(["clean", "-fd"], target.path);
-      } catch {
-        // Preserve every managed worktree when integration cleanup is unsure.
-      }
       return {
         success: false,
         integratedCount,
@@ -291,8 +392,10 @@ export class WorktreeManager {
         `Managed worktree has no trusted baseline: ${session.branchName}`,
       );
     }
+    // Git normally reports only the destination of a rename. The source deletion
+    // must satisfy the same ownership policy as the new file.
     const tracked = this.git(
-      ["diff", "--name-only", "-z", baseline],
+      ["diff", "--no-renames", "--no-ext-diff", "--name-only", "-z", baseline, "--"],
       session.path,
     )
       .split("\0")
@@ -303,8 +406,12 @@ export class WorktreeManager {
     )
       .split("\0")
       .filter(Boolean);
-    return Array.from(new Set([...tracked, ...untracked]))
-      .map((file) => file.replace(/\\/g, "/"))
+    const files = Array.from(new Set([...tracked, ...untracked]));
+    // Git emits slash-separated paths even on Windows. A literal backslash on
+    // POSIX cannot be safely interpreted by the portable ownership matcher.
+    if (files.some(file => file.includes("\\")))
+      throw Error("Ambiguous writer path in workspace delta.");
+    return files
       .filter((file) => file !== ".cobun" && !file.startsWith(".cobun/"))
       .sort();
   }
@@ -321,7 +428,19 @@ export class WorktreeManager {
     }
   }
 
+  private assertManagedRoot(): void {
+    const root = resolveSafePath(this.cwd, path.resolve(this.worktreeRoot));
+    for (const dir of [path.dirname(root), root]) {
+      const stats = fs.lstatSync(dir, { throwIfNoEntry: false });
+      if (stats && !stats.isDirectory())
+        throw Error("The managed worktree root must be a real directory.");
+    }
+  }
+
   private assertManagedSession(session: WorktreeSession): void {
+    this.assertManagedRoot();
+    const stats = fs.lstatSync(session.path, { throwIfNoEntry: false });
+    if (stats && !stats.isDirectory()) throw Error("Expected a real managed worktree directory.");
     if (!WORKTREE_BRANCH_PATTERN.test(session.branchName)) {
       throw new Error(`Invalid managed worktree branch: ${session.branchName}`);
     }
@@ -351,9 +470,46 @@ export class WorktreeManager {
     }
   }
 
+  private stageProjectChanges(cwd: string): boolean {
+    // A literal excluded directory still triggers Git's ignored-path error when
+    // the project ignores .cobun/. Globs avoid explicitly naming that directory.
+    this.git(
+      ["add", "-A", "--", ".", ":(exclude,glob)**/.cobun", ":(exclude,glob)**/.cobun/**"],
+      cwd,
+    );
+    const staged = this.git(["diff", "--cached", "--name-only", "--no-renames", "-z"], cwd).split(
+      "\0",
+    ).filter(Boolean);
+    if (staged.some(file => file.split("/").includes(".cobun")))
+      throw Error("Refusing to commit staged CoBun runtime state.");
+    return staged.length > 0;
+  }
+
+  private assertDestination(session: WorktreeSession): void {
+    const directory = this.git(["rev-parse", "--absolute-git-dir"]).trim();
+    if (
+      ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].some(
+        name => fs.existsSync(path.join(directory, name)),
+      )
+    ) throw Error("Finish the existing Git operation before applying the preserved worktree.");
+    if (
+      session.destinationRef && (
+        this.git(["rev-parse", "--symbolic-full-name", "HEAD"]).trim() !== session.destinationRef
+        || this.git(["rev-parse", "HEAD"]).trim() !== session.baseCommit
+      )
+    )
+      throw Error(
+        "The destination checkout changed. Review the preserved worktree before merging.",
+      );
+  }
+
   private commitWorktreeChanges(session: WorktreeSession): void {
-    this.git(["add", "-A", "--", ".", ":(exclude).cobun"], session.path);
-    if (!this.git(["status", "--porcelain"], session.path).trim()) return;
+    if (
+      this.git(["rev-parse", "--symbolic-full-name", "HEAD"], session.path).trim()
+      !== "refs/heads/" + session.branchName
+    )
+      throw Error("The managed branch changed before handoff.");
+    if (!this.stageProjectChanges(session.path)) return;
     this.git(
       [
         "-c",
@@ -411,10 +567,7 @@ export class WorktreeManager {
       fs.copyFileSync(sourcePath, targetPath);
     }
 
-    this.git(["add", "-A", "--", ".", ":(exclude).cobun"], worktreePath);
-    if (!this.git(["status", "--porcelain"], worktreePath).trim()) {
-      return undefined;
-    }
+    if (!this.stageProjectChanges(worktreePath)) return undefined;
     this.git(
       [
         "-c",
@@ -446,10 +599,13 @@ export class WorktreeManager {
       ],
       session.path,
     );
-    if (delta.length === 0) return;
+    if (delta.length) this.applyPatch(this.resolveRepoRoot(), delta);
+  }
+
+  private applyPatch(cwd: string, delta: Buffer): void {
     execFileSync("git", ["apply", "--whitespace=nowarn", "-"], {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      cwd: this.resolveRepoRoot(),
+      cwd,
       input: delta,
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,

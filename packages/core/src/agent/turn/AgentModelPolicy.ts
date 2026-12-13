@@ -1,0 +1,255 @@
+import { routeModel, type ModelRoutingInput } from "../ModelRouter.js";
+import type { AgentReplyDraft } from "../AgentReplyDraft.js";
+import { wasModelRequestRejected } from "../AgentModelRequest.js";
+import { AgentLoopExecutionError, safeAgentLoopErrorMessage } from "../AgentRunOutcome.js";
+import { isProviderError, type ModelProvider } from "@cobun-oven/model-providers";
+import type { UserInteraction } from "../AgentInteraction.js";
+import picocolors from "picocolors";
+import {
+  isContextWindowError,
+  isOutputTokenLimitError,
+  type ContextWindowStatus,
+} from "../ContextWindowManager.js";
+import type { HistoryCompactionResult } from "../HistoryBudgetController.js";
+import type { AgentLoopOptions } from "../AgentSessionBootstrap.js";
+import type { AgentTurnContext } from "./AgentRunPorts.js";
+
+export interface RecoveryContext
+  extends Pick<AgentTurnContext, "state" | "config" | "interaction" | "sessionManager">
+{
+  provider: Pick<ModelProvider, "id">;
+  options: Pick<AgentLoopOptions, "modelOverride">;
+  getContextWindowStatus(model: string): ContextWindowStatus;
+  compactHistory(
+    mode: "automatic",
+    target: number,
+    model: string,
+  ): Promise<HistoryCompactionResult>;
+  showAutomaticCompactionResult(result: HistoryCompactionResult): void;
+}
+
+interface AttemptEvidence {
+  activeModel: string;
+  signal: AbortSignal;
+  draft: AgentReplyDraft;
+  responseObserved: boolean;
+  providerRequestId?: string;
+}
+
+function waitForAgentRetry(
+  delayMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal?.removeEventListener("abort", onAbort);
+    const timeout = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, delayMs);
+    // Provider retry is foreground Agent work. An unreferenced timer can make
+    // Node exit while the top-level Agent promise is still awaiting recovery.
+    const onAbort = () => {
+      clearTimeout(timeout);
+      cleanup();
+      reject(
+        signal?.reason
+          ?? new DOMException("The user aborted a request.", "AbortError"),
+      );
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
+/** Recovery limits apply to consecutive failures within a run. Routing survives successful steps. */
+export class AgentModelPolicy {
+  private selectedModel: string | null = null;
+  private fallbackModel: string | null = null;
+  private fallbackExpiresAfterAttempt = 0;
+  private contextOverflowRetries = 0;
+  private outputLimitRetries = 0;
+  private providerRetries = 0;
+
+  public get activeModel(): string | null {
+    return this.selectedModel;
+  }
+
+  /** Keep the current lane between steps without persisting explicit overrides. */
+  public select(input: Omit<ModelRoutingInput, "fallbackModel" | "activeModel">) {
+    const decision = routeModel({
+      ...input,
+      activeModel: this.selectedModel ?? undefined,
+      fallbackModel: input.lockedModel ? undefined : this.fallbackModel ?? undefined,
+    });
+    if (!input.lockedModel) this.selectedModel = decision.model;
+    return decision;
+  }
+
+  public expireFallback(attempt: number, interaction: Pick<UserInteraction, "showText">): void {
+    // Degraded-lane recovery: after the cooldown, drop the fallback so
+    // routing can return to the quality lane instead of finishing the
+    // whole run on the fast model.
+    if (
+      this.fallbackModel
+      && attempt > this.fallbackExpiresAfterAttempt
+    ) {
+      this.fallbackModel = null;
+      this.selectedModel = null;
+      interaction.showText(
+        picocolors.gray(
+          "● Provider pressure window passed; returning to the primary model lane.",
+        ),
+      );
+    }
+  }
+
+  public resetRetries(): void {
+    this.contextOverflowRetries = 0;
+    this.outputLimitRetries = 0;
+    this.providerRetries = 0;
+  }
+
+  /** Resolve only if another model attempt is appropriate. Preserve partial output on failure. */
+  public async recover(
+    host: RecoveryContext,
+    chatError: unknown,
+    evidence: AttemptEvidence,
+  ): Promise<void> {
+    const {
+      activeModel,
+      signal,
+      draft,
+      responseObserved,
+      providerRequestId,
+    } = evidence;
+    const providerFailure = isProviderError(chatError)
+      ? chatError
+      : undefined;
+    const unsafeReplay = responseObserved
+      || providerFailure?.partialOutput || providerFailure?.delivery === "uncertain";
+    const safeToRepeat = !unsafeReplay && wasModelRequestRejected(providerFailure);
+    if (
+      providerFailure?.retryable
+      && safeToRepeat
+      && this.providerRetries < 2
+    ) {
+      this.providerRetries++;
+      const retryDelayMs = Math.min(
+        10_000,
+        providerFailure.retryAfterMs
+          ?? 250 * 2 ** this.providerRetries
+            + Math.floor(Math.random() * 250),
+      );
+      host.sessionManager.logEvent("provider_retry_scheduled", {
+        providerId: host.provider.id,
+        model: activeModel,
+        code: providerFailure.code,
+        status: providerFailure.status,
+        requestId: providerFailure.requestId,
+        attempt: this.providerRetries,
+        delayMs: retryDelayMs,
+      });
+      host.interaction.showText(
+        picocolors.yellow(
+          `⚠ ${activeModel} request failed transiently; retrying in ${
+            Math.ceil(retryDelayMs / 1000)
+          }s (${this.providerRetries}/2).`,
+        ),
+      );
+      await waitForAgentRetry(
+        retryDelayMs,
+        signal,
+      );
+      return;
+    }
+    const outputLimitReached = isOutputTokenLimitError(chatError);
+    if (outputLimitReached && this.outputLimitRetries < 2) {
+      draft.interrupt(host.state.history, providerRequestId ? { providerRequestId } : {});
+      this.outputLimitRetries++;
+      host.state.history.push({
+        id: `msg_output_limit_recovery_${Date.now()}`,
+        role: "user",
+        createdAt: new Date().toISOString(),
+        content: [
+          {
+            type: "text",
+            text: [
+              "CoBun recovery instruction: the previous response exceeded the model's output-token allowance before its actions could be completed.",
+              "Continue the same task without repeating discovery. Emit at most four tool calls in this response, keep each write bounded, and split remaining work across later turns.",
+              "Do not stop at an outline; execute the next concrete batch now.",
+            ].join(" "),
+          },
+        ],
+        metadata: { kind: "output_limit_recovery" },
+      });
+      host.sessionManager.saveHistory(host.state.history);
+      host.interaction.showText(
+        picocolors.yellow(
+          `⚠ ${activeModel} exceeded its output limit; retrying with a bounded action batch (${this.outputLimitRetries}/2).`,
+        ),
+      );
+      return;
+    }
+    const contextWindowRejected = !unsafeReplay && host.config.context.autoCompact
+      && this.contextOverflowRetries < 2
+      && isContextWindowError(chatError);
+    if (contextWindowRejected) {
+      this.contextOverflowRetries++;
+      const retryStatus = host.getContextWindowStatus(activeModel);
+      const adaptiveRatio = this.contextOverflowRetries === 1 ? 0.6 : 0.4;
+      const compacted = await host.compactHistory(
+        "automatic",
+        Math.max(
+          256,
+          Math.floor(
+            Math.min(
+              retryStatus.compactAtTokens * 0.5,
+              retryStatus.estimatedHistoryTokens * adaptiveRatio,
+            ),
+          ),
+        ),
+        activeModel,
+      );
+      if (compacted.changed) {
+        host.interaction.showText(
+          picocolors.yellow(
+            `⚠ ${activeModel} rejected the context length; CoBun compacted it and is retrying (${this.contextOverflowRetries}/2).`,
+          ),
+        );
+        host.showAutomaticCompactionResult(compacted);
+        return;
+      }
+    }
+    const canFallbackToFlash = !this.fallbackModel
+      && !host.options?.modelOverride
+      && activeModel !== host.config.models.fast
+      && Boolean(host.config.models.fast)
+      && providerFailure && safeToRepeat && [
+      "RATE_LIMIT",
+      "SERVER",
+      "OVERLOADED",
+      "TIMEOUT",
+      "TRANSPORT",
+      "STREAM_CLOSED",
+    ].includes(providerFailure.code);
+    if (canFallbackToFlash) {
+      this.fallbackModel = host.config.models.fast;
+      // Degradation is temporary: hold the fast lane for two more
+      // attempts, then let routing try the quality lane again.
+      this.fallbackExpiresAfterAttempt = host.state.attemptCount + 2;
+      this.selectedModel = host.config.models.fast;
+      host.interaction.showText(
+        picocolors.yellow(
+          `⚠ ${activeModel} is temporarily unavailable; retrying this turn with ${host.config.models.fast}.`,
+        ),
+      );
+      return;
+    }
+    draft.interrupt(host.state.history, providerRequestId ? { providerRequestId } : {});
+    const safeMessage = safeAgentLoopErrorMessage(chatError);
+    host.interaction.showText(
+      `[Error] LLM Call failed: ${safeMessage}`,
+    );
+    throw new AgentLoopExecutionError("provider_error", safeMessage);
+  }
+}

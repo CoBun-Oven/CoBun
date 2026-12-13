@@ -1,3 +1,5 @@
+import { bindSessionRename } from "./WebUiNavigationRows.js";
+import { bindWorkspaceModes } from "./WebUiClientWorkspacePicker.js";
 import { sanitizeLocalWebUiUrl } from "../workspace-protocol/ProjectHandoff.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 
@@ -8,6 +10,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if (state.busy) stopTurn();
     else submitComposer();
   });
+  elements.connectModel.addEventListener('click', () => openModelSettings(elements.prompt));
   function focusPendingApproval() {
     if (!state.pendingApproval) return;
     showConversation();
@@ -24,7 +27,8 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     setWorkbench(null, false);
     focusPendingApproval();
   });
-  byId('browserPreviewButton').addEventListener('click', () => closeContextPicker({ skipRestore: true }));
+  // Restore the visible trigger before the workbench records its return focus.
+  byId('browserPreviewButton').addEventListener('click', () => closeContextPicker(), { capture: true });
   elements.steerButton.addEventListener('click', () => void submitComposer('steer'));
   elements.denyApprovalButton.addEventListener('click', () => void respondToApproval(false));
   elements.approveApprovalButton.addEventListener('click', () => void respondToApproval(true));
@@ -94,14 +98,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     const inputId = button.dataset.queueId;
     const action = button.dataset.queueAction;
     if (action === 'edit') {
-      state.queueEditingId = inputId;
-      state.queueEditDraft = String((state.promptQueue.find((item) => item.id === inputId) || {}).text || '');
-      renderPromptQueue();
-      const editor = elements.promptQueueList.querySelector('[data-queue-editor]');
-      if (editor) {
-        editor.focus();
-        editor.setSelectionRange(editor.value.length, editor.value.length);
-      }
+      void openQueueEditor(inputId);
       return;
     }
     if (action === 'cancel-edit') {
@@ -120,7 +117,11 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
         if (editor) editor.focus();
         return;
       }
-      void updateQueuedPrompt(inputId, { prompt }).then((ok) => {
+      if (state.queueEditSession !== state.status?.session?.activeId) {
+        void loadStatus();
+        return;
+      }
+      void updateQueuedPrompt(inputId, { prompt, expectedTextRevision: state.queueEditRevision }).then((ok) => {
         if (!ok) button.disabled = false;
       });
     } else if (action === 'move-up' || action === 'move-down') {
@@ -233,16 +234,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     runtimeStatus.open = false;
     setInspector(true, 'activity');
   });
-  document.addEventListener('pointerdown', event => {
-    if (!runtimeStatus.contains(event.target)) runtimeStatus.open = false;
-  });
-  runtimeStatus.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && runtimeStatus.open) {
-      event.stopPropagation();
-      runtimeStatus.open = false;
-      elements.contextMeter.focus();
-    }
-  });
   elements.inspectorClose.addEventListener('click', () => setInspector(false));
   elements.inspectorBackdrop.addEventListener('click', () => setInspector(false));
   elements.inspector.addEventListener('keydown', trapInspectorFocus);
@@ -274,6 +265,8 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     void submitTurn(command);
   });
   elements.agentRunList.addEventListener('click', async (event) => {
+    const resume = event.target.closest('[data-task-action]');
+    if (resume) return startTaskAction(resume);
     const button = event.target.closest('[data-agent-action]');
     if (!button || button.disabled) return;
     const action = button.dataset.agentAction;
@@ -422,10 +415,24 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     });
   });
 
-  elements.newTaskButton.addEventListener('click', () => {
+  function requestNewTask() {
+    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
     closeContextPicker({ skipRestore: true });
-    void updateSession({ action: 'new' });
-  });
+    if (document.body.dataset.mode === 'task' && state.status?.defaultTaskPath) {
+      workspacePicker.open(elements.newTaskButton);
+    } else {
+      void updateSession({ action: 'new' });
+    }
+  }
+  function createTaskInWorkspace(path, anchor) {
+    if (!path) return;
+    if (projectPathKey(path) === projectPathKey(state.status.workspace)) {
+      void updateSession({ action: 'new' });
+    } else {
+      void launchProject(path, anchor, path === state.status.defaultTaskPath, false, { newSession: true });
+    }
+  }
+  elements.newTaskButton.addEventListener('click', requestNewTask);
   function setProjectPathMessage(message = '', invalid = false) {
     elements.projectPathMessage.textContent = message;
     if (invalid) elements.projectPathInput.setAttribute('aria-invalid', 'true');
@@ -451,7 +458,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     elements.projectPathInput.focus();
     elements.projectPathInput.select();
   };
-  async function launchProject(path, trigger, create = false, silent = false) {
+  async function launchProject(path, trigger, create = false, silent = false, intent = {}) {
     if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending || state.projectPickerPending) return;
     const fromDialog = !trigger;
     path = String(fromDialog ? elements.projectPathInput.value : path).trim();
@@ -476,10 +483,11 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       elements.projectDialogCreate.textContent = copy.projectCreating;
     } else {
       button.classList.add('is-switching');
+      if (intent.move) button.classList.add('is-moving-chat');
     }
     try {
       const result = await api('changeProject', {
-        json: { action: fromDialog || create ? 'create' : 'open', path, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: desktopPolish.snapshotLayout() } : {}) },
+        json: { action: fromDialog || create ? 'create' : 'open', path, ...intent, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: desktopPolish.snapshotLayout() } : {}) },
       });
       const url = (${sanitizeLocalWebUiUrl.toString()})(result.url);
       if (!url) throw new Error(copy.projectSwitchFailed);
@@ -495,7 +503,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       elements.projectDialogBackdrop.disabled = elements.projectDialogCancel.disabled = false;
       elements.projectDialogBrowse.disabled = elements.projectDialogCreate.disabled = false;
       elements.projectDialogCreate.textContent = originalLabel;
-      button.classList.remove('is-switching');
+      button.classList.remove('is-switching', 'is-moving-chat');
       button.removeAttribute('aria-busy');
       updateSendButtonState();
       if (fromDialog) {
@@ -534,116 +542,11 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       updateSendButtonState();
     }
   };
-  const chatMode = byId('chatMode');
-  const taskMode = byId('taskMode');
-  let modeEnterTimer = 0;
-  function finishModeEnter() {
-    document.body.classList.remove('is-mode-switching');
-    document.body.classList.remove('is-mode-entering');
-    void document.body.offsetWidth;
-    document.body.classList.add('is-mode-entering');
-    if (modeEnterTimer) window.clearTimeout(modeEnterTimer);
-    modeEnterTimer = window.setTimeout(() => {
-      document.body.classList.remove('is-mode-entering');
-      modeEnterTimer = 0;
-    }, 180);
-  }
-  function showWorkspaceMode(mode, landing, moveFocus = true) {
-    const home = decodeURIComponent(document.body.dataset.chatPath || '');
-    const noProject = mode === 'task'
-      && !landing
-      && Boolean(state.status)
-      && !state.status.canSwitchWorkspaceMode
-      && state.status.workspace === home;
-    document.body.dataset.mode = mode;
-    byId('taskLanding').hidden = !landing;
-    document.body.classList.toggle('choosing-project', landing);
-    document.body.classList.toggle('task-no-project', noProject);
-    chatMode.setAttribute('aria-pressed', String(mode === 'chat'));
-    taskMode.setAttribute('aria-pressed', String(mode === 'task'));
-    const heading = byId('emptyStateHeading');
-    if (heading) {
-      heading.classList.remove('from-specimen', 'swapping', 'leaving');
-      heading.removeAttribute('aria-label');
-      const nextTitle = mode === 'chat' ? heading.dataset.chatTitle : heading.dataset.taskTitle;
-      if (nextTitle) heading.textContent = nextTitle;
-    }
-    const nextPlaceholder = mode === 'chat'
-      ? elements.prompt.dataset.chatPlaceholder
-      : noProject
-      ? (elements.prompt.dataset.taskNoProjectPlaceholder || elements.prompt.dataset.taskPlaceholder)
-      : elements.prompt.dataset.taskPlaceholder;
-    if (nextPlaceholder) elements.prompt.placeholder = nextPlaceholder;
-    setWorkbench(null, false);
-    window.dispatchEvent(new Event('cobun:workspace-mode-changed'));
-    if (!moveFocus) {
-      if (landing && elements.prompt === document.activeElement) byId('openTaskFolder').focus();
-      return;
-    }
-    if (mobileSidebarQuery.matches) closeSidebar();
-    if (landing) byId('openTaskFolder').focus();
-    else elements.prompt.focus();
-  }
-  async function switchWorkspaceModeInPlace(mode) {
-    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
-    const previousMode = document.body.dataset.mode === 'chat' ? 'chat' : 'task';
-    if (previousMode === mode) return;
-    const previousLanding = document.body.classList.contains('choosing-project');
-    drafts.save(elements.prompt.value);
-    state.sessionChanging = true;
-    updateSendButtonState();
-    chatMode.setAttribute('aria-pressed', String(mode === 'chat'));
-    taskMode.setAttribute('aria-pressed', String(mode === 'task'));
-    document.body.classList.add('is-mode-switching');
-    try {
-      const result = await api('changeProject', { json: { action: 'mode', mode } });
-      if (!result || !result.ok) {
-        throw new Error(result && result.message || copy.projectSwitchFailed);
-      }
-      showWorkspaceMode(mode, false);
-      await Promise.all([loadStatus(), loadSlashCommands()]);
-      finishModeEnter();
-    } catch (error) {
-      document.body.classList.remove('is-mode-switching');
-      showWorkspaceMode(previousMode, previousLanding, false);
-      showToast(projectErrorMessage(error), 'error');
-    } finally {
-      state.sessionChanging = false;
-      updateSendButtonState();
-    }
-  }
-  function selectDesktopMode(mode) {
-    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
-    if (document.body.dataset.mode === mode) return;
-    if (state.status && state.status.canSwitchWorkspaceMode) {
-      void switchWorkspaceModeInPlace(mode);
-      return;
-    }
-    const home = decodeURIComponent(document.body.dataset.chatPath);
-    if (mode === 'chat' && state.status.workspace !== home) {
-      try { window.sessionStorage.removeItem('cobun.webui.pendingMode'); } catch {}
-      chatMode.setAttribute('aria-pressed', 'true');
-      taskMode.setAttribute('aria-pressed', 'false');
-      document.body.classList.add('is-mode-switching');
-      void launchProject(home, chatMode, true, true);
-      return;
-    }
-    if (mode === 'task' && state.status.workspace === home) {
-      const firstProject = elements.projectList.querySelector('[data-project-path]');
-      if (firstProject && firstProject.dataset.projectPath) {
-        chatMode.setAttribute('aria-pressed', 'false');
-        taskMode.setAttribute('aria-pressed', 'true');
-        document.body.classList.add('is-mode-switching');
-        void launchProject(firstProject.dataset.projectPath, taskMode, false, true);
-        return;
-      }
-      showWorkspaceMode(mode, false);
-      finishModeEnter();
-      return;
-    }
-    showWorkspaceMode(mode, false);
-    finishModeEnter();
-  }
+  const { chatMode, taskMode, selectDesktopMode, showWorkspaceMode } = (${bindWorkspaceModes.toString()})({
+    byId, state, elements, stageCopy, navigateSettingsSection, closeSlashCommands, syncTaskWorkspace,
+    setWorkbench, mobileSidebarQuery, closeSidebar, drafts, updateSendButtonState, changeMode: mode => api('changeProject', { json: { action: 'mode', mode } }),
+    copy, loadStatus, loadSlashCommands, showToast, projectErrorMessage, launchProject
+  });
   byId('composerCommands').addEventListener('click', () => elements.commandsButton.click());
   chatMode.addEventListener('click', () => selectDesktopMode('chat'));
   taskMode.addEventListener('click', () => selectDesktopMode('task'));
@@ -828,68 +731,20 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     sessionPopoverMenu.style.top = Math.round(top) + 'px';
     if (focusFirst && menuItems[0]) menuItems[0].focus({ preventScroll: true });
   }
-  function startInlineSessionRename(row, sessionId, currentTitle) {
-    if (!row || state.busy) return;
-    const button = row.querySelector('.recent-session');
-    const titleEl = row.querySelector('.recent-session-title');
-    if (!button || !titleEl || row.querySelector('.session-rename-input')) return;
-    const labelEl = titleEl.querySelector('.recent-session-title-text') || titleEl;
-    const initial = String(currentTitle || labelEl.textContent || '').trim();
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'session-rename-input';
-    input.value = initial;
-    input.maxLength = 120;
-    input.setAttribute('aria-label', copy.renameSession);
-    titleEl.hidden = true;
-    titleEl.after(input);
-    let finished = false;
-    const cleanup = () => {
-      if (input.isConnected) input.remove();
-      titleEl.hidden = false;
-    };
-    const commit = () => {
-      if (finished) return;
-      finished = true;
-      const nextTitle = input.value.trim().slice(0, 120);
-      cleanup();
-      if (nextTitle && nextTitle !== initial) {
-        void updateSession({ action: 'rename', sessionId, title: nextTitle });
-      }
-    };
-    const cancel = () => {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      button.focus({ preventScroll: true });
-    };
-    input.addEventListener('click', (event) => event.stopPropagation());
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        event.stopPropagation();
-        commit();
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        cancel();
-      }
-    });
-    input.addEventListener('blur', commit);
-    input.focus();
-    input.select();
-  }
+  const startInlineSessionRename = (${bindSessionRename.toString()})(
+    elements.sidebar, copy.renameSession,
+    () => state.ready && !state.busy && !state.sessionChanging && !state.projectLaunchPending,
+    (sessionId, title, standalone) => updateSession(standalone
+      ? { action: 'rename-chat', projectId: state.status.standaloneChats.id, sessionId, title }
+      : { action: 'rename', sessionId, title }),
+  );
   function runSessionActionButton(actionButton, trigger) {
     if (!actionButton || state.busy) return;
     const action = actionButton.dataset.sessionAction;
     const sessionId = actionButton.dataset.sessionId;
     if (!action || !sessionId) return;
     if (action === 'rename') {
-      startInlineSessionRename(
-        trigger ? trigger.closest('.session-row') : null,
-        sessionId,
-        trigger ? trigger.dataset.sessionTitle : '',
-      );
+      startInlineSessionRename(trigger?.closest('.session-row'));
       return;
     }
     void updateSession({ action, sessionId });
@@ -1025,11 +880,18 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     void updateSession({ action: 'resume', sessionId: button.dataset.sessionId });
   };
   elements.recentSessions.addEventListener('click', handleSessionListClick);
-  elements.archivedSessions.addEventListener('click', handleSessionListClick);
+  elements.standaloneSessions.addEventListener('click', event => {
+    const button = event.target.closest('.recent-session[data-project-session-id]');
+    if (button && state.status?.defaultTaskPath) void launchProject(state.status.defaultTaskPath, button);
+  });
   pinnedSidebar.bind(handleSessionListClick, launchProject);
   elements.sessionSearch.addEventListener('input', () => {
     state.sessionQuery = elements.sessionSearch.value;
     state.sessionLimit = 24;
+    renderSessionNavigation(state.sessionData || {});
+  });
+  byId('standaloneShowMore').addEventListener('click', () => {
+    state.standaloneLimit += 24;
     renderSessionNavigation(state.sessionData || {});
   });
   elements.sessionShowMore.addEventListener('click', () => {
@@ -1044,14 +906,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   };
   elements.projectToggle.addEventListener('click', () => {
     setProjectExpanded(elements.projectToggle.getAttribute('aria-expanded') !== 'true');
-  });
-  elements.archiveToggle.addEventListener('click', () => {
-    const expanded = elements.archiveToggle.getAttribute('aria-expanded') === 'true';
-    elements.archiveToggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-    elements.archivedPanel.hidden = expanded;
-    if (expanded && !elements.archivedSessions.childElementCount) {
-      elements.archiveToggle.hidden = true; elements.projectToggle.focus();
-    }
   });
   elements.sessionDeleteBackdrop.addEventListener('click', () => closeSessionDeleteDialog());
   elements.sessionDeleteCancel.addEventListener('click', () => closeSessionDeleteDialog());
@@ -1107,6 +961,11 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       resolve: resolveRequest,
       submitting: false,
     };
+    // Keep the top bar on the applied mode until the user confirms the change.
+    elements.permissionSelect.value = state.status?.permissions?.mode || 'normal';
+    syncSelectControl(elements.permissionSelect);
+    byId('fullAccessMore').open = false;
+    byId('fullAccessMore').parentElement.scrollTop = 0;
     elements.fullAccessDialog.hidden = false;
     elements.fullAccessDialog.setAttribute('aria-hidden', 'false');
     syncApplicationModalState();
@@ -1134,7 +993,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
   elements.fullAccessDialog.addEventListener('keydown', (event) => {
     if (event.key !== 'Tab') return;
-    const first = elements.fullAccessCancel;
+    const first = byId('fullAccessMore').querySelector('summary');
     const last = elements.fullAccessConfirm;
     if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
@@ -1185,7 +1044,10 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
 
   elements.settingsModelSelect.addEventListener('change', () => {
-    applySettings({ model: elements.settingsModelSelect.value }, true).catch(() => {});
+    const choice = elements.settingsModelSelect.selectedOptions[0];
+    if (!choice || choice.disabled) return;
+    const { providerId, modelId } = choice.dataset;
+    applySettings({ provider: providerId, model: modelId || choice.value }, true).catch(() => {});
   });
 
   elements.settingsAgentProfileSelect.addEventListener('change', () => {
@@ -1550,7 +1412,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
       event.preventDefault();
-      if (!state.busy) void updateSession({ action: 'new' });
+      if (!state.busy) requestNewTask();
     }
     if ((event.ctrlKey || event.metaKey) && event.key === ',') {
       event.preventDefault();
@@ -1607,6 +1469,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
 
   let appliedStartupView = false;
+  let openTaskOnConnect = false;
   async function initialize() {
     if (state.initializing) return;
     state.initializing = true;
@@ -1625,16 +1488,15 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     try {
       await bootstrapSession();
       await Promise.all([renderMessages({ forceBottom: true }), loadStatus(), loadSlashCommands()]);
-      let pendingMode = '';
-      try {
-        pendingMode = window.sessionStorage.getItem('cobun.webui.pendingMode') || '';
-        window.sessionStorage.removeItem('cobun.webui.pendingMode');
-      } catch {}
       if (!appliedStartupView
         && document.body.dataset.mode === 'chat'
         && document.body.dataset.chatOnly !== 'true'
-        && (pendingMode === 'task' || readLocalStorage('cobun.webui.startupView', 'chat') === 'task')) {
-        showWorkspaceMode('task', false, false);
+        && readLocalStorage('cobun.webui.startupView', 'chat') === 'task') {
+        if (state.status.defaultTaskPath) openTaskOnConnect = true;
+        else {
+          showWorkspaceMode('task', false, false);
+          void loadSlashCommands();
+        }
       }
       appliedStartupView = true;
       connectEvents();
@@ -1660,7 +1522,79 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   }
 
   byId('dropFolderHint')?.addEventListener('click', openProjectDialog);
-  initTaskWorkspacePicker();
+  const workspacePicker = initTaskWorkspacePicker();
+  const standaloneDrop = byId('standaloneDrop');
+  let draggingChat = null;
+  function clearChatDrag() {
+    const drag = draggingChat;
+    if (!drag) return;
+    draggingChat = null;
+    drag.target?.classList.remove('is-chat-target');
+    drag.preview?.remove();
+    standaloneDrop.hidden = true;
+    if (drag.chat.hasPointerCapture(drag.pointer)) drag.chat.releasePointerCapture(drag.pointer);
+  }
+  function chatDestination(event) {
+    const node = document.elementFromPoint(event.clientX, event.clientY);
+    const target = node?.closest('#standaloneDrop,.registered-project-open[data-project-path]')
+      || node?.closest('.registered-project')?.querySelector('.registered-project-open[data-project-path]');
+    if (!target) return null;
+    const path = target === standaloneDrop ? state.status.defaultTaskPath : target.dataset.projectPath;
+    return path && projectPathKey(path) !== projectPathKey(draggingChat.workspace) ? target : null;
+  }
+  document.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !event.isPrimary || event.pointerType === 'touch' || draggingChat) return;
+    const chat = event.target.closest?.('.session-row .recent-session[data-session-id]');
+    if (!chat || event.target.closest('input') || !state.status?.defaultTaskPath || state.busy || state.projectLaunchPending ||
+      state.sessionChanging || document.body.dataset.mode !== 'task') return;
+    draggingChat = { id: chat.dataset.sessionId, workspace: state.status.workspace, chat,
+      pointer: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  document.addEventListener('pointermove', (event) => {
+    const drag = draggingChat;
+    if (!drag || event.pointerId !== drag.pointer) return;
+    if (!event.buttons || !drag.chat.isConnected) return clearChatDrag();
+    if (!drag.preview) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+      drag.chat.setPointerCapture(drag.pointer);
+      drag.preview = document.createElement('div');
+      drag.preview.className = 'chat-drag-preview';
+      drag.preview.textContent = drag.chat.querySelector('.recent-session-title-text').textContent;
+      document.body.append(drag.preview);
+      standaloneDrop.hidden = isDefaultTask(drag.workspace);
+    }
+    drag.preview.style.transform = 'translate(' + (event.clientX + 12) + 'px,' + (event.clientY + 12) + 'px)';
+    const target = chatDestination(event);
+    if (target !== drag.target) {
+      drag.target?.classList.remove('is-chat-target');
+      drag.target = target;
+      target?.classList.add('is-chat-target');
+    }
+  });
+  document.addEventListener('pointerup', (event) => {
+    const drag = draggingChat;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const target = drag.preview && chatDestination(event);
+    clearChatDrag();
+    if (drag.preview) {
+      const blockClick = click => { click.preventDefault(); click.stopImmediatePropagation(); };
+      document.addEventListener('click', blockClick, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', blockClick, true), 0);
+    }
+    if (!target || drag.workspace !== state.status.workspace || document.body.dataset.mode !== 'task') return;
+    const path = target === standaloneDrop ? state.status.defaultTaskPath : target.dataset.projectPath;
+    drafts.save(elements.prompt.value);
+    const draft = drafts.read(drafts.key(drag.workspace, drag.id));
+    void launchProject(path, target, target === standaloneDrop, false, { move: { sessionId: drag.id, draft } });
+  }, true);
+  document.addEventListener('pointercancel', clearChatDrag);
+  window.addEventListener('blur', clearChatDrag);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && draggingChat) {
+      event.stopImmediatePropagation();
+      clearChatDrag();
+    }
+  }, true);
   const desktopPolish = initDesktopPolish();
   initialize();
 `;

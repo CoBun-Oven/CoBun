@@ -3,7 +3,7 @@ import {
   getDeepSeekV4ModelProfile,
   type DeepSeekV4ModelProfile,
 } from "./deepseek/DeepSeekV4.js";
-import type { ReasoningEffort } from "./types.js";
+import type { ReasoningEffort, ModelCapabilities } from "./types.js";
 
 export type ModelAdaptation =
   | {
@@ -74,6 +74,10 @@ export function resolveModelThinkingPolicy(
 
 function budgetForEffort(effort: ReasoningEffort): number {
   switch (effort) {
+    case "none":
+      return 0;
+    case "minimal":
+      return 1024;
     case "low":
       return 2_048;
     case "medium":
@@ -92,4 +96,38 @@ export function resolveModelCanonicalName(model: string): string {
   return adaptation.family === "deepseek-v4"
     ? adaptation.deepSeekV4.canonicalModel
     : model;
+}
+
+/** Apply the same model limits to uploads, terminal inputs and restored queued images. */
+export function validateImageAttachments(
+  model: string,
+  capabilities: ModelCapabilities,
+  attachments: readonly { data: string; name?: string; size?: number }[],
+  multiAgent = false,
+): string | undefined {
+  if (!attachments.length) return undefined;
+  if (multiAgent) return "Image attachments require a single-agent turn.";
+  if (!capabilities.vision) {
+    return `The selected model (${model}) does not support image input. Switch to a vision-capable model or remove the attachment.`;
+  }
+  if (
+    typeof capabilities.maxImages === "number"
+    && attachments.length > capabilities.maxImages
+  ) {
+    return `The selected model (${model}) accepts at most ${capabilities.maxImages} image(s) per turn.`;
+  }
+  const maxImageBytes = capabilities.maxImageBytes;
+  if (typeof maxImageBytes === "number") {
+    const oversized = attachments.find(
+      (attachment) =>
+        Math.max(attachment.size ?? 0, Buffer.byteLength(attachment.data, "base64"))
+        > maxImageBytes,
+    );
+    if (oversized) {
+      return `Image "${oversized.name ?? "attachment"}" exceeds the ${
+        Math.floor(maxImageBytes / (1024 * 1024))
+      } MiB limit for ${model}.`;
+    }
+  }
+  return undefined;
 }

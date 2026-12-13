@@ -182,6 +182,10 @@ export function sandboxInvocation(
 ): SandboxedInvocation {
   const mode = ProcessSandboxModeSchema.parse(request.mode);
   const network = ProcessSandboxNetworkSchema.parse(request.network);
+  if (mode === "off" && network === "deny")
+    throw new Error(
+      "Network isolation requires a process sandbox. Enable sandboxing to deny network access.",
+    );
   if (mode === "off") {
     return {
       ...invocation,
@@ -192,7 +196,7 @@ export function sandboxInvocation(
   }
   const capabilities = detectProcessSandbox(request);
   if (!capabilities.native) {
-    if (mode === "required") {
+    if (mode === "required" || network === "deny") {
       throw new Error(
         `Required process sandbox is unavailable: ${capabilities.reason ?? "no native backend"}`,
       );
@@ -207,18 +211,22 @@ export function sandboxInvocation(
   }
 
   const cwd = resolve(request.cwd);
+  const selected = capabilities.selectedBackend;
+  // Seatbelt matches paths after macOS has resolved directory aliases.
+  const representation = selected === "macos-sandbox-exec" ? "physical" : "lexical";
   const boundaryRoots = [cwd, ...(request.boundaryRoots ?? [])];
   const writableRoots = normalizeRoots(
     cwd,
     request.writableRoots ?? [cwd],
     boundaryRoots,
+    representation,
   );
   const readOnlyRoots = normalizeRoots(
     cwd,
     request.readOnlyRoots ?? [],
     boundaryRoots,
+    representation,
   );
-  const selected = capabilities.selectedBackend;
   const effectiveEnvironment = { ...process.env, ...(request.environment ?? {}) };
   const customPathExists = Boolean(request.pathExists);
   const pathExists = request.pathExists ?? existsSync;
@@ -226,7 +234,7 @@ export function sandboxInvocation(
     const executable = effectiveEnvironment.COBUN_SANDBOX_EXEC_PATH ?? "/usr/bin/sandbox-exec";
     const profile = createMacOsSeatbeltProfile({
       invocation,
-      cwd,
+      cwd: resolveSafePath(cwd, cwd, "physical"),
       writableRoots,
       readOnlyRoots,
       network,
@@ -374,6 +382,7 @@ function normalizeRoots(
   cwd: string,
   roots: string[],
   boundaries: string[],
+  representation: "lexical" | "physical",
 ): string[] {
   const normalized = new Set<string>();
   for (const root of roots) {
@@ -381,7 +390,7 @@ function normalizeRoots(
     let safe: string | undefined;
     for (const boundary of boundaries) {
       try {
-        safe = resolveSafePath(boundary, candidate);
+        safe = resolveSafePath(boundary, candidate, representation);
         break;
       } catch {
         // Try the next explicitly authorized boundary.

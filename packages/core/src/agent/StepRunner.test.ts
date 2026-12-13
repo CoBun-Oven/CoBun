@@ -42,7 +42,12 @@ describe("StepRunner Subprocess Timestamps & Limits", () => {
       registry,
     );
     const call = { id: "slow", name: "write_file", arguments: "{}" };
-    const first = runner.run(call);
+    let releaseReceipt!: () => void;
+    const receipt = new Promise<void>(resolve => {
+      releaseReceipt = resolve;
+    });
+    const reconcile = vi.fn(() => receipt);
+    const first = runner.run(call, undefined, undefined, undefined, reconcile);
     await vi.advanceTimersByTimeAsync(1000);
     expect(await first).toMatchObject({
       failure: { code: "timeout", retryable: false },
@@ -53,6 +58,10 @@ describe("StepRunner Subprocess Timestamps & Limits", () => {
     expect(execute).toHaveBeenCalledTimes(1);
     finish();
     await vi.advanceTimersByTimeAsync(0);
+    expect(reconcile).toHaveBeenCalledWith({ ok: true }, true);
+    expect(() => runner.assertIdle()).toThrow("still executing");
+    releaseReceipt();
+    await runner.whenIdle();
     expect(await runner.run({ ...call, id: "after-settlement" })).toMatchObject(
       { ok: true },
     );
@@ -328,7 +337,7 @@ describe("StepRunner Subprocess Timestamps & Limits", () => {
     vi.spyOn(toolRegistry, "get").mockReturnValue(mockTool as any);
 
     const runner = new StepRunner(process.cwd(), "test-session", {
-      tools: { bash: { timeoutMs: 5000 } },
+      tools: { bash: { enabled: true, timeoutMs: 5000 } },
     } as any);
 
     const runPromise = runner.run({
@@ -354,7 +363,7 @@ describe("StepRunner Subprocess Timestamps & Limits", () => {
       execute,
     } as any);
     const runner = new StepRunner(process.cwd(), "test-session", {
-      tools: { bash: { timeoutMs: 2500 } },
+      tools: { bash: { enabled: true, timeoutMs: 2500 } },
     } as any);
 
     const runPromise = runner.run({
@@ -393,7 +402,7 @@ describe("StepRunner Subprocess Timestamps & Limits", () => {
 
     await expect(runPromise).resolves.toMatchObject({
       ok: false,
-      error: "Tool execution was cancelled by the user.",
+      error: expect.stringContaining("cancelled by the user"),
       failure: { code: "cancelled", retryable: false },
     });
   });

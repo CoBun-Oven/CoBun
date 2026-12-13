@@ -1,11 +1,15 @@
 import { z } from "zod";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
-import { execa } from "execa";
+import {
+  foregroundExecutionContract,
+  foregroundFailure,
+  runForegroundCommand,
+} from "./foregroundCommand.js";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import {
-  HIDDEN_CHILD_PROCESS_OPTIONS,
   LogTruncator,
+  verificationLog,
   redactSecrets,
   readBoundedRegularFile,
 } from "@cobun-oven/shared";
@@ -15,12 +19,6 @@ import {
   readProcessFailureMessage,
   safeProcessFailureMessage,
 } from "./processLimits.js";
-import { resolveCommandShellInvocation } from "./commandShell.js";
-import {
-  buildToolChildEnvironment,
-  buildToolProcessSandboxPolicy,
-} from "../runtime/toolEnvironment.js";
-import { sandboxInvocation } from "@cobun-oven/sandbox";
 
 export const RunTestsInputSchema = z.object({
   command: z.string().trim().min(1).max(100_000).optional(),
@@ -125,7 +123,7 @@ export function detectTrustedTerminalSuccess(
   command: string,
   cwd: string,
   output: string,
-  exitCode: number,
+  exitCode: number | null,
 ): TerminalSuccessKind | undefined {
   if (
     exitCode !== 0
@@ -157,7 +155,7 @@ function comparablePath(value: string): string {
 export class RunTestsTool implements
   CoBunTool<
     RunTestsInput,
-    { stdout: string; stderr: string; exitCode: number }
+    { stdout: string; stderr: string; exitCode: number | null }
   >
 {
   name = "run_tests";
@@ -165,11 +163,12 @@ export class RunTestsTool implements
     "Run one standalone project verification command in the native OS shell. Recognized test, build, lint, typecheck, or syntax commands (including python -m py_compile) count toward the completion gate; arbitrary or piped shell commands do not. If omitted, CoBun auto-detects the project test runner.";
   inputSchema = RunTestsInputSchema;
   risk = "execute" as const;
+  execution = foregroundExecutionContract;
 
   async execute(
     input: RunTestsInput,
     ctx: ToolContext,
-  ): Promise<ToolResult<{ stdout: string; stderr: string; exitCode: number }>> {
+  ): Promise<ToolResult<{ stdout: string; stderr: string; exitCode: number | null }>> {
     let testCommand = input.command;
 
     if (!testCommand) {
@@ -183,47 +182,26 @@ export class RunTestsTool implements
       : 120000;
 
     try {
-      const invocation = resolveCommandShellInvocation(testCommand);
-      const sandboxed = sandboxInvocation(invocation, {
-        cwd: ctx.cwd,
-        ...buildToolProcessSandboxPolicy(ctx),
-        environment: buildToolChildEnvironment(ctx),
-      });
-      const result = await execa(sandboxed.file, sandboxed.args, {
-        ...HIDDEN_CHILD_PROCESS_OPTIONS,
-        cwd: ctx.cwd,
-        env: buildToolChildEnvironment(ctx),
-        extendEnv: false,
-        reject: false,
-        signal: ctx.abortSignal,
-        timeout,
-        maxBuffer: PROCESS_OUTPUT_MAX_BYTES,
-      });
+      const { result, sandboxed } = await runForegroundCommand(testCommand, ctx, timeout);
 
       const stdout = result.stdout || "";
       const stderr = result.stderr || "";
-      if (result.isCanceled || ctx.abortSignal?.aborted) {
-        return {
-          ok: false,
-          error: "Test execution was interrupted by the user.",
-        };
-      }
       const failureMessage = readProcessFailureMessage(result, {
         sandboxBackend: sandboxed.backend,
       });
       const outputLimitExceeded = result.failed && processOutputLimitExceeded(result);
-      const exitCode = result.exitCode ?? (result.failed ? 1 : 0);
-      const terminalSuccess = detectTrustedTerminalSuccess(
+      const exitCode = result.exitCode ?? null;
+      const terminalSuccess = result.failed ? undefined : detectTrustedTerminalSuccess(
         testCommand,
         ctx.cwd,
         `${stdout}\n${stderr}`,
         exitCode,
       );
 
-      const displayStdout = redactSecrets(
+      const displayStdout = result.failed ? verificationLog(stdout, 20_000) : redactSecrets(
         LogTruncator.truncate(stdout, 150, 20000),
       );
-      const displayStderr = redactSecrets(
+      const displayStderr = result.failed ? verificationLog(stderr, 20_000) : redactSecrets(
         LogTruncator.truncate(stderr, 150, 20000),
       );
       const truncated = outputLimitExceeded
@@ -235,8 +213,12 @@ export class RunTestsTool implements
         data: { stdout: displayStdout, stderr: displayStderr, exitCode },
         display: `Ran tests using command "${
           safeProcessFailureMessage(testCommand)
-        }":\n\nStdout:\n${displayStdout}\n\nStderr:\n${displayStderr}\n\nExit code: ${exitCode}`,
-        error: result.timedOut
+        }":\n\nStdout:\n${displayStdout}\n\nStderr:\n${displayStderr}\n\nExit code: ${
+          exitCode ?? "unavailable"
+        }`,
+        error: result.isCanceled
+          ? "Test execution was interrupted by the user."
+          : result.timedOut
           ? `Test execution timed out after ${timeout}ms.`
           : outputLimitExceeded
           ? `Test output exceeded the ${
@@ -247,6 +229,7 @@ export class RunTestsTool implements
           : result.failed
           ? `Test execution failed: ${failureMessage}`
           : undefined,
+        failure: foregroundFailure(result, timeout),
         metadata: {
           truncated,
           stdoutChars: stdout.length,
@@ -286,7 +269,8 @@ export class RunTestsTool implements
     }
   }
 
-  private inferTestCommand(cwd: string): string {
+  /** Resolve the conventional command before requesting approval for automatic verification. */
+  public inferTestCommand(cwd: string): string {
     if (existsSync(join(cwd, "Cargo.toml"))) {
       return "cargo test";
     }

@@ -1,7 +1,5 @@
 import { DATA_DIRECTORY_NAME } from "@cobun-oven/shared";
-import { exec as execCallback, execFileSync } from "child_process";
 import {
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -12,7 +10,7 @@ import {
 } from "fs";
 import { basename, dirname, join, relative, resolve } from "path";
 import { createHash, randomUUID } from "crypto";
-import { promisify } from "util";
+
 import {
   AcceptanceSuiteSchema,
   AcceptanceReportSchema,
@@ -26,13 +24,15 @@ import {
   type AcceptanceReliability,
   type AcceptanceComparison,
   type AcceptanceReport,
-  type AcceptanceSummary,
+  buildAcceptanceSummary,
+  collectAcceptanceEvidence,
 } from "@cobun-oven/core";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import { WorktreeManager, type WorktreeSession } from "@cobun-oven/sandbox";
-import { SessionStore } from "@cobun-oven/session";
 import {
-  HIDDEN_CHILD_PROCESS_OPTIONS,
+  runForegroundProcess,
+  buildSanitizedChildEnvironment,
+  compileChangedFilePattern,
   readBoundedRegularFile,
   readBoundedRegularFileBuffer,
   redactSecrets,
@@ -43,7 +43,6 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { runAgent } from "./run.js";
 
-const exec = promisify(execCallback);
 const MAX_SUITE_BYTES = 1024 * 1024;
 const MAX_REPORT_BYTES = 4 * 1024 * 1024;
 const MAX_FIXTURE_FILES = 10_000;
@@ -61,6 +60,8 @@ const EvalOptionsSchema = z.object({
   allowCommands: z.boolean().prefault(false),
   json: z.boolean().prefault(false),
   baseline: z.string().trim().min(1).max(4096).optional(),
+  maxToolRegressionPercent: z.coerce.number().finite().min(0).max(1000).optional(),
+  maxCostRegressionPercent: z.coerce.number().finite().min(0).max(1000).optional(),
   maxDurationRegressionPercent: z.coerce
     .number()
     .finite()
@@ -81,11 +82,95 @@ export async function runEval(
   suiteFile: string,
   options: EvalOptions = {},
 ): Promise<EvaluationReport> {
+  return evaluateAcceptanceSuite(
+    cwd,
+    loadAcceptanceSuite(cwd, suiteFile),
+    options,
+    runEvaluationAgent,
+  );
+}
+
+type EvaluationTask = AcceptanceSuite["tasks"][number];
+type TaskExecutor = (
+  cwd: string,
+  task: EvaluationTask,
+  value: z.output<typeof EvalOptionsSchema>,
+) => ReturnType<typeof runAgent>;
+
+const runEvaluationAgent: TaskExecutor = (cwd, task, value) => {
+  return runAgent(
+    cwd,
+    task.prompt,
+    {
+      ...(task.provider ? { provider: { default: task.provider } } : {}),
+      ...(task.model
+        ? {
+          models: {
+            default: task.model,
+            fast: task.model,
+            planner: task.model,
+            coder: task.model,
+            reviewer: task.model,
+            summarizer: task.model,
+          },
+        }
+        : {}),
+      autoCommit: false,
+      session: { store: "jsonl", path: DEFAULT_CONFIG.session.path },
+      ...(task.verification.length ? { context: { autoRepair: true } } : {}),
+      permissions: {
+        ...DEFAULT_CONFIG.permissions,
+        mode: "auto",
+        requireApprovalForWrite: false,
+        requireApprovalForBash: !value.allowCommands,
+      },
+      security: {
+        ...DEFAULT_CONFIG.security,
+        // The suite commands were explicitly reviewed and authorized by
+        // --allow-commands, and execute only in this disposable worktree.
+        trustProjectExecutables: value.allowCommands,
+      },
+      agent: {
+        ...DEFAULT_CONFIG.agent,
+        // Acceptance tasks commonly include implementation plus their
+        // verification-repair loop. Keep them bounded, but do not inherit
+        // the shorter conversational default that truncates long Skills.
+        maxIterations: 50,
+      },
+    },
+    task.mode === "multi",
+    {
+      nonInteractive: true,
+      maxBudgetUsd: task.limits?.maxCostUsd,
+      maxTurns: task.limits?.maxAttempts,
+      // Eval already has explicit task, iteration, cost, worktree, and
+      // verification bounds. Periodic UI prompts would otherwise abort
+      // every long acceptance task without weakening tool approvals.
+      autoContinueRunaway: true,
+    },
+  );
+};
+
+/** Run the same isolation, verification and scoring pipeline with a live or scripted agent. */
+export async function evaluateAcceptanceSuite(
+  cwd: string,
+  suite: AcceptanceSuite,
+  options: EvalOptions,
+  execute: TaskExecutor,
+  reportRoot = cwd,
+): Promise<EvaluationReport> {
   const value = EvalOptionsSchema.parse(options);
-  const suite = loadAcceptanceSuite(cwd, suiteFile);
-  const tasks = value.task
+  const selected = value.task
     ? suite.tasks.filter((task) => task.id === value.task)
     : suite.tasks;
+  const tasks = selected.map(task => ({
+    ...task,
+    provider: value.provider ?? task.provider,
+    model: value.model ?? task.model,
+    limits: suite.defaultLimits || task.limits
+      ? { ...suite.defaultLimits, ...task.limits }
+      : undefined,
+  }));
   if (tasks.length === 0) {
     throw new Error(`Acceptance task not found: ${value.task}`);
   }
@@ -97,13 +182,58 @@ export async function runEval(
       "This suite contains verification commands. Re-run with --allow-commands after reviewing the suite.",
     );
   }
+  const definitionHash = createHash("sha256").update(JSON.stringify(
+    tasks.map(task => ({
+      id: task.id,
+      prompt: task.prompt,
+      mode: task.mode,
+      verification: task.verification,
+      requiredChangedFiles: task.requiredChangedFiles,
+      forbiddenChangedFiles: task.forbiddenChangedFiles,
+      maxChangedFiles: task.maxChangedFiles,
+      limits: task.limits,
+    })).sort((a, b) => a.id.localeCompare(b.id, "en")),
+  )).digest("hex");
+  const baseline = value.baseline ? loadAcceptanceReport(reportRoot, value.baseline) : undefined;
+  if (
+    baseline
+    && (baseline.suite !== suite.name || baseline.suiteMetadata.version !== suite.metadata.version
+      || baseline.suiteMetadata.fixtureHash !== suite.metadata.fixtureHash
+      || baseline.suiteMetadata.definitionHash !== definitionHash
+      || baseline.results.map(r => r.taskId).sort().join("\0")
+        !== tasks.map(task => task.id).sort().join("\0"))
+  ) {
+    throw Error(
+      "Incompatible evaluation baseline. Generate a fresh baseline with the same suite, fixtures and task definitions.",
+    );
+  }
+  if (
+    value.maxCostRegressionPercent !== undefined
+    && baseline?.summary.efficiency?.costPerSuccessUsd == null
+  ) {
+    throw Error("Cost regression checks require --baseline with known cost per successful task.");
+  }
+  if (
+    value.maxToolRegressionPercent !== undefined
+    && baseline?.summary.efficiency?.toolRunsPerSuccess == null
+  )
+    throw Error(
+      "Tool regression checks require --baseline with known tool runs per successful task.",
+    );
+  if (baseline) {
+    for (const result of baseline.results) {
+      const task = tasks.find(t => t.id === result.taskId)!;
+      if (scoreAcceptanceTask({ ...result, task }).passed !== result.passed)
+        throw Error("Baseline result does not match the task criteria: " + result.taskId);
+    }
+  }
   const worktrees = new WorktreeManager(cwd);
   if (!worktrees.isGitRepo()) {
     throw new Error("CoBun eval requires a Git repository for task isolation.");
   }
 
   const startedAt = new Date();
-  const runId = `eval-${startedAt.toISOString().replace(/[:.]/g, "-")}`;
+  const runId = `eval-${startedAt.toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`;
   const results: AcceptanceTaskResult[] = [];
   for (const task of tasks) {
     if (!value.json) {
@@ -111,115 +241,52 @@ export async function runEval(
     }
     let worktree: WorktreeSession | undefined;
     const taskStartedAt = Date.now();
+    let changedFiles: string[] = [];
+    let usage: AcceptanceUsage | undefined;
+    let reliability: AcceptanceReliability | undefined;
     try {
+      if (task.limits?.maxCostUsd === 0 || task.limits?.maxAttempts === 0)
+        throw Error("Task has no available model budget.");
       worktree = worktrees.createWorktree(
-        `eval-${task.id}`.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 60),
+        ("eval-" + randomUUID().slice(0, 8) + "-" + task.id).slice(0, 60),
+        { snapshotWorkingTree: true },
       );
-      snapshotWorkspaceIntoWorktree(cwd, worktree.path);
+      if (
+        suite.metadata.fixturePaths.length
+        && computeAcceptanceFixtureHash(worktree.path, suite.metadata.fixturePaths)
+          !== suite.metadata.fixtureHash
+      ) throw Error("Evaluation fixtures changed during snapshot.");
       if (value.allowCommands) {
         writeAcceptanceVerificationContract(worktree.path, task);
       }
-      const outcome = await runAgent(
-        worktree.path,
-        task.prompt,
-        {
-          ...(task.provider || value.provider
-            ? { provider: { default: task.provider || value.provider! } }
-            : {}),
-          ...(task.model || value.model
-            ? { models: { default: task.model || value.model! } }
-            : {}),
-          permissions: {
-            ...DEFAULT_CONFIG.permissions,
-            mode: "auto",
-            requireApprovalForWrite: false,
-            requireApprovalForBash: !value.allowCommands,
-          },
-          security: {
-            ...DEFAULT_CONFIG.security,
-            // The suite commands were explicitly reviewed and authorized by
-            // --allow-commands, and execute only in this disposable worktree.
-            trustProjectExecutables: value.allowCommands,
-          },
-          agent: {
-            ...DEFAULT_CONFIG.agent,
-            // Acceptance tasks commonly include implementation plus their
-            // verification-repair loop. Keep them bounded, but do not inherit
-            // the shorter conversational default that truncates long Skills.
-            maxIterations: 50,
-          },
-        },
-        task.mode === "multi",
-        {
-          nonInteractive: true,
-          // Eval already has explicit task, iteration, cost, worktree, and
-          // verification bounds. Periodic UI prompts would otherwise abort
-          // every long acceptance task without weakening tool approvals.
-          autoContinueRunaway: true,
-        },
+      const outcome = await execute(worktree.path, task, value);
+      const sessionId = task.mode === "single" ? outcome?.sessionId || undefined : undefined;
+      let resolvedModels: string[] = [];
+      let traceFile: string | undefined;
+      if (outcome && (sessionId || outcome.agentRunId)) {
+        const evidence = collectAcceptanceEvidence(worktree.path, task.mode, outcome);
+        ({ usage, reliability, resolvedModels } = evidence);
+        traceFile = writeEvaluationTrace(reportRoot, runId, task.id, evidence.trace);
+      } else if (task.mode === "multi" && outcome?.status === "completed") {
+        throw Error("Missing orchestrated run identifier.");
+      }
+      changedFiles = worktrees.listChangedFiles(worktree);
+      const forbidden = task.forbiddenChangedFiles.some(pattern =>
+        changedFiles.some(compileChangedFilePattern(pattern))
       );
-      const checks = value.allowCommands
+      const checks = value.allowCommands && !forbidden
         ? await runVerificationChecks(worktree.path, task.verification)
         : [];
-      const changedFiles = readChangedFiles(worktree.path);
-      const sessionId = outcome?.sessionId || undefined;
-      let resolvedModels: string[] = [];
-      let usage: AcceptanceUsage | undefined;
-      let reliability: AcceptanceReliability | undefined;
-      let traceFile: string | undefined;
-      if (sessionId) {
-        const store = new SessionStore(worktree.path);
-        const trace = store.exportTrace(sessionId, { includeHistory: true });
-        resolvedModels = trace.events.flatMap((event) => {
-          if (
-            event.type !== "provider_response_identity"
-            || typeof event.payload !== "object"
-            || event.payload === null
-            || Array.isArray(event.payload)
-            || typeof event.payload.resolvedModel !== "string"
-          ) {
-            return [];
-          }
-          return [event.payload.resolvedModel];
-        });
-        const inputTokens = trace.session.totalInputTokens;
-        const cacheReadTokens = trace.session.totalCacheReadTokens || 0;
-        usage = {
-          inputTokens,
-          outputTokens: trace.session.totalOutputTokens,
-          cacheReadTokens,
-          cacheHitRate: inputTokens > 0 ? Math.min(1, cacheReadTokens / inputTokens) : 0,
-          costUsd: trace.session.totalCostEstimate,
-        };
-        reliability = {
-          attempts: trace.journal?.attempt ?? 0,
-          toolRuns: trace.metrics.toolRuns,
-          toolFailures: trace.metrics.toolFailures,
-          deniedTools: trace.metrics.deniedTools,
-          approvalRequests: trace.toolCalls.filter(
-            (call) => call.permissionDecision === "ask",
-          ).length,
-          compactions: trace.metrics.compactions,
-          resumedCount: trace.metrics.resumedCount,
-          verificationRuns: trace.events.filter(
-            (event) => event.type === "verification_ended",
-          ).length,
-          checkpoints: trace.events.filter(
-            (event) => event.type === "checkpoint_created",
-          ).length,
-        };
-        traceFile = writeEvaluationTrace(cwd, runId, task.id, trace);
-      }
+      changedFiles = [...new Set([...changedFiles, ...worktrees.listChangedFiles(worktree)])]
+        .sort();
       results.push(
         scoreAcceptanceTask({
-          task: {
-            ...task,
-            provider: task.provider || value.provider,
-            model: task.model || value.model,
-            limits: suite.defaultLimits || task.limits
-              ? { ...suite.defaultLimits, ...task.limits }
-              : undefined,
-          },
+          task,
+          agentError: outcome?.status === "failed"
+            ? safeSummary(outcome.error.code + " " + outcome.error.message)
+            : outcome?.status === "aborted"
+            ? safeSummary(outcome.message)
+            : undefined,
           agentStatus: outcome?.status || "failed",
           durationMs: Date.now() - taskStartedAt,
           changedFiles,
@@ -228,23 +295,20 @@ export async function runEval(
           usage,
           reliability,
           sessionId,
+          agentRunId: outcome?.agentRunId,
           traceFile,
         }),
       );
     } catch (error: unknown) {
       results.push(
         scoreAcceptanceTask({
-          task: {
-            ...task,
-            provider: task.provider || value.provider,
-            model: task.model || value.model,
-            limits: suite.defaultLimits || task.limits
-              ? { ...suite.defaultLimits, ...task.limits }
-              : undefined,
-          },
+          task,
           agentStatus: "failed",
+          agentError: safeSummary(error),
           durationMs: Date.now() - taskStartedAt,
-          changedFiles: worktree ? readChangedFiles(worktree.path) : [],
+          changedFiles,
+          usage,
+          reliability,
           checks: [
             {
               name: "cobun_eval_runtime",
@@ -265,7 +329,7 @@ export async function runEval(
     schemaVersion: 1,
     runId,
     suite: suite.name,
-    suiteMetadata: suite.metadata,
+    suiteMetadata: { ...suite.metadata, definitionHash },
     startedAt: startedAt.toISOString(),
     completedAt: new Date().toISOString(),
     passed: passedTasks === results.length,
@@ -274,15 +338,27 @@ export async function runEval(
     summary: buildAcceptanceSummary(results),
     results,
   };
-  if (value.baseline) {
-    const baseline = loadAcceptanceReport(cwd, value.baseline);
+  if (baseline) {
     report.comparison = compareAcceptanceReports(report, baseline, {
+      maxToolRunsPerSuccessIncreaseRate: value.maxToolRegressionPercent === undefined
+        ? undefined
+        : value.maxToolRegressionPercent / 100,
+      maxCostPerSuccessIncreaseRate: value.maxCostRegressionPercent === undefined
+        ? undefined
+        : value.maxCostRegressionPercent / 100,
       maxMedianDurationIncreaseRate: value.maxDurationRegressionPercent / 100,
     });
     report.passed = report.passed && report.comparison.passed;
   }
-  const reportPath = writeEvaluationReport(cwd, runId, report);
-  if (value.json) {
+  AcceptanceReportSchema.parse(report);
+  const reportPath = writeEvaluationReport(reportRoot, runId, report);
+  printEvaluationReport(report, reportPath, value.json);
+  return report;
+}
+
+function printEvaluationReport(report: EvaluationReport, reportPath: string, json: boolean): void {
+  const { passedTasks, results } = report;
+  if (json) {
     console.log(JSON.stringify(report, null, 2));
   } else {
     console.log(
@@ -294,6 +370,21 @@ export async function runEval(
           `✖ Acceptance failed: ${passedTasks}/${results.length} tasks passed.`,
         ),
     );
+    const efficiency = report.summary.efficiency;
+    if (efficiency)
+      console.log(picocolors.gray([
+        "First pass " + efficiency.firstPassTasks + "/" + efficiency.verifiedTasks,
+        "First repair " + efficiency.firstRepairTasks + "/" + efficiency.repairTasks,
+        "Tools/success " + (efficiency.toolRunsPerSuccess?.toFixed(2) ?? "n/a"),
+        "USD/success " + (efficiency.costPerSuccessUsd?.toFixed(8) ?? "n/a"),
+      ].join(" • ")));
+    for (const result of results.filter(r => !r.passed)) {
+      console.log(
+        picocolors.red(
+          "✖ " + result.taskId + " • " + (result.agentError || result.failureReasons.join(", ")),
+        ),
+      );
+    }
     console.log(picocolors.gray(`Report: ${reportPath}`));
     if (report.comparison) {
       console.log(
@@ -308,62 +399,9 @@ export async function runEval(
     }
   }
   if (!report.passed) process.exitCode = 1;
-  return report;
 }
 
-/** Aggregate objective harness signals without averaging away failed tasks. */
-export function buildAcceptanceSummary(
-  results: AcceptanceTaskResult[],
-): AcceptanceSummary {
-  const total = results.length;
-  const durations = results
-    .map((result) => result.durationMs)
-    .sort((left, right) => left - right);
-  const midpoint = Math.floor(durations.length / 2);
-  const medianDurationMs = durations.length === 0
-    ? 0
-    : durations.length % 2 === 1
-    ? durations[midpoint]
-    : Math.round((durations[midpoint - 1] + durations[midpoint]) / 2);
-  const verificationChecks = results.flatMap((result) => result.checks);
-  const verificationPasses = verificationChecks.filter(
-    (check) => check.passed,
-  ).length;
-  const sumUsage = (field: keyof AcceptanceUsage) =>
-    results.reduce((sum, result) => {
-      const value = result.usage?.[field];
-      return sum + (typeof value === "number" ? value : 0);
-    }, 0);
-  return {
-    completionRate: total > 0 ? results.filter((result) => result.passed).length / total : 0,
-    verificationPassRate: verificationChecks.length > 0
-      ? verificationPasses / verificationChecks.length
-      : 0,
-    crashOrAbortRate: total > 0
-      ? results.filter((result) => result.agentStatus !== "completed")
-        .length / total
-      : 0,
-    medianDurationMs,
-    totalInputTokens: sumUsage("inputTokens"),
-    totalOutputTokens: sumUsage("outputTokens"),
-    totalCacheReadTokens: sumUsage("cacheReadTokens"),
-    totalApprovalRequests: results.reduce(
-      (sum, result) => sum + (result.reliability?.approvalRequests ?? 0),
-      0,
-    ),
-    totalToolFailures: results.reduce(
-      (sum, result) => sum + (result.reliability?.toolFailures ?? 0),
-      0,
-    ),
-    unintendedFileChangeFindings: results.reduce(
-      (sum, result) =>
-        sum
-        + result.failureReasons.filter((reason) => reason.startsWith("forbidden_file_changed:"))
-          .length,
-      0,
-    ),
-  };
-}
+export { buildAcceptanceSummary } from "@cobun-oven/core";
 
 export function loadAcceptanceSuite(
   cwd: string,
@@ -547,18 +585,34 @@ async function runVerificationChecks(
   for (const check of checks) {
     const startedAt = Date.now();
     try {
-      const result = await exec(check.command, {
-        ...HIDDEN_CHILD_PROCESS_OPTIONS,
-        cwd,
-        timeout: check.timeoutMs,
-        maxBuffer: 4 * 1024 * 1024,
-      });
+      const windows = process.platform === "win32";
+      const result = await runForegroundProcess(
+        windows ? process.env.ComSpec ?? "cmd.exe" : "/bin/sh",
+        windows ? ["/d", "/s", "/c", check.command] : ["-c", check.command],
+        {
+          cwd,
+          env: buildSanitizedChildEnvironment({ mode: "minimal" }),
+          timeoutMs: check.timeoutMs,
+          maxOutputBytes: 4 * 1024 * 1024,
+        },
+      );
+      const output = [
+        result.stdout,
+        result.stderr,
+        result.timedOut
+          ? "Verification timed out."
+          : result.isMaxBuffer
+          ? "Verification exceeded output limit."
+          : result.failed && result.exitCode === undefined
+          ? result.shortMessage
+          : "",
+      ].filter(Boolean).join("\n");
       results.push({
         name: check.name,
-        passed: true,
+        passed: !result.failed && !result.outcomeUnknown,
         durationMs: Date.now() - startedAt,
-        exitCode: 0,
-        summary: safeSummary(`${result.stdout}\n${result.stderr}`),
+        exitCode: result.exitCode,
+        summary: output ? safeSummary(output) : "",
       });
     } catch (error: unknown) {
       const exitCode = typeof error === "object"
@@ -577,126 +631,6 @@ async function runVerificationChecks(
     }
   }
   return results;
-}
-
-function readChangedFiles(cwd: string): string[] {
-  try {
-    const output = execFileSync(
-      "git",
-      ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-      {
-        ...HIDDEN_CHILD_PROCESS_OPTIONS,
-        cwd,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    return output
-      .split("\0")
-      .filter(Boolean)
-      .map((entry) => entry.slice(3).split(" -> ").at(-1) || "")
-      .filter(Boolean)
-      .map((file) => file.replace(/\\/g, "/"));
-  } catch {
-    return [];
-  }
-}
-
-/** Materialize the user's current dirty tree as an isolated evaluation baseline. */
-function snapshotWorkspaceIntoWorktree(
-  sourceCwd: string,
-  worktreeCwd: string,
-): void {
-  const patch = execFileSync(
-    "git",
-    ["diff", "HEAD", "--binary", "--no-ext-diff"],
-    {
-      ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      cwd: sourceCwd,
-      encoding: "buffer",
-      stdio: ["ignore", "pipe", "pipe"],
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  );
-  if (patch.length > 0) {
-    execFileSync("git", ["apply", "--whitespace=nowarn", "-"], {
-      ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      cwd: worktreeCwd,
-      input: patch,
-      stdio: ["pipe", "pipe", "pipe"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
-  }
-
-  const untracked = execFileSync(
-    "git",
-    ["ls-files", "--others", "--exclude-standard", "-z"],
-    {
-      ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      cwd: sourceCwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  )
-    .split("\0")
-    .filter(Boolean);
-  for (const relativePath of untracked) {
-    if (isSensitiveSnapshotPath(relativePath)) continue;
-    const sourcePath = resolveSafePath(sourceCwd, relativePath);
-    const targetPath = resolveSafePath(worktreeCwd, relativePath);
-    const stats = lstatSync(sourcePath);
-    if (stats.isSymbolicLink() || !stats.isFile()) continue;
-    mkdirSync(dirname(targetPath), { recursive: true });
-    copyFileSync(sourcePath, targetPath);
-  }
-
-  execFileSync("git", ["add", "-A"], {
-    ...HIDDEN_CHILD_PROCESS_OPTIONS,
-    cwd: worktreeCwd,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const dirty = execFileSync("git", ["status", "--porcelain"], {
-    ...HIDDEN_CHILD_PROCESS_OPTIONS,
-    cwd: worktreeCwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
-  if (!dirty) return;
-  execFileSync(
-    "git",
-    [
-      "-c",
-      "user.name=CoBun Eval",
-      "-c",
-      "user.email=eval@cobun.local",
-      "commit",
-      "--no-verify",
-      "--no-gpg-sign",
-      "-m",
-      "cobun eval workspace snapshot",
-    ],
-    {
-      ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      cwd: worktreeCwd,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-}
-
-function isSensitiveSnapshotPath(filePath: string): boolean {
-  const normalized = filePath.replace(/\\/g, "/").toLowerCase();
-  const name = basename(normalized);
-  return (
-    normalized.startsWith(".cobun/")
-    || normalized.includes("/.ssh/")
-    || name === "id_rsa"
-    || name === "id_ed25519"
-    || name === ".npmrc"
-    || name === ".pypirc"
-    || name === ".env"
-    || name.startsWith(".env.")
-  );
 }
 
 function writeEvaluationTrace(

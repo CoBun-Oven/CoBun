@@ -1,3 +1,4 @@
+import { sanitizeExternalErrorMessage } from "@cobun-oven/shared";
 import { Buffer } from "buffer";
 import { z } from "zod";
 
@@ -61,6 +62,21 @@ export const MCPInputRequiredResultSchema = z
   })
   .passthrough();
 
+/** Validate the advertised capability and optional retention period before launching a task. */
+export function createMcpTaskParams(
+  name: string,
+  args: Record<string, unknown>,
+  support: "optional" | "required" | "forbidden" | undefined,
+  ttl?: number,
+) {
+  if (support !== "optional" && support !== "required") {
+    throw Error(`MCP tool "${name}" does not advertise task support; refusing task augmentation.`);
+  }
+  if (ttl !== undefined && (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > 7 * 24 * 60 * 60 * 1000))
+    throw Error("MCP task ttl must be an integer between 1ms and 7 days.");
+  return { name, arguments: args, task: ttl === undefined ? {} : { ttl } };
+}
+
 export type MCPTask = z.infer<typeof MCPTaskSchema>;
 
 const MCP_IMPLEMENTATION_NAME_MAX_CHARS = 512;
@@ -86,6 +102,42 @@ export const MCPDiscoverResultSchema = z
   .passthrough();
 
 export type MCPDiscoverResult = z.infer<typeof MCPDiscoverResultSchema>;
+
+export const MCPResponseSchema = z
+  .object({
+    jsonrpc: z.literal("2.0"),
+    id: z.number().int().positive(),
+    result: z.unknown().optional(),
+    error: z
+      .object({
+        code: z.number().int(),
+        message: z.string().max(10_000),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .refine((message) => (message.result !== undefined) !== (message.error !== undefined), {
+    message: "MCP response requires exactly one result or error.",
+  });
+
+/** Decode only a protocol error correlated to the outstanding HTTP request. */
+export function parseHttpProtocolError(
+  body: string,
+  requestId: unknown,
+): McpJsonRpcError | undefined {
+  if (!body) return undefined;
+  try {
+    const parsed = MCPResponseSchema.safeParse(JSON.parse(body) as unknown);
+    if (!parsed.success || parsed.data.id !== requestId || !parsed.data.error) return undefined;
+    return createMcpJsonRpcError(
+      parsed.data.error.code,
+      sanitizeExternalErrorMessage(parsed.data.error.message, { singleLine: true }),
+      "data" in parsed.data.error ? parsed.data.error.data : undefined,
+    );
+  } catch {
+    return undefined;
+  }
+}
 
 /** Preserve structured protocol errors so dual-era negotiation stays deterministic. */
 export class McpJsonRpcError extends Error {

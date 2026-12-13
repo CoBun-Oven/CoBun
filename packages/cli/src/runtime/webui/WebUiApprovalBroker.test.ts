@@ -94,6 +94,25 @@ describe("WebUiApprovalBroker", () => {
     expect(broker.getPending()).toBeUndefined();
   });
 
+  it("removes only the cancelled owner's active or queued request and rejects a late decision", async () => {
+    const broker = new WebUiApprovalBroker();
+    const request = (title: string, signal?: AbortSignal) =>
+      broker.request({ kind: "tool", title, reason: title }, signal);
+    const a = new AbortController(), b = new AbortController();
+    const first = request("A", a.signal), stale = broker.getPending()!.id;
+    const second = request("B", b.signal), third = request("C");
+    b.abort();
+    expect(await second).toBe(false);
+    expect(broker.getPending()?.title).toBe("A");
+    a.abort();
+    expect(await first).toBe(false);
+    expect(broker.getPending()?.title).toBe("C");
+    expect(broker.respond({ id: stale, approved: true }).ok).toBe(false);
+    expect(await request("Never queued", b.signal)).toBe(false);
+    broker.respond({ id: broker.getPending()!.id, approved: true });
+    expect(await third).toBe(true);
+  });
+
   it("starts an approval timeout only after that request becomes active", async () => {
     vi.useFakeTimers();
     try {

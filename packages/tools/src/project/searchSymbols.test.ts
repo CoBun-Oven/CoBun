@@ -5,6 +5,8 @@ import {
   beforeEach,
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
+import { execFileSync } from "node:child_process";
+import { indexCacheRoot } from "@cobun-oven/shared";
 import { writeFileSync, rmSync, mkdirSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -20,6 +22,44 @@ describe("SearchSymbolsTool tests", () => {
 
   afterEach(() => {
     rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("discards a published symbol read when the checkout changes before it returns", async () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ], { cwd: tempDir, stdio: "ignore" });
+    git("init", "-b", "main");
+    writeFileSync(join(tempDir, "original.ts"), "export class Landmark {}");
+    git("add", "original.ts");
+    git("commit", "-m", "original");
+    git("branch", "second");
+    const root = indexCacheRoot(tempDir);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      join(root, "symbols.json"),
+      JSON.stringify({
+        files: {
+          "original.ts": { mtime: 1, symbols: [{ name: "Landmark", type: "class", line: 1 }] },
+        },
+        indexedAt: new Date().toISOString(),
+      }),
+    );
+    const result = new SearchSymbolsTool().execute(
+      { query: "Landmark" },
+      { cwd: tempDir, sessionId: "test" },
+    );
+    git("checkout", "second");
+    expect(await result).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("checkout changed"),
+    });
   });
 
   it("should search matching symbols from the index file", async () => {

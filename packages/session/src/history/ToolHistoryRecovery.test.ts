@@ -60,3 +60,26 @@ describe("tool history recovery", () => {
     });
   });
 });
+
+it("scopes dispatch evidence to its batch, reads legacy serial journals and defaults stale cursors to unknown", () => {
+  const batch = {
+    ...call("a"),
+    content: [...call("a").content, ...call("b").content, ...call("c").content],
+  };
+  const states = (journal: Parameters<typeof recoverToolHistory>[2]) =>
+    recoverToolHistory([batch, reply("a")], now, journal)
+      .history.flatMap(message => message.content).filter(block =>
+        block.type === "tool_result" && block.toolResult.recovery
+      ).map(block => block.type === "tool_result" && block.toolResult.recovery);
+  expect(states({ toolDispatch: { messageId: batch.id } })).toEqual(["not_started", "not_started"]);
+  expect(states({ toolDispatch: { messageId: batch.id, throughCallId: "b" } })).toEqual([
+    "execution_unknown",
+    "not_started",
+  ]);
+  expect(states({ serialToolMessageId: batch.id, activeToolCallId: "b" })).toEqual([
+    "execution_unknown",
+    "not_started",
+  ]);
+  for (const cursor of [{ messageId: "other" }, { messageId: batch.id, throughCallId: "missing" }])
+    expect(states({ toolDispatch: cursor })).toEqual(["execution_unknown", "execution_unknown"]);
+});

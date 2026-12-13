@@ -14,7 +14,7 @@ cobun doctor --json --strict
 ```
 
 The gate must pass without ignored failures. It covers formatting, linting,
-all workspace builds, the full Vitest suite, high-severity production dependency
+all workspace builds, the full Node.js test suite, high-severity production dependency
 auditing, CLI version consistency, executable command/config/diagnostic/init/text
 REPL/LSP smoke testing, package allowlists, and artifact-size limits. GitHub
 Actions repeats the contract on Node.js 24 and 26 and on Windows, Linux,

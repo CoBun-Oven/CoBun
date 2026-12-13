@@ -116,7 +116,6 @@ export function renderReviewResults(
         const meta = document.createElement("small");
         const firstLine = result.detail!.trim().split(/\r?\n/)[0] || "";
         meta.textContent = firstLine ? `${when} · ${firstLine}` : when;
-        meta.title = firstLine;
         content.append(title, meta);
         summary.append(marker, content);
         const body = document.createElement("div");

@@ -26,6 +26,155 @@ describe("architecture contract", () => {
     );
   });
 
+  it("rejects reverse dependencies in context assembly, search and history compaction", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-context-layers-"));
+    try {
+      for (const [name, layer, dependency] of [
+        ["context-engine", "search", "../indexing/SymbolIndexer.js"],
+        ["context-engine", "indexing", "../retrieval/WorkspaceRetrievalService.js"],
+        ["context-engine", "assembly", "../ContextPackBuilder.js"],
+        ["core", "agent/compaction", "../AgentLoop.js"],
+      ]) {
+        const pkg = join(root, "packages", name);
+        const dir = join(pkg, "src", layer);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@cobun-oven/" + name }));
+        writeFileSync(join(dir, "Example.ts"), `import "${dependency}";`);
+      }
+      expect(findArchitectureFailures(root)).toHaveLength(4);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps provider transport and canonical requests independent of protocol implementations", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-provider-boundaries-"));
+    try {
+      const pkg = join(root, "packages", "model-providers");
+      for (const layer of ["transport", "request"]) {
+        const dir = join(pkg, "src", layer);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, "Example.ts"),
+          [
+            'import "./Local.js";',
+            'import "../types.js";',
+            'import "../deepseek/DeepSeekV4.js";',
+          ].join("\n"),
+        );
+      }
+      writeFileSync(
+        join(pkg, "package.json"),
+        JSON.stringify({ name: "@cobun-oven/model-providers" }),
+      );
+      const failures = findArchitectureFailures(root);
+      expect(failures).toHaveLength(2);
+      for (const failure of failures) expect(failure).toContain("DeepSeekV4");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps configuration source parsing independent of credential stores and host wiring", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-config-boundary-"));
+    try {
+      const pkg = join(root, "packages", "config");
+      const dir = join(pkg, "src", "loading");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@cobun-oven/config" }));
+      writeFileSync(
+        join(dir, "Input.ts"),
+        [
+          'import "../schema.js";',
+          'import "../credentials/Credentials.js";',
+          'import "../ConfigLoader.js";',
+        ].join("\n"),
+      );
+      expect(findArchitectureFailures(root)).toEqual([
+        expect.stringContaining("Credentials.js"),
+        expect.stringContaining("ConfigLoader.js"),
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates shared tool execution from Task orchestration and the core barrel", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-tool-runtime-"));
+    try {
+      const core = join(root, "packages", "core");
+      const runtime = join(core, "src", "tool-runtime");
+      mkdirSync(runtime, { recursive: true });
+      writeFileSync(join(core, "package.json"), JSON.stringify({ name: "@cobun-oven/core" }));
+      writeFileSync(
+        join(runtime, "Runtime.ts"),
+        [
+          'import "./ToolScheduler.js";',
+          'import "../agent/StepRunner.js";',
+          'import "../index.js";',
+        ].join("\n"),
+      );
+      expect(findArchitectureFailures(root)).toEqual([
+        expect.stringContaining("../agent/StepRunner.js"),
+        expect.stringContaining("../index.js"),
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps turn phases independent of the loop and its public barrel", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-turn-boundary-"));
+    try {
+      const core = join(root, "packages", "core");
+      const turn = join(core, "src", "agent", "turn");
+      mkdirSync(turn, { recursive: true });
+      writeFileSync(join(core, "package.json"), JSON.stringify({ name: "@cobun-oven/core" }));
+      writeFileSync(
+        join(turn, "Phase.ts"),
+        [
+          'import type { AgentLoop } from "../AgentLoop.js";',
+          'import "./AgentRunPorts.js";',
+          'import "../AgentRunOutcome.js";',
+          'import "../../index.js";',
+        ].join("\n"),
+      );
+      expect(findArchitectureFailures(root)).toEqual([
+        expect.stringContaining("../AgentLoop.js"),
+        expect.stringContaining("../../index.js"),
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps session storage, recovery, history and audit independent of the public facades", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-session-architecture-"));
+    try {
+      const session = join(root, "packages", "session");
+      const layers = ["storage", "runs", "history", "audit"];
+      for (const layer of layers) {
+        const directory = join(session, "src", layer);
+        mkdirSync(directory, { recursive: true });
+        writeFileSync(
+          join(directory, "Logic.ts"),
+          [
+            'import "../types.js";',
+            'import "../SessionStore.js";',
+            'import type { SessionManager } from "../SessionManager.js";',
+            'import "../index.js";',
+          ].join("\n"),
+        );
+      }
+      writeFileSync(join(session, "package.json"), JSON.stringify({ name: "@cobun-oven/session" }));
+      const failures = findArchitectureFailures(root);
+      for (const layer of layers)
+        expect(failures.filter(message => message.startsWith(layer + "/"))).toHaveLength(3);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("allows the workspace UI to use the browser contract but rejects runtime imports", () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-workspace-boundary-"));
     try {

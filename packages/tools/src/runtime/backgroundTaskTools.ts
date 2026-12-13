@@ -124,9 +124,11 @@ export class ListBackgroundTasksTool implements
 }
 
 function formatSummary(task: BackgroundTaskSummary): string {
-  return `${task.id} · ${task.status} · ${task.durationMs}ms${
-    task.exitCode === null ? "" : ` · exit ${task.exitCode}`
-  }${task.outputTruncated ? " · output truncated" : ""}`;
+  return `${task.id} · ${task.status} · ${
+    task.durationMs === null ? "duration unknown" : task.durationMs + "ms"
+  }${task.exitCode === null ? "" : ` · exit ${task.exitCode}`}${
+    task.outputTruncated ? " · output truncated" : ""
+  }`;
 }
 
 function compactSnapshots(
@@ -157,9 +159,10 @@ function compactSnapshot(
 
 function formatSnapshot(task: BackgroundTaskSnapshot): string {
   return [
-    `${task.id} · ${task.status} · ${task.durationMs}ms${
-      task.exitCode === null ? "" : ` · exit ${task.exitCode}`
-    }`,
+    `${task.id} · ${task.status} · ${
+      task.durationMs === null ? "duration unknown" : task.durationMs + "ms"
+    }${task.exitCode === null ? "" : ` · exit ${task.exitCode}`}`,
+    task.outputUnavailable ? "Output was unavailable when this task was recovered." : "",
     task.stdout ? `Stdout:\n${task.stdout}` : "",
     task.stderr ? `Stderr:\n${task.stderr}` : "",
     task.outputTruncated

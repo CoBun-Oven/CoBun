@@ -14,6 +14,8 @@ import { WEB_UI_SHELL_STYLES } from "./styles/WebUiShellStyles.js";
 import { WEB_UI_BROWSER_PREVIEW_STYLES } from "./browser-preview/PreviewStyles.js";
 import { WEB_UI_WORKBENCH_STYLES } from "./styles/WebUiWorkbenchStyles.js";
 
+import { WEB_UI_PICKER_STYLES } from "./model-picker/Styles.js";
+
 const WEB_UI_STYLE_SECTIONS = [
   WEB_UI_FOUNDATION_STYLES,
   WEB_UI_SHELL_STYLES,
@@ -30,6 +32,7 @@ const WEB_UI_STYLE_SECTIONS = [
   WEB_UI_WORKBENCH_STYLES,
   WEB_UI_RESPONSIVE_STYLES,
   readFileSync(new URL("./layout/desktop.css", import.meta.url), "utf8"),
+  WEB_UI_PICKER_STYLES,
 ] as const;
 
 /**

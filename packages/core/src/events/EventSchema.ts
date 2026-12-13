@@ -1,3 +1,4 @@
+import { BackgroundTaskStatusSchema, TaskInstructionIdSchema } from "@cobun-oven/shared";
 import { z } from "zod";
 import { LifecycleHookEventSchema } from "@cobun-oven/config";
 
@@ -40,6 +41,7 @@ export const ModelResponseEventSchema = z.object({
         cacheReadTokens: z.number().optional(),
         cacheMissTokens: z.number().optional(),
         cacheWriteTokens: z.number().optional(),
+        incomplete: z.literal(true).optional(),
         reasoningTokens: z.number().optional(),
       })
       .optional(),
@@ -53,6 +55,7 @@ export const AgentStartEventSchema = z.object({
   payload: z.object({
     taskId: z.string(),
     task: z.string(),
+    instructionId: TaskInstructionIdSchema.optional(),
   }),
 });
 
@@ -195,6 +198,7 @@ export const CacheUpdateEventSchema = z.object({
     slabTokenEstimate: z.number(),
     hitTokens: z.number(),
     missTokens: z.number(),
+    writeTokens: z.number().optional(),
     inputTokens: z.number(),
     hitRate: z.number(),
     degraded: z.boolean(),
@@ -247,10 +251,10 @@ const BackgroundTaskLifecyclePayloadSchema = z.object({
   sessionId: z.string(),
   command: z.string(),
   cwd: z.string(),
-  status: z.enum(["running", "completed", "failed", "killed", "timed_out"]),
+  status: BackgroundTaskStatusSchema,
   startedAt: z.string(),
   endedAt: z.string().optional(),
-  durationMs: z.number().nonnegative(),
+  durationMs: z.number().nonnegative().nullable(),
   exitCode: z.number().int().nullable(),
   outputTruncated: z.boolean(),
 });

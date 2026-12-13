@@ -139,6 +139,7 @@ export interface WebUiCopy {
   fullAccessConfirmScope: string;
   fullAccessConfirmGuards: string;
   fullAccessConfirmHost: string;
+  fullAccessConfirmLimits: string;
   fullAccessConfirmAction: string;
   modeStrict: string;
   modeNormal: string;
@@ -334,11 +335,13 @@ const BASE_COPY: Record<"en" | "zh", WebUiCopy> = {
     fullAccessConfirmBody:
       "CoBun's permission policy will approve every enabled tool action without asking or requesting post-write review.",
     fullAccessConfirmScope:
-      "Reads, writes, local/private network calls, dangerous operations, protected paths, and outside-workspace commands run automatically.",
+      "Reads, writes, local/private network calls, protected paths, dangerous operations and commands outside the workspace run automatically, even through opaque interpreters.",
     fullAccessConfirmGuards:
-      "No permission guard remains. Opaque interpreters and commands that can delete or overwrite host data are also approved.",
+      "Commands can delete or overwrite files. CoBun cannot undo changes outside the workspace.",
     fullAccessConfirmHost:
-      "Actions receive your operating-system account's permissions, and child commands inherit the CoBun process environment, including credential variables; already-running children keep that authority until stopped. Credential values remain redacted from logs and model-visible output. Outside-workspace changes are not covered by CoBun rollback. Intermediate iteration checkpoints continue automatically without asking; the configured final iteration ceiling, cancellation, budget, stalled-loop detection, project hooks, and verification contracts remain active.",
+      "Tools run as your system account and child commands inherit the CoBun process environment, including credentials. Running processes keep this access until they stop.",
+    fullAccessConfirmLimits:
+      "CoBun redacts credentials in logs and model-visible output. Intermediate checkpoints continue automatically. The final iteration limit, cancellation, budget, stalled-loop detection, project hooks and verification contracts still apply.",
     fullAccessConfirmAction: "Grant Full Access",
     modeStrict: "Strict",
     modeNormal: "Normal",
@@ -525,16 +528,16 @@ const BASE_COPY: Record<"en" | "zh", WebUiCopy> = {
     agentMaxIterations: "长任务迭代上限",
     agentMaxIterationsDescription:
       "单次任务允许的最大模型/工具轮数。Full Access 会无询问越过中间检查点；最终上限、取消、预算和停滞循环检测仍然有效。",
-    fullAccessConfirmTitle: "授予完整 Full Access？",
-    fullAccessConfirmBody:
-      "CoBun 的权限策略将自动批准所有已启用工具操作，不再询问或要求写入后复核。",
+    fullAccessConfirmTitle: "开启完整访问？",
+    fullAccessConfirmBody: "CoBun 将自动批准所有工具操作，无需确认或写入后复核。",
     fullAccessConfirmScope:
-      "读取、写入、本地或私有网络访问、危险操作、密钥路径及工作区外命令均会自动执行。",
-    fullAccessConfirmGuards:
-      "权限保护将全部关闭；不透明解释器以及可能删除或覆盖主机数据的命令也会获准执行。",
+      "工具可以读写敏感文件、访问本地和私有网络，在工作区外执行命令，甚至运行无法预先检查的脚本。",
+    fullAccessConfirmGuards: "命令可能删除或覆盖文件。工作区外的改动无法通过 CoBun 撤销。",
     fullAccessConfirmHost:
-      "操作拥有当前系统账户的权限，子命令会继承 CoBun 进程环境，包括凭据变量；已运行的子进程会保留这些权限直至停止。凭据值仍会从日志和模型可见输出中脱敏，工作区外改动不受 CoBun 回滚保护。中间迭代检查点会无询问自动继续；配置的最终迭代上限、取消能力、预算、停滞循环检测、项目钩子及验证契约仍然有效。",
-    fullAccessConfirmAction: "授予完整权限",
+      "工具使用你的系统账户权限。子进程会继承包括凭据在内的环境变量，直到进程停止才会失去这些权限。",
+    fullAccessConfirmLimits:
+      "日志和模型可见的输出仍会隐藏凭据值。中间检查点会自动继续，最终迭代上限、取消、预算、停滞检测、项目钩子和验证规则仍然生效。",
+    fullAccessConfirmAction: "开启完整访问",
     modeStrict: "严格",
     modeNormal: "标准",
     modeAuto: "完整访问",
@@ -712,16 +715,16 @@ export const COPY: Record<WebUiLanguage, WebUiCopy> = {
     agentMaxIterations: "長任務迭代上限",
     agentMaxIterationsDescription:
       "單次任務允許的最大模型/工具輪數。Full Access 會不經詢問越過中間檢查點；最終上限、取消、預算和停滯迴圈偵測仍然有效。",
-    fullAccessConfirmTitle: "授予完整 Full Access？",
-    fullAccessConfirmBody:
-      "CoBun 的權限策略將自動批准所有已啟用工具操作，不再詢問或要求寫入後複核。",
+    fullAccessConfirmTitle: "開啟完整取用？",
+    fullAccessConfirmBody: "CoBun 將自動核准所有工具操作，無需確認或寫入後複核。",
     fullAccessConfirmScope:
-      "讀取、寫入、本機或私有網路存取、危險操作、密鑰路徑及工作區外命令均會自動執行。",
-    fullAccessConfirmGuards:
-      "權限保護將全部關閉；不透明解譯器以及可能刪除或覆寫主機資料的命令也會獲准執行。",
+      "工具可以讀寫敏感檔案、存取本機和私有網路，在工作區外執行指令，甚至執行無法預先檢查的指令碼。",
+    fullAccessConfirmGuards: "指令可能刪除或覆寫檔案。工作區外的變更無法透過 CoBun 復原。",
     fullAccessConfirmHost:
-      "操作擁有目前系統帳戶的權限，子命令會繼承 CoBun 程序環境，包括憑據變數；已執行的子程序會保留這些權限直至停止。憑據值仍會從日誌和模型可見輸出中脫敏，工作區外變更不受 CoBun 回滾保護。中間迭代檢查點會不經詢問自動繼續；設定的最終迭代上限、取消能力、預算、停滯迴圈偵測、專案掛鉤及驗證契約仍然有效。",
-    fullAccessConfirmAction: "授予完整權限",
+      "工具使用你的系統帳戶權限。子程序會繼承包含憑證的環境變數，直到程序停止才會失去這些權限。",
+    fullAccessConfirmLimits:
+      "日誌及模型可見的輸出仍會遮蔽憑證值。中間檢查點會自動繼續，最終迭代上限、取消、預算、停滯偵測、專案掛鉤和驗證規則仍然生效。",
+    fullAccessConfirmAction: "開啟完整取用",
     modeStrict: "嚴格",
     modeNormal: "標準",
     modeAuto: "完整取用",

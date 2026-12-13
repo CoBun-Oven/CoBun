@@ -6,11 +6,20 @@ import {
   it,
   mockTools as vi,
 } from "../../../../../scripts/testing/support.mjs";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { tmpdir } from "os";
 import { join } from "path";
+import { tryAcquireLocalLock } from "@cobun-oven/shared";
 import { ConfigSchema } from "@cobun-oven/config";
 import type { AgentLoopRunOutcome } from "@cobun-oven/core";
 import type { CustomCommand } from "../../commands/customCommands.js";
@@ -122,6 +131,122 @@ describe("structured workflow gates and recovery", () => {
     expect(run.stages[1].status).toBe("pending");
     expect(execute).toHaveBeenCalledTimes(1);
   });
+  it("observes a killed stage and resumes only unfinished work while preserving completed receipts", async () => {
+    const entry = new URL("./WorkflowRunner.ts", import.meta.url).href;
+    const child = spawn(process.execPath, [
+      "--import",
+      new URL("../../../../../scripts/testing/register.mjs", import.meta.url).href,
+      "--input-type=module",
+      "-e",
+      `
+        import { runStructuredWorkflow } from ${JSON.stringify(entry)};
+        import { appendFileSync, writeFileSync } from "node:fs";
+        import { join } from "node:path";
+        const options = JSON.parse(process.argv[1]);
+        await runStructuredWorkflow({ ...options, signal: new AbortController().signal,
+          async execute(_, stage) {
+            appendFileSync(join(options.cwd, "dispatches"), stage.id + "\\n");
+            if (stage.id === "inspect") {
+              writeFileSync(join(options.cwd, "analysis.md"), "first stage");
+              return { status: "completed", sessionId: options.sessionId, attempts: 1 };
+            }
+            process.send("waiting");
+            await new Promise(resolve => setTimeout(resolve, 30000));
+            throw new Error("The worker was not stopped in time.");
+          }
+        });
+      `,
+      JSON.stringify(options()),
+    ], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    const exit = once(child, "exit");
+    const store = new WorkflowStore(cwd);
+    let id = "";
+    try {
+      const [message] = await Promise.race([
+        once(child, "message", { signal: AbortSignal.timeout(10000) }),
+        exit,
+      ]);
+      expect(message).toBe("waiting");
+      id = readdirSync(join(cwd, ".cobun/workflow-runs")).find(name => name.startsWith("wf_"))!
+        .slice(0, -5);
+      expect(store.status(id).stages.map(stage => stage.status)).toEqual(["completed", "running"]);
+    } finally {
+      child.kill("SIGKILL");
+      await exit;
+    }
+    expect(store.read(id).status).toBe("running");
+    const releaseOther = store.acquireRun("wf_00000000-0000-4000-8000-000000000001", false);
+    const releaseObserver = tryAcquireLocalLock(
+      join(cwd, ".cobun", "workflow-runs", ".ownership", id + ".sqlite"),
+      "read",
+    );
+    try {
+      expect(releaseObserver).toBeDefined();
+      expect(store.status(id).status).toBe("interrupted");
+    } finally {
+      releaseObserver?.();
+      releaseOther();
+    }
+    const interrupted = store.status(id);
+    expect(interrupted.status).toBe("interrupted");
+    expect(interrupted.stages.map(stage => stage.status)).toEqual(["completed", "interrupted"]);
+    const execute = vi.fn(async () => {
+      writeFileSync(join(cwd, "review.md"), "second stage");
+      return completed;
+    });
+    const resumed = await runStructuredWorkflow({ ...options(), resumeId: id, execute });
+    expect(resumed.status).toBe("completed");
+    expect(resumed.stages.map(stage => stage.attempts)).toEqual([1, 2]);
+    expect(readFileSync(join(cwd, "dispatches"), "utf8").trim().split("\n")).toEqual([
+      "inspect",
+      "review",
+    ]);
+    expect(execute).toHaveBeenCalledOnce();
+    const save = vi.spyOn(WorkflowStore.prototype, "save");
+    expect(await runStructuredWorkflow({ ...options(), resumeId: id, execute })).toEqual(resumed);
+    expect(save).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("reads orphaned legacy records without taking over a live owner or deleting its evidence", async () => {
+    const store = new WorkflowStore(cwd);
+    const run = await runStructuredWorkflow({ ...options(), execute: async () => completed });
+    run.status = "running";
+    run.stages[0].status = "running";
+    store.save(run);
+    const directory = join(cwd, ".cobun", "workflow-runs");
+    rmSync(join(directory, ".ownership"), { recursive: true });
+    const ownerPath = join(directory, "owner.json");
+    const owner = JSON.stringify({
+      pid: process.pid,
+      token: "00000000-0000-4000-8000-000000000002",
+    });
+    writeFileSync(ownerPath, owner);
+    expect(store.status(run.id).status).toBe("running");
+    vi.spyOn(process, "kill").mockImplementation(() => {
+      throw Object.assign(new Error("dead"), { code: "ESRCH" });
+    });
+    expect(store.status(run.id).status).toBe("interrupted");
+    expect(readFileSync(ownerPath, "utf8")).toBe(owner);
+    expect(store.read(run.id).status).toBe("running");
+  });
+
+  it("refuses inconsistent completion and mismatched record identities before dispatch", async () => {
+    const store = new WorkflowStore(cwd);
+    const execute = vi.fn(async () => completed);
+    const run = await runStructuredWorkflow({ ...options(), execute });
+    execute.mockClear();
+    run.status = "completed";
+    store.save(run);
+    await expect(runStructuredWorkflow({ ...options(), resumeId: run.id, execute })).rejects
+      .toThrow("unfinished stages");
+    const otherId = "wf_00000000-0000-4000-8000-000000000001";
+    writeFileSync(join(cwd, ".cobun/workflow-runs", otherId + ".json"), JSON.stringify(run));
+    await expect(runStructuredWorkflow({ ...options(), resumeId: otherId, execute })).rejects
+      .toThrow("run ID");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("rejects changed definitions, sessions and cancellation without invoking the model", async () => {
     const execute = vi.fn(async () => completed);
     const run = await runStructuredWorkflow({ ...options(), execute });

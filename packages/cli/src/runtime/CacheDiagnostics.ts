@@ -1,44 +1,33 @@
-import { dataPath } from "@cobun-oven/shared";
-import { existsSync, readdirSync } from "fs";
-import { join } from "path";
 import picocolors from "picocolors";
-import { readPromptCacheSlabMetadata, type PromptCacheSlabMetadata } from "@cobun-oven/core";
-
-const CACHE_DIAGNOSTIC_MAX_FILES = 1_000;
-
-function latestObservation(metadata: PromptCacheSlabMetadata): string {
-  return metadata.telemetry?.at(-1)?.recordedAt || metadata.lastPrimedAt || "";
-}
+import { promptCacheTrend, readRecentPromptCacheSlabs } from "@cobun-oven/core";
 
 export function buildCacheDiagnostics(cwd: string): string {
-  const dir = dataPath(cwd, "cache-slabs");
-  if (!existsSync(dir)) {
+  const recent = readRecentPromptCacheSlabs(cwd);
+  if (!recent) {
     return picocolors.gray(
-      "● No cache telemetry yet. It will appear after a completed DeepSeek request.",
+      "● No cache telemetry yet. Complete a request that reports cache usage.",
     );
   }
-
-  const slabs = readdirSync(dir)
-    .filter((file) => file.endsWith(".json"))
-    .sort()
-    .slice(0, CACHE_DIAGNOSTIC_MAX_FILES)
-    .map((file) => readPromptCacheSlabMetadata(join(dir, file)))
-    .filter((item): item is PromptCacheSlabMetadata => Boolean(item))
-    .sort((a, b) => latestObservation(b).localeCompare(latestObservation(a)))
-    .slice(0, 5);
+  const slabs = recent.slice(0, 5);
 
   if (slabs.length === 0) {
     return picocolors.gray(
-      "● No readable cache slab metadata found. Remove stale .cobun/cache-slabs entries if this persists.",
+      "● No readable cache slab metadata found.",
     );
   }
 
   const lines: string[] = [];
-  if (slabs.length > 1) {
-    const latest = slabs[0];
-    const previous = slabs[1];
+  const latestSlab = slabs[0];
+  const previousSlab = slabs.slice(1).find(slab =>
+    slab.provider === latestSlab.provider && slab.model === latestSlab.model
+  );
+  if (previousSlab) {
+    const latest = latestSlab;
+    const previous = previousSlab;
     const tokenDelta = (latest.tokenEstimate || 0) - (previous.tokenEstimate || 0);
-    const tokenDeltaText = tokenDelta === 0 ? "0t" : `${tokenDelta > 0 ? "+" : ""}${tokenDelta}t`;
+    const tokenDeltaText = tokenDelta === 0
+      ? "0t"
+      : `${tokenDelta > 0 ? "+" : ""}${tokenDelta}t`;
     const sameHash = Boolean(latest.hash && previous.hash) && latest.hash === previous.hash;
     lines.push(
       picocolors.gray(
@@ -51,15 +40,13 @@ export function buildCacheDiagnostics(cwd: string): string {
   for (const slab of slabs) {
     const samples = (slab.telemetry || []).slice(-5);
     const latest = samples.at(-1);
-    const trend = samples.length > 1
-      ? samples.reduce((sum, sample) => sum + sample.hitRate, 0)
-        / samples.length
-      : latest?.hitRate;
+    const trend = promptCacheTrend(samples)?.hitRate;
     // A cold baseline must not keep the slab yellow after later requests warm.
     const degraded = latest?.degraded ?? false;
+    const route = latest?.apiFormat ? " route=" + latest.apiFormat : "";
     const label = `${slab.hash || "unknown"} model=${slab.model || "unknown"} stable=${
       slab.tokenEstimate || 0
-    }t`;
+    }t${route}`;
 
     if (!latest) {
       lines.push(
@@ -72,7 +59,11 @@ export function buildCacheDiagnostics(cwd: string): string {
       continue;
     }
 
-    const color = degraded || latest.hitRate < 0.55 ? picocolors.yellow : picocolors.green;
+    const color = degraded
+      ? picocolors.yellow
+      : latest.hitRate > 0
+      ? picocolors.green
+      : picocolors.gray;
     lines.push(
       color(
         `● ${label}: latest ${Math.round(latest.hitRate * 100)}% hit, recent avg ${

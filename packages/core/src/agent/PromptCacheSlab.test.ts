@@ -1,7 +1,13 @@
 import { describe, expect, it, afterEach } from "../../../../scripts/testing/support.mjs";
 import fs from "fs";
 import path from "path";
-import { PromptCacheSlabBuilder } from "./PromptCacheSlab.js";
+import {
+  PromptCacheSlabBuilder,
+  promptCacheTrend,
+  readPromptCacheSlabMetadata,
+  readRecentPromptCacheSlabs,
+  recordPromptCacheUsage,
+} from "./PromptCacheSlab.js";
 import type { ContextPack } from "@cobun-oven/context-engine";
 import { z } from "zod";
 
@@ -257,6 +263,76 @@ describe("PromptCacheSlabBuilder", () => {
     expect(diagnostics).toContain("trend samples=1");
   });
 
+  it("compares settled cache activity against recent warmth on the same transport", () => {
+    const slab = PromptCacheSlabBuilder.build({
+      cwd,
+      provider: "deepseek",
+      model: "deepseek-flash",
+      baseSystemPrompt: "Base rules",
+      toolsPrompt: "Tool schema",
+      repoMapText: "",
+      contextPack: makeContext("Relevant context"),
+    });
+    const usage = { inputTokens: 1000, outputTokens: 10, totalTokens: 1010 };
+    const chat = { apiFormat: "chat-completions" as const, resolvedModel: "deepseek-flash" };
+    const messages = { ...chat, apiFormat: "anthropic" as const };
+    const at = (ms: number) => new Date(Date.UTC(2026, 6, 1) + ms);
+    const observe = (hit: number, route: typeof chat | typeof messages, ms: number) =>
+      recordPromptCacheUsage(slab, { ...usage, cacheReadTokens: hit }, route, at(ms));
+
+    expect(recordPromptCacheUsage(slab, usage, chat, at(0))).toBeUndefined();
+    expect(recordPromptCacheUsage(slab, { ...usage, cacheReadTokens: 1200 }, chat, at(0)))
+      .toBeUndefined();
+    expect(observe(0, chat, 1000)?.degraded).toBe(false);
+    expect(observe(0, chat, 2000)?.degraded).toBe(false);
+    expect(observe(950, chat, 3000)?.degraded).toBe(false);
+    expect(observe(0, messages, 4000)?.degraded).toBe(false);
+    expect(observe(0, chat, 5000)?.degraded).toBe(true);
+    expect(observe(0, chat, 360_000)?.degraded).toBe(false);
+
+    const samples = readPromptCacheSlabMetadata(slab.path)?.telemetry ?? [];
+    expect(samples).toHaveLength(6);
+    expect(promptCacheTrend(samples)).toMatchObject({ count: 5, hitRate: 0.19 });
+  });
+
+  it("weights a trend by input tokens and ignores observations on an alternative route", () => {
+    const sample = {
+      recordedAt: "2026-07-01T00:00:00.000Z",
+      inputTokens: 1000,
+      hitTokens: 900,
+      missTokens: 100,
+      hitRate: 0.9,
+      degraded: false,
+      apiFormat: "anthropic" as const,
+    };
+    expect(
+      promptCacheTrend([
+        sample,
+        { ...sample, apiFormat: "responses", hitTokens: 1000, missTokens: 0, hitRate: 1 },
+        { ...sample, inputTokens: 100, hitTokens: 0, missTokens: 100, hitRate: 0 },
+      ])?.hitRate,
+    ).toBeCloseTo(900 / 1100);
+  });
+
+  it("keeps the newest slab eligible after reaching the diagnostic read bound", () => {
+    const dir = path.join(cwd, ".cobun", "cache-slabs");
+    fs.mkdirSync(dir, { recursive: true });
+    const earlier = new Date("2026-07-01T00:00:00.000Z");
+    const latest = new Date("2026-07-01T00:10:00.000Z");
+    for (let index = 0; index < 1000; index++) {
+      const file = path.join(dir, "aa-" + index + ".json");
+      fs.writeFileSync(file, "{}");
+      fs.utimesSync(file, earlier, earlier);
+    }
+    const newest = path.join(dir, "zz-latest.json");
+    fs.writeFileSync(
+      newest,
+      JSON.stringify({ hash: "latest", lastPrimedAt: latest.toISOString() }),
+    );
+    fs.utimesSync(newest, latest, latest);
+    expect(readRecentPromptCacheSlabs(cwd)?.[0]?.hash).toBe("latest");
+  });
+
   it("ignores malformed external cache metadata", () => {
     const cacheDir = path.join(cwd, ".cobun", "cache-slabs");
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -295,5 +371,7 @@ describe("PromptCacheSlabBuilder", () => {
     expect(withoutBrowser.text).not.toContain("### Shared Browser Workflow");
     expect(withBrowser.text).toContain("### Shared Browser Workflow");
     expect(withBrowser.text).toContain("[Browser Element]");
+    expect(withBrowser.text).not.toContain("browser_screenshot");
+    expect(withBrowser.text).not.toContain("browser_navigate");
   });
 });

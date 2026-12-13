@@ -390,6 +390,7 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
 }
 
 .task-overview-card > p {
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--muted);
   font-size: 12px;
@@ -403,6 +404,21 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
   font-size: 9px;
   line-height: 1.45;
 }
+
+.task-overview-card details {
+  min-width: 0;
+  color: var(--muted);
+  font: 11px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.task-overview-card summary { cursor: pointer; }
+.task-overview-card details p {
+  white-space: pre-wrap;
+  max-height: 12em;
+  overflow: auto;
+  user-select: text;
+}
+.task-overview-card details .agent-actions { margin-top: 6px; }
 
 .task-overview-stats {
   display: grid;

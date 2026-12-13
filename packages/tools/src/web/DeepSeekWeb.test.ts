@@ -6,7 +6,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG, ConfigSchema } from "@cobun-oven/config";
+import { DEFAULT_CONFIG, ConfigSchema, HEARTH_CREDENTIAL_SLOT } from "@cobun-oven/config";
 import { executeDeepSeekWeb } from "./DeepSeekWeb.js";
 import { WebSearchTool } from "./search.js";
 import { WebFetchTool } from "./fetch.js";
@@ -39,6 +39,14 @@ const result = {
 };
 
 describe("DeepSeek web APIs", () => {
+  it("never resolves Hearth account credentials as a search key", async () => {
+    const { ctx, fetch, readSecret } = fixture();
+    ctx.config!.tools.webSearch.deepseekApiKeyEnv = HEARTH_CREDENTIAL_SLOT;
+    expect((await executeDeepSeekWeb(search, ctx, { fetch, readSecret })).ok).toBe(false);
+    expect(readSecret).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("reuses stored credentials only at the official origin and records billable usage", async () => {
     const { ctx, fetch, readSecret } = fixture();
     fetch.mockResolvedValue(Response.json({ results: [result, result] }));
@@ -115,6 +123,7 @@ describe("DeepSeek web APIs", () => {
         readSecret,
       });
       expect(response.ok).toBe(false);
+      expect(response.metadata).toMatchObject({ externalUsageUnknown: false });
       expect(response.error).toContain(String(status));
       expect(JSON.stringify(response)).not.toContain("private-fixture-secret");
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -185,6 +194,24 @@ describe("DeepSeek web APIs", () => {
     await executeDeepSeekWeb(search, ctx, { fetch, readSecret });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it("preserves billing from a complete response that arrives after the user cancels", async () => {
+    const { ctx, fetch, readSecret } = fixture();
+    const controller = new AbortController();
+    ctx.abortSignal = controller.signal;
+    fetch.mockImplementation(async () => {
+      controller.abort();
+      return Response.json({ results: [result] });
+    });
+    expect(await executeDeepSeekWeb(search, ctx, { fetch, readSecret })).toMatchObject({
+      ok: false,
+      failure: { code: "cancelled" },
+      metadata: {
+        externalUsageUnknown: false,
+        externalUsage: { successfulRequests: 1 },
+      },
+    });
+  });
+
   it("enforces the timeout with no follow-up request", async () => {
     vi.useFakeTimers();
     const { ctx, fetch, readSecret } = fixture();

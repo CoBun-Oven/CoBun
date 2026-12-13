@@ -10,7 +10,7 @@ const base = {
 describe("routeModel", () => {
   it("honors an explicit user lock", () => {
     expect(
-      routeModel({ ...base, query: "refactor", lockedModel: "custom" }),
+      routeModel({ ...base, query: "refactor", lockedModel: "custom", fallbackModel: "fallback" }),
     ).toMatchObject({
       model: "custom",
       lane: "locked",

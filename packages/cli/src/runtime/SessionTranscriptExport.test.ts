@@ -34,7 +34,10 @@ describe("SessionTranscriptExport", () => {
         id: "m2",
         role: "assistant" as const,
         createdAt: "2026-12-07T00:00:01.000Z",
-        content: [{ type: "text" as const, text: "Checked auth config cleanly." }],
+        content: [
+          { type: "redacted_thinking" as const, data: "encrypted-fixture" },
+          { type: "text" as const, text: "Checked auth config cleanly." },
+        ],
       },
     ];
     const md = exportSessionTranscript(
@@ -56,7 +59,9 @@ describe("SessionTranscriptExport", () => {
       history,
     );
     expect(json.format).toBe("json");
-    expect(JSON.parse(readFileSync(json.path, "utf8")).sessionId).toBe("sess_1");
+    const exported = readFileSync(json.path, "utf8");
+    expect(JSON.parse(exported).sessionId).toBe("sess_1");
+    expect(exported).not.toContain("encrypted-fixture");
 
     expect(() => exportSessionTranscript(tempDir, "../escape.md", { sessionId: "sess_1" }, history))
       .toThrow();

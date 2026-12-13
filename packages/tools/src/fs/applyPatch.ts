@@ -1,18 +1,15 @@
-import { existsSync, mkdirSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
+import { createHash } from "node:crypto";
 import { z } from "zod";
-import { readBoundedRegularFile } from "@cobun-oven/shared";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
-import { atomicWriteToolFile } from "./atomicWrite.js";
-import { MAX_TOOL_FILE_BYTES } from "./fileLimits.js";
-import { hasFullHostAccess, resolveToolPath } from "./toolPaths.js";
+import { recoveryFilePath } from "./toolPaths.js";
+import { commitPatch, type PatchChange, readPatchTarget } from "./patchTransaction.js";
 
 export const ApplyPatchInputSchema = z.object({
   patch: z
     .string()
-    .trim()
     .min(1)
     .max(2_000_000)
+    .refine(text => text.trim().length > 0, "Patch is empty.")
     .describe(
       "Patch text in Codex format (*** Begin Patch ... *** End Patch with Add/Update/Delete File hunks) or standard unified diff format (--- a/... +++ b/...).",
     ),
@@ -32,54 +29,32 @@ export interface ApplyPatchResultData {
 interface PatchHunk {
   header: string;
   oldStartHint?: number;
-  lines: Array<{ kind: "context" | "add" | "remove"; text: string }>;
+  lines: Array<{ kind: "context" | "add" | "remove"; text: string; noNewline?: boolean }>;
   endOfFile: boolean;
 }
 
 type PatchOp =
-  | { kind: "add"; path: string; lines: string[] }
-  | { kind: "delete"; path: string }
+  | { kind: "add"; path: string; lines: string[]; noNewline?: boolean }
+  | { kind: "delete"; path: string; expectedText?: string }
   | { kind: "update"; path: string; moveTo?: string; hunks: PatchHunk[] };
-
-interface PlannedFileWrite {
-  kind: "write";
-  requestedPath: string;
-  resolvedPath: string;
-  content: string;
-  expectedCurrentContent: string | null;
-  existed: boolean;
-  originalContent: string | undefined;
-}
-
-interface PlannedFileDelete {
-  kind: "delete";
-  requestedPath: string;
-  resolvedPath: string;
-  originalContent: string;
-}
-
-type PlannedAction = PlannedFileWrite | PlannedFileDelete;
 
 /** Extract all file paths referenced by a Codex or unified diff patch. */
 export function extractApplyPatchPaths(patch: string): string[] {
-  const paths = new Set<string>();
-  const lines = patch.replace(/\r\n/g, "\n").split("\n");
-  for (const line of lines) {
-    const codexMatch = /^\*\*\*\s+(?:Add File|Delete File|Update File|Move to):\s*(.+)$/.exec(
-      line,
-    );
-    if (codexMatch) {
-      const candidate = codexMatch[1]?.trim();
-      if (candidate) paths.add(candidate);
-      continue;
-    }
-    const unifiedMatch = /^(?:---|\+\+\+)\s+(.+)$/.exec(line);
-    if (unifiedMatch) {
-      const candidate = normalizeUnifiedDiffPath(unifiedMatch[1] ?? "");
-      if (candidate) paths.add(candidate);
-    }
+  try {
+    return patchOperationPaths(parsePatchOperations(patch));
+  } catch {
+    return [];
   }
-  return Array.from(paths);
+}
+
+function patchOperationPaths(operations: PatchOp[]): string[] {
+  return [
+    ...new Set(
+      operations.flatMap(op =>
+        op.kind === "update" && op.moveTo ? [op.path, op.moveTo] : [op.path]
+      ),
+    ),
+  ];
 }
 
 function normalizeUnifiedDiffPath(raw: string): string | undefined {
@@ -254,39 +229,47 @@ function parseUnifiedDiffPatch(lines: string[]): PatchOp[] {
         break;
       }
       const hunk = parseHunkHeader(current);
+      const counts = /^@@\s+-\d+(?:,(\d+))?\s+\+\d+(?:,(\d+))?\s+@@/.exec(current);
+      if (!counts) throw new Error(`Invalid unified diff hunk header: ${current}`);
+      let oldRemaining = Number(counts[1] ?? 1);
+      let newRemaining = Number(counts[2] ?? 1);
       index++;
-      while (index < lines.length) {
-        const hLine = lines[index] ?? "";
-        if (hLine.startsWith("@@") || hLine.startsWith("--- ") || hLine.startsWith("diff --git ")) {
-          break;
-        }
-        if (hLine.startsWith("\\ No newline at end of file")) {
-          index++;
-          continue;
-        }
-        const prefix = hLine[0];
-        if (prefix === " " || prefix === "+" || prefix === "-") {
-          hunk.lines.push({
-            kind: prefix === "+" ? "add" : prefix === "-" ? "remove" : "context",
-            text: hLine.slice(1),
-          });
-          index++;
-        } else if (hLine === "" && index === lines.length - 1) {
-          index++;
-        } else {
-          break;
-        }
+      while (oldRemaining || newRemaining) {
+        const body = lines[index++] ?? "";
+        const prefix = body[0];
+        if (prefix !== " " && prefix !== "-" && prefix !== "+")
+          throw new Error(`Incomplete unified diff hunk at line ${index}.`);
+        if (prefix !== "+") oldRemaining--;
+        if (prefix !== "-") newRemaining--;
+        if (oldRemaining < 0 || newRemaining < 0)
+          throw new Error("Unified diff hunk exceeds its declared line counts.");
+        const noNewline = lines[index] === "\\ No newline at end of file";
+        if (noNewline) index++;
+        hunk.lines.push({
+          kind: prefix === "+" ? "add" : prefix === "-" ? "remove" : "context",
+          text: body.slice(1),
+          noNewline,
+        });
       }
       if (hunk.lines.length > 0) hunks.push(hunk);
     }
 
     if (!oldPath && newPath) {
-      const addedLines = hunks.flatMap((h) =>
-        h.lines.filter((l) => l.kind === "add" || l.kind === "context").map((l) => l.text)
-      );
-      ops.push({ kind: "add", path: newPath, lines: addedLines });
+      const body = hunks.flatMap(hunk => hunk.lines);
+      if (body.some(line => line.kind !== "add"))
+        throw new Error("A new file diff must contain only additions.");
+      ops.push({
+        kind: "add",
+        path: newPath,
+        lines: body.map(line => line.text),
+        noNewline: body.at(-1)?.noNewline,
+      });
     } else if (oldPath && !newPath) {
-      ops.push({ kind: "delete", path: oldPath });
+      const body = hunks.flatMap(hunk => hunk.lines);
+      if (body.some(line => line.kind !== "remove"))
+        throw new Error("A deleted file diff must contain only deletions.");
+      const expectedText = body.map(line => line.text + (line.noNewline ? "" : "\n")).join("");
+      ops.push({ kind: "delete", path: oldPath, expectedText });
     } else if (oldPath && newPath) {
       ops.push({
         kind: "update",
@@ -330,6 +313,7 @@ function applyHunksToContent(
     ? []
     : (hadTrailingNewline ? normalized.slice(0, -1).split("\n") : normalized.split("\n"));
 
+  let finalNewline = hadTrailingNewline;
   let searchStart = 0;
   for (let hunkIdx = 0; hunkIdx < hunks.length; hunkIdx++) {
     const hunk = hunks[hunkIdx]!;
@@ -342,6 +326,7 @@ function applyHunksToContent(
 
     if (expectedOld.length === 0) {
       const insertAt = hunk.endOfFile ? lines.length : Math.min(searchStart, lines.length);
+      if (insertAt === lines.length) finalNewline = !hunk.lines.at(-1)?.noNewline;
       lines.splice(insertAt, 0, ...replacement);
       searchStart = insertAt + replacement.length;
       continue;
@@ -356,12 +341,16 @@ function applyHunksToContent(
       filePath,
       hunkIdx + 1,
     );
+    if (matchAt + expectedOld.length === lines.length && /^@@\s+-\d/.test(hunk.header)) {
+      const lastOutput = hunk.lines.filter(line => line.kind !== "remove").at(-1);
+      finalNewline = !lastOutput?.noNewline;
+    }
     lines.splice(matchAt, expectedOld.length, ...replacement);
     searchStart = matchAt + replacement.length;
   }
 
   let result = lines.join("\n");
-  if (lines.length > 0 && (hadTrailingNewline || result.length > 0)) {
+  if (lines.length > 0 && finalNewline) {
     result += "\n";
   }
   return useCrlf ? result.replace(/\n/g, "\r\n") : result;
@@ -431,11 +420,11 @@ function sliceMatches(
   return true;
 }
 
-/** Atomically apply multi-file Codex or unified diff patches with rollback safety. */
+/** Apply preflighted Codex or unified diff patches with guarded rollback on failure. */
 export class ApplyPatchTool implements CoBunTool<ApplyPatchInput, ApplyPatchResultData> {
   name = "apply_patch";
   description =
-    "Atomically apply a multi-file patch (Codex *** Begin Patch format or unified diff) inside the workspace. All hunks and path boundaries are validated before writing, with transactional rollback on errors.";
+    "Apply a multi-file patch (Codex *** Begin Patch format or unified diff) inside the workspace. All hunks and path boundaries are validated before writing, with guarded rollback and per-file conflict reporting on errors.";
   inputSchema = ApplyPatchInputSchema;
   risk = "write" as const;
   execution = {
@@ -445,6 +434,24 @@ export class ApplyPatchTool implements CoBunTool<ApplyPatchInput, ApplyPatchResu
     concurrency: "exclusive" as const,
     cancellation: "boundary" as const,
   };
+
+  recoveryIdentity(input: ApplyPatchInput, workspaceRoot: string) {
+    try {
+      return parsePatchOperations(input.patch).map(op => ({
+        ...op,
+        path: recoveryFilePath(workspaceRoot, op.path),
+        ...(op.kind === "update" && op.moveTo
+          ? {
+            moveTo: recoveryFilePath(workspaceRoot, op.moveTo),
+            moveRequested: op.moveTo !== op.path,
+          }
+          : {}),
+      }));
+    } catch {
+      // Malformed proposals can still have an interrupted pre-tool hook.
+      return input;
+    }
+  }
 
   async execute(
     input: ApplyPatchInput,
@@ -456,9 +463,18 @@ export class ApplyPatchTool implements CoBunTool<ApplyPatchInput, ApplyPatchResu
         return { ok: false, error: "Patch contains no file operations." };
       }
 
-      const allowOutsideWorkspace = hasFullHostAccess(ctx);
-      const actions: PlannedAction[] = [];
+      const actions: PatchChange[] = [];
       const seenPaths = new Set<string>();
+      const targetFor = (path: string) => {
+        const target = readPatchTarget(ctx, path);
+        ctx.fileVersions?.assertCurrent(target.location, target.before?.text, path);
+        if (seenPaths.has(target.location))
+          throw new Error(
+            `Duplicate patch operation for "${path}". Combine hunks under one section.`,
+          );
+        seenPaths.add(target.location);
+        return target;
+      };
       let filesAdded = 0;
       let filesUpdated = 0;
       let filesDeleted = 0;
@@ -466,155 +482,65 @@ export class ApplyPatchTool implements CoBunTool<ApplyPatchInput, ApplyPatchResu
       let hunksApplied = 0;
 
       for (const op of ops) {
-        const sourceResolved = resolveToolPath(ctx, op.path);
-        if (seenPaths.has(sourceResolved)) {
-          return {
-            ok: false,
-            error: `Duplicate patch operation for "${op.path}". Combine hunks under one section.`,
-          };
-        }
-        seenPaths.add(sourceResolved);
-
+        const target = targetFor(op.path);
         if (op.kind === "add") {
-          const existing = readBoundedRegularFile(sourceResolved, MAX_TOOL_FILE_BYTES);
-          if (existing !== undefined || existsSync(sourceResolved)) {
-            return { ok: false, error: `Cannot add file because it already exists: ${op.path}` };
-          }
-          const content = op.lines.length > 0 ? `${op.lines.join("\n")}\n` : "";
+          if (target.before)
+            throw new Error(`Cannot add file because it already exists: ${op.path}`);
+          const text = op.lines.length ? op.lines.join("\n") + (op.noNewline ? "" : "\n") : "";
           actions.push({
-            kind: "write",
-            requestedPath: op.path,
-            resolvedPath: sourceResolved,
-            content,
-            expectedCurrentContent: null,
-            existed: false,
-            originalContent: undefined,
+            ...target,
+            after: { text, mode: process.platform === "win32" ? 0o666 : 0o600 },
           });
           filesAdded++;
           continue;
         }
-
-        const originalContent = readBoundedRegularFile(sourceResolved, MAX_TOOL_FILE_BYTES);
-        if (originalContent === undefined) {
-          return { ok: false, error: `File not found: ${op.path}` };
-        }
-
+        if (!target.before) throw new Error(`File not found: ${op.path}`);
         if (op.kind === "delete") {
-          actions.push({
-            kind: "delete",
-            requestedPath: op.path,
-            resolvedPath: sourceResolved,
-            originalContent,
-          });
+          ctx.fileVersions?.assertComplete(target.location, op.path);
+          if (
+            op.expectedText !== undefined
+            && target.before.text.replaceAll("\r\n", "\n") !== op.expectedText
+          )
+            throw new Error(`The deletion diff no longer matches ${op.path}.`);
+          actions.push({ ...target, after: null });
           filesDeleted++;
           continue;
         }
-
-        const nextContent = op.hunks.length > 0
-          ? applyHunksToContent(originalContent, op.hunks, op.path)
-          : originalContent;
+        const text = op.hunks.length
+          ? applyHunksToContent(target.before.text, op.hunks, op.path)
+          : target.before.text;
+        const after = { text, mode: target.before.mode };
         hunksApplied += op.hunks.length;
-
         if (op.moveTo && op.moveTo !== op.path) {
-          const destResolved = resolveToolPath(ctx, op.moveTo);
-          if (seenPaths.has(destResolved)) {
-            return {
-              ok: false,
-              error: `Destination path collides with another patch entry: ${op.moveTo}`,
-            };
-          }
-          seenPaths.add(destResolved);
-          const existingDest = readBoundedRegularFile(destResolved, MAX_TOOL_FILE_BYTES);
-          if (existingDest !== undefined || existsSync(destResolved)) {
-            return {
-              ok: false,
-              error:
-                `Cannot move "${op.path}" to "${op.moveTo}" because destination already exists.`,
-            };
-          }
-          actions.push({
-            kind: "write",
-            requestedPath: op.moveTo,
-            resolvedPath: destResolved,
-            content: nextContent,
-            expectedCurrentContent: null,
-            existed: false,
-            originalContent: undefined,
-          });
-          actions.push({
-            kind: "delete",
-            requestedPath: op.path,
-            resolvedPath: sourceResolved,
-            originalContent,
-          });
+          const destination = targetFor(op.moveTo);
+          if (destination.before) throw new Error(`Move destination already exists: ${op.moveTo}`);
+          actions.push({ ...destination, after }, { ...target, after: null });
           filesMoved++;
         } else {
-          actions.push({
-            kind: "write",
-            requestedPath: op.path,
-            resolvedPath: sourceResolved,
-            content: nextContent,
-            expectedCurrentContent: originalContent,
-            existed: true,
-            originalContent,
-          });
+          actions.push({ ...target, after });
           filesUpdated++;
         }
       }
 
-      const applied: PlannedAction[] = [];
-      try {
-        for (const action of actions) {
-          if (action.kind === "write") {
-            atomicWriteToolFile(
-              ctx.cwd,
-              action.requestedPath,
-              action.content,
-              action.expectedCurrentContent,
-              { allowOutsideWorkspace },
-            );
-          } else {
-            unlinkSync(action.resolvedPath);
-          }
-          applied.push(action);
-        }
-      } catch (commitError: unknown) {
-        for (let i = applied.length - 1; i >= 0; i--) {
-          const item = applied[i]!;
-          try {
-            if (item.kind === "delete") {
-              mkdirSync(dirname(item.resolvedPath), { recursive: true });
-              atomicWriteToolFile(
-                ctx.cwd,
-                item.requestedPath,
-                item.originalContent,
-                null,
-                { allowOutsideWorkspace },
-              );
-            } else if (item.existed && item.originalContent !== undefined) {
-              atomicWriteToolFile(
-                ctx.cwd,
-                item.requestedPath,
-                item.originalContent,
-                undefined,
-                { allowOutsideWorkspace },
-              );
-            } else if (existsSync(item.resolvedPath)) {
-              unlinkSync(item.resolvedPath);
-            }
-          } catch {
-            // Best-effort rollback for prior committed entries.
-          }
-        }
-        return {
-          ok: false,
-          error: commitError instanceof Error ? commitError.message : String(commitError),
-        };
-      }
+      const failure = await commitPatch(ctx, actions);
+      if (failure) return { ok: false, error: failure.message, failure };
 
-      const summaryPaths = extractApplyPatchPaths(input.patch);
+      for (const action of actions) {
+        ctx.fileVersions?.observe(action.location, action.after?.text);
+      }
+      const summaryPaths = patchOperationPaths(ops);
       return {
         ok: true,
+        metadata: {
+          patchOriginals: actions.flatMap(action =>
+            action.before
+              ? [{
+                path: action.path,
+                beforeHash: createHash("sha256").update(action.before.text).digest("hex"),
+              }]
+              : []
+          ),
+        },
         data: {
           filesAdded,
           filesUpdated,

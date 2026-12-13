@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -65,7 +65,8 @@ describe("WriteFileTool", () => {
 
   it("atomically replaces a file when the expected hash matches", async () => {
     const target = join(cwd, "guarded.txt");
-    writeFileSync(target, "current", "utf8");
+    writeFileSync(target, "current", { mode: 0o751 });
+    const mode = statSync(target).mode & 0o777;
     const expectedHash = createHash("sha256").update("current").digest("hex");
 
     const result = await tool.execute(
@@ -80,6 +81,7 @@ describe("WriteFileTool", () => {
 
     expect(result).toMatchObject({ ok: true });
     expect(readFileSync(target, "utf8")).toBe("replacement");
+    expect(statSync(target).mode & 0o777).toBe(mode);
   });
 
   it("writes outside the workspace only with unrestricted Full Access", async () => {

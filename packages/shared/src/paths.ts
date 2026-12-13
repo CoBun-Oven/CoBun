@@ -17,6 +17,7 @@ export function checkWorkspaceBoundary(
 export function resolveSafePath(
   workspaceRoot: string,
   relativeOrAbsolutePath: string,
+  representation: "lexical" | "physical" = "lexical",
 ): string {
   const resolvedPath = isAbsolute(relativeOrAbsolutePath)
     ? resolve(relativeOrAbsolutePath)
@@ -31,14 +32,14 @@ export function resolveSafePath(
 
   const resolvedRoot = resolve(workspaceRoot);
   const canonicalRoot = canonicalizeExistingPath(resolvedRoot);
-  const canonicalAncestor = canonicalizeNearestExistingPath(resolvedPath);
-  if (!isSameOrDescendant(canonicalRoot, canonicalAncestor)) {
+  const physicalPath = canonicalizeNearestExistingPath(resolvedPath);
+  if (!isSameOrDescendant(canonicalRoot, physicalPath)) {
     throw new Error(
       `Path validation failed: "${relativeOrAbsolutePath}" resolves through a symbolic link or junction outside workspace boundary "${workspaceRoot}"`,
     );
   }
 
-  return normalizePath(resolvedPath);
+  return (representation === "physical" ? physicalPath : resolvedPath).split(sep).join("/");
 }
 
 function canonicalizeExistingPath(filePath: string): string {
@@ -54,7 +55,7 @@ function canonicalizeNearestExistingPath(filePath: string): string {
   let current = filePath;
   while (true) {
     try {
-      return realpathSync.native(current);
+      return resolve(realpathSync.native(current), relative(current, filePath));
     } catch (error: unknown) {
       const code = typeof error === "object" && error !== null && "code" in error
         ? String(error.code)

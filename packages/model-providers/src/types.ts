@@ -4,7 +4,7 @@ export type CoBunRole = "system" | "user" | "assistant" | "tool";
 
 export type ModelApiFormat = "chat-completions" | "responses" | "anthropic";
 export type ProviderApiFormat = "auto" | ModelApiFormat;
-export type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type ToolChoice = "none" | "auto" | "required" | { type: "tool"; name: string };
 
 /** Functional model family used to prevent incompatible API routing. */
@@ -29,6 +29,8 @@ export interface CoBunToolResult {
   name: string;
   content: string;
   isError?: boolean;
+  /** Durable state of a tool exchange interrupted before its final result was committed. */
+  recovery?: "not_started" | "execution_unknown" | "returned_success" | "returned_error";
 }
 
 export interface CoBunMessage {
@@ -49,7 +51,9 @@ export type CoBunContentBlock =
   }
   | { type: "tool_call"; toolCall: CoBunToolCall }
   | { type: "tool_result"; toolResult: CoBunToolResult }
-  | { type: "thinking"; text: string; signature?: string };
+  | { type: "thinking"; text: string; signature?: string }
+  /** Opaque Anthropic reasoning kept solely for request replay. */
+  | { type: "redacted_thinking"; data: string };
 
 export interface ModelCapabilities {
   streaming: boolean;
@@ -63,6 +67,8 @@ export interface ModelCapabilities {
   maxImageBytes?: number;
   promptCaching: boolean;
   maxContextTokens?: number;
+  maxInputTokens?: number;
+  webSearch?: boolean;
   maxOutputTokens?: number;
   kind?: ModelKind;
   inputModalities?: string[];
@@ -92,6 +98,8 @@ export interface ProviderRuntimeOptions {
   anthropicDialect?: "deepseek";
   /** Resolve credentials at request time so rotations do not require restart. */
   apiKeyResolver?: () => string | undefined;
+  /** Host-owned session, resolved once per request and never read from profile data. */
+  accessToken?: (signal?: AbortSignal) => Promise<string>;
   extraBody?: Record<string, unknown>;
   capabilities?: Partial<ModelCapabilities>;
   modelCapabilities?: Record<string, Partial<ModelCapabilities>>;
@@ -130,6 +138,8 @@ export interface ModelChatInput {
 }
 
 export interface TokenUsage {
+  /** Only a lower bound was reported for this request. */
+  incomplete?: true;
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
@@ -137,6 +147,11 @@ export interface TokenUsage {
   cacheMissTokens?: number;
   cacheWriteTokens?: number;
   reasoningTokens?: number;
+}
+
+/** Durable evidence of a Claude conversation prefix previously rejected by the API. */
+export interface ClaudeThinkingPrefixRecovery {
+  blockFingerprint: string;
 }
 
 export type ModelEvent =
@@ -151,13 +166,21 @@ export type ModelEvent =
     endpointKind?: "official" | "gateway";
     attempt?: number;
     apiFormatFallback?: { from: ModelApiFormat; status: number };
+    anthropicPrefixRecovery?: ClaudeThinkingPrefixRecovery;
   }
-  | { type: "text_delta"; text: string }
-  | { type: "thinking_delta"; text: string; signature?: string }
-  | { type: "tool_call"; toolCall: CoBunToolCall }
-  | { type: "usage"; usage: TokenUsage }
+  | { type: "text_delta"; text: string; blockIndex?: number }
+  | { type: "thinking_delta"; text: string; signature?: string; blockIndex?: number }
+  | { type: "tool_call"; toolCall: CoBunToolCall; blockIndex?: number }
+  | { type: "redacted_thinking"; data: string; blockIndex: number }
+  /** Final identifies the adapter's last receipt. Legacy progress events are cumulative. */
+  | { type: "usage"; usage: TokenUsage; final?: true }
   | { type: "done" }
   | { type: "error"; error: unknown };
+
+export interface ModelEmbeddingOptions {
+  model?: string;
+  abortSignal?: AbortSignal;
+}
 
 export interface ModelProvider {
   id: string;
@@ -170,6 +193,7 @@ export interface ModelProvider {
     | "ollama";
   capabilities: ModelCapabilities;
   initialize?(): Promise<void>;
+  /** Emit done for a completed response. An iterator ending without it signals interrupted delivery. */
   chat(input: ModelChatInput): AsyncIterable<ModelEvent>;
   countTokens?(input: ModelChatInput): Promise<number>;
   /** Local image context projection; provider receipts remain authoritative for billing. */
@@ -177,7 +201,7 @@ export interface ModelProvider {
     image: Extract<CoBunContentBlock, { type: "image" }>,
     model: string,
   ): number;
-  embed?(texts: string[], options?: { model?: string }): Promise<number[][]>;
+  embed?(texts: string[], options?: ModelEmbeddingOptions): Promise<number[][]>;
   complete?(
     prompt: string,
     options?: {

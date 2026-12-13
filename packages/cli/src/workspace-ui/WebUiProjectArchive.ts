@@ -28,7 +28,8 @@ export function renderArchivedChatsSettings(
   const restoreChatLabel = list?.dataset?.restoreChat || list?.dataset?.restoreShort
     || options.fallbackRestore;
   const deleteChatLabel = list?.dataset?.deleteChat || "Delete chat";
-  const chatOnly = document.body.dataset.chatOnly === "true";
+  const chatOnly = document.body.dataset.chatOnly === "true"
+    || document.body.dataset.mode === "chat";
   const currentProjectArchived = Boolean(
     document.getElementById("appShell")?.classList.contains("project-is-archived"),
   );
@@ -62,7 +63,7 @@ export function renderArchivedChatsSettings(
       const projectTag = document.createElement("span");
       projectTag.className = "archive-row-project";
       projectTag.textContent = options.projectTitle;
-      if (workspacePath) projectTag.dataset.pathTip = workspacePath;
+      if (workspacePath) projectTag.setAttribute("aria-description", workspacePath);
       inline.append(projectTag);
     }
     lead.append(inline);
@@ -103,7 +104,7 @@ export function renderArchivedChatsSettings(
     const title = document.createElement("strong");
     title.className = "archive-project-name";
     title.textContent = options.projectTitle;
-    if (workspacePath) title.dataset.pathTip = workspacePath;
+    if (workspacePath) title.setAttribute("aria-description", workspacePath);
     head.append(title);
     const items = document.createElement("div");
     items.className = "archive-group-items";
@@ -165,47 +166,6 @@ export function bindProjectArchive(
   let entries: Array<Project & { available?: boolean }> = [];
   let currentId = "";
 
-  // Single-line Warm Porcelain frosted path tooltip mounted on document.body (avoids nested backdrop-filter).
-  const pathTip = document.createElement("div");
-  pathTip.className = "archive-path-tooltip";
-  pathTip.id = "archivePathTooltip";
-  pathTip.setAttribute("role", "tooltip");
-  pathTip.hidden = true;
-  document.body.append(pathTip);
-  let activeTipTarget: HTMLElement | null = null;
-  const hidePathTip = () => {
-    activeTipTarget = null;
-    pathTip.hidden = true;
-  };
-  const showPathTip = (target: HTMLElement) => {
-    const text = (target.dataset.pathTip || "").trim();
-    if (!text) return hidePathTip();
-    activeTipTarget = target;
-    pathTip.textContent = text;
-    pathTip.hidden = false;
-    const rect = target.getBoundingClientRect();
-    const tipRect = pathTip.getBoundingClientRect();
-    const left = Math.max(12, Math.min(rect.left, window.innerWidth - tipRect.width - 12));
-    const placeAbove = rect.top - tipRect.height - 8 >= 12;
-    const top = placeAbove ? rect.top - 7 : rect.bottom + 7;
-    pathTip.classList.toggle("is-below", !placeAbove);
-    pathTip.style.left = Math.round(left) + "px";
-    pathTip.style.top = Math.round(top) + "px";
-  };
-  list.addEventListener("pointerover", (event) => {
-    if ((event as PointerEvent).pointerType === "touch") return;
-    const target = (event.target as Element | null)?.closest<HTMLElement>("[data-path-tip]");
-    if (target) showPathTip(target);
-    else hidePathTip();
-  });
-  list.addEventListener("pointerout", (event) => {
-    if (!activeTipTarget) return;
-    const related = (event as PointerEvent).relatedTarget as Element | null;
-    if (related?.closest?.("[data-path-tip]") === activeTipTarget) return;
-    hidePathTip();
-  });
-  list.addEventListener("scroll", hidePathTip, { passive: true, capture: true });
-
   // Two-click in-place crimson confirmation on trash buttons (zero modal).
   let armedDeleteBtn: HTMLButtonElement | null = null;
   let armedDeleteTimer: ReturnType<typeof setTimeout> | undefined;
@@ -248,13 +208,11 @@ export function bindProjectArchive(
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
-      hidePathTip();
       disarmDelete();
     }
   });
 
   async function mutate(action: ArchiveAction, id: string, sessionId?: string) {
-    hidePathTip();
     disarmDelete();
     const chatPath = decodeURIComponent(document.body?.dataset?.chatPath || "");
     const nextProject = (action === "archive" || action === "delete") && id === currentId
@@ -324,12 +282,10 @@ export function bindProjectArchive(
     if (!sessionId) return;
     if (button.dataset.archiveAction === "delete-session") {
       if (!armOrConfirmDelete(button)) return;
-      hidePathTip();
       void ui.deleteSession?.(sessionId);
       return;
     }
     disarmDelete();
-    hidePathTip();
     void ui.restoreSession?.(sessionId);
   });
   rows.addEventListener("click", event => {
@@ -382,7 +338,8 @@ export function bindProjectArchive(
       );
       landing.hidden = !current?.archivedAt;
       get("appShell").classList.toggle("project-is-archived", !landing.hidden);
-      const chatOnly = document.body.dataset.chatOnly === "true";
+      const chatOnly = document.body.dataset.chatOnly === "true"
+        || document.body.dataset.mode === "chat";
       const archived = entries.filter(p => p.archivedAt);
       const activeWithChats = entries.filter(
         p =>
@@ -417,7 +374,6 @@ export function bindProjectArchive(
       ]);
       if (next === signature) return;
       signature = next;
-      hidePathTip();
       disarmDelete();
       const activeEl = document.activeElement as HTMLElement | null;
       const focusKey = activeEl?.dataset.sessionId
@@ -458,7 +414,7 @@ export function bindProjectArchive(
           const projectTag = document.createElement("span");
           projectTag.className = "archive-row-project";
           projectTag.textContent = project.name;
-          projectTag.dataset.pathTip = project.path;
+          projectTag.setAttribute("aria-description", project.path);
           inline.append(projectTag);
         }
         itemLead.append(inline);
@@ -504,7 +460,7 @@ export function bindProjectArchive(
         const name = document.createElement("strong");
         name.className = "archive-project-name";
         name.textContent = project.name;
-        name.dataset.pathTip = project.path;
+        name.setAttribute("aria-description", project.path);
         lead.append(name);
         const actions = document.createElement("span");
         actions.className = "archive-row-actions";
@@ -556,7 +512,7 @@ export function bindProjectArchive(
           const title = document.createElement("strong");
           title.className = "archive-project-name";
           title.textContent = project.name;
-          title.dataset.pathTip = project.path;
+          title.setAttribute("aria-description", project.path);
           head.append(title);
           const items = document.createElement("div");
           items.className = "archive-group-items";

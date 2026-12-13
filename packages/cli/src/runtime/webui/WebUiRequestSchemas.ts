@@ -1,3 +1,6 @@
+import { STANDALONE_TASKS_ID } from "../ChatWorkspace.js";
+import { effortSchema } from "../CatalogEfforts.js";
+import { TurnIdSchema } from "@cobun-oven/session";
 import { UiLayoutPatchFieldsSchema } from "../UiLayoutState.js";
 import { z } from "zod";
 import { WorkflowStagesSchema } from "../workflows/WorkflowSchema.js";
@@ -6,12 +9,25 @@ import { CapabilityNameSchema } from "../CapabilityScaffolder.js";
 import { MAX_AGENT_MAX_ITERATIONS, CoBunLanguageSchema } from "@cobun-oven/config";
 
 /** Runtime-validated HTTP request contracts shared by every WebUI route. */
-export const WebTurnIdSchema = z
-  .string()
-  .trim()
-  .min(8)
-  .max(100)
-  .regex(/^[a-zA-Z0-9_-]+$/);
+export const WebTurnIdSchema = TurnIdSchema;
+export const TurnQuerySchema = z.object({
+  turnId: TurnIdSchema.optional(),
+  sessionId: z.string().max(1000).optional(),
+}).strict();
+const maintenanceSession = z.string().min(1).max(1000);
+export const MaintenanceSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("refresh-mcp"),
+    sessionId: maintenanceSession,
+    server: z.string().min(1).max(120),
+  }).strict(),
+  z.object({
+    action: z.literal("compact-history"),
+    sessionId: maintenanceSession,
+    revision: z.string().regex(/^[a-f0-9]{64}$/),
+  }).strict(),
+]);
+export type MaintenanceAction = z.infer<typeof MaintenanceSchema>;
 export const AttachmentIdsSchema = z
   .array(WebTurnIdSchema)
   .max(4)
@@ -24,6 +40,9 @@ export const MessagePageQuerySchema = z
     limit: z.coerce.number().int().min(20).max(100).optional(),
   })
   .strict();
+// A UTF-16 code unit can occupy six JSON bytes, plus session, attachment and request IDs.
+export const WEB_PROMPT_BODY_LIMIT_BYTES = 610_000;
+
 export const ChatRequestSchema = z
   .object({
     prompt: z.string().trim().min(1).max(100_000),
@@ -37,39 +56,55 @@ export const InputQueueIdSchema = z
   .trim()
   .regex(/^input_[a-zA-Z0-9_-]+$/)
   .max(200);
+const queueSession = z.object({ sessionId: z.string().min(1).max(1000).optional() });
 export const InputQueueActionSchema = z
   .discriminatedUnion("action", [
-    z
-      .object({
+    queueSession
+      .extend({
         action: z.literal("enqueue"),
-        sessionId: z.string().min(1).max(1000).optional(),
+        requestId: WebTurnIdSchema.optional(),
         prompt: z.string().trim().min(1).max(100_000),
         mode: z.enum(["follow_up", "steer"]).prefault("follow_up"),
         attachmentIds: AttachmentIdsSchema.optional(),
       })
       .strict(),
-    z
-      .object({
+    queueSession
+      .extend({
+        action: z.literal("settle"),
+        requestId: WebTurnIdSchema,
+        prompt: z.string().trim().min(1).max(100_000),
+        mode: z.enum(["follow_up", "steer"]).prefault("follow_up"),
+        attachmentIds: AttachmentIdsSchema.optional(),
+      })
+      .strict(),
+    queueSession.extend({
+      action: z.literal("read"),
+      sessionId: z.string().min(1).max(1000),
+      inputId: InputQueueIdSchema,
+    }).strict(),
+    queueSession
+      .extend({
         action: z.literal("update"),
+        expectedTextRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
         inputId: InputQueueIdSchema,
         prompt: z.string().trim().min(1).max(100_000).optional(),
         mode: z.enum(["follow_up", "steer"]).optional(),
       })
       .strict(),
-    z
-      .object({
+    queueSession
+      .extend({
         action: z.literal("move"),
         inputId: InputQueueIdSchema,
         direction: z.enum(["up", "down"]),
       })
       .strict(),
-    z
-      .object({
+    queueSession
+      .extend({
         action: z.literal("remove"),
         inputId: InputQueueIdSchema,
       })
       .strict(),
-    z.object({ action: z.literal("clear") }).strict(),
+    queueSession.extend({ action: z.literal("clear") }).strict(),
   ])
   .superRefine((action, context) => {
     if (
@@ -83,8 +118,13 @@ export const InputQueueActionSchema = z
       });
     }
   });
+export const BackgroundActionSchema = z.strictObject({
+  sessionId: z.string().min(1).max(1000),
+  action: z.enum(["inspect", "stop"]),
+  taskId: z.string().regex(/^bg_[a-f0-9]{16}$/),
+});
 export const CancelRequestSchema = z
-  .object({ turnId: WebTurnIdSchema.nullish() })
+  .object({ turnId: WebTurnIdSchema.nullish(), sessionId: TurnQuerySchema.shape.sessionId })
   .strict();
 export const ApprovalDecisionSchema = z
   .object({
@@ -96,7 +136,12 @@ export const SettingsPatchSchema = z
   .object({
     language: CoBunLanguageSchema.optional(),
     provider: z.string().trim().min(1).max(256).optional(),
-    model: z.string().trim().min(1).max(200).optional(),
+    model: z.string().trim().min(1).max(1024).optional(),
+    reasoning: z.object({
+      effort: z.union([effortSchema, z.literal("auto")]),
+      provider: z.string().min(1).max(256),
+      model: z.string().min(1).max(1024),
+    }).strict().optional(),
     agentProfile: z
       .string()
       .trim()
@@ -126,6 +171,8 @@ export const SettingsPatchSchema = z
   })
   .strict()
   .superRefine((patch, context) => {
+    if (patch.reasoning && Object.keys(patch).length !== 1)
+      context.addIssue({ code: "custom", message: "Change effort separately." });
     if (patch.permissionMode === "auto" && patch.fullAccessConfirmed !== true) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -221,6 +268,11 @@ export const ProjectActionSchema = z.discriminatedUnion("action", [
         .max(200)
         .regex(/^[a-zA-Z0-9_-]+$/)
         .optional(),
+      newSession: z.literal(true).optional(),
+      move: z.object({
+        sessionId: z.string().max(200).regex(/^[a-zA-Z0-9_-]+$/),
+        draft: z.string().max(100000).default(""),
+      }).strict().optional(),
       layout: UiLayoutPatchFieldsSchema.optional(),
     })
     .strict(),
@@ -238,6 +290,12 @@ export const ProjectActionSchema = z.discriminatedUnion("action", [
         .regex(/^[a-zA-Z0-9_-]+$/),
     })
     .strict(),
+  z.object({
+    action: z.literal("rename-chat"),
+    projectId: z.literal(STANDALONE_TASKS_ID),
+    sessionId: z.string().trim().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/),
+    title: z.string().trim().min(1).max(120),
+  }).strict(),
   z
     .object({
       action: z.enum(["restore-chat", "unpin-chat", "delete-chat"]),
@@ -300,10 +358,28 @@ export const AgentActionSchema = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
-export const TaskActionSchema = z
-  .object({
-    action: z.enum(["plan", "parallel-improve"]),
+const recoveryVersion = z.string().regex(/^[0-9a-f]{64}$/);
+const taskSession = z.string().min(1).max(1000);
+export const TaskActionSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.enum(["plan", "parallel-improve", "parallel-staged"]),
+    sessionId: taskSession.optional(),
     turnId: WebTurnIdSchema.optional(),
-  })
-  .strict();
+  }),
+  z.strictObject({
+    action: z.literal("resume-agent"),
+    agentId: WebAgentIdSchema,
+    runId: WebAgentRunIdSchema,
+    sessionId: taskSession,
+    turnId: WebTurnIdSchema,
+    revision: recoveryVersion,
+  }),
+  z.strictObject({
+    action: z.literal("resume-run"),
+    revision: recoveryVersion.optional(),
+    sessionId: taskSession,
+    turnId: WebTurnIdSchema,
+    runId: WebAgentRunIdSchema,
+  }),
+]);
 export const CompletionQuerySchema = z.string().trim().max(200);

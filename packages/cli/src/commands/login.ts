@@ -1,17 +1,28 @@
 import {
+  endpointCredentialSlot,
   resolveCredentialSlot,
   saveProviderProfile,
 } from "../runtime/providers/ProviderProfileWrite.js";
+import { applyWebUiProviderAuthAction } from "../runtime/providers/ProviderAuthService.js";
+import { ProviderSession } from "../runtime/oauth/ProviderSession.js";
+import { ChatGPTOAuth } from "../runtime/providers/ChatGPTOAuth.js";
+import {
+  ManualModelIdSchema,
+  ProviderAuthActionSchema,
+} from "../workspace-protocol/ProviderAuth.js";
 import readline from "readline";
 import { StringDecoder } from "node:string_decoder";
 import picocolors from "picocolors";
 import {
+  ConfigLoader,
   CredentialsManager,
+  HEARTH_CREDENTIAL_SLOT,
   ProviderProfileSchema,
   ProviderProfileStore,
   type ProviderProfile,
 } from "@cobun-oven/config";
 import { redactSecrets } from "@cobun-oven/shared";
+import { vertexOpenAIBase } from "@cobun-oven/model-providers";
 import { discoverProviderModels, normalizeProviderBaseUrl } from "../runtime/ModelDiscovery.js";
 
 import {
@@ -86,7 +97,7 @@ function askSecret(query: string): Promise<string> {
           case "\u0004":
             cleanup();
             stdout.write("\n");
-            resolve(input.trim());
+            resolve(input);
             return;
           case "\u0003":
             cleanup();
@@ -131,7 +142,9 @@ function printProfiles(
     const credential = profile.config.apiKeyEnv
       ? credentials.hasSecret(profile.config.apiKeyEnv)
       : false;
-    const credentialStatus = profile.config.type === "ollama"
+    const credentialStatus = profile.config.oauth
+      ? picocolors.cyan("OAuth")
+      : profile.config.type === "ollama"
       ? picocolors.cyan("local · no credential")
       : credential
       ? picocolors.green("credential saved")
@@ -156,6 +169,10 @@ async function configureProvider(
   credentials: CredentialsManager,
 ): Promise<void> {
   const existing = store.get(template.id);
+  if (template.id === "chatgpt" || existing?.config.oauth)
+    throw Error("Use cobun login --service chatgpt for OAuth.");
+  if (existing?.config.apiKeyEnv === HEARTH_CREDENTIAL_SLOT)
+    throw new Error("Use cobun login --service hearth to update this account.");
   const requestedName = options.name
     || (await askQuestion(
       `Profile name [${existing?.name || template.name}]: `,
@@ -172,7 +189,7 @@ async function configureProvider(
   const baseUrl = base.toString().replace(/\/$/, "");
   const requiresApiKey = template.requiresApiKey !== false;
   const apiKey = requiresApiKey
-    ? await askSecret("API key (input hidden): ")
+    ? (await askSecret("API key (input hidden): ")).trim()
     : undefined;
   if (requiresApiKey && !apiKey) {
     console.log(picocolors.yellow("⚠ Provider login cancelled."));
@@ -182,26 +199,47 @@ async function configureProvider(
   const sameEndpoint = existing?.config.baseUrl === baseUrl;
   let models = sameEndpoint ? existing?.config.models : undefined;
   let modelCapabilities = sameEndpoint ? existing?.config.modelCapabilities : undefined;
-  if (template.discoverModels || template.type.includes("openai")) {
+  let modelSource: "manual" | undefined;
+  const compatible = template.type === "openai-compatible"
+    || template.type === "anthropic-compatible";
+  if ((template.discoverModels || template.type.includes("openai")) && !vertexOpenAIBase(baseUrl)) {
     console.log(picocolors.cyan("● Scanning the provider model catalog…"));
-    const discovered = await discoverProviderModels({
-      baseUrl,
-      apiKey,
-      ...(template.type === "ollama" ? { providerType: "ollama" } : {}),
-    });
-    models = discovered.models;
-    modelCapabilities = discovered.modelCapabilities;
-    console.log(
-      picocolors.green(
-        `✔ Found ${discovered.models.length} models at ${discovered.modelsEndpoint}`,
-      ),
-    );
+    try {
+      const discovered = await discoverProviderModels({
+        baseUrl,
+        apiKey,
+        providerType: template.type,
+      });
+      models = discovered.models;
+      modelCapabilities = discovered.modelCapabilities;
+      console.log(
+        picocolors.green(`✔ Found ${models.length} models at ${discovered.modelsEndpoint}`),
+      );
+    } catch (error) {
+      if (!compatible) throw error;
+      console.log(
+        picocolors.yellow("⚠ Cannot load chat models. Check the URL and key, or enter a model ID."),
+      );
+      const model = ManualModelIdSchema.safeParse(
+        await askQuestion("Model ID (blank to cancel): "),
+      );
+      if (!model.success || model.data === apiKey) return;
+      models = [model.data];
+      modelSource = "manual";
+      modelCapabilities = undefined;
+    }
   }
 
   const candidateKey = existing?.config.apiKeyEnv || template.envVar;
-  const credentialKey = resolveCredentialSlot(store, template.id, candidateKey);
+  const credentialKey = resolveCredentialSlot(
+    store,
+    template.id,
+    endpointCredentialSlot(template.id, baseUrl, candidateKey, template),
+  );
   const now = new Date().toISOString();
-  const previousConfig = existing?.config.type === template.type ? existing.config : undefined;
+  const previousConfig = sameEndpoint && existing?.config.type === template.type
+    ? existing.config
+    : undefined;
   const profile = ProviderProfileSchema.parse({
     id: template.id,
     name: requestedName,
@@ -214,6 +252,7 @@ async function configureProvider(
       apiKeyEnv: requiresApiKey ? credentialKey : undefined,
       deepSeekApiFormat: template.deepSeekApiFormat ?? previousConfig?.deepSeekApiFormat,
       models,
+      modelSource,
       modelCapabilities,
     },
   });
@@ -255,11 +294,17 @@ async function configureCustomProvider(
   );
 }
 
-function deleteProviderLogin(
+async function deleteProviderLogin(
   providerId: string,
   store: ProviderProfileStore,
   credentials: CredentialsManager,
-): boolean {
+): Promise<boolean> {
+  const oauth = store.get(providerId)?.config.oauth;
+  if (oauth && oauth !== "chatgpt" && providerId === "oauth-" + oauth)
+    await new ProviderSession(oauth).disconnect();
+  if (oauth === "chatgpt" && !await new ChatGPTOAuth().disconnect()) {
+    console.log(picocolors.yellow("⚠ Signed out locally. Remove the grant in ChatGPT settings."));
+  }
   const profile = store.delete(providerId);
   const template = PROVIDER_TEMPLATES.find(
     (candidate) => candidate.id === providerId,
@@ -291,13 +336,48 @@ async function chooseSavedProvider(
 export async function runLogin(options: LoginOptions = {}): Promise<void> {
   const credentials = new CredentialsManager();
   const store = new ProviderProfileStore();
+  const signInChatGPT = async () => {
+    if (options.baseUrl || options.name)
+      throw Error("ChatGPT OAuth uses a fixed service address and name.");
+    console.log(picocolors.cyan("● Continue with ChatGPT in your browser…"));
+    const result = await applyWebUiProviderAuthAction(
+      ConfigLoader.loadSync(process.cwd()),
+      { action: "chatgpt-login" },
+      { store, credentials },
+    );
+    if (!result.ok) throw Error(result.message);
+    if (options.activate !== false) store.setActive("chatgpt");
+    console.log(picocolors.green(`✔ ChatGPT connected · ${result.discoveredModels} models`));
+  };
+  const signInHearth = async () => {
+    if (options.baseUrl || options.name)
+      throw new Error("Hearth uses a fixed service address and account name.");
+    const contact = await askQuestion("Hearth email or phone: ");
+    if (!contact) return;
+    const password = await askSecret("Hearth password (hidden): ");
+    if (!password) return;
+    const action = ProviderAuthActionSchema.safeParse({
+      action: "hearth-login",
+      contact,
+      password,
+      activate: options.activate,
+    });
+    if (!action.success) throw new Error("Check your Hearth email, phone or password.");
+    const result = await applyWebUiProviderAuthAction(
+      ConfigLoader.loadSync(process.cwd()),
+      action.data,
+      { store, credentials },
+    );
+    if (!result.ok) throw new Error(result.message);
+    console.log(picocolors.green(`✔ Signed in to Hearth · ${result.discoveredModels} models`));
+  };
   try {
     if (options.list) {
       printProfiles(store, credentials);
       return;
     }
     if (options.deleteProvider) {
-      const deleted = deleteProviderLogin(
+      const deleted = await deleteProviderLogin(
         options.deleteProvider,
         store,
         credentials,
@@ -313,6 +393,8 @@ export async function runLogin(options: LoginOptions = {}): Promise<void> {
       );
       return;
     }
+    if (options.provider === "chatgpt") return await signInChatGPT();
+    if (options.provider === "hearth") return await signInHearth();
     if (options.provider) {
       const template = PROVIDER_TEMPLATES.find(
         (candidate) => candidate.id === options.provider,
@@ -333,8 +415,10 @@ export async function runLogin(options: LoginOptions = {}): Promise<void> {
     console.log("  4) Add or update another built-in provider");
     console.log("  5) Select the active provider");
     console.log("  6) Delete a saved provider login");
-    console.log("  7) Exit\n");
-    const action = await askQuestion("Choose an action (1-7): ");
+    console.log("  7) Sign in to Hearth\n  8) Continue with ChatGPT (OAuth)\n  9) Exit\n");
+    const action = await askQuestion("Choose an action (1-9): ");
+    if (action === "8") return await signInChatGPT();
+    if (action === "7") return await signInHearth();
     if (action === "1") {
       await configureProvider(
         PROVIDER_TEMPLATES.find((template) => template.id === "ollama")!,
@@ -376,7 +460,7 @@ export async function runLogin(options: LoginOptions = {}): Promise<void> {
         store.list(),
         "Delete provider login: ",
       );
-      if (selected && deleteProviderLogin(selected.id, store, credentials)) {
+      if (selected && await deleteProviderLogin(selected.id, store, credentials)) {
         console.log(
           picocolors.green(`✔ Deleted provider login: ${selected.name}`),
         );

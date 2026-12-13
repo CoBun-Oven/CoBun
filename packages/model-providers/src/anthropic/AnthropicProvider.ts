@@ -11,9 +11,6 @@ export class AnthropicProvider extends AnthropicCompatibleProvider {
     baseUrl = "https://api.anthropic.com",
     options: ProviderRuntimeOptions = {},
   ) {
-    super(apiKey, baseUrl, {
-      apiKeyEnv: "ANTHROPIC_API_KEY",
-      ...options,
-    });
+    super(apiKey, baseUrl, options);
   }
 }

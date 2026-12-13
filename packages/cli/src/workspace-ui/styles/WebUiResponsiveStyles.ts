@@ -160,8 +160,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
     height: 40px;
     margin-inline-start: auto;
   }
-  .sidebar-panel-icon { display: none; }
-  .sidebar-close-icon { display: inline-flex; }
 
   .app-shell.sidebar-open .sidebar {
     transform: translateX(0);

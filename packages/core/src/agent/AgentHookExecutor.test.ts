@@ -7,13 +7,19 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentHookExecutionContext } from "./AgentHookExecutor.js";
 
 await mockModule(import.meta.resolve("./ManagedHookProcess.js"), () => ({
   executeManagedHookProcess: vi.fn(),
 }));
 
-const { ConfigSchema } = await import("@cobun-oven/config");
+await mockModule(import.meta.resolve("@cobun-oven/sandbox"), () => ({
+  sandboxInvocation: (invocation: unknown) => invocation,
+}));
+const { ConfigSchema, hashExtensionDirectory } = await import("@cobun-oven/config");
 const { executeAgentHook } = await import("./AgentHookExecutor.js");
 const { executeManagedHookProcess } = await import("./ManagedHookProcess.js");
 function context(action: "deny" | "ask" | "allow"): AgentHookExecutionContext {
@@ -41,6 +47,24 @@ describe("Agent hook executor", () => {
       expect(executeManagedHookProcess).not.toHaveBeenCalled();
     },
   );
+  it("withdraws a pending hook approval before dispatch even when the host answers late", async () => {
+    const port = context("ask");
+    const controller = new AbortController();
+    port.signal = controller.signal;
+    port.beforeExecute = vi.fn();
+    let approve!: (value: boolean) => void;
+    port.interaction.askApproval = vi.fn(() =>
+      new Promise<boolean>(resolve => {
+        approve = resolve;
+      })
+    );
+    const hook = executeAgentHook(port, "echo hello", {}, 1000);
+    controller.abort();
+    await expect(hook).rejects.toMatchObject({ name: "AbortError" });
+    approve(true);
+    expect(port.beforeExecute).not.toHaveBeenCalled();
+    expect(executeManagedHookProcess).not.toHaveBeenCalled();
+  });
   it("rejects interpolation before policy or process execution", async () => {
     const port = context("allow");
     const policy = vi.spyOn(port.permissionEngine, "evaluate");
@@ -122,4 +146,41 @@ describe("Agent hook executor", () => {
       exitCode: 2,
     });
   });
+});
+
+it("refuses a hook revoked between the prompt and dispatch", async () => {
+  const port = context("ask");
+  port.interaction.askApproval = async () => true;
+  port.beforeExecute = () => {
+    port.permissionEngine.evaluate = () => ({ action: "deny", reason: "revoked" });
+  };
+  const result = await executeAgentHook(port, "echo fixture", {}, 1000);
+  expect(result.ok).toBe(false);
+  expect(executeManagedHookProcess).not.toHaveBeenCalled();
+});
+
+it("checks extension files again after waiting for a hook process slot", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cobun-hook-test-"));
+  try {
+    const file = join(root, "hook.mjs");
+    writeFileSync(file, "// original");
+    const digest = hashExtensionDirectory(root);
+    vi.mocked(executeManagedHookProcess).mockImplementationOnce(
+      async (request: Parameters<typeof executeManagedHookProcess>[0]) => {
+        request.beforeSpawn?.();
+        writeFileSync(file, "// changed");
+        request.beforeSpawn?.();
+        return { stdout: "unexpected", stderr: "", exitCode: 0 };
+      },
+    );
+    const outcome = await executeAgentHook(context("allow"), "node hook.mjs", {}, 5000, true, {
+      id: "com.example.hook",
+      root,
+      integrity: { digest, digestAlgorithm: "sha256-v2" },
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toMatch(/integrity changed/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

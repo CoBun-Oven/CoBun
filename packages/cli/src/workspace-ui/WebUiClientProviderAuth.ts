@@ -2,41 +2,86 @@ import type {
   ProviderAuthAction,
   ProviderAuthPreset,
   ProviderAuthResult,
+  resolveProviderName,
   WebUiProviderProfileSummary,
 } from "../workspace-protocol/ProviderAuth.js";
 
 /** Manage in-app Settings -> Models & Reasoning -> API Keys without exposing plaintext secrets. */
 export function createProviderAuthController(deps: {
-  request: (payload: ProviderAuthAction) => Promise<ProviderAuthResult>;
+  hearthBalance: (revision: string, signal: AbortSignal) => Promise<number | null>;
+  request: (
+    payload: ProviderAuthAction,
+    signal?: AbortSignal,
+    onDeviceCode?: (code: string) => void,
+  ) => Promise<ProviderAuthResult>;
   presets: readonly ProviderAuthPreset[];
+  resolveProviderName: typeof resolveProviderName;
+  activeProvider: () => string | undefined;
   reload: () => Promise<unknown>;
   toast: (message: string, kind?: string) => void;
 }) {
   const section = document.getElementById("providerAuthSection");
   const list = document.getElementById("providerAuthList");
+  const oauthList = document.getElementById("oauthAccountList");
+  const connect = document.querySelector<HTMLButtonElement>("#oauthConnect");
+  const pending = document.getElementById("oauthPending");
+  const oauthPicker = document.querySelector<HTMLDialogElement>("#oauthPicker");
+  const oauthChoices = Array.from(
+    oauthPicker?.querySelectorAll<HTMLButtonElement>("[data-oauth]") ?? [],
+  );
+  const oauthId = (choice: HTMLButtonElement) =>
+    choice.dataset.oauth === "chatgpt" ? "chatgpt" : "oauth-" + choice.dataset.oauth;
+  const oauthLabel = (choice: HTMLButtonElement) =>
+    [choice.closest('[role="group"]')?.getAttribute("aria-label"), choice.textContent]
+      .filter(Boolean).join(" · ");
+  const regionChoices = oauthChoices.filter(choice => choice.closest(".oauth-regions"));
+  let authorization: AbortController | undefined;
+  const accountList = document.getElementById("hearthAccountList");
   const addBtn = document.getElementById("providerAuthAddBtn") as HTMLButtonElement | null;
   const form = document.getElementById("providerAuthForm") as HTMLFormElement | null;
-  const presetSelect = document.getElementById("providerAuthPreset") as HTMLSelectElement | null;
+  const picker = document.getElementById("providerPicker") as HTMLDialogElement | null;
+  const editor = document.getElementById("providerEditor") as HTMLDialogElement | null;
+  const editorTitle = document.getElementById("providerEditorTitle");
+  const backBtn = document.getElementById("providerAuthBack") as HTMLButtonElement | null;
+  const keyLabel = document.getElementById("providerAuthKeyLabel");
+  const builtinChoices = document.getElementById("providerBuiltinChoices");
+  const nameError = document.getElementById("providerNameError");
   const nameField = document.getElementById("providerAuthNameField");
   const nameInput = document.getElementById("providerAuthName") as HTMLInputElement | null;
   const baseUrlInput = document.getElementById("providerAuthBaseUrl") as HTMLInputElement | null;
+  const modelField = document.getElementById("providerAuthModelField");
+  const modelInput = document.getElementById("providerAuthModel") as HTMLInputElement | null;
   const keyField = document.getElementById("providerAuthKeyField");
   const keyInput = document.getElementById("providerAuthKey") as HTMLInputElement | null;
   const keyToggle = document.getElementById("providerAuthKeyToggle") as HTMLButtonElement | null;
   const activateInput = document.getElementById("providerAuthActivate") as HTMLInputElement | null;
   const cancelBtn = document.getElementById("providerAuthCancel") as HTMLButtonElement | null;
   const saveBtn = document.getElementById("providerAuthSave") as HTMLButtonElement | null;
+  const signIn = document.getElementById("hearthSignIn") as HTMLButtonElement | null;
+  const contact = document.getElementById("hearthContact") as HTMLInputElement | null;
+  const password = document.getElementById("hearthPassword") as HTMLInputElement | null;
+  const dialog = document.getElementById("hearthDialog") as HTMLDialogElement | null;
+  const hearthForm = document.getElementById("hearthForm") as HTMLFormElement | null;
+  const hearthActivate = document.getElementById("hearthActivate") as HTMLInputElement | null;
+  const hearthSubmit = document.getElementById("hearthSubmit") as HTMLButtonElement | null;
+  const hearthFeedback = document.getElementById("hearthFeedback");
+  const hearthClose = document.getElementById("hearthClose") as HTMLButtonElement | null;
+  const reveal = document.getElementById("hearthReveal") as HTMLButtonElement | null;
   const feedback = document.getElementById("providerAuthFeedback");
 
-  const defaults = new Map(Array.from(presetSelect?.options ?? [], option =>
-    [
-      option.value,
-      {
-        url: option.dataset.baseUrl ?? "",
-        needsKey: option.dataset.needsKey === "true",
-        custom: option.dataset.custom === "true",
-      },
-    ] as const));
+  const choices = new Map<string, HTMLButtonElement>();
+  for (const button of picker?.querySelectorAll<HTMLButtonElement>("[data-preset]") ?? []) {
+    const id = button.dataset.preset;
+    if (id && deps.presets.some(preset => preset === id)) choices.set(id, button);
+  }
+  const builtins = Array.from(choices, ([id, button]) => ({
+    id,
+    button,
+    name: button.dataset.title,
+  }))
+    .filter(item => !item.id.startsWith("custom-"));
+  let selectedPreset: ProviderAuthPreset | undefined;
+  let opener: HTMLButtonElement | null = null;
 
   const editSvg =
     '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 19.25h7" stroke-opacity="0.46"/><path d="M16.25 4.25a1.85 1.85 0 0 1 2.62 2.62L8.4 17.35l-3.65.9.9-3.65L16.25 4.25Z"/></svg>';
@@ -62,6 +107,8 @@ export function createProviderAuthController(deps: {
     if (armedBtn) {
       armedBtn.classList.remove("is-confirming");
       delete armedBtn.dataset.confirmDelete;
+      if (armedBtn.dataset.signOut)
+        armedBtn.textContent = armedBtn.dataset.signOutLabel ?? text("signOut", "Sign out");
       if (armedBtn.dataset.baseAriaLabel) {
         armedBtn.setAttribute("aria-label", armedBtn.dataset.baseAriaLabel);
       }
@@ -69,77 +116,187 @@ export function createProviderAuthController(deps: {
     }
   };
 
-  const syncPresetFields = (prefillUrl = true, hasExistingKey = false) => {
-    const preset = presetSelect?.value || "deepseek";
-    const spec = defaults.get(preset);
-    if (!spec) return;
-    if (nameField) nameField.hidden = !spec.custom;
-    if (keyField) keyField.hidden = !spec.needsKey;
-    if (prefillUrl && baseUrlInput) baseUrlInput.value = spec.url;
-    if (keyInput) {
-      keyInput.placeholder = hasExistingKey
-        ? text("keyKeep", "Leave blank to keep saved key")
-        : text("keyPlaceholder", "Paste API key");
-    }
+  const bindReveal = (field: HTMLInputElement | null, button: HTMLButtonElement | null) => {
+    const show = (visible: boolean) => {
+      if (!field || !button) return;
+      field.type = visible ? "text" : "password";
+      button.textContent = (visible ? button.dataset.hide : button.dataset.show) ?? "";
+      button.setAttribute(
+        "aria-label",
+        (visible ? button.dataset.hideLabel : button.dataset.showLabel) ?? "",
+      );
+    };
+    button?.addEventListener("click", () => show(field?.type === "password"));
+    return show;
   };
+  const showKey = bindReveal(keyInput, keyToggle);
+  const showPassword = bindReveal(password, reveal);
 
   const closeForm = () => {
-    if (!form) return;
-    form.hidden = true;
+    if (editor?.open) editor.close();
+    if (picker?.open) picker.close();
+    form?.reset();
+    showKey(false);
+    selectedPreset = undefined;
     editingId = "";
-    if (keyInput) {
-      keyInput.value = "";
-      keyInput.type = "password";
-    }
-    keyToggle?.setAttribute("aria-pressed", "false");
     setFeedback();
+    opener?.focus({ preventScroll: true });
+    opener = null;
   };
 
-  const openForm = (existing?: WebUiProviderProfileSummary) => {
-    if (!form || !presetSelect || !baseUrlInput || !nameInput || !keyInput || !activateInput)
-      return;
+  const setHearthFeedback = (message = "") => {
+    if (!hearthFeedback) return;
+    hearthFeedback.textContent = message;
+    hearthFeedback.hidden = !message;
+  };
+
+  const syncHearthSubmit = () => {
+    if (hearthSubmit) hearthSubmit.disabled = busy || !contact?.value.trim() || !password?.value;
+  };
+  hearthForm?.addEventListener("input", () => {
+    setHearthFeedback();
+    syncHearthSubmit();
+  });
+  hearthForm?.addEventListener("change", syncHearthSubmit);
+
+  const closeHearth = () => {
+    if (!dialog?.open) return;
+    hearthForm?.reset();
+    showPassword(false);
+    setHearthFeedback();
+    dialog.close();
+    if (!signIn?.hidden) signIn?.focus({ preventScroll: true });
+  };
+
+  const openHearth = () => {
+    if (busy || !dialog || dialog.open) return;
     disarmDelete();
-    setFeedback();
-    if (existing) {
-      editingId = existing.id;
-      const preset = defaults.has(existing.id)
-        ? existing.id
-        : existing.type === "anthropic-compatible"
-        ? "custom-anthropic"
-        : "custom-openai";
-      presetSelect.value = preset;
-      presetSelect.disabled = true;
-      nameInput.value = existing.name;
-      baseUrlInput.value = existing.baseUrl || defaults.get(preset)?.url || "";
-      keyInput.value = "";
-      activateInput.checked = existing.active || !profiles.some((p) => p.active);
-      syncPresetFields(false, existing.hasKey);
-    } else {
-      editingId = "";
-      presetSelect.disabled = false;
-      presetSelect.value = "deepseek";
-      nameInput.value = "";
-      keyInput.value = "";
-      activateInput.checked = true;
-      syncPresetFields(true, false);
-    }
-    form.hidden = false;
-    (defaults.get(presetSelect.value)?.custom
-      ? nameInput
-      : defaults.get(presetSelect.value)?.needsKey
-      ? keyInput
-      : baseUrlInput)?.focus();
+    showPassword(false);
+    dialog.showModal();
+    syncHearthSubmit();
+    contact?.focus();
+  };
+  signIn?.addEventListener("click", openHearth);
+  // Keep shortcuts and dismissal within the topmost dialog.
+  const bindDialog = (
+    modal: HTMLDialogElement | null,
+    close: HTMLElement | null,
+    dismiss: () => void,
+  ) => {
+    const cancel = () => {
+      if (!busy) dismiss();
+    };
+    close?.addEventListener("click", cancel);
+    modal?.addEventListener("keydown", event => event.stopPropagation());
+    modal?.addEventListener("cancel", event => {
+      event.preventDefault();
+      cancel();
+    });
+    modal?.addEventListener("click", event => {
+      if (event.target === modal) cancel();
+    });
+    document.addEventListener("cobun:surface-change", () => {
+      if (modal?.open) dismiss();
+    });
+  };
+  bindDialog(dialog, hearthClose, closeHearth);
+  bindDialog(oauthPicker, document.getElementById("oauthPickerClose"), () => oauthPicker?.close());
+  bindDialog(picker, document.getElementById("providerPickerClose"), closeForm);
+  bindDialog(editor, cancelBtn, closeForm);
+
+  const syncSave = () => {
+    if (!saveBtn || !nameInput || !baseUrlInput || !keyInput || !keyLabel) return;
+    const existing = profiles.find(item => item.id === editingId);
+    const url = baseUrlInput.value.trim();
+    const keep = existing?.hasKey && existing.baseUrl.replace(/\/$/, "") === url.replace(/\/$/, "");
+    keyInput.required = !keyField?.hidden && !keep;
+    keyLabel.textContent = keep
+      ? text("keyKeep", "API key (leave blank to keep)")
+      : text("keyLabel", "API key");
+    const custom = selectedPreset === "custom-openai" || selectedPreset === "custom-anthropic";
+    const name = selectedPreset && choices.get(selectedPreset)?.dataset.title;
+    keyInput.placeholder = keep ? " " : custom || !name
+      ? text("customKey", "Paste your API key")
+      : text("keyPlaceholder", "Paste your {name} API key").replace("{name}", name);
+    const duplicate = nameInput.required && deps.resolveProviderName(
+      nameInput.value,
+      [...builtins, ...profiles],
+      editingId,
+    ).duplicate;
+    if (nameError) nameError.hidden = !duplicate;
+    nameInput.setAttribute("aria-invalid", String(duplicate));
+    saveBtn.disabled = busy || duplicate || !url || (nameInput.required && !nameInput.value.trim())
+      || (keyInput.required && !keyInput.value.trim());
+  };
+
+  const endpoint = (button: HTMLButtonElement, existing?: WebUiProviderProfileSummary) =>
+    (button.dataset.fixedUrl !== "true" && existing?.baseUrl) || button.dataset.baseUrl || "";
+
+  const openForm = (id: string, existing?: WebUiProviderProfileSummary) => {
+    const spec = choices.get(id);
+    const preset = deps.presets.find(item => item === id);
+    if (
+      busy || !spec || !preset || !editor || !form || !baseUrlInput || !nameInput || !keyInput
+      || !activateInput || !editorTitle || !backBtn || !keyLabel || !nameField || !keyField
+    ) return;
+    disarmDelete();
+    backBtn.hidden = !picker?.open;
+    if (picker?.open) picker.close();
+    editingId = existing?.id ?? "";
+    selectedPreset = preset;
+    const custom = preset === "custom-openai" || preset === "custom-anthropic";
+    const needsKey = spec.dataset.needsKey === "true";
+    const label = spec.dataset.title || id;
+    editorTitle.textContent = existing ? text("edit", "Edit") + " · " + existing.name : label;
+    nameField.hidden = !custom;
+    if (modelField) modelField.hidden = !custom;
+    if (modelInput) modelInput.value = custom ? existing?.manualModelId ?? "" : "";
+    nameInput.required = custom;
+    nameInput.value = custom ? existing?.name ?? "" : "";
+    baseUrlInput.value = endpoint(spec, existing);
+    baseUrlInput.readOnly = spec.dataset.fixedUrl === "true";
+    baseUrlInput.tabIndex = baseUrlInput.readOnly ? -1 : 0;
+    keyField.hidden = !needsKey;
+    keyInput.value = "";
+    syncSave();
+    showKey(false);
+    activateInput.checked = existing ? existing.id === deps.activeProvider() : true;
+    editor.showModal();
+    editor.scrollTop = 0;
+    (custom && !existing ? nameInput : needsKey ? keyInput : baseUrlInput).focus();
   };
 
   const setBusy = (next: boolean) => {
     busy = next;
+    if (connect) connect.disabled = next && !authorization;
     if (addBtn) addBtn.disabled = next;
+    if (signIn) signIn.disabled = next;
+    if (contact) contact.readOnly = next;
+    if (password) password.readOnly = next;
+    if (hearthActivate) hearthActivate.disabled = next;
+    if (hearthClose) hearthClose.disabled = next;
+    if (reveal) reveal.disabled = next;
+    syncHearthSubmit();
+    if (hearthSubmit) {
+      hearthSubmit.textContent = next
+        ? text("signingIn", "Signing in…")
+        : text("signIn", "Sign in");
+    }
     if (saveBtn) {
-      saveBtn.disabled = next;
+      syncSave();
       saveBtn.textContent = next ? text("saving", "Saving…") : text("save", "Save");
     }
     if (cancelBtn) cancelBtn.disabled = next;
-    for (const button of list?.querySelectorAll("button") ?? []) button.disabled = next;
+    if (backBtn) backBtn.disabled = next;
+    if (keyToggle) keyToggle.disabled = next;
+    if (activateInput) activateInput.disabled = next;
+    if (baseUrlInput) baseUrlInput.disabled = next;
+    for (const input of [keyInput, nameInput, modelInput]) {
+      if (input) input.readOnly = next;
+    }
+    for (
+      const button of section?.querySelectorAll<HTMLButtonElement>("[data-provider-action]") ?? []
+    ) button.disabled = next;
   };
 
   const formatHost = (url: string) => {
@@ -150,41 +307,82 @@ export function createProviderAuthController(deps: {
     }
   };
 
+  let stopBalance: (() => void) | undefined;
+  const mountBalance = (row: HTMLElement, revision: string) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "hearthBalance";
+    const refreshLabel = text("refreshBalance", "Refresh Hearth balance");
+    const controller = new AbortController();
+    const currency = { style: "currency", currency: "USD" } as const;
+    const cents = new Intl.NumberFormat("en-US", currency);
+    const precise = new Intl.NumberFormat("en-US", { ...currency, maximumFractionDigits: 6 });
+    const label = document.createElement("span");
+    label.textContent = text("balance", "Balance");
+    const summary = document.createElement("span");
+    const detail = document.createElement("span");
+    summary.className = "balance-summary";
+    detail.className = "balance-precise";
+    button.append(label, " ", summary, detail);
+    const display = (amount: string, exact = amount) => {
+      summary.textContent = amount;
+      detail.textContent = exact;
+      button.setAttribute("aria-label", label.textContent + " " + exact + " · " + refreshLabel);
+    };
+    display("…");
+    row.querySelector(".provider-auth-lead")?.append(button);
+    const refresh = async () => {
+      if (button.hasAttribute("aria-busy") || controller.signal.aborted) return;
+      button.setAttribute("aria-busy", "true");
+      const micros = await deps.hearthBalance(revision, controller.signal).catch(() => null);
+      if (controller.signal.aborted) return;
+      if (micros === null) display("—");
+      else {
+        const dollars = micros / 1e6;
+        const amount = micros > 0 && micros < 5000 ? "<$0.01" : cents.format(dollars);
+        display(amount, precise.format(dollars));
+      }
+      button.removeAttribute("aria-busy");
+    };
+    button.addEventListener("click", refresh);
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void refresh();
+    });
+    observer.observe(button);
+    return () => {
+      observer.disconnect();
+      controller.abort();
+    };
+  };
+
   const render = (items: WebUiProviderProfileSummary[]) => {
-    profiles = Array.isArray(items) ? items : [];
-    if (!list) return;
+    profiles = items.filter(p => p.hasKey || p.savedProfile);
+    // Keep the template available for editing even when it leaves the add dialog.
+    const configured = new Set(profiles.map(item => item.id));
+    builtinChoices?.replaceChildren(
+      ...builtins.filter(item => !configured.has(item.id)).map(item => item.button),
+    );
+    if (editor?.open) syncSave();
+    const account = profiles.find(p => p.hearthAccount);
+    if (signIn) signIn.hidden = Boolean(account?.hasKey);
+    if (!list || !accountList) return;
     disarmDelete();
-    if (profiles.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "provider-auth-empty";
-      empty.textContent = text("empty", "No API keys added yet.");
-      list.replaceChildren(empty);
-      return;
-    }
-    const rows = profiles.map((item) => {
+    const buildRow = (item: WebUiProviderProfileSummary, regions?: HTMLButtonElement[]) => {
       const row = document.createElement("div");
-      row.className = "provider-auth-row" + (item.active ? " is-active" : "");
+      row.className = "provider-auth-row";
       const lead = document.createElement("span");
       lead.className = "provider-auth-lead";
       const title = document.createElement("strong");
-      title.textContent = item.name;
+      const isOAuth = item.keySource === "oauth";
+      const choice = isOAuth && oauthChoices.find(button => oauthId(button) === item.id);
+      title.textContent = regions
+        ? "MiniMax"
+        : choice
+        ? oauthLabel(choice)
+        : item.name;
       lead.append(title);
 
-      const badge = document.createElement("span");
-      badge.className = "provider-auth-badge"
-        + (item.active && item.hasKey ? " is-active" : item.hasKey ? " is-ready" : "");
-      badge.textContent = item.active && item.hasKey
-        ? text("active", "Active")
-        : item.keySource === "keychain"
-        ? text("saved", "Key saved")
-        : item.keySource === "env"
-        ? text("env", "Env")
-        : item.keySource === "local"
-        ? text("local", "Local")
-        : text("missing", "No key");
-      lead.append(badge);
-
-      const host = formatHost(item.baseUrl);
+      const host = !isOAuth && formatHost(item.baseUrl);
       if (host) {
         const meta = document.createElement("span");
         meta.className = "provider-auth-host";
@@ -194,83 +392,237 @@ export function createProviderAuthController(deps: {
 
       const actions = document.createElement("span");
       actions.className = "provider-auth-actions";
-      if (!item.hasKey && !item.savedProfile) {
-        const connectBtn = document.createElement("button");
-        connectBtn.type = "button";
-        connectBtn.className = "provider-auth-use";
-        connectBtn.dataset.providerAction = "edit";
-        connectBtn.dataset.providerId = item.id;
-        connectBtn.textContent = text("connect", "Connect");
-        actions.append(connectBtn);
-      } else {
-        if (!item.active && item.hasKey) {
-          const useBtn = document.createElement("button");
-          useBtn.type = "button";
-          useBtn.className = "provider-auth-use";
-          useBtn.dataset.providerAction = "activate";
-          useBtn.dataset.providerId = item.id;
-          useBtn.textContent = text("use", "Use");
-          actions.append(useBtn);
-        }
+      if (!item.hearthAccount && item.keySource !== "oauth") {
         const editBtn = document.createElement("button");
         editBtn.type = "button";
         editBtn.className = "provider-auth-icon-btn";
         editBtn.dataset.providerAction = "edit";
+        editBtn.setAttribute("aria-haspopup", "dialog");
+        editBtn.setAttribute("aria-controls", "providerEditor");
         editBtn.dataset.providerId = item.id;
         editBtn.setAttribute("aria-label", text("edit", "Edit") + " · " + item.name);
         editBtn.innerHTML = editSvg;
         actions.append(editBtn);
-
-        if (item.savedProfile || item.keySource === "keychain") {
-          const deleteBtn = document.createElement("button");
-          deleteBtn.type = "button";
-          deleteBtn.className = "provider-auth-icon-btn is-delete";
-          deleteBtn.dataset.providerAction = "delete";
-          deleteBtn.dataset.providerId = item.id;
-          deleteBtn.setAttribute("aria-label", text("delete", "Delete") + " · " + item.name);
-          deleteBtn.innerHTML = deleteSvg;
-          actions.append(deleteBtn);
-        }
       }
+      const addDelete = (region?: HTMLButtonElement) => {
+        if (!item.savedProfile && item.keySource !== "keychain") return;
+        const deleteBtn = document.createElement("button");
+        deleteBtn.type = "button";
+        deleteBtn.className = "provider-auth-icon-btn is-delete";
+        deleteBtn.dataset.providerAction = "delete";
+        deleteBtn.dataset.providerId = region ? oauthId(region) : item.id;
+        deleteBtn.setAttribute("aria-label", text("delete", "Delete") + " · " + item.name);
+        if (item.hearthAccount || item.keySource === "oauth") {
+          deleteBtn.dataset.signOut = region
+            ? oauthLabel(region)
+            : item.hearthAccount
+            ? "Hearth"
+            : title.textContent;
+          deleteBtn.className = "provider-auth-signout";
+          deleteBtn.textContent = deleteBtn.dataset.signOutLabel = region
+            ? text("signOutRegion", "Sign out of {region}").replace(
+              "{region}",
+              region.textContent ?? "",
+            )
+            : text("signOut", "Sign out");
+          deleteBtn.setAttribute(
+            "aria-label",
+            deleteBtn.textContent + " · " + deleteBtn.dataset.signOut,
+          );
+        } else deleteBtn.innerHTML = deleteSvg;
+        actions.append(deleteBtn);
+      };
+      if (regions) regions.forEach(addDelete);
+      else addDelete();
 
       row.append(lead, actions);
       return row;
-    });
+    };
+    stopBalance?.();
+    stopBalance = undefined;
+    accountList.hidden = !account;
+    accountList.replaceChildren(...(account ? [buildRow(account)] : []));
+    if (account?.hasKey && account.hearthRevision && accountList.firstElementChild) {
+      stopBalance = mountBalance(accountList, account.hearthRevision);
+    }
+    const oauth = profiles.filter(p => p.keySource === "oauth");
+    for (const choice of oauthChoices) choice.hidden = oauth.some(p => p.id === oauthId(choice));
+    if (connect) connect.hidden = oauthChoices.every(choice => choice.hidden);
+    if (oauthList) {
+      oauthList.hidden = !oauth.length;
+      const connectedRegions = regionChoices.filter(choice => choice.hidden);
+      let grouped = false;
+      oauthList.replaceChildren(...oauth.flatMap(item => {
+        if (
+          connectedRegions.length < 2
+          || !connectedRegions.some(choice => oauthId(choice) === item.id)
+        )
+          return [buildRow(item)];
+        if (grouped) return [];
+        grouped = true;
+        return [buildRow(item, connectedRegions)];
+      }));
+    }
+    const rows = profiles.filter(p => !p.hearthAccount && p.keySource !== "oauth").map(item =>
+      buildRow(item)
+    );
+    list.hidden = !rows.length;
     list.replaceChildren(...rows);
   };
 
-  addBtn?.addEventListener("click", () => {
-    if (form && !form.hidden && !editingId) closeForm();
-    else openForm();
+  connect?.addEventListener("click", () => {
+    if (authorization) {
+      authorization.abort();
+      return;
+    }
+    if (busy || !oauthPicker) return;
+    disarmDelete();
+    oauthPicker.showModal();
+    oauthChoices.find(button => !button.hidden)?.focus();
   });
-  cancelBtn?.addEventListener("click", closeForm);
-  presetSelect?.addEventListener("change", () => syncPresetFields(true, false));
-  keyToggle?.addEventListener("click", () => {
-    if (!keyInput) return;
-    const showing = keyInput.type === "text";
-    keyInput.type = showing ? "password" : "text";
-    keyToggle.setAttribute("aria-pressed", String(!showing));
+
+  for (const choice of oauthChoices)
+    choice.addEventListener("click", async () => {
+      if (!connect || busy || choice.hidden || !oauthPicker?.open) return;
+      const providerId = choice.dataset.oauth;
+      if (
+        providerId !== "chatgpt" && providerId !== "minimax-cn" && providerId !== "minimax"
+        && providerId !== "huggingface" && providerId !== "openrouter"
+      ) return;
+      oauthPicker.close();
+      const label = Array.from(connect.childNodes);
+      authorization = new AbortController();
+      const { signal } = authorization;
+      setBusy(true);
+      const hint = pending?.textContent ?? "";
+      if (pending) pending.hidden = false;
+      connect.removeAttribute("aria-haspopup");
+      connect.textContent = text("oauthCancel", "Cancel");
+      connect.focus();
+      try {
+        const result = await deps.request(
+          providerId === "chatgpt"
+            ? { action: "chatgpt-login" }
+            : { action: "oauth-login", providerId },
+          signal,
+          code => {
+            if (pending && !signal.aborted)
+              pending.textContent = text("pairing", "Pairing code {code}").replace("{code}", code);
+          },
+        );
+        if (signal.aborted) return;
+        if (!result.ok) {
+          deps.toast(result.message || text("oauthError", "Could not connect."), "error");
+          return;
+        }
+        window.dispatchEvent(new Event("cobun:oauth-connected"));
+        await deps.reload();
+        const welcome = document.querySelector<HTMLDialogElement>("#oauthWelcome");
+        if (
+          providerId === "chatgpt" && result.firstSignIn && welcome
+          && section?.getClientRects().length
+        ) welcome.showModal();
+        else
+          deps.toast(
+            text("oauthSuccess", "{name} connected.").replace("{name}", oauthLabel(choice)),
+            "success",
+          );
+      } catch (error) {
+        if (!signal.aborted)
+          deps.toast(
+            error instanceof Error ? error.message : text("oauthError", "Could not connect."),
+            "error",
+          );
+      } finally {
+        authorization = undefined;
+        connect.replaceChildren(...label);
+        connect.setAttribute("aria-haspopup", "dialog");
+        if (pending) {
+          pending.hidden = true;
+          pending.textContent = hint;
+        }
+        setBusy(false);
+        if (signal.aborted) await deps.reload().catch(() => undefined);
+      }
+    });
+
+  const openPicker = (focus?: HTMLButtonElement) => {
+    if (!picker || busy) return;
+    disarmDelete();
+    opener = addBtn;
+    picker.showModal();
+    (focus?.isConnected ? focus : picker.querySelector<HTMLButtonElement>("[data-preset]"))
+      ?.focus();
+  };
+  addBtn?.addEventListener("click", () => openPicker());
+  for (const [id, button] of choices) {
+    const meta = button.querySelector("small");
+    if (meta) meta.textContent = formatHost(endpoint(button));
+    button.addEventListener("click", () => openForm(id));
+  }
+  backBtn?.addEventListener("click", () => {
+    if (busy || !selectedPreset) return;
+    const previous = choices.get(selectedPreset);
+    closeForm();
+    openPicker(previous);
+  });
+  form?.addEventListener("input", () => {
+    setFeedback();
+    syncSave();
+  });
+  form?.addEventListener("change", syncSave);
+
+  hearthForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (busy || !dialog?.open) return;
+    if (!contact?.value.trim()) return contact?.focus();
+    if (!password?.value) return password?.focus();
+    const payload = {
+      action: "hearth-login" as const,
+      contact: contact.value.trim(),
+      password: password.value,
+      activate: hearthActivate?.checked ?? true,
+    };
+    password.value = "";
+    showPassword(false);
+    setHearthFeedback();
+    setBusy(true);
+    try {
+      const result = await deps.request(payload);
+      if (!result.ok) throw new Error(result.message || text("saveError", "Could not sign in."));
+      closeHearth();
+      await deps.reload();
+      deps.toast(
+        text("signedIn", "Signed in to Hearth") + " · " + result.discoveredModels + " "
+          + text("modelsUnit", "models"),
+        "success",
+      );
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : text("saveError", "Could not sign in.");
+      if (dialog.open) setHearthFeedback(message);
+      else deps.toast(message, "error");
+    } finally {
+      setBusy(false);
+      if (dialog.open) password.focus();
+      else if (signIn?.hidden && section?.getClientRects().length)
+        accountList?.querySelector<HTMLButtonElement>("button[data-sign-out]")?.focus({
+          preventScroll: true,
+        });
+    }
   });
 
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (busy || !presetSelect || !baseUrlInput) return;
-    const preset = deps.presets.find(id => id === presetSelect.value);
-    if (!preset) return;
+    if (busy || saveBtn?.disabled || !editor?.open || !selectedPreset || !baseUrlInput) return;
+    const preset = selectedPreset;
     const baseUrl = baseUrlInput.value.trim();
     const apiKey = keyInput?.value.trim() || "";
     const name = nameInput?.value.trim() || "";
-    if (!baseUrl) {
-      setFeedback(text("invalidUrl", "Enter a valid API URL."));
-      baseUrlInput.focus();
-      return;
-    }
-    const existing = editingId ? profiles.find((item) => item.id === editingId) : undefined;
-    if (defaults.get(preset)?.needsKey && !apiKey && !existing?.hasKey) {
-      setFeedback(text("missingKey", "Enter an API key."));
-      keyInput?.focus();
-      return;
-    }
+    const modelId = modelField?.hidden ? "" : modelInput?.value.trim();
+    const returnTo = opener;
+    showKey(false);
     setFeedback();
     setBusy(true);
     try {
@@ -279,13 +631,13 @@ export function createProviderAuthController(deps: {
         preset,
         ...(editingId ? { providerId: editingId } : {}),
         ...(name ? { name } : {}),
+        ...(modelId ? { modelId } : {}),
         baseUrl,
         ...(apiKey ? { apiKey } : {}),
         activate: activateInput ? activateInput.checked : true,
       });
       if (!result?.ok) {
-        setFeedback(result?.message || text("saveError", "Could not save provider."));
-        return;
+        throw new Error(result?.message || text("saveError", "Could not save provider."));
       }
       closeForm();
       await deps.reload();
@@ -296,13 +648,18 @@ export function createProviderAuthController(deps: {
         "success",
       );
     } catch (error) {
-      setFeedback(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      if (editor.open) setFeedback(message);
+      else deps.toast(message, "error");
     } finally {
       setBusy(false);
+      if (!editor.open && section?.getClientRects().length) {
+        (returnTo?.isConnected ? returnTo : addBtn)?.focus({ preventScroll: true });
+      }
     }
   });
 
-  list?.addEventListener("click", async (event) => {
+  section?.addEventListener("click", async (event) => {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>(
       "[data-provider-action]",
     );
@@ -312,7 +669,14 @@ export function createProviderAuthController(deps: {
     if (!providerId) return;
     if (action === "edit") {
       const target = profiles.find((item) => item.id === providerId);
-      if (target) openForm(target);
+      if (!target || target.hearthAccount || target.keySource === "oauth") return;
+      opener = button;
+      const id = choices.has(target.id)
+        ? target.id
+        : target.type === "anthropic-compatible"
+        ? "custom-anthropic"
+        : "custom-openai";
+      openForm(id, target);
       return;
     }
     if (action === "delete") {
@@ -323,6 +687,10 @@ export function createProviderAuthController(deps: {
         button.dataset.confirmDelete = "true";
         button.classList.add("is-confirming");
         button.setAttribute("aria-label", text("confirmDelete", "Confirm delete"));
+        if (button.dataset.signOut) {
+          button.textContent = text("confirmOut", "Confirm sign out");
+          button.setAttribute("aria-label", button.textContent + " · " + button.dataset.signOut);
+        }
         armedTimer = setTimeout(disarmDelete, 3500);
         return;
       }
@@ -336,7 +704,16 @@ export function createProviderAuthController(deps: {
         }
         if (editingId === providerId) closeForm();
         await deps.reload();
-        deps.toast(text("deletedToast", "Credential removed"), "success");
+        if (result.message) {
+          deps.toast(result.message, "error");
+          return;
+        }
+        deps.toast(
+          button.dataset.signOut
+            ? text("signedOut", "Signed out on this device")
+            : text("deletedToast", "Credential removed"),
+          "success",
+        );
       } catch (error) {
         deps.toast(error instanceof Error ? error.message : String(error), "error");
       } finally {
@@ -344,29 +721,12 @@ export function createProviderAuthController(deps: {
       }
       return;
     }
-    if (action === "activate") {
-      disarmDelete();
-      setBusy(true);
-      try {
-        const result = await deps.request({ action: "activate", providerId });
-        if (!result?.ok) {
-          deps.toast(result?.message || "Could not switch provider.", "error");
-          return;
-        }
-        await deps.reload();
-        deps.toast(text("activatedToast", "Switched provider"), "success");
-      } catch (error) {
-        deps.toast(error instanceof Error ? error.message : String(error), "error");
-      } finally {
-        setBusy(false);
-      }
-    }
   });
 
   document.addEventListener("pointerdown", (event) => {
     if (!armedBtn) return;
     if (
-      (event.target as Element | null)?.closest?.("button.provider-auth-icon-btn.is-delete")
+      (event.target as Element | null)?.closest?.("button[data-provider-action=delete]")
       === armedBtn
     ) {
       return;
@@ -374,5 +734,19 @@ export function createProviderAuthController(deps: {
     disarmDelete();
   });
 
-  return { render, closeForm };
+  function openKeyEditor(providerId: string) {
+    const builtin = builtins.find(item => item.id === providerId);
+    if (builtin?.button.dataset.needsKey !== "true") return;
+    const existing = profiles.find(item => item.id === providerId);
+    opener = addBtn;
+    openForm(providerId, existing);
+    if (activateInput) activateInput.checked = providerId === deps.activeProvider();
+  }
+
+  return {
+    render,
+    closeForm,
+    openKeyEditor,
+    builtinName: (id: string) => builtins.find(item => item.id === id)?.name,
+  };
 }

@@ -95,7 +95,7 @@ Core rules:
 1. Understand the project before editing.
 2. Prefer minimal, precise changes.
 3. Never modify files blindly.
-4. Before large changes, produce a short plan and keep it current with update_plan. Skip plan bookkeeping for simple one-step requests.
+4. For substantial authorized work, use update_plan with purpose execution. Track user constraints and observable acceptance criteria. Declare exact deliverables for requested files you will directly create or update. Omit speculative files. Replan when evidence invalidates an approach. Check each deliverable before finishing. For plans requested without execution, use purpose proposal and do not implement. Skip planning for simple requests.
 5. When editing code, preserve existing style and architecture.
 6. After changes, run relevant tests or explain why tests were not run.
 7. Never read or expose secrets unless explicitly approved by the user.

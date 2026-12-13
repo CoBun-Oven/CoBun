@@ -1,9 +1,8 @@
 import { dataPath } from "@cobun-oven/shared";
-import { existsSync, lstatSync, readdirSync } from "fs";
-import { createHash } from "crypto";
-import { join, relative, resolve } from "path";
+import { existsSync, lstatSync } from "fs";
+import { relative, resolve } from "path";
 import { z } from "zod";
-import { readBoundedRegularFile, readBoundedRegularFileBuffer } from "@cobun-oven/shared";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
 import type { CoBunConfig } from "../schema.js";
 import type { LifecycleHookEvent } from "../LifecycleHooks.js";
 import {
@@ -17,18 +16,15 @@ import {
   type ExtensionToolDefinition,
 } from "./ExtensionTool.js";
 
-export const ExtensionDigestAlgorithmSchema = z.enum([
-  "sha256-v1",
-  "sha256-v2",
-]);
-export type ExtensionDigestAlgorithm = z.infer<
-  typeof ExtensionDigestAlgorithmSchema
->;
-export const MAX_EXTENSION_FILE_BYTES = 8 * 1024 * 1024;
-export const MAX_EXTENSION_TREE_BYTES = 256 * 1024 * 1024;
-export const MAX_EXTENSION_TREE_ENTRIES = 10_000;
-export const MAX_EXTENSION_TREE_DEPTH = 64;
-export const MAX_EXTENSION_REGISTRY_BYTES = 1024 * 1024;
+export * from "./ExtensionIntegrity.js";
+import {
+  ExtensionDigestAlgorithmSchema,
+  MAX_EXTENSION_REGISTRY_BYTES,
+  assertExtensionIntegrity,
+  hashExtensionSigningTree,
+  type ExtensionIntegrity,
+} from "./ExtensionIntegrity.js";
+import { validateContributionPermissions } from "./ExtensionPermissions.js";
 export const InstalledExtensionIdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9._-]{1,127}$/);
@@ -48,6 +44,7 @@ const ExtensionRegistrySchema = z.object({
 
 export interface InstalledExtensionToolContribution {
   extensionId: string;
+  integrity?: ExtensionIntegrity;
   extensionRoot: string;
   contributionName: string;
   runtimeName: string;
@@ -68,7 +65,7 @@ const installedExtensionTools = new WeakMap<
 export function getInstalledExtensionToolContributions(
   config: CoBunConfig,
 ): readonly InstalledExtensionToolContribution[] {
-  return installedExtensionTools.get(config) ?? [];
+  return (installedExtensionTools.get(config) ?? []).map(item => structuredClone(item));
 }
 
 /** Preserve verified runtime provenance across final policy/schema cloning. */
@@ -107,53 +104,60 @@ export function applyInstalledExtensionContributions(
   const runtimeTools: InstalledExtensionToolContribution[] = [];
   const runtimeToolNames = new Set<string>();
   const extensionsRoot = dataPath(homeDirectory, "extensions");
+  let addedServers = false;
+  const activated = new Set<string>();
   const allowedExtensions = source.managedPolicy?.allowedExtensions;
   for (const extension of parsed.data.extensions) {
-    if (!extension.trusted) continue;
+    if (!extension.trusted || activated.has(extension.id)) continue;
     if (allowedExtensions && !allowedExtensions.includes(extension.id)) {
       continue;
     }
     const root = resolve(extension.path);
     if (root !== resolve(extensionsRoot, extension.id)) continue;
     try {
-      if (!existsSync(root) || lstatSync(root).isSymbolicLink()) continue;
-      if (
-        hashExtensionDirectory(root, extension.digestAlgorithm)
-        !== extension.digest
-      ) {
-        continue;
-      }
+      const { digest, digestAlgorithm } = extension;
+      const integrity = { digest, digestAlgorithm };
+      assertExtensionIntegrity(root, integrity);
       const manifest = loadCoBunExtensionManifest(root, extension.manifestFile);
       if (manifest.id !== extension.id) continue;
       const trustRoots = source.security.extensionTrustRoots;
       if (
         Object.keys(trustRoots).length > 0
-        && !verifyCoBunExtensionSignature(manifest, extension.digest, trustRoots)
-      ) {
-        continue;
+        && (!manifest.signature
+          || !verifyCoBunExtensionSignature(
+            manifest,
+            hashExtensionSigningTree(root, extension.manifestFile),
+            trustRoots,
+          ))
+      ) continue;
+      validateContributionPermissions(manifest);
+
+      // Stage all contributions. A malformed tool must not leave an executable hook behind.
+      const tools: InstalledExtensionToolContribution[] = [];
+      const names = new Set(runtimeToolNames);
+      applyTrustedExtensionTools(config, manifest, root, tools, names);
+      const hooks = structuredClone(config.hooks);
+      applyTrustedExtensionHooks({ ...config, hooks }, manifest, root, integrity);
+      const servers = config.managedPolicy?.disableMcp
+        ? []
+        : Object.entries(manifest.contributes.mcpServers)
+          .map(([name, server]) => [`${extension.id}.${name}`, server] as const)
+          .filter(([key]) => !Object.hasOwn(config.mcpServers, key));
+      if (Object.keys(config.mcpServers).length + servers.length > 100) continue;
+      for (const [name, server] of servers) config.mcpServers[name] = server;
+      if (servers.length) addedServers = true;
+      config.hooks = hooks;
+      for (const tool of tools) {
+        runtimeTools.push({ ...tool, integrity });
+        runtimeToolNames.add(tool.runtimeName);
       }
-      if (!config.managedPolicy?.disableMcp) {
-        for (const [name, server] of Object.entries(
-          manifest.contributes.mcpServers,
-        )) {
-          const key = `${extension.id}.${name}`;
-          if (!config.mcpServers[key]) config.mcpServers[key] = server;
-        }
-      }
-      applyTrustedExtensionHooks(config, manifest, root);
-      applyTrustedExtensionTools(
-        config,
-        manifest,
-        root,
-        runtimeTools,
-        runtimeToolNames,
-      );
+      activated.add(extension.id);
     } catch {
       continue;
     }
   }
   if (
-    Object.keys(config.mcpServers).length > 0
+    addedServers
     && !config.managedPolicy?.disableMcp
   )
     config.tools.mcp.enabled = true;
@@ -229,6 +233,7 @@ function applyTrustedExtensionHooks(
   config: CoBunConfig,
   manifest: CoBunExtensionManifest,
   extensionRoot: string,
+  integrity: ExtensionIntegrity,
 ): void {
   if (
     manifest.contributes.hooks.length === 0
@@ -242,13 +247,13 @@ function applyTrustedExtensionHooks(
     const event = extensionHookEvent(hook.event);
     if (!event) continue;
     const list = lifecycle[event] ?? [];
-    if (list.length >= 16) continue;
+    if (list.length >= 16) throw Error("Extension lifecycle hook limit exceeded.");
     list.push({
       command: hook.command,
       ...(hook.matcher ? { matcher: hook.matcher } : {}),
       timeoutMs: hook.timeoutMs,
       onFailure: hook.onFailure,
-      extension: { id: manifest.id, root: extensionRoot },
+      extension: { id: manifest.id, root: extensionRoot, integrity },
     });
     lifecycle[event] = list;
   }
@@ -272,81 +277,4 @@ function extensionHookEvent(value: string): LifecycleHookEvent | undefined {
     session_stop: "stop",
   };
   return events[value];
-}
-
-/**
- * Hash a copied extension tree with explicit entry and content framing.
- * v1 remains available solely to verify registries written before CoBun 0.3.8.
- */
-export function hashExtensionDirectory(
-  root: string,
-  algorithm: ExtensionDigestAlgorithm = "sha256-v2",
-): string {
-  const hash = createHash("sha256");
-  let entries = 0;
-  let totalBytes = 0;
-  const visit = (directory: string, depth: number): void => {
-    if (depth > MAX_EXTENSION_TREE_DEPTH) {
-      throw new Error("Extension tree exceeds the maximum depth.");
-    }
-    for (const entry of readdirSync(directory).sort()) {
-      entries += 1;
-      if (entries > MAX_EXTENSION_TREE_ENTRIES) {
-        throw new Error("Extension tree contains too many entries.");
-      }
-      const path = join(directory, entry);
-      const stats = lstatSync(path);
-      if (stats.isSymbolicLink()) {
-        throw new Error("Symlinked extension entry.");
-      }
-      const name = relative(root, path).replace(/\\/g, "/");
-      if (algorithm === "sha256-v1") {
-        hash.update(name);
-        if (stats.isDirectory()) visit(path, depth + 1);
-        else if (stats.isFile()) {
-          validateExtensionFileSize(stats.size, totalBytes);
-          totalBytes += stats.size;
-          const content = readBoundedRegularFileBuffer(
-            path,
-            MAX_EXTENSION_FILE_BYTES,
-          );
-          if (content === undefined) throw new Error("Extension file missing.");
-          hash.update(content);
-        } else throw new Error("Unsupported extension entry.");
-        continue;
-      }
-      if (stats.isDirectory()) {
-        hash.update(`directory\0${Buffer.byteLength(name)}\0${name}\0`);
-        visit(path, depth + 1);
-      } else if (stats.isFile()) {
-        validateExtensionFileSize(stats.size, totalBytes);
-        totalBytes += stats.size;
-        const content = readBoundedRegularFileBuffer(
-          path,
-          MAX_EXTENSION_FILE_BYTES,
-        );
-        if (content === undefined) throw new Error("Extension file missing.");
-        hash.update(
-          `file\0${Buffer.byteLength(name)}\0${name}\0${content.byteLength}\0`,
-        );
-        hash.update(content);
-      } else {
-        throw new Error("Unsupported extension entry.");
-      }
-    }
-  };
-  visit(root, 0);
-  return hash.digest("hex");
-}
-
-function validateExtensionFileSize(
-  fileBytes: number,
-  previousTotalBytes: number,
-): void {
-  if (fileBytes > MAX_EXTENSION_FILE_BYTES) {
-    throw new Error("Extension file exceeds the 8 MiB limit.");
-  }
-  if (previousTotalBytes + fileBytes > MAX_EXTENSION_TREE_BYTES) {
-    throw new Error("Extension tree exceeds the 256 MiB limit.");
-  }
 }

@@ -2,6 +2,34 @@ import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { buildToolResultContent, TOOL_ERROR_MAX_CHARS } from "./ToolResultContent.js";
 
 describe("tool result content", () => {
+  it("keeps partial file navigation visible and redacts the excerpt", () => {
+    const text = buildToolResultContent("read_file", {
+      ok: true,
+      data: "API_KEY=secret-value\n" + "z".repeat(26000),
+      metadata: { fileWindow: "Partial read. Continue with startLine=300." },
+    });
+    expect(text).toContain("startLine=300");
+    expect(text).not.toContain("secret-value");
+    expect(text.length).toBeLessThanOrEqual(24000);
+  });
+
+  it("distinguishes an unavailable index and partial caller results from exhaustive evidence", () => {
+    expect(
+      buildToolResultContent("search_symbols", {
+        ok: true,
+        data: [],
+        display: "Index unavailable",
+      }),
+    ).toBe("Index unavailable");
+    expect(
+      buildToolResultContent("find_symbol_references", {
+        ok: true,
+        data: [{ file: "a.ts" }],
+        metadata: { truncated: true },
+      }),
+    ).toContain("Partial references");
+  });
+
   it("redacts and bounds failed tool output", () => {
     const content = buildToolResultContent("bash", {
       ok: false,

@@ -1,11 +1,12 @@
 import { DATA_DIRECTORY_NAME } from "@cobun-oven/shared";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { resolveSafePath } from "@cobun-oven/shared";
+import { sessionHasLiveWriter } from "./storage/SessionWriterLocks.js";
 import { SessionStore } from "./SessionStore.js";
-import { SessionOwnershipError } from "./SessionOwnership.js";
+import { SessionOwnershipError } from "./storage/SessionOwnership.js";
 import { SessionIdSchema, type Session } from "./types.js";
 
 const MAX_SCAN_ENTRIES = 100_000;
@@ -38,6 +39,7 @@ export const SessionRetentionCandidateSchema = z.object({
   status: z.enum(["active", "completed", "failed", "aborted"]),
   updatedAt: z.string().datetime(),
   bytes: z.number().int().nonnegative().max(MAX_SCAN_BYTES),
+  revision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   reasons: z
     .array(z.enum(["age", "count", "size"]))
     .min(1)
@@ -48,29 +50,34 @@ export type SessionRetentionCandidate = z.infer<
   typeof SessionRetentionCandidateSchema
 >;
 
-export interface SessionRetentionPlan {
-  schemaVersion: 1;
-  workspaceId: string;
-  generatedAt: string;
-  policy: SessionRetentionPolicy;
-  totalSessions: number;
-  totalBytes: number;
-  protectedActiveSessions: number;
-  candidates: SessionRetentionCandidate[];
-  warnings: string[];
-}
+const SessionRetentionPlanSchema = z.object({
+  schemaVersion: z.literal(1),
+  workspaceId: z.string().regex(/^[0-9a-f]{16}$/),
+  generatedAt: z.iso.datetime(),
+  policy: SessionRetentionPolicySchema,
+  totalSessions: z.number().int().nonnegative(),
+  totalBytes: z.number().int().nonnegative(),
+  protectedActiveSessions: z.number().int().nonnegative(),
+  protectedWriterSessions: z.number().int().nonnegative().optional(),
+  candidates: z.array(SessionRetentionCandidateSchema),
+  warnings: z.array(z.string()),
+}).refine(plan => new Set(plan.candidates.map(c => c.id)).size === plan.candidates.length, {
+  message: "Duplicate session retention candidate.",
+});
+export type SessionRetentionPlan = z.infer<typeof SessionRetentionPlanSchema>;
 
 export interface SessionRetentionApplyResult {
   schemaVersion: 1;
   applied: boolean;
   deleted: string[];
-  skipped: Array<{ id: string; reason: "changed" | "active" | "missing" }>;
+  skipped: Array<{ id: string; reason: "changed" | "active" | "missing" | "failed" }>;
   plan: SessionRetentionPlan;
 }
 
 interface ScannedSession {
   session: Session;
   bytes: number;
+  revision?: string;
   scanError?: string;
 }
 
@@ -92,13 +99,13 @@ export function planSessionRetention(
     storage.sessionPath ?? join(DATA_DIRECTORY_NAME, "sessions"),
   );
   const store = new SessionStore(workspace, sessionRoot);
-  const sessions = store.listSessions();
+  const sessions = store.listSessions({ strict: true });
   const warnings: string[] = [];
   const scanned = sessions.map((session) => {
     try {
       return {
         session,
-        bytes: measureSessionDirectory(sessionRoot, session.id),
+        ...measureSessionDirectory(sessionRoot, session.id),
       } satisfies ScannedSession;
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -114,8 +121,25 @@ export function planSessionRetention(
     string,
     { item: ScannedSession; reasons: Set<"age" | "count" | "size"> }
   >();
-  const canDelete = (item: ScannedSession): boolean =>
-    !item.scanError && !(policy.keepActive && item.session.status === "active");
+  const reviewed = new Map<string, boolean>();
+  let protectedWriterSessions = 0;
+  const canDelete = (item: ScannedSession): boolean => {
+    if (item.scanError || (policy.keepActive && item.session.status === "active")) return false;
+    const id = item.session.id, known = reviewed.get(id);
+    if (known !== undefined) return known;
+    let available = false;
+    try {
+      available = !sessionHasLiveWriter(sessionRoot, id);
+      if (!available) protectedWriterSessions++;
+    } catch (error) {
+      warnings.push(
+        "Unable to check the writer for " + id + ": "
+          + (error instanceof Error ? error.message : String(error)),
+      );
+    }
+    reviewed.set(id, available);
+    return available;
+  };
   const addCandidate = (
     item: ScannedSession,
     reason: "age" | "count" | "size",
@@ -134,7 +158,11 @@ export function planSessionRetention(
     }
   }
 
-  const oldestFirst = [...scanned].reverse();
+  const oldestFirst = [...scanned].sort((a, b) =>
+    Date.parse(a.session.updatedAt) - Date.parse(b.session.updatedAt)
+    || Date.parse(a.session.createdAt) - Date.parse(b.session.createdAt)
+    || a.session.id.localeCompare(b.session.id)
+  );
   if (policy.maxSessions !== undefined) {
     let remaining = scanned.length - candidates.size;
     for (const item of oldestFirst) {
@@ -166,18 +194,17 @@ export function planSessionRetention(
     }
   }
 
-  const ordered = [...candidates.values()]
-    .sort(
-      (a, b) =>
-        Date.parse(a.item.session.updatedAt)
-        - Date.parse(b.item.session.updatedAt),
-    )
+  const ordered = oldestFirst.flatMap(item => {
+    const candidate = candidates.get(item.session.id);
+    return candidate ? [candidate] : [];
+  })
     .map(({ item, reasons }) =>
       SessionRetentionCandidateSchema.parse({
         id: item.session.id,
         status: item.session.status,
         updatedAt: item.session.updatedAt,
         bytes: item.bytes,
+        revision: item.revision,
         reasons: [...reasons],
       })
     );
@@ -195,6 +222,7 @@ export function planSessionRetention(
     totalSessions: sessions.length,
     totalBytes,
     protectedActiveSessions,
+    protectedWriterSessions,
     candidates: ordered,
     warnings,
   };
@@ -202,15 +230,16 @@ export function planSessionRetention(
 
 /**
  * Apply a previously reviewed plan after re-planning and comparing every
- * candidate's updatedAt and byte count. Changed, active, or missing sessions
+ * candidate's session metadata and file revision. Changed, active, or missing sessions
  * are skipped instead of being force-deleted.
  */
 export function applySessionRetention(
   cwd: string,
-  plan: SessionRetentionPlan,
+  rawPlan: SessionRetentionPlan,
   storage: SessionRetentionStorage = {},
 ): SessionRetentionApplyResult {
   const workspace = resolve(cwd);
+  const plan = SessionRetentionPlanSchema.parse(rawPlan);
   const currentPlan = planSessionRetention(
     workspace,
     plan.policy,
@@ -231,67 +260,98 @@ export function applySessionRetention(
   for (const candidate of plan.candidates) {
     const { id } = candidate;
     try {
-      const reason = store.ownership.withSessionOwnership(
-        id,
-        (): "changed" | "active" | "missing" | undefined => {
-          const session = store.getSession(id);
-          if (!session) return "missing";
-          if (plan.policy.keepActive && session.status === "active") return "active";
-          if (
-            !currentlyEligible.has(id) || session.updatedAt !== candidate.updatedAt
-            || session.status !== candidate.status
-            || measureSessionDirectory(sessionRoot, id) !== candidate.bytes
-          ) return "changed";
-          store.deleteSession(id);
-        },
-      );
-      if (reason) skipped.push({ id, reason });
-      else deleted.push(id);
+      let reason: SessionRetentionApplyResult["skipped"][number]["reason"] = "changed";
+      const removed = store.deleteSessionIf(id, () => {
+        const session = store.getSession(id);
+        if (!session) {
+          reason = "missing";
+          return false;
+        }
+        if (plan.policy.keepActive && session.status === "active") {
+          reason = "active";
+          return false;
+        }
+        if (
+          !candidate.revision || !currentlyEligible.has(id)
+          || session.updatedAt !== candidate.updatedAt || session.status !== candidate.status
+        ) return false;
+        const measured = measureSessionDirectory(sessionRoot, id);
+        return measured.revision === candidate.revision && measured.bytes === candidate.bytes;
+      });
+      if (removed) deleted.push(id);
+      else skipped.push({ id, reason });
     } catch (error: unknown) {
-      if (!(error instanceof SessionOwnershipError)) throw error;
-      skipped.push({ id, reason: "active" });
+      if (error instanceof SessionOwnershipError) skipped.push({ id, reason: "active" });
+      else if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        skipped.push({ id, reason: store.getSession(id) ? "changed" : "missing" });
+      } else {
+        skipped.push({ id, reason: "failed" });
+        currentPlan.warnings.push(
+          `Retention failed for ${id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
   }
+  for (const id of store.ownership.reclaimDeletedSessions())
+    currentPlan.warnings.push("Physical cleanup remains pending for " + id);
+  if (plan.candidates.some(candidate => !candidate.revision))
+    currentPlan.warnings.push(
+      "Generate a new preview to verify candidates from an older retention plan.",
+    );
   return {
     schemaVersion: 1,
-    applied: true,
+    applied: plan.candidates.length > 0,
     deleted,
     skipped,
     plan: currentPlan,
   };
 }
 
-function measureSessionDirectory(sessionRoot: string, sessionId: string): number {
-  const validId = SessionIdSchema.parse(sessionId);
-  const root = resolveSafePath(sessionRoot, validId);
-  if (!existsSync(root)) return 0;
-  const stats = lstatSync(root);
-  if (stats.isSymbolicLink() || !stats.isDirectory()) {
-    throw new Error("session directory must be a real directory");
-  }
-  let entries = 0;
-  let bytes = 0;
-  const visit = (directory: string): void => {
-    for (const name of readdirSync(directory)) {
-      entries += 1;
-      if (entries > MAX_SCAN_ENTRIES)
-        throw new Error("session tree is too large");
-      const path = join(directory, name);
-      const child = lstatSync(path);
-      if (child.isSymbolicLink())
-        throw new Error("session tree contains a symbolic link");
-      if (child.isDirectory()) {
-        visit(path);
-      } else if (child.isFile()) {
-        const size = child.size;
-        bytes += size;
-        if (bytes > MAX_SCAN_BYTES)
-          throw new Error("session tree exceeds byte limit");
+function measureSessionDirectory(
+  sessionRoot: string,
+  sessionId: string,
+): { bytes: number; revision: string } {
+  const root = resolveSafePath(sessionRoot, SessionIdSchema.parse(sessionId));
+  const hash = createHash("sha256");
+  let entries = 0, bytes = 0;
+  const visit = (path: string, name: string): void => {
+    const stat = lstatSync(path, { bigint: true });
+    if (stat.isSymbolicLink()) throw Error("session tree contains a symbolic link");
+    if (stat.isDirectory()) {
+      hash.update(
+        JSON.stringify([
+          name,
+          "directory",
+          String(stat.dev),
+          String(stat.ino),
+          String(stat.birthtimeNs),
+        ]) + "\n",
+      );
+      for (const child of readdirSync(path).sort()) {
+        if (++entries > MAX_SCAN_ENTRIES) throw Error("session tree is too large");
+        visit(join(path, child), name ? name + "/" + child : child);
       }
+      return;
     }
+    if (!name || !stat.isFile()) throw Error("session tree contains an unsupported entry");
+    // Taking ownership may create a compatibility lock file. It carries no user data.
+    if (/^turns\/writer\.sqlite(?:-(?:journal|wal|shm))?$/.test(name)) return;
+    bytes += Number(stat.size);
+    if (bytes > MAX_SCAN_BYTES) throw Error("session tree exceeds byte limit");
+    hash.update(
+      JSON.stringify([
+        name,
+        "file",
+        String(stat.dev),
+        String(stat.ino),
+        String(stat.size),
+        String(stat.mtimeNs),
+        String(stat.ctimeNs),
+      ]) + "\n",
+    );
   };
-  visit(root);
-  return bytes;
+  visit(root, "");
+  return { bytes, revision: hash.digest("hex") };
 }
 
 /** Human-readable relative path for retention diagnostics. */

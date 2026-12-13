@@ -11,14 +11,16 @@ private final class BrowserTab {
     var lastError = ""
     var grantedSite: String?
     var revision = 0
+    var capturingSnapshot = false
     var observedRevision: Int?
     var observedCount: Int?
     var lastAgentAction = ""
     var lastDownload = ""
     var isInspecting = false
+    var pickId: String?
     var diagnostics: [[String: Any]] = []
     var observers: [NSKeyValueObservation] = []
-    var pendingNavWaiters: [() -> Void] = []
+    let agentNavigation = BrowserNavigationTracker()
 
     init(webView: WKWebView) {
         self.webView = webView
@@ -185,9 +187,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         }
         tab.observers.removeAll()
         tab.diagnostics.removeAll()
-        let waiters = tab.pendingNavWaiters
-        tab.pendingNavWaiters.removeAll()
-        for waiter in waiters { waiter() }
+        tab.agentNavigation.cancel("The browser tab closed during navigation.")
         let webView = tab.webView
         webView.stopLoading()
         webView.isHidden = true
@@ -292,16 +292,31 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         tab.webView.canGoForward ? usableHistoryItem(for: tab, in: tab.webView.backForwardList.forwardList) : nil
     }
 
+    @discardableResult
     private func stepHistory(
         _ item: WKBackForwardListItem?,
         immediate: WKBackForwardListItem?,
-        fallback: () -> Void
-    ) {
+        fallback: () -> WKNavigation?
+    ) -> WKNavigation? {
         activeTab.lastError = ""
-        if let item {
-            if item == immediate { fallback() } else { activeTab.webView.go(to: item) }
-        }
+        let navigation = item.flatMap { $0 == immediate ? fallback() : activeTab.webView.go(to: $0) }
         emitState()
+        return navigation
+    }
+
+    private func leaveSelectedTab() {
+        let tab = activeTab
+        stopInspect(on: tab)
+        tab.revision += 1
+        tab.observedRevision = nil
+        tab.observedCount = nil
+        tab.agentNavigation.cancel("The active browser tab changed.")
+        tab.webView.isHidden = true
+    }
+
+    private func stillShared(_ tab: BrowserTab, revision: Int, grant: String) -> Bool {
+        tab === activeTab && tab.revision == revision && tab.grantedSite == grant &&
+            site(tab.webView.url) == grant
     }
 
     private func syncVisibleTabWebViews() {
@@ -349,6 +364,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             "errorCount": errorCount(for: tab),
             "lastDownload": tab.lastDownload,
             "isInspecting": tab.active && tab.isInspecting,
+            "documentRevision": tab.revision,
         ]
     }
 
@@ -392,7 +408,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 replyHandler(nil, "Maximum of \(Self.maxTabs) browser tabs reached.")
                 return
             }
-            activeTab.webView.isHidden = true
+            leaveSelectedTab()
             let tab = createTab()
             tabs.append(tab)
             selectedIndex = tabs.count - 1
@@ -414,8 +430,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 return
             }
             if idx != selectedIndex {
-                stopInspect(on: activeTab)
-                activeTab.webView.isHidden = true
+                leaveSelectedTab()
                 selectedIndex = idx
                 syncVisibleTabWebViews()
                 emitState()
@@ -620,10 +635,15 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 replyHandler(nil, "Open a loaded page before inspecting elements.")
                 return
             }
+            guard let pickId = body["pickId"] as? String, UUID(uuidString: pickId) != nil else {
+                replyHandler(nil, "Missing browser selection request.")
+                return
+            }
+            tab.pickId = pickId
             tab.isInspecting = true
             tab.webView.callAsyncJavaScript(
-                "return globalThis.cobunStartPicker()",
-                arguments: [:],
+                "return globalThis.cobunStartPicker(pickId)",
+                arguments: ["pickId": pickId],
                 in: nil,
                 in: controlWorld,
                 completionHandler: nil
@@ -695,7 +715,18 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             return
         }
 
+        guard !tab.capturingSnapshot else {
+            replyHandler(nil, "A screenshot is in progress. Retry after it finishes.")
+            return
+        }
+
         if action == "agentScreenshot" {
+            if let expected = body["expectedPage"] as? [String: Any],
+               (expected["tabId"] as? String != tab.id || expected["revision"] as? Int != tab.revision) {
+                replyHandler(nil, "The page or control permission changed. Try again.")
+                return
+            }
+            if let frame = body["frame"] as? [String: Any] { applyFrame(from: frame) }
             let annotate = (body["annotate"] as? Bool) ?? false
             captureSnapshot(for: tab, grant: grant, annotate: annotate, replyHandler: replyHandler)
             return
@@ -721,7 +752,18 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 replyHandler(nil, "Browser closed.")
                 return
             }
-            let samePage = currentRevision == tab.revision && tab.grantedSite == grant
+            let samePage = self.stillShared(tab, revision: currentRevision, grant: grant)
+            if action == "agentType", case .success(let output) = result, let edit = output as? [String: Any],
+               let controls = edit["submitControls"] as? [[String: Any]], let label = edit["label"] as? String {
+                if samePage {
+                    tab.observedRevision = currentRevision
+                    tab.observedCount = controls.count
+                    tab.lastAgentAction = "Typed in " + String(label.prefix(80))
+                    self.emitState()
+                    replyHandler(edit, nil)
+                } else { replyHandler(["ok": true], nil) }
+                return
+            }
             if (action == "agentClick" || action == "agentType"),
                case .success(let output) = result,
                let label = output as? String, !label.isEmpty {
@@ -730,15 +772,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                     tab.lastAgentAction = prefix + String(label.prefix(80))
                     self.emitState()
                 }
-                replyHandler(["ok": true, "label": label], nil)
-                return
-            }
-            if action == "agentWait", case .success(let output) = result {
-                if tab.grantedSite == grant {
-                    tab.lastAgentAction = "Waited for page"
-                    self.emitState()
-                }
-                replyHandler(output, nil)
+                replyHandler(samePage ? ["ok": true, "label": label] : ["ok": true], nil)
                 return
             }
             guard samePage else {
@@ -770,7 +804,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                     self.emitState()
                     replyHandler(output, nil)
                 } else {
-                    tab.lastAgentAction = "Read page content"
+                    tab.lastAgentAction = action == "agentWait" ? "Waited for page" : "Read page content"
                     self.emitState()
                     replyHandler(output, nil)
                 }
@@ -783,8 +817,8 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         case "agentObserve":
             tab.observedRevision = nil
             tab.webView.callAsyncJavaScript(
-                "return globalThis.cobunObserve()",
-                arguments: [:],
+                "return globalThis.cobunObserve(options)",
+                arguments: ["options": body.filter { ["offset", "limit", "query"].contains($0.key) }],
                 in: nil,
                 in: controlWorld,
                 completionHandler: complete
@@ -818,7 +852,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             let clear = (body["clear"] as? Bool) ?? true
             let submit = (body["submit"] as? Bool) ?? false
             tab.webView.callAsyncJavaScript(
-                "return globalThis.cobunType(target, text, { clear, submit })",
+                "return globalThis.cobunType(target, text, { clear, submit, includeSubmitControls: true })",
                 arguments: ["target": target, "text": text, "clear": clear, "submit": submit],
                 in: nil,
                 in: controlWorld,
@@ -856,10 +890,11 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
 
         case "agentRead":
             let offset = body["offset"] as? Int ?? 0
-            let maxChars = body["maxChars"] as? Int ?? 4000
+            let query = body["query"] as? String ?? ""
+            let maxChars = body["maxChars"] as? Int ?? (query.isEmpty ? 4000 : 600)
             tab.webView.callAsyncJavaScript(
-                "return globalThis.cobunRead(offset, maxChars)",
-                arguments: ["offset": offset, "maxChars": maxChars],
+                "return globalThis.cobunRead(offset, maxChars, query)",
+                arguments: ["offset": offset, "maxChars": maxChars, "query": query],
                 in: nil,
                 in: controlWorld,
                 completionHandler: complete
@@ -891,31 +926,8 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         }
     }
 
-    private func flushNavigationWaiters(for tab: BrowserTab) {
-        guard !tab.pendingNavWaiters.isEmpty else { return }
-        let waiters = tab.pendingNavWaiters
-        tab.pendingNavWaiters.removeAll()
-        for waiter in waiters { waiter() }
-    }
-
-    private func awaitNavigation(
-        on tab: BrowserTab,
-        timeout: TimeInterval = 4.5,
-        completion: @escaping @MainActor () -> Void
-    ) {
-        var settled = false
-        let fire: @MainActor () -> Void = {
-            guard !settled else { return }
-            settled = true
-            completion()
-        }
-        tab.pendingNavWaiters.append(fire)
-        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-            fire()
-        }
-    }
-
     private func stopInspect(on tab: BrowserTab) {
+        tab.pickId = nil
         guard tab.isInspecting else { return }
         tab.isInspecting = false
         tab.webView.callAsyncJavaScript(
@@ -933,30 +945,44 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         replyHandler: @escaping (Any?, String?) -> Void
     ) {
         let op = (body["operation"] as? String) ?? "goto"
+        func metadata(_ tab: BrowserTab) -> BrowserPageMetadata {
+            let url = tab.webView.url ?? URL(string: tab.requestedURL)
+            return BrowserPageMetadata(url: url, title: tab.webView.title, shared: isAgentGranted(for: tab))
+        }
         func tabSummaries() -> [[String: Any]] {
             tabs.map { entry in
-                [
+                let page = metadata(entry)
+                return [
                     "id": entry.id,
                     "active": entry.id == activeTab.id,
-                    "url": resolvedURL(for: entry),
-                    "title": String((entry.webView.title ?? "").prefix(160)),
+                    "url": page.url,
+                    "title": page.title,
                     "agentGranted": isAgentGranted(for: entry),
                 ]
             }
         }
         func resultPayload(extra: [String: Any] = [:]) -> [String: Any] {
+            let page = metadata(activeTab)
             var res: [String: Any] = [
                 "ok": true,
                 "operation": op,
                 "activeTabId": activeTab.id,
-                "url": resolvedURL(for: activeTab),
-                "title": String((activeTab.webView.title ?? "").prefix(160)),
+                "url": page.url,
+                "title": page.title,
                 "agentGranted": isAgentGranted(for: activeTab),
                 "loading": activeTab.active && activeTab.webView.isLoading,
                 "tabs": tabSummaries(),
             ]
             for (k, v) in extra { res[k] = v }
             return res
+        }
+
+        func wait(on tab: BrowserTab, for navigation: WKNavigation?, extra: [String: Any] = [:]) {
+            tab.agentNavigation.wait(for: navigation) { error in
+                if let error { replyHandler(nil, error) }
+                else if tab !== self.activeTab { replyHandler(nil, "The active browser tab changed.") }
+                else { replyHandler(resultPayload(extra: extra), nil) }
+            }
         }
 
         switch op {
@@ -982,22 +1008,18 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             tab.lastError = ""
             tab.diagnostics.removeAll()
             tab.lastAgentAction = "Navigated to \(url.path.isEmpty ? (url.host ?? "page") : url.path)"
-            tab.webView.load(URLRequest(url: url))
+            let navigation = tab.webView.load(URLRequest(url: url))
             emitState()
-            awaitNavigation(on: tab) {
-                replyHandler(resultPayload(extra: ["sameOrigin": sameOrigin]), nil)
-            }
+            wait(on: tab, for: navigation, extra: ["sameOrigin": sameOrigin])
 
         case "reload":
             let tab = activeTab
             tab.lastError = ""
             tab.diagnostics.removeAll()
             tab.lastAgentAction = "Reloaded page"
-            tab.webView.reload()
+            let navigation = tab.webView.reload()
             emitState()
-            awaitNavigation(on: tab) {
-                replyHandler(resultPayload(), nil)
-            }
+            wait(on: tab, for: navigation)
 
         case "back":
             let tab = activeTab
@@ -1006,12 +1028,10 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 return
             }
             tab.lastAgentAction = "Went back"
-            stepHistory(backItem, immediate: tab.webView.backForwardList.backItem) {
+            let navigation = stepHistory(backItem, immediate: tab.webView.backForwardList.backItem) {
                 tab.webView.goBack()
             }
-            awaitNavigation(on: tab) {
-                replyHandler(resultPayload(), nil)
-            }
+            wait(on: tab, for: navigation)
 
         case "forward":
             let tab = activeTab
@@ -1020,12 +1040,10 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 return
             }
             tab.lastAgentAction = "Went forward"
-            stepHistory(fwdItem, immediate: tab.webView.backForwardList.forwardItem) {
+            let navigation = stepHistory(fwdItem, immediate: tab.webView.backForwardList.forwardItem) {
                 tab.webView.goForward()
             }
-            awaitNavigation(on: tab) {
-                replyHandler(resultPayload(), nil)
-            }
+            wait(on: tab, for: navigation)
 
         case "new_tab":
             guard tabs.count < Self.maxTabs else {
@@ -1039,8 +1057,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 replyHandler(nil, "Specify a valid allowed URL when opening a new tab.")
                 return
             }
-            stopInspect(on: activeTab)
-            activeTab.webView.isHidden = true
+            leaveSelectedTab()
             let nextTab = createTab()
             nextTab.active = true
             nextTab.requestedURL = url.absoluteString
@@ -1052,11 +1069,9 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             tabs.append(nextTab)
             selectedIndex = tabs.count - 1
             syncVisibleTabWebViews()
-            nextTab.webView.load(URLRequest(url: url))
+            let navigation = nextTab.webView.load(URLRequest(url: url))
             emitState()
-            awaitNavigation(on: nextTab) {
-                replyHandler(resultPayload(), nil)
-            }
+            wait(on: nextTab, for: navigation)
 
         case "switch_tab":
             guard let tabId = body["tabId"] as? String,
@@ -1065,8 +1080,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 return
             }
             if idx != selectedIndex {
-                stopInspect(on: activeTab)
-                activeTab.webView.isHidden = true
+                leaveSelectedTab()
                 selectedIndex = idx
                 syncVisibleTabWebViews()
                 emitState()
@@ -1110,135 +1124,35 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             replyHandler(nil, "Open the Browser panel so the page is visible before taking a screenshot.")
             return
         }
-        let currentRevision = tab.revision
-        let takeActualSnapshot: @MainActor @Sendable ([[String: Any]]?) -> Void = { [weak self, weak tab] annotations in
-            guard let self, let tab else {
-                replyHandler(nil, "Browser closed.")
-                return
-            }
-            let cleanupAnnotations: @MainActor () -> Void = {
-                if annotate {
-                    tab.webView.callAsyncJavaScript(
-                        "return globalThis.cobunAnnotate(false)",
-                        arguments: [:],
-                        in: nil,
-                        in: self.controlWorld,
-                        completionHandler: nil
-                    )
-                }
-            }
-            guard currentRevision == tab.revision, tab.grantedSite == grant else {
-                cleanupAnnotations()
-                replyHandler(nil, "The page or control permission changed. Try again.")
-                return
-            }
-            let config = WKSnapshotConfiguration()
-            config.snapshotWidth = NSNumber(value: min(Int(tab.webView.bounds.width), 1280))
-            tab.webView.takeSnapshot(with: config) { [weak self, weak tab] image, error in
-                cleanupAnnotations()
-                guard let self, let tab else {
-                    replyHandler(nil, "Browser closed.")
-                    return
-                }
-                guard currentRevision == tab.revision, tab.grantedSite == grant else {
-                    replyHandler(nil, "The page or control permission changed. Try again.")
-                    return
-                }
-                guard error == nil, let image,
-                      let encoded = Self.encodeSnapshotJPEG(image, maxWidth: 1280) else {
-                    replyHandler(nil, "Could not capture a screenshot of the current page.")
-                    return
-                }
-                tab.lastAgentAction = annotate ? "Captured annotated screenshot" : "Captured screenshot"
-                self.emitState()
-                let cleanURL: String
-                if let u = tab.webView.url, var comps = URLComponents(url: u, resolvingAgainstBaseURL: false) {
-                    comps.query = nil
-                    comps.fragment = nil
-                    cleanURL = comps.url?.absoluteString ?? grant
-                } else {
-                    cleanURL = grant
-                }
-                var response: [String: Any] = [
-                    "mediaType": "image/jpeg",
-                    "data": encoded.data.base64EncodedString(),
-                    "width": encoded.width,
-                    "height": encoded.height,
-                    "size": encoded.data.count,
-                    "site": grant,
-                    "url": cleanURL,
-                    "title": String((tab.webView.title ?? "").prefix(160)),
-                ]
-                if let annotations {
-                    response["annotations"] = annotations
-                }
-                replyHandler(response, nil)
-            }
-        }
-
-        if annotate && targetsScript != nil {
-            tab.webView.callAsyncJavaScript(
-                "return globalThis.cobunAnnotate(true)",
-                arguments: [:],
-                in: nil,
-                in: controlWorld
-            ) { [weak tab] result in
-                let annotations: [[String: Any]]?
-                if case .success(let output) = result,
-                   let dict = output as? [String: Any],
-                   let list = dict["annotations"] as? [[String: Any]] {
-                    annotations = list
-                    if let tab, currentRevision == tab.revision {
-                        tab.observedRevision = currentRevision
-                        tab.observedCount = list.count
-                    }
-                } else {
-                    annotations = nil
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                    takeActualSnapshot(annotations)
-                }
-            }
+        guard !annotate || targetsScript != nil else {
+            replyHandler(nil, "Browser annotation script is unavailable.")
             return
         }
-        takeActualSnapshot(nil)
-    }
-
-    private static func encodeSnapshotJPEG(
-        _ image: NSImage,
-        maxWidth: CGFloat
-    ) -> (data: Data, width: Int, height: Int)? {
-        let size = image.size
-        guard size.width > 1, size.height > 1 else { return nil }
-        let scale = min(1.0, maxWidth / size.width)
-        let targetW = max(1, Int(round(size.width * scale)))
-        let targetH = max(1, Int(round(size.height * scale)))
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: targetW,
-            pixelsHigh: targetH,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else { return nil }
-        rep.size = NSSize(width: targetW, height: targetH)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSGraphicsContext.current?.imageInterpolation = .high
-        image.draw(in: NSRect(x: 0, y: 0, width: targetW, height: targetH))
-        NSGraphicsContext.restoreGraphicsState()
-        guard var jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.78]) else {
-            return nil
+        tab.capturingSnapshot = true
+        let currentRevision = tab.revision
+        let view = tab.webView
+        if annotate { tab.observedRevision = nil; tab.observedCount = nil }
+        Task { @MainActor in
+            defer { tab.capturingSnapshot = false }
+            @MainActor func stillShared() -> Bool {
+                self.stillShared(tab, revision: currentRevision, grant: grant) &&
+                    tab.webView === view && !view.isHidden
+            }
+            do {
+                let result = try await BrowserSnapshot.capture(view, world: controlWorld, grant: grant,
+                                                               annotate: annotate, stillShared: stillShared)
+                guard stillShared() else { throw BrowserSnapshot.CaptureError.changed }
+                if let labels = result["annotations"] as? [[String: Any]] {
+                    tab.observedRevision = currentRevision
+                    tab.observedCount = labels.count
+                }
+                tab.lastAgentAction = annotate ? "Captured annotated screenshot" : "Captured screenshot"
+                emitState()
+                replyHandler(result, nil)
+            } catch {
+                replyHandler(nil, error.localizedDescription)
+            }
         }
-        if jpeg.count > 260_000,
-           let smaller = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.55]) {
-            jpeg = smaller
-        }
-        return (jpeg, targetW, targetH)
     }
 
     func userContentController(
@@ -1249,17 +1163,21 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             return
         }
         if message.name == "cobunBrowserPicker" {
+            guard tab === activeTab, tab.isInspecting, let pickId = tab.pickId,
+                  let raw = message.body as? [String: Any], raw["pickId"] as? String == pickId else { return }
             tab.isInspecting = false
             emitState()
-            guard let raw = message.body as? [String: Any],
-                  (raw["kind"] as? String) == "picked",
+            guard (raw["kind"] as? String) == "picked",
                   var element = raw["element"] as? [String: Any] else {
                 return
             }
+            element["pickId"] = pickId
+            let revision = tab.revision
             let point = element.removeValue(forKey: "point") as? [String: Any]
             let isLocalDev = tab.webView.url.map(isLoopbackHost) ?? false
             let finishPick: @MainActor ([String: Any]) -> Void = { [weak self, weak tab] enriched in
-                guard let self, let tab else { return }
+                guard let self, let tab, tab === self.activeTab, tab.webView === webView,
+                      tab.revision == revision, tab.pickId == pickId else { return }
                 let flashPicked: @MainActor () -> Void = {
                     tab.webView.callAsyncJavaScript(
                         "return globalThis.cobunFlashPicked?.('Sent to CoBun')",
@@ -1287,12 +1205,14 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                         config.snapshotWidth = NSNumber(value: min(Int(cropW), 720))
                         // Wait one frame after cobunStopPicker() so the blue overlay is never captured.
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self, weak tab] in
-                            guard let self, let tab else { return }
+                            guard let self, let tab, tab === self.activeTab, tab.webView === webView,
+                      tab.revision == revision, tab.pickId == pickId else { return }
                             var payload = enriched
                             tab.webView.takeSnapshot(with: config) { [weak self] image, _ in
+                                guard let self, tab === self.activeTab, tab.webView === webView,
+                                      tab.revision == revision, tab.pickId == pickId else { return }
                                 flashPicked()
-                                guard let self else { return }
-                                if let image, let encoded = Self.encodeSnapshotJPEG(image, maxWidth: 720) {
+                                if let image, let encoded = BrowserSnapshot.jpeg(image, maxWidth: 720) {
                                     payload["screenshot"] = encoded.data.base64EncodedString()
                                     payload["screenshotMediaType"] = "image/jpeg"
                                 }
@@ -1573,7 +1493,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         }
         syncInspectable(for: tab)
         emitState()
-        flushNavigationWaiters(for: tab)
+        tab.agentNavigation.finish(navigation)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -1581,11 +1501,11 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         revokeAgent(on: tab)
         tab.lastError = "Page process terminated. Reload to try again."
         emitState()
-        flushNavigationWaiters(for: tab)
+        tab.agentNavigation.cancel("The page process terminated during navigation.")
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        handleLoadError(error, for: webView)
+        handleLoadError(error, for: webView, navigation: navigation)
     }
 
     func webView(
@@ -1593,10 +1513,12 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
-        handleLoadError(error, for: webView)
+        handleLoadError(error, for: webView, navigation: navigation)
     }
 
-    private func handleLoadError(_ error: Error, for webView: WKWebView) {
+    private func handleLoadError(_ error: Error, for webView: WKWebView, navigation: WKNavigation?) {
+        guard let tab = tab(for: webView) else { return }
+        tab.agentNavigation.finish(navigation, error: "Page navigation failed or was cancelled.")
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
             return
@@ -1604,11 +1526,9 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 {
             return
         }
-        guard let tab = tab(for: webView) else { return }
         revokeAgent(on: tab)
         tab.lastError = error.localizedDescription
         emitState()
-        flushNavigationWaiters(for: tab)
     }
 
     @available(macOS 12.0, *)
@@ -1710,7 +1630,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             return nil
         }
         if tabs.count < Self.maxTabs {
-            activeTab.webView.isHidden = true
+            leaveSelectedTab()
             let nextTab = createTab()
             nextTab.active = true
             nextTab.requestedURL = url.absoluteString

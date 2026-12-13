@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from "crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "node:os";
 import { join } from "path";
 import { afterEach, describe, expect, it } from "../../../scripts/testing/support.mjs";
@@ -22,6 +22,28 @@ afterEach(() => {
 });
 
 describe("ProcessSandbox", () => {
+  it("uses physical authorized paths for macOS workspace aliases and future children", () => {
+    const base = temporaryDirectory("cobun-seatbelt-alias-");
+    const physical = join(base, "project");
+    const alias = join(base, "alias");
+    mkdirSync(physical);
+    symlinkSync(physical, alias, "junction");
+    const wrapped = sandboxInvocation(
+      { file: "/bin/sh", args: [] },
+      {
+        cwd: alias,
+        network: "deny",
+        mode: "required",
+        platform: "darwin",
+        pathExists: () => true,
+        writableRoots: [join(alias, "future")],
+      },
+    );
+    const canonical = realpathSync.native(physical).replaceAll("\\", "/");
+    expect(wrapped.args[1]).toContain(`(allow file-write* (subpath "${canonical}/future"))`);
+    expect(wrapped.args[1]).not.toContain(`(allow file-write* (subpath "${canonical}"))`);
+  });
+
   it("selects a Windows helper only after digest and Ed25519 verification", () => {
     const cwd = temporaryDirectory("cobun-sandbox-");
     const helperPath = join(cwd, "cobun-sandbox-helper.exe");
@@ -410,13 +432,22 @@ describe("ProcessSandbox", () => {
     expect(wrapped.args.at(-1)).toBe("--version");
   });
 
+  it.each(["auto", "off"] as const)("never silently drops a network denial in %s mode", mode => {
+    expect(() =>
+      sandboxInvocation(
+        { file: "cmd.exe", args: [] },
+        { cwd: process.cwd(), mode, network: "deny", platform: "win32", pathExists: () => false },
+      )
+    ).toThrow(/sandbox/i);
+  });
+
   it("marks auto fallback explicitly instead of claiming isolation", () => {
     const wrapped = sandboxInvocation(
       { file: "cmd.exe", args: ["/c", "echo ok"] },
       {
         cwd: process.cwd(),
         mode: "auto",
-        network: "deny",
+        network: "inherit",
         platform: "win32",
         pathExists: () => false,
       },

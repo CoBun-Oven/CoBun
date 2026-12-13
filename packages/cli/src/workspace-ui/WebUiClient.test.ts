@@ -64,7 +64,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toMatch(
       /api\("messages", \{ query: \{ limit: "60" \} \}\)/,
     );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("api('sendChat'");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("sendSubmission('sendChat'");
     expect(WEB_UI_CLIENT_SCRIPT).toMatch(/api\(["']decision["']/);
     expect(WEB_UI_CLIENT_SCRIPT).toContain("copy.permissionFullAccess");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("permissions.fullAccess");
@@ -78,7 +78,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("api('completions'");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("new EventSource(eventUrl");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("event.kind === 'replay_gap'");
+    expect(WEB_UI_CLIENT_SCRIPT).toMatch(/event.kind === ["']replay_gap["']/);
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "Some events expired; syncing the latest state",
     );
@@ -209,22 +209,19 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("'Toggle navigation'");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("const desktopCollapsed = !mobile");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "copy.recentSession + ': ' + (session.title || copy.untitledTask)",
-    );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "button.setAttribute('aria-current', 'page')",
+      "createSessionButton(session, standalone, session.title || copy.untitledTask",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("data-session-menu");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("startInlineSessionRename");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("data-session-action");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("openSessionDeleteDialog");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("pendingSessionDeleteId");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("elements.archivedSessions");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("elements.standaloneSessions");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("formatPermissionMode(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("item.dataset.message === text");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("response.status === 401");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("useBearerTransport");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("access_token=");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("params.set('access_token', webSessionToken)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "byId('retryConnection').addEventListener('click', () => void initialize())",
     );
@@ -236,8 +233,8 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "await recoverAuthenticatedSession()",
     );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "retryAttempt < 2 ? 'connecting' : 'disconnected'",
+    expect(WEB_UI_CLIENT_SCRIPT).toMatch(
+      /retryAttempt < 2 \? ["']connecting["'] : ["']disconnected["']/,
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("openCommandPalette()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("label + '. ' + copy.retry");
@@ -335,7 +332,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
       "applySettings({ provider: elements.providerSelect.value }",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "applySettings({ model: elements.settingsModelSelect.value }",
+      "applySettings({ provider: providerId, model: modelId || choice.value }",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "applySettings({ agentProfile: elements.settingsAgentProfileSelect.value }",
@@ -354,9 +351,9 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function removeContextFile(path)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("submitTurn('/drop ' + path");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("submitTurn('/drop all'");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("api('startTask'");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("sendSubmission('startTask'");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "['plan', 'parallel-improve'].includes(action)",
+      "prepareSubmission(sessionId, taskIdentity(task))",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "['agent_start', 'agent_spawn', 'agent_status', 'agent_completed']",
@@ -409,7 +406,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
       "button.setAttribute('aria-pressed', active ? 'true' : 'false')",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy)",
+      "renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy, maintainRuntime)",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toMatch(/initialize\(\);\s*\}\)\(\);\s*$/);
   });

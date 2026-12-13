@@ -56,6 +56,7 @@ published runtime bundle. It is generated from the lockfile with
 - `htmlparser2` 12.0.0 — https://github.com/fb55/htmlparser2#readme
 - `ipaddr.js` 2.4.0 — https://github.com/whitequark/ipaddr.js#readme
 - `is-stream` 3.0.0 — https://github.com/sindresorhus/is-stream#readme
+- `jose` 6.3.1 — https://github.com/panva/jose
 - `json-schema-traverse` 1.0.0 — https://github.com/epoberezkin/json-schema-traverse#readme
 - `merge-stream` 2.0.0 — https://github.com/grncdr/merge-stream#readme
 - `mimic-fn` 4.0.0 — https://github.com/sindresorhus/mimic-fn#readme

@@ -25,6 +25,8 @@ export const PageObservation = z.object({
   title: z.string().max(160),
   scroll: ScrollMetrics.optional(),
   truncated: z.number().int().min(0).optional(),
+  offset: z.number().int().min(0).optional(),
+  nextOffset: z.number().int().positive().optional(),
   controls: z.array(
     z.object({
       id: z.uuid(),
@@ -38,10 +40,13 @@ export const PageObservation = z.object({
 }).strict();
 
 export const PageReadResult = z.object({
+  url: z.string().max(2048).optional(),
   site: z.string().max(2048),
   title: z.string().max(160),
   text: z.string().max(6000),
   totalLength: z.number().int().min(0),
+  matchOffset: z.number().int().min(0).nullable().optional(),
+  nextSearchOffset: z.number().int().positive().optional(),
   offset: z.number().int().min(0),
   truncated: z.boolean(),
 }).strict();
@@ -72,6 +77,22 @@ export const ScreenshotResult = z.object({
   annotations: z.array(ScreenshotAnnotation).max(48).optional(),
 }).strict();
 
+/** Keep private URL components and unshared tab contents out of agent navigation results. */
+function navigationPage<T extends { url: string; title: string; agentGranted: boolean }>(
+  page: T,
+): T {
+  let address = "";
+  try {
+    const url = new URL(page.url);
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      address = page.agentGranted ? url.origin + url.pathname : url.origin;
+    }
+  } catch {
+    // Empty and transient addresses carry no useful page identity.
+  }
+  return { ...page, url: address, title: page.agentGranted ? page.title : "" };
+}
+
 export const NavigateResult = z.object({
   ok: z.boolean(),
   operation: z.string().max(32),
@@ -88,9 +109,9 @@ export const NavigateResult = z.object({
       url: z.string().max(2048),
       title: z.string().max(160),
       agentGranted: z.boolean(),
-    }).strict(),
+    }).strict().transform(navigationPage),
   ).max(8),
-}).strict();
+}).strict().transform(navigationPage);
 
 export const PressKeyResult = z.object({
   ok: z.boolean(),
@@ -117,7 +138,8 @@ export const ConsoleDiagnosticsResult = z.object({
 export type BrowserCommand =
   | { action: "start"; workspace: string; language: string; address?: string }
   | { action: "focus"; address?: string }
-  | { action: "revoke" | "observe" }
+  | { action: "revoke" }
+  | { action: "observe"; offset?: number; limit?: number; query?: string }
   | {
     action: "screenshot";
     annotate?: boolean;
@@ -148,50 +170,111 @@ export type BrowserCommand =
     tabId?: string;
   }
   | { action: "scroll"; direction: "down" | "up" | "top" | "bottom"; amount?: number }
-  | { action: "read"; offset?: number; maxChars?: number }
+  | { action: "read"; offset?: number; maxChars?: number; query?: string }
   | { action: "wait"; text?: string; gone?: string; timeoutMs?: number }
   | { action: "console"; level?: "all" | "error" | "warn" | "network"; limit?: number };
 type Command = BrowserCommand;
-type Pending = { id: number; settle: (error?: Error, data?: unknown) => void };
+
+/** A local cancellation cannot undo an action already sent to WebKit. */
+export class BrowserActionState {
+  private unknown?: string | number;
+  private needsObservation = false;
+
+  check(command: Command): void {
+    if (!this.mutates(command)) return;
+    if (this.unknown !== undefined)
+      throw Error(
+        "A previous browser action may have succeeded. Wait for its reply or reopen the browser. Do not repeat it.",
+      );
+    if (this.needsObservation)
+      throw Error("Check the previous action with browser_observe before another browser action.");
+  }
+
+  interrupted(command: Command, id: string | number, message: string): Error {
+    if (!this.mutates(command)) return Error(message);
+    this.unknown = id;
+    this.needsObservation = true;
+    return Error(message + " The action may have succeeded. Do not repeat it.");
+  }
+
+  received(id: string | number): void {
+    if (id === this.unknown) this.unknown = undefined;
+  }
+
+  confirmed(action: Command["action"], data: unknown): void {
+    if (action === "revoke") this.reset();
+    if (
+      this.needsObservation && action === "observe" && this.unknown === undefined
+      && PageObservation.safeParse(data).success
+    ) this.needsObservation = false;
+  }
+
+  reset(): void {
+    this.unknown = undefined;
+    this.needsObservation = false;
+  }
+
+  private mutates(command: Command): boolean {
+    return command.action === "click" || command.action === "type"
+      || command.action === "press_key" || command.action === "scroll"
+      || (command.action === "navigate" && command.operation !== "list_tabs");
+  }
+}
+type Pending = { action: Command["action"]; settle: (error?: Error, data?: unknown) => void };
+
+function launchNativeHost(): ChildProcessWithoutNullStreams {
+  if (!supportsCoBunBrowser())
+    throw Error("CoBun Browser requires a local macOS 14 or later desktop session.");
+  const relative = "CoBun Browser.app/Contents/MacOS/CoBunBrowser";
+  const base = import.meta.url.endsWith(".ts") ? "../../../dist/" : "./";
+  const executable = fileURLToPath(new URL(base + relative, import.meta.url));
+  if (!existsSync(executable)) throw Error("CoBun Browser is missing from this installation.");
+  return spawn(executable, [], {
+    ...HIDDEN_CHILD_PROCESS_OPTIONS,
+    stdio: ["pipe", "pipe", "pipe"],
+    env: {
+      HOME: process.env.HOME,
+      TMPDIR: process.env.TMPDIR,
+      LANG: process.env.LANG,
+      PATH: "/usr/bin:/bin",
+    },
+  });
+}
 
 /** One private child pipe belongs to one running workspace and chat. */
 export class CoBunBrowserSession {
-  private pending?: Pending;
+  private readonly pending = new Map<number, Pending>();
+  private readonly actions = new BrowserActionState();
   private staleIds = new Set<number>();
   private sequence = 0;
   private buffer = "";
-  private stderrTail = "";
   private child?: ChildProcessWithoutNullStreams;
 
+  constructor(private readonly launchHost = launchNativeHost) {}
+
   public async start(workspace: string, language: string, address?: string): Promise<void> {
-    if (!supportsCoBunBrowser() || !sanitizeLocalWebUiUrl(workspace))
-      throw Error("CoBun Browser requires a local macOS 14 or later desktop session.");
-    const relative = "CoBun Browser.app/Contents/MacOS/CoBunBrowser";
-    const base = import.meta.url.endsWith(".ts") ? "../../../dist/" : "./";
-    const executable = fileURLToPath(new URL(base + relative, import.meta.url));
-    if (!existsSync(executable)) throw Error("CoBun Browser is missing from this installation.");
-    const child = spawn(executable, [], {
-      ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      stdio: ["pipe", "pipe", "pipe"],
-      env: {
-        HOME: process.env.HOME,
-        TMPDIR: process.env.TMPDIR,
-        LANG: process.env.LANG,
-        PATH: "/usr/bin:/bin",
-      },
-    });
+    if (this.child) throw Error("CoBun Browser is already open.");
+    if (!sanitizeLocalWebUiUrl(workspace)) throw Error("Invalid local CoBun Browser workspace.");
+    const child = this.launchHost();
     this.child = child;
-    this.stderrTail = "";
     child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => this.receive(chunk));
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      this.stderrTail = (this.stderrTail + chunk).slice(-2048);
+    child.stdout.on("data", (chunk: string) => {
+      if (this.child === child) this.receive(chunk);
     });
-    child.stdin.on("error", () => this.close());
-    child.once("error", () => this.close());
-    child.once("exit", () => this.close());
-    await this.request({ action: "start", workspace, language, address });
+    // Native diagnostics may contain private addresses. Drain them outside the tool channel.
+    child.stderr.resume();
+    const closeCurrent = () => {
+      if (this.child === child) this.close();
+    };
+    child.stdin.on("error", closeCurrent);
+    child.once("error", closeCurrent);
+    child.once("exit", closeCurrent);
+    try {
+      await this.request({ action: "start", workspace, language, address });
+    } catch (error) {
+      closeCurrent();
+      throw error;
+    }
   }
 
   private receive(chunk: string): void {
@@ -202,9 +285,14 @@ export class CoBunBrowserSession {
       this.buffer = this.buffer.slice(end + 1);
       try {
         const reply = Reply.parse(JSON.parse(line));
-        if (this.staleIds.delete(reply.id)) continue;
-        if (reply.id !== this.pending?.id) return this.close();
-        this.pending.settle(reply.error ? Error(reply.error) : undefined, reply.data);
+        if (this.staleIds.delete(reply.id)) {
+          this.actions.received(reply.id);
+          continue;
+        }
+        const pending = this.pending.get(reply.id);
+        if (!pending) return this.close();
+        if (!reply.error) this.actions.confirmed(pending.action, reply.data);
+        pending.settle(reply.error ? Error(reply.error) : undefined, reply.data);
       } catch {
         return this.close();
       }
@@ -219,7 +307,18 @@ export class CoBunBrowserSession {
     const child = this.child;
     if (!child || signal?.aborted)
       return Promise.reject(Error("CoBun Browser is closed or the action was cancelled."));
-    if (this.pending) return Promise.reject(Error("CoBun Browser is handling another action."));
+    // Reading text leaves both page state and issued control IDs intact.
+    if (
+      this.pending.size && (command.action !== "read" || this.pending.size >= 4
+        || Array.from(this.pending.values()).some(request => request.action !== "read"))
+    ) {
+      return Promise.reject(Error("CoBun Browser is handling another action."));
+    }
+    try {
+      this.actions.check(command);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const id = ++this.sequence;
     const payload = JSON.stringify({ ...command, id }) + "\n";
     if (Buffer.byteLength(payload, "utf8") > 16000) {
@@ -227,13 +326,14 @@ export class CoBunBrowserSession {
     }
     return new Promise((resolve, reject) => {
       const finishStale = (reason: string) => {
-        if (this.pending?.id !== id) return;
+        const pending = this.pending.get(id);
+        if (!pending) return;
         this.staleIds.add(id);
         if (this.staleIds.size > 64) {
           const oldest = this.staleIds.values().next().value;
           if (oldest !== undefined) this.staleIds.delete(oldest);
         }
-        this.pending.settle(Error(reason));
+        pending.settle(this.actions.interrupted(command, id, reason));
       };
       const onTimeout = () => finishStale("CoBun Browser timed out while handling the action.");
       const onAbort = () => finishStale("CoBun Browser action was cancelled.");
@@ -246,16 +346,16 @@ export class CoBunBrowserSession {
         : 7000;
       const timer = setTimeout(onTimeout, timeoutMs);
       signal?.addEventListener("abort", onAbort, { once: true });
-      this.pending = {
-        id,
+      this.pending.set(id, {
+        action: command.action,
         settle: (error, data) => {
           clearTimeout(timer);
           signal?.removeEventListener("abort", onAbort);
-          if (this.pending?.id === id) this.pending = undefined;
+          this.pending.delete(id);
           if (error) reject(error);
           else resolve(data);
         },
-      };
+      });
       child.stdin.write(payload);
     });
   }
@@ -264,14 +364,10 @@ export class CoBunBrowserSession {
     const child = this.child;
     this.child = undefined;
     this.staleIds.clear();
-    const tail = this.stderrTail.trim();
-    this.pending?.settle(
-      Error(
-        tail
-          ? `CoBun Browser closed before completing the action (${tail.slice(0, 160)}).`
-          : "CoBun Browser closed before completing the action.",
-      ),
-    );
+    this.actions.reset();
+    for (const request of this.pending.values()) {
+      request.settle(Error("CoBun Browser closed before completing the action."));
+    }
     this.buffer = "";
     if (child) {
       child.stdin.destroy();

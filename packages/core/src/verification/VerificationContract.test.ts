@@ -293,6 +293,8 @@ describe("VerificationContractManager Tests", () => {
     const manager = createManager();
     manager.initialize();
     await manager.captureRunBaseline(undefined, "current-instruction");
+    // A successfully captured identical baseline has no new edits, even with staged user files.
+    expect((await manager.runVerification()).success).toBe(true);
     fs.mkdirSync(path.join(project, "src"));
     fs.writeFileSync(path.join(project, "src", "main.ts"), "export {}");
     expect((await manager.runVerification()).success).toBe(true);

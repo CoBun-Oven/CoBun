@@ -7,7 +7,7 @@ export const ToolExecutionContractMetadataSchema = z
     readOnly: z.boolean(),
     idempotent: z.boolean(),
     concurrency: z.enum(["exclusive", "parallel"]),
-    cancellation: z.enum(["boundary", "cooperative"]),
+    cancellation: z.enum(["boundary", "cooperative", "managed-process"]),
     timeoutMs: z.number().int().min(1_000).max(86_400_000).optional(),
     outputSchema: z
       .custom<z.ZodTypeAny>(
@@ -79,11 +79,17 @@ export function resolveToolExecutionContract(
   return tool.execution ?? LEGACY_EXECUTION_CONTRACT;
 }
 
+/** A read-only declaration cannot downgrade a write or command permission. */
+export function isReadOnlyTool(tool: CoBunTool): boolean {
+  if (tool.risk === "read") return tool.execution?.readOnly !== false;
+  return tool.risk === "network" && tool.execution?.readOnly === true;
+}
+
 /** Only explicitly read-only and idempotent v2 tools may overlap. */
 export function isParallelTool(tool: CoBunTool<unknown, unknown>): boolean {
   const contract = resolveToolExecutionContract(tool);
   return (
-    contract.version === 2
+    tool.risk === "read" && contract.version === 2
     && contract.readOnly
     && contract.idempotent
     && contract.concurrency === "parallel"
@@ -92,7 +98,7 @@ export function isParallelTool(tool: CoBunTool<unknown, unknown>): boolean {
 
 /** Validate the result envelope and an optional successful output contract. */
 export function validateToolResult(
-  tool: CoBunTool<unknown, unknown>,
+  tool: Pick<CoBunTool, "name" | "execution">,
   value: unknown,
 ): ToolResult<unknown> {
   const envelope = ToolResultEnvelopeSchema.safeParse(value);

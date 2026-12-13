@@ -6,6 +6,7 @@ import {
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
 import { writeFileSync, readFileSync, rmSync, mkdirSync, mkdtempSync } from "fs";
+import { createHash } from "node:crypto";
 import { join } from "path";
 import { tmpdir } from "os";
 import { EditFileTool } from "./editFile.js";
@@ -52,6 +53,25 @@ describe("EditFileTool Fuzzy Hunk Merging Cascade", () => {
     const content = readFileSync(filePath, "utf8");
     // It should replace while preserving surrounding spacing or simple formatting
     expect(content).toContain("lineX");
+  });
+
+  it("reports the actual CRLF bytes written after matching normalized text", async () => {
+    const before = "first\r\nsecond\r\n", after = "first\r\nchanged\r\n";
+    writeFileSync(filePath, before);
+    const result = await tool.execute(
+      { path: filePath, oldText: "second", newText: "changed" },
+      { cwd: tempDir, sessionId: "receipt" },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      metadata: {
+        fileWrite: {
+          beforeHash: createHash("sha256").update(before).digest("hex"),
+          afterHash: createHash("sha256").update(after).digest("hex"),
+        },
+      },
+    });
+    expect(readFileSync(filePath, "utf8")).toBe(after);
   });
 
   it("edits a host file only with unrestricted Full Access", async () => {
@@ -297,6 +317,72 @@ describe("EditFileTool Fuzzy Hunk Merging Cascade", () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain("ambiguous");
     expect(readFileSync(filePath, "utf8")).toContain("itemx");
+  });
+
+  it("never replaces a similar price, different function body, or ambiguous method", async () => {
+    for (const [path, oldText, source, newText] of [
+      [
+        "rates.json",
+        '{"sku":"SKU-0736","unitCents":1800}',
+        '{"sku":"SKU-0735","unitCents":1800}',
+        '{"sku":"SKU-0736","unitCents":1575}',
+      ],
+      [
+        "calc.ts",
+        "function price(){return 9;}",
+        "function price() { return 1800; }",
+        "function price() { return 1575; }",
+      ],
+      [
+        "two.ts",
+        "price(){ return 1; }",
+        "class A { price() { return 1; } }\nclass B { price() { return 1; } }",
+        "price(){return 2;}",
+      ],
+      [
+        "calc.py",
+        "def price(): return 9",
+        "def price():\n    return 1800",
+        "def price(): return 1575",
+      ],
+      [
+        "two.py",
+        "def price(self): return 1",
+        "class A:\n    def price(self):\n        return 1\nclass B:\n    def price(self):\n        return 1",
+        "def price(self): return 2",
+      ],
+    ]) {
+      const file = join(tempDir, path);
+      writeFileSync(file, source);
+      expect(
+        (await tool.execute({ path, oldText, newText }, { cwd: tempDir, sessionId: "test" })).ok,
+      ).toBe(false);
+      expect(readFileSync(file, "utf8")).toBe(source);
+    }
+  });
+
+  it("uses the formatted Python declaration without consuming the following statement", async () => {
+    if (!await isPythonAvailable()) return;
+    const path = "calc.py";
+    const file = join(tempDir, path);
+    writeFileSync(file, "def total(n):\n    return n * 2\nother = 9\n");
+    const result = await tool.execute(
+      { path, oldText: "def total(n): return n*2", newText: "def total(n): return n*3" },
+      { cwd: tempDir, sessionId: "test" },
+    );
+    expect(result.ok).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe("def total(n): return n*3\nother = 9\n");
+  });
+
+  it("bounds failed fuzzy searches on very long similar lines", async () => {
+    const source = "x".repeat(40000);
+    writeFileSync(filePath, source);
+    const result = await tool.execute(
+      { path: "sample.txt", oldText: source + "?", newText: "lost" },
+      { cwd: tempDir, sessionId: "test" },
+    );
+    expect(result.ok).toBe(false);
+    expect(readFileSync(filePath, "utf8")).toBe(source);
   });
 
   it("should fallback to AST-based symbol matching and succeed when text spacing/newlines do not match exactly", async () => {

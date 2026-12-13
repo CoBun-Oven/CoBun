@@ -1,10 +1,12 @@
 import { randomUUID } from "crypto";
 import path from "path";
+import { mkdirSync } from "node:fs";
+import { redactAuditText } from "@cobun-oven/session";
 import {
   readBoundedRegularFile,
   MigrationError,
   MigrationRegistry,
-  redactSecrets,
+  tryAcquireLocalWriterLock,
   replacePrivateFileAtomically,
   resolveSafePath,
 } from "@cobun-oven/shared";
@@ -83,78 +85,104 @@ export class ProjectMemoryStore {
 
   public add(text: string): ProjectMemoryEntry {
     const sanitized = sanitizeMemoryText(text);
-    const now = new Date().toISOString();
-    const entry = ProjectMemoryEntrySchema.parse({
-      id: `mem_${randomUUID()}`,
-      text: sanitized,
-      source: "user",
-      createdAt: now,
-      updatedAt: now,
+    return this.change((memory, now) => {
+      const existing = memory.entries.find(entry => entry.text === sanitized);
+      if (existing) return existing;
+      const entry = ProjectMemoryEntrySchema.parse({
+        id: "mem_" + randomUUID(),
+        text: sanitized,
+        source: "user",
+        createdAt: now,
+        updatedAt: now,
+      });
+      memory.entries.push(entry);
+      return entry;
     });
-    const memory = this.read();
-    this.write({
-      ...memory,
-      entries: [...memory.entries, entry],
-      updatedAt: now,
-    });
-    return entry;
+  }
+
+  /** Replace the user's rule in place, preserving list order and stable references. */
+  public edit(id: string, text: string, expectedText?: string): boolean {
+    return this.change((memory, now) => {
+      const entry = memory.entries.find(item => item.id === id);
+      if (!entry || (expectedText !== undefined && entry.text !== expectedText)) return false;
+      const next = sanitizeMemoryText(text);
+      if (memory.entries.some(item => item.id !== id && item.text === next)) return false;
+      if (entry.text !== next) {
+        entry.text = next;
+        entry.updatedAt = now;
+      }
+      return true;
+    }, true);
   }
 
   public remove(id: string): boolean {
-    const memory = this.read();
-    const entries = memory.entries.filter((entry) => entry.id !== id);
-    if (entries.length === memory.entries.length) return false;
-    this.write({ ...memory, entries, updatedAt: new Date().toISOString() });
-    return true;
+    return this.change(memory => {
+      const index = memory.entries.findIndex(entry => entry.id === id);
+      if (index < 0) return false;
+      memory.entries.splice(index, 1);
+      return true;
+    }, true);
   }
 
   public clear(): void {
-    const current = this.read();
-    this.write({
-      ...current,
-      entries: [],
-      updatedAt: new Date().toISOString(),
-    });
+    this.change(memory => {
+      memory.entries = [];
+    }, true);
   }
 
   public setEnabled(enabled: boolean): ProjectMemory {
-    const memory = {
-      ...this.read(),
-      enabled,
-      updatedAt: new Date().toISOString(),
-    };
-    this.write(memory);
-    return ProjectMemorySchema.parse(memory);
+    return this.change(memory => {
+      memory.enabled = enabled;
+      return memory;
+    }, !enabled);
   }
 
-  private write(value: ProjectMemory): void {
-    const validated = ProjectMemorySchema.parse(value);
-    const memoryPath = this.getMemoryPath();
-    const previous = this.readCandidate(memoryPath);
-    if (previous) {
-      replacePrivateFileAtomically(
-        `${memoryPath}.bak`,
-        `${JSON.stringify(previous, null, 2)}\n`,
-      );
+  /** Serialize read-modify-write across CLI, web and agent hosts sharing a workspace. */
+  private change<T>(apply: (memory: ProjectMemory, now: string) => T, forget = false): T {
+    const file = this.getMemoryPath();
+    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const release = tryAcquireLocalWriterLock(file + ".lock", 250);
+    if (!release) throw Error("Project memory is being updated. Retry the change.");
+    try {
+      const previous = this.readCandidate(file);
+      const memory = previous
+        ? structuredClone(previous)
+        : this.readCandidate(file + ".bak") ?? emptyMemory();
+      const before = JSON.stringify(memory);
+      const now = new Date().toISOString();
+      const result = apply(memory, now);
+      if (result === false || (!forget && JSON.stringify(memory) === before)) return result;
+      memory.updatedAt = now;
+      const next = JSON.stringify(ProjectMemorySchema.parse(memory), null, 2) + "\n";
+      if (Buffer.byteLength(next) > PROJECT_MEMORY_MAX_BYTES)
+        throw Error("Project memory is full.");
+      // Recovery must never restore a deleted rule or re-enable paused memory.
+      if (forget || previous)
+        replacePrivateFileAtomically(
+          file + ".bak",
+          forget ? next : JSON.stringify(previous, null, 2) + "\n",
+        );
+      replacePrivateFileAtomically(file, next);
+      return result;
+    } finally {
+      release();
     }
-    replacePrivateFileAtomically(
-      memoryPath,
-      `${JSON.stringify(validated, null, 2)}\n`,
-    );
   }
 
   private getMemoryPath(): string {
     if (!this.memoryPath) this.initialize();
     if (!this.memoryPath)
       throw new Error("Project memory path is unavailable.");
-    return this.memoryPath;
+    return resolveSafePath(this.cwd, this.memoryPath);
   }
 
   private readCandidate(filePath: string): ProjectMemory | undefined {
     try {
       const raw = readBoundedRegularFile(filePath, PROJECT_MEMORY_MAX_BYTES);
       if (raw === undefined) return undefined;
-      return parseProjectMemory(JSON.parse(raw));
+      const memory = parseProjectMemory(JSON.parse(raw));
+      for (const entry of memory.entries) entry.text = sanitizeMemoryText(entry.text);
+      return memory;
     } catch (error: unknown) {
       if (error instanceof MigrationError && error.code === "future_version") {
         throw error;
@@ -165,7 +193,7 @@ export class ProjectMemoryStore {
 }
 
 function sanitizeMemoryText(value: string): string {
-  return redactSecrets(value)
+  return redactAuditText(value)
     .replace(
       /\b(api[-_ ]?key|authorization|access[-_ ]?token|secret)(\s*[:=]\s*)([^\s,;]+)/gi,
       "$1$2***REDACTED***",

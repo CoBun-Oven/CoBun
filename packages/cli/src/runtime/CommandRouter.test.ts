@@ -8,16 +8,16 @@ import {
 } from "../../../../scripts/testing/support.mjs";
 
 import { Prompt } from "@cobun-oven/tui";
-import { AgentLoop, type AgentLoopRunOutcome } from "@cobun-oven/core";
+import { AgentLoop, eventBus, type AgentLoopRunOutcome } from "@cobun-oven/core";
 import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import { runUpdate } from "../commands/update.js";
-import { stopCoBunWebUi } from "./webui/index.js";
+import { startCoBunWebUi, stopCoBunWebUi } from "./webui/index.js";
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { execFileSync } from "child_process";
-import { AgentRunStore, SessionManager } from "@cobun-oven/session";
+import { agentRunRevision, AgentRunStore, SessionManager } from "@cobun-oven/session";
 
 const launch = vi.fn<typeof import("./webui/WebUiBrowserLauncher.js").openAuthenticatedWebUi>();
 await mockModule(import.meta.resolve("./webui/WebUiBrowserLauncher.js"), async (loadOriginal) => ({
@@ -90,6 +90,49 @@ describe("CommandRouter Unit Tests", () => {
 
   const localState = { lastSessionId: "123", lastModel: "gpt-4" };
 
+  it("routes MCP text as input and reports unavailable or invalid prompts without dispatch", async () => {
+    type Args = ConstructorParameters<typeof CommandRouter>;
+    const expandMcpPrompt = vi.fn(async () => "/clear");
+    const router = new CommandRouter(
+      process.cwd(),
+      mockConfig,
+      mockProvider,
+      vi.fn(),
+      {
+        ...mockLoop,
+        expandMcpPrompt,
+        listMcpPrompts: () => [
+          {
+            serverName: "docs",
+            prompt: { name: "search", arguments: [{ name: "query", required: true }] },
+          },
+        ],
+      } as unknown as Args[4],
+      mockTui as unknown as Args[5],
+      true,
+      () => emptyCandidates(),
+      vi.fn(),
+      () => localState,
+      vi.fn(),
+      mockInteraction as unknown as Args[11],
+    );
+    for (const command of ["/mcp__docs__search", "/mcp__docs__missing"]) {
+      const result = await router.route(command, "web");
+      expect(result.error).toBeTruthy();
+      expect(result.processed).toBe(true);
+    }
+    expect(expandMcpPrompt).not.toHaveBeenCalled();
+    expect(await router.route("/mcp__docs__search user guide", "web")).toMatchObject({
+      processed: false,
+      input: "/clear",
+    });
+    expect(expandMcpPrompt).toHaveBeenCalledWith("docs", "search", { query: "user guide" });
+    expandMcpPrompt.mockRejectedValueOnce(Error("password=SECRET_VALUE"));
+    const result = await router.route("/mcp__docs__search example", "web");
+    expect(result.error).toBeTruthy();
+    expect(result.error).not.toContain("SECRET_VALUE");
+  });
+
   it("keeps explicit web steering out of a multi-agent follow-up queue", () => {
     type Args = ConstructorParameters<typeof CommandRouter>;
     const enqueueUserInput = vi.fn();
@@ -126,6 +169,45 @@ describe("CommandRouter Unit Tests", () => {
   it("includes the CoBun Web UI command in built-in slash commands", () => {
     expect(BUILTIN_SLASH_COMMANDS).toContain("/webui");
     expect(BUILTIN_SLASH_COMMANDS).toContain("/language");
+  });
+
+  it("accepts effort for the active model only and resets it on Auto", async () => {
+    type Args = ConstructorParameters<typeof CommandRouter>;
+    const setTaskEffort = vi.fn();
+    const router = new CommandRouter(
+      process.cwd(),
+      mockConfig,
+      {
+        ...mockProvider,
+        capabilities: {
+          ...mockProvider.capabilities,
+          thinking: true,
+          reasoningEfforts: ["low", "high"],
+        },
+      },
+      vi.fn(),
+      { ...mockLoop, setTaskEffort } as unknown as Args[4],
+      mockTui as unknown as Args[5],
+      true,
+      () => emptyCandidates(),
+      vi.fn(),
+      () => localState,
+      vi.fn(),
+      mockInteraction as unknown as Args[11],
+    );
+    const reasoning = { provider: "openai", model: "__auto__", effort: "high" } as const;
+    for (const choice of [
+      { ...reasoning, model: "stale" },
+      { ...reasoning, provider: "other" },
+      { ...reasoning, effort: "max" as const },
+    ]) {
+      expect((await router["updateWebUiSettings"]({ reasoning: choice })).ok).toBe(false);
+    }
+    expect(setTaskEffort).not.toHaveBeenCalled();
+    expect((await router["updateWebUiSettings"]({ reasoning })).ok).toBe(true);
+    expect(setTaskEffort).toHaveBeenCalledWith("high");
+    await router["updateWebUiSettings"]({ reasoning: { ...reasoning, effort: "auto" } });
+    expect(setTaskEffort).toHaveBeenCalledWith(undefined);
   });
 
   it("holds the shared execution slot while applying settings and releases it on failure", async () => {
@@ -439,7 +521,11 @@ describe("CommandRouter Unit Tests", () => {
       mockConfig,
       mockProvider,
       vi.fn(),
-      mockLoop as any,
+      {
+        ...mockLoop,
+        getGoal: () => "Keep existing API",
+        getTaskPlan: () => undefined,
+      } as unknown as ConstructorParameters<typeof CommandRouter>[4],
       { ...mockTui, hasActiveRunnable: vi.fn(() => false) } as any,
       true,
       () => emptyCandidates(),
@@ -470,12 +556,18 @@ describe("CommandRouter Unit Tests", () => {
       expect.stringContaining("recoverable execution plan"),
       [],
       "single",
+      expect.objectContaining({ turnId: expect.any(String) }),
     );
     expect(submitWebPrompt).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining("isolated multi-agent"),
       [],
       "multi",
+      expect.objectContaining({
+        recipe: true,
+        turnId: expect.any(String),
+        title: "Keep existing API",
+      }),
     );
   });
 
@@ -656,18 +748,155 @@ describe("CommandRouter Unit Tests", () => {
 
     const pendingWebTurn = submitWebPrompt("long browser task", [], "default");
     await vi.waitFor(() => expect(loop.run).toHaveBeenCalledOnce());
-    expect(loop.prepareUserTurn).toHaveBeenCalledWith("long browser task", []);
+    expect(loop.prepareUserTurn).toHaveBeenCalledWith("long browser task", [], undefined);
 
     expect(router.isWebUiBusy()).toBe(true);
     expect(router.beginTerminalRun()).toBeUndefined();
     expect(tui.addUserMessage).toHaveBeenCalledWith("long browser task");
 
     finishWebRun?.();
-    await expect(pendingWebTurn).resolves.toEqual({ ok: true });
+    await expect(pendingWebTurn).resolves.toEqual({ ok: true, status: "completed" });
 
     const releaseTerminalRun = router.beginTerminalRun();
     expect(releaseTerminalRun).toBeTypeOf("function");
     releaseTerminalRun?.();
+  });
+
+  it("reports a queued web turn failure independently of the preceding successful turn", async () => {
+    type Args = ConstructorParameters<typeof CommandRouter>;
+    const events = vi.spyOn(eventBus, "emitEvent");
+    const run = vi.fn<() => Promise<AgentLoopRunOutcome>>()
+      .mockResolvedValueOnce({ status: "completed", sessionId: "session-web", attempts: 1 })
+      .mockRejectedValueOnce(new Error("Queued turn failed before returning an outcome."));
+    const loop = {
+      ...mockLoop,
+      prepareUserTurn: vi.fn(),
+      prepareNextQueuedUserTurn: vi.fn(() => ({ text: "follow-up" })),
+      getSessionId: () => "session-web",
+      run,
+    };
+    const tui = { ...mockTui, setActiveRunnable: vi.fn(), finishAttempt: vi.fn() };
+    const router = new CommandRouter(
+      "/dummy/cwd",
+      mockConfig,
+      mockProvider,
+      vi.fn(),
+      loop as unknown as Args[4],
+      tui as unknown as Args[5],
+      true,
+      () => emptyCandidates(),
+      vi.fn(),
+      () => localState,
+      vi.fn(),
+      mockInteraction as unknown as Args[11],
+      false,
+    );
+
+    const result = await router["submitWebPrompt"]("first turn");
+    expect(result).toMatchObject({ ok: false, status: "failed" });
+    const start = events.mock.calls.find(([name]) => name === "ui_turn_started");
+    expect(start?.[1]).toMatchObject({ source: "web", prompt: "follow-up" });
+    expect(events).toHaveBeenCalledWith("ui_turn_completed", {
+      turnId: (start![1] as { turnId: string }).turnId,
+      source: "web",
+      status: result.status,
+      message: result.message,
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(tui.finishAttempt).toHaveBeenCalledTimes(2);
+    expect(router.isWebUiBusy()).toBe(false);
+  });
+
+  it("replays the executor's aborted workflow receipt after the web host restarts", async () => {
+    type Args = ConstructorParameters<typeof CommandRouter>;
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-aborted-workflow-"));
+    const sessionId = "sess-workflow-abort-001";
+    const run = vi.fn(async () => ({
+      status: "aborted",
+      message: "Stopped",
+      sessionId,
+      attempts: 1,
+    }));
+    const loop = {
+      ...mockLoop,
+      getSessionId: () => sessionId,
+      prepareUserTurn: vi.fn(),
+      invalidateSkillsCache: vi.fn(),
+      run,
+    };
+    const router = new CommandRouter(
+      cwd,
+      mockConfig,
+      mockProvider,
+      vi.fn(),
+      loop as unknown as Args[4],
+      { ...mockTui, setActiveRunnable: vi.fn(), finishAttempt: vi.fn() } as unknown as Args[5],
+      true,
+      () => emptyCandidates(),
+      vi.fn(),
+      () => localState,
+      vi.fn(),
+      mockInteraction as unknown as Args[11],
+      false,
+    );
+    const turnId = "aborted-workflow-001";
+    const open = async () => {
+      const { url } = await startCoBunWebUi({
+        cwd,
+        config: mockConfig,
+        port: 0,
+        open: false,
+        loop,
+        submitPrompt: prompt => router["submitWebPrompt"](prompt),
+      });
+      const base = new URL(url);
+      const headers = {
+        Authorization: "Bearer " + new URLSearchParams(base.hash.slice(1)).get("token"),
+      };
+      return {
+        submit: () => fetch(base.origin + "/api/chat", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId, turnId, prompt: "/staged-check" }),
+        }),
+        receipt: async () =>
+          (await fetch(base.origin + "/api/turn?turnId=" + turnId, { headers })).json(),
+      };
+    };
+    try {
+      mkdirSync(join(cwd, ".cobun", "commands"), { recursive: true });
+      writeFileSync(
+        join(cwd, ".cobun", "commands", "staged-check.md"),
+        [
+          "---",
+          "stages:",
+          "  - id: one",
+          "    title: One",
+          "    prompt: Inspect",
+          "    artifacts: [one.md]",
+          "  - id: two",
+          "    title: Two",
+          "    prompt: Verify",
+          "    artifacts: [two.md]",
+          "---",
+          "Run the checks.",
+        ].join("\n"),
+      );
+      const first = await open();
+      expect((await first.submit()).status).toBe(202);
+      await vi.waitFor(async () =>
+        expect(await first.receipt()).toMatchObject({ status: "aborted" })
+      );
+      await stopCoBunWebUi();
+      const next = await open();
+      const replay = await next.submit();
+      expect(replay.status).toBe(200);
+      expect(await replay.json()).toMatchObject({ replayed: true, turnId, status: "aborted" });
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it("resumes a persisted child session and closes its durable lifecycle", async () => {
@@ -700,6 +929,7 @@ describe("CommandRouter Unit Tests", () => {
     const agent = store.addAgent(run.id, {
       role: "coder:1",
       task: "Finish the implementation",
+      workspace: "main",
       model: "coder-model",
       budgetUsd: 1,
       access: { mode: "write", scopes: ["workspace"] },
@@ -716,12 +946,18 @@ describe("CommandRouter Unit Tests", () => {
       setActiveRunnable: vi.fn(),
       finishAttempt: vi.fn(),
     };
+    const recordTeamReply = vi.fn();
     const router = new CommandRouter(
       cwd,
       mockConfig,
       mockProvider,
       vi.fn(),
-      mockLoop as never,
+      {
+        ...mockLoop,
+        getSessionId: () => "parent",
+        recordTeamReply,
+        prepareNextQueuedUserTurn: () => undefined,
+      } as never,
       tui as never,
       true,
       () => emptyCandidates(),
@@ -731,20 +967,30 @@ describe("CommandRouter Unit Tests", () => {
       mockInteraction as never,
       false,
     );
-    const resume = (
-      router as unknown as {
-        resumeWebUiAgent(
-          runId: string,
-          agentId: string,
-        ): { ok: boolean; message?: string };
-      }
-    ).resumeWebUiAgent.bind(router);
+    const resume = () =>
+      router["startWebUiTask"]({
+        action: "resume-agent",
+        runId: run.id,
+        agentId: agent.id,
+        revision: agentRunRevision(store.getRun(run.id)!),
+      }, "recovery_turn_" + recordTeamReply.mock.calls.length);
 
     try {
-      expect(resume(run.id, agent.id)).toEqual({
-        ok: true,
-        message: "Persisted agent resume started.",
+      child.prepareUserTurn.mockImplementationOnce(() => {
+        throw Error("fixture resume failure");
       });
+      let finishCleanup!: () => void;
+      child.dispose.mockImplementationOnce(() => new Promise<undefined>((_resolve, reject) => {
+        finishCleanup = () => reject(Error("fixture cleanup failure"));
+      }));
+      const failed = resume();
+      expect(router.beginTerminalRun()).toBeUndefined();
+      finishCleanup();
+      const outcome = await failed;
+      expect(outcome.ok).toBe(false);
+      expect(outcome.message).toContain("fixture resume failure");
+      expect(outcome.message).toContain("fixture cleanup failure");
+      const completed = resume();
       expect(child.prepareUserTurn).toHaveBeenCalledWith(
         expect.stringContaining("Finish the implementation"),
       );
@@ -754,6 +1000,15 @@ describe("CommandRouter Unit Tests", () => {
         sessionId: persistedSession.id,
         attempts: 1,
       });
+      expect(await completed).toMatchObject({ ok: true, status: "completed" });
+      expect(recordTeamReply).toHaveBeenCalledWith(
+        "recovery_turn_0",
+        expect.stringContaining("fixture cleanup failure"),
+      );
+      expect(recordTeamReply).toHaveBeenCalledWith(
+        "recovery_turn_1",
+        expect.stringContaining("Child task completed"),
+      );
       await vi.waitFor(() => {
         expect(store.getRun(run.id)).toMatchObject({
           status: "completed",
@@ -763,7 +1018,7 @@ describe("CommandRouter Unit Tests", () => {
         });
         expect(router.isWebUiBusy()).toBe(false);
       });
-      expect(child.dispose).toHaveBeenCalledOnce();
+      expect(child.dispose).toHaveBeenCalledTimes(2);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -816,6 +1071,7 @@ describe("CommandRouter Unit Tests", () => {
 
     expect(result).toEqual({
       ok: false,
+      status: "failed",
       message: "Provider rejected the request.",
     });
     expect(router.isWebUiBusy()).toBe(false);
@@ -1055,9 +1311,10 @@ describe("CommandRouter Unit Tests", () => {
     expect(refresh).not.toHaveBeenCalled();
     expect(config.provider.default).toBe("provider-b");
     expect(loop.clearModelOverride).toHaveBeenCalledOnce();
+    expect(config.models.default).toBe("model-b");
   });
 
-  it("clears an old model pin when automatic routing switches to an uncatalogued provider", async () => {
+  it("keeps the current provider when automatic routing has no target model", async () => {
     const config = ConfigSchema.parse({
       provider: { default: "provider-a" },
       providers: {
@@ -1113,14 +1370,12 @@ describe("CommandRouter Unit Tests", () => {
 
     await expect(
       switchProvider("provider-b", "__auto__", { refreshCatalog: false }),
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toMatchObject({ ok: false });
 
-    expect(config.provider.default).toBe("provider-b");
-    expect(clearModelOverride).toHaveBeenCalledOnce();
-    expect(saveState).toHaveBeenCalledWith({
-      lastProvider: "provider-b",
-      lastModel: "",
-    });
+    expect(config.provider.default).toBe("provider-a");
+    expect(config.models.default).toBe("model-a");
+    expect(clearModelOverride).not.toHaveBeenCalled();
+    expect(saveState).not.toHaveBeenCalled();
   });
 
   it("rolls back every provider surface when committing a switch fails", async () => {
@@ -1840,7 +2095,7 @@ describe("CommandRouter Unit Tests", () => {
     expect(config.permissions.mode).toBe("strict");
   });
 
-  it("creates an explicit /commit without a secondary staging prompt in Full Access", async () => {
+  it("commits explicit messages in Full Access and requires a complete generated message for /commit", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "cobun-full-access-commit-"));
     try {
       execFileSync("git", ["init", "-q"], { cwd });
@@ -1886,6 +2141,25 @@ describe("CommandRouter Unit Tests", () => {
           encoding: "utf8",
         }).trim(),
       ).toBe("test: full access");
+      const head = () =>
+        execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+      const before = head();
+      writeFileSync(join(cwd, "change.txt"), "second change\n", "utf8");
+      execFileSync("git", ["add", "change.txt"], { cwd });
+      mockProvider.chat.mockImplementationOnce(async function*() {
+        yield { type: "text_delta", text: "fix: interrupted subject" };
+      });
+      await router.route("/commit");
+      expect(head()).toBe(before);
+      mockProvider.chat.mockImplementationOnce(async function*() {
+        yield { type: "text_delta", text: "fix: complete subject" };
+        yield { type: "done" };
+      });
+      await router.route("/commit");
+      expect(
+        execFileSync("git", ["show", "-s", "--format=%s", "HEAD"], { cwd, encoding: "utf8" })
+          .trim(),
+      ).toBe("fix: complete subject");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -2073,6 +2347,8 @@ describe("CommandRouter Unit Tests", () => {
     const result = await router.route("/invalidcommand");
     expect(result.processed).toBe(true);
     expect(result.shouldExit).toBe(false);
+    const web = await router["submitWebPrompt"]("/invalidcommand");
+    expect(web).toMatchObject({ ok: false, message: expect.stringContaining("Unknown command") });
   });
 
   it("routes command output through fullscreen TUI when active", async () => {

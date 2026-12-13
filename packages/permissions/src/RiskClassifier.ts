@@ -1,4 +1,4 @@
-import { ToolRisk, normalizePath } from "@cobun-oven/shared";
+import { ToolRisk, compileProtectedPaths } from "@cobun-oven/shared";
 
 const DANGEROUS_COMMAND_REGEXES = [
   /\brm\b[^\r\n;&|]*\s-[a-z]*r[a-z]*(?=\s|$)/i,
@@ -57,53 +57,24 @@ export class RiskClassifier {
     filePath: string,
     protectedPaths: string[],
   ): boolean {
-    const normalized = normalizePath(filePath).toLowerCase();
-
-    for (const pattern of protectedPaths) {
-      const cleanPattern = pattern.replace(/\\/g, "/").toLowerCase();
-
-      // Simple glob replacement matching
-      const escaped = cleanPattern
-        .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-        .replace(/\*\*/g, "__DOUBLE_STAR__")
-        .replace(/\*/g, "[^/]*")
-        .replace(/__DOUBLE_STAR__\/?/g, "(?:|.*/)");
-
-      const regex = new RegExp(`^${escaped}$`);
-      const regexEndsWith = new RegExp(`${escaped}$`);
-
-      if (
-        regex.test(normalized)
-        || regexEndsWith.test(normalized)
-        || normalized.includes(cleanPattern.replace(/\*/g, ""))
-      ) {
-        return true;
-      }
-    }
-
-    return false;
+    return compileProtectedPaths(protectedPaths)(filePath);
   }
 
   public static classifyBashCommand(command: string): ToolRisk {
+    if (this.isDangerousCommand(command)) return "dangerous";
+    return this.isNetworkCommand(command) ? "network" : "execute";
+  }
+
+  /** Detect destructive operations independently of network access. */
+  public static isDangerousCommand(command: string): boolean {
     // Bound backtracking work before evaluating any command regex. Do not
     // truncate: a destructive suffix must never escape risk classification.
     // Long commands remain available through the dangerous-command policy.
-    if (command.length > 1024) {
-      return "dangerous";
-    }
+    return command.length > 1024 || DANGEROUS_COMMAND_REGEXES.some(regex => regex.test(command));
+  }
 
-    for (const regex of DANGEROUS_COMMAND_REGEXES) {
-      if (regex.test(command)) {
-        return "dangerous";
-      }
-    }
-
-    for (const regex of NETWORK_COMMAND_REGEXES) {
-      if (regex.test(command)) {
-        return "network";
-      }
-    }
-
-    return "execute";
+  /** Network restrictions still apply to commands with an additional dangerous operation. */
+  public static isNetworkCommand(command: string): boolean {
+    return command.length > 1024 || NETWORK_COMMAND_REGEXES.some(regex => regex.test(command));
   }
 }

@@ -390,6 +390,7 @@ export function reducePromptKeypress(
 }
 
 interface ActivePrompt {
+  readonly detachAbort: () => void;
   readonly resolve: (value: TuiPromptResult) => void;
   readonly wasRaw: boolean;
   readonly wasFlowing: boolean;
@@ -411,6 +412,7 @@ export class TuiPromptSession {
   }
 
   public show(config: TuiPromptConfig): Promise<TuiPromptResult> {
+    if (config.signal?.aborted) return Promise.resolve(null);
     this.cancelActive(false);
     this.promptState = createPromptState(config);
     this.requestRender();
@@ -456,12 +458,16 @@ export class TuiPromptSession {
           this.requestRender();
         }
       };
-      this.active = { resolve, wasRaw, wasFlowing, listener };
+      const onAbort = () => this.cancelActive(true);
+      const detachAbort = () => config.signal?.removeEventListener("abort", onAbort);
+      this.active = { resolve, wasRaw, wasFlowing, listener, detachAbort };
       this.stdin.on("keypress", listener);
       // The main input prompt pauses stdin when it submits a command. Arm the
       // replacement listener before resuming so readline never observes a
       // flowing stream without a keypress consumer during prompt hand-off.
       this.stdin.resume();
+      config.signal?.addEventListener("abort", onAbort, { once: true });
+      if (config.signal?.aborted) onAbort();
     });
   }
 
@@ -508,6 +514,7 @@ export class TuiPromptSession {
   private cleanupActive(): void {
     const active = this.active;
     if (!active) return;
+    active.detachAbort();
     this.stdin.removeListener("keypress", active.listener);
     if (this.stdin.setRawMode) this.stdin.setRawMode(active.wasRaw);
     // A prompt opened during a run must return stdin to the underlying composer.

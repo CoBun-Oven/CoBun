@@ -1,6 +1,9 @@
 import { confirm, text, spinner, select, multiselect, password, isCancel } from "@clack/prompts";
 import picocolors from "picocolors";
 import readline from "readline";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { Readable } from "node:stream";
+import { PipedPromptInput } from "./PipedPromptInput.js";
 
 export type PromptOption = {
   value: string;
@@ -17,6 +20,7 @@ export type SelectWithDeleteResult =
 export type TuiPromptType = "select" | "multiselect" | "text" | "confirm" | "password";
 
 export interface TuiPromptConfig {
+  signal?: AbortSignal;
   type: TuiPromptType;
   message: string;
   options?: PromptOption[];
@@ -93,14 +97,33 @@ export class Prompt {
     this.accessibilityMode = mode;
   }
 
-  private static get screenReaderMode(): boolean {
-    return this.accessibilityMode === "screen-reader";
+  private static readonly pipedInput = new AsyncLocalStorage<PipedPromptInput>();
+
+  /** Share redirected stdin across commands and their follow-up questions until this REPL exits. */
+  public static async withPipedInput<T>(input: Readable, run: () => Promise<T>): Promise<T> {
+    const reader = new PipedPromptInput(input);
+    try {
+      return await this.pipedInput.run(reader, run);
+    } finally {
+      reader.close();
+    }
+  }
+
+  private static get usesPlainPrompts(): boolean {
+    return this.accessibilityMode === "screen-reader" || !!this.pipedInput.getStore();
   }
 
   private static askPlainLine(
     message: string,
     initialValue?: string,
+    signal?: AbortSignal,
   ): Promise<string | null> {
+    if (signal?.aborted) return Promise.resolve(null);
+    const pipe = this.pipedInput.getStore();
+    if (pipe) {
+      process.stdout.write(`${message}${initialValue ? ` [${initialValue}]` : ""}: `);
+      return pipe.read(signal).then(line => line === "" ? initialValue ?? "" : line);
+    }
     return new Promise((resolve) => {
       const rl = readline.createInterface({
         input: process.stdin,
@@ -111,14 +134,19 @@ export class Prompt {
       const finish = (value: string | null) => {
         if (settled) return;
         settled = true;
+        signal?.removeEventListener("abort", onAbort);
         rl.close();
         resolve(value);
       };
+      const onAbort = () => finish(null);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      rl.once("close", onAbort);
+      rl.once("SIGINT", onAbort);
+      rl.once("line", (line) => finish(line || initialValue || ""));
+      if (signal?.aborted) return onAbort();
       process.stdout.write(
         `${message}${initialValue ? ` [${initialValue}]` : ""}: `,
       );
-      rl.once("SIGINT", () => finish(null));
-      rl.once("line", (line) => finish(line || initialValue || ""));
     });
   }
 
@@ -195,7 +223,7 @@ export class Prompt {
   }
 
   public static async askPassword(message: string): Promise<string | null> {
-    if (this.screenReaderMode) return this.askPlainPassword(message);
+    if (this.usesPlainPrompts) return this.askPlainPassword(message);
     if (this.tuiInstance && this.tuiInstance.isActive) {
       const response = await this.tuiInstance.showPrompt({
         type: "password",
@@ -213,21 +241,24 @@ export class Prompt {
     });
   }
 
-  public static async askApproval(message: string): Promise<boolean> {
-    if (this.screenReaderMode) {
-      const response = await this.askPlainLine(`${message} Approve? [y/N]`);
+  public static async askApproval(message: string, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return false;
+    if (this.usesPlainPrompts) {
+      const response = await this.askPlainLine(`${message} Approve? [y/N]`, undefined, signal);
       return /^(?:y|yes)$/i.test(response?.trim() ?? "");
     }
     if (this.tuiInstance && this.tuiInstance.isActive) {
       const response = await this.tuiInstance.showPrompt({
         type: "confirm",
         message,
+        signal,
       });
       return response === true;
     }
     return this.wrapPrompt(async () => {
       const response = await confirm({
         message: `${picocolors.yellow(message)} Approve?`,
+        signal,
       });
       if (isCancel(response)) return false;
       return !!response;
@@ -237,12 +268,15 @@ export class Prompt {
   public static async askText(
     message: string,
     initialValue?: string,
+    { signal }: { signal?: AbortSignal } = {},
   ): Promise<string | null> {
-    if (this.screenReaderMode) return this.askPlainLine(message, initialValue);
+    if (signal?.aborted) return null;
+    if (this.usesPlainPrompts) return this.askPlainLine(message, initialValue, signal);
     if (this.tuiInstance && this.tuiInstance.isActive) {
       const response = await this.tuiInstance.showPrompt({
         type: "text",
         message,
+        signal,
         initialValue,
       });
       return typeof response === "string" ? response : null;
@@ -250,6 +284,7 @@ export class Prompt {
     return this.wrapPrompt(async () => {
       const response = await text({
         message,
+        signal,
         placeholder: "Type your task or command...",
         initialValue,
       });
@@ -263,7 +298,12 @@ export class Prompt {
     completerFn: (line: string) => [string[], string],
     promptPrefix?: string,
   ): Promise<string | null> {
-    if (this.screenReaderMode) return this.askPlainLine(message);
+    const pipe = this.pipedInput.getStore();
+    if (pipe && this.accessibilityMode !== "screen-reader") {
+      process.stdout.write(promptPrefix ?? `${picocolors.cyan("?")} ${message} › `);
+      return pipe.read();
+    }
+    if (this.usesPlainPrompts) return this.askPlainLine(message);
     return new Promise((resolve) => {
       const promptStr = promptPrefix !== undefined
         ? promptPrefix
@@ -397,14 +437,18 @@ export class Prompt {
     message: string,
     options: PromptOption[],
     config: {
+      signal?: AbortSignal;
       suppressCloseRenderOnSelect?: boolean;
       renderOnSelectValues?: string[];
     } = {},
   ): Promise<string | null> {
-    if (this.screenReaderMode) {
+    if (config.signal?.aborted) return null;
+    if (this.usesPlainPrompts) {
       this.printPlainOptions(options);
       const response = await this.askPlainLine(
         `${message} [1-${options.length}]`,
+        undefined,
+        config.signal,
       );
       return response === null
         ? null
@@ -415,6 +459,7 @@ export class Prompt {
         type: "select",
         message,
         options,
+        signal: config.signal,
         suppressCloseRenderOnSelect: config.suppressCloseRenderOnSelect === true,
         renderOnSelectValues: config.renderOnSelectValues,
       });
@@ -427,6 +472,7 @@ export class Prompt {
       const response = await select({
         message,
         options,
+        signal: config.signal,
       });
       if (isCancel(response)) return null;
       return typeof response === "string" ? response : "";
@@ -469,11 +515,15 @@ export class Prompt {
   public static async askMultiSelect(
     message: string,
     options: PromptOption[],
+    config: { signal?: AbortSignal } = {},
   ): Promise<string[] | null> {
-    if (this.screenReaderMode) {
+    if (config.signal?.aborted) return null;
+    if (this.usesPlainPrompts) {
       this.printPlainOptions(options);
       const response = await this.askPlainLine(
         `${message} [comma-separated numbers]`,
+        undefined,
+        config.signal,
       );
       return response === null
         ? null
@@ -482,6 +532,7 @@ export class Prompt {
     if (this.tuiInstance && this.tuiInstance.isActive) {
       const response = await this.tuiInstance.showPrompt({
         type: "multiselect",
+        signal: config.signal,
         message,
         options,
       });
@@ -495,6 +546,7 @@ export class Prompt {
         message,
         options,
         required: false,
+        signal: config.signal,
       });
       if (isCancel(response)) return null;
       return Array.isArray(response) ? (response as string[]) : [];

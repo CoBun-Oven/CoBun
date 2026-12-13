@@ -1,7 +1,7 @@
 import { afterAll, describe, it, expect } from "../../../scripts/testing/support.mjs";
-import { JSVectorStore, Document } from "./retrieval/VectorStore.js";
-import { BM25Store, tokenize } from "./retrieval/BM25.js";
-import { HybridSearch } from "./retrieval/HybridSearch.js";
+import { JSVectorStore, Document } from "./search/VectorStore.js";
+import { BM25Store, tokenize } from "./search/BM25.js";
+import { HybridSearch } from "./search/HybridSearch.js";
 import { ASTChunker } from "./indexing/ASTChunker.js";
 import { join } from "path";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
@@ -199,6 +199,42 @@ export function test() {
       expect(embeddingCalls).toBe(0);
     });
 
+    it("returns lexical results when an embedding adapter ignores the semantic deadline", async () => {
+      const search = new HybridSearch(createStoreWorkspace("semantic-timeout"));
+      await search.addDocuments([{
+        id: "needle",
+        text: "retained lexical needle",
+        vector: [1, 0],
+        metadata: { filePath: "needle.ts", startLine: 1, endLine: 1 },
+      }]);
+      let observedSignal: AbortSignal | undefined;
+      const results = await search.search("needle", (_texts, signal) => {
+        observedSignal = signal;
+        return new Promise(() => {});
+      }, { signal: AbortSignal.timeout(4_000) });
+      expect(observedSignal?.reason).toMatchObject({ name: "TimeoutError" });
+      expect(results.map(entry => entry.id)).toEqual(["needle"]);
+    });
+
+    it("propagates user cancellation during semantic retrieval", async () => {
+      const search = new HybridSearch(createStoreWorkspace("semantic-abort"));
+      await search.addDocuments([{
+        id: "needle",
+        text: "retained lexical needle",
+        vector: [1, 0],
+        metadata: { filePath: "needle.ts", startLine: 1, endLine: 1 },
+      }]);
+      const controller = new AbortController();
+      let signalSeen: AbortSignal | undefined;
+      const result = search.search("needle", async (_texts, signal) => {
+        signalSeen = signal;
+        controller.abort();
+        return [];
+      }, { signal: controller.signal });
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      expect(signalSeen?.aborted).toBe(true);
+    });
+
     it("should perform Reciprocal Rank Fusion of vector and BM25 results", async () => {
       const hs = new HybridSearch(createStoreWorkspace("hybrid"));
       await hs.clear();
@@ -234,6 +270,34 @@ export function test() {
   });
 
   describe("ReferencesRetriever", () => {
+    it("shares a small budget between symbols, distinct callers and tests", async () => {
+      const secret = "sk-" + "9".repeat(26);
+      async function* source() {
+        yield { filePath: "private.ts", lines: ["firstCall(secret);"] };
+        yield {
+          filePath: "prod.ts",
+          lines: ["firstCall(); // " + secret, ...Array(40).fill("firstCall();")],
+        };
+        yield { filePath: "backup.ts", lines: ["firstCall();"] };
+        yield { filePath: "src/batch.test.ts", lines: ["firstCall();"] };
+        yield { filePath: "other.ts", lines: ["secondCall();"] };
+      }
+      const retriever = new ReferencesRetriever(
+        tempCwd,
+        undefined,
+        source,
+        path => path !== "private.ts",
+      );
+      const output = await retriever.getReferencesContext(["firstCall", "secondCall"], 3, 3);
+      expect(output).toContain("prod.ts");
+      expect(output).toContain("src/batch.test.ts");
+      expect(output).toContain("other.ts");
+      expect(output).not.toContain("private.ts");
+      expect(output).not.toContain("backup.ts");
+      expect(output).not.toContain(secret);
+      expect(output.match(/\*\*File\*\*/g)).toHaveLength(3);
+    });
+
     it("should scan symbol index and extract context from reference call sites", async () => {
       const fs = await import("fs");
       const path = await import("path");

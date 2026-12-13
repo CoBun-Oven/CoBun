@@ -1,3 +1,6 @@
+import { canonicalJsonStringify } from "@cobun-oven/shared";
+import { loadCoBunExtensionManifest } from "./ExtensionManifest.js";
+import { generateKeyPairSync, sign } from "node:crypto";
 import {
   afterEach,
   beforeEach,
@@ -24,6 +27,7 @@ import {
   applyInstalledExtensionContributions,
   getInstalledExtensionToolContributions,
   hashExtensionDirectory,
+  hashExtensionSigningTree,
   MAX_EXTENSION_REGISTRY_BYTES,
   MAX_EXTENSION_TREE_DEPTH,
 } from "./InstalledExtensions.js";
@@ -58,6 +62,105 @@ describe("installed extension contributions", () => {
 
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
+  function register() {
+    writeFileSync(
+      join(home, ".cobun", "extensions.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        extensions: [{
+          id: "com.example.docs",
+          path: extensionRoot,
+          trusted: true,
+          digest: hashExtensionDirectory(extensionRoot),
+          digestAlgorithm: "sha256-v2",
+        }],
+      }),
+    );
+  }
+
+  it("publishes none of a broken extension and leaves disabled configured servers disabled", () => {
+    const file = join(extensionRoot, "extension.yaml");
+    const manifest = readFileSync(file, "utf8").replace(
+      "permissions:",
+      "permissions:\n  process: true",
+    );
+    writeFileSync(
+      file,
+      manifest + [
+        "",
+        "  hooks:",
+        "    - event: pre_tool",
+        "      command: echo ok",
+        "  tools:",
+        "    - name: missing",
+        "      risk: execute",
+        "      path: absent.json",
+      ].join("\n"),
+    );
+    register();
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.tools.mcp.enabled = false;
+    config.mcpServers = {
+      ...config.mcpServers,
+      other: {
+        ...loadCoBunExtensionManifest(extensionRoot, "extension.yaml").contributes.mcpServers.docs,
+      },
+    };
+    const loaded = applyInstalledExtensionContributions(config, home);
+    expect(Object.keys(loaded.mcpServers)).toEqual(["other"]);
+    expect(loaded.tools.mcp.enabled).toBe(false);
+    expect(loaded.hooks.lifecycle?.preToolUse).toBeUndefined();
+    expect(getInstalledExtensionToolContributions(loaded)).toEqual([]);
+  });
+
+  it("requires explicit credentials for inherited stdio variables even in an existing registry", () => {
+    const file = join(extensionRoot, "extension.yaml");
+    const manifest = readFileSync(file, "utf8").replace(
+      "permissions:",
+      "permissions:\n  process: true",
+    )
+      .replace("transport: streamable-http", "transport: stdio").replace(
+        "url: https://docs.example.com/mcp",
+        "command: node\n      inheritEnv: [DOCS_TOKEN]",
+      );
+    writeFileSync(file, manifest);
+    register();
+    expect(applyInstalledExtensionContributions(structuredClone(DEFAULT_CONFIG), home).mcpServers)
+      .toEqual({});
+    writeFileSync(
+      file,
+      manifest.replace("permissions:", "permissions:\n  credentials: [DOCS_TOKEN]"),
+    );
+    register();
+    expect(
+      applyInstalledExtensionContributions(structuredClone(DEFAULT_CONFIG), home)
+        .mcpServers["com.example.docs.docs"],
+    ).toBeDefined();
+  });
+
+  it("verifies a real signed manifest and rejects a rehashed but unsigned change to any sibling file", () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.security.extensionTrustRoots = {
+      fixture: publicKey.export({ type: "spki", format: "pem" }).toString(),
+    };
+    const file = join(extensionRoot, "extension.yaml");
+    const manifest = loadCoBunExtensionManifest(extensionRoot, "extension.yaml");
+    writeFileSync(join(extensionRoot, "asset"), "original");
+    const digest = hashExtensionSigningTree(extensionRoot);
+    const value = sign(null, Buffer.from(canonicalJsonStringify({ manifest, digest })), privateKey)
+      .toString("base64");
+    writeFileSync(
+      file,
+      JSON.stringify({ ...manifest, signature: { algorithm: "ed25519", keyId: "fixture", value } }),
+    );
+    register();
+    expect(applyInstalledExtensionContributions(config, home).mcpServers["com.example.docs.docs"])
+      .toBeDefined();
+    writeFileSync(join(extensionRoot, "asset"), "changed");
+    register();
+    expect(applyInstalledExtensionContributions(config, home).mcpServers).toEqual({});
+  });
   it("loads trusted MCP contributions only while their digest matches", () => {
     const registryPath = join(home, ".cobun", "extensions.json");
     writeFileSync(
@@ -173,7 +276,11 @@ describe("installed extension contributions", () => {
         matcher: "write_*",
         timeoutMs: 30_000,
         onFailure: "block",
-        extension: { id: "com.example.docs", root: extensionRoot },
+        extension: {
+          id: "com.example.docs",
+          root: extensionRoot,
+          integrity: { digest: hashDirectory(extensionRoot), digestAlgorithm: "sha256-v1" },
+        },
       },
     ]);
 

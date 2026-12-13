@@ -50,6 +50,15 @@ describe("model-specific image limits", () => {
     ).toMatch(/exceeds the 1 MiB limit/);
   });
 
+  it("validates persisted base64 bodies even without an upload size", () => {
+    const caps = baseCapabilities({ vision: true, maxImageBytes: 2 });
+    expect(validateImageAttachments("vision-model", caps, [{ data: "AQID" }])).toMatch(/exceeds/);
+    expect(validateImageAttachments("vision-model", caps, [{ data: "AQID", size: 1 }])).toMatch(
+      /exceeds/,
+    );
+    expect(validateImageAttachments("vision-model", caps, [{ data: "AQI=" }])).toBeUndefined();
+  });
+
   it("accepts an attachment within model limits", () => {
     expect(
       validateImageAttachments(

@@ -5,12 +5,83 @@ import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import { handleWebUiProjectAction } from "../ProjectLauncher.js";
+import { defaultTaskDirectory, STANDALONE_TASKS_ID } from "../ChatWorkspace.js";
 import { RunCoordinator } from "../RunCoordinator.js";
 import { collectWebUiStatus } from "./WebUiData.js";
 import { archiveBlocksRequest } from "./WebUiProjectState.js";
 import { projectArchiveMarkup } from "../../workspace-ui/WebUiProjectArchive.js";
 
 describe("project and chat archive", () => {
+  it("restores and deletes only archived standalone chats from a project", async () => {
+    const key = process.platform === "win32" ? "USERPROFILE" : "HOME";
+    const saved = process.env[key];
+    const home = mkdtempSync(join(tmpdir(), "cobun-chat-archive-"));
+    try {
+      process.env[key] = home;
+      const cwd = join(home, "project");
+      mkdirSync(cwd);
+      mkdirSync(join(home, ".cobun"));
+      const path = defaultTaskDirectory();
+      mkdirSync(path);
+      const store = new SessionStore(path);
+      const one = store.createSession("test", "test");
+      const two = store.createSession("test", "test");
+      for (const chat of [one, two]) store.updateSession({ ...chat, archivedAt: chat.createdAt });
+      const registry = new ProjectRegistry(join(home, "registry"));
+      const coordinator = new RunCoordinator();
+      const change = (action: "restore-chat" | "delete-chat", sessionId: string) =>
+        handleWebUiProjectAction(
+          { action, projectId: STANDALONE_TASKS_ID, sessionId },
+          coordinator,
+          registry,
+          { cwd },
+        );
+      const status = () =>
+        collectWebUiStatus({
+          cwd,
+          port: 0,
+          workspaceMode: "task",
+          config: DEFAULT_CONFIG,
+          openProject: async () => ({ ok: false }),
+        }, undefined);
+      expect(status().standaloneChats?.archived.length).toBe(2);
+      const rename = () =>
+        handleWebUiProjectAction(
+          {
+            action: "rename-chat",
+            projectId: STANDALONE_TASKS_ID,
+            sessionId: one.id,
+            title: "New title",
+          },
+          coordinator,
+          registry,
+          { cwd },
+        );
+      expect((await rename()).ok).toBe(false);
+      expect((await change("restore-chat", one.id)).ok).toBe(true);
+      expect((await rename()).ok).toBe(true);
+      expect(status().standaloneChats?.recent[0].title).toBe("New title");
+      expect((await change("delete-chat", one.id)).ok).toBe(false);
+      expect((await change("delete-chat", two.id)).ok).toBe(true);
+      expect(status().standaloneChats?.recent.map(chat => chat.id)).toEqual([one.id]);
+      expect(status().standaloneChats?.archived).toEqual([]);
+      expect(store.getSession(two.id)).toBeUndefined();
+      expect(registry.list()).toEqual([]);
+      expect(
+        (await handleWebUiProjectAction(
+          { action: "open", path, sessionId: two.id },
+          coordinator,
+          registry,
+          { cwd },
+        )).ok,
+      ).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env[key];
+      else process.env[key] = saved;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("keeps the archive across re-registration, preserves source and restores individual chat states", async () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-project-archive-"));
     try {
@@ -314,6 +385,31 @@ describe("project and chat archive", () => {
       // 3. Deleting the archived current project removes ALL sessions including activeId.
       const recreated = store.createSession("test", "test");
       activeId = recreated.id;
+      let unblock!: () => void;
+      const stopping = new Promise<void>(resolve => {
+        unblock = resolve;
+      });
+      const pending = handleWebUiProjectAction(
+        { action: "delete", projectId: record.id },
+        coordinator,
+        registry,
+        {
+          cwd,
+          loop: {
+            ...loop,
+            deleteSession: async () => {
+              await stopping;
+              throw Error("cleanup is still pending");
+            },
+          },
+        },
+      );
+      expect(coordinator.acquire("web")).toBeUndefined();
+      unblock();
+      expect((await pending).ok).toBe(false);
+      expect(store.getSession(recreated.id)?.id).toBe(recreated.id);
+      expect(registry.list({ includeArchived: true }).some(project => project.id === record.id))
+        .toBe(true);
       const delProj = await handleWebUiProjectAction(
         { action: "delete", projectId: record.id },
         coordinator,

@@ -1,6 +1,7 @@
 import {
   COBUN_LIFECYCLE_HOOK_EVENTS,
   isFullAccessEnabled,
+  type LifecycleHookCommand,
   type CoBunConfig,
 } from "@cobun-oven/config";
 import type { ProcessSandboxMode } from "@cobun-oven/sandbox";
@@ -10,17 +11,7 @@ import { eventBus } from "../events/EventBus.js";
 
 export type LifecycleHookEvent = (typeof COBUN_LIFECYCLE_HOOK_EVENTS)[number];
 
-export interface LifecycleHookCommand {
-  command: string;
-  matcher?: string;
-  timeoutMs: number;
-  onFailure: "block" | "warn" | "ignore";
-  /** Provenance for a trusted extension contribution. */
-  extension?: {
-    id: string;
-    root: string;
-  };
-}
+export type { LifecycleHookCommand };
 
 export interface LifecycleHookContext {
   sessionId: string;
@@ -115,6 +106,24 @@ export function selectLifecycleHooks(
     });
   }
   return selected;
+}
+
+/** Whether running this tool can trigger a configured pre- or post-execution hook. */
+export function hasApplicableToolHook(
+  hooks: CoBunConfig["hooks"],
+  context: LifecycleHookContext,
+): boolean {
+  return (
+    selectLifecycleHooks(hooks, "preToolUse", context).length > 0
+    || selectLifecycleHooks(hooks, "postToolUse", {
+      ...context,
+      status: "success",
+    }).length > 0
+    || selectLifecycleHooks(hooks, "postToolFailure", {
+      ...context,
+      status: "failure",
+    }).length > 0
+  );
 }
 
 export function matchesLifecycleHook(

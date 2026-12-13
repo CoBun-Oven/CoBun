@@ -29,9 +29,16 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Verify windowless WebKit navigation lifecycle
+        run: |
+          swiftc native/browser-common/BrowserNavigationTracker.swift \
+            native/browser-common/tests/BrowserNavigationTests.swift -o "$RUNNER_TEMP/cobun-browser-navigation"
+          "$RUNNER_TEMP/cobun-browser-navigation"
+      - name: Verify windowless desktop browser actions and grants
+        run: node scripts/testing/desktop-browser-host.mjs
       - name: Exercise native browser layout and takeover
         run: |
-          swiftc native/cobun-browser/{CoBunBrowser,BrowserCommands,BrowserChrome}.swift \
+          swiftc native/browser-common/*.swift native/cobun-browser/{CoBunBrowser,BrowserCommands,BrowserChrome}.swift \
             native/cobun-browser/tests/BrowserLayout.swift -o "$RUNNER_TEMP/cobun-browser-layout"
           "$RUNNER_TEMP/cobun-browser-layout"
       - name: Archive the verified universal browser with file modes and signature

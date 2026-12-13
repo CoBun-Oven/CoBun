@@ -1,3 +1,7 @@
+import { createSessionButton } from "./WebUiNavigationRows.js";
+import { WEB_UI_CLIENT_CONNECTION_SCRIPT } from "./WebUiClientConnection.js";
+import { WEB_UI_CLIENT_SUBMISSION_SCRIPT } from "./WebUiClientSubmission.js";
+import { createMaintenanceClient } from "./WebUiClientMaintenance.js";
 import { renderRuntimeStatus } from "./WebUiClientRuntimeStatus.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import { renderReviewResults, verificationSummary } from "./WebUiClientReview.js";
@@ -5,6 +9,7 @@ import { renderArchivedChatsSettings } from "./WebUiProjectArchive.js";
 import { BUILTIN_SLASH_COMMANDS } from "../workspace-input/SlashCommandCatalog.js";
 import {
   renderModelSelectOptions,
+  settingsModelSelection,
   renderProviderSelectOptions,
 } from "./WebUiModelSelectOptions.js";
 
@@ -17,8 +22,15 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   const verificationSummary = ${verificationSummary.toString()};
   const renderRuntimeStatus = ${renderRuntimeStatus.toString()};
   const fillModelSelectOptions = ${renderModelSelectOptions.toString()};
+  const settingsSelection = ${settingsModelSelection.toString()};
   const fillProviderSelectOptions = ${renderProviderSelectOptions.toString()};
   const renderArchivedChats = ${renderArchivedChatsSettings.toString()};
+
+  const maintainRuntime = (${createMaintenanceClient.toString()})({
+    api, notify: showToast, translate: stageCopy,
+    busy: () => state.busy || state.sessionChanging || state.projectLaunchPending,
+    refresh: async () => { await Promise.all([loadStatus(), loadSlashCommands()]); },
+  });
 
   function formatPermissionMode(value) {
     return {
@@ -33,7 +45,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const context = data.context || {};
     const metric = (value) => Number(value || 0).toLocaleString();
     const contextUsage = context.maxContextTokens
-      ? metric(context.estimatedHistoryTokens) + ' / ' + metric(context.maxContextTokens)
+      ? metric(context.estimatedHistoryTokens) + ' / ' + (context.estimatedLimit ? '≈' : '') + metric(context.maxContextTokens)
       : '—';
     const sessionGoal = data.session && typeof data.session.goal === 'string'
       ? data.session.goal.trim()
@@ -44,6 +56,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       [copy.mode, formatPermissionMode(data.permissions && data.permissions.mode || '') || '—'],
       ...(hasMeaningfulGoal ? [[copy.goal, sessionGoal]] : []),
       [copy.contextWindow, contextUsage],
+      ...(context.compactAtTokens ? [[stageCopy('Auto-compact at', '自动压缩阈值', '自動壓縮門檻'),
+        context.autoCompact === false ? stageCopy('Off', '关闭', '關閉') : metric(context.compactAtTokens) + ' tokens']] : []),
       [copy.tokens, metric(data.session && data.session.inputTokens) + ' / ' + metric(data.session && data.session.outputTokens)],
       [copy.cost, data.session && data.session.costKnown === false ? (language === 'en' ? 'unknown' : chinese('未知', '未知')) : '$' + Number(data.session && data.session.cost || 0).toFixed(4)],
       [copy.messages, metric(data.session && data.session.historyMessages)],
@@ -74,11 +88,10 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       const dd = document.createElement('dd');
       dt.textContent = row[0];
       dd.textContent = String(row[1]);
-      dd.title = String(row[1]);
       wrapper.append(dt, dd);
       elements.runtime.append(wrapper);
     }
-    renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy);
+    renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy, maintainRuntime);
     renderWorkspaceState(data);
     renderTaskOverview(data);
     renderAgentRuns(data.agentRuns);
@@ -138,7 +151,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         const text = document.createElement('span');
         text.className = 'review-text';
         text.textContent = item.text || '';
-        text.title = item.text || '';
         row.append(marker, text);
         if (kind === 'memory') {
           const remove = document.createElement('button');
@@ -146,8 +158,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           remove.className = 'review-action';
           remove.dataset.memoryRemove = item.id;
           remove.innerHTML = '${renderUiIcon("archive")}';
-          remove.title = language !== 'en' ? chinese('删除记忆', '刪除記憶') : 'Remove memory';
-          remove.setAttribute('aria-label', remove.title);
+          remove.setAttribute('aria-label', language !== 'en' ? chinese('删除记忆', '刪除記憶') : 'Remove memory');
           row.append(remove);
         }
         container.append(row);
@@ -206,7 +217,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         const summary = document.createElement('summary');
         const path = document.createElement('strong');
         path.textContent = change.path;
-        path.title = change.path;
         const diff = document.createElement('pre');
         diff.className = 'change-diff';
         let added = 0, removed = 0;
@@ -277,7 +287,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           ? checkpoint.files.slice(0, 2).join(', ') + (checkpoint.files.length > 2 ? ' +' + (checkpoint.files.length - 2) : '')
           : checkpoint.id.slice(0, 12);
         title.append(seal, titleText);
-        title.title = (checkpoint.files || []).join(', ');
+        title.setAttribute("aria-description", (checkpoint.files || []).join(', '));
         const meta = document.createElement('small');
         meta.textContent = relativeSessionTime(checkpoint.timestamp) + ' · ' + checkpoint.id.slice(0, 12);
         content.append(title, meta);
@@ -347,7 +357,25 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
   }
 
+  function isDefaultTask(path) {
+    return Boolean(path && state.status?.defaultTaskPath)
+      && projectPathKey(path) === projectPathKey(state.status.defaultTaskPath);
+  }
+
+  function syncTaskWorkspace() {
+    const chat = document.body.dataset.mode === 'chat';
+    const workspace = state.status?.workspace;
+    const noProject = !chat && !document.body.classList.contains('choosing-project')
+      && (isDefaultTask(workspace) || (workspace && workspace === decodeURIComponent(document.body.dataset.chatPath || '')));
+    document.body.classList.toggle('task-no-project', Boolean(noProject));
+    const prompt = elements.prompt.dataset;
+    const placeholder = chat ? prompt.chatPlaceholder
+      : noProject ? prompt.taskNoProjectPlaceholder || prompt.taskPlaceholder : prompt.taskPlaceholder;
+    if (placeholder) elements.prompt.placeholder = placeholder;
+  }
+
   function workspaceName(path) {
+    if (isDefaultTask(path)) return 'CoBun';
     const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean);
     return parts[parts.length - 1] || 'CoBun';
   }
@@ -357,8 +385,41 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     syncSelectControl(elements.providerSelect);
   }
 
+  function needsChatModel() {
+    if (document.body.dataset.mode !== 'chat' || !state.settingsCatalogLoaded) return false;
+    const active = state.settingsProviders.find(profile => profile.id === state.status?.provider?.id);
+    return active?.requiresApiKey === true && active.hasKey === false;
+  }
+
+  function openModelSettings(returnFocus) {
+    setInspector(true, 'settings');
+    navigateSettingsSection('settingsModels');
+    if (returnFocus) state.inspectorReturnFocus = returnFocus;
+    if (needsChatModel() && !elements.settingsModelSelect.hidden) elements.settingsModelSelect.focus();
+    else elements.inspectorContent.scrollTop = 0;
+  }
+
+  function syncSettingsModel(data) {
+    const disconnected = needsChatModel();
+    const choices = settingsSelection(data, state.settingsProviders, language);
+    if (disconnected) {
+      const connected = new Set(state.settingsProviders.filter(p => p.hasKey).map(p => p.id));
+      choices.modelOptions = choices.modelOptions.filter(option => connected.has(option.providerId));
+    }
+    const empty = disconnected && !choices.modelOptions.length;
+    elements.settingsModelSelect.hidden = empty;
+    const notice = byId('modelDisconnected');
+    notice.hidden = !empty;
+    const description = elements.settingsModelSelect.closest('.settings-row').querySelector('.settings-row-desc');
+    description.textContent = empty ? notice.dataset.hint : notice.dataset.connected;
+    elements.connectModel.textContent = empty ? elements.connectModel.dataset.connect : elements.connectModel.dataset.choose;
+    updateSendButtonState();
+    fillModelSelectOptions([elements.settingsModelSelect], choices, language);
+  }
+
   function syncModelOptions(data) {
-    fillModelSelectOptions([elements.modelSelect, elements.settingsModelSelect], data, language);
+    fillModelSelectOptions([elements.modelSelect], data, language);
+    syncSettingsModel(data);
     syncSelectControl(elements.modelSelect);
   }
 
@@ -375,6 +436,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     return language !== 'en' ? days + ' 天' : days + 'd';
   }
 
+  const createSessionButton = ${createSessionButton.toString()};
   function renderSessionNavigation(sessionData) {
     state.sessionData = sessionData || {};
     const sessions = Array.isArray(sessionData && sessionData.recent)
@@ -386,7 +448,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const active = sessions.find((session) => session.active);
     const activeTitle = state.status?.projectArchivedAt ? byId('archivedWorkspace').querySelector('h2').textContent : active && active.title || copy.untitledTask;
     byId('workspaceName').textContent = activeTitle;
-    byId('workspaceName').title = activeTitle;
     const query = state.sessionQuery.trim().toLocaleLowerCase();
     const matchingSessions = query
       ? sessions.filter((session) => [session.title, session.model]
@@ -394,7 +455,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           .some((value) => String(value).toLocaleLowerCase().includes(query)))
       : sessions;
     const visibleSessions = matchingSessions.slice(0, state.sessionLimit);
-    const renderList = (container, items, archived) => reconcileNavigation(
+    const renderList = (container, items, standalone = false) => reconcileNavigation(
       container, items, session => session.id,
       session => [session.title, session.model, Boolean(session.active), Boolean(session.pinned), relativeSessionTime(session.updatedAt)],
       session => {
@@ -402,47 +463,28 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         const isPinned = Boolean(session.pinned);
         const row = document.createElement('div');
         row.className = 'session-row'
-          + (archived ? ' is-archived' : '')
           + (isPinned ? ' is-pinned' : '')
           + (isActive ? ' is-active' : '');
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'recent-session';
-        button.dataset.sessionId = session.id;
-        button.setAttribute('aria-label', copy.recentSession + ': ' + (session.title || copy.untitledTask));
-        if (isActive) button.setAttribute('aria-current', 'page');
-        const title = document.createElement('span');
-        title.className = 'recent-session-title';
-        const titleLabel = document.createElement('span');
-        titleLabel.className = 'recent-session-title-text';
-        titleLabel.textContent = session.title || copy.untitledTask;
-        title.append(titleLabel);
-        button.dataset.sidebarTip = titleLabel.textContent || '';
-        button.removeAttribute('title');
-        const meta = document.createElement('span');
-        meta.className = 'recent-session-meta';
-        meta.textContent = relativeSessionTime(session.updatedAt);
-        meta.title = [meta.textContent, session.model].filter(Boolean).join(' · ');
-        button.setAttribute('aria-description', [meta.textContent, session.model].filter(Boolean).join(' · '));
-        button.append(title, meta);
+        const button = createSessionButton(session, standalone, session.title || copy.untitledTask,
+          copy.recentSession, relativeSessionTime(session.updatedAt));
         row.append(button);
+        if (standalone) return row;
         const actions = document.createElement('span');
         actions.className = 'session-actions';
         const menuTrigger = document.createElement('button');
         menuTrigger.type = 'button';
         menuTrigger.className = 'session-action session-menu-trigger';
-        menuTrigger.dataset.sessionMenu = archived ? 'archived' : 'active';
+        menuTrigger.dataset.sessionMenu = 'active';
         menuTrigger.dataset.sessionId = session.id;
         menuTrigger.dataset.sessionActive = isActive ? 'true' : 'false';
         menuTrigger.dataset.sessionPinned = isPinned ? 'true' : 'false';
-        menuTrigger.dataset.sessionTitle = titleLabel.textContent;
         menuTrigger.setAttribute('aria-haspopup', 'menu');
         menuTrigger.setAttribute('aria-expanded', 'false');
         const moreLabel = language === 'en' ? 'More actions' : '更多操作';
         menuTrigger.setAttribute('aria-label', moreLabel);
         menuTrigger.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18" cy="12" r="1.35"/></svg>';
         actions.append(menuTrigger);
-        pinnedSidebar.attachChatPin(actions, session, isPinned, archived, copy);
+        pinnedSidebar.attachChatPin(actions, session, isPinned, false, copy);
         row.append(actions);
         return row;
       }
@@ -453,9 +495,12 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     if (pinnedSidebar.chatHost()) renderList(pinnedSidebar.chatHost(), pinnedVisible, false);
     pinnedSidebar.syncCurrentChats(pinnedVisible.length);
     renderList(elements.recentSessions, regularVisible, false);
-    renderList(elements.archivedSessions, archivedSessions, true);
+    const standalone = state.status?.standaloneChats?.recent || [];
+    byId('standaloneSection').hidden = !standalone.length;
+    renderList(elements.standaloneSessions, standalone.slice(0, state.standaloneLimit), true);
+    byId('standaloneShowMore').hidden = standalone.length <= state.standaloneLimit;
     renderArchivedChats(archivedSessions, {
-      projectTitle: document.body?.dataset?.chatOnly !== 'true' && state.status?.workspace
+      projectTitle: document.body?.dataset?.chatOnly !== 'true' && state.status?.workspace && !isDefaultTask(state.status.workspace)
         ? workspaceName(state.status.workspace)
         : '',
       untitledTask: copy.untitledTask,
@@ -466,9 +511,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     elements.sessionShowMore.hidden = visibleSessions.length >= matchingSessions.length;
     elements.recentEmpty.textContent = query ? copy.noMatchingChats : copy.noRecentTasks;
     elements.recentEmpty.hidden = regularVisible.length > 0;
-    elements.archivedEmpty.hidden = elements.archivedSessions.childElementCount > 0;
-    elements.archiveCount.textContent = String(archivedSessions.length);
-    elements.archiveToggle.hidden = archivedSessions.length === 0 && elements.archivedPanel.hidden;
     syncScrollAffordance(elements.projectChatBody);
   }
 
@@ -478,7 +520,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const recentProjects = (Array.isArray(projects) ? projects : [])
       .filter((item) => item.available === true && !item.archivedAt && !item.pinnedAt && item.id !== state.status?.workspaceProjectId && projectPathKey(item.path || '') !== current && item.path !== decodeURIComponent(document.body.dataset.chatPath || ''));
     const hints = projectFolderHints([
-      { name: workspaceName(currentWorkspace), path: currentWorkspace || '' },
+      ...(currentWorkspace && !isDefaultTask(currentWorkspace)
+        ? [{ name: workspaceName(currentWorkspace), path: currentWorkspace }] : []),
       ...recentProjects.map(p => ({name: p.name || workspaceName(p.path), path: p.path})),
     ]);
     reconcileNavigation(elements.projectList, recentProjects, project => project.id || project.path,
@@ -533,7 +576,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const navigates = action.action === 'new' || action.action === 'resume' || action.action === 'fork';
     updateSendButtonState();
     try {
-      await api('changeSession', {
+      await api(action.action === 'rename-chat' ? 'changeProject' : 'changeSession', {
         json: action,
       });
       if (action.action === 'delete' && state.status) {
@@ -566,37 +609,29 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const requestedTurn = state.activeTurnId, data = await api('status');
     if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
     const sessionId = data.session?.activeId || '';
+    const previousRevision = state.status?.context?.revision;
     const previousId = state.status?.session?.activeId;
     const previousWorkspace = state.status?.workspace;
     const workspaceChanged = previousWorkspace !== undefined && previousWorkspace !== (data.workspace || '');
     const sessionOrWorkspaceChanged =
       (previousId !== undefined && previousId !== sessionId)
       || workspaceChanged;
+    if (sessionOrWorkspaceChanged || state.status?.turn?.id !== data.turn?.id) {
+      state.agentSteeringId = null;
+      state.agentSteeringDraft = '';
+    }
     if (sessionOrWorkspaceChanged) {
       clearActivity();
       state.controlTurns.clear();
       state.changeQuery = '';
       if (elements.changeFilter) elements.changeFilter.value = '';
-      state.agentSteeringId = null;
-      state.agentSteeringDraft = '';
       resetConversationHistory();
     }
+    if (data.movedDraft && sessionId) drafts.write(drafts.key(data.workspace, sessionId), data.movedDraft);
     activateComposerDraft(data.workspace || '', sessionId);
     state.status = data;
-    if (workspaceChanged) {
-      const home = decodeURIComponent(document.body.dataset.chatPath || '');
-      const activeMode = document.body.dataset.mode === 'chat' ? 'chat' : 'task';
-      const noProject = activeMode === 'task'
-        && !document.body.classList.contains('choosing-project')
-        && Boolean(home)
-        && (data.workspace || '') === home;
-      document.body.classList.toggle('task-no-project', noProject);
-      const nextPlaceholder = activeMode === 'chat'
-        ? elements.prompt.dataset.chatPlaceholder
-        : noProject
-        ? (elements.prompt.dataset.taskNoProjectPlaceholder || elements.prompt.dataset.taskPlaceholder)
-        : elements.prompt.dataset.taskPlaceholder;
-      if (nextPlaceholder) elements.prompt.placeholder = nextPlaceholder;
+    if (previousWorkspace === undefined || workspaceChanged) {
+      syncTaskWorkspace();
       window.dispatchEvent(new Event('cobun:workspace-mode-changed'));
     }
     state.promptQueue = Array.isArray(data.inputQueue) ? data.inputQueue : [];
@@ -618,25 +653,35 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         showToast(copy.sessionRecovered + (details.length ? ' · ' + details.join(' · ') : ''), 'warning');
       }
     }
-    const name = workspaceName(data.workspace);
+    const projectPath = isDefaultTask(data.workspace) ? '' : data.workspace || '';
+    const name = projectPath ? workspaceName(projectPath) : '';
     byId('workspacePath').textContent = name;
-    byId('workspaceFolder').textContent = data.workspace || '';
+    byId('workspaceFolder').textContent = projectPath;
     byId('sidebarWorkspace').textContent = name;
     byId('sidebarWorkspace').removeAttribute('title');
     elements.projectToggle.removeAttribute('title');
-    elements.projectToggle.dataset.sidebarTip = data.workspace || '';
-    projectArchive.render(data.projects || [], data.workspaceProjectId);
+    elements.projectToggle.dataset.sidebarTip = projectPath;
+    elements.projectToggle.setAttribute('aria-description', projectPath);
+    const archiveSources = [...(data.projects || [])];
+    if (data.standaloneChats?.archived?.length) {
+      archiveSources.push({ id: data.standaloneChats.id, path: '', name: byId('standaloneHeading').textContent,
+        archivedChats: data.standaloneChats.archived });
+    }
+    projectArchive.render(archiveSources, data.workspaceProjectId);
     renderProjectNavigation(data.projects || [], data.workspace);
     renderSessionNavigation(data.session || {});
     syncNavigationControls(true);
     if (sessionOrWorkspaceChanged || (previousId !== undefined && state.messageSessionId !== sessionId)) {
       await renderMessages({ forceBottom: true, resetHistory: true });
+    } else if (previousRevision && data.context?.revision && previousRevision !== data.context.revision && !state.busy) {
+      await renderMessages();
     }
     if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
     elements.runtimeUpdated.textContent = formatTime(data.updatedAt);
     fillRuntime(data);
     syncProviderOptions(data);
     syncModelOptions(data);
+    modelPicker.sync(data);
     if (!state.settingsCatalogLoaded) {
       await loadSettingsCatalog();
     }
@@ -707,19 +752,40 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       button.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     syncSkillControls(Boolean(skills.enabled));
-    if (!state.skills) await loadSkills();
+    if (!state.skills && document.body.dataset.mode === 'task') await loadSkills();
     elements.cache.textContent = data.cacheDiagnostics || '—';
     const hitTokens = data.session && data.session.cacheReadTokens || 0;
     elements.cacheSummary.textContent = hitTokens ? String(hitTokens) + ' tokens' : '—';
 
     if (requestedTurn === state.activeTurnId && data.turn && data.turn.active) {
+      state.observingRemoteTurn = data.turn.observed === true;
       state.activeTurnId = data.turn.id;
-      setBusy(true, copy.working);
+      state.stopping = Boolean(data.turn.cancelRequested);
+      setBusy(true, state.stopping ? copy.stopping : copy.working);
       ensureStreamingTurn(data.turn.id);
-    } else if (requestedTurn === state.activeTurnId && state.busy && !state.submitting && !state.externalTurn) {
+    } else if (requestedTurn === state.activeTurnId && state.busy && !state.submitting) {
+      if (requestedTurn && !state.externalTurn && !sessionOrWorkspaceChanged) {
+        // A replay gap can outlive the terminal event. Resolve the exact admission before
+        // clearing the in-flight view; the shared workspace may already have accepted another turn.
+        const receipt = await api('turn', { query: { turnId: requestedTurn, sessionId } })
+          .catch(error => { if (error.status !== 404) throw error; });
+        if (epoch !== state.statusEpoch || request !== state.statusRequest || requestedTurn !== state.activeTurnId) return;
+        if (receipt?.turnId === requestedTurn && receipt.sessionId === sessionId) {
+          if (receipt.status === 'running') {
+            state.observingRemoteTurn = true;
+            return data;
+          }
+          if (['completed', 'failed', 'aborted', 'interrupted'].includes(receipt.status)) {
+            await finishTurn(receipt, false);
+            return data;
+          }
+        }
+      }
+      state.observingRemoteTurn = false;
       cancelScheduledStreamFlush();
       flushStream();
       state.activeTurnId = null;
+      state.externalTurn = false;
       setBusy(false, '');
       await renderMessages();
     }
@@ -727,10 +793,11 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   }
 
   async function loadSettingsCatalog(force) {
-    if (state.settingsCatalogPromise) return state.settingsCatalogPromise;
+    if (!force && state.settingsCatalogPromise) return state.settingsCatalogPromise;
     if (state.settingsCatalogLoaded && !force) return;
     const request = (async () => {
       const data = await api('settings');
+      if (state.settingsCatalogPromise !== request) return;
       const select = elements.settingsAgentProfileSelect;
       const automaticLabel = select.options[0] && select.options[0].textContent
         || (language === 'en' ? 'Default · no profile' : chinese('默认 · 不使用配置', '預設 · 不使用設定'));
@@ -742,8 +809,12 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       for (const profile of data.agentProfileOptions || []) {
         const option = document.createElement('option');
         option.value = profile.id;
+        if (profile.isolation === 'worktree') {
+          option.disabled = true;
+          option.label = profile.label + ' · ' + stageCopy('Requires isolated launch', '需要隔离启动', '需要隔離啟動');
+        }
         option.textContent = profile.label + (profile.source ? ' · ' + profile.source : '');
-        option.title = [profile.description, profile.provider, profile.model, profile.isolation,
+        option.setAttribute("aria-description", [profile.description, profile.provider, profile.model, profile.isolation,
           profile.mcpServerCount !== null && profile.mcpServerCount !== undefined
             ? 'MCP ' + profile.mcpServerCount
             : '',
@@ -751,12 +822,14 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
             ? 'hooks: ' + profile.hookEvents.join(', ')
             : '']
           .filter(Boolean)
-          .join(' · ');
+          .join(' · '));
         select.append(option);
       }
       select.value = data.agentProfile || '';
-      providerAuth.render(data.providerProfiles || []);
+      state.settingsProviders = data.providerProfiles || [];
+      providerAuth.render(state.settingsProviders);
       state.settingsCatalogLoaded = true;
+      if (state.status) { syncSettingsModel(state.status); modelPicker.sync(state.status); }
     })();
     state.settingsCatalogPromise = request;
     try {
@@ -957,7 +1030,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       const text = document.createElement('span');
       text.className = 'prompt-queue-text';
       text.textContent = item.text + (item.attachmentCount ? ' · 📎 ' + item.attachmentCount : '') + (item.mode === 'steer' ? ' · ↯' : '');
-      text.title = item.text;
       const actions = document.createElement('div');
       actions.className = 'prompt-queue-actions';
       actions.setAttribute('aria-label', copy.queueActions);
@@ -967,7 +1039,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         button.dataset.queueAction = action;
         button.dataset.queueId = item.id;
         button.textContent = glyph;
-        button.title = label;
         button.setAttribute('aria-label', label);
         button.disabled = Boolean(disabled);
         actions.append(button);
@@ -993,29 +1064,100 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
   }
 
+  function changeInputQueue(action) {
+    return api('inputQueue', { json: { ...action, sessionId: state.status?.session?.activeId || undefined } });
+  }
+
+  function confirmQueuedDraft(scope, attachments, attachmentIds, composer) {
+    consumeAttachments(attachmentIds, attachments);
+    if (composer.snippets) changeSubmittedSnippets(scope, composer.snippets);
+    if (drafts.active !== scope && scope && drafts.read(scope) === composer.rawText) drafts.write(scope, '');
+    if (drafts.active === scope && elements.prompt.value === composer.rawText) {
+      elements.prompt.value = '';
+      drafts.save('');
+      autoSizePrompt();
+    }
+  }
+
+  function queueIdentity(sessionId, mode, prompt, attachmentIds) {
+    return [sessionId, 'inputQueue', mode, prompt, attachmentIds];
+  }
+
+  async function queueRequest(action, intent, sessionId, mode, prompt, attachmentIds) {
+    const result = await api('inputQueue', { json: { action, requestId: intent.id, sessionId, mode, prompt, attachmentIds } });
+    if (result.requestId !== intent.id || result.sessionId !== sessionId ||
+      !(result.inputId === null || (typeof result.inputId === 'string' && /^input_[a-zA-Z0-9_-]+$/.test(result.inputId)))) {
+      throw new Error('CoBun API returned an invalid queue receipt.');
+    }
+    return result.inputId !== null;
+  }
+
+  // Pressing Send after a busy task becomes idle must not run a consumed follow-up again.
+  async function resolvePendingQueue(value, composer) {
+    if (!state.status?.queueReceipts) return false;
+    if (state.queueSubmitting) return true;
+    const scope = drafts.active;
+    const sessionId = state.status.session?.activeId;
+    const attachments = state.attachments;
+    const ids = attachments.map(item => item.id);
+    state.queueSubmitting = true;
+    try {
+      let accepted = false;
+      const resolved = [];
+      for (const mode of ['follow_up', 'steer']) {
+        const pending = await prepareTurnIntent.find(scope || '', queueIdentity(sessionId, mode, value, ids));
+        if (pending) {
+          accepted = await queueRequest('settle', pending, sessionId, mode, value, ids) || accepted;
+          resolved.push(pending);
+        }
+      }
+      if (accepted) confirmQueuedDraft(scope, attachments, ids, composer);
+      for (const intent of resolved) intent.clear();
+      return accepted || scope !== drafts.active || sessionId !== state.status?.session?.activeId ||
+        composer.rawText !== elements.prompt.value || state.busy;
+    } catch (error) {
+      showToast(formatActionableError(error.message || String(error)), 'error');
+      return true;
+    } finally {
+      state.queueSubmitting = false;
+      updateSendButtonState();
+    }
+  }
+
   async function queuePrompt(prompt, mode, composer) {
     const value = String(prompt || '').trim();
-    if (!state.ready || state.sessionChanging || state.projectLaunchPending || state.stopping || state.queueSubmitting || !value || state.promptQueue.length >= 12) return;
-    const attachmentIds = state.attachments.map((attachment) => attachment.id);
-    const scope = drafts.active;
+    if (!state.ready || state.sessionChanging || state.projectLaunchPending || state.stopping || state.queueSubmitting || !value) return;
     const attachments = state.attachments;
+    const attachmentIds = attachments.map(attachment => attachment.id);
+    const scope = drafts.active;
+    const sessionId = state.status?.session?.activeId;
+    const queueMode = mode === 'steer' ? 'steer' : 'follow_up';
     state.queueSubmitting = true;
     if (document.activeElement === elements.queueButton || document.activeElement === elements.steerButton)
       elements.prompt.focus();
     updateSendButtonState();
+    let intent;
     try {
-      await api('inputQueue', {
-        json: { action: 'enqueue', prompt: value, sessionId: state.status?.session?.activeId || undefined, mode: mode === 'steer' ? 'steer' : 'follow_up', attachmentIds },
-      });
-      consumeAttachments(attachmentIds, attachments);
-      const rawText = composer ? composer.rawText : prompt;
-      if (composer) changeSubmittedSnippets(scope, composer.snippets);
-      if (drafts.active !== scope && scope && drafts.read(scope) === rawText) drafts.write(scope, '');
-      if (drafts.active === scope && elements.prompt.value === rawText) {
-        elements.prompt.value = '';
-        drafts.save('');
-        autoSizePrompt();
+      if (state.status?.queueReceipts && sessionId) {
+        intent = await prepareTurnIntent(scope || '', queueIdentity(sessionId, queueMode, value, attachmentIds));
+        if (scope !== drafts.active || sessionId !== state.status?.session?.activeId) {
+          if (!intent.retry) intent.clear();
+          return;
+        }
+        try {
+          if (!await queueRequest('enqueue', intent, sessionId, queueMode, value, attachmentIds)) {
+            intent.clear();
+            return;
+          }
+        } catch (error) {
+          if (!intent.retry && [400, 401, 403, 404, 409, 413, 422, 429].includes(error.status)) intent.clear();
+          throw error;
+        }
+      } else {
+        await changeInputQueue({ action: 'enqueue', prompt: value, mode: queueMode, attachmentIds });
       }
+      confirmQueuedDraft(scope, attachments, attachmentIds, composer || { rawText: prompt });
+      intent?.clear();
       await loadStatus();
     } catch (error) {
       showToast(error.message || String(error), 'error');
@@ -1028,21 +1170,49 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   async function removeQueuedPrompt(inputId) {
     if (!inputId) return;
     try {
-      await api('inputQueue', {
-        json: { action: 'remove', inputId },
-      });
+      await changeInputQueue({ action: 'remove', inputId });
       await loadStatus();
     } catch (error) {
       showToast(error.message || String(error), 'error');
     }
   }
 
+  let queueEditorRequest = 0;
+  async function openQueueEditor(inputId) {
+    const serial = ++queueEditorRequest;
+    const sessionId = state.status?.session?.activeId;
+    const item = state.promptQueue.find(entry => entry.id === inputId);
+    if (!item) return;
+    try {
+      const detail = state.status?.queueEditor
+        ? await changeInputQueue({ action: 'read', inputId })
+        : { prompt: item.text, inputId, sessionId };
+      if (serial !== queueEditorRequest || sessionId !== state.status?.session?.activeId ||
+        !state.promptQueue.some(entry => entry.id === inputId)) return;
+      if (detail.inputId !== inputId || detail.sessionId !== sessionId || typeof detail.prompt !== 'string' ||
+        (state.status?.queueEditor && !/^[a-f0-9]{64}$/.test(detail.revision))) {
+        throw new Error('CoBun returned an invalid queued message.');
+      }
+      state.queueEditingId = inputId;
+      state.queueEditSession = sessionId;
+      state.queueEditRevision = detail.revision;
+      state.queueEditDraft = detail.prompt;
+      renderPromptQueue();
+      const editor = elements.promptQueueList.querySelector('[data-queue-editor]');
+      if (editor) {
+        editor.focus();
+        editor.setSelectionRange(editor.value.length, editor.value.length);
+      }
+    } catch (error) {
+      if (serial === queueEditorRequest && sessionId === state.status?.session?.activeId)
+        showToast(formatActionableError(error.message || String(error)), 'error');
+    }
+  }
+
   async function updateQueuedPrompt(inputId, patch) {
     if (!inputId) return false;
     try {
-      await api('inputQueue', {
-        json: { action: 'update', inputId, ...patch },
-      });
+      await changeInputQueue({ action: 'update', inputId, ...patch });
       state.queueEditingId = null;
       state.queueEditDraft = '';
       await loadStatus();
@@ -1056,9 +1226,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   async function moveQueuedPrompt(inputId, direction) {
     if (!inputId) return false;
     try {
-      await api('inputQueue', {
-        json: { action: 'move', inputId, direction },
-      });
+      await changeInputQueue({ action: 'move', inputId, direction });
       await loadStatus();
       return true;
     } catch (error) {
@@ -1069,9 +1237,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   async function clearPromptQueue() {
     try {
-      await api('inputQueue', {
-        json: { action: 'clear' },
-      });
+      await changeInputQueue({ action: 'clear' });
       await loadStatus();
     } catch (error) {
       showToast(error.message || String(error), 'error');
@@ -1117,178 +1283,22 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     showToast(language !== 'en' ? chinese('已导出 Markdown 对话记录', '已匯出 Markdown 對話記錄') : 'Exported Markdown transcript', 'success');
   }
 
-  async function submitTurn(prompt, options) {
-    const value = String(prompt || '').trim();
-    if (!value || state.busy || state.sessionChanging || state.projectLaunchPending) return;
-    if (/^\/diff$/i.test(value) && document.body.dataset.mode === 'task' && !document.body.classList.contains('task-no-project')) {
-      closeSlashCommands();
-      elements.prompt.value = '';
-      drafts.save('');
-      autoSizePrompt();
-      updateSendButtonState();
-      setWorkbench('changes', false);
-      return;
-    }
-    if (/^\/export(?:\s+(?:md|markdown))?$/i.test(value)) {
-      closeSlashCommands();
-      elements.prompt.value = '';
-      drafts.save('');
-      autoSizePrompt();
-      updateSendButtonState();
-      exportConversationMarkdown();
-      return;
-    }
-    const forkMatch = value.match(/^\/fork(?:\s+(.*))?$/i);
-    if (forkMatch) {
-      closeSlashCommands();
-      elements.prompt.value = '';
-      drafts.save('');
-      autoSizePrompt();
-      updateSendButtonState();
-      const titleArg = forkMatch[1] ? forkMatch[1].trim() : '';
-      await updateSession(titleArg ? { action: 'fork', title: titleArg } : { action: 'fork' });
-      return;
-    }
-    if (!state.ready) {
-      showToast(copy.waitForConnection, 'warning');
-      elements.prompt.focus();
-      return;
-    }
-    const sessionId = state.status?.session?.activeId || undefined;
-    if (state.settingsPromise) {
-      setBusy(true, copy.settingsSaving);
-      try {
-        await state.settingsPromise;
-      } catch {
-        setBusy(false, '');
-        elements.prompt.focus();
-        return;
-      }
-      setBusy(false, '');
-    }
-    if (sessionId !== (state.status?.session?.activeId || undefined)) return;
-    closeContextPicker({ skipRestore: true });
-    closeSlashCommands();
-    const turnId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2);
-    const previousDraft = elements.prompt.value;
-    const snippets = options?.snippets || [];
-    const preserveDraft = options && typeof options.restoreDraft === 'string';
-    const scope = drafts.active;
-    const attachments = state.attachments;
-    const attachmentIds = Array.isArray(options && options.attachmentIds)
-      ? options.attachmentIds.slice(0, 4)
-      : preserveDraft ? [] : attachments.map((attachment) => attachment.id);
-    const controlCommand = isControlCommand(value);
-    state.submitting = true;
-    state.activeTurnId = turnId;
-    state.controlTurnId = controlCommand ? turnId : null;
-    state.controlPrompt = controlCommand ? value : '';
-    state.externalTurn = false;
-    setBusy(true, copy.thinking);
-    if (controlCommand) {
-      upsertControlTurn(turnId, value, 'running', true);
-      addActivity(value + ' · ' + copy.running, '', 'control');
-    } else {
-      createStreamingTurn(value, turnId);
-    }
-    if (!preserveDraft) {
-      changeSubmittedSnippets(scope, snippets);
-      if (options?.snippets) setComposerExpanded(false);
-      elements.prompt.value = '';
-      drafts.save('');
-      autoSizePrompt();
-      updateSendButtonState();
-    }
-    closeSidebar();
-    try {
-      const result = await api('sendChat', {
-        json: { prompt: value, sessionId, turnId, attachmentIds },
-      });
-      if (result.turnId) state.activeTurnId = result.turnId;
-      consumeAttachments(attachmentIds, attachments);
-      state.submitting = false;
-      void reconcileStatus();
-    } catch (error) {
-      state.submitting = false;
-      setBusy(false, '');
-      state.activeTurnId = null;
-      state.controlTurnId = null;
-      state.controlPrompt = '';
-      if (controlCommand) upsertControlTurn(turnId, value, 'failed', false);
-      if (!preserveDraft) changeSubmittedSnippets(scope, snippets, true);
-      if (!preserveDraft && scope && (previousDraft || !snippets.length)) {
-        const recovered = drafts.recover(scope, previousDraft || value, elements.prompt.value);
-        if (recovered !== undefined) {
-          elements.prompt.value = recovered;
-          autoSizePrompt();
-          updateSendButtonState();
-        }
-      }
-      await renderMessages().catch(() => {});
-      showToast(formatActionableError(error.message || String(error)), 'error');
-    }
-  }
-
-  async function startTaskAction(button) {
-    if (state.busy) return;
-    if (!state.ready) {
-      showToast(copy.waitForConnection, 'warning');
-      return;
-    }
-    const action = button && button.dataset.taskAction;
-    const label = button && button.dataset.taskLabel || copy.working;
-    if (!['plan', 'parallel-improve'].includes(action)) return;
-    if (state.settingsPromise) {
-      setBusy(true, copy.settingsSaving);
-      try {
-        await state.settingsPromise;
-      } catch {
-        setBusy(false, '');
-        return;
-      }
-      setBusy(false, '');
-    }
-    const turnId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2);
-    state.submitting = true;
-    state.activeTurnId = turnId;
-    state.controlTurnId = null;
-    state.controlPrompt = '';
-    state.externalTurn = false;
-    setBusy(true, label);
-    createStreamingTurn('', turnId);
-    setStreamingProgress(label, 'running');
-    addActivity(label + ' · ' + copy.running, '', 'task-action');
-    closeSidebar();
-    try {
-      const result = await api('startTask', {
-        json: { action, turnId },
-      });
-      if (result.turnId) state.activeTurnId = result.turnId;
-      state.submitting = false;
-      void reconcileStatus();
-    } catch (error) {
-      state.submitting = false;
-      setBusy(false, '');
-      state.activeTurnId = null;
-      state.controlTurnId = null;
-      state.controlPrompt = '';
-      if (state.streaming) state.streaming.root.remove();
-      state.streaming = null;
-      state.streamingTurnId = null;
-      await renderMessages().catch(() => {});
-      showToast(formatActionableError(error.message || String(error)), 'error');
-    }
-  }
+${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
 
   async function stopTurn() {
-    if (!state.busy || state.stopping) return;
+    if (!state.busy || !state.ready || !state.activeTurnId || state.stopping || state.observingRemoteTurn) return;
+    const turnId = state.activeTurnId;
+    const sessionId = state.status?.session?.activeId;
+    const stillActive = () => state.activeTurnId === turnId && state.status?.session?.activeId === sessionId;
     state.stopping = true;
     setBusy(true, copy.stopping);
     try {
-      await api('cancelTurn', {
-        json: { turnId: state.activeTurnId },
-      });
+      const receipt = await api('cancelTurn', { json: { turnId, sessionId } });
+      if (stillActive() && receipt.turnId === turnId && ['completed', 'aborted', 'failed', 'interrupted'].includes(receipt.status)) {
+        await finishTurn(receipt);
+      }
     } catch (error) {
+      if (!stillActive()) return;
       state.stopping = false;
       setBusy(true, copy.working);
       showToast(error.message || String(error), 'error');
@@ -1329,7 +1339,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     } else if (event.type === 'thinking_delta' && state.streaming) {
       state.pendingThinking += payload.text || '';
       addActivity(copy.thinking, '', 'thinking');
-      setStreamingProgress(copy.thinking, 'running');
+      setStreamingProgress(progressThinkingLabel(), 'running');
       scheduleStreamFlush();
     } else if (event.type === 'model_routing') {
       const lane = payload.lane || 'balanced';
@@ -1337,7 +1347,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     } else if (event.type === 'model_request') {
       setStreamingModel(payload.model || '');
       addActivity((payload.model || copy.models) + ' · ' + copy.running, '', 'model');
-      setStreamingProgress((payload.model || copy.models) + ' · ' + copy.running, 'running');
+      setStreamingProgress(document.body.dataset.mode === 'chat'
+        ? progressThinkingLabel() : (payload.model || copy.models) + ' · ' + copy.running, 'running');
       setBusy(true, copy.thinking);
     } else if (event.type === 'model_response') {
       addActivity((payload.model || copy.models) + ' · ' + copy.done, 'success', 'model');
@@ -1355,15 +1366,18 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     } else if (event.type === 'web_approval_requested') {
       addActivity(copy.approvalRequired, 'warning', 'approval');
       setBusy(true, copy.approvalRequired);
-      void reconcileStatus();
+      if (state.pendingApproval?.id !== payload.approvalId) renderPendingApproval(null);
+      if (state.ready) void loadStatus().catch(error => showToast(error.message, 'error'));
     } else if (event.type === 'web_approval_resolved') {
       addActivity(payload.kind === 'change' ? copy.reviewClosed : payload.approved ? copy.approvalApproved : copy.approvalDenied, payload.approved ? 'success' : 'warning', 'approval');
-      void reconcileStatus();
+      if (state.pendingApproval?.id === payload.approvalId) renderPendingApproval(null);
+      if (state.ready) void loadStatus().catch(error => showToast(error.message, 'error'));
     } else if (event.type === 'tool_result') {
       const key = 'tool-' + (payload.toolCallId || payload.toolName || '');
       addActivity((payload.toolName || copy.tool) + ' · ' + (payload.error ? copy.error : copy.done), payload.error ? 'error' : 'success', key);
       upsertStreamingTool(payload, payload.error ? 'error' : 'success');
     } else if (event.type === 'background_task_started') {
+      void reconcileStatus();
       addActivity(payload.taskId + ' · ' + copy.running, '', 'background-' + payload.taskId);
       setStreamingProgress(payload.taskId + ' · ' + copy.running, 'running');
     } else if (event.type === 'background_task_completed') {
@@ -1403,12 +1417,16 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
   }
 
-  async function finishTurn(event) {
+  async function finishTurn(event, refreshStatus = true) {
     if (event.turnId && state.activeTurnId && event.turnId !== state.activeTurnId) return;
+    const receiptKey = JSON.stringify([state.status?.workspace, event.sessionId || state.status?.session?.activeId, event.turnId]);
+    if (event.turnId && !state.activeTurnId && state.lastFinishedReceipt === receiptKey) return;
+    state.lastFinishedReceipt = receiptKey;
+    state.observingRemoteTurn = false;
     cancelScheduledStreamFlush();
     flushStream();
     const status = event.status || (event.ok === false ? 'failed' : 'completed');
-    const failed = status === 'failed';
+    const failed = status === 'failed' || status === 'interrupted';
     const aborted = status === 'aborted';
     const activeModel = state.status && state.status.activeModel || copy.models;
     const resultKind = aborted ? 'warning' : failed ? 'error' : 'success';
@@ -1443,92 +1461,74 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     // across turns rewrites old model/verification rows with new timestamps
     // and makes the audit trail claim an earlier turn used the new model.
     state.toolRows.clear();
-    if (event.message && failed) showToast(formatActionableError(event.message), 'error');
-    await Promise.all([renderMessages(), loadStatus()]).catch((error) => {
+    await Promise.all([renderMessages(), refreshStatus && loadStatus()]).catch((error) => {
       showToast(error.message || String(error), 'error');
     });
+    if (event.message && failed && !Array.from(state.messageCache.values()).some(
+      message => event.turnId && message.turnId === event.turnId && message.failureMessage
+    )) showToast(formatActionableError(event.message), 'error');
     elements.prompt.focus();
   }
 
-  function connectEvents() {
-    if (state.shuttingDown) return;
-    if (state.eventRetryTimer) {
-      window.clearTimeout(state.eventRetryTimer);
-      state.eventRetryTimer = 0;
-    }
-    if (state.eventSource) state.eventSource.close();
-    setConnection('connecting', copy.reconnecting);
-    const eventUrl = state.useBearerTransport && webSessionToken
-      ? workspaceRoutes.events.path + '?access_token=' + encodeURIComponent(webSessionToken)
-      : workspaceRoutes.events.path;
-    state.ready = false;
-    state.statusEpoch++;
-    updateSendButtonState();
-    const source = new EventSource(eventUrl, { withCredentials: true });
-    state.eventSource = source;
-    let synchronizing;
-    const syncConnection = () => {
-      if (synchronizing || state.eventSource !== source) return;
-      const epoch = state.statusEpoch;
-      synchronizing = loadStatus().then((data) => {
-        if (state.eventSource !== source || state.statusEpoch !== epoch) return;
-        if (!data) return;
-        state.eventRetryAttempt = 0;
-        state.ready = true;
-        updateSendButtonState();
-        setConnection('connected', copy.connected);
-      }).catch(() => {
-        if (state.eventSource === source) source.onerror();
-      }).finally(() => {
-        synchronizing = null;
-        if (!state.ready && state.eventSource === source) syncConnection();
-      });
-    };
-    source.onopen = syncConnection;
-    source.onerror = () => {
-      if (state.eventSource !== source) return;
-      state.ready = false;
-      state.statusEpoch++;
-      updateSendButtonState();
-      source.close();
-      state.eventSource = null;
-      const retryAttempt = state.eventRetryAttempt;
-      setConnection(
-        retryAttempt < 2 ? 'connecting' : 'disconnected',
-        retryAttempt < 2 ? copy.reconnecting : copy.disconnected,
-      );
-      const delay = Math.min(8000, 500 * Math.pow(2, state.eventRetryAttempt));
-      state.eventRetryAttempt = Math.min(state.eventRetryAttempt + 1, 5);
-      state.eventRetryTimer = window.setTimeout(async () => {
-        state.eventRetryTimer = 0;
-        try {
-          await recoverAuthenticatedSession();
-        } catch {}
-        connectEvents();
-      }, delay);
-    };
-    source.onmessage = (message) => {
-      const event = parseWebUiStreamEvent(message.data);
-      if (!event) return;
-      if (state.eventSource !== source) return;
+  const connectEvents = (${WEB_UI_CLIENT_CONNECTION_SCRIPT})({
+    state, copy, parseWebUiStreamEvent, loadStatus, renderMessages, recoverAuthenticatedSession,
+    updateSendButtonState,
+    setConnection(kind, label) {
+      setConnection(kind, label);
+      if (kind === 'connected' && openTaskOnConnect) {
+        openTaskOnConnect = false;
+        selectDesktopMode('task');
+      }
+    },
+    gapMessage: () => language === 'en' ? 'Some events expired; syncing the latest state…' : chinese('部分事件已过期，正在同步最新状态…','部分事件已過期，正在同步最新狀態…'),
+    eventUrl() {
+      const params = new URLSearchParams();
+      if (state.useBearerTransport && webSessionToken) params.set('access_token', webSessionToken);
+      if (state.eventCursor) params.set('cursor', state.eventCursor);
+      return workspaceRoutes.events.path + (params.size ? '?' + params : '');
+    },
+    restoreSnapshot(snapshot, data) {
+      const turn = snapshot.activeTurn;
+      if (!turn || turn.id !== data.turn?.id || turn.sessionId !== data.session?.activeId) return;
+      state.activeTurnId = turn.id;
+      state.externalTurn = turn.terminal === true;
+      if (turn.id === state.controlTurnId) return;
+      state.streaming?.root.remove();
+      createStreamingTurn('', turn.id);
+      const previous = state.streaming.root.previousElementSibling;
+      const saved = previous && state.messageCache.get(previous.dataset.messageId);
+      const cards = new Map(Array.from(previous?.querySelectorAll('.tool-card') || [], card => [card.dataset.toolId, card]));
+      const sameTurn = saved?.role === 'assistant' && (saved.turnId === turn.id ||
+        (!saved.turnId && turn.tools?.some(tool => tool.toolCallId && cards.has(tool.toolCallId))));
+      if (sameTurn) {
+        state.streaming.savedMessageId = saved.id;
+        const blocks = saved.blocks || [];
+        for (const [type, key] of [['text', 'savedText'], ['thinking', 'savedThinking']]) {
+          state.streaming[key] = blocks.filter(block => block.type === type).map(block => block.text).join('');
+        }
+        for (const [id, card] of cards) state.streamingTools.set(id, card);
+      }
+      state.pendingDelta = turn.text || '';
+      state.pendingThinking = turn.thinking || '';
+      flushStream();
+      for (const tool of turn.tools || []) {
+        const card = state.streamingTools.get(tool.toolCallId);
+        if (tool.status === 'running' && card?.matches('.is-success,.is-error')) continue;
+        upsertStreamingTool(tool, tool.status);
+      }
+    },
+    handleEvent(event, syncConnection) {
+      confirmSubmissionFromEvent(event);
       if (requiresSessionRefresh(event, state.status?.session?.activeId)) {
+        if (event.kind === 'sessions_changed' && event.mcpChanged && !state.sessionChanging) void loadSlashCommands();
         if (!state.sessionChanging) void loadStatus().catch(error => showToast(error.message, 'error'));
       } else if (event.kind === 'system' || event.kind === 'heartbeat') {
-        if (!state.ready) syncConnection();
-      } else if (event.kind === 'replay_gap') {
-        // The server retained only a bounded replay window. Reconcile the
-        // authoritative snapshot immediately so a reconnect never leaves the
-        // UI presenting a silently incomplete turn or session history.
-        state.ready = false;
-        state.statusEpoch++;
-        updateSendButtonState();
-        setConnection(
-          'connecting',
-          language === 'en'
-            ? 'Some events expired; syncing the latest state…'
-            : chinese('部分事件已过期，正在同步最新状态…', '部分事件已過期，正在同步最新狀態…'),
-        );
-        syncConnection();
+        if (!state.ready || state.observingRemoteTurn) syncConnection();
+      } else if (event.kind === 'turn_cancel_state') {
+        if (event.turnId === state.activeTurnId) {
+          state.stopping = event.cancelRequested;
+          setBusy(true, state.stopping ? copy.stopping : copy.working);
+        }
       } else if (event.kind === 'turn_started') {
         state.activeTurnId = event.turnId;
         setBusy(true, copy.working);
@@ -1543,7 +1543,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       } else if (event.kind === 'desktop_browser_request') {
         window.dispatchEvent(new CustomEvent('cobun:desktop-browser-request', { detail: event }));
       }
-    };
-  }
+    },
+  });
 
 `;

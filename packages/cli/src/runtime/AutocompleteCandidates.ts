@@ -1,4 +1,3 @@
-import { publishedSymbolsPath } from "@cobun-oven/shared";
 import { existsSync, readdirSync } from "fs";
 import { homedir } from "os";
 import { dirname, join, resolve } from "path";
@@ -12,6 +11,8 @@ import {
 } from "../workspace-input/SlashCommandCatalog.js";
 import {
   findMatchingPaths,
+  indexWorkspaceScope,
+  pinPublishedSymbols,
   readBoundedRegularFileAsync,
   resolveSafePath,
 } from "@cobun-oven/shared";
@@ -59,6 +60,15 @@ export interface McpPromptCommandCandidate {
   argumentHint?: string;
 }
 
+/** Capture the checkout used by a candidate lookup or its short-lived cache. */
+export function autocompleteCheckout(cwd: string): string | undefined {
+  try {
+    return indexWorkspaceScope(cwd).checkout;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Collects slash commands and workspace-backed completion candidates. */
 export async function getAutocompleteCandidates(
   cwd: string,
@@ -103,28 +113,31 @@ export async function getAutocompleteCandidates(
     return { commands, commandDetails, files, symbols, sessions };
   }
 
+  const checkout = autocompleteCheckout(cwd);
   try {
-    files.push(
-      ...(await findMatchingPaths("**/*", {
-        cwd,
+    if (checkout)
+      files.push(
+        ...(await findMatchingPaths("**/*", {
+          cwd,
 
-        ignore: config.context?.ignore ?? [],
+          ignore: config.context?.ignore ?? [],
 
-        dot: true,
-      })),
-    );
+          dot: true,
+        })),
+      );
   } catch {
     // Autocomplete remains usable with command-only results.
   }
 
   try {
-    const indexPath = publishedSymbolsPath(cwd);
+    const { path: indexPath, assertCurrentCheckout } = pinPublishedSymbols(cwd);
     if (existsSync(indexPath)) {
       const raw = await readBoundedRegularFileAsync(
         indexPath,
         AUTOCOMPLETE_SYMBOL_INDEX_MAX_BYTES,
       );
       if (raw === undefined) throw new Error("Symbol index is missing.");
+      assertCurrentCheckout();
       const result = symbolIndexSchema.safeParse(JSON.parse(raw));
       if (result.success) {
         for (const fileData of Object.values(result.data.files ?? {})) {
@@ -154,11 +167,12 @@ export async function getAutocompleteCandidates(
     // Ignore unavailable session metadata.
   }
 
+  const current = checkout !== undefined && checkout === autocompleteCheckout(cwd);
   return {
     commands,
     commandDetails,
-    files,
-    symbols: [...new Set(symbols)],
+    files: current ? files : [],
+    symbols: current ? [...new Set(symbols)] : [],
     sessions,
   };
 }

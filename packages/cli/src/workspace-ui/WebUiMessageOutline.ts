@@ -1,4 +1,4 @@
-/** Minimal left-gutter vertical segment rail for single-turn preview and jump-to-prompt navigation. */
+/** Minimal left-gutter vertical segment rail for jump-to-prompt navigation. */
 
 export function bindMessageOutline(): void {
   const messagesEl = document.getElementById("messages");
@@ -23,21 +23,10 @@ export function bindMessageOutline(): void {
   rail.className = "message-outline-rail";
   rail.setAttribute("role", "list");
 
-  const preview = document.createElement("div");
-  preview.className = "message-outline-preview";
-  preview.setAttribute("role", "tooltip");
-  preview.hidden = true;
-
-  const previewPrompt = document.createElement("div");
-  previewPrompt.className = "message-outline-prompt";
-  const previewReply = document.createElement("div");
-  previewReply.className = "message-outline-reply";
-  preview.append(previewPrompt, previewReply);
-
-  nav.append(rail, preview);
+  nav.append(rail);
   conversationEl.append(nav);
 
-  let entries: Array<{ el: HTMLElement; prompt: string; reply: string }> = [];
+  let entries: Array<{ el: HTMLElement; prompt: string }> = [];
   let activeIndex = -1;
   let scrollRaf = 0;
   let flashTimer: number | undefined;
@@ -56,42 +45,6 @@ export function bindMessageOutline(): void {
     return compactText(raw, 88);
   };
 
-  const extractReplyText = (userEl: HTMLElement): string => {
-    let cursor = userEl.nextElementSibling as HTMLElement | null;
-    while (cursor && !cursor.classList.contains("user")) {
-      if (cursor.classList.contains("assistant")) {
-        const textNodes = Array.from(cursor.querySelectorAll<HTMLElement>(".rich-text"));
-        const combined = textNodes.map((node) => node.textContent || "").join(" ").trim();
-        if (combined) return compactText(combined, 112);
-      }
-      cursor = cursor.nextElementSibling as HTMLElement | null;
-    }
-    return "";
-  };
-
-  const hidePreview = () => {
-    preview.hidden = true;
-    preview.classList.remove("is-visible");
-  };
-
-  const showPreviewFor = (index: number, anchor: HTMLElement) => {
-    const entry = entries[index];
-    if (!entry) return hidePreview();
-    // Re-read reply text lazily so newly streamed answers show immediately on hover.
-    const replyText = extractReplyText(entry.el) || entry.reply;
-    entry.reply = replyText;
-    previewPrompt.textContent = entry.prompt;
-    previewReply.textContent = replyText;
-    previewReply.hidden = !replyText;
-    preview.hidden = false;
-    const navRect = nav.getBoundingClientRect();
-    const tickRect = anchor.getBoundingClientRect();
-    const centerY = tickRect.top - navRect.top + tickRect.height / 2;
-    const clampedY = Math.max(24, Math.min(navRect.height - 24, centerY));
-    preview.style.top = Math.round(clampedY) + "px";
-    preview.classList.add("is-visible");
-  };
-
   const setActive = (nextIndex: number) => {
     if (nextIndex === activeIndex) return;
     activeIndex = nextIndex;
@@ -108,7 +61,6 @@ export function bindMessageOutline(): void {
   const jumpTo = (index: number) => {
     const entry = entries[index];
     if (!entry || !entry.el.isConnected) return;
-    hidePreview();
     entry.el.scrollIntoView({ behavior: "smooth", block: "start" });
     setActive(index);
     if (flashedEl) flashedEl.classList.remove("is-outline-target");
@@ -143,10 +95,9 @@ export function bindMessageOutline(): void {
   };
 
   const rebuild = () => {
-    hidePreview();
     const userNodes = Array.from(messagesEl.querySelectorAll<HTMLElement>("article.message.user"));
     const nextEntries = userNodes
-      .map((el) => ({ el, prompt: extractPromptText(el), reply: extractReplyText(el) }))
+      .map((el) => ({ el, prompt: extractPromptText(el) }))
       .filter((entry) => Boolean(entry.prompt));
     entries = nextEntries;
     activeIndex = -1;
@@ -162,12 +113,6 @@ export function bindMessageOutline(): void {
       tick.className = "message-outline-tick";
       tick.setAttribute("role", "listitem");
       tick.setAttribute("aria-label", entry.prompt);
-      tick.addEventListener("pointerenter", (event) => {
-        if (event.pointerType === "touch") return;
-        showPreviewFor(index, tick);
-      });
-      tick.addEventListener("focus", () => showPreviewFor(index, tick));
-      tick.addEventListener("blur", hidePreview);
       tick.addEventListener("click", () => jumpTo(index));
       tickNodes.push(tick);
     });
@@ -178,8 +123,6 @@ export function bindMessageOutline(): void {
     syncActiveFromScroll();
   };
 
-  rail.addEventListener("pointerleave", hidePreview);
-  rail.addEventListener("scroll", hidePreview, { passive: true });
   const observer = new MutationObserver(() => rebuild());
   observer.observe(messagesEl, { childList: true });
   scrollEl.addEventListener("scroll", scheduleScrollSync, { passive: true });

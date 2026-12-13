@@ -16,7 +16,10 @@
 \urlstyle{same}
 \IfFontExistsTF{Microsoft YaHei}
   {\setCJKmonofont{Microsoft YaHei}}
-  {\setCJKmonofont{FandolFang-Regular}}
+  {% TeX Live can resolve the file even when the OS has no registered family.
+   \IfFontExistsTF{FandolFang-Regular.otf}
+     {\setCJKmonofont{FandolFang-Regular.otf}}
+     {}} % Keep the ctex default if neither font is available.
 \IfFontExistsTF{JuliaMono}
   {\setmonofont{JuliaMono}[Scale=0.875]}
   {\IfFontExistsTF{Noto Sans Mono}

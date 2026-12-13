@@ -23,14 +23,37 @@ const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const hotspotLineBudgets = Object.freeze({
   // Model/tool admission, edit review, MCP, hooks and run evidence have independent owners.
   // Preserve lifecycle ordering in the loop and keep extracted owners bounded.
-  "packages/core/src/agent/AgentLoop.ts": 4540,
+  "packages/core/src/agent/AgentLoop.ts": 2520,
+  "packages/core/src/agent/orchestration/Orchestrator.ts": 690,
+  "packages/core/src/agent/orchestration/AgentTaskScheduler.ts": 290,
+  "packages/core/src/agent/orchestration/AgentChildRunner.ts": 160,
+  "packages/tools/src/runtime/BackgroundTaskRuntime.ts": 470,
+  "packages/tools/src/runtime/background/TaskHistory.ts": 390,
+  "packages/tools/src/runtime/background/CommandProcess.ts": 130,
+  "packages/config/src/ConfigLoader.ts": 135,
+  "packages/core/src/agent/turn/SerialToolExecution.ts": 450,
+  "packages/core/src/agent/turn/AgentToolAdmission.ts": 260,
+  "packages/core/src/tool-runtime/ToolRuntime.ts": 190,
+  "packages/permissions/src/PermissionEngine.ts": 110,
+  "packages/permissions/src/PathPolicy.ts": 190,
+  "packages/permissions/src/ToolOperation.ts": 135,
   // Terminal state stays here; system status and slash catalogs are pure views.
   "packages/cli/src/tui/FullscreenTui.ts": 2870,
   "packages/cli/src/runtime/CommandRouter.ts": 2705,
   // Zod 4 prefault preserves v3 defaults; Prettier expands the resourceTemplates field by 3 lines.
-  "packages/mcp/src/MCPClient.ts": 1801,
-  "packages/mcp/src/StreamableHttpMCPClient.ts": 1580,
-  "packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.ts": 1560,
+  "packages/mcp/src/MCPClient.ts": 820,
+  "packages/mcp/src/StreamableHttpMCPClient.ts": 910,
+  "packages/mcp/src/McpSessionOperations.ts": 460,
+  "packages/core/src/agent/McpRuntimeManager.ts": 300,
+  "packages/core/src/agent/mcp/ServerSession.ts": 310,
+  "packages/core/src/agent/mcp/ServerCatalog.ts": 200,
+  "packages/config/src/extensions/InstalledExtensions.ts": 315,
+  "packages/cli/src/runtime/ExtensionManager.ts": 650,
+  // Provider identities dispatch requests. Serialization, protocol state and transport have separate owners.
+  "packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.ts": 340,
+  "packages/model-providers/src/anthropic-compatible/AnthropicCompatibleProvider.ts": 235,
+  "packages/model-providers/src/deepseek/DeepSeekResponsesApi.ts": 125,
+  "packages/model-providers/src/deepseek/DeepSeekProvider.ts": 310,
   "packages/cli/src/workspace-ui/WebUiPage.ts": 1459,
   "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1560,
   "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1670,
@@ -38,8 +61,18 @@ export const hotspotLineBudgets = Object.freeze({
   // owner retains authentication, dispatch, instance binding, and shutdown.
   "packages/cli/src/runtime/webui/WebUiRuntime.ts": 1150,
   "packages/context-engine/src/indexing/SymbolIndexer.ts": 760,
-  "packages/session/src/SessionStore.ts": 961,
-  "packages/daemon/src/DaemonServer.ts": 965,
+  "packages/context-engine/src/ContextPackBuilder.ts": 155,
+  "packages/context-engine/src/retrieval/WorkspaceRetrievalService.ts": 545,
+  "packages/core/src/agent/compaction/HistoryCompaction.ts": 310,
+  // Keep session persistence and recovery in their domain modules.
+  "packages/session/src/SessionStore.ts": 255,
+  "packages/session/src/SessionManager.ts": 490,
+  "packages/session/src/runs/TurnReceiptStore.ts": 340,
+  "packages/daemon/src/DaemonServer.ts": 835,
+  "packages/daemon/src/DaemonStore.ts": 690,
+  "packages/daemon/src/DaemonTaskService.ts": 150,
+  "packages/daemon/src/DaemonTaskRuntime.ts": 395,
+  "packages/daemon/src/DaemonTaskStorage.ts": 265,
 });
 
 /** Existing presentation scripts may shrink; new browser logic must be typed. */
@@ -101,6 +134,15 @@ function workspacePackageName(directory) {
   }
 }
 
+// Index writers and retrieval readers share search primitives without importing each other.
+const contextLayers = new Map([
+  ["search", new Set(["search"])],
+  ["indexing", new Set(["indexing", "search"])],
+  ["retrieval", new Set(["retrieval", "indexing", "search"])],
+  ["assembly", new Set(["assembly"])],
+  ["skills", new Set(["skills"])],
+]);
+
 /**
  * Check both declared imports and the stronger architectural layer policy.
  * @param {string} root
@@ -136,6 +178,165 @@ export function findArchitectureFailures(root) {
       const sourcePath = relative(sourceDirectory, sourceFile).replaceAll("\\", "/");
       for (const importedFile of importedFiles) {
         const specifier = importedFile.fileName;
+        if (specifier.startsWith(".")) {
+          const target = relative(sourceDirectory, resolve(sourceFile, "..", specifier)).replaceAll(
+            "\\",
+            "/",
+          );
+          if (packageName === "@cobun-oven/daemon") {
+            const wire = /^Daemon(?:Api|Client|Protocol|AuditProtocol|EventFrames)\.ts$/.test(
+              sourcePath,
+            );
+            const durable = /^Daemon(?:TaskStorage|Store|EventJournal|ExecutionGuard)\.ts$/.test(
+              sourcePath,
+            );
+            if (wire && !/^Daemon(?:Api|Protocol|AuditProtocol|EventFrames)\.[jt]s$/.test(target))
+              failures.push(
+                `${sourcePath}: client contracts cannot import daemon hosts or storage (${specifier})`,
+              );
+            if (
+              durable
+              && /^Daemon(?:Server|Client|Api|TaskRuntime|TaskService|QueueScheduler)\.[jt]s$/.test(
+                target,
+              )
+            )
+              failures.push(
+                `${sourcePath}: persistence must remain independent of dispatch and transport (${specifier})`,
+              );
+            if (sourcePath === "DaemonQueueScheduler.ts")
+              failures.push(
+                `${sourcePath}: scheduling must use injected revision and dispatch functions (${specifier})`,
+              );
+          }
+          if (
+            packageName === "@cobun-oven/tools" && sourcePath.startsWith("runtime/background/")
+            && !target.startsWith("runtime/background/")
+          ) {
+            failures.push(
+              `${sourcePath}: command supervision and storage must stay independent of tool registration (${specifier})`,
+            );
+          }
+          if (
+            packageName === "@cobun-oven/core"
+            && /^agent\/orchestration\/(AgentBatch|AgentTaskGraph|AgentTaskScheduler|AgentOwnership)\.ts$/
+              .test(sourcePath)
+            && !/^agent\/orchestration\/(AgentBatch|AgentTaskGraph|AgentTaskScheduler|AgentOwnership)(?:\.[jt]s)?$/
+              .test(target)
+          ) {
+            failures.push(
+              `${sourcePath}: scheduling must stay independent of agent execution and worktrees (${specifier})`,
+            );
+          }
+          if (
+            packageName === "@cobun-oven/mcp" && sourcePath !== "index.ts"
+            && /^(?:MCPClient|StreamableHttpMCPClient|index)(?:\.[jt]s)?$/.test(target)
+          ) {
+            failures.push(
+              `${sourcePath}: shared MCP logic and transports must stay independent (${specifier})`,
+            );
+          }
+          if (
+            packageName === "@cobun-oven/core" && sourcePath.startsWith("agent/mcp/")
+            && !target.startsWith("agent/mcp/")
+          ) {
+            failures.push(
+              `${sourcePath}: server sessions must use explicit runtime ports (${specifier})`,
+            );
+          }
+          if (packageName === "@cobun-oven/config") {
+            const owner = sourcePath.split("/")[0];
+            const forbidden = owner === "loading"
+              ? /^(?:credentials|extensions)(?:\/|$)/
+              : /^(?:loading)(?:\/|$)/;
+            if (
+              ["loading", "credentials", "extensions"].includes(owner)
+              && (forbidden.test(target) || /^(?:index|ConfigLoader)(?:\.[jt]s)?$/.test(target))
+            ) {
+              failures.push(
+                `${sourcePath}: configuration components must remain independent of host composition (${specifier})`,
+              );
+            }
+          }
+          if (packageName === "@cobun-oven/model-providers") {
+            const layer = sourcePath.split("/")[0];
+            if (
+              (layer === "transport" || layer === "request") && !target.startsWith(layer + "/")
+              && !/^types(?:\.[jt]s)?$/.test(target)
+            ) {
+              failures.push(
+                `${sourcePath}: provider ${layer} must remain independent of wire adapters (${specifier})`,
+              );
+            }
+            if (sourcePath !== "index.ts" && /^(?:index|utils)(?:\.[jt]s)?$/.test(target)) {
+              failures.push(
+                `${sourcePath}: provider modules must import their direct dependencies (${specifier})`,
+              );
+            }
+          }
+          if (packageName === "@cobun-oven/context-engine") {
+            const layer = sourcePath.split("/")[0];
+            const dependencies = contextLayers.get(layer);
+            if (
+              dependencies && !dependencies.has(target.split("/")[0])
+              && !/^(?:cachePaths|types|ContextAccess|FileSummarizer)(?:\.[jt]s)?$/.test(target)
+            ) {
+              failures.push(
+                `${sourcePath}: context layers must follow the assembly and search dependency order (${specifier})`,
+              );
+            }
+          }
+          if (
+            packageName === "@cobun-oven/core" && sourcePath.startsWith("agent/compaction/")
+            && /^(?:agent\/(?:AgentLoop|HistoryBudgetController|ContextWindowManager)|index)(?:\.[jt]s)?$|^agent\/turn\//
+              .test(target)
+          ) {
+            failures.push(
+              `${sourcePath}: history compaction must stay independent of turn orchestration (${specifier})`,
+            );
+          }
+        }
+        if (
+          packageName === "@cobun-oven/session"
+          && /^(?:storage|history|runs|audit)\//.test(sourcePath)
+          && specifier.startsWith(".")
+        ) {
+          const target = relative(sourceDirectory, resolve(sourceFile, "..", specifier)).replaceAll(
+            "\\",
+            "/",
+          );
+          if (/^(?:SessionManager|SessionStore|index)(?:\.[jt]s)?$/.test(target))
+            failures.push(
+              `${sourcePath}: session modules must use domain dependencies or explicit ports (${specifier})`,
+            );
+        }
+        if (
+          packageName === "@cobun-oven/core" && sourcePath.startsWith("tool-runtime/")
+          && specifier.startsWith(".")
+        ) {
+          const target = relative(sourceDirectory, resolve(sourceFile, "..", specifier)).replaceAll(
+            "\\",
+            "/",
+          );
+          if (!target.startsWith("tool-runtime/")) {
+            failures.push(
+              `${sourcePath}: tool runtime must remain independent of host orchestration (${specifier})`,
+            );
+          }
+        }
+        if (
+          packageName === "@cobun-oven/core" && sourcePath.startsWith("agent/turn/")
+          && specifier.startsWith(".")
+        ) {
+          const target = relative(sourceDirectory, resolve(sourceFile, "..", specifier)).replaceAll(
+            "\\",
+            "/",
+          );
+          if (/^(?:agent\/AgentLoop|index)(?:\.[jt]s)?$/.test(target)) {
+            failures.push(
+              `${sourcePath}: turn phases must depend on explicit ports, not the loop or core barrel (${specifier})`,
+            );
+          }
+        }
         if (packageName === "@cobun-oven/cobun" && sourcePath.startsWith("workspace-ui/")) {
           const target = relative(sourceDirectory, resolve(sourceFile, "..", specifier))
             .replaceAll("\\", "/");

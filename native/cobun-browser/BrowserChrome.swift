@@ -74,7 +74,6 @@ extension Browser {
     button.image = glyph(name, size: 14)
     button.imagePosition = .imageOnly
     button.setAccessibilityLabel(label)
-    button.toolTip = label
   }
   private func iconButton(_ button: NSButton, symbol name: String, label: String, action: Selector)
   {
@@ -309,7 +308,6 @@ extension Browser {
       : t("Browse alongside your conversation.", "在这里浏览网页，随时把链接带回对话。")
     pageAction.title = failed ? t("Try again", "重新加载") : t("Enter address", "输入网址")
     pageAction.setAccessibilityLabel(pageAction.title)
-    pageAction.toolTip = failed ? pageAction.title : t("Focus the address bar (⌘L)", "定位到地址栏（⌘L）")
     pageAction.image = glyph(failed ? "arrow.clockwise" : "magnifyingglass", size: 12)
     pageAction.imagePosition = .imageLeading
   }

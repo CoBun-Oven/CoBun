@@ -1,9 +1,23 @@
+/** Provider-declared model details safe to render in the usage panel. */
+export interface ModelSpecs {
+  maxContextTokens?: number;
+  maxInputTokens?: number;
+  maxOutputTokens?: number;
+  inputModalities?: string[];
+  outputModalities?: string[];
+  vision?: boolean;
+  toolCalls?: boolean;
+  thinking?: boolean;
+  webSearch?: boolean;
+  jsonMode?: boolean;
+}
+
 export interface WebUiBackgroundTaskSnapshot {
   id: string;
-  status: "running" | "completed" | "failed" | "killed" | "timed_out";
+  status: "running" | "completed" | "failed" | "killed" | "timed_out" | "outcome_unknown";
   startedAt: string;
   endedAt?: string;
-  durationMs: number;
+  durationMs: number | null;
   exitCode: number | null;
   outputTruncated: boolean;
 }
@@ -15,6 +29,15 @@ export interface WebUiAgentRunSnapshot {
   budgetUsd: number;
   costUsd: number;
   updatedAt: string;
+  current?: boolean;
+  assignments?: Array<{ id: string; text: string }>;
+  projectOnly?: boolean;
+  completedStages?: number;
+  canResumeStage?: boolean;
+  recoveryVersion?: string;
+  reviewPending?: boolean;
+  costKnown?: boolean;
+  pendingCostUsd?: number;
   agents: Array<{
     id: string;
     role: string;
@@ -36,6 +59,9 @@ export interface WebUiAgentRunSnapshot {
     startedAt: string;
     endedAt: string;
     error: string;
+    canResume?: boolean;
+    canControl?: boolean;
+    recoveryBlocked?: "provider" | "charges" | "budget" | "workspace" | "session";
     steeringCount: number;
     lastSteeredAt: string;
   }>;
@@ -46,16 +72,31 @@ export type WebUiTaskStatus = "ready" | "running" | "waiting_approval" | "cancel
 /** Typed subset consumed by the browser Mission Control renderer. */
 export interface WebUiMissionControlSnapshot {
   activeModel: string;
-  task: { status: WebUiTaskStatus; reason: string };
+  task: {
+    status: WebUiTaskStatus;
+    reason: string;
+    outcome?: "completed" | "review_pending" | "paused" | "stopped" | "failed" | "interrupted";
+  };
   agentRuns: WebUiAgentRunSnapshot[];
   agentTeam: { preset: string };
   backgroundTasks: WebUiBackgroundTaskSnapshot[];
+  canInspectBackground?: boolean;
   session: {
+    activeId?: string;
     goal: string;
     cost: number;
+    costKnown?: boolean;
     recent: Array<{ active: boolean; title: string }>;
   };
-  plan: { count: number; completed: number };
+  plan: {
+    count: number;
+    completed: number;
+    active?: string;
+    purpose?: "execution" | "proposal";
+    constraints?: string[];
+    acceptance?: string[];
+    delivery?: { confirmed: string[]; outstanding: string[] };
+  };
   turn: { active: boolean };
 }
 
@@ -83,6 +124,7 @@ export interface WebUiMcpServerSnapshot {
   transport: string;
   status?: "healthy" | "refreshing" | "degraded" | "failed";
   connected?: boolean;
+  canRefresh?: boolean;
   registeredTools?: number;
   recoveryCount?: number;
   protocol?: string;
@@ -101,17 +143,22 @@ export interface WebUiIndexStatusSnapshot {
 
 /** The runtime status fields displayed by the title bar and settings. */
 export interface WebUiRuntimeStatusSnapshot {
+  modelSpecs?: ModelSpecs;
   activeModel: string;
   permissions: { mode: string; shellSandbox: "off" | "auto" | "required" };
   tools: {
     mcp: { enabled: boolean; servers: WebUiMcpServerSnapshot[] };
   };
   context?: {
+    autoCompact?: boolean;
+    revision?: string;
     estimatedHistoryTokens: number;
     compactAtTokens: number;
+    estimatedLimit?: boolean;
     maxContextTokens: number;
   };
   session?: {
+    activeId?: string;
     forkedFrom?: { sessionId: string; title?: string; messageIndex?: number } | null;
   };
   indexStatus?: WebUiIndexStatusSnapshot;

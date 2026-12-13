@@ -7,7 +7,9 @@ export const WEB_UI_WORKBENCH_STYLES = String.raw`
 .workspace-view.is-preview-focus > .conversation { display: none; }
 .workbench { position: relative; grid-column: 2; grid-row: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0 0 0 6px; border-left: 1px solid var(--border-strong); background: var(--surface); }
 .workbench[hidden], .workbench [hidden] { display: none; }
-.workspace-view.is-preview-open > .topbar .workspace-tools { display: none; }
+@media (min-width: 901px) {
+  .workspace-view.is-preview-open > .topbar .workspace-tools { display: none; }
+}
 .workspace-view.is-preview-focus > .workbench { grid-column: 1; margin-left: 0; border-left: 0; }
 .workbench-header { display: flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 44px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .workbench-tabs { display: flex; align-items: center; gap: 22px; flex: 1; min-width: 0; }

@@ -24,6 +24,8 @@ from the installed version.
 
 ## Maintain CoBun
 
+- [Backend acceptance](BACKEND_ACCEPTANCE.md) defines repeatable checks for task completion, recovery, cost and stability.
+
 - [Maintainer guide](MAINTAINER_GUIDE.md): ownership, change locations, safety
   invariants, verification, release flow, and troubleshooting.
 - [Retrieval performance baseline](PERFORMANCE_BASELINE_2026-12-10.md): measured

@@ -43,28 +43,19 @@ function resolveImportPath(
     return resolvePythonImportPath(fromFile, importPath, allFiles);
   }
   if (!importPath.startsWith(".") && !importPath.startsWith("/")) {
-    let matchedPackageKey = "";
-    for (const pkgName of Object.keys(packageMap)) {
-      if (importPath === pkgName || importPath.startsWith(pkgName + "/")) {
-        if (pkgName.length > matchedPackageKey.length) {
-          matchedPackageKey = pkgName;
-        }
-      }
+    // Resolve the longest package prefix without visiting unrelated packages.
+    let matchedPackageKey = importPath;
+    while (!Object.hasOwn(packageMap, matchedPackageKey)) {
+      const separator = matchedPackageKey.lastIndexOf("/");
+      if (separator <= 0) return null;
+      matchedPackageKey = matchedPackageKey.slice(0, separator);
     }
-
-    if (matchedPackageKey) {
-      const pkgDir = packageMap[matchedPackageKey];
-      const remainder = importPath.substring(matchedPackageKey.length);
-      const targetPath = join(pkgDir, remainder).replace(/\\/g, "/");
-
-      const candidates = getImportCandidates(targetPath, true);
-
-      for (const cand of candidates) {
-        const cleanCand = cand.replace(/^\.\//, "");
-        if (allFiles.has(cleanCand)) {
-          return cleanCand;
-        }
-      }
+    const pkgDir = packageMap[matchedPackageKey];
+    const remainder = importPath.substring(matchedPackageKey.length);
+    const targetPath = join(pkgDir, remainder).replace(/\\/g, "/");
+    for (const candidate of getImportCandidates(targetPath, true)) {
+      const path = candidate.replace(/^\.\//, "");
+      if (allFiles.has(path)) return path;
     }
     return null;
   }

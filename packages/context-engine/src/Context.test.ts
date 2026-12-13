@@ -1,7 +1,9 @@
+import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import { describe, it, expect, beforeEach, afterEach } from "../../../scripts/testing/support.mjs";
 import { writeFileSync, rmSync, mkdirSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
+import { getWorkspaceRetrievalService } from "./retrieval/WorkspaceRetrievalService.js";
 import { ContextPackBuilder } from "./ContextPackBuilder.js";
 
 describe("ContextPackBuilder tests", () => {
@@ -14,6 +16,103 @@ describe("ContextPackBuilder tests", () => {
 
   afterEach(() => {
     rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("skips cold indexing on opt-out, reuses identical policies and rebuilds on protection changes", async () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.skills.enabled = false;
+    config.providers = {};
+    config.context.autoCodebaseRetrieval = false;
+    writeFileSync(join(tempDir, "private.ts"), "export function HiddenLandmark(){ return 1; }");
+    writeFileSync(join(tempDir, "visible.ts"), "export function PublicLandmark(){ return 2; }");
+    const service = getWorkspaceRetrievalService(tempDir);
+    const builder = new ContextPackBuilder(tempDir);
+    try {
+      await builder.build([], "@no-codebase inspect", { config });
+      await builder.settleBackgroundWork();
+      expect(service.getIndexStatus().hasSnapshot).toBe(false);
+      const inspect = async () =>
+        (await builder.build([], "@codebase inspect Landmarks", { config })).codebaseContext;
+      expect(await inspect()).toContain("HiddenLandmark");
+      const generation = service.getIndexStatus().generation;
+      expect(await inspect()).toContain("HiddenLandmark");
+      expect(service.getIndexStatus().generation).toBe(generation);
+      config.permissions.protectedPaths.push("private.ts");
+      const filtered = await inspect();
+      expect(filtered).toContain("PublicLandmark");
+      expect(filtered).not.toContain("HiddenLandmark");
+      expect(service.getIndexStatus().generation).toBeGreaterThan(generation);
+    } finally {
+      await builder.drainBackgroundWork();
+    }
+  });
+
+  it("uses the active run's skill and file policy and coalesces aliases before the file cap", async () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.skills.enabled = false;
+    config.permissions.protectedPaths.push("internal/**");
+    mkdirSync(join(tempDir, "internal"));
+    writeFileSync(join(tempDir, "internal", "private.ts"), "private data");
+    writeFileSync(join(tempDir, "visible.ts"), "export const shown=1;");
+    writeFileSync(join(tempDir, "last.ts"), "export const last=1;");
+    const dir = join(tempDir, ".cobun", "skills", "local");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "SKILL.md"),
+      "---\nname: local\ndescription: guide\n---\nOnly when enabled.",
+    );
+    const pack = await new ContextPackBuilder(tempDir).build(
+      [
+        { path: "internal/private.ts", reason: "protected" },
+        ...Array.from({ length: 65 }, () => ({ path: "visible.ts", reason: "first" })),
+        { path: "./visible.ts", reason: "reference", readOnly: true },
+        { path: "last.ts", reason: "last" },
+      ],
+      "$local",
+      { config },
+    );
+    expect(pack.activeSkills).toEqual([]);
+    expect(JSON.stringify(pack)).not.toContain("private data");
+    expect(pack.relevantFiles.filter(file => file.path.endsWith("visible.ts"))).toEqual([
+      expect.objectContaining({ readOnly: true }),
+    ]);
+    expect(pack.relevantFiles.at(-1)?.path).toBe("last.ts");
+  });
+
+  it("honors protection for workspace rules and README fallback sources", async () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.permissions.protectedPaths.push("AGENTS.md", "README.md");
+    writeFileSync(join(tempDir, "AGENTS.md"), "excluded instructions");
+    writeFileSync(join(tempDir, "README.md"), "excluded fallback");
+    const pack = await new ContextPackBuilder(tempDir).build([], undefined, {
+      config,
+      extraRules: ["inline rule"],
+    });
+    expect(pack.projectInstructions).toContain("inline rule");
+    expect(pack.projectInstructions).not.toContain("excluded");
+  });
+
+  it("preserves project rules under file and metadata pressure", async () => {
+    const rule = "Preserve the stable API. ".repeat(38);
+    writeFileSync(join(tempDir, "AGENTS.md"), rule);
+    writeFileSync(join(tempDir, "one.ts"), "x".repeat(32000));
+    const pack = await new ContextPackBuilder(tempDir).build(
+      Array.from({ length: 64 }, (_, i) => ({
+        path: i === 0 ? "one.ts" : "missing-" + i + ".ts",
+        reason: "budget".repeat(30),
+      })),
+      undefined,
+      { maxTokens: 1300 },
+    );
+    expect(pack.projectInstructions).toContain(rule.trim());
+    expect(pack.tokenBudget.usedEstimate).toBeLessThanOrEqual(1300);
+  });
+
+  it("rejects invalid limits and refuses work once the builder has drained", async () => {
+    const builder = new ContextPackBuilder(tempDir);
+    await expect(builder.build([], undefined, { maxTokens: NaN })).rejects.toThrow();
+    await builder.drainBackgroundWork();
+    await expect(builder.build([])).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("should load project instructions and summarize relevant files", async () => {

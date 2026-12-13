@@ -11,7 +11,7 @@
 | `packages/cli`             | CLI 命令注册、运行时装配、REPL、WebUI、全屏 TUI、LSP 与诊断/基准命令                              | `src/index.ts`、`src/commands`、`src/runtime`、`src/tui`                                         |
 | `packages/config`          | 默认配置、Zod 配置模型、配置合并、凭据安全存取与配置脱敏                                          | `src/schema.ts`、`src/ConfigLoader.ts`、`src/credentials/Credentials.ts`                         |
 | `packages/core`            | Agent 主循环、规划/执行、模型消息构建、交互端口、显式项目记忆、提示词缓存、事件总线、验证契约     | `src/agent`、`src/memory`、`src/events`、`src/verification`                                      |
-| `packages/context-engine`  | 项目索引、AST 分块、符号/引用检索、BM25/向量混合搜索、上下文压缩                                  | `src/ContextPackBuilder.ts`、`src/indexing/SymbolIndexer.ts`、`src/Compactor.ts`                 |
+| `packages/context-engine`  | 项目索引、AST 分块、符号和引用检索、混合搜索、上下文预算                                          | `src/ContextPackBuilder.ts`、`src/indexing/SymbolIndexer.ts`、`src/assembly/ContextBudget.ts`    |
 | `packages/model-providers` | 模型族策略、DeepSeek/OpenAI/Anthropic/Ollama 请求适配、流式响应与统一模型类型                     | `src/ModelAdaptation.ts`、`src/deepseek`、`src/openai-compatible`、`src/anthropic-compatible`    |
 | `packages/mcp`             | MCP 现代/旧版双时代协商、请求元数据、分页发现、stdio/HTTP 生命周期、OAuth 与工具/资源/Prompt 适配 | `src/McpProtocol.ts`、`src/MCPClient.ts`、`src/StreamableHttpMCPClient.ts`                       |
 | `packages/acp`             | 外部 Agent ACP 协商、会话恢复、取消、注册表与签名发现                                             | `src/AcpClientBridge.ts`、`src/AcpRegistry.ts`、`src/AcpRegistryRemote.ts`                       |
@@ -41,7 +41,9 @@
 - `packages/tools/src/defaultRegistry.ts` 是内置工具清单和注册顺序的唯一归属；需要隔离测试或嵌入式运行时使用 `createDefaultToolRegistry()`，兼容旧代码的进程级实例仍从同一模块导出。
 - 每个 `AgentLoop` 持有独立工具注册表和长生命周期 MCP 运行时；动态工具不得注册到进程级兼容实例，MCP 只在 `AgentLoop.dispose()` 统一释放。
 - MCP 协议时代、现代请求元数据和 HTTP 镜像头规则统一归 `McpProtocol.ts`；传输只负责探测、回退和生命周期。现代服务器不得退回 legacy session 语义，旧服务器继续通过 `initialize` 路径兼容。
-- 代码语言解析入口统一归 `context-engine/LanguageParser.ts`；新增语言先实现解析器、依赖路径解析和回归夹具，再加入索引 glob。自动检索策略归 `CodebaseContextRetriever.ts`，工作区级索引快照与 stale-while-revalidate 生命周期归 `WorkspaceRetrievalService.ts`；不得把语言、关键词判断或每轮重建索引重新塞回 `ContextPackBuilder`。
+- [Context Engine](../packages/context-engine/README.md) 的语言解析入口在 `indexing/LanguageParser.ts`。新增语言先实现解析器、依赖路径解析和回归夹具，再加入索引范围。索引写入和检索读取共用 `search/` 下的分块格式和搜索实现。
+- `retrieval/CodebaseContextRetriever.ts` 决定检索方式，`WorkspaceRetrievalService.ts` 管理快照和刷新。新请求使用当前运行配置。工作区发生已知变更后，诊断可以查看旧快照，模型检索需要等待刷新或跳过不可用的证据。
+- `assembly/ContextBudget.ts` 负责单次上下文预算，`packages/core/src/agent/compaction/` 负责会话历史压缩。修改任一部分时同时测试模型请求和中断恢复。
 - 所有 ESM 内部导入保留 `.js` 后缀；外部输入边界使用 Zod，避免使用 `any`。
 
 ### 新功能的文件归属
@@ -75,7 +77,7 @@
 | DeepSeek 缓存命中       | `packages/core/src/agent/PromptCacheSlab.ts`、`MessageBuilder.ts`、`packages/cli/src/commands/bench.ts`                                                                                        | system 与完整工具 schema 指纹、追加式历史前缀、动态仓库上下文是否位于后部、不要伪造命中率                             |
 | 凭据登录与存储          | `packages/config/src/credentials/Credentials.ts`、`CredentialKeyStore.ts`、`ConfigLoader.ts`                                                                                                   | `packages/cli/src/commands/login.ts`、`doctor.ts`、Windows DPAPI、macOS Keychain、旧密钥迁移与日志脱敏                |
 | 本地数据清理            | `packages/cli/src/runtime/CleanupManager.ts`                                                                                                                                                   | `packages/cli/src/commands/clean.ts`、用户目录/项目目录去重、符号链接与根目录保护、JSON 预览                          |
-| 项目数据备份与恢复      | `packages/cli/src/runtime/ProjectBackup.ts`                                                                                                                                                    | `packages/cli/src/commands/backup.ts`、bundle schema、哈希、容量、路径穿越、符号链接与覆盖策略                        |
+| 项目数据备份与恢复      | `packages/cli/src/runtime/backup/`                                                                                                                                                             | `packages/cli/src/commands/backup.ts`、快照一致性、恢复日志、会话写锁、中断回滚与覆盖冲突                             |
 | CLI 版本更新            | `packages/cli/src/runtime/UpdateManager.ts`                                                                                                                                                    | `packages/cli/src/commands/update.ts`、GitHub stable/beta、安装来源、SHA-256、CLI 回滚与 JSON 检查                    |
 | 配置字段                | `packages/config/src/schema.ts`、`defaults.ts`、`ConfigLoader.ts`                                                                                                                              | Zod 默认值、环境变量覆盖、`redactConfig.ts`、兼容旧配置                                                               |
 | AgentLoop 行为          | `packages/core/src/agent/AgentLoop.ts`、`Orchestrator.ts`、`StepRunner.ts`                                                                                                                     | `McpRuntimeManager.ts`、`AgentToolProtocol.ts`、`AgentTextTransforms.ts`、`AgentAudit.ts`、中止与失败结果是否完整传播 |
@@ -83,7 +85,7 @@
 | 运行时斜杠命令          | `packages/cli/src/runtime/commands/*`、`CommandRouter.ts`                                                                                                                                      | handler 直接测试、路径边界、Git 参数数组、命令未处理/已处理返回值                                                     |
 | 全屏 TUI                | `packages/cli/src/tui/FullscreenTui.ts`、`TuiTerminalLifecycle.ts`、`TuiPromptSession.ts`、`TuiPromptView.ts`、`TerminalText.ts`                                                               | 构造器无副作用、显式 initialize/dispose、备用屏与 raw mode 成对恢复、TTY 与非交互降级、Unicode 光标                   |
 | 通用终端组件            | `packages/tui/src/Renderer.ts`、`Prompt.ts`、`DiffView.ts`、`StatusBar.ts`                                                                                                                     | 颜色/符号一致性、长输出分页、无 TTY 时的文本模式                                                                      |
-| 会话持久化              | `packages/session/src/SessionManager.ts`、`SessionStore.ts`、`auditSerialization.ts`                                                                                                           | AgentLoop 的会话接线、`CommandRouter.ts` 的 `/chat` 流程、旧数据兼容                                                  |
+| 会话持久化              | `packages/session/src/SessionManager.ts`、`SessionStore.ts`、`audit/auditSerialization.ts`                                                                                                     | AgentLoop 的会话接线、`CommandRouter.ts` 的 `/chat` 流程、旧数据兼容                                                  |
 | 项目记忆与任务计划      | `packages/core/src/memory/ProjectMemoryStore.ts`、`packages/session/src/types.ts`                                                                                                              | `Planner.ts`、`WorkspaceStateCommandHandler.ts`、WebUI 状态快照                                                       |
 | 工具协议或注册          | `packages/tools/src/types.ts`、`registry.ts`、`defaultRegistry.ts`、`index.ts`                                                                                                                 | Zod 参数、事件输出、权限分类、工具结果截断/脱敏、隔离 registry 是否独立                                               |
 | 文件/Shell/Git 工具     | `packages/tools/src/fs`、`src/shell`、`src/git`                                                                                                                                                | 工作区路径边界、命令注入、退出码、Windows 行为、回滚                                                                  |
@@ -161,10 +163,8 @@ pnpm test packages/session/src
 pnpm test packages/tools/src packages/permissions/src packages/sandbox/src
 ```
 
-Node 测试 通过根目录 `vitest.shared.ts` 把所有 `@cobun-oven/*` 包直接解析到
-`packages/*/src/index.ts`，因此 `pnpm test`、各类 `test:*` 和关键覆盖检查在
-没有 `dist` 的全新工作区也必须可以独立运行。新增 workspace 包时同步更新该
-别名表；`vitest.workspace.test.ts` 会检查包名和源码入口是否完整对应。
+Node 测试通过 `scripts/testing/workspace.mjs` 自动解析各包的源码入口，无需先构建 `dist`。
+Node、浏览器和安装包冒烟测试使用临时用户目录，macOS 和 Linux 还会模拟系统凭据工具。日常界面验证用 `pnpm exec playwright test --project=webkit`，发布前另验原生 Safari。
 
 真实 DeepSeek 探测会产生网络请求和少量 API 用量，只在凭据已安全配置且确实需要端到端确认时运行：
 
@@ -237,7 +237,7 @@ cmd /d /c "cobun --version"
 11. **清理范围必须显式且可预览**：`cobun clean` 只能删除用户级或项目级 `.cobun` 运行时目录；不得删除源码、`COBUN.md`、`cobun.config.yaml` 或未验证的根路径。非交互删除必须显式传入 `--yes`。
 12. **更新不得静默改变安装**：TUI 每个进程只允许一次有超时、非阻塞、失败静默降级的后台版本检查；不得自动替换 CLI。版本必须来自 npm `dist-tags.latest` 并通过 SemVer 校验，安装只能在交互确认或显式 `--yes` 后执行。
 13. **后台进程必须归运行时所有**：长命令只能通过 `BackgroundTaskRuntime` 启动；工具、TUI 和 WebUI 不得各自保存 `ChildProcess`。输出必须有界、模型与工具查询必须按 Session 隔离。切换 Session 不得误杀仍有价值的任务；删除所属 Session 或关闭 CoBun 时必须回收完整进程树。
-14. **运行中输入必须只有一个事实来源**：引导和后续消息持久化到 Session 的 `input-queue.json`；TUI/WebUI 只能调用 AgentLoop 队列接口，不得各自维护 localStorage 或内存队列。编辑、排序、删除和模式提升必须通过 Session 原子写入并发送不含 prompt 的类型化事件。`steer` 只能在模型流或工具调用结束后的安全边界进入历史，不能靠取消请求伪造引导。
+14. **运行中输入必须只有一个事实来源**：引导和后续消息与接收回执在 Session 的 `input-queue.sqlite` 中原子提交。首次写入会迁移旧版 JSON 队列；TUI/WebUI 只能调用 AgentLoop 队列接口，不得各自维护 localStorage 或内存队列。编辑、排序、删除和模式提升必须通过 Session 原子写入并发送不含 prompt 的类型化事件。`steer` 只能在模型流或工具调用结束后的安全边界进入历史，不能靠取消请求伪造引导。
 15. **并发审批必须有可见归属和确定顺序**：多个子 Agent 同时请求审批时，`WebUiApprovalBroker` 以有界 FIFO 串行展示，超时只从请求真正成为当前审批时开始。WebUI 必须显示请求角色，但不得暴露 prompt、工具参数或原始输出；关闭运行时必须拒绝当前及排队审批，不能让等待者悬挂。
 16. **子 Agent 执行目录与会话目录必须解耦**：临时 worktree 只承载工具执行和待审查修改；子线程统一持久化到主项目 `.cobun/agent-sessions`，Session ID 写入 `.cobun/agent-runs`。worktree 合并或清理不得删除线程历史，也不得把内部子线程混入普通聊天目录。
 17. **写入所有权必须先规范化再调度**：`AgentOwnership.ts` 是 scope 语义的唯一来源；`workspace`/`*` 表示全工作区，嵌套路径冲突、无交集路径可并行。绝对路径、UNC、盘符和 `..` 必须在启动任何任务前拒绝，不能只依赖调度后工具层的路径校验。
@@ -249,7 +249,7 @@ cmd /d /c "cobun --version"
 2. 从上面的定位表找到所有权包和相邻消费者，先读实现、公共导出和现有测试。
 3. 为 bug 写一个能稳定复现的失败测试；新功能先定义输入边界、事件和失败/取消路径。
 4. 做最小职责改动。跨包共享的是协议，不是 UI 状态或命令细节；避免顺手进行无关重命名。
-5. 先跑相关 dprint、ESLint、Node 测试 和受影响包构建，修复后再扩大验证范围。
+5. 先检查格式、代码规范、相关测试和受影响包的构建，再扩大验证范围。
 6. 涉及 WebUI 时检查桌面和移动端；涉及 TUI 时检查 TTY 与非交互降级；涉及凭据时检查输出中没有密钥；涉及文件工具时检查工作区逃逸用例。
 7. 执行 `pnpm verify` 和 `git diff --check`，审阅最终 diff，确认没有生成物、调试日志或意外配置。
 8. CLI 行为变更后运行 `pnpm build`，必要时 `pnpm install-global`，分别在 PowerShell 与 CMD 做一次烟雾测试。

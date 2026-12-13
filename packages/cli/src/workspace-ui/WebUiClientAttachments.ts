@@ -44,14 +44,57 @@ function createAttachmentController(runtime: AttachmentRuntime) {
 
   const inactive = new Map<string, BrowserAttachment[]>();
   const uploads = new WeakMap<BrowserAttachment[], number>();
+  const scopes = new WeakMap<BrowserAttachment[], string>();
   const discarded = new WeakSet<BrowserAttachment[]>();
 
+  function restoreReferences(scope: string): BrowserAttachment[] {
+    try {
+      const data: unknown = JSON.parse(sessionStorage.getItem(scope + ".uploads") || "[]");
+      if (!Array.isArray(data) || data.length > 4) return [];
+      return data.flatMap(item =>
+        item && typeof item.id === "string" && /^att_[0-9a-f]{32}$/.test(item.id)
+          && typeof item.name === "string" && item.name.length <= 255
+          && ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(item.mediaType)
+          && Number.isSafeInteger(item.size) && item.size > 0 && item.size <= 5 * 1024 * 1024
+          ? [{
+            id: item.id,
+            name: item.name,
+            size: item.size,
+            mediaType: item.mediaType,
+            previewUrl: "",
+          }]
+          : []
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  function persistReferences(group: BrowserAttachment[]) {
+    const scope = scopes.get(group);
+    if (!scope) return;
+    try {
+      const key = scope + ".uploads";
+      if (!group.length) sessionStorage.removeItem(key);
+      else
+        sessionStorage.setItem(
+          key,
+          JSON.stringify(
+            group.map(({ id, name, size, mediaType }) => ({ id, name, size, mediaType })),
+          ),
+        );
+    } catch { /* The active document still owns the upload handles. */ }
+  }
+
   function switchAttachmentDraft(previous: string | null, next: string): void {
-    if (previous === null) return;
-    if (state.attachments.length || uploads.get(state.attachments)) {
+    if (previous && (state.attachments.length || uploads.get(state.attachments))) {
       inactive.set(previous, state.attachments);
     }
-    state.attachments = inactive.get(next) ?? [];
+    state.attachments = inactive.get(next)
+      ?? (previous === null && (state.attachments.length || uploads.get(state.attachments))
+        ? state.attachments
+        : restoreReferences(next));
+    scopes.set(state.attachments, next);
     inactive.delete(next);
     renderAttachments();
   }
@@ -61,8 +104,11 @@ function createAttachmentController(runtime: AttachmentRuntime) {
   }
 
   function discardAttachmentDraft(key: string): void {
-    const group = inactive.get(key);
-    if (!group) return;
+    const group = inactive.get(key)
+      ?? (scopes.get(state.attachments) === key ? state.attachments : restoreReferences(key));
+    try {
+      sessionStorage.removeItem(key + ".uploads");
+    } catch { /* Storage may be disabled. */ }
     inactive.delete(key);
     discarded.add(group);
     for (const attachment of group) {
@@ -91,12 +137,11 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       const card = document.createElement("div");
       card.className = "attachment-card";
       const image = document.createElement("img");
-      image.src = attachment.previewUrl;
+      if (attachment.previewUrl) image.src = attachment.previewUrl;
       image.alt = "";
       const copyBlock = document.createElement("span");
       const name = document.createElement("strong");
       name.textContent = attachment.name;
-      name.title = attachment.name;
       const size = document.createElement("small");
       size.textContent = `${Math.max(1, Math.round(attachment.size / 1024))} KB`;
       copyBlock.append(name, size);
@@ -105,7 +150,8 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       remove.dataset.attachmentRemove = attachment.id;
       remove.textContent = "×";
       remove.setAttribute("aria-label", copy.removeAttachment);
-      card.append(image, copyBlock, remove);
+      if (attachment.previewUrl) card.append(image);
+      card.append(copyBlock, remove);
       elements.attachmentList.append(card);
     }
     updateSendButtonState();
@@ -152,6 +198,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
         size: Number(attachment.size || file.size),
         previewUrl: URL.createObjectURL(file),
       });
+      persistReferences(group);
       if (group === state.attachments) {
         renderAttachments();
       }
@@ -200,6 +247,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       );
       if (currentIndex !== -1) group.splice(currentIndex, 1);
       if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+      persistReferences(group);
       renderAttachments();
     } catch (error: unknown) {
       if (removeButton) removeButton.disabled = false;
@@ -217,6 +265,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       URL.revokeObjectURL(attachment.previewUrl);
       group.splice(group.indexOf(attachment), 1);
     }
+    persistReferences(group);
     renderAttachments();
   }
 

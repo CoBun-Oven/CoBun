@@ -1,3 +1,5 @@
+import { testEnvironment } from "./testing/environment.mjs";
+import { once } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,6 +7,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
+const cliEnv = testEnvironment();
 const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const cliRoot = join(repositoryRoot, "packages", "cli");
 const cliEntry = join(cliRoot, "dist", "index.js");
@@ -34,6 +37,7 @@ function fail(message) {
 
 function runCli(args, options = {}) {
   const result = spawnSync(process.execPath, [cliEntry, ...args], {
+    env: cliEnv,
     cwd: options.cwd || repositoryRoot,
     input: options.input,
     encoding: "utf8",
@@ -73,6 +77,7 @@ function writeRpc(child, message) {
 async function smokeLsp() {
   await new Promise((resolveSmoke, rejectSmoke) => {
     const child = spawn(process.execPath, [cliEntry, "lsp"], {
+      env: cliEnv,
       cwd: repositoryRoot,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
@@ -218,6 +223,12 @@ try {
   ) {
     fail("cobun init did not report its Agent scaffold");
   }
+  const backupPath = join(tempWorkspace, "selected-backup.json");
+  const backup = JSON.parse(
+    runCli(["backup", "create", "-o", backupPath, "--json"], { cwd: tempWorkspace }).stdout,
+  );
+  if (backup.outputPath !== backupPath || !existsSync(backupPath))
+    fail("backup create ignored its output path");
   const instructionsPath = join(tempWorkspace, "COBUN.md");
   if (!existsSync(instructionsPath)) fail("cobun init did not create COBUN.md");
   const instructions = readFileSync(instructionsPath, "utf8");
@@ -266,14 +277,26 @@ try {
   ) {
     fail("cobun init is not idempotent or changed an existing contract");
   }
-  const repl = runCli([], {
+  const absentWorkflow = "wf_00000000-0000-4000-8000-000000000001";
+  const repl = spawn(process.execPath, [cliEntry], {
+    env: cliEnv,
     cwd: tempWorkspace,
-    input: "/exit\n",
-    timeout: 30_000,
+    stdio: ["pipe", "pipe", "inherit"],
+    timeout: 15_000,
+    killSignal: "SIGKILL",
+    windowsHide: true,
   });
-  if (!repl.stdout.includes("Exiting CoBun Interactive Shell")) {
+  let transcript = "";
+  repl.stdout.setEncoding("utf8").on("data", chunk => {
+    transcript += chunk;
+  });
+  const closed = once(repl, "close");
+  // Keep the upstream open: /exit must terminate independently of the writer's lifetime.
+  repl.stdin.write(`/workflow status ${absentWorkflow}\n/exit\n`);
+  if ((await closed)[0] !== 0 || !transcript.includes("Exiting CoBun Interactive Shell"))
     fail("non-TTY interactive fallback did not exit cleanly");
-  }
+  if (!transcript.includes(`Workflow run ${absentWorkflow} was not found`))
+    fail("non-TTY interactive fallback did not process the piped command");
   const failedExec = runCli(
     [
       "exec",

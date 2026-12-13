@@ -37,15 +37,17 @@ export function registerInstalledExtensionTools(
   registry: ToolRegistry,
   config: CoBunConfig,
 ): ToolRegistry {
-  for (const contribution of getInstalledExtensionToolContributions(config)) {
-    registry.register(new ExtensionProcessTool(contribution));
-  }
+  registry.registerAll(
+    getInstalledExtensionToolContributions(config).map(contribution =>
+      new ExtensionProcessTool(contribution)
+    ),
+  );
   return registry;
 }
 
 /** Register the built-in tools into an explicitly chosen registry. */
 export function registerDefaultTools(registry: ToolRegistry): ToolRegistry {
-  [
+  registry.registerAll([
     new ReadFileTool(),
     new WriteFileTool(),
     new EditFileTool(),
@@ -74,7 +76,7 @@ export function registerDefaultTools(registry: ToolRegistry): ToolRegistry {
     new ScreenshotCaptureTool(),
     new AudioCaptureTool(),
     new AccessibilityTreeTool(),
-  ].forEach((tool) => registry.register(tool));
+  ]);
   return registry;
 }
 

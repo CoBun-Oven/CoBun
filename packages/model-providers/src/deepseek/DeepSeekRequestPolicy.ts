@@ -1,5 +1,5 @@
 import type { ModelChatInput, CoBunMessage } from "../types.js";
-import { ProviderError } from "../utils.js";
+import { ProviderError } from "../transport/ProviderErrors.js";
 import { type DeepSeekV4Lane, DEEPSEEK_V4_MAX_OUTPUT_TOKENS } from "./DeepSeekV4.js";
 
 /** Reject contradictory native options before spending an API request. */

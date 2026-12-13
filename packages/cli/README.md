@@ -58,6 +58,26 @@ Review this codebase, fix the highest-impact problem, and verify it.
 /webui                  Start the synchronized browser workspace
 ```
 
+In an idle Task workspace, open **Settings → Skills & MCP** to refresh a
+connected server or retry one that failed to start. A retry uses the original
+configuration and leaves other servers running. Automatic catalog refreshes
+skip failed startups. Type `/mcp__` in the composer to find available server
+prompts and their arguments. The context percentage uses the model window. The
+Activity view shows the separate automatic compaction threshold.
+
+Choose **Compact conversation locally** in the command palette to shorten
+older history without a model request for the summary. Earlier details can be
+lost. Fork the conversation first if you need to keep the original messages.
+Confirmation expires when the conversation changes.
+
+In **Tasks → Agent runs**, choose **Resume agent** to retry one interrupted
+child, or **Resume team** to continue a staged run from its checkpoint.
+Recovery requires a valid saved session and enough remaining budget. If a
+run changes in another tab, refresh and check its latest state before retrying.
+Reloading during recovery keeps the same request. The original conversation
+receives one result when the child finishes. A pending review means the team
+still needs integration and review, even if that child succeeded.
+
 `/webui` starts or reuses the synchronized workspace and opens the default
 browser with its complete authentication URL. It also presents a clickable
 local URL before any optional remote model refresh, so provider latency cannot
@@ -181,6 +201,7 @@ cobun runs list --json                        # inspect durable Agent runs
 cobun runs inspect run_...                    # inspect child-agent state and lease
 cobun runs recover                            # recover expired process leases
 cobun daemon start --root .                  # start a durable local task daemon
+cobun daemon start --root . --background     # return once the detached daemon is ready
 cobun daemon start --jwks idp-jwks.json --issuer https://id.example --audience cobun
 cobun daemon status --json                    # inspect daemon health
 cobun daemon submit "Fix tests" --json        # enqueue a durable task
@@ -190,7 +211,7 @@ cobun daemon cancel task_...                   # stop a queued/running task
 cobun daemon resume task_...                   # retry with durable session context
 cobun daemon remove task_...                   # remove one terminal task + journal
 cobun daemon tasks --limit 20 --json           # list cross-process task records
-cobun daemon stop                             # authenticated shutdown
+cobun daemon stop                             # wait for the local daemon to release its state
 cobun daemon audit --limit 100 --json         # verify/read redacted audit chain
 cobun acp list                                # list ACP external Agents
 cobun acp probe <agent>                       # negotiate an external Agent
@@ -340,7 +361,18 @@ supported versions and private vulnerability reporting.
 
 ## Providers
 
-`cobun login` manages DeepSeek, TokenDance, OpenAI, Anthropic,
+In **Settings → Models & Reasoning**, choose **Sign in to Hearth**, or run
+`cobun login --service hearth`. Use the email or phone number and password
+from the [Hearth portal](https://api.norabrown.studio/portal/). CoBun verifies
+the model catalog, saves the account key in its credential store and uses
+the account balance for requests. It does not save your password. Use
+`--no-activate` to keep your current provider selected.
+
+**Sign out** or `cobun login --delete hearth` removes this device’s login.
+The fixed key is shared by your CoBun installations. It survives password
+changes. Contact Hearth support immediately if a device or key is compromised.
+
+`cobun login` also manages DeepSeek, TokenDance, OpenAI, Anthropic,
 OpenAI-compatible, and Ollama profiles. Enter the provider's exact base URL,
 including `/v1` when required; CoBun does not guess URL suffixes. Switching
 providers or models preserves the current chat and recalculates its available

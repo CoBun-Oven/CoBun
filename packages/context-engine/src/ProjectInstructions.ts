@@ -25,6 +25,8 @@ export interface ProjectInstructionsOptions {
   includeUserGlobal?: boolean;
   /** Override user home directory for deterministic testing. */
   userHomeDir?: string;
+  /** Workspace instruction files and the README fallback must respect automatic read exclusions. */
+  allowWorkspaceSource?: (path: string) => boolean;
   /** Additional inline rules (such as CLI --rules flags). */
   extraRules?: readonly string[];
 }
@@ -73,12 +75,12 @@ export function loadProjectInstructions(
   const specialized = readInstructionSources(cwd, [
     ...PROJECT_INSTRUCTION_CANDIDATES,
     ...discoverScopedInstructionPaths(cwd, relevantFiles),
-  ]);
+  ], options.allowWorkspaceSource);
   const modular = readModularRuleSources(cwd, relevantFiles);
   const workspaceSources = [...specialized, ...modular];
   const baseWorkspaceSources = workspaceSources.length > 0
     ? workspaceSources
-    : readInstructionSources(cwd, ["README.md"]);
+    : readInstructionSources(cwd, ["README.md"], options.allowWorkspaceSource);
 
   const userSources = readUserGlobalInstructions(options);
   const extraSources = buildExtraRuleSources(options.extraRules);
@@ -139,6 +141,7 @@ function isWithin(root: string, target: string): boolean {
 function readInstructionSources(
   cwd: string,
   candidates: readonly string[],
+  permitted?: (path: string) => boolean,
 ): Array<{ path: string; content: string }> {
   const sources: Array<{ path: string; content: string }> = [];
   const seen = new Set<string>();
@@ -149,8 +152,9 @@ function readInstructionSources(
     const normalized = relativePath.replace(/\\/g, "/").toLowerCase();
     if (seen.has(normalized)) continue;
     seen.add(normalized);
-    const path = join(cwd, ...relativePath.split("/"));
     try {
+      if (permitted && !permitted(relativePath)) continue;
+      const path = resolveSafePath(cwd, relativePath);
       const content = readBoundedRegularFile(
         path,
         Math.min(INSTRUCTION_FILE_MAX_BYTES, remainingBytes),
@@ -238,8 +242,8 @@ function readModularRuleSources(
 
   const results: Array<{ path: string; content: string }> = [];
   for (const relativePath of discovered) {
-    const fullPath = join(cwd, ...relativePath.split("/"));
     try {
+      const fullPath = resolveSafePath(cwd, relativePath);
       const raw = readBoundedRegularFile(fullPath, INSTRUCTION_FILE_MAX_BYTES);
       if (!raw || raw.trim().length === 0) continue;
       const parsed = parseRuleFrontmatter(raw);
@@ -270,7 +274,7 @@ function collectMarkdownRules(
   }
   let stat;
   try {
-    stat = lstatSync(dirPath);
+    stat = lstatSync(resolveSafePath(workspaceRoot, dirPath));
   } catch {
     return;
   }

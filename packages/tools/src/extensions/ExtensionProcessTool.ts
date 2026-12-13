@@ -8,11 +8,12 @@ import {
   resolveSafePath,
 } from "@cobun-oven/shared";
 import {
+  assertExtensionIntegrity,
   createExtensionToolInputSchema,
   type InstalledExtensionToolContribution,
 } from "@cobun-oven/config";
 import { sandboxInvocation, type ProcessSandboxNetwork } from "@cobun-oven/sandbox";
-import { signalProcessTree } from "../runtime/BackgroundTaskRuntime.js";
+import { signalProcessTree } from "../runtime/ProcessTree.js";
 import type { CoBunTool, ToolContext, ToolResult, ToolExecutionContract } from "../types.js";
 
 const MAX_INPUT_BYTES = 2 * 1024 * 1024;
@@ -50,6 +51,7 @@ export class ExtensionProcessTool implements
   public constructor(
     private readonly contribution: InstalledExtensionToolContribution,
   ) {
+    this.contribution = structuredClone(contribution);
     this.name = contribution.runtimeName;
     this.description =
       `[Extension Tool: ${contribution.extensionId}/${contribution.contributionName}] `
@@ -67,10 +69,11 @@ export class ExtensionProcessTool implements
       ),
     };
     this.inputSchema = createExtensionToolInputSchema(
-      contribution.definition.inputSchema,
+      this.contribution.definition.inputSchema,
     );
-    this.inputJsonSchema = contribution.definition
-      .inputSchema as unknown as Record<string, unknown>;
+    this.inputJsonSchema = structuredClone(
+      contribution.definition.inputSchema,
+    ) as unknown as Record<string, unknown>;
   }
 
   public async execute(
@@ -93,85 +96,111 @@ export class ExtensionProcessTool implements
         ok: false,
         error: "Extension process isolation requires Node.js 24 or newer.",
       };
-    const entrypoint = resolveSafePath(
-      this.contribution.extensionRoot,
-      this.contribution.definition.entrypoint,
-    );
-    if (
-      !existsSync(entrypoint)
-      || lstatSync(entrypoint).isSymbolicLink()
-      || !lstatSync(entrypoint).isFile()
-    ) {
-      return {
-        ok: false,
-        error: "Extension tool entrypoint is missing or unsafe.",
-      };
-    }
+    try {
+      const policy = context.config?.managedPolicy;
+      if (
+        policy?.disableExtensionTools
+        || (policy?.allowedExtensions
+          && !policy.allowedExtensions.includes(this.contribution.extensionId))
+      )
+        throw Error("Extension tool disabled by managed policy.");
+      if (this.contribution.integrity)
+        assertExtensionIntegrity(this.contribution.extensionRoot, this.contribution.integrity);
+      const entrypoint = resolveSafePath(
+        this.contribution.extensionRoot,
+        this.contribution.definition.entrypoint,
+      );
+      if (
+        !existsSync(entrypoint)
+        || lstatSync(entrypoint).isSymbolicLink()
+        || !lstatSync(entrypoint).isFile()
+      ) {
+        return {
+          ok: false,
+          error: "Extension tool entrypoint is missing or unsafe.",
+        };
+      }
 
-    const inputText = JSON.stringify({
-      protocol: "cobun-extension-tool-input-v1",
-      tool: {
-        id: this.contribution.extensionId,
-        name: this.contribution.contributionName,
-      },
-      input: parsedInput.data,
-      context: {
-        cwd: context.cwd,
-        sessionId: context.sessionId,
-      },
-    });
-    if (Buffer.byteLength(inputText, "utf8") > MAX_INPUT_BYTES) {
-      return {
-        ok: false,
-        error: `Extension tool input exceeds the ${MAX_INPUT_BYTES} byte limit.`,
-      };
-    }
+      // Node checks the spelling passed to fs against its permission roots.
+      const workspaceRoot = realpathSync(context.cwd);
+      const extensionRoot = realpathSync(this.contribution.extensionRoot);
+      const inputText = JSON.stringify({
+        protocol: "cobun-extension-tool-input-v1",
+        tool: {
+          id: this.contribution.extensionId,
+          name: this.contribution.contributionName,
+        },
+        input: parsedInput.data,
+        context: {
+          cwd: workspaceRoot,
+          sessionId: context.sessionId,
+        },
+      });
+      if (Buffer.byteLength(inputText, "utf8") > MAX_INPUT_BYTES) {
+        return {
+          ok: false,
+          error: `Extension tool input exceeds the ${MAX_INPUT_BYTES} byte limit.`,
+        };
+      }
 
-    const roots = this.resolveRoots(context.cwd);
-    const environment = buildSanitizedChildEnvironment({
-      mode: "minimal",
-      extra: {
-        COBUN_EXTENSION_ID: this.contribution.extensionId,
-        COBUN_EXTENSION_ROOT: this.contribution.extensionRoot,
-        COBUN_WORKSPACE_ROOT: context.cwd,
-      },
-    });
-    const invocation = sandboxInvocation(
-      {
-        file: process.execPath,
-        args: [
-          "--permission",
-          ...uniqueRoots([...roots.readOnly, ...roots.writable]).map(
-            (root) => `--allow-fs-read=${root}`,
-          ),
-          ...roots.writable.map((root) => `--allow-fs-write=${root}`),
-          "--",
-          realpathSync(entrypoint),
-          ...this.contribution.definition.args,
-        ],
-      },
-      {
-        cwd: this.contribution.extensionRoot,
-        mode: "required",
-        network: "deny" satisfies ProcessSandboxNetwork,
+      const roots = this.resolveRoots(context.cwd);
+      const environment = buildSanitizedChildEnvironment({
+        mode: "minimal",
+        extra: {
+          COBUN_EXTENSION_ID: this.contribution.extensionId,
+          COBUN_EXTENSION_ROOT: extensionRoot,
+          COBUN_WORKSPACE_ROOT: workspaceRoot,
+        },
+      });
+      const invocation = sandboxInvocation(
+        {
+          file: process.execPath,
+          args: [
+            "--permission",
+            ...uniqueRoots([...roots.readOnly, ...roots.writable]).map(
+              (root) => `--allow-fs-read=${root}`,
+            ),
+            ...roots.writable.map((root) => `--allow-fs-write=${root}`),
+            "--",
+            realpathSync(entrypoint),
+            ...this.contribution.definition.args,
+          ],
+        },
+        {
+          cwd: extensionRoot,
+          mode: "required",
+          network: "deny" satisfies ProcessSandboxNetwork,
+          environment,
+          trustRoots: context.config?.security.windowsSandboxTrustRoots,
+          boundaryRoots: [extensionRoot, workspaceRoot],
+          readOnlyRoots: roots.readOnly,
+          writableRoots: roots.writable,
+        },
+      );
+
+      return this.runProcess(
+        invocation.file,
+        invocation.args,
+        inputText,
         environment,
-        trustRoots: context.config?.security.windowsSandboxTrustRoots,
-        boundaryRoots: [this.contribution.extensionRoot, context.cwd],
-        readOnlyRoots: roots.readOnly,
-        writableRoots: roots.writable,
-      },
-    );
-
-    return this.runProcess(
-      invocation.file,
-      invocation.args,
-      inputText,
-      environment,
-      this.contribution.definition.timeoutMs,
-      this.contribution.definition.maxOutputBytes,
-      context.abortSignal,
-      this.contribution.extensionId,
-    );
+        this.contribution.definition.timeoutMs,
+        this.contribution.definition.maxOutputBytes,
+        context.abortSignal,
+        this.contribution.extensionId,
+      );
+    } catch (error) {
+      const message = safeMessage(error);
+      return {
+        ok: false,
+        error: message,
+        failure: {
+          code: "unavailable",
+          retryable: false,
+          message,
+          details: { executionStarted: false, executionSettled: true },
+        },
+      };
+    }
   }
 
   private resolveRoots(cwd: string): {
@@ -184,8 +213,13 @@ export class ExtensionProcessTool implements
       const root = permission.scope === "*"
         ? resolveSafePath(cwd, ".")
         : resolveSafePath(cwd, permission.scope);
-      if (permission.mode === "write") writable.push(root);
-      else readOnly.push(root);
+      if (permission.mode === "write" && this.risk !== "read") {
+        if (
+          pathsOverlap(canonicalPermissionRoot(root), realpathSync(this.contribution.extensionRoot))
+        )
+          throw Error("Extension code cannot be a writable workspace root.");
+        writable.push(root);
+      } else readOnly.push(root);
     }
     return {
       writable: uniqueRoots(writable),

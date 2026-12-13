@@ -29,7 +29,7 @@ export function renderWorkbench(
           </div>
           <button type="button" class="icon-button workbench-focus-button" id="browserPreviewFocus" aria-pressed="false" data-focus-label="${
             t("Expand", "展开", "展開")
-          }" data-split-label="${t("Split view", "并排", "並排")}" title="${
+          }" data-split-label="${t("Split view", "并排", "並排")}" aria-description="${
             t("Expand / split workspace", "展开 / 并排工作区", "展開 / 並排工作區")
           }"><svg class="ui-icon focus-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" focusable="false"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><svg class="ui-icon focus-icon-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" focusable="false"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg><span id="browserPreviewFocusLabel">${
             t("Expand", "展开", "展開")
@@ -42,7 +42,7 @@ export function renderWorkbench(
             t("Hide · keep tabs open", "收起 · 保留页面", "收起 · 保留頁面")
           }" data-return-title="${
             t("Back to chat · keep tabs open", "返回对话 · 保留页面", "返回對話 · 保留頁面")
-          }" title="${
+          }" aria-description="${
             t("Hide · keep tabs open", "收起 · 保留页面", "收起 · 保留頁面")
           }"><span class="workbench-hide-close">${
             renderUiIcon("close")

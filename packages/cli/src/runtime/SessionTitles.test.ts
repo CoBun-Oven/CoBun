@@ -22,27 +22,27 @@ describe("SessionTitles", () => {
   });
 
   it("updates only an untitled active session", () => {
-    const updateSession = vi.fn();
     const activeSession = {
       id: "sess-calm-fox-001",
       title: "New CoBun Session",
     };
+    const setTitle = vi.fn((title: string) => {
+      activeSession.title = title;
+    });
     const loop = {
       sessionManager: {
         getActiveSession: () => activeSession,
-        getSessionStore: () => ({ updateSession }),
+        setTitle,
       },
     };
 
     expect(ensureSessionTitle(loop as never, "Fix the Web UI layout")).toBe(
       "Fix the Web UI layout",
     );
-    expect(updateSession).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Fix the Web UI layout" }),
-    );
+    expect(setTitle).toHaveBeenCalledWith("Fix the Web UI layout");
     expect(
       ensureSessionTitle(loop as never, "A different task"),
     ).toBeUndefined();
-    expect(updateSession).toHaveBeenCalledTimes(1);
+    expect(setTitle).toHaveBeenCalledTimes(1);
   });
 });

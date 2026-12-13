@@ -1,6 +1,9 @@
+import { TaskInstructionIdSchema } from "@cobun-oven/shared";
 import { z } from "zod";
 
 export const REMOTE_DAEMON_PROTOCOL_VERSION = 1 as const;
+/** External identities may carry signatures and claims beyond the static token limit. */
+export const MAX_DAEMON_BEARER_BYTES = 16 * 1024;
 export const MAX_DAEMON_BODY_BYTES = 1 * 1024 * 1024;
 export const MAX_DAEMON_EVENT_BYTES = 64 * 1024;
 export const MAX_DAEMON_EVENTS = 5_000;
@@ -159,8 +162,11 @@ const DaemonRunOptionsSchema = z
     }
   });
 
+export const DaemonSubmissionKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
+
 export const DaemonStartTaskSchema = z
   .object({
+    idempotencyKey: DaemonSubmissionKeySchema.optional(),
     cwd: z
       .string()
       .trim()
@@ -174,6 +180,14 @@ export const DaemonStartTaskSchema = z
   })
   .strict();
 export type DaemonStartTask = z.infer<typeof DaemonStartTaskSchema>;
+export const DaemonSubmissionLookupSchema = DaemonStartTaskSchema.extend({
+  idempotencyKey: DaemonSubmissionKeySchema,
+});
+export type DaemonSubmissionLookup = z.infer<typeof DaemonSubmissionLookupSchema>;
+
+const TaskAttemptSchema = z.number().int().min(1).max(100);
+export const DaemonTaskControlSchema = z.object({ expectedAttempt: TaskAttemptSchema.optional() })
+  .strict();
 
 export const DaemonTaskRecordSchema = z.object({
   schemaVersion: z.literal(1),
@@ -182,8 +196,9 @@ export const DaemonTaskRecordSchema = z.object({
   prompt: z.string().min(1).max(100_000),
   options: DaemonRunOptionsSchema,
   state: DaemonTaskStateSchema,
-  attempt: z.number().int().min(1).max(100),
+  attempt: TaskAttemptSchema,
   sessionId: z.string().min(1).max(200).optional(),
+  sessionInstructionId: TaskInstructionIdSchema.optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   startedAt: z.string().datetime().optional(),
@@ -203,6 +218,8 @@ export const DaemonTaskRecordSchema = z.object({
       leaseExpiresAt: z.string().datetime(),
     })
     .optional(),
+  /** The retained events are a prefix. Inspect task state for later progress. */
+  eventsTruncated: z.boolean().optional(),
   eventCount: z.number().int().nonnegative().max(MAX_DAEMON_EVENTS),
 });
 export type DaemonTaskRecord = z.infer<typeof DaemonTaskRecordSchema>;

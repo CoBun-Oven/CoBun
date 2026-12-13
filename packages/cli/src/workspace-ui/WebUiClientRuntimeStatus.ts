@@ -6,6 +6,7 @@ export function renderRuntimeStatus(
   contextUsage: string,
   formatPermissionMode: (value: string) => string,
   translate: (en: string, zh: string, tw: string) => string,
+  maintain?: (snapshot: WebUiRuntimeStatusSnapshot, server: string) => Promise<void>,
 ): void {
   const policies = {
     off: translate("Off", "关闭", "關閉"),
@@ -80,6 +81,27 @@ export function renderRuntimeStatus(
       transport.className = "settings-badge";
       transport.textContent = server.transport === "stdio" ? "Stdio" : "HTTP";
       row.append(info, transport);
+      if (server.canRefresh && maintain) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "text-button";
+        const action = status === "failed"
+          ? translate("Retry", "重试", "重試")
+          : translate("Refresh", "刷新", "重新整理");
+        button.textContent = action;
+        button.setAttribute("aria-label", action + " " + server.name);
+        button.onclick = async () => {
+          button.disabled = true;
+          button.textContent = statusLabels.refreshing;
+          try {
+            await maintain(data, server.name);
+          } finally {
+            button.disabled = false;
+            button.textContent = action;
+          }
+        };
+        row.append(button);
+      }
       return row;
     });
     servers.replaceChildren(...rows);
@@ -89,11 +111,11 @@ export function renderRuntimeStatus(
   const percent = document.getElementById("contextPercent");
   if (meter && percent) {
     const estimated = Number(data.context?.estimatedHistoryTokens || 0);
-    const limit = Number(data.context?.compactAtTokens || data.context?.maxContextTokens || 0);
+    const limit = Number(data.context?.maxContextTokens || 0);
     const usage = limit > 0 ? Math.max(0, estimated / limit * 100) : 0;
     meter.style.setProperty("--context-pct", Math.min(100, usage) + "%");
     if (limit) {
-      percent.textContent = Math.round(usage) + "%";
+      percent.textContent = (data.context?.estimatedLimit ? "≈" : "") + Math.round(usage) + "%";
       if (percent.parentElement) percent.parentElement.hidden = false;
     } else {
       percent.textContent = "";
@@ -118,7 +140,8 @@ export function renderRuntimeStatus(
       });
     }
     const label = limit
-      ? estimated.toLocaleString() + " / " + limit.toLocaleString() + " tokens"
+      ? estimated.toLocaleString() + " / " + (data.context?.estimatedLimit ? "≈" : "")
+        + limit.toLocaleString() + " tokens"
       : translate("Limit unavailable", "暂无上限数据", "暫無上限資料");
     meter.setAttribute("aria-label", label);
     meter.removeAttribute("title");
@@ -126,6 +149,56 @@ export function renderRuntimeStatus(
 
   const model = document.getElementById("runtimeModel");
   if (model) model.textContent = data.activeModel || "—";
+  const specs = document.getElementById("runtimeSpecs");
+  const caps = data.modelSpecs;
+  if (specs && specs.dataset.source !== JSON.stringify([caps, data.context?.maxContextTokens])) {
+    specs.dataset.source = JSON.stringify([caps, data.context?.maxContextTokens]);
+    specs.replaceChildren();
+    const formats: Record<string, string> = {
+      text: translate("Text", "文本", "文字"),
+      image: translate("Image", "图片", "圖片"),
+      audio: translate("Audio", "音频", "音訊"),
+      video: translate("Video", "视频", "影片"),
+      file: translate("File", "文件", "檔案"),
+      document: translate("Document", "文档", "文件"),
+      pdf: "PDF",
+    };
+    const names = (values?: string[]) =>
+      [...new Set(values?.map(v => Object.hasOwn(formats, v) ? formats[v] : "").filter(Boolean))]
+        .join(" · ");
+    const row = (label: string, value?: string) => {
+      if (!value) return;
+      const p = document.createElement("p");
+      const key = document.createElement("span"), val = document.createElement("strong");
+      key.textContent = label;
+      val.textContent = value;
+      p.append(key, val);
+      specs.append(p);
+    };
+    row(
+      translate("Context limit", "上下文上限", "上下文上限"),
+      caps?.maxContextTokens && caps.maxContextTokens !== data.context?.maxContextTokens
+        ? caps.maxContextTokens.toLocaleString()
+        : undefined,
+    );
+    row(translate("Max input", "最大输入", "最大輸入"), caps?.maxInputTokens?.toLocaleString());
+    row(translate("Max output", "最大输出", "最大輸出"), caps?.maxOutputTokens?.toLocaleString());
+    row(
+      translate("Model input", "模型输入", "模型輸入"),
+      names(caps?.inputModalities) || (caps?.vision ? formats.image : ""),
+    );
+    row(translate("Model output", "模型输出", "模型輸出"), names(caps?.outputModalities));
+    row(
+      translate("Model features", "模型能力", "模型能力"),
+      [
+        caps?.thinking && translate("Reasoning", "思考", "思考"),
+        caps?.toolCalls && translate("Tools", "工具", "工具"),
+        caps?.webSearch && translate("Search", "联网", "聯網"),
+        caps?.jsonMode && "JSON",
+      ].filter(Boolean).join(" · "),
+    );
+    specs.hidden = !specs.childElementCount;
+  }
   const permission = document.getElementById("runtimePermission");
   if (permission)
     permission.textContent = formatPermissionMode(data.permissions?.mode || "") || "—";
@@ -185,10 +258,13 @@ export function renderRuntimeStatus(
       forkedPill.innerHTML = `${forkSvg}<span></span>`;
       const textNode = forkedPill.querySelector("span");
       if (textNode) textNode.textContent = label;
-      forkedPill.title = translate(
-        "Open parent conversation",
-        "返回来源对话",
-        "返回來源對話",
+      forkedPill.setAttribute(
+        "aria-description",
+        translate(
+          "Open parent conversation",
+          "返回来源对话",
+          "返回來源對話",
+        ),
       );
       forkedPill.hidden = false;
     } else {

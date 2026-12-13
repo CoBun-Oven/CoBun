@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { omitRedactedThinking } from "@cobun-oven/session";
 import type { CoBunMessage } from "@cobun-oven/model-providers";
 import { redactSecrets, replacePrivateFileAtomically, resolveSafePath } from "@cobun-oven/shared";
 
@@ -83,7 +84,10 @@ export function exportSessionTranscript(
           {
             ...meta,
             exportedAt: meta.exportedAt ?? new Date().toISOString(),
-            messages: history,
+            messages: history.map(message => ({
+              ...message,
+              content: omitRedactedThinking(message.content),
+            })),
           },
           null,
           2,

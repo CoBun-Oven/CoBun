@@ -53,6 +53,7 @@ export const AcceptanceSuiteSchema = z.object({
   description: z.string().trim().max(2000).optional(),
   metadata: z
     .object({
+      definitionHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
       version: z.string().trim().min(1).max(64).prefault("1"),
       deterministic: z.boolean().prefault(true),
       tags: z.array(z.string().trim().min(1).max(64)).max(32).prefault([]),
@@ -102,8 +103,10 @@ export type AcceptanceCheckResult = z.infer<typeof AcceptanceCheckResultSchema>;
 export const AcceptanceTaskResultSchema = z.object({
   taskId: z.string(),
   sessionId: z.string().optional(),
+  agentRunId: z.string().optional(),
   traceFile: z.string().optional(),
   passed: z.boolean(),
+  agentError: z.string().max(4000).optional(),
   agentStatus: z.enum(["completed", "failed", "aborted"]),
   durationMs: z.number().int().nonnegative(),
   requestedProvider: z.string().optional(),
@@ -116,6 +119,8 @@ export const AcceptanceTaskResultSchema = z.object({
       cacheReadTokens: z.number().int().nonnegative(),
       cacheHitRate: z.number().finite().min(0).max(1),
       costUsd: z.number().finite().nonnegative(),
+      costKnown: z.boolean().optional(),
+      pendingCostUsd: z.number().finite().nonnegative().optional(),
     })
     .optional(),
   reliability: z
@@ -127,6 +132,8 @@ export const AcceptanceTaskResultSchema = z.object({
       approvalRequests: z.number().int().nonnegative(),
       compactions: z.number().int().nonnegative(),
       resumedCount: z.number().int().nonnegative(),
+      verificationHistory: z.array(z.boolean()).max(10000).optional(),
+      modelTurns: z.number().int().nonnegative().optional(),
       verificationRuns: z.number().int().nonnegative(),
       checkpoints: z.number().int().nonnegative(),
     })
@@ -145,6 +152,7 @@ export type AcceptanceReliability = NonNullable<
 /** Score one isolated task from objective evidence rather than model self-report. */
 export function scoreAcceptanceTask(input: {
   task: AcceptanceTask;
+  agentError?: string;
   agentStatus: "completed" | "failed" | "aborted";
   durationMs: number;
   changedFiles: string[];
@@ -153,6 +161,7 @@ export function scoreAcceptanceTask(input: {
   usage?: AcceptanceUsage;
   reliability?: AcceptanceReliability;
   sessionId?: string;
+  agentRunId?: string;
   traceFile?: string;
 }): AcceptanceTaskResult {
   const task = AcceptanceTaskSchema.parse(input.task);
@@ -181,13 +190,32 @@ export function scoreAcceptanceTask(input: {
       `changed_file_limit:${changedFiles.length}>${task.maxChangedFiles}`,
     );
   }
+  if (
+    task.verification.length !== input.checks.length
+    || task.verification.some((check, index) => input.checks[index]?.name !== check.name)
+  ) {
+    failureReasons.push("verification_evidence_mismatch");
+  }
   for (const check of input.checks) {
-    if (!check.passed) failureReasons.push(`verification_failed:${check.name}`);
+    if (!check.passed || (check.exitCode !== undefined && check.exitCode !== 0))
+      failureReasons.push(`verification_failed:${check.name}`);
   }
   if (task.limits) {
-    if (!input.usage) {
+    if (
+      !input.usage
+      && [
+        task.limits.maxInputTokens,
+        task.limits.maxOutputTokens,
+        task.limits.maxCostUsd,
+        task.limits.minCacheHitRate,
+      ].some(limit => limit !== undefined)
+    ) {
       failureReasons.push("usage_missing");
-    } else {
+    } else if (input.usage) {
+      if (
+        task.limits.maxCostUsd !== undefined
+        && (input.usage.costKnown !== true || (input.usage.pendingCostUsd ?? 0) > 0)
+      ) failureReasons.push("cost_unconfirmed");
       if (
         task.limits.maxInputTokens !== undefined
         && input.usage.inputTokens > task.limits.maxInputTokens
@@ -247,8 +275,10 @@ export function scoreAcceptanceTask(input: {
   return AcceptanceTaskResultSchema.parse({
     taskId: task.id,
     sessionId: input.sessionId,
+    agentRunId: input.agentRunId,
     traceFile: input.traceFile,
     passed: failureReasons.length === 0,
+    agentError: input.agentError,
     agentStatus: input.agentStatus,
     durationMs: Math.max(0, Math.round(input.durationMs)),
     requestedProvider: task.provider,

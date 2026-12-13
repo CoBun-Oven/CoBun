@@ -1,5 +1,10 @@
 import { randomUUID } from "crypto";
 
+import { z } from "zod";
+
+/** Serializable user-message identity accepted by durable task continuation. */
+export const TaskInstructionIdSchema = z.string().min(1).max(200).regex(/^[A-Za-z0-9_.:-]+$/);
+
 const adjectives = [
   "friendly",
   "clever",

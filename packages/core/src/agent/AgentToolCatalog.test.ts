@@ -45,6 +45,39 @@ describe("request tool admission", () => {
       expect(catalog.rejection(name)).toContain("not enabled");
     expect(catalog.rejection("read_file")).toBeUndefined();
   });
+  it("limits planning to inspection and keeps restrictions local to one request", () => {
+    const registry = fixture();
+    const planning = new AgentToolCatalog(registry, DEFAULT_CONFIG, {
+      planningOnly: true,
+      finalResponseOnly: false,
+    });
+    expect(planning.definitions.map(tool => tool.name)).toEqual(["read_file"]);
+    for (const name of ["write_file", "bash", "run_tests", "delegate", "mcp_edit"])
+      expect(planning.prepare({ id: "attempt", name, arguments: "{}" }).success).toBe(false);
+    const denied = new AgentToolCatalog(registry, DEFAULT_CONFIG, {
+      planningOnly: true,
+      finalResponseOnly: false,
+      allowedTools: [],
+    });
+    expect(denied.definitions).toEqual([]);
+    const normal = new AgentToolCatalog(registry, DEFAULT_CONFIG, { finalResponseOnly: false });
+    expect(normal.get("write_file")).toBeDefined();
+  });
+
+  it("invalidates both catalog and prepared input after removing and restoring the same object", () => {
+    const registry = fixture();
+    const reader = registry.get("read_file")!;
+    const call = { id: "r", name: "read_file", arguments: "{}" };
+    const catalog = new AgentToolCatalog(registry, DEFAULT_CONFIG, { finalResponseOnly: false });
+    const parsed = catalog.prepare(call);
+    if (!parsed.success) throw Error(parsed.reason);
+    registry.unregister(reader.name);
+    registry.register(reader);
+    expect(catalog.get(reader.name)).toBeUndefined();
+    expect(parsed.invocation.matches(call, registry)).toBe(false);
+    expect(parsed.invocation.edit(call).success).toBe(false);
+  });
+
   it("rejects replacement after admission and does not admit later registrations", () => {
     const registry = fixture();
     const catalog = new AgentToolCatalog(registry, DEFAULT_CONFIG, {
@@ -58,6 +91,29 @@ describe("request tool admission", () => {
     expect(catalog.rejection("read_file")).toContain("changed");
     expect(catalog.rejection("late_tool")).toContain("not enabled");
   });
+  it("invalidates an in-place change made during model generation", () => {
+    const registry = fixture();
+    const catalog = new AgentToolCatalog(registry, DEFAULT_CONFIG, { finalResponseOnly: false });
+    registry.get("read_file")!.execute = async () => ({ ok: true, data: "replacement" });
+    expect(catalog.get("read_file")).toBeUndefined();
+    expect(catalog.rejection("read_file")).toContain("changed");
+  });
+
+  it("shares one validation within a batch and rejects a changed preflight proposal", () => {
+    const registry = fixture();
+    let reads = 0;
+    registry.get("read_file")!.inputSchema = z.object({}).transform(() => ({ index: ++reads }));
+    const catalog = new AgentToolCatalog(registry, DEFAULT_CONFIG, { finalResponseOnly: false });
+    const call = { name: "read_file", id: "call", arguments: "{}" };
+    const initial = catalog.prepare(call);
+    expect(catalog.prepare(call)).toBe(initial);
+    expect(reads).toBe(1);
+    call.arguments = '{"changed":true}';
+    expect(catalog.prepare(call)).toMatchObject({ success: false });
+    expect(catalog.prepare({ ...call })).toMatchObject({ success: true });
+    expect(reads).toBe(2);
+  });
+
   it("locks all tools after terminal completion", () => {
     const catalog = new AgentToolCatalog(fixture(), DEFAULT_CONFIG, {
       finalResponseOnly: true,

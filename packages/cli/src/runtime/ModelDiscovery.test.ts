@@ -2,6 +2,31 @@ import { describe, expect, it, mockTools as vi } from "../../../../scripts/testi
 import { discoverProviderModels } from "./ModelDiscovery.js";
 
 describe("discoverProviderModels", () => {
+  it("uses the compatible chat version and only the protocol's own authentication", async () => {
+    for (const providerType of ["openai-compatible", "anthropic-compatible"] as const) {
+      for (const suffix of ["", "/v1/"]) {
+        const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(
+          Response.json({ data: [{ id: "vendor/chat" }, { id: "__auto__" }] }),
+        );
+        const result = await discoverProviderModels({
+          baseUrl: "https://example.test/gateway" + suffix,
+          providerType,
+          apiKey: "fixture",
+          fetchImpl,
+        });
+        expect(result.models).toEqual(["vendor/chat"]);
+        expect(result.modelsEndpoint).toBe("https://example.test/gateway/v1/models");
+        const request = fetchImpl.mock.calls[0][1];
+        expect(request?.redirect).toBe("error");
+        const headers = new Headers(request?.headers);
+        const anthropic = providerType === "anthropic-compatible";
+        expect(headers.get("authorization")).toBe(anthropic ? null : "Bearer fixture");
+        expect(headers.get("x-api-key")).toBe(anthropic ? "fixture" : null);
+        expect(headers.get("anthropic-version")).toBe(anthropic ? "2023-06-01" : null);
+      }
+    }
+  });
+
   it("uses only the exact API base and preserves declared capabilities", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(
       Response.json({

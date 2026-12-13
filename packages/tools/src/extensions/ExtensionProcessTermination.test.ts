@@ -11,7 +11,7 @@ await mockModule(import.meta.resolve("@cobun-oven/shared"), async (loadOriginal)
   spawnTaskProcess: vi.fn(),
 }));
 await mockModule(
-  import.meta.resolve("../runtime/BackgroundTaskRuntime.js"),
+  import.meta.resolve("../runtime/ProcessTree.js"),
   async (loadOriginal) => ({
     ...(await loadOriginal()),
     signalProcessTree: vi.fn(async () => undefined),
@@ -28,7 +28,7 @@ const { mkdtempSync, writeFileSync, rmSync } = await import("fs");
 const { join } = await import("path");
 const { tmpdir } = await import("os");
 const { spawnTaskProcess } = await import("@cobun-oven/shared");
-const { signalProcessTree } = await import("../runtime/BackgroundTaskRuntime.js");
+const { signalProcessTree } = await import("../runtime/ProcessTree.js");
 const { ExtensionProcessTool } = await import("./ExtensionProcessTool.js");
 afterEach(() => {
   vi.useRealTimers();

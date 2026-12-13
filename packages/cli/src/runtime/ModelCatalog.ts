@@ -3,6 +3,7 @@ import {
   DEEPSEEK_V4_PRO,
   getDeepSeekV4ModelProfile,
   isOfficialDeepSeekApi,
+  vertexOpenAIBase,
 } from "@cobun-oven/model-providers";
 
 type ProviderConfigLike = {
@@ -13,6 +14,7 @@ type ProviderConfigLike = {
 };
 
 type ConfigLike = {
+  managedPolicy?: { allowedProviders?: string[]; allowedModels?: string[] };
   provider?: { default?: string };
   providers?: Record<string, ProviderConfigLike | undefined>;
 };
@@ -141,13 +143,28 @@ export function isChatModelCandidate(
   const resolvedKind = kind && kind !== "unknown"
     ? kind
     : inferProviderCatalogKind(providerId, model);
-  return !resolvedKind || !NON_CHAT_MODEL_KINDS.has(resolvedKind);
+  return isChatModelKind(resolvedKind);
+}
+
+/** Missing or unrecognized capability metadata does not rule out chat. */
+export function isChatModelKind(kind?: string): boolean {
+  return !kind || !NON_CHAT_MODEL_KINDS.has(kind);
 }
 
 export function getProviderModelCandidates(
   config: ConfigLike | undefined,
   providerId = config?.provider?.default,
 ): string[] {
+  const policy = config?.managedPolicy;
+  if (
+    providerId && policy?.allowedProviders?.length && !policy.allowedProviders.includes(providerId)
+  ) return [];
+  const candidates = providerModels(config, providerId);
+  const allowed = policy?.allowedModels;
+  return allowed?.length ? candidates.filter(model => allowed.includes(model)) : candidates;
+}
+
+function providerModels(config: ConfigLike | undefined, providerId: string | undefined): string[] {
   const providerConfig = providerId
     ? config?.providers?.[providerId]
     : undefined;
@@ -156,7 +173,7 @@ export function getProviderModelCandidates(
       isChatModelCandidate(config, providerId, model)
     )
     : [];
-  if (configuredModels.length > 0) {
+  if (providerConfig?.models?.length) {
     if (isOfficialDeepSeekProvider(config, providerId)) {
       const officialModels = normalizeOfficialDeepSeekModels(configuredModels);
       return officialModels.length > 0 ? officialModels : DEEPSEEK_MODELS;
@@ -165,29 +182,31 @@ export function getProviderModelCandidates(
   }
 
   const providerType = providerConfig?.type;
-  if (providerType === "deepseek") {
+  // Vertex's project /models lists managed models, not publisher Gemini chat models.
+  if (
+    (providerType === "openai-compatible" || providerType === "openai")
+    && providerConfig?.baseUrl && vertexOpenAIBase(providerConfig.baseUrl)
+  ) return ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon"];
+  if (providerType === "deepseek" || isOfficialDeepSeekProvider(config, providerId)) {
     return DEEPSEEK_MODELS;
   }
-  if (providerId?.toLowerCase().includes("deepseek")) {
-    return DEEPSEEK_MODELS;
-  }
-  if (providerType === "anthropic" || providerType === "anthropic-compatible") {
+  if (providerType === "anthropic") {
     return ANTHROPIC_MODELS;
   }
   if (providerType === "openai") {
     return OPENAI_MODELS;
   }
-  if (providerType === "openai-compatible") {
-    return uniqueModels([...OPENAI_MODELS, ...DEEPSEEK_MODELS]);
-  }
   if (providerType === "ollama") {
     return OLLAMA_MODELS;
   }
-  return uniqueModels([
-    ...DEEPSEEK_MODELS,
-    ...OPENAI_MODELS,
-    ...ANTHROPIC_MODELS,
-  ]);
+  return [];
+}
+
+/** Compatible protocols identify a wire format, never a vendor's catalog. */
+export function isCompatibleGateway(config: ConfigLike, id = config.provider?.default): boolean {
+  const type = id && config.providers?.[id]?.type;
+  return (type === "openai-compatible" || type === "anthropic-compatible")
+    && !isOfficialDeepSeekProvider(config, id);
 }
 
 export function isDeprecatedDeepSeekAlias(model: string): boolean {

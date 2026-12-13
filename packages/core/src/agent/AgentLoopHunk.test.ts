@@ -9,6 +9,7 @@ import {
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
 
+import { tmpdir } from "node:os";
 import type { CoBunConfig } from "@cobun-oven/config";
 
 // Hunk review exercises real file writes, checkpoints and rollback, not host
@@ -33,8 +34,8 @@ vi.setConfig({ testTimeout: HUNK_FLOW_TIMEOUT_MS });
 
 describe("AgentLoop Hunk Acceptance Flow", () => {
   const agentLoops = createAgentLoopFixture();
-  const testDir = path.resolve(process.cwd(), "hunk-test-temp");
-  const testFile = path.join(testDir, "test.txt");
+  let testDir: string;
+  let testFile: string;
 
   const dummyConfig: CoBunConfig = {
     ...DEFAULT_CONFIG,
@@ -106,6 +107,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
             text: "I have finished writing the file.",
           };
         }
+        yield { type: "done" as const };
       },
     } as any;
   };
@@ -140,9 +142,8 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
   });
 
   beforeEach(() => {
-    if (!fs.existsSync(testDir)) {
-      fs.mkdirSync(testDir, { recursive: true });
-    }
+    testDir = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "cobun-hunk-")));
+    testFile = path.join(testDir, "test.txt");
     fs.writeFileSync(testFile, "line1\nline2\nline3\nline4\nline5", "utf8");
   });
 
@@ -258,6 +259,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
             text: "I have finished writing the file via XML.",
           };
         }
+        yield { type: "done" as const };
       },
     } as any;
 
@@ -297,6 +299,7 @@ describe("AgentLoop Hunk Acceptance Flow", () => {
             text: "I have completed the SEARCH/REPLACE modifications.",
           };
         }
+        yield { type: "done" as const };
       },
     } as any;
 

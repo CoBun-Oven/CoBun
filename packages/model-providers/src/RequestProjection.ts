@@ -1,6 +1,6 @@
 import { estimateTokenCount } from "@cobun-oven/shared";
 import type { ModelChatInput, ModelProvider, CoBunContentBlock, CoBunMessage } from "./types.js";
-import { zodToJsonSchema } from "./utils.js";
+import { zodToJsonSchema } from "./request/ToolSchema.js";
 
 export type ImageTokenEstimator = (
   image: Extract<CoBunContentBlock, { type: "image" }>,

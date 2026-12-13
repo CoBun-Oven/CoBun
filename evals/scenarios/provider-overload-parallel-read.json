@@ -18,19 +18,18 @@
     "steps": [
       {
         "id": "primary-overload",
-        "expect": {
-          "model": "deepseek-v4-pro",
-          "toolNames": ["read_file"]
-        },
-        "actions": [
-          {
-            "type": "throw",
-            "message": "HTTP 503 upstream temporarily unavailable",
-            "status": 503,
-            "code": "upstream_overload",
-            "retryable": true
-          }
-        ]
+        "expect": { "model": "deepseek-v4-pro", "toolNames": ["read_file"] },
+        "actions": [{ "type": "http_error", "status": 503, "message": "No capacity" }]
+      },
+      {
+        "id": "retry-overload-1",
+        "expect": { "model": "deepseek-v4-pro", "toolNames": ["read_file"] },
+        "actions": [{ "type": "http_error", "status": 503, "message": "No capacity" }]
+      },
+      {
+        "id": "retry-overload-2",
+        "expect": { "model": "deepseek-v4-pro", "toolNames": ["read_file"] },
+        "actions": [{ "type": "http_error", "status": 503, "message": "No capacity" }]
       },
       {
         "id": "fallback-read-batch",
@@ -82,6 +81,6 @@
   "expected": {
     "status": "completed",
     "transcriptIncludes": ["Both sources were inspected."],
-    "maxAttempts": 3
+    "maxAttempts": 5
   }
 }

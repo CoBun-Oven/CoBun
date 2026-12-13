@@ -1,3 +1,4 @@
+import { VerificationWorkspace } from "../verification/VerificationWorkspace.js";
 import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import {
   existsSync,
@@ -8,6 +9,7 @@ import {
   truncateSync,
   writeFileSync,
 } from "fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -98,6 +100,62 @@ describe("AgentLoop run outcome", () => {
     });
   });
 
+  it("binds a serial write and its rollback to the normalized target from admission", async () => {
+    const config = createConfig();
+    applyPermissionModePreset(config, "auto");
+    config.context.autoRepair = false;
+    const registry = createDefaultToolRegistry();
+    const write = registry.get("write_file")!;
+    let parses = 0;
+    registry.register(
+      {
+        ...write,
+        inputJsonSchema: {
+          type: "object",
+          properties: { path: { type: "string" }, content: { type: "string" } },
+        },
+        inputSchema: z.object({ path: z.string(), content: z.string() }).transform(input => ({
+          ...input,
+          path: "target-" + (++parses) + ".txt",
+        })),
+        execute: write.execute.bind(write),
+      },
+      { replace: true },
+    );
+    let requested = false;
+    const loop = agentLoops.initialize(
+      cwd,
+      config,
+      {
+        id: "fixture",
+        type: "openai-compatible",
+        capabilities,
+        async *chat() {
+          if (!requested) {
+            requested = true;
+            yield {
+              type: "tool_call",
+              toolCall: {
+                id: "write",
+                name: "write_file",
+                arguments: '{"path":"original.txt","content":"approved"}',
+              },
+            };
+          } else yield { type: "text_delta", text: "Done" };
+          yield { type: "done" };
+        },
+      },
+      "write the approved draft",
+      interaction,
+      { nonInteractive: true, toolRegistry: registry },
+    );
+    await loop.run();
+    expect(parses).toBe(1);
+    expect(readFileSync(join(cwd, "target-1.txt"), "utf8")).toBe("approved");
+    expect(await loop.rollbackLastCheckpoint()).toBe(true);
+    expect(existsSync(join(cwd, "target-1.txt"))).toBe(false);
+  });
+
   it("returns failed for a provider stream error and redacts its message", async () => {
     const chat = vi.fn<ModelProvider["chat"]>(async function*() {
       yield {
@@ -182,6 +240,7 @@ describe("AgentLoop run outcome", () => {
         return;
       }
       yield { type: "text_delta", text: "Completed in a bounded batch." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -258,6 +317,7 @@ describe("AgentLoop run outcome", () => {
       yield { type: "text_delta", text: "partial answer" };
       if (!loopRef.current) throw new Error("Agent loop was not initialized.");
       loopRef.current.abort("immediate");
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -309,6 +369,7 @@ describe("AgentLoop run outcome", () => {
           arguments: JSON.stringify({ path: "." }),
         },
       };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -357,9 +418,11 @@ describe("AgentLoop run outcome", () => {
             arguments: JSON.stringify({ path: "." }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "completed after checkpoint" };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -403,9 +466,11 @@ describe("AgentLoop run outcome", () => {
             arguments: JSON.stringify({ path: `round-${callCount}` }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "completed without interruption" };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -454,9 +519,11 @@ describe("AgentLoop run outcome", () => {
           mode: "steer",
           source: "terminal",
         });
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "Understood. No API changes." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -542,6 +609,46 @@ describe("AgentLoop run outcome", () => {
     });
   });
 
+  it("preserves an image follow-up and its successors until the active model and run mode can handle it", () => {
+    let vision = false;
+    const provider: ModelProvider = {
+      id: "test-provider",
+      type: "openai-compatible",
+      capabilities,
+      getModelCapabilities: () => ({ ...capabilities, vision }),
+      chat: vi.fn<ModelProvider["chat"]>(),
+    };
+    const loop = agentLoops.initialize(cwd, createConfig(), provider, "review", interaction, {
+      disableStatusBar: true,
+    });
+    const image = {
+      type: "image" as const,
+      mediaType: "image/png" as const,
+      data: "AQID",
+      name: "sample.png",
+    };
+    const first = loop.enqueueUserInput("review the screenshot", {
+      mode: "follow_up",
+      source: "web",
+      attachments: [image],
+    });
+    const second = loop.enqueueUserInput("then summarize", {
+      mode: "follow_up",
+      source: "terminal",
+    });
+    const before = loop.getHistory().length;
+    expect(loop.prepareNextQueuedUserTurn()).toBeUndefined();
+    vision = true;
+    expect(loop.prepareNextQueuedUserTurn(true)).toBeUndefined();
+    expect(loop.getHistory().length).toBe(before);
+    expect(loop.getQueuedInputHeaders().map(item => item.id)).toEqual([first.id, second.id]);
+    expect(output.join(" ")).toContain("remains queued");
+    expect(loop.prepareNextQueuedUserTurn()?.id).toBe(first.id);
+    expect(loop.getHistory().at(-1)?.content).toContainEqual(image);
+    expect(loop.getQueuedInputHeaders().map(item => item.id)).toEqual([second.id]);
+    expect(provider.chat).not.toHaveBeenCalled();
+  });
+
   it("accounts for background completion before declaring the turn complete", async () => {
     const requests: Parameters<ModelProvider["chat"]>[0][] = [];
     let callCount = 0;
@@ -563,9 +670,11 @@ describe("AgentLoop run outcome", () => {
             arguments: JSON.stringify({ command, background: true }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "Background work is accounted for." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -628,10 +737,12 @@ describe("AgentLoop run outcome", () => {
             arguments: JSON.stringify({ path: target, content: "ready\n" }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       if (callCount === 2) {
         yield { type: "text_delta", text: "Done." };
+        yield { type: "done" as const };
         return;
       }
       if (callCount === 3) {
@@ -645,9 +756,11 @@ describe("AgentLoop run outcome", () => {
             }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "Done." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -718,9 +831,11 @@ describe("AgentLoop run outcome", () => {
             arguments: JSON.stringify({ path: target, content: "host data\n" }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "Outside write completed." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -783,6 +898,7 @@ describe("AgentLoop run outcome", () => {
             }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       if (callCount === 2) {
@@ -796,9 +912,11 @@ describe("AgentLoop run outcome", () => {
             }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "Completed without a checkpoint." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -830,10 +948,17 @@ describe("AgentLoop run outcome", () => {
     }
   });
 
-  it("preserves Full Access configuration for internal verification tool calls", async () => {
+  function createVerificationLoop(
+    verificationTool: CoBunTool,
+    enabled = true,
+    mode: "normal" | "auto" = "auto",
+    testCommands: string[] = [],
+    requests?: string[],
+  ) {
     const target = join(cwd, "verified.txt");
     let callCount = 0;
-    const chat = vi.fn<ModelProvider["chat"]>(async function*() {
+    const chat = vi.fn<ModelProvider["chat"]>(async function*(input) {
+      requests?.push(JSON.stringify(input.messages));
       callCount += 1;
       if (callCount === 1) {
         yield {
@@ -844,9 +969,11 @@ describe("AgentLoop run outcome", () => {
             arguments: JSON.stringify({ path: target, content: "ready\n" }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "Verified." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -856,7 +983,193 @@ describe("AgentLoop run outcome", () => {
     };
     const config = createConfig();
     config.context.autoRepair = true;
-    expect(applyPermissionModePreset(config, "auto")).toEqual({ ok: true });
+    config.context.testCommands = testCommands;
+    config.tools.bash.enabled = enabled;
+    expect(applyPermissionModePreset(config, mode)).toEqual({ ok: true });
+    const registry = createDefaultToolRegistry();
+    registry.register(verificationTool, { replace: true });
+    return agentLoops.initialize(
+      cwd,
+      config,
+      provider,
+      "write and verify",
+      interaction,
+      { disableStatusBar: true, toolRegistry: registry },
+    );
+  }
+
+  it("runs every configured check and repairs the actual assertion without an auxiliary request", async () => {
+    const runs: string[] = [], requests: string[] = [];
+    const checks = ["npm run build", "npm test", "npm run lint"];
+    const loop = createVerificationLoop(
+      {
+        name: "run_tests",
+        description: "verify",
+        risk: "execute",
+        inputSchema: z.object({ command: z.string() }),
+        execute: async input => {
+          runs.push(z.object({ command: z.string() }).parse(input).command);
+          if (runs.length === 2)
+            return {
+              ok: false,
+              error: "Tests failed with exit code 1",
+              display: "src/tax.ts:18:2 Expected 40 received 41\nAPI_KEY=private-example-key",
+            };
+          return { ok: true, metadata: { verificationEvidence: true } };
+        },
+      },
+      true,
+      "auto",
+      checks,
+      requests,
+    );
+    const result = await loop.run();
+    expect(result).toMatchObject({ status: "completed", receipt: { verification: "passed" } });
+    expect(runs).toEqual([...checks.slice(0, 2), ...checks]);
+    expect(requests).toHaveLength(3);
+    expect(requests[2]).toContain("Expected 40 received 41");
+    expect(requests[2]).not.toContain("private-example-key");
+  });
+
+  it("keeps a later rejected check from inheriting the first check's success", async () => {
+    const execute = vi.fn(async () => ({ ok: true, metadata: { verificationEvidence: true } }));
+    const loop = createVerificationLoop(
+      {
+        name: "run_tests",
+        description: "verify",
+        risk: "execute",
+        inputSchema: z.unknown(),
+        execute,
+      },
+      true,
+      "normal",
+      ["npm run build", "npm test"],
+    );
+    let asked = 0;
+    loop.setUserInteraction({
+      ...interaction,
+      reviewFileChange: async () => true,
+      askToolApproval: async ({ toolName }) => toolName !== "run_tests" || ++asked === 1,
+    });
+    const result = await loop.run();
+    expect(result).toMatchObject({ status: "failed", error: { code: "verification_failed" } });
+    expect(result.receipt?.verification).not.toBe("passed");
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("never declares a reasoning-only model response complete", async () => {
+    const chat = vi.fn<ModelProvider["chat"]>(async function*() {
+      yield { type: "thinking_delta", text: "still planning" };
+      yield { type: "text_delta", text: "   " };
+      yield { type: "done" };
+    });
+    const loop = agentLoops.initialize(
+      cwd,
+      createConfig(),
+      { id: "test-provider", type: "openai-compatible", capabilities, chat },
+      "check order",
+      interaction,
+      { disableStatusBar: true },
+    );
+    const result = await loop.run();
+    if (result.status === "failed") expect(result.error.message).toContain("without an answer");
+    expect(result).toMatchObject({ status: "failed", error: { code: "provider_error" } });
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+
+  it("honors a separate rejection of automatic verification after a user approves the edit", async () => {
+    const execute = vi.fn(async () => ({ ok: true }));
+    const loop = createVerificationLoop(
+      {
+        name: "run_tests",
+        description: "Verifier",
+        risk: "execute",
+        inputSchema: z.unknown(),
+        execute,
+      },
+      true,
+      "normal",
+    );
+    const decisions: string[] = [];
+    loop.setUserInteraction({
+      ...interaction,
+      reviewFileChange: async () => true,
+      askToolApproval: async ({ toolName }) => {
+        decisions.push(toolName);
+        return toolName === "write_file";
+      },
+    });
+    const outcome = await loop.run();
+    expect(decisions).toEqual(["write_file", "run_tests"]);
+    expect(execute).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({
+      status: "failed",
+      error: { code: "verification_failed", message: expect.stringContaining("Rejected") },
+    });
+    expect(readFileSync(join(cwd, "verified.txt"), "utf8")).toBe("ready\n");
+  });
+
+  it("stops automatic verification when shell tools are disabled, without repairing a test that never ran", async () => {
+    const execute = vi.fn(async () => ({ ok: true }));
+    const loop = createVerificationLoop({
+      name: "run_tests",
+      description: "Disabled verifier",
+      risk: "execute",
+      inputSchema: z.unknown(),
+      execute,
+    }, false);
+    const outcome = await loop.run();
+    expect(outcome).toMatchObject({
+      status: "failed",
+      error: { code: "verification_failed", message: expect.stringContaining("disabled") },
+      receipt: { verification: "not_run" },
+    });
+    expect(execute).not.toHaveBeenCalled();
+    expect(readFileSync(join(cwd, "verified.txt"), "utf8")).toBe("ready\n");
+  });
+
+  it("blocks a new run while cancelled automatic verification still owns the workspace", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    let started = false;
+    const loop = createVerificationLoop({
+      name: "run_tests",
+      description: "Simulate a test runner slow to stop.",
+      inputSchema: z.unknown(),
+      risk: "execute",
+      execute: async () => {
+        started = true;
+        loop.abort("immediate");
+        await pending;
+        return { ok: true, metadata: { verificationEvidence: true } };
+      },
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = loop.run();
+    try {
+      const outcome = await Promise.race([
+        run,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Cancellation waited for the tool to finish")),
+            8000,
+          );
+        }),
+      ]);
+      expect(started).toBe(true);
+      expect(outcome).toMatchObject({ status: "aborted", reason: "interrupted" });
+      await expect(loop.run()).rejects.toThrow(/still executing or stopping/);
+    } finally {
+      clearTimeout(timer);
+      finish();
+      await run;
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+  });
+
+  it("preserves Full Access configuration for internal verification tool calls", async () => {
     const verificationContexts: ToolContext[] = [];
     const verificationTool: CoBunTool<unknown, unknown> = {
       name: "run_tests",
@@ -872,17 +1185,7 @@ describe("AgentLoop run outcome", () => {
         };
       },
     };
-    const registry = createDefaultToolRegistry();
-    registry.register(verificationTool, { replace: true });
-    const loop = agentLoops.initialize(
-      cwd,
-      config,
-      provider,
-      "write and verify",
-      interaction,
-      { disableStatusBar: true, toolRegistry: registry },
-    );
-
+    const loop = createVerificationLoop(verificationTool);
     try {
       const outcome = await loop.run();
 
@@ -931,6 +1234,7 @@ describe("AgentLoop run outcome", () => {
             }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       if (callCount === 2) {
@@ -942,10 +1246,12 @@ describe("AgentLoop run outcome", () => {
           type: "text_delta",
           text: "Final PDF and support archive are ready.",
         };
+        yield { type: "done" as const };
         return;
       }
       expect(input.tools?.some((tool) => tool.name === "run_tests")).toBe(true);
       yield { type: "text_delta", text: "A new task can use tools again." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -1009,6 +1315,7 @@ describe("AgentLoop run outcome", () => {
         "trusted finalizer already succeeded",
       );
       yield { type: "text_delta", text: "Recovered final delivery report." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -1026,6 +1333,8 @@ describe("AgentLoop run outcome", () => {
       interaction,
       { disableStatusBar: true },
     );
+    const current = await new VerificationWorkspace().capture(cwd, []);
+    expect(current).toHaveProperty("digest");
     loop.getHistory().push({
       id: "msg_persisted_terminal_completion",
       role: "user",
@@ -1039,6 +1348,7 @@ describe("AgentLoop run outcome", () => {
       metadata: {
         kind: "terminal_completion",
         terminalSuccess: "cumcm-finalizer",
+        verificationDigest: "digest" in current ? current.digest : undefined,
       },
     });
 
@@ -1052,6 +1362,46 @@ describe("AgentLoop run outcome", () => {
       await loop.dispose();
     }
   });
+
+  for (const saved of [undefined, "0".repeat(64)]) {
+    it(`reopens verification on resume with a ${saved ? "stale" : "legacy"} finalizer marker`, async () => {
+      const config = createConfig();
+      config.context.autoRepair = false;
+      const loop = agentLoops.initialize(
+        cwd,
+        config,
+        {
+          id: "fixture",
+          type: "openai-compatible",
+          capabilities,
+          async *chat(request) {
+            expect(request.tools?.length).toBeGreaterThan(0);
+            yield { type: "text_delta", text: "Done" };
+            yield { type: "done" };
+          },
+        },
+        "resume delivery",
+        interaction,
+        { nonInteractive: true },
+      );
+      loop.getHistory().push({
+        id: "saved-marker",
+        role: "user",
+        createdAt: new Date().toISOString(),
+        content: [{ type: "text", text: "Report only" }],
+        metadata: {
+          kind: "terminal_completion",
+          terminalSuccess: "cumcm-finalizer",
+          ...(saved ? { verificationDigest: saved } : {}),
+        },
+      });
+      await expect(loop.run()).resolves.toMatchObject({
+        status: "failed",
+        error: { code: "verification_failed" },
+        receipt: { modifiedFiles: [] },
+      });
+    });
+  }
 
   it("fails closed when edited files remain unverified after the completion nudge", async () => {
     const target = join(cwd, "unverified.txt");
@@ -1067,9 +1417,11 @@ describe("AgentLoop run outcome", () => {
             arguments: JSON.stringify({ path: target, content: "draft\n" }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "Done without verification." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -1104,6 +1456,431 @@ describe("AgentLoop run outcome", () => {
     expect(output.join("\n")).toContain("Completion gate");
   });
 
+  for (const timing of ["before dispatch", "after writing"]) {
+    it(`preserves a competing edit ${timing} through review and rollback`, async () => {
+      const config = createConfig();
+      applyPermissionModePreset(config, "auto");
+      config.context.autoRepair = false;
+      const target = join(cwd, "draft.txt");
+      writeFileSync(target, "original");
+      if (timing === "before dispatch") {
+        writeFileSync(
+          join(cwd, "hook.cjs"),
+          'require("fs").writeFileSync("draft.txt", "concurrent user edit");',
+        );
+        config.hooks = {
+          lifecycle: {
+            preToolUse: [{
+              command: "node hook.cjs",
+              matcher: "write_file",
+              timeoutMs: 5000,
+              onFailure: "block",
+            }],
+          },
+        };
+      }
+      let writes = 0;
+      const registry = createDefaultToolRegistry();
+      const write = registry.get("write_file")!;
+      registry.register(
+        {
+          ...write,
+          async execute(args, context) {
+            writes++;
+            const result = await write.execute(args, context);
+            if (result.ok) writeFileSync(target, "concurrent user edit");
+            return result;
+          },
+        },
+        { replace: true },
+      );
+      let requested = false;
+      const loop = agentLoops.initialize(
+        cwd,
+        config,
+        {
+          id: "fixture",
+          type: "openai-compatible",
+          capabilities,
+          async *chat() {
+            if (!requested) {
+              requested = true;
+              yield {
+                type: "tool_call",
+                toolCall: {
+                  id: "edit",
+                  name: "write_file",
+                  arguments: '{"path":"draft.txt","content":"tool edit"}',
+                },
+              };
+            } else yield { type: "text_delta", text: "Stop" };
+            yield { type: "done" };
+          },
+        },
+        "write a draft",
+        interaction,
+        { nonInteractive: true, toolRegistry: registry },
+      );
+      await loop.run();
+      expect(loop.getCheckpoints()).toHaveLength(1);
+      expect(await loop.rollbackLastCheckpoint()).toBe(false);
+      expect(readFileSync(target, "utf8")).toBe("concurrent user edit");
+      expect(writes).toBe(timing === "before dispatch" ? 0 : 1);
+      expect(output.join("\n")).toContain(
+        timing === "before dispatch" ? "Cannot verify the edit completed" : "Newer changes",
+      );
+    });
+  }
+
+  it("validates and binds the generated message before dispatching git_commit", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    git("init", "-q");
+    writeFileSync(join(cwd, "draft.txt"), "draft");
+    git("add", "draft.txt");
+    const config = createConfig();
+    applyPermissionModePreset(config, "auto");
+    config.context.autoRepair = false;
+    const registry = createDefaultToolRegistry();
+    const received: unknown[] = [];
+    registry.register(
+      {
+        ...registry.get("git_commit")!,
+        async execute(input) {
+          received.push(input);
+          return { ok: true, data: "saved" };
+        },
+      },
+      { replace: true },
+    );
+    let requested = false;
+    const loop = agentLoops.initialize(
+      cwd,
+      config,
+      {
+        id: "fixture",
+        type: "openai-compatible",
+        capabilities,
+        async *chat(request) {
+          if (!request.tools?.length) yield { type: "text_delta", text: "docs: add draft" };
+          else if (!requested) {
+            requested = true;
+            yield {
+              type: "tool_call",
+              toolCall: { id: "commit", name: "git_commit", arguments: "{}" },
+            };
+          } else yield { type: "text_delta", text: "Done" };
+          yield { type: "done" };
+        },
+      },
+      "Commit the draft",
+      interaction,
+      { nonInteractive: true, toolRegistry: registry },
+    );
+    await loop.run();
+    expect(received).toEqual([{ message: "docs: add draft" }]);
+  });
+
+  it("keeps verification, receipts and automatic Git commits on their own instruction", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    git("init", "-q");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "user.name", "CoBun test");
+    writeFileSync(join(cwd, ".gitignore"), ".cobun/\n");
+    git("add", ".gitignore");
+    git("commit", "-qm", "initial");
+    const config = createConfig();
+    applyPermissionModePreset(config, "auto");
+    config.context.autoRepair = false;
+    config.tools.bash.enabled = true;
+    let writes = 0, step = 0;
+    let target: string | undefined = "first.txt";
+    const provider: ModelProvider = {
+      id: "fixture",
+      type: "openai-compatible",
+      capabilities,
+      async *chat(request) {
+        if (!request.tools?.length) {
+          if (target === "third.txt") {
+            writeFileSync(join(cwd, target), "staged independently");
+            git("add", target);
+            writeFileSync(join(cwd, target), target);
+          }
+          yield { type: "text_delta", text: "test: current task" };
+        } else if (target && step++ === 0) {
+          writes++;
+          yield {
+            type: "tool_call",
+            toolCall: {
+              id: "write",
+              name: "write_file",
+              arguments: JSON.stringify({ path: target, content: target }),
+            },
+          };
+        } else if (target && step === 2) {
+          yield {
+            type: "tool_call",
+            toolCall: {
+              id: "check",
+              name: "run_tests",
+              arguments: '{"command":"node --check fixture.js"}',
+            },
+          };
+        } else yield { type: "text_delta", text: "Done" };
+        yield { type: "done" };
+      },
+    };
+    writeFileSync(join(cwd, "fixture.js"), "void 0;");
+    const loop = agentLoops.initialize(cwd, config, provider, "first change", interaction, {
+      nonInteractive: true,
+    });
+    await expect(loop.run()).resolves.toMatchObject({
+      status: "completed",
+      receipt: { modifiedFiles: ["first.txt"], verification: "passed" },
+    });
+    config.autoCommit = true;
+    const priorHead = git("rev-parse", "HEAD");
+    writeFileSync(join(cwd, "first.txt"), "later user edit");
+    target = undefined;
+    loop.prepareUserTurn("just explain");
+    await expect(loop.run()).resolves.toMatchObject({
+      status: "completed",
+      attempts: 1,
+      receipt: { modifiedFiles: [], verification: "not_run" },
+    });
+    expect(git("rev-parse", "HEAD")).toBe(priorHead);
+    target = "second.txt";
+    step = 0;
+    loop.prepareUserTurn("second change");
+    const second = await loop.run();
+    const secondHead = git("rev-parse", "HEAD");
+    expect(second.receipt?.autoCommit).toEqual({ status: "created", commit: secondHead });
+    expect(second).toMatchObject({
+      status: "completed",
+      receipt: { modifiedFiles: ["second.txt"], verification: "passed" },
+    });
+    expect(git("show", "--format=", "--name-only", "HEAD")).toBe("second.txt");
+    expect(git("status", "--short", "--", "first.txt")).toBe("?? first.txt");
+    expect(writes).toBe(2);
+    target = "third.txt";
+    step = 0;
+    loop.prepareUserTurn("third change");
+    const third = await loop.run();
+    expect(third).toMatchObject({
+      status: "completed",
+      receipt: {
+        verification: "passed",
+        modifiedFiles: [target],
+        autoCommit: { status: "unconfirmed", message: expect.stringContaining("overlap") },
+      },
+    });
+    expect(git("rev-parse", "HEAD")).toBe(secondHead);
+    expect(git("show", ":third.txt")).toBe("staged independently");
+    expect(readFileSync(join(cwd, target), "utf8")).toBe(target);
+    target = "second.txt";
+    writeFileSync(join(cwd, target), "uncommitted user change");
+    step = 0;
+    loop.prepareUserTurn("update the same file");
+    const blocked = await loop.run();
+    expect(blocked).toMatchObject({
+      status: "failed",
+      error: { code: "verification_failed", message: expect.stringContaining("file conflict") },
+    });
+    expect(blocked.receipt?.autoCommit).toBeUndefined();
+    expect(readFileSync(join(cwd, target), "utf8")).toBe("uncommitted user change");
+    expect(JSON.stringify(loop.getHistory())).toContain("Uncommitted changes in second.txt");
+    expect(git("rev-parse", "HEAD")).toBe(secondHead);
+    expect(git("show", ":third.txt")).toBe("staged independently");
+    loop.prepareUserTurn("cancel this new question");
+    const lastId = loop.getHistory().at(-1)!.id;
+    loop.abort("immediate");
+    const cancelled = await loop.run();
+    expect(cancelled.receipt?.autoCommit).toBeUndefined();
+    expect(cancelled).toMatchObject({
+      status: "aborted",
+      receipt: { modifiedFiles: [], verification: "not_run" },
+    });
+    expect(loop.sessionManager.getRunJournal()).toMatchObject({
+      instructionId: lastId,
+      state: "aborted",
+    });
+  });
+
+  for (const timing of [
+    "explicit test",
+    "automatic test",
+    "contract",
+    "final answer",
+    "commit message",
+    "required output",
+  ]) {
+    it(`rejects stale verification after a concurrent edit during the ${timing}`, async () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+      git("init", "-q");
+      git("config", "user.email", "test@example.invalid");
+      git("config", "user.name", "CoBun test");
+      const source = join(cwd, "source.txt");
+      const requiredOutput = timing === "required output";
+      const concurrentTarget = requiredOutput ? join(cwd, "build.tmp") : source;
+      writeFileSync(join(cwd, ".gitignore"), "build.tmp\n");
+      writeFileSync(source, "original");
+      writeFileSync(
+        join(cwd, "verify.cjs"),
+        [
+          'const fs = require("node:fs");',
+          'if (fs.readFileSync("source.txt", "utf8") !== "original") process.exit(1);',
+          requiredOutput
+            ? 'fs.writeFileSync("build.tmp", "built");'
+            : 'fs.writeFileSync("source.txt", "external edit");',
+        ].join("\n"),
+      );
+      git("add", "source.txt", "verify.cjs");
+      git("commit", "-qm", "initial");
+      const head = git("rev-parse", "HEAD");
+      const config = createConfig();
+      applyPermissionModePreset(config, "auto");
+      config.autoCommit = true;
+      config.context.autoRepair = timing === "automatic test";
+      config.tools.bash.enabled = true;
+      if (timing === "contract" || requiredOutput) {
+        config.security.trustProjectExecutables = true;
+        mkdirSync(join(cwd, ".cobun"), { recursive: true });
+        writeFileSync(
+          join(cwd, ".cobun", "verification.json"),
+          JSON.stringify({
+            suites: { check: "node verify.cjs" },
+            requiredFiles: requiredOutput ? ["build.tmp"] : [],
+            maxRepairAttempts: 0,
+          }),
+        );
+      }
+      const registry = createDefaultToolRegistry();
+      registry.register(
+        {
+          name: "run_tests",
+          description: "Check fixture",
+          risk: "execute",
+          inputSchema: z.unknown(),
+          async execute() {
+            expect(readFileSync(source, "utf8")).toBe("original");
+            if (timing.endsWith("test")) writeFileSync(source, "external edit");
+            return { ok: true, data: {}, metadata: { verificationEvidence: true } };
+          },
+        },
+        { replace: true },
+      );
+      let step = 0;
+      const provider: ModelProvider = {
+        id: "fixture",
+        type: "openai-compatible",
+        capabilities,
+        async *chat(request) {
+          if (!request.tools?.length) {
+            if (timing === "commit message" || requiredOutput)
+              writeFileSync(concurrentTarget, "external edit");
+            yield { type: "text_delta", text: "test: add draft" };
+          } else if (++step === 1) {
+            yield {
+              type: "tool_call",
+              toolCall: {
+                id: "write",
+                name: "write_file",
+                arguments: '{"path":"draft.txt","content":"draft"}',
+              },
+            };
+          } else if (
+            step === 2 && !requiredOutput && timing !== "contract" && timing !== "automatic test"
+          ) {
+            yield {
+              type: "tool_call",
+              toolCall: { id: "check", name: "run_tests", arguments: "{}" },
+            };
+          } else {
+            if (timing === "final answer") writeFileSync(source, "external edit");
+            yield { type: "text_delta", text: "Done" };
+          }
+          yield { type: "done" };
+        },
+      };
+      const loop = agentLoops.initialize(cwd, config, provider, "write and verify", interaction, {
+        nonInteractive: true,
+        toolRegistry: registry,
+      });
+      const outcome = await loop.run();
+      expect(outcome, JSON.stringify({ outcome, output })).toMatchObject({
+        status: "failed",
+        error: { code: "verification_failed", message: expect.stringContaining("changed") },
+        receipt: { verification: "failed", modifiedFiles: ["draft.txt"] },
+      });
+      expect(git("rev-parse", "HEAD")).toBe(head);
+      expect(readFileSync(concurrentTarget, "utf8")).toBe("external edit");
+      expect(readFileSync(join(cwd, "draft.txt"), "utf8")).toBe("draft");
+    });
+  }
+
+  it("restores changes from the original task journal after steering and history compaction", async () => {
+    const config = createConfig();
+    applyPermissionModePreset(config, "auto");
+    config.context.autoRepair = false;
+    config.agent.maxIterations = 1;
+    let write = true;
+    const provider: ModelProvider = {
+      id: "fixture",
+      type: "openai-compatible",
+      capabilities,
+      async *chat() {
+        if (write) {
+          write = false;
+          yield {
+            type: "tool_call",
+            toolCall: {
+              id: "written",
+              name: "write_file",
+              arguments: '{"path":"draft.txt","content":"draft"}',
+            },
+          };
+        } else yield { type: "text_delta", text: "Done" };
+        yield { type: "done" };
+      },
+    };
+    const loop = agentLoops.initialize(cwd, config, provider, "write a draft", interaction, {
+      nonInteractive: true,
+    });
+    await expect(loop.run()).resolves.toMatchObject({
+      status: "aborted",
+      reason: "iteration_limit",
+    });
+    const instructionId = loop.sessionManager.getRunJournal()!.instructionId!;
+    expect(
+      loop.sessionManager.getSessionStore().instructionChanges(loop.getSessionId()).read(
+        instructionId,
+      ),
+    ).toEqual(["draft.txt"]);
+    const root = loop.getHistory().find(m => m.id === instructionId)!;
+    // Reopen a compacted transcript in which the original tool exchange is gone.
+    loop.sessionManager.saveHistory([root, {
+      id: "msg_user_steer_fixture",
+      createdAt: new Date().toISOString(),
+      role: "user",
+      content: [{ type: "text", text: "Check the draft" }],
+      metadata: { kind: "mid_turn_interjection" },
+    }]);
+    const sessionId = loop.getSessionId();
+    await loop.dispose();
+    config.agent.maxIterations = 10;
+    const resumed = agentLoops.initialize(cwd, config, provider, "", interaction, {
+      sessionId,
+      continueSavedTask: true,
+      resumeInstructionId: instructionId,
+      nonInteractive: true,
+    });
+    await expect(resumed.run()).resolves.toMatchObject({
+      status: "failed",
+      error: { code: "verification_failed" },
+      receipt: { modifiedFiles: ["draft.txt"], verification: "not_run" },
+    });
+  });
+
   it("invalidates successful verification after a later file mutation", async () => {
     const firstTarget = join(cwd, "first.txt");
     const secondTarget = join(cwd, "second.txt");
@@ -1124,6 +1901,7 @@ describe("AgentLoop run outcome", () => {
             }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       if (callCount === 2) {
@@ -1137,6 +1915,7 @@ describe("AgentLoop run outcome", () => {
             }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       if (callCount === 3) {
@@ -1151,9 +1930,11 @@ describe("AgentLoop run outcome", () => {
             }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "Done without re-verifying." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",
@@ -1201,9 +1982,11 @@ describe("AgentLoop run outcome", () => {
             arguments: JSON.stringify({ path: target, content: "draft\n" }),
           },
         };
+        yield { type: "done" as const };
         return;
       }
       yield { type: "text_delta", text: "The requested edit was not applied." };
+      yield { type: "done" as const };
     });
     const provider: ModelProvider = {
       id: "test-provider",

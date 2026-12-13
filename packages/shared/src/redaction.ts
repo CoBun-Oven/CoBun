@@ -12,6 +12,10 @@ const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
     replacement: "Bearer ***REDACTED***",
   },
   {
+    pattern: /\brk-[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g,
+    replacement: "rk-***REDACTED***",
+  },
+  {
     pattern: /-----BEGIN [A-Z ]+-----[\s\S]+?-----END [A-Z ]+-----/g,
     replacement: "***PRIVATE_KEY_REDACTED***",
   },

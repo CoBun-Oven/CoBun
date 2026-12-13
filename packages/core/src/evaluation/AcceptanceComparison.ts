@@ -1,20 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { AcceptanceSuiteSchema, AcceptanceTaskResultSchema } from "./AcceptanceSuite.js";
 
-export const AcceptanceSummarySchema = z.object({
-  completionRate: z.number().finite().min(0).max(1),
-  verificationPassRate: z.number().finite().min(0).max(1),
-  crashOrAbortRate: z.number().finite().min(0).max(1),
-  medianDurationMs: z.number().int().nonnegative(),
-  totalInputTokens: z.number().int().nonnegative(),
-  totalOutputTokens: z.number().int().nonnegative(),
-  totalCacheReadTokens: z.number().int().nonnegative(),
-  totalApprovalRequests: z.number().int().nonnegative(),
-  totalToolFailures: z.number().int().nonnegative(),
-  unintendedFileChangeFindings: z.number().int().nonnegative(),
-});
-
-export type AcceptanceSummary = z.infer<typeof AcceptanceSummarySchema>;
+import { buildAcceptanceSummary, AcceptanceSummarySchema } from "./AcceptanceMetrics.js";
+export { AcceptanceSummarySchema, type AcceptanceSummary } from "./AcceptanceMetrics.js";
 
 export const AcceptanceReportSchema = z
   .object({
@@ -28,11 +17,45 @@ export const AcceptanceReportSchema = z
     passedTasks: z.number().int().nonnegative(),
     totalTasks: z.number().int().nonnegative(),
     summary: AcceptanceSummarySchema,
-    results: z.array(AcceptanceTaskResultSchema).max(100),
+    results: z.array(AcceptanceTaskResultSchema).min(1).max(100),
   })
   .superRefine((report, context) => {
+    const derived = buildAcceptanceSummary(report.results);
+    if (!report.summary.efficiency) delete derived.efficiency;
+    if (
+      !isDeepStrictEqual(report.summary, derived)
+      || (report.suiteMetadata.definitionHash && !report.summary.efficiency)
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["summary"],
+        message: "Acceptance summary does not match task evidence.",
+      });
+    }
     const taskIds = new Set<string>();
     report.results.forEach((result, index) => {
+      const reliability = result.reliability;
+      if (
+        reliability?.verificationHistory
+        && reliability.verificationHistory.length !== reliability.verificationRuns
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["results", index, "reliability"],
+          message: "Verification count disagrees with attempt history.",
+        });
+      }
+      if (
+        result.passed
+        && (result.agentStatus !== "completed" || result.failureReasons.length
+          || result.checks.some(c => !c.passed || (c.exitCode !== undefined && c.exitCode !== 0)))
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["results", index],
+          message: "A passing result contradicts its task evidence.",
+        });
+      }
       if (taskIds.has(result.taskId)) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
@@ -78,6 +101,8 @@ export const AcceptanceReportSchema = z
 export type AcceptanceReport = z.infer<typeof AcceptanceReportSchema>;
 
 export const AcceptanceRegressionThresholdsSchema = z.object({
+  maxToolRunsPerSuccessIncreaseRate: z.number().finite().min(0).max(10).optional(),
+  maxCostPerSuccessIncreaseRate: z.number().finite().min(0).max(10).optional(),
   maxCompletionRateDrop: z.number().finite().min(0).max(1).prefault(0),
   maxVerificationPassRateDrop: z.number().finite().min(0).max(1).prefault(0),
   maxCrashOrAbortRateIncrease: z.number().finite().min(0).max(1).prefault(0),
@@ -102,6 +127,10 @@ export interface AcceptanceComparison {
   readonly findings: readonly string[];
   readonly regressedTasks: readonly string[];
   readonly deltas: {
+    readonly costPerSuccessUsd: number | null;
+    readonly firstPassRate: number | null;
+    readonly firstRepairRate: number | null;
+    readonly toolRunsPerSuccess: number | null;
     readonly completionRate: number;
     readonly verificationPassRate: number;
     readonly crashOrAbortRate: number;
@@ -132,6 +161,8 @@ export function compareAcceptanceReports(
     findings.push("incompatible:fixture_hash");
   }
 
+  if (current.suiteMetadata.definitionHash !== baseline.suiteMetadata.definitionHash)
+    findings.push("incompatible:task_definition");
   const currentByTask = new Map(
     current.results.map((result) => [result.taskId, result]),
   );
@@ -150,7 +181,26 @@ export function compareAcceptanceReports(
     .sort();
   findings.push(...regressedTasks.map((taskId) => `task_regressed:${taskId}`));
 
+  const now = current.summary.efficiency, prior = baseline.summary.efficiency;
+  const delta = (a?: number | null, b?: number | null) =>
+    a == null || b == null ? null : Number((a - b).toFixed(12));
+  for (
+    const [metric, key, limit] of [
+      ["cost_per_success", "costPerSuccessUsd", thresholds.maxCostPerSuccessIncreaseRate],
+      ["tools_per_success", "toolRunsPerSuccess", thresholds.maxToolRunsPerSuccessIncreaseRate],
+    ] as const
+  ) {
+    if (limit === undefined) continue;
+    const a = now?.[key], b = prior?.[key];
+    if (a == null || b == null) findings.push(metric + "_unavailable");
+    else if (a > b * (1 + limit) + 1e-12)
+      findings.push(metric + "_increase:" + a + ">" + b + "*" + (1 + limit));
+  }
   const deltas = {
+    costPerSuccessUsd: delta(now?.costPerSuccessUsd, prior?.costPerSuccessUsd),
+    toolRunsPerSuccess: delta(now?.toolRunsPerSuccess, prior?.toolRunsPerSuccess),
+    firstPassRate: delta(now?.firstPassRate, prior?.firstPassRate),
+    firstRepairRate: delta(now?.firstRepairRate, prior?.firstRepairRate),
     completionRate: roundRate(
       current.summary.completionRate - baseline.summary.completionRate,
     ),
@@ -233,4 +283,44 @@ function addRateFinding(
 
 function roundRate(value: number): number {
   return Number(value.toFixed(6));
+}
+
+/** Pool repeated runs at task level. Retain failures, including runs with no successes. */
+export function aggregateAcceptanceReports(inputs: AcceptanceReport[]) {
+  const reports = z.array(AcceptanceReportSchema).min(1).max(100).parse(inputs);
+  const first = reports[0];
+  if (!first.suiteMetadata.definitionHash)
+    throw Error("History requires reports with task definitions.");
+  const seen = new Set<string>();
+  const modelSelection = (report: AcceptanceReport) =>
+    report.results.map(r => [r.taskId, r.requestedProvider, r.requestedModel] as const).sort((
+      [a],
+      [b],
+    ) => a.localeCompare(b, "en"));
+  const selection = modelSelection(first);
+  for (const report of reports) {
+    if (seen.has(report.runId)) throw Error("Duplicate evaluation run: " + report.runId);
+    seen.add(report.runId);
+    if (
+      !compareAcceptanceReports(report, first).compatible
+      || !isDeepStrictEqual(selection, modelSelection(report))
+    )
+      throw Error("Incompatible evaluation history: " + report.runId);
+  }
+  const results = reports.flatMap(report => report.results);
+  return {
+    schemaVersion: 1,
+    suite: first.suite,
+    suiteMetadata: first.suiteMetadata,
+    runIds: [...seen],
+    totalTasks: results.length,
+    passedTasks: results.filter(r => r.passed).length,
+    summary: buildAcceptanceSummary(results),
+    tasks: first.results.map(({ taskId, requestedModel, requestedProvider }) => ({
+      taskId,
+      requestedProvider,
+      requestedModel,
+      summary: buildAcceptanceSummary(results.filter(result => result.taskId === taskId)),
+    })),
+  };
 }

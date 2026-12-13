@@ -1,8 +1,10 @@
 import type { CoBunConfig } from "@cobun-oven/config";
-import { PermissionEngine } from "@cobun-oven/permissions";
+import { assertPermissionCurrent, PermissionEngine } from "@cobun-oven/permissions";
 import { Prompt } from "@cobun-oven/tui";
 import picocolors from "picocolors";
-import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
+import { spawnSync } from "node:child_process";
+import { prepareShellCommand } from "@cobun-oven/tools";
+import { redactSecrets, HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
 import { HANDLED_COMMAND, type CommandHandlerResult } from "./CommandHandlerTypes.js";
 
 interface ShellTui {
@@ -40,19 +42,22 @@ function parseShellCommand(input: string): string | null {
   return null;
 }
 
-async function executeWithSystemShell(
+function executeWithSystemShell(
   command: string,
   cwd: string,
-): Promise<ShellExecutionResult> {
-  const { spawnSync } = await import("child_process");
-  // shell:true is intentional: the command was explicitly entered by the user
-  // and has already passed through PermissionEngine.
-  return spawnSync(command, {
+  config: CoBunConfig,
+): ShellExecutionResult {
+  const { sandboxed, env } = prepareShellCommand(command, { cwd, config });
+  const result = spawnSync(sandboxed.file, sandboxed.args, {
     ...HIDDEN_CHILD_PROCESS_OPTIONS,
     cwd,
+    env,
     stdio: "inherit",
-    shell: true,
+    shell: false,
+    timeout: config.tools.bash.timeoutMs,
   });
+  if (result.error) throw result.error;
+  return result;
 }
 
 /** Handles `!command` and `/run command`, or returns null for other input. */
@@ -70,61 +75,74 @@ export async function handleShellCommand(
     tui,
     useFullscreenTui,
     prompt = Prompt,
-    execute = executeWithSystemShell,
+    execute,
     writeLine = console.log,
   } = dependencies;
   const wasActive = useFullscreenTui && tui.isActive;
   if (wasActive) tui.stop();
 
   const isZh = config.language !== "en";
-  if (!shellCommand) {
-    writeLine(
-      isZh
-        ? picocolors.yellow("用法: !<shell_command> 或 /run <shell_command>")
-        : picocolors.yellow("Usage: !<shell_command> or /run <shell_command>"),
-    );
-    if (wasActive) tui.start(config.budgetLimit);
-    return HANDLED_COMMAND;
-  }
-
-  const decision = new PermissionEngine(config, cwd).evaluate(
-    "bash",
-    { command: shellCommand },
-    "execute",
-  );
-  if (decision.action === "deny") {
-    writeLine(
-      picocolors.red(
+  try {
+    if (!shellCommand) {
+      writeLine(
         isZh
-          ? `✖ 命令已被安全策略阻止: ${decision.reason}`
-          : `✖ Command blocked by safety policy: ${decision.reason}`,
-      ),
-    );
-    if (wasActive) tui.start(config.budgetLimit);
-    return HANDLED_COMMAND;
-  }
-
-  if (decision.action === "ask") {
-    const approved = await prompt.askApproval(
-      isZh
-        ? `命令需要 ${decision.risk} 权限：${shellCommand}`
-        : `Command requires ${decision.risk} permission: ${shellCommand}`,
-    );
-    if (!approved) {
-      writeLine(isZh ? "已取消命令执行。" : "Command execution cancelled.");
-      if (wasActive) tui.start(config.budgetLimit);
+          ? picocolors.yellow("用法: !<shell_command> 或 /run <shell_command>")
+          : picocolors.yellow("Usage: !<shell_command> or /run <shell_command>"),
+      );
       return HANDLED_COMMAND;
     }
-  }
 
-  writeLine(
-    isZh
-      ? picocolors.cyan(`\n正在执行 Shell 命令: ${shellCommand}...`)
-      : picocolors.cyan(`\nRunning shell command: ${shellCommand}...`),
-  );
+    const checkEnabled = () => {
+      if (!config.tools.bash.enabled)
+        throw new Error(
+          isZh ? "配置已禁用 Shell 命令。" : "Shell commands are disabled by configuration.",
+        );
+    };
+    checkEnabled();
+    const preview = redactSecrets(shellCommand);
+    const policy = new PermissionEngine(config, cwd);
+    const decision = policy.evaluate(
+      "bash",
+      { command: shellCommand },
+      "execute",
+    );
+    if (decision.action === "deny") {
+      writeLine(
+        picocolors.red(
+          isZh
+            ? `✖ 命令已被安全策略阻止: ${decision.reason}`
+            : `✖ Command blocked by safety policy: ${decision.reason}`,
+        ),
+      );
+      return HANDLED_COMMAND;
+    }
 
-  try {
-    const result = await execute(shellCommand, cwd);
+    if (decision.action === "ask") {
+      const approved = await prompt.askApproval(
+        isZh
+          ? `命令需要 ${decision.risk} 权限：${preview}`
+          : `Command requires ${decision.risk} permission: ${preview}`,
+      );
+      if (!approved) {
+        writeLine(isZh ? "已取消命令执行。" : "Command execution cancelled.");
+        return HANDLED_COMMAND;
+      }
+    }
+
+    writeLine(
+      isZh
+        ? picocolors.cyan(`\n正在执行 Shell 命令: ${preview}...`)
+        : picocolors.cyan(`\nRunning shell command: ${preview}...`),
+    );
+
+    checkEnabled();
+    assertPermissionCurrent(
+      decision,
+      policy.evaluate("bash", { command: shellCommand }, "execute"),
+    );
+    const result = execute
+      ? await execute(shellCommand, cwd)
+      : executeWithSystemShell(shellCommand, cwd, config);
     writeLine(
       result.status === 0
         ? isZh
@@ -140,7 +158,7 @@ export async function handleShellCommand(
       isZh ? "按 Enter 键返回 CoBun..." : "Press Enter to return to CoBun...",
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = redactSecrets(error instanceof Error ? error.message : String(error));
     writeLine(
       isZh
         ? picocolors.red(`无法执行命令: ${message}`)

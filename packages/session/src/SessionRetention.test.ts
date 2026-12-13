@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "../../../scripts/testing/support.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { TurnReceiptStore } from "./runs/TurnReceiptStore.js";
 import { SessionStore } from "./SessionStore.js";
 import { applySessionRetention, planSessionRetention } from "./SessionRetention.js";
 
@@ -115,6 +116,96 @@ describe("session retention", () => {
     }
   });
 
+  it("preserves a same-length history replacement after preview", () => {
+    const store = new SessionStore(cwd);
+    const { id } = store.createSession("local", "model");
+    const file = join(cwd, ".cobun", "sessions", id, "history.json");
+    writeFileSync(file, "before");
+    const plan = planSessionRetention(
+      cwd,
+      { olderThanDays: 1, keepActive: false },
+      new Date(Date.now() + 3 * 86400000),
+    );
+    writeFileSync(file + ".new", "edited");
+    renameSync(file + ".new", file);
+    expect(applySessionRetention(cwd, plan).skipped).toEqual([{ id, reason: "changed" }]);
+    expect(readFileSync(file, "utf8")).toBe("edited");
+  });
+
+  it("protects a running web turn even after the task writer has released its session", () => {
+    const store = new SessionStore(cwd);
+    const { id } = store.createSession("local", "model");
+    const receipts = new TurnReceiptStore(cwd, ".cobun/sessions", id);
+    const plan = planSessionRetention(
+      cwd,
+      { olderThanDays: 1, keepActive: false },
+      new Date(Date.now() + 3 * 86400000),
+    );
+    const turn = receipts.claim("live_turn", "a".repeat(64), () => true);
+    if (turn.kind !== "accepted") throw Error("Expected live turn");
+    try {
+      expect(applySessionRetention(cwd, plan).skipped).toEqual([{ id, reason: "active" }]);
+      expect(() => store.deleteSession(id)).toThrow(/already open/);
+    } finally {
+      turn.finish("completed");
+    }
+    expect(receipts.lookup()?.status).toBe("completed");
+  });
+
+  it("keeps the most recently updated session for count and byte limits", () => {
+    const store = new SessionStore(cwd);
+    const old = store.createSession("local", "model"),
+      recent = store.createSession("local", "model");
+    for (
+      const [session, createdAt, updatedAt] of [
+        [old, "2025-01-01", "2025-04-01"],
+        [recent, "2025-02-01", "2025-02-01"],
+      ] as const
+    ) {
+      writeFileSync(
+        join(cwd, ".cobun", "sessions", session.id, "session.json"),
+        JSON.stringify({
+          ...session,
+          createdAt: createdAt + "T00:00:00.000Z",
+          updatedAt: updatedAt + "T00:00:00.000Z",
+        }),
+      );
+    }
+    const count = planSessionRetention(cwd, { maxSessions: 1, keepActive: false });
+    const size = planSessionRetention(cwd, { maxBytes: count.totalBytes - 1, keepActive: false });
+    expect(count.candidates.map(c => c.id)).toEqual([recent.id]);
+    expect(size.candidates.map(c => c.id)).toEqual([recent.id]);
+  });
+
+  it("counts a live writer toward capacity while selecting the oldest eligible idle session", () => {
+    const store = new SessionStore(cwd);
+    const live = store.createSession("local", "model", true),
+      idle = store.createSession("local", "model");
+    try {
+      const plan = planSessionRetention(cwd, { maxSessions: 1, keepActive: false });
+      expect(plan.protectedWriterSessions).toBe(1);
+      expect(plan.candidates.map(c => c.id)).toEqual([idle.id]);
+      expect(applySessionRetention(cwd, plan).deleted).toEqual([idle.id]);
+      expect(store.getSession(live.id)).toBeDefined();
+    } finally {
+      store.ownership.releaseSession(live.id);
+    }
+  });
+
+  it("requires a fresh review for candidates from plans without file revisions", () => {
+    const store = new SessionStore(cwd);
+    const { id } = store.createSession("local", "model");
+    const plan = planSessionRetention(
+      cwd,
+      { olderThanDays: 1, keepActive: false },
+      new Date(Date.now() + 3 * 86400000),
+    );
+    delete plan.candidates[0].revision;
+    const applied = applySessionRetention(cwd, JSON.parse(JSON.stringify(plan)));
+    expect(applied.skipped).toEqual([{ id, reason: "changed" }]);
+    expect(applied.plan.warnings.join(" ")).toContain("new preview");
+    expect(store.getSession(id)).toBeDefined();
+  });
   it("counts files selected by age toward the byte limit before removing other sessions", () => {
     const store = new SessionStore(cwd);
     const earlier = store.createSession("deepseek", "deepseek-flash");

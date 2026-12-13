@@ -74,6 +74,25 @@ describe("TuiPromptSession", () => {
     expect(stdin.isRaw).toBe(true);
   });
 
+  it("withdraws only the prompt belonging to a cancelled run and releases its input", async () => {
+    const stdin = new FakeStdin();
+    const session = new TuiPromptSession(vi.fn(), stdin as unknown as NodeJS.ReadStream);
+    const first = new AbortController();
+    const second = new AbortController();
+    const replaced = session.show({ type: "confirm", message: "First", signal: first.signal });
+    const active = session.show({ type: "confirm", message: "Second", signal: second.signal });
+    await expect(replaced).resolves.toBeNull();
+    first.abort();
+    await expect(session.show({ type: "text", message: "Stale", signal: first.signal })).resolves
+      .toBeNull();
+    expect(session.state?.message).toBe("Second");
+    second.abort();
+    await expect(active).resolves.toBeNull();
+    expect(session.state).toBeNull();
+    expect(stdin.listenerCount("keypress")).toBe(0);
+    expect(stdin.isRaw).toBe(false);
+  });
+
   it("owns and restores its key listener and raw mode", async () => {
     const stdin = new FakeStdin();
     const render = vi.fn();

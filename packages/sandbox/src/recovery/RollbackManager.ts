@@ -1,13 +1,13 @@
 import {
   closeSync,
-  existsSync,
+  fchmodSync,
+  linkSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   renameSync,
   rmSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "fs";
@@ -25,8 +25,8 @@ export interface RollbackResult {
 }
 
 interface CurrentFileState {
-  path: string;
   content: Buffer | null;
+  mode?: number;
 }
 
 export class RollbackManager {
@@ -45,34 +45,34 @@ export class RollbackManager {
   public rollbackMany(checkpoints: Checkpoint[]): RollbackResult {
     const restored: string[] = [];
     const currentStates = new Map<string, CurrentFileState>();
-    const expectedStates = new Map<string, string | Buffer | null>();
-
+    const expectedStates = new Map<string, CurrentFileState>();
+    const skipped = new Set<FileBackup>();
     try {
       for (const checkpoint of checkpoints) {
         for (const backup of checkpoint.backups) {
           const safePath = resolveSafePath(this.cwd, backup.path);
-          if (!currentStates.has(safePath)) {
-            const content = this.readCurrentContent(safePath, backup.path);
-            currentStates.set(safePath, { path: backup.path, content });
-            expectedStates.set(safePath, content);
+          let previous = expectedStates.get(safePath);
+          if (!previous) {
+            previous = this.readState(backup.path);
+            currentStates.set(safePath, previous);
           }
-          if (backup.expectedHash !== undefined) {
-            if (backup.expectedHash === null) {
+          if (backup.expectedHash === null) {
+            // A patch interrupted before publication can leave an unchanged preimage.
+            if (!checkpoint.patchGroup || !matchesOriginal(backup, previous)) {
               throw new Error(
                 `Cannot verify the edit completed for ${backup.path}. Review the file before restoring it.`,
               );
             }
-            const previous = expectedStates.get(safePath);
-            const actualHash = previous == null
-              ? null
-              : createHash("sha256").update(previous).digest("hex");
-            if (actualHash !== backup.expectedHash) {
-              throw new Error(
-                `Newer changes in ${backup.path} would be overwritten. Review the file before restoring it.`,
-              );
-            }
+            skipped.add(backup);
+          } else if (!matchesReceipt(backup, previous)) {
+            throw new Error(
+              `Newer changes in ${backup.path} would be overwritten. Review the file before restoring it.`,
+            );
           }
-          expectedStates.set(safePath, backup.originalContent);
+          expectedStates.set(safePath, {
+            content: backup.originalContent === null ? null : Buffer.from(backup.originalContent),
+            mode: backup.originalMode ?? previous.mode,
+          });
         }
       }
     } catch (error: unknown) {
@@ -88,16 +88,15 @@ export class RollbackManager {
       for (const checkpoint of checkpoints) {
         for (const backup of checkpoint.backups) {
           const safePath = resolveSafePath(this.cwd, backup.path);
-          if (backup.expectedHash !== undefined) {
-            const content = this.readCurrentContent(safePath, backup.path);
-            if (
-              content === null
-              || createHash("sha256").update(content).digest("hex") !== backup.expectedHash
-            ) {
+          const current = this.readState(backup.path);
+          if (skipped.has(backup)) {
+            if (!matchesOriginal(backup, current))
               throw new Error(`File changed during rewind: ${backup.path}`);
-            }
+            continue;
           }
-          this.restoreContent(backup.path, backup.originalContent);
+          if (!matchesReceipt(backup, current))
+            throw new Error(`File changed during rewind: ${backup.path}`);
+          this.restoreContent(backup.path, backup.originalContent, backup.originalMode, current);
           applied.set(safePath, backup);
           restored.push(backup.path);
         }
@@ -108,15 +107,13 @@ export class RollbackManager {
         const original = currentStates.get(safePath);
         if (!original) continue;
         try {
-          const content = this.readCurrentContent(safePath, backup.path);
-          const matches = backup.originalContent === null
-            ? content === null
-            : content?.equals(Buffer.from(backup.originalContent));
-          if (!matches) throw new Error("File changed after rewind wrote it.");
-          this.restoreContent(original.path, original.content);
+          const current = this.readState(backup.path);
+          if (!matchesOriginal(backup, current))
+            throw new Error("File changed after rewind wrote it.");
+          this.restoreContent(backup.path, original.content, original.mode, current);
         } catch (compensationError: unknown) {
           compensationErrors.push(
-            `${original.path}: ${toErrorMessage(compensationError)}`,
+            `${backup.path}: ${toErrorMessage(compensationError)}`,
           );
         }
       }
@@ -136,74 +133,50 @@ export class RollbackManager {
     };
   }
 
-  private readCurrentContent(
-    safePath: string,
-    displayPath: string,
-  ): Buffer | null {
-    try {
-      const stats = lstatSync(safePath);
-      if (stats.isSymbolicLink() || !stats.isFile()) {
-        throw new Error(
-          `Rollback target must be a regular file: ${displayPath}`,
-        );
-      }
-      const content = readBoundedRegularFileBuffer(
-        safePath,
-        ROLLBACK_FILE_MAX_BYTES,
-      );
-      if (content === undefined) {
-        throw new Error(`Rollback target disappeared: ${displayPath}`);
-      }
-      return content;
-    } catch (error: unknown) {
-      if (isFileSystemError(error, "ENOENT")) return null;
-      throw error;
-    }
+  private readState(path: string): CurrentFileState {
+    const safePath = resolveSafePath(this.cwd, path);
+    const content = readBoundedRegularFileBuffer(safePath, ROLLBACK_FILE_MAX_BYTES);
+    if (content === undefined) return { content: null };
+    return { content, mode: lstatSync(safePath).mode & 0o777 };
   }
 
-  private restoreContent(path: string, content: string | Buffer | null): void {
-    let safePath = resolveSafePath(this.cwd, path);
-    try {
-      const stats = lstatSync(safePath);
-      if (stats.isSymbolicLink() || !stats.isFile()) {
-        throw new Error(`Rollback target must be a regular file: ${path}`);
+  private restoreContent(
+    path: string,
+    content: string | Buffer | null,
+    mode: number | undefined,
+    expected: CurrentFileState,
+  ): void {
+    const safePath = resolveSafePath(this.cwd, path);
+    const checkCurrent = () => {
+      const current = this.readState(path);
+      if (
+        current.mode !== expected.mode || !(current.content === null
+          ? expected.content === null
+          : expected.content !== null && current.content.equals(expected.content))
+      ) {
+        throw new Error(`File changed during rewind: ${path}`);
       }
-    } catch (error: unknown) {
-      if (!isFileSystemError(error, "ENOENT")) throw error;
-    }
-
+    };
     if (content === null) {
-      // File did not exist before execution, so delete it on rollback.
-      if (existsSync(safePath)) unlinkSync(safePath);
+      checkCurrent();
+      if (expected.content !== null) unlinkSync(safePath);
       return;
     }
 
     mkdirSync(dirname(safePath), { recursive: true });
-    safePath = resolveSafePath(this.cwd, path);
-    this.replaceFileAtomically(safePath, content);
-  }
-
-  /**
-   * Publish each restored file with a same-directory atomic rename. A crash
-   * while the temporary file is being written therefore leaves the original
-   * target intact instead of exposing a truncated source file.
-   */
-  private replaceFileAtomically(path: string, content: string | Buffer): void {
-    const temporaryPath = `${path}.cobun-rollback-${process.pid}-${randomUUID()}.tmp`;
-    const existingMode = existsSync(path) ? statSync(path).mode : undefined;
+    const temporaryPath = safePath + ".cobun-rollback-" + randomUUID() + ".tmp";
     let descriptor: number | undefined;
     try {
-      descriptor = openSync(
-        temporaryPath,
-        "wx",
-        existingMode === undefined ? 0o666 : existingMode,
-      );
+      descriptor = openSync(temporaryPath, "wx", mode ?? expected.mode ?? 0o666);
       writeFileSync(descriptor, content);
+      if (mode !== undefined) fchmodSync(descriptor, mode);
       fsyncSync(descriptor);
       closeSync(descriptor);
       descriptor = undefined;
-      renameSync(temporaryPath, path);
-      this.fsyncParentDirectory(dirname(path));
+      checkCurrent();
+      if (expected.content === null) linkSync(temporaryPath, safePath);
+      else renameSync(temporaryPath, safePath);
+      this.fsyncParentDirectory(dirname(safePath));
     } finally {
       if (descriptor !== undefined) closeSync(descriptor);
       rmSync(temporaryPath, { force: true });
@@ -223,13 +196,17 @@ export class RollbackManager {
   }
 }
 
-function isFileSystemError(error: unknown, code: string): boolean {
-  return (
-    typeof error === "object"
-    && error !== null
-    && "code" in error
-    && error.code === code
-  );
+function matchesOriginal(backup: FileBackup, state: CurrentFileState): boolean {
+  if (backup.originalContent === null) return state.content === null;
+  return !!state.content?.equals(Buffer.from(backup.originalContent))
+    && (backup.originalMode === undefined || backup.originalMode === state.mode);
+}
+
+function matchesReceipt(backup: FileBackup, state: CurrentFileState): boolean {
+  if (backup.expectedHash === undefined) return true;
+  if (state.content === null) return backup.expectedHash === "absent";
+  return (backup.expectedMode === undefined || state.mode === backup.expectedMode)
+    && createHash("sha256").update(state.content).digest("hex") === backup.expectedHash;
 }
 
 function toErrorMessage(error: unknown): string {

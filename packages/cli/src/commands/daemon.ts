@@ -1,10 +1,19 @@
 import { createCliDaemonRunner } from "../runtime/daemon/DaemonTaskRunner.js";
-import { existsSync } from "fs";
+import {
+  daemonStartupFailure,
+  launchBackgroundDaemon,
+  takeBackgroundDaemonChannel,
+} from "../runtime/daemon/DaemonStartupChannel.js";
+import { type DaemonMetadata, LocalDaemonState } from "../runtime/daemon/LocalDaemonState.js";
 import { homedir } from "os";
 import { join, resolve } from "path";
+import { setTimeout as delay } from "node:timers/promises";
 import picocolors from "picocolors";
 import {
   DaemonClient,
+  DaemonRequestError,
+  DaemonSubmissionUnconfirmed,
+  type DaemonStreamEvent,
   DaemonServer,
   DaemonStore,
   DaemonTokenStore,
@@ -13,46 +22,11 @@ import {
   JwtDaemonAuthenticator,
   type DaemonTaskRecord,
 } from "@cobun-oven/daemon";
-import {
-  HIDDEN_CHILD_PROCESS_OPTIONS,
-  buildInheritedChildEnvironment,
-  readBoundedRegularFile,
-  redactSecrets,
-  replacePrivateFileAtomically,
-  ensurePrivateDirectory,
-} from "@cobun-oven/shared";
-import { spawn } from "child_process";
+import { readBoundedRegularFile } from "@cobun-oven/shared";
 import { z } from "zod";
 
-const DAEMON_METADATA_SCHEMA_VERSION = 1 as const;
 const DAEMON_ROOT_NAME = ".cobun/daemon";
-const MAX_METADATA_BYTES = 64 * 1024;
-
-interface DaemonMetadata {
-  schemaVersion: typeof DAEMON_METADATA_SCHEMA_VERSION;
-  protocolVersion: 1;
-  pid: number;
-  startedAt: string;
-  host: string;
-  port: number;
-  protocol: "http" | "https";
-  tokenPath: string;
-  roots: string[];
-}
-
-const DaemonMetadataSchema = z
-  .object({
-    schemaVersion: z.literal(DAEMON_METADATA_SCHEMA_VERSION),
-    protocolVersion: z.literal(1),
-    pid: z.number().int().positive(),
-    startedAt: z.string().datetime(),
-    host: z.string().min(1).max(255),
-    port: z.number().int().min(1).max(65_535),
-    protocol: z.enum(["http", "https"]),
-    tokenPath: z.string().min(1).max(4_096),
-    roots: z.array(z.string().min(1).max(4_096)).max(64),
-  })
-  .strict();
+const LOCAL_STOP_TIMEOUT_MS = 5_000;
 
 export interface DaemonCommandOptions {
   cwd?: string;
@@ -64,8 +38,11 @@ export interface DaemonCommandOptions {
   cert?: string;
   key?: string;
   taskId?: string;
+  expectedAttempt?: number;
   prompt?: string;
   taskCwd?: string;
+  idempotencyKey?: string;
+  receiptOnly?: boolean;
   provider?: string;
   model?: string;
   agentProfile?: string;
@@ -102,15 +79,26 @@ export async function runDaemonCommand(
   options: DaemonCommandOptions = {},
 ): Promise<number> {
   const daemonRoot = resolve(options.cwd ?? homedir(), DAEMON_ROOT_NAME);
-  const metadataPath = join(daemonRoot, "daemon.json");
-  const tokenPath = join(daemonRoot, "token");
   if (action === "start") {
-    return startDaemon(daemonRoot, metadataPath, tokenPath, options);
+    return startDaemon(daemonRoot, options);
   }
-  if (options.remoteUrl) {
-    return runRemoteDaemonCommand(action, options);
+  try {
+    if (options.remoteUrl) return await runRemoteDaemonCommand(action, options);
+    return await runLocalDaemonCommand(daemonRoot, action, options);
+  } catch (error) {
+    if (!(error instanceof DaemonRequestError)) throw error;
+    printDaemonResult(options.json || (action === "events" && options.jsonl), error.response);
+    return 1;
   }
-  const metadata = readMetadata(metadataPath, tokenPath);
+}
+
+async function runLocalDaemonCommand(
+  daemonRoot: string,
+  action: Exclude<DaemonAction, "start">,
+  options: DaemonCommandOptions,
+): Promise<number> {
+  const local = new LocalDaemonState(daemonRoot);
+  const metadata = local.read();
   if (!metadata) {
     printDaemonResult(options.json, {
       ok: false,
@@ -120,69 +108,80 @@ export async function runDaemonCommand(
   }
   const token = new DaemonTokenStore(metadata.tokenPath).loadExisting();
   const base = `${metadata.protocol}://${formatHost(metadata.host)}:${metadata.port}`;
-  if (action === "audit") {
-    const response = await daemonFetch(
-      `${base}/v1/audit?limit=${options.limit ?? 500}`,
-      token,
-    );
-    printDaemonResult(options.json, response.body);
-    return isSuccess(response.status) ? 0 : 1;
-  }
-  if (action === "submit") {
-    const prompt = options.prompt?.trim();
-    if (!prompt) throw new Error("Daemon submit requires a non-empty prompt.");
-    const response = await daemonFetch(`${base}/v1/tasks`, token, {
-      method: "POST",
-      body: JSON.stringify({
-        cwd: resolve(options.taskCwd ?? process.cwd()),
-        prompt,
-        options: {
-          ...(options.provider ? { provider: options.provider } : {}),
-          ...(options.model ? { model: options.model } : {}),
-          ...(options.agentProfile
-            ? { agentProfile: options.agentProfile }
-            : {}),
-          fullAccess: !!options.fullAccess,
-          fullAccessConfirmed: !!options.fullAccess,
-        },
-      }),
-    });
-    printDaemonResult(options.json, response.body);
-    return isSuccess(response.status) ? 0 : 1;
-  }
-  if (["inspect", "events", "cancel", "resume", "remove"].includes(action)) {
-    const taskId = options.taskId?.trim();
-    if (!taskId) throw new Error(`Daemon ${action} requires a task id.`);
-    if (action === "events") {
-      return streamDaemonEvents(base, token, taskId, options);
-    }
-    const suffix = action === "inspect" || action === "remove" ? "" : `/${action}`;
-    const response = await daemonFetch(
-      `${base}/v1/tasks/${taskId}${suffix}`,
-      token,
-      action === "inspect"
-        ? {}
-        : action === "remove"
-        ? { method: "DELETE" }
-        : { method: "POST", body: "{}" },
-    );
-    printDaemonResult(options.json, response.body);
-    return isSuccess(response.status) ? 0 : 1;
-  }
+  const client = new DaemonClient({
+    baseUrl: base,
+    token,
+    requestTimeoutMs: action === "stop" ? LOCAL_STOP_TIMEOUT_MS : undefined,
+  });
+  if (action === "submit")
+    return submitDaemonTask(client, options, resolve(options.taskCwd ?? process.cwd()));
   if (action === "stop") {
-    const response = await daemonFetch(`${base}/v1/shutdown`, token, {
-      method: "POST",
-      body: "{}",
-    });
-    printDaemonResult(options.json, response.body);
-    return isSuccess(response.status) ? 0 : 1;
+    await client.shutdown();
+    const deadline = performance.now() + LOCAL_STOP_TIMEOUT_MS;
+    while (local.isRunning(metadata)) {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) {
+        printDaemonResult(options.json, {
+          schemaVersion: 1,
+          ok: false,
+          error: {
+            code: "shutdown_unconfirmed",
+            message: "Timed out waiting for the daemon to stop.",
+          },
+        });
+        return 1;
+      }
+      await delay(Math.min(50, remaining));
+    }
+    printDaemonResult(options.json, { schemaVersion: 1, ok: true, state: "stopped" });
+    return 0;
   }
-  const path = action === "tasks"
-    ? `/v1/tasks?limit=${options.limit ?? 100}`
-    : "/v1/health";
-  const response = await daemonFetch(`${base}${path}`, token);
-  printDaemonResult(options.json, response.body);
-  return isSuccess(response.status) ? 0 : 1;
+  return runClientCommand(client, action, options);
+}
+
+async function submitDaemonTask(
+  client: DaemonClient,
+  options: DaemonCommandOptions,
+  cwd: string,
+): Promise<number> {
+  const prompt = options.prompt?.trim();
+  if (!prompt) throw new Error("Daemon submit requires a non-empty prompt.");
+  const idempotencyKey = options.idempotencyKey;
+  if (options.receiptOnly && !idempotencyKey)
+    throw new Error("Daemon receipt lookup requires --idempotency-key.");
+  try {
+    const input = {
+      cwd,
+      prompt,
+      idempotencyKey,
+      options: {
+        provider: options.provider,
+        model: options.model,
+        agentProfile: options.agentProfile,
+        fullAccess: !!options.fullAccess,
+        fullAccessConfirmed: !!options.fullAccess,
+      },
+    };
+    const receipt = options.receiptOnly && idempotencyKey
+      ? await client.lookupSubmission({ ...input, idempotencyKey })
+      : await client.submitTask(input);
+    printDaemonResult(options.json, receipt);
+    return 0;
+  } catch (error) {
+    if (error instanceof DaemonSubmissionUnconfirmed) {
+      printDaemonResult(options.json, {
+        schemaVersion: 1,
+        ok: false,
+        idempotencyKey: error.idempotencyKey,
+        error: {
+          code: "submission_unconfirmed",
+          message: error.message + " Use daemon submit --receipt-only with the same request.",
+        },
+      });
+      return 1;
+    }
+    throw error;
+  }
 }
 
 /** Run daemon controls against an explicitly selected remote host. */
@@ -199,6 +198,27 @@ async function runRemoteDaemonCommand(
   if (!token) throw new Error(`Missing remote daemon token in ${tokenEnv}.`);
   const client = new DaemonClient({ baseUrl, token });
 
+  if (action === "submit") {
+    const taskCwd = options.taskCwd?.trim();
+    if (!taskCwd)
+      throw new Error("Remote daemon submit requires --cwd using a remote-visible path.");
+    return submitDaemonTask(client, options, taskCwd);
+  }
+  if (action === "stop") {
+    await client.shutdown();
+    printDaemonResult(options.json, { schemaVersion: 1, ok: true });
+    return 0;
+  }
+
+  return runClientCommand(client, action, options);
+}
+
+/** Local discovery and remote credentials select a host. Both use the same v1 commands. */
+async function runClientCommand(
+  client: DaemonClient,
+  action: Exclude<DaemonAction, "start" | "stop" | "submit">,
+  options: DaemonCommandOptions,
+): Promise<number> {
   if (action === "status") {
     printDaemonResult(options.json, await client.health());
     return 0;
@@ -216,93 +236,25 @@ async function runRemoteDaemonCommand(
     });
     return 0;
   }
-  if (action === "submit") {
-    const prompt = options.prompt?.trim();
-    if (!prompt) throw new Error("Daemon submit requires a non-empty prompt.");
-    const taskCwd = options.taskCwd?.trim();
-    if (!taskCwd) {
-      throw new Error(
-        "Remote daemon submit requires --cwd using a remote-visible path.",
-      );
-    }
-    const task = await client.startTask({
-      cwd: taskCwd,
-      prompt,
-      options: {
-        ...(options.provider ? { provider: options.provider } : {}),
-        ...(options.model ? { model: options.model } : {}),
-        ...(options.agentProfile ? { agentProfile: options.agentProfile } : {}),
-        fullAccess: !!options.fullAccess,
-        fullAccessConfirmed: !!options.fullAccess,
-      },
-    });
-    printDaemonResult(options.json, { schemaVersion: 1, ok: true, task });
-    return 0;
-  }
-  if (action === "stop") {
-    await client.shutdown();
-    printDaemonResult(options.json, { schemaVersion: 1, ok: true });
-    return 0;
-  }
-
+  if (!options.taskId?.trim()) throw new Error(`Daemon ${action} requires a task id.`);
   const taskId = DaemonTaskIdSchema.parse(options.taskId?.trim());
   if (action === "inspect") {
     const task = await client.getTask(taskId);
     printDaemonResult(options.json, { schemaVersion: 1, ok: true, task });
     return 0;
   }
-  if (action === "events") {
-    if (options.json && options.follow) {
-      throw new Error("Use --jsonl, not --json, when following daemon events.");
-    }
-    if (options.follow) {
-      await client.followEvents(
-        taskId,
-        (event) => {
-          if (options.jsonl) console.log(JSON.stringify(event));
-          else printDaemonEvent(event);
-        },
-        { after: options.after ?? 0, limit: options.limit ?? 200 },
-      );
-      return 0;
-    }
-    const page = await client.readEvents(taskId, {
-      after: options.after ?? 0,
-      limit: options.limit ?? 200,
-    });
-    if (options.json) {
-      console.log(
-        JSON.stringify(
-          {
-            schemaVersion: 1,
-            taskId,
-            events: page.events,
-            resyncRequired: page.resyncRequired,
-          },
-          null,
-          2,
-        ),
-      );
-    } else if (options.jsonl) {
-      for (const event of page.events) console.log(JSON.stringify(event));
-    } else {
-      for (const event of page.events) printDaemonEvent(event);
-    }
-    return 0;
-  }
-  if (action === "cancel" || action === "resume") {
-    const task = action === "cancel"
-      ? await client.cancelTask(taskId)
-      : await client.resumeTask(taskId);
-    printDaemonResult(options.json, { schemaVersion: 1, ok: true, task });
-    return 0;
-  }
+  if (action === "events") return streamDaemonEvents(client, taskId, options);
   if (action === "remove") {
     const removed = await client.removeTask(taskId);
     printDaemonResult(options.json, { schemaVersion: 1, ok: true, removed });
     return 0;
   }
-  throw new Error(`Unsupported remote daemon action: ${action}.`);
+  if (action !== "cancel" && action !== "resume") throw new Error("Unsupported daemon action.");
+  const task = action === "cancel"
+    ? await client.cancelTask(taskId, options.expectedAttempt)
+    : await client.resumeTask(taskId, options.expectedAttempt);
+  printDaemonResult(options.json, { schemaVersion: 1, ok: true, task });
+  return 0;
 }
 
 function validateRemoteDaemonUrl(value: string): string {
@@ -310,7 +262,7 @@ function validateRemoteDaemonUrl(value: string): string {
   if (parsed.username || parsed.password) {
     throw new Error("Remote daemon URL cannot contain credentials.");
   }
-  const loopback = new Set(["localhost", "127.0.0.1", "::1"]);
+  const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
   if (
     parsed.protocol !== "https:"
     && !(parsed.protocol === "http:" && loopback.has(parsed.hostname))
@@ -326,33 +278,8 @@ function validateRemoteDaemonUrl(value: string): string {
 
 async function startDaemon(
   daemonRoot: string,
-  metadataPath: string,
-  tokenPath: string,
   options: DaemonCommandOptions,
 ): Promise<number> {
-  const existing = readMetadata(metadataPath, tokenPath);
-  if (existing) {
-    try {
-      const existingToken = new DaemonTokenStore(
-        existing.tokenPath,
-      ).loadExisting();
-      const health = await daemonFetch(
-        `${existing.protocol}://${formatHost(existing.host)}:${existing.port}/v1/health`,
-        existingToken,
-      );
-      if (health.status >= 200 && health.status < 300) {
-        printDaemonResult(options.json, {
-          ok: false,
-          error: `Daemon is already running on ${existing.host}:${existing.port}.`,
-        });
-        return 1;
-      }
-    } catch {
-      // A stale marker is replaced only after the authenticated health probe
-      // cannot reach the recorded listener.
-    }
-    replacePrivateFileAtomically(metadataPath, "{}\n");
-  }
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 0;
   const configuredRoots = normalizeRootList(options.root);
@@ -365,15 +292,7 @@ async function startDaemon(
       throw new Error(
         "CoBun daemon cannot determine its executable entry point.",
       );
-    const childArgs = [
-      entry,
-      "daemon",
-      "start",
-      "--host",
-      host,
-      "--port",
-      String(port),
-    ];
+    const childArgs = ["daemon", "start", "--host", host, "--port", String(port)];
     for (const root of roots) childArgs.push("--root", root);
     if (options.cert && options.key) {
       childArgs.push("--cert", options.cert, "--key", options.key);
@@ -388,69 +307,123 @@ async function startDaemon(
         options.audience,
       );
     }
-    const child = spawn(process.execPath, childArgs, {
-      ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      detached: true,
-      stdio: "ignore",
-      env: buildInheritedChildEnvironment(),
-    });
-    child.unref();
-    printDaemonResult(options.json, {
-      ok: true,
-      state: "starting",
-      pid: child.pid,
-    });
-    return 0;
+    const result = await launchBackgroundDaemon(entry, childArgs, daemonRoot);
+    printDaemonResult(
+      options.json,
+      result.ok
+        ? { ...result, state: "running", pid: result.metadata.pid }
+        : result,
+    );
+    return result.ok ? 0 : 1;
   }
 
-  ensurePrivateDirectory(daemonRoot);
-  const tokenStore = new DaemonTokenStore(tokenPath);
-  const authenticator = createDaemonAuthenticator(options);
-  const server = new DaemonServer({
-    store: new DaemonStore(join(daemonRoot, "state")),
-    tokenStore,
-    runner: createCliDaemonRunner(),
-    host,
-    port,
-    allowedRoots: roots,
-    ...(options.cert && options.key
-      ? { tls: { certFile: options.cert, keyFile: options.key } }
-      : {}),
-    ...(authenticator ? { authenticators: [authenticator] } : {}),
-    auditLog: new DaemonAuditLog("audit/events.jsonl", daemonRoot),
-    requireAudit: true,
-  });
-  const address = await server.start();
-  const metadata: DaemonMetadata = {
-    schemaVersion: DAEMON_METADATA_SCHEMA_VERSION,
-    protocolVersion: 1,
-    pid: process.pid,
-    startedAt: new Date().toISOString(),
-    host: address.host,
-    port: address.port,
-    protocol: address.protocol,
-    tokenPath,
-    roots,
-  };
-  replacePrivateFileAtomically(
-    metadataPath,
-    `${JSON.stringify(metadata, null, 2)}\n`,
-  );
-  printDaemonResult(options.json, { ok: true, state: "running", metadata });
-  const stop = async () => {
-    await server.stop();
+  const channel = takeBackgroundDaemonChannel();
+  const local = new LocalDaemonState(channel?.directory ?? daemonRoot);
+  let reported = false;
+  try {
+    await serveLocalDaemon(local, options, { host, port, roots }, async metadata => {
+      if (channel) await channel.reply({ ok: true, metadata });
+      else printDaemonResult(options.json, { ok: true, state: "running", metadata });
+      reported = true;
+    });
+    return 0;
+  } catch (error) {
+    if (reported) throw error;
+    const failure = daemonStartupFailure(error);
+    if (channel) await channel.reply(failure).catch(() => undefined);
+    else printDaemonResult(options.json, failure);
+    return 1;
+  }
+}
+
+async function serveLocalDaemon(
+  local: LocalDaemonState,
+  options: DaemonCommandOptions,
+  { host, port, roots }: { host: string; port: number; roots: string[] },
+  onReady: (metadata: DaemonMetadata) => Promise<void>,
+): Promise<void> {
+  const release = local.acquire();
+  if (!release) throw new Error("A daemon already owns this local state directory.");
+  let metadata: DaemonMetadata | undefined;
+  try {
+    const tokenStore = new DaemonTokenStore(local.tokenPath);
+    await checkLegacyDaemon(local.read(), tokenStore);
+    const authenticator = createDaemonAuthenticator(options);
+    const server = new DaemonServer({
+      store: new DaemonStore(join(local.directory, "state")),
+      tokenStore,
+      runner: createCliDaemonRunner(),
+      host,
+      port,
+      allowedRoots: roots,
+      ...(options.cert && options.key
+        ? { tls: { certFile: options.cert, keyFile: options.key } }
+        : {}),
+      ...(authenticator ? { authenticators: [authenticator] } : {}),
+      auditLog: new DaemonAuditLog("audit/events.jsonl", local.directory),
+      requireAudit: true,
+      onListening: address => {
+        // Retain the attempted marker even if an I/O error occurs after rename.
+        metadata = {
+          schemaVersion: 1,
+          protocolVersion: 1,
+          pid: process.pid,
+          startedAt: new Date().toISOString(),
+          ...address,
+          tokenPath: local.tokenPath,
+          roots,
+        };
+        local.write(metadata);
+      },
+    });
+    const stop = () => {
+      void server.stop();
+    };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
     try {
-      if (existsSync(metadataPath))
-        replacePrivateFileAtomically(metadataPath, "{}\n");
-    } catch {
-      // A stopped daemon must never fail merely because its status marker is stale.
+      await server.start();
+      if (!metadata) throw new Error("Daemon stopped before it was ready.");
+      await onReady(metadata);
+      await server.waitForStop();
+    } finally {
+      try {
+        await server.stop();
+      } finally {
+        process.off("SIGINT", stop);
+        process.off("SIGTERM", stop);
+      }
     }
-  };
-  process.once("SIGINT", () => void stop().finally(() => process.exit(0)));
-  process.once("SIGTERM", () => void stop().finally(() => process.exit(0)));
-  await server.waitForStop();
-  await stop();
-  return 0;
+  } finally {
+    try {
+      if (metadata) local.clear(metadata);
+    } catch {
+      // A stopped daemon can leave a stale discovery record for the next start.
+    } finally {
+      release();
+    }
+  }
+}
+
+/** A live instance from an older CLI may predate the local ownership lock. */
+async function checkLegacyDaemon(
+  existing: DaemonMetadata | undefined,
+  tokenStore: DaemonTokenStore,
+): Promise<void> {
+  if (!existing) return;
+  const base = `${existing.protocol}://${formatHost(existing.host)}:${existing.port}`;
+  let healthy = false;
+  try {
+    const health = await new DaemonClient({
+      baseUrl: base,
+      token: tokenStore.loadExisting(),
+      requestTimeoutMs: 1_500,
+    }).health();
+    healthy = health.ok;
+  } catch {
+    // A stale record can be replaced after testing the previously advertised listener.
+  }
+  if (healthy) throw new Error(`Daemon is already running on ${existing.host}:${existing.port}.`);
 }
 
 function createDaemonAuthenticator(
@@ -505,149 +478,63 @@ function createDaemonAuthenticator(
   });
 }
 
-/** A live daemon can recreate its state after a purge. Check its recorded PID without signalling it. */
+/** Detect a current owner or a live daemon from before the ownership lock. */
 export function hasLiveLocalDaemon(directory: string): boolean {
-  const marker = readMetadata(join(directory, "daemon.json"));
-  if (!marker) return false;
-  try {
-    process.kill(marker.pid, 0);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-    throw error;
-  }
-}
-
-function readMetadata(
-  path: string,
-  expectedTokenPath?: string,
-): DaemonMetadata | undefined {
-  const raw = readBoundedRegularFile(path, MAX_METADATA_BYTES);
-  if (!raw) return undefined;
-  try {
-    const parsed = DaemonMetadataSchema.parse(JSON.parse(raw));
-    if (expectedTokenPath && resolve(parsed.tokenPath) !== resolve(expectedTokenPath))
-      return undefined;
-    return parsed;
-  } catch {
-    return undefined;
-  }
-}
-
-async function daemonFetch(
-  url: string,
-  token: string,
-  options: RequestInit = {},
-): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  });
-  const body = await response
-    .json()
-    .catch(() => ({ ok: false, error: "Invalid daemon response." }));
-  return { status: response.status, body };
+  return new LocalDaemonState(directory).hasLiveDaemon();
 }
 
 async function streamDaemonEvents(
-  base: string,
-  token: string,
+  client: DaemonClient,
   taskId: string,
   options: DaemonCommandOptions,
 ): Promise<number> {
   if (options.json && options.follow) {
     throw new Error("Use --jsonl, not --json, when following daemon events.");
   }
-  const query = new URLSearchParams({
-    after: String(options.after ?? 0),
-    limit: String(options.limit ?? 200),
-    follow: options.follow ? "true" : "false",
-  });
-  const response = await fetch(`${base}/v1/tasks/${taskId}/events?${query}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "text/event-stream",
-    },
-  });
-  if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => ({ ok: false, error: "Invalid daemon response." }));
-    printDaemonResult(options.json || options.jsonl, body);
-    return 1;
-  }
-  if (!response.body) throw new Error("Daemon event response has no body.");
-
-  const events: unknown[] = [];
-  const decoder = new TextDecoder();
-  const reader = response.body.getReader();
-  let buffer = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
-    const frames = buffer.split("\n\n");
-    buffer = done ? "" : (frames.pop() ?? "");
-    for (const frame of frames) {
-      const event = parseDaemonSseFrame(frame);
-      if (event === undefined) continue;
-      if (options.json) events.push(event);
-      else if (options.jsonl) console.log(JSON.stringify(event));
-      else printDaemonEvent(event);
+  const query = { after: options.after ?? 0, limit: options.limit ?? 200 };
+  const print = (event: DaemonStreamEvent) => {
+    if (options.jsonl) console.log(JSON.stringify(event));
+    else printDaemonEvent(event);
+  };
+  if (options.follow) {
+    await client.followEvents(taskId, print, query);
+  } else {
+    const page = await client.readEvents(taskId, query);
+    const resync = { type: "resync_required" as const, taskId };
+    if (options.json) {
+      const events = page.resyncRequired && !options.remoteUrl
+        ? [...page.events, resync]
+        : page.events;
+      console.log(
+        JSON.stringify(
+          { schemaVersion: 1, taskId, events, resyncRequired: page.resyncRequired },
+          null,
+          2,
+        ),
+      );
+    } else {
+      for (const event of page.events) print(event);
+      if (page.resyncRequired) print(resync);
     }
-    if (done) break;
-  }
-  if (options.json) {
-    console.log(JSON.stringify({ schemaVersion: 1, taskId, events }, null, 2));
   }
   return 0;
 }
 
-function parseDaemonSseFrame(frame: string): unknown | undefined {
-  const eventName = frame
-    .split("\n")
-    .find((line) => line.startsWith("event:"))
-    ?.slice(6)
-    .trim();
-  const data = frame
-    .split("\n")
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice(5).trimStart())
-    .join("\n");
-  if (!data) return undefined;
-  try {
-    const parsed = JSON.parse(data) as unknown;
-    if (eventName && isRecord(parsed) && typeof parsed.type !== "string") {
-      return { ...parsed, type: eventName };
-    }
-    return parsed;
-  } catch {
-    return {
-      schemaVersion: 1,
-      type: "invalid_event",
-      data: redactSecrets(data),
-    };
-  }
-}
-
-function printDaemonEvent(value: unknown): void {
-  if (!isRecord(value)) {
-    console.log(picocolors.gray(`● ${String(value)}`));
+function printDaemonEvent(value: DaemonStreamEvent): void {
+  if (!("sequence" in value)) {
+    console.log(
+      picocolors.yellow(
+        `⚠ Event history is incomplete. Inspect the task with cobun daemon inspect ${value.taskId}.`,
+      ),
+    );
     return;
   }
-  const sequence = typeof value.sequence === "number" ? `#${value.sequence}` : "●";
-  const type = typeof value.type === "string" ? value.type : "daemon_event";
+  const sequence = `#${value.sequence}`;
+  const type = value.type;
   const timestamp = typeof value.timestamp === "string" ? ` · ${value.timestamp}` : "";
   console.log(
     `${picocolors.cyan(sequence)} ${type}${picocolors.gray(timestamp)}`,
   );
-}
-
-function isSuccess(status: number): boolean {
-  return status >= 200 && status < 300;
 }
 
 function printDaemonResult(json: boolean | undefined, value: unknown): void {

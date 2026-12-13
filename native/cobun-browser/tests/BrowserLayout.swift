@@ -56,7 +56,7 @@ struct BrowserLayoutTests {
     browser.sync()
     settle()
     precondition(browser.activity.stringValue.hasPrefix("已点击「"))
-    precondition(browser.activity.toolTip == browser.activity.stringValue && browser.share.title == "收回控制")
+    precondition(browser.activity.toolTip == nil && browser.share.title == "收回控制")
     let textBounds = browser.activity.convert(browser.activity.bounds, to: window.contentView)
     let actionBounds = browser.share.convert(browser.share.bounds, to: window.contentView)
     precondition(textBounds.maxX <= actionBounds.minX && actionBounds.maxX <= window.frame.width)
@@ -113,7 +113,7 @@ struct BrowserLayoutTests {
     let error = NSError(
       domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost,
       userInfo: [NSURLErrorFailingURLErrorKey: attempted])
-    browser.failed(browser.guest, error)
+    browser.failed(browser.guest, navigation: nil, error)
     precondition(
       browser.failedPage == attempted && browser.address.stringValue == attempted.absoluteString)
     precondition(

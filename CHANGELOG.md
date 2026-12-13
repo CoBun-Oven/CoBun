@@ -3,6 +3,13 @@
 All notable user-facing changes are recorded here. CoBun follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
+## 5.0.0 - Unreleased
+
+- Chat has simpler settings. Convert a conversation to Task with its history intact, then work independently or move it to a project.
+- Task keeps recent conversations accessible across projects. Choose a destination before creating a conversation, drag conversations between projects, and manage archives in Settings.
+- Connect ChatGPT, MiniMax, OpenRouter or Hugging Face through OAuth. The model picker reads catalog data from authorized services and configured APIs. The usage panel shows reported context limits, formats and capabilities.
+- Improve recovery after interruptions, verification of edits, background task cleanup and workspace indexing.
+
 ## 4.3.0 - 2026-12-10
 
 - Upgrade the built-in macOS AI browser (`CoBun Browser.app` and embedded desktop split view) with a 10-tool automation suite covering Shadow DOM and same-origin iframes, Set-of-Mark annotations, visual element picking with localhost React/Vue/Svelte source attribution, an inline Console & Network diagnostics drawer with 1-click "Fix with CoBun", multi-tab status indicators, Find (`⌘F`), responsive viewport switching, and unified optical SVG icons.

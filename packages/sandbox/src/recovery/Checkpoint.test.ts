@@ -15,6 +15,7 @@ import {
   mkdirSync,
   truncateSync,
 } from "fs";
+import { createHash } from "node:crypto";
 import { join } from "path";
 import { tmpdir } from "os";
 import { CheckpointManager } from "./CheckpointManager.js";
@@ -150,6 +151,51 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
     writeFileSync(join(tempDir, files[1]), "after", "utf8");
     expect(rollback.rollbackMany(reloaded).success).toBe(true);
     expect(readFileSync(join(tempDir, files[1]), "utf8")).toBe("before");
+  });
+
+  it("keeps a checkpoint pending when the tool edited a different starting version", async () => {
+    const file = join(tempDir, "draft.txt");
+    writeFileSync(file, "original");
+    const manager = new CheckpointManager(tempDir, "changed-before-edit");
+    const checkpoint = await manager.captureBeforeState("write", "draft.txt", true);
+    writeFileSync(file, "tool output");
+    expect(() => manager.recordWriteReceipt(checkpoint, {
+      beforeHash: createHash("sha256").update("intervening edit").digest("hex"),
+      afterHash: createHash("sha256").update("tool output").digest("hex"),
+    })).toThrow(/between checkpoint capture and editing/);
+    const [reopened] = new CheckpointManager(tempDir, "changed-before-edit").getCheckpoints();
+    expect(reopened.backups[0].expectedHash).toBeNull();
+    expect(new RollbackManager(tempDir).rollback(reopened).success).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe("tool output");
+  });
+
+  it("refuses to checkpoint invalid UTF-8 as lossy text and preserves a UTF-8 BOM", async () => {
+    const file = join(tempDir, "bytes");
+    writeFileSync(file, Buffer.from([0xff, 0xfe]));
+    const manager = new CheckpointManager(tempDir, "utf8");
+    await expect(manager.captureBeforeState("binary", "bytes", true)).rejects.toThrow();
+    expect(manager.getCheckpoints()).toEqual([]);
+    writeFileSync(file, "\ufeffbefore");
+    const checkpoint = await manager.captureBeforeState("text", "bytes", true);
+    expect(checkpoint.backups[0].originalContent).toBe("\ufeffbefore");
+  });
+
+  it("keeps rollback guarded if the edit fingerprint is lost on restart", async () => {
+    const session = "guard-marker-lost";
+    const file = join(tempDir, "draft.txt");
+    writeFileSync(file, "original");
+    const manager = new CheckpointManager(tempDir, session);
+    const checkpoint = await manager.captureBeforeState("edit", "draft.txt", true);
+    manager.recordAfterContent(checkpoint, "agent edit");
+    rmSync(join(tempDir, ".cobun", "checkpoints", session, checkpoint.id, "after.json"));
+    writeFileSync(file, "new user edit");
+    const [restored] = new CheckpointManager(tempDir, session).getCheckpoints();
+    expect(restored.backups[0].expectedHash).toBeNull();
+    expect(new RollbackManager(tempDir).rollback(restored)).toMatchObject({
+      success: false,
+      restored: [],
+    });
+    expect(readFileSync(file, "utf8")).toBe("new user edit");
   });
 
   it("leaves an interrupted edit intact while its final state is unverified", async () => {

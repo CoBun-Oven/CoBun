@@ -2,7 +2,9 @@ export interface FileBackup {
   path: string;
   originalContent: string | null; // null if the file did not exist before
   originalHash?: string;
-  /** Expected file after the edit. Null means the edit's final state is unverified. */
+  originalMode?: number;
+  expectedMode?: number;
+  /** A digest or "absent" for a confirmed deletion. Null denotes an unconfirmed write. */
   expectedHash?: string | null;
 }
 
@@ -11,5 +13,6 @@ export interface Checkpoint {
   sessionId: string;
   timestamp: string;
   toolCallId: string;
+  patchGroup?: string;
   backups: FileBackup[];
 }

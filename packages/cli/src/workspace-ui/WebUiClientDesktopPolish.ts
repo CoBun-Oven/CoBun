@@ -3,6 +3,7 @@ export interface DesktopPolishDeps {
   readWidth: () => string;
   saveWidth: (value: string) => void;
   openProjectDialog: () => void;
+  promoteChat: (trigger: HTMLElement) => void;
   toggleNavigation: () => void;
   toggleTaskDetails: () => void;
 }
@@ -92,16 +93,14 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   }
 
   const promoteButton = document.getElementById("promoteTaskButton");
-  const emptyState = document.getElementById("emptyState");
   const syncPromotePill = () => {
     if (!promoteButton) return;
     const isChat = document.body.dataset.mode === "chat";
     const chatOnly = document.body.dataset.chatOnly === "true";
-    const hasConversation = Boolean(emptyState?.hidden);
-    promoteButton.hidden = !(isChat && !chatOnly && hasConversation);
+    promoteButton.hidden = !isChat || chatOnly;
   };
   promoteButton?.addEventListener("click", () => {
-    document.getElementById("taskMode")?.click();
+    if (!promoteButton.hidden) deps.promoteChat(promoteButton);
   });
 
   const changesTabCount = document.getElementById("changesTabCount");
@@ -130,12 +129,6 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   };
 
   if (typeof MutationObserver !== "undefined") {
-    if (emptyState && promoteButton) {
-      trackObserver(new MutationObserver(syncPromotePill)).observe(emptyState, {
-        attributes: true,
-        attributeFilter: ["hidden"],
-      });
-    }
     if (promoteButton) {
       trackObserver(new MutationObserver(syncPromotePill)).observe(document.body, {
         attributes: true,
@@ -284,7 +277,9 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       if (palette && !palette.hidden && palette.getAttribute?.("aria-hidden") === "false") {
         document.getElementById("commandPaletteClose")?.click();
       } else {
-        document.getElementById("commandsButton")?.click();
+        document.getElementById(
+          document.body.dataset.mode === "chat" ? "findConversation" : "commandsButton",
+        )?.click();
       }
     } else if (command === "toggle-sidebar") {
       deps.toggleNavigation();
@@ -330,12 +325,27 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
         messageHandlers?: {
           cobunDesktopWindowDrag?: DesktopMessageBridge;
           cobunDesktopNotify?: DesktopMessageBridge;
+          cobunDesktopMode?: DesktopMessageBridge;
         };
       };
     }
   ).webkit?.messageHandlers;
+  const modeBridge = handlers?.cobunDesktopMode;
+  if (modeBridge) {
+    const syncDesktopMode = () => {
+      try {
+        modeBridge.postMessage({ mode: document.body.dataset.mode })?.catch(() => {});
+      } catch {
+        // A desktop window can be closing while the workspace switches.
+      }
+    };
+    window.addEventListener("cobun:workspace-mode-changed", syncDesktopMode);
+    syncDesktopMode();
+  }
   const notifyBridge = handlers?.cobunDesktopNotify;
-  const sendDesktopNotify = (kind: "approval" | "completed" | "error" | "clear") => {
+  const sendDesktopNotify = (
+    kind: "approval" | "completed" | "error" | "clear" | "oauth-connected",
+  ) => {
     if (!notifyBridge) return;
     try {
       const res = notifyBridge.postMessage({ kind });
@@ -344,6 +354,9 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       }
     } catch {}
   };
+  if (notifyBridge) {
+    window.addEventListener("cobun:oauth-connected", () => sendDesktopNotify("oauth-connected"));
+  }
   const isUnfocused = () =>
     Boolean(document.hidden || (typeof document.hasFocus === "function" && !document.hasFocus()));
   if (notifyBridge && typeof MutationObserver !== "undefined") {
@@ -518,50 +531,6 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   syncWorkbenchBadge();
   syncPermissionDanger();
 
-  const isAppleKeyboard = typeof navigator === "object"
-    && /(Mac|iPhone|iPad)/i.test(navigator.platform || "");
-  let shortcutRevealTimer: ReturnType<typeof setTimeout> | undefined;
-  const setShortcutsVisible = (visible: boolean) => {
-    if (shortcutRevealTimer !== undefined && typeof clearTimeout === "function") {
-      clearTimeout(shortcutRevealTimer);
-      shortcutRevealTimer = undefined;
-    }
-    if (!document.body) return;
-    if (visible) document.body.dataset.showShortcuts = "true";
-    else delete document.body.dataset.showShortcuts;
-  };
-  const isShortcutModifier = (key: string) =>
-    isAppleKeyboard ? key === "Meta" : key === "Control" || key === "Alt";
-  window.addEventListener("keydown", (event: Event) => {
-    const keyEvent = event as KeyboardEvent;
-    if (isShortcutModifier(keyEvent.key)) {
-      if (keyEvent.repeat || document.body?.dataset.showShortcuts === "true") return;
-      if (typeof setTimeout === "function") {
-        if (shortcutRevealTimer !== undefined && typeof clearTimeout === "function") {
-          clearTimeout(shortcutRevealTimer);
-        }
-        shortcutRevealTimer = setTimeout(() => {
-          shortcutRevealTimer = undefined;
-          setShortcutsVisible(true);
-        }, 180);
-      } else {
-        setShortcutsVisible(true);
-      }
-      return;
-    }
-    setShortcutsVisible(false);
-  });
-  window.addEventListener("keyup", (event: Event) => {
-    const keyEvent = event as KeyboardEvent;
-    if (isShortcutModifier(keyEvent.key)) {
-      setShortcutsVisible(false);
-    }
-  });
-  window.addEventListener("blur", () => setShortcutsVisible(false));
-  document.addEventListener?.("visibilitychange", () => {
-    if (document.hidden) setShortcutsVisible(false);
-  });
-
   const snapshotLayout = () => {
     const workbench = document.getElementById("workbench");
     const workspace = workbench?.parentElement as HTMLElement | null;
@@ -643,7 +612,6 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     syncWorkbenchBadge,
     syncPermissionDanger,
     syncWindowDragRegions,
-    setShortcutsVisible,
   };
 }
 
@@ -658,6 +626,15 @@ export const WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT =
       }
     },
     openProjectDialog,
+    promoteChat: trigger => {
+      const sessionId = state.status?.session?.activeId;
+      const path = state.status?.defaultTaskPath;
+      if (document.body.dataset.mode !== 'chat' || !sessionId || !path) {
+        showToast(copy.projectSwitchFailed, 'error');
+        return;
+      }
+      void launchProject(path, trigger, true, false, { move: { sessionId, draft: readComposer().value } });
+    },
     toggleNavigation,
     toggleTaskDetails,
   });\n`;

@@ -1,6 +1,7 @@
 import type { WorkspaceApi } from "./WebUiClientTransport.js";
 interface BrowserHistoryMessage {
   id: string;
+  failureMessage?: string;
   text?: string;
   blocks?: unknown[];
   createdAt?: string;
@@ -12,6 +13,7 @@ interface BrowserControlTurn {
 }
 
 interface BrowserMessagePage {
+  revision?: string;
   sessionId?: string;
   total?: number;
   start?: number;
@@ -30,6 +32,7 @@ interface HistoryElements {
 }
 
 interface HistoryState {
+  inspectorReturnFocus?: HTMLElement | null;
   status?: { session?: { activeId?: string } } | null;
   messageCache: Map<string, BrowserHistoryMessage>;
   controlTurns: Map<string, BrowserControlTurn>;
@@ -38,7 +41,8 @@ interface HistoryState {
   earliestMessagePosition: number;
   loadingEarlierMessages: boolean;
   stickToBottom: boolean;
-  streaming: unknown;
+  streaming: { root: HTMLElement } | null;
+  activeTurnId: string | null;
   streamingTurnId: string | null;
   streamingTools: { clear(): void };
 }
@@ -70,11 +74,13 @@ function createHistoryController(runtime: HistoryRuntime) {
     scrollToBottom,
   } = runtime;
 
+  let displayedRevision: string | undefined;
   let generation = 0;
   let latest = 0;
 
   function resetConversationHistory(): void {
     generation++;
+    displayedRevision = undefined;
     state.messageCache.clear();
     state.messageSessionId = "";
     state.messageTotal = state.earliestMessagePosition = 0;
@@ -127,6 +133,13 @@ function createHistoryController(runtime: HistoryRuntime) {
   }
 
   function rebuildMessageTimeline(): void {
+    // A connection snapshot can rebuild the list between Tab and Enter, or while
+    // the key editor is open. Keep focus on the same message and action only.
+    const active = elements.messages.ownerDocument?.activeElement;
+    const target = active?.matches(".reply-failure button") ? active : state.inspectorReturnFocus;
+    const failureId = target?.matches(".reply-failure button") && elements.messages.contains(target)
+      ? target.closest<HTMLElement>("[data-message-id]")?.dataset.messageId
+      : undefined;
     elements.messages.replaceChildren();
     const timeline: Array<{
       createdAt: string;
@@ -134,7 +147,7 @@ function createHistoryController(runtime: HistoryRuntime) {
       node: HTMLElement;
     }> = [];
     for (const message of state.messageCache.values()) {
-      if (!message.text && (!message.blocks || !message.blocks.length))
+      if (!message.failureMessage && !message.text && (!message.blocks || !message.blocks.length))
         continue;
       const position = Number(message.position);
       timeline.push({
@@ -166,6 +179,21 @@ function createHistoryController(runtime: HistoryRuntime) {
         return left.position - right.position;
       })
       .forEach((item) => elements.messages.append(item.node));
+    if (failureId) {
+      const row = timeline.find(item => item.node.dataset.messageId === failureId);
+      const action = row?.node.querySelector<HTMLButtonElement>(".reply-failure button");
+      if (action && action.textContent === target?.textContent) {
+        if (target === active) action.focus({ preventScroll: true });
+        else state.inspectorReturnFocus = action;
+      }
+    }
+    if (state.streaming && state.streamingTurnId && state.streamingTurnId === state.activeTurnId) {
+      elements.messages.append(state.streaming.root);
+    } else {
+      state.streaming = null;
+      state.streamingTurnId = null;
+      state.streamingTools.clear();
+    }
     setEmptyState();
   }
 
@@ -178,6 +206,7 @@ function createHistoryController(runtime: HistoryRuntime) {
       && page.sessionId !== state.messageSessionId;
     const historyShrank = Number(page.total) < state.messageTotal;
     if (reset || sessionChanged || historyShrank) state.messageCache.clear();
+    displayedRevision = page.revision;
     state.messageSessionId = page.sessionId || "";
     state.messageTotal = Math.max(0, Number(page.total) || 0);
     const pageStart = Number(page.start);
@@ -194,12 +223,14 @@ function createHistoryController(runtime: HistoryRuntime) {
       if (!message || typeof message.id !== "string") continue;
       state.messageCache.set(message.id, message);
     }
-    const positions = Array.from(state.messageCache.values())
-      .map((message) => Number(message.position))
-      .filter(Number.isFinite);
-    state.earliestMessagePosition = positions.length
-      ? Math.min(...positions)
-      : Math.max(0, Number(page.start) || 0);
+    let earliest = Infinity;
+    for (const message of state.messageCache.values()) {
+      const position = Number(message.position);
+      if (Number.isFinite(position)) earliest = Math.min(earliest, position);
+    }
+    state.earliestMessagePosition = Number.isFinite(earliest)
+      ? earliest
+      : Math.max(0, pageStart || 0);
   }
 
   async function renderMessages(options?: {
@@ -214,11 +245,35 @@ function createHistoryController(runtime: HistoryRuntime) {
     const anchor = preservePosition ? captureMessageAnchor() : null;
     const data = (await api("messages", { query: { limit: "60" } })) as BrowserHistoryResponse;
     if (current !== generation || request !== latest || !belongsToChat(data)) return;
-    mergeMessagePage(data, resetHistory);
+    const revisionChanged = Boolean(displayedRevision && displayedRevision !== data.page?.revision);
+    const pages = [data];
+    // Replace the range the reader was browsing as a unit after a same-session rewrite.
+    if (revisionChanged && !resetHistory && preservePosition && data.page?.revision) {
+      let before = data.page.start ?? 0;
+      const target = state.earliestMessagePosition;
+      while (before > target) {
+        const older = await api("messages", {
+          query: { before: String(before), limit: String(Math.min(100, before - target)) },
+        }) as BrowserHistoryResponse;
+        if (current !== generation || request !== latest || !belongsToChat(older)) return;
+        if (
+          older.page?.revision !== data.page.revision || older.page.end !== before
+          || typeof older.page.start !== "number" || older.page.start >= before
+        ) {
+          // A writer advanced again. Publish only the coherent latest page already received.
+          pages.length = 1;
+          break;
+        }
+        pages.push(older);
+        before = older.page.start;
+      }
+    }
+    const combined = pages.length === 1 ? data : {
+      page: { ...data.page, start: pages[pages.length - 1].page?.start },
+      messages: pages.reverse().flatMap(page => page.messages || []),
+    };
+    mergeMessagePage(combined, resetHistory || revisionChanged);
     rebuildMessageTimeline();
-    state.streaming = null;
-    state.streamingTurnId = null;
-    state.streamingTools.clear();
     if (anchor) {
       restoreMessageAnchor(anchor);
     } else {
@@ -238,11 +293,25 @@ function createHistoryController(runtime: HistoryRuntime) {
     elements.jumpEarlier.disabled = true;
     const anchor = captureMessageAnchor();
     try {
-      const data = (await api("messages", {
-        query: { limit: "60", before: String(state.earliestMessagePosition) },
-      })) as BrowserHistoryResponse;
-      if (current !== generation || !belongsToChat(data)) return false;
-      mergeMessagePage(data, false);
+      let older: BrowserHistoryResponse | undefined;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const revision = displayedRevision;
+        const before = state.earliestMessagePosition;
+        if (before <= 0) return false;
+        const data = await api("messages", {
+          query: { limit: "60", before: String(before) },
+        }) as BrowserHistoryResponse;
+        if (current !== generation || !belongsToChat(data) || displayedRevision !== revision)
+          return false;
+        if (!revision || data.page?.revision === revision) {
+          older = data;
+          break;
+        }
+        await renderMessages();
+        if (current !== generation) return false;
+      }
+      if (!older) return false;
+      mergeMessagePage(older, false);
       rebuildMessageTimeline();
       if (options?.revealStart) {
         elements.messageScroll.scrollTop = 0;

@@ -4,6 +4,7 @@ import {
   findMcpPromptCommand,
   mcpPromptCommandName,
   parseMcpPromptArguments,
+  webMcpPromptCommands,
 } from "./McpPromptCommands.js";
 
 const descriptors = [
@@ -21,6 +22,21 @@ const descriptors = [
 ];
 
 describe("McpPromptCommands", () => {
+  it("keeps conflicting, malformed and sensitive entries out of browser suggestions", () => {
+    const [item] = descriptors;
+    const duplicate = [item, item];
+    expect(findMcpPromptCommand("mcp__docs__search", duplicate)).toBeUndefined();
+    expect(webMcpPromptCommands(duplicate, [])).toEqual([]);
+    expect(webMcpPromptCommands(descriptors, ["/mcp__docs__search"])).toEqual([]);
+    expect(webMcpPromptCommands([{ ...item, serverName: "bad name" }], [])).toEqual([]);
+    const entries = webMcpPromptCommands(
+      [{ ...item, prompt: { ...item.prompt, description: "password=SECRET_VALUE" } }],
+      [],
+    );
+    expect(entries[0].argumentHint).toBe("<query> [limit]");
+    expect(entries[0].description).not.toContain("SECRET_VALUE");
+  });
+
   it("builds and resolves stable command tokens", () => {
     expect(mcpPromptCommandName("docs", "search")).toBe("mcp__docs__search");
     expect(findMcpPromptCommand("mcp__docs__search", descriptors)).toBe(

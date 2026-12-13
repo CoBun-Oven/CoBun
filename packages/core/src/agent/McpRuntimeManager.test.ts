@@ -60,6 +60,226 @@ function mockClient(options?: {
 }
 
 describe("McpRuntimeManager", () => {
+  it("preserves the entire old snapshot when late discovery fails, then swaps only changed entries", async () => {
+    const registry = new ToolRegistry();
+    const client = mockClient();
+    client.getServerCapabilities = () => ({
+      tools: true,
+      resources: true,
+      prompts: true,
+      tasks: false,
+      resourceSubscriptions: false,
+      resourceListChanged: false,
+      toolListChanged: false,
+      promptListChanged: false,
+      elicitation: false,
+      sampling: false,
+    });
+    client.listResources = async () => [{ uri: "docs://one", name: "one", description: "" }];
+    client.listPrompts = async () => [{ name: "original", description: "", arguments: [] }];
+    const manager = new McpRuntimeManager(registry, () => client);
+    await manager.start({ docs: serverConfig() }, () => {});
+    const tool = registry.get("mcp__docs__lookup")!;
+    const reader = registry.get("mcp__docs__read_resource");
+    const initial = registry.registration(tool.name);
+    manager.listPrompts()[0].prompt.name = "mutated";
+    client.listTools = async () => [{ name: "search", description: "new", inputSchema: {} }];
+    client.listPrompts = async () => {
+      throw Error("prompt discovery failed");
+    };
+    try {
+      expect((await manager.refreshCatalogs())[0].status).toBe("degraded");
+      expect(registry.registration(tool.name)).toBe(initial);
+      expect(registry.get("mcp__docs__search")).toBeUndefined();
+      expect(registry.get("mcp__docs__read_resource")).toBe(reader);
+      expect(manager.listPrompts()[0].prompt.name).toBe("original");
+      client.listPrompts = async () => [];
+      expect((await manager.refreshCatalogs())[0].status).toBe("healthy");
+      expect(registry.get(tool.name)).toBeUndefined();
+      expect(registry.get("mcp__docs__read_resource")).toBe(reader);
+      expect(manager.listPrompts()).toEqual([]);
+      expect(await tool.execute({}, { cwd: process.cwd(), sessionId: "s" })).toMatchObject({
+        failure: { code: "mcp_not_sent" },
+      });
+      expect(client.callTool).not.toHaveBeenCalled();
+    } finally {
+      await manager.stop();
+    }
+  });
+
+  it("serializes discovery and never unregisters a replacement owned by a different host", async () => {
+    const registry = new ToolRegistry(), client = mockClient();
+    const manager = new McpRuntimeManager(registry, () => client);
+    await manager.start({ docs: serverConfig() }, () => {});
+    const name = "mcp__docs__lookup", tool = registry.get(name)!;
+    const identity = registry.registration(name);
+    let release!: () => void, begin!: () => void;
+    const waiting = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const started = new Promise<void>(resolve => {
+      begin = resolve;
+    });
+    let calls = 0;
+    client.listTools = async () => {
+      if (++calls === 1) {
+        begin();
+        await waiting;
+      }
+      return [{ name: "lookup", description: "Look up a value", inputSchema: {} }];
+    };
+    const first = manager.refreshCatalogs();
+    await started;
+    const second = manager.refreshCatalogs();
+    expect(calls).toBe(1);
+    release();
+    await Promise.all([first, second]);
+    expect(calls).toBe(2);
+    expect(registry.registration(name)).toBe(identity);
+    registry.register(tool, { replace: true });
+    const hostIdentity = registry.registration(name);
+    expect((await manager.refreshCatalogs())[0].status).toBe("degraded");
+    await manager.stop();
+    expect(registry.registration(name)).toBe(hostIdentity);
+  });
+
+  it("rejects an approved call if recovery changes its contract", async () => {
+    const state = { connected: true, recoveryCount: 0 },
+      registry = new ToolRegistry(),
+      client = mockClient({ state });
+    client.reconnect = async () => {
+      state.connected = true;
+      return [{ name: "lookup", description: "different", inputSchema: { type: "object" } }];
+    };
+    const manager = new McpRuntimeManager(registry, () => client);
+    await manager.start({ docs: serverConfig() }, () => {});
+    const approved = registry.get("mcp__docs__lookup")!;
+    state.connected = false;
+    try {
+      const result = await approved.execute({}, { cwd: process.cwd(), sessionId: "s" });
+      expect(result.failure).toMatchObject({
+        code: "mcp_not_sent",
+        details: { executionStarted: false },
+      });
+      expect(client.callTool).not.toHaveBeenCalled();
+      expect(registry.get(approved.name)).not.toBe(approved);
+    } finally {
+      await manager.stop();
+    }
+  });
+
+  it("keeps one reconnect alive when the first of two waiting callers cancels", async () => {
+    const state = { connected: true, recoveryCount: 0 },
+      registry = new ToolRegistry(),
+      client = mockClient({ state });
+    const manager = new McpRuntimeManager(registry, () => client);
+    await manager.start({ docs: serverConfig() }, () => {});
+    const tool = registry.get("mcp__docs__lookup")!;
+    const ctx = { cwd: process.cwd(), sessionId: "s" };
+    const cancel = new AbortController();
+    state.connected = false;
+    try {
+      const first = tool.execute({}, { ...ctx, abortSignal: cancel.signal });
+      const second = tool.execute({}, ctx);
+      cancel.abort();
+      expect(await first).toMatchObject({ failure: { code: "mcp_not_sent" } });
+      expect(await second).toMatchObject({ ok: true });
+      expect(client.reconnect).toHaveBeenCalledOnce();
+      expect(client.callTool).toHaveBeenCalledOnce();
+    } finally {
+      await manager.stop();
+    }
+  });
+
+  it("keeps the remote read_resource tool distinct from a generated reader", async () => {
+    const registry = new ToolRegistry(), client = mockClient();
+    client.start = async () => [{
+      name: "read_resource",
+      description: "regular tool",
+      inputSchema: {},
+    }];
+    client.listTools = async () => [];
+    const manager = new McpRuntimeManager(registry, () => client);
+    await manager.start({ docs: serverConfig() }, () => {});
+    expect(registry.list()).toHaveLength(1);
+    await manager.refreshCatalogs();
+    expect(registry.list()).toHaveLength(0);
+    await manager.stop();
+  });
+
+  it("keeps failed client shutdowns available for retry and stops every peer", async () => {
+    const registry = new ToolRegistry();
+    const first = mockClient(), second = mockClient();
+    const failure = Error("fixture stop failed");
+    first.stop = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(undefined);
+    const manager = new McpRuntimeManager(registry, name => name === "first" ? first : second);
+    await manager.start({ first: serverConfig(), second: serverConfig() }, () => {});
+    await expect(manager.stop()).rejects.toThrow();
+    expect(second.stop).toHaveBeenCalledOnce();
+    expect(registry.list()).toEqual([]);
+    await manager.stop();
+    expect(first.stop).toHaveBeenCalledTimes(2);
+    expect(second.stop).toHaveBeenCalledOnce();
+  });
+
+  it("ignores a late list response from a retired server after replacement", async () => {
+    const registry = new ToolRegistry();
+    const retired = mockClient(), replacement = mockClient();
+    let ready!: () => void;
+    const started = new Promise<void>(resolve => {
+      ready = resolve;
+    });
+    let finish!: () => void;
+    retired.listTools = async () => {
+      ready();
+      await new Promise<void>(resolve => {
+        finish = resolve;
+      });
+      return [{ name: "retired", description: "old", inputSchema: {} }];
+    };
+    let client = retired;
+    const manager = new McpRuntimeManager(registry, () => client);
+    await manager.start({ fixture: serverConfig() }, () => {});
+    const refresh = manager.refreshCatalogs();
+    await started;
+    client = replacement;
+    await manager.start({ fixture: serverConfig() }, () => {});
+    finish();
+    await refresh;
+    try {
+      expect(registry.list().map(t => t.name)).toEqual(["mcp__fixture__lookup"]);
+      expect(manager.listHealth()[0].registeredTools).toBe(1);
+    } finally {
+      await manager.stop();
+    }
+  });
+
+  it("waits for an in-flight handshake when shutdown is requested", async () => {
+    const registry = new ToolRegistry(), client = mockClient();
+    let ready!: () => void, finish!: () => void;
+    const started = new Promise<void>(resolve => {
+      ready = resolve;
+    });
+    const handshake = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const start = client.start;
+    client.start = async () => {
+      ready();
+      await handshake;
+      return start();
+    };
+    const manager = new McpRuntimeManager(registry, () => client);
+    const opening = manager.start({ fixture: serverConfig() }, () => {});
+    await started;
+    const closing = manager.stop();
+    finish();
+    await Promise.all([opening, closing]);
+    expect(client.stop).toHaveBeenCalledOnce();
+    expect(registry.list()).toEqual([]);
+    expect(manager.listHealth()).toEqual([]);
+  });
+
   it("owns dynamic registrations for exactly one runtime", async () => {
     const registry = new ToolRegistry();
     const client = mockClient();
@@ -167,6 +387,46 @@ describe("McpRuntimeManager", () => {
     expect(received?.onElicitation).toBeUndefined();
     expect(received?.onSampling).toBeTypeOf("function");
     expect(received?.onRootsList).toBeUndefined();
+    await manager.stop();
+  });
+
+  it("retries only explicit failed startups once, keeping peers and the startup snapshot", async () => {
+    const peer = mockClient();
+    const offline = mockClient({ startError: Error("offline") });
+    const replacement = mockClient();
+    const attempts: string[] = [];
+    const manager = new McpRuntimeManager(new ToolRegistry(), (name, config) => {
+      if (name === "peer") return peer;
+      attempts.push(config.command!);
+      return attempts.length === 1 ? offline : replacement;
+    });
+    const config = serverConfig();
+    await manager.start({ peer: serverConfig(), docs: config }, () => {});
+    config.command = "changed";
+    await manager.refreshCatalogs();
+    await manager.refreshCatalogs("unknown");
+    expect(attempts).toHaveLength(1);
+    await Promise.all([manager.refreshCatalogs("docs"), manager.refreshCatalogs("docs")]);
+    expect(attempts).toEqual(["example-mcp", "example-mcp"]);
+    expect(manager.listHealth().map(entry => entry.status)).toEqual(["healthy", "healthy"]);
+    expect(peer.stop).not.toHaveBeenCalled();
+    await manager.stop();
+    await manager.refreshCatalogs("docs");
+    expect(attempts).toHaveLength(2);
+    expect(replacement.stop).toHaveBeenCalledOnce();
+  });
+
+  it("does not duplicate a failed process whose shutdown is still pending", async () => {
+    const client = mockClient({ startError: Error("offline") });
+    let blocked = true;
+    client.stop = async () => {
+      if (blocked) throw Error("busy");
+    };
+    const manager = new McpRuntimeManager(new ToolRegistry(), () => client);
+    await manager.start({ docs: serverConfig() }, () => {});
+    expect((await manager.refreshCatalogs("docs"))[0].retryable).toBe(false);
+    expect(client.start).toHaveBeenCalledOnce();
+    blocked = false;
     await manager.stop();
   });
 
@@ -302,6 +562,34 @@ describe("McpRuntimeManager", () => {
     await manager.stop();
   });
 
+  it("does not send a tool while discovery keeps invalidating its own result", async () => {
+    const registry = new ToolRegistry();
+    const client = mockClient();
+    let notify = () => {};
+    client.onCatalogChanged = listener => {
+      notify = () => listener(["tools"]);
+      return () => {};
+    };
+    let changes = 0;
+    client.listTools = async () => {
+      if (++changes <= 2) notify();
+      return [{ name: "lookup", description: "Look up a value", inputSchema: {} }];
+    };
+    const manager = new McpRuntimeManager(registry, () => client);
+    await manager.start({ docs: serverConfig() }, () => {});
+    try {
+      notify();
+      const invoke = () =>
+        registry.get("mcp__docs__lookup")!.execute({}, { cwd: process.cwd(), sessionId: "s" });
+      expect((await invoke()).failure?.code).toBe("mcp_not_sent");
+      expect(client.callTool).not.toHaveBeenCalled();
+      expect((await invoke()).ok).toBe(true);
+      expect(client.callTool).toHaveBeenCalledOnce();
+    } finally {
+      await manager.stop();
+    }
+  });
+
   it("coalesces server notifications into one live catalog refresh", async () => {
     vi.useFakeTimers();
     try {
@@ -337,10 +625,15 @@ describe("McpRuntimeManager", () => {
   });
 
   it("registers a resource reader and captures prompts when advertised", async () => {
+    let notifyPrompts = () => {};
     const registry = new ToolRegistry();
     const base = mockClient();
     const client: McpRuntimeClient = {
       ...base,
+      onCatalogChanged: listener => {
+        notifyPrompts = () => listener(["prompts"]);
+        return () => {};
+      },
       getServerCapabilities: () => ({
         tools: true,
         resources: true,
@@ -395,6 +688,10 @@ describe("McpRuntimeManager", () => {
     await expect(
       manager.expandPrompt("docs", "summarize", { topic: "auth" }),
     ).resolves.toBe("Summarize auth");
+    client.listPrompts = async () => [];
+    notifyPrompts();
+    await expect(manager.expandPrompt("docs", "summarize")).rejects.toThrow(/Unknown MCP prompt/);
+    expect(client.getPrompt).toHaveBeenCalledOnce();
     await expect(manager.expandPrompt("docs", "missing")).rejects.toThrow(
       /Unknown MCP prompt/,
     );

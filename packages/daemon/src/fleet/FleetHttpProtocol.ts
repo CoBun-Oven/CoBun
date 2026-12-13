@@ -1,9 +1,12 @@
 import { z } from "zod";
 import {
   FleetJobIdSchema,
+  FleetCompletionSchema,
   FleetJobRecordSchema,
+  FleetJobStatusSchema,
   FleetJobSubmitSchema,
-  FleetPatchSchema,
+  FleetLeaseIdSchema,
+  FleetLeasedJobSchema,
   FleetSignedEnvelopeSchema,
   FleetWorkerIdSchema,
 } from "./FleetProtocol.js";
@@ -11,6 +14,7 @@ import {
 export const FLEET_HTTP_PROTOCOL_VERSION = 1 as const;
 export const MAX_FLEET_HTTP_BODY_BYTES = 1 * 1024 * 1024;
 export const MAX_FLEET_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024;
+export const MAX_FLEET_CURSOR_LENGTH = 160;
 
 export const FleetHttpScopeSchema = z.enum([
   "read",
@@ -40,7 +44,7 @@ export type FleetClaimRequest = z.infer<typeof FleetClaimRequestSchema>;
 export const FleetLeaseRequestSchema = z
   .object({
     workerId: FleetWorkerIdSchema,
-    leaseId: z.string().regex(/^lease_[a-f0-9]{32}$/),
+    leaseId: FleetLeaseIdSchema,
   })
   .strict();
 export type FleetLeaseRequest = z.infer<typeof FleetLeaseRequestSchema>;
@@ -48,18 +52,8 @@ export type FleetLeaseRequest = z.infer<typeof FleetLeaseRequestSchema>;
 export const FleetCompletionRequestSchema = z
   .object({
     workerId: FleetWorkerIdSchema,
-    leaseId: z.string().regex(/^lease_[a-f0-9]{32}$/),
-    completion: z
-      .object({
-        state: z.enum(["succeeded", "failed"]),
-        resultDigest: z
-          .string()
-          .regex(/^[a-f0-9]{64}$/)
-          .optional(),
-        patch: FleetPatchSchema.optional(),
-        error: z.string().max(4_000).optional(),
-      })
-      .strict(),
+    leaseId: FleetLeaseIdSchema,
+    completion: FleetCompletionSchema,
   })
   .strict();
 export type FleetCompletionRequest = z.infer<
@@ -73,6 +67,11 @@ export type FleetSignedSubmitRequest = z.infer<
 
 export const FleetJobListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).prefault(100),
+});
+export const FleetJobCursorSchema = z.string().min(1).max(MAX_FLEET_CURSOR_LENGTH)
+  .regex(/^[a-zA-Z0-9_-]+$/);
+export const FleetJobPageQuerySchema = FleetJobListQuerySchema.extend({
+  cursor: FleetJobCursorSchema.optional(),
 });
 
 export const FleetHttpErrorSchema = z
@@ -111,11 +110,28 @@ export const FleetJobListResponseSchema = z
   .object({
     schemaVersion: z.literal(FLEET_HTTP_PROTOCOL_VERSION),
     ok: z.literal(true),
-    jobs: z.array(FleetJobRecordSchema).max(500),
+    jobs: z.array(FleetJobStatusSchema).max(500),
   })
   .strict();
+export const FleetJobPageResponseSchema = FleetJobListResponseSchema.extend({
+  nextCursor: FleetJobCursorSchema.optional(),
+}).refine(page => !page.nextCursor || page.jobs.length > 0, {
+  path: ["nextCursor"],
+  message: "A Fleet page must contain a job before it can continue.",
+});
 
-export const FleetClaimResponseSchema = FleetJobResponseSchema;
+export const FleetClaimResponseSchema = FleetJobResponseSchema.extend({
+  job: FleetLeasedJobSchema,
+});
+export const FleetCompletionResponseSchema = FleetJobResponseSchema.extend({
+  job: FleetJobRecordSchema.extend({
+    state: z.enum(["succeeded", "failed"]),
+    lease: z.undefined().optional(),
+  }),
+});
+export const FleetJobStatusResponseSchema = FleetJobResponseSchema.extend({
+  job: FleetJobStatusSchema,
+});
 
 export function assertFleetJobId(
   value: string,

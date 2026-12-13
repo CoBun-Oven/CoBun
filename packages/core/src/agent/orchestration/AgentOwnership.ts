@@ -1,3 +1,5 @@
+import path from "node:path";
+import { resolveSafePath } from "@cobun-oven/shared";
 import { z } from "zod";
 
 const RawAgentOwnershipScopeSchema = z
@@ -42,16 +44,33 @@ export function agentOwnershipScopesOverlap(
   left: string,
   right: string,
 ): boolean {
-  const normalizedLeft = normalizeAgentOwnershipScope(left);
-  const normalizedRight = normalizeAgentOwnershipScope(right);
-  if (normalizedLeft === "*" || normalizedRight === "*") return true;
-  const comparableLeft = comparableScope(normalizedLeft);
-  const comparableRight = comparableScope(normalizedRight);
-  return (
-    comparableLeft === comparableRight
-    || comparableLeft.startsWith(`${comparableRight}/`)
-    || comparableRight.startsWith(`${comparableLeft}/`)
+  return ownershipKeysOverlap(
+    ownershipKeys([normalizeAgentOwnershipScope(left)]),
+    ownershipKeys([normalizeAgentOwnershipScope(right)]),
   );
+}
+
+/** Compile validated scopes once. A trailing slash separates siblings from descendants. */
+export function ownershipKeys(scopes: readonly string[]): string[] {
+  if (scopes.includes("*")) return [""];
+  return scopes.map(scope => {
+    const key = process.platform === "darwin"
+      ? scope.normalize("NFC").toLowerCase()
+      : comparableScope(scope);
+    return key + "/";
+  }).sort();
+}
+
+/** Sorted prefix comparison checks two ownership sets in linear time. */
+export function ownershipKeysOverlap(left: readonly string[], right: readonly string[]): boolean {
+  let i = 0, j = 0;
+  while (i < left.length && j < right.length) {
+    const a = left[i], b = right[j];
+    if (a.startsWith(b) || b.startsWith(a)) return true;
+    if (a < b) i++;
+    else j++;
+  }
+  return false;
 }
 
 /** Whether a workspace-relative file is owned by one validated scope. */
@@ -60,6 +79,7 @@ export function agentOwnershipScopeContains(
   filePath: string,
 ): boolean {
   const normalizedScope = normalizeAgentOwnershipScope(scope);
+  if (filePath !== filePath.trim()) return false;
   const normalizedFile = normalizeUnchecked(filePath);
   if (!normalizedFile || normalizedFile === "*") return false;
   if (normalizedScope === "*") return true;
@@ -90,4 +110,26 @@ function normalizeUnchecked(scope: string): string | undefined {
 
 function comparableScope(scope: string): string {
   return process.platform === "win32" ? scope.toLowerCase() : scope;
+}
+
+/** Verify both the requested name and its destination, including links below a scoped folder. */
+export function ownsEditTargets(
+  cwd: string,
+  scopes: readonly string[],
+  targets: string[],
+): boolean {
+  if (!targets.length || !scopes.length) return false;
+  try {
+    const root = resolveSafePath(cwd, ".", "physical");
+    return targets.every(target => {
+      if (path.sep === "/" && target.includes("\\")) return false;
+      const logical = path.relative(cwd, resolveSafePath(cwd, target));
+      const physical = path.relative(root, resolveSafePath(cwd, target, "physical"));
+      return [logical, physical].every(file =>
+        scopes.some(scope => agentOwnershipScopeContains(scope, file))
+      );
+    });
+  } catch {
+    return false;
+  }
 }

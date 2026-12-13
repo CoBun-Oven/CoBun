@@ -1,23 +1,27 @@
+import { AnthropicCompatibleProvider } from "../anthropic-compatible/AnthropicCompatibleProvider.js";
+import { OpenAICompatibleProvider } from "../openai-compatible/OpenAICompatibleProvider.js";
+import { canonicalizeModelChatInput, validateDeepSeekUserId } from "../request/CanonicalRequest.js";
+import { modelOverride } from "../request/ModelCapabilities.js";
+import { resolveCredential } from "../transport/ProviderCredentials.js";
+import { normalizeProviderFetchError, isProviderError } from "../transport/ProviderErrors.js";
+import {
+  type ModelCapabilities,
+  type ModelChatInput,
+  type ModelEvent,
+  type ModelProvider,
+  type ModelEmbeddingOptions,
+  type ProviderApiFormat,
+  type ProviderRuntimeOptions,
+  type CoBunContentBlock,
+} from "../types.js";
 import { DeepSeekImageFiles } from "./DeepSeekImageFiles.js";
 import { estimateDeepSeekImageTokens } from "./DeepSeekImageTokens.js";
-import { canonicalizeModelChatInput, validateDeepSeekUserId } from "../request/CanonicalRequest.js";
 import {
   applyDeepSeekSamplingPolicy,
   validateDeepSeekChatToolChoice,
   validateDeepSeekToolHistory,
   validateDeepSeekV4RequestInput,
 } from "./DeepSeekRequestPolicy.js";
-import type {
-  ModelCapabilities,
-  ModelChatInput,
-  ModelEvent,
-  ModelProvider,
-  ProviderApiFormat,
-  ProviderRuntimeOptions,
-  CoBunContentBlock,
-} from "../types.js";
-import { AnthropicCompatibleProvider } from "../anthropic-compatible/AnthropicCompatibleProvider.js";
-import { OpenAICompatibleProvider } from "../openai-compatible/OpenAICompatibleProvider.js";
 import {
   DEEPSEEK_V4_CONTEXT_TOKENS,
   DEEPSEEK_V4_EFFECTIVE_CONTEXT_PERCENT,
@@ -32,8 +36,6 @@ import {
  * the generic OpenAI or Anthropic product lines.
  */
 export class DeepSeekProvider implements ModelProvider {
-  private static readonly RESPONSES_UNAVAILABLE_TTL_MS = 30_000;
-
   public readonly id: string;
   public readonly type = "deepseek" as const;
   public readonly capabilities: ModelCapabilities = {
@@ -56,7 +58,6 @@ export class DeepSeekProvider implements ModelProvider {
   private readonly responsesTransport: OpenAICompatibleProvider;
   private readonly anthropicTransport: AnthropicCompatibleProvider;
   private readonly configuredFormat: ProviderApiFormat;
-  private responsesUnavailableUntil = 0;
 
   constructor(
     private readonly apiKey?: string,
@@ -76,14 +77,17 @@ export class DeepSeekProvider implements ModelProvider {
     });
     this.responsesTransport = new OpenAICompatibleProvider(apiKey, baseUrl, {
       ...common,
-      deepSeekApiFormat: "responses",
+      // The OpenAI adapter owns the gateway circuit and a single deadline for both routes.
+      deepSeekApiFormat: this.configuredFormat === "auto" && !isOfficialDeepSeekApi(baseUrl)
+        ? "auto"
+        : "responses",
     });
     this.anthropicTransport = new AnthropicCompatibleProvider(
       apiKey,
       this.resolveAnthropicBaseUrl(baseUrl),
       {
         ...common,
-        apiKeyEnv: options.apiKeyEnv || "DEEPSEEK_API_KEY",
+
         anthropicDialect: "deepseek",
       },
     );
@@ -104,7 +108,11 @@ export class DeepSeekProvider implements ModelProvider {
 
   public getModelCapabilities(model: string): ModelCapabilities {
     const profile = getDeepSeekV4ModelProfile(model);
-    if (!profile || profile.legacyAlias || !profile.officialRequestModel) {
+    if (
+      !profile
+      || (isOfficialDeepSeekApi(this.baseUrl)
+        && (profile.legacyAlias || !profile.officialRequestModel))
+    ) {
       return {
         ...this.capabilities,
         toolCalls: false,
@@ -120,12 +128,15 @@ export class DeepSeekProvider implements ModelProvider {
       maxImageBytes: profile.vision ? 10 * 1024 * 1024 : undefined,
       modelVersion: profile.modelVersion,
       reasoningEfforts: [...profile.reasoningEfforts],
+      ...this.options.capabilities,
+      ...modelOverride(model, this.options.modelCapabilities),
     };
   }
 
   public chat(input: ModelChatInput): AsyncIterable<ModelEvent> {
     if (
       this.options.deepSeekFiles
+      && this.getModelCapabilities(input.model).vision
       && isOfficialDeepSeekApi(this.baseUrl)
       && getDeepSeekV4ModelProfile(input.model)?.vision
       && getDeepSeekV4ModelProfile(input.model)?.officialRequestModel
@@ -169,9 +180,7 @@ export class DeepSeekProvider implements ModelProvider {
         ? AbortSignal.any([input.abortSignal, deadline])
         : deadline,
     };
-    const key = this.options.apiKeyResolver?.()
-      || this.apiKey
-      || process.env[this.options.apiKeyEnv ?? "DEEPSEEK_API_KEY"];
+    const key = resolveCredential(this.baseUrl, this.options, this.apiKey);
     let prepared = input;
     try {
       if (key) prepared = await this.imageFiles.prepare(input, key);
@@ -181,14 +190,14 @@ export class DeepSeekProvider implements ModelProvider {
     if (input.abortSignal?.aborted) {
       yield {
         type: "error",
-        error: new Error("DeepSeek image request cancelled."),
+        error: normalizeProviderFetchError(input.abortSignal.reason, [key], true),
       };
       return;
     }
     let observed = false;
     for await (const event of this.dispatch(prepared)) {
       if (
-        event.type === "text_delta"
+        event.type === "response_metadata" || event.type === "text_delta"
         || event.type === "thinking_delta"
         || event.type === "tool_call"
         || event.type === "usage"
@@ -196,6 +205,8 @@ export class DeepSeekProvider implements ModelProvider {
         observed = true;
       if (
         event.type === "error"
+        && isProviderError(event.error) && event.error.code === "INVALID_REQUEST"
+        && [400, 404, 410, 422].includes(event.error.status ?? 0)
         && prepared !== input
         && !observed
         && !input.abortSignal?.aborted
@@ -218,16 +229,14 @@ export class DeepSeekProvider implements ModelProvider {
     }
     if (format === "responses") {
       // The official Chat Completions endpoint cannot enforce JSON Schema.
-      return this.configuredFormat === "auto" && !isOfficialDeepSeekApi(this.baseUrl)
-        ? this.chatWithResponsesFallback(input)
-        : this.responsesTransport.chat(input);
+      return this.responsesTransport.chat(input);
     }
     return this.chatTransport.chat(input);
   }
 
   public embed(
     texts: string[],
-    options?: { model?: string },
+    options?: ModelEmbeddingOptions,
   ): Promise<number[][]> {
     return this.chatTransport.embed(texts, options);
   }
@@ -250,49 +259,12 @@ export class DeepSeekProvider implements ModelProvider {
   ): Exclude<ProviderApiFormat, "auto"> {
     if (this.configuredFormat !== "auto") return this.configuredFormat;
 
-    if (this.responsesUnavailableUntil > Date.now()) {
-      return "chat-completions";
-    }
-
     // Chat is the conservative continuity default. Responses is selected when
     // the caller asks for schema-constrained output, where its native format
     // contract is materially stronger. Anthropic remains an explicit ecosystem
     // compatibility choice so model mapping can never surprise the user.
     if (input.responseJsonSchema) return "responses";
     return "chat-completions";
-  }
-
-  /**
-   * Responses is the preferred structured-output lane, but not every
-   * DeepSeek-compatible gateway exposes it. Retry through Chat Completions
-   * only when the endpoint is explicitly unavailable and no model output has
-   * been observed; then suppress repeated route probes for a short window.
-   */
-  private async *chatWithResponsesFallback(
-    input: ModelChatInput,
-  ): AsyncIterable<ModelEvent> {
-    let outputObserved = false;
-    for await (const event of this.responsesTransport.chat(input)) {
-      if (
-        event.type === "text_delta"
-        || event.type === "thinking_delta"
-        || event.type === "tool_call"
-        || event.type === "usage"
-      ) {
-        outputObserved = true;
-      }
-      if (
-        event.type === "error"
-        && !outputObserved
-        && !input.abortSignal?.aborted
-        && isResponsesUnavailableError(event.error)
-      ) {
-        this.responsesUnavailableUntil = Date.now() + DeepSeekProvider.RESPONSES_UNAVAILABLE_TTL_MS;
-        yield* this.chatTransport.chat(input);
-        return;
-      }
-      yield event;
-    }
   }
 
   private resolveAnthropicBaseUrl(baseUrl: string): string {
@@ -303,17 +275,4 @@ export class DeepSeekProvider implements ModelProvider {
       : trimmed;
     return `${normalized}/anthropic`;
   }
-}
-
-function isResponsesUnavailableError(error: unknown): boolean {
-  if (
-    error instanceof Error
-    && error.name === "DeepSeekResponsesUnavailableError"
-  ) {
-    return true;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return /DeepSeek Responses API is unavailable \(HTTP (?:400|404|405|501)\)/i.test(
-    message,
-  );
 }

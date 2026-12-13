@@ -244,16 +244,14 @@ describe("AgentLoop Hooks System", () => {
       },
       { ...dummyInteraction, showText: (text: string) => output.push(text) },
     );
-    const controller = new AbortController();
-    controller.abort();
-    (loop as any).abortController = controller;
-
-    await expect(
-      (loop as any).runLifecycleHooks("stop", {
+    await loop["runLifecycle"].run(loop.getSessionId(), async () => {
+      loop["runLifecycle"].beginStep();
+      loop.abort();
+      await expect(loop["runLifecycleHooks"]("stop", {
         sessionId: loop.getSessionId(),
         status: "aborted",
-      }),
-    ).resolves.toEqual({ ok: true });
+      })).resolves.toEqual({ ok: true });
+    });
     expect(output.join("\n")).toContain("stop hook passed");
   });
 

@@ -2,6 +2,7 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from "cry
 import { z } from "zod";
 import { canonicalJsonStringify } from "@cobun-oven/shared";
 
+export const MAX_FLEET_ATTEMPTS = 20;
 export const FleetJobIdSchema = z.string().regex(/^job_[a-f0-9]{32}$/);
 export type FleetJobId = z.infer<typeof FleetJobIdSchema>;
 
@@ -43,6 +44,28 @@ export const FleetPatchSchema = z
   .strict();
 export type FleetPatch = z.infer<typeof FleetPatchSchema>;
 
+export const FleetLeaseIdSchema = z.string().regex(/^lease_[a-f0-9]{32}$/);
+export const FleetClaimKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
+const FleetLeaseSchema = z.object({
+  workerId: FleetWorkerIdSchema,
+  leaseId: FleetLeaseIdSchema,
+  expiresAt: z.string().datetime(),
+}).strict();
+
+export const FleetCompletionSchema = z.object({
+  state: z.enum(["succeeded", "failed"]),
+  resultDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  patch: FleetPatchSchema.optional(),
+  error: z.string().max(4_000).optional(),
+}).strict().refine(
+  completion => completion.state === "succeeded" || !completion.patch,
+  { path: ["patch"], message: "Only a successful Fleet job can publish a patch." },
+).refine(
+  completion => Buffer.byteLength(JSON.stringify(completion)) <= 1024 * 1024,
+  { message: "Fleet completion exceeds its payload limit." },
+);
+export type FleetCompletion = z.infer<typeof FleetCompletionSchema>;
+
 export const FleetJobRecordSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -51,18 +74,11 @@ export const FleetJobRecordSchema = z
     workspaceRef: z.string().regex(/^[A-Za-z0-9._:/-]{1,256}$/),
     prompt: z.string().trim().min(1).max(100_000),
     state: FleetJobStateSchema,
-    attempt: z.number().int().min(1).max(20),
-    maxAttempts: z.number().int().min(1).max(20),
+    attempt: z.number().int().min(1).max(MAX_FLEET_ATTEMPTS),
+    maxAttempts: z.number().int().min(1).max(MAX_FLEET_ATTEMPTS),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
-    lease: z
-      .object({
-        workerId: FleetWorkerIdSchema,
-        leaseId: z.string().regex(/^lease_[a-f0-9]{32}$/),
-        expiresAt: z.string().datetime(),
-      })
-      .strict()
-      .optional(),
+    lease: FleetLeaseSchema.optional(),
     patch: FleetPatchSchema.optional(),
     resultDigest: z
       .string()
@@ -72,13 +88,27 @@ export const FleetJobRecordSchema = z
   })
   .strict();
 export type FleetJobRecord = z.infer<typeof FleetJobRecordSchema>;
+export const FleetJobPositionSchema = FleetJobRecordSchema.pick({ createdAt: true, id: true });
+export type FleetJobPosition = z.infer<typeof FleetJobPositionSchema>;
+
+export const FleetLeasedJobSchema = FleetJobRecordSchema.extend({
+  state: z.literal("leased"),
+  lease: FleetLeaseSchema,
+});
+export type FleetLeasedJob = z.infer<typeof FleetLeasedJobSchema>;
+
+/** Public job status retains worker and expiry while omitting the lease capability. */
+export const FleetJobStatusSchema = FleetJobRecordSchema.extend({
+  lease: FleetLeaseSchema.omit({ leaseId: true }).strip().optional(),
+});
+export type FleetJobStatus = z.infer<typeof FleetJobStatusSchema>;
 
 export const FleetJobSubmitSchema = z
   .object({
     originId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
     workspaceRef: z.string().regex(/^[A-Za-z0-9._:/-]{1,256}$/),
     prompt: z.string().trim().min(1).max(100_000),
-    maxAttempts: z.number().int().min(1).max(20).prefault(3),
+    maxAttempts: z.number().int().min(1).max(MAX_FLEET_ATTEMPTS).prefault(3),
   })
   .strict();
 export type FleetJobSubmit = z.input<typeof FleetJobSubmitSchema>;

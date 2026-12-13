@@ -19,16 +19,15 @@ export class ProviderSseParser {
   ) {}
 
   /** Accept decoded bytes, including comments and CRLF boundaries split across reads. */
-  feed(chunk: string): ProviderSseFrame[] {
+  *feed(chunk: string): Generator<ProviderSseFrame> {
+    const available = this.maxTotalChars - this.totalChars;
+    const overflow = chunk.length > available;
+    if (overflow) chunk = chunk.slice(0, available);
     this.totalChars += chunk.length;
-    if (this.totalChars > this.maxTotalChars) {
-      throw new Error("Provider SSE exceeded the safe total response limit.");
-    }
     if (this.atStart && chunk.length > 0) {
       this.atStart = false;
       if (chunk.charCodeAt(0) === 0xfeff) chunk = chunk.slice(1);
     }
-    const frames: ProviderSseFrame[] = [];
     let start = 0;
     for (let index = 0; index < chunk.length; index++) {
       const character = chunk[index];
@@ -41,12 +40,13 @@ export class ProviderSseParser {
       }
       if (character !== "\n" && character !== "\r") continue;
       this.appendLine(chunk.slice(start, index));
-      this.consumeLine(frames);
+      const frame = this.consumeLine();
       this.skipLf = character === "\r";
       start = index + 1;
+      if (frame) yield frame;
     }
     this.appendLine(chunk.slice(start));
-    return frames;
+    if (overflow) throw new Error("Provider SSE exceeded the safe total response limit.");
   }
 
   private appendLine(value: string): void {
@@ -59,20 +59,20 @@ export class ProviderSseParser {
     this.line += value;
   }
 
-  private consumeLine(frames: ProviderSseFrame[]): void {
+  private consumeLine(): ProviderSseFrame | undefined {
     const line = this.line;
     this.line = "";
     if (line === "") {
-      if (this.data.length > 0) {
-        frames.push({
+      const frame = this.data.length
+        ? {
           data: this.data.join("\n"),
           ...(this.event ? { event: this.event } : {}),
-        });
-      }
+        }
+        : undefined;
       this.data = [];
       this.event = "";
       this.frameChars = 0;
-      return;
+      return frame;
     }
     this.frameChars += line.length + 1;
     if (this.frameChars > this.maxFrameChars) {

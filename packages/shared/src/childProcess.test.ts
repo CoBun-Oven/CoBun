@@ -64,6 +64,7 @@ describe("sanitized child process environment", () => {
       PATH: "C:\\tools",
       DEEPSEEK_API_KEY: "private-key",
       COBUN_PROVIDER_API_KEY: "provider-key",
+      cobun_managed_execution: "internal",
     };
     const environment = buildInheritedChildEnvironment({ source });
 
@@ -73,6 +74,7 @@ describe("sanitized child process environment", () => {
       COBUN_PROVIDER_API_KEY: "provider-key",
       COBUN_CHILD_PROCESS: "1",
     });
+    expect(environment).not.toHaveProperty("cobun_managed_execution");
     expect(environment).not.toBe(source);
   });
 });

@@ -71,6 +71,8 @@ const ModelCapabilitiesConfigSchema = z.object({
     .optional(),
   promptCaching: z.boolean().optional(),
   maxContextTokens: z.number().int().positive().max(10_000_000).optional(),
+  maxInputTokens: z.number().int().positive().max(10_000_000).optional(),
+  webSearch: z.boolean().optional(),
   maxOutputTokens: z.number().int().positive().max(10_000_000).optional(),
   kind: ModelKindSchema.optional(),
   inputModalities: z.array(z.string().min(1).max(64)).max(16).optional(),
@@ -80,8 +82,8 @@ const ModelCapabilitiesConfigSchema = z.object({
     .max(4)
     .optional(),
   reasoningEfforts: z
-    .array(z.enum(["low", "medium", "high", "xhigh", "max"]))
-    .max(5)
+    .array(z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]))
+    .max(7)
     .optional(),
   parallelToolCalls: z.boolean().optional(),
   modelVersion: z.string().min(1).max(256).optional(),
@@ -109,6 +111,7 @@ const ExtraBodySchema = z
   });
 
 export const ProviderConfigSchema = z.object({
+  oauth: z.enum(["chatgpt", "minimax-cn", "minimax", "huggingface", "openrouter"]).optional(),
   type: z.enum([
     "openai",
     "anthropic",
@@ -128,6 +131,7 @@ export const ProviderConfigSchema = z.object({
     .optional(),
   headers: HttpHeadersSchema.optional(),
   models: z.array(z.string().min(1).max(1024)).max(1000).optional(),
+  modelSource: z.literal("manual").optional(),
   requestTimeoutMs: z.number().int().min(1000).max(600000).optional(),
   streamTimeoutMs: z.number().int().min(1000).max(600000).optional(),
   totalTimeoutMs: z.number().int().min(1000).max(900000).optional(),
@@ -324,6 +328,8 @@ const ModelRateSchema = z.object({
   inputCostPer1M: z.number().finite().nonnegative().prefault(0),
   outputCostPer1M: z.number().finite().nonnegative().prefault(0),
   cacheReadCostPer1M: z.number().finite().nonnegative().optional(),
+  // Adapters without a separate configured cache write rate use the base input rate.
+  cacheWriteCostPer1M: z.number().finite().nonnegative().optional(),
 });
 
 export const ModelPriceSchema = ModelRateSchema.extend({
@@ -656,6 +662,8 @@ export const ConfigSchema = z.object({
           message: "windowsSandboxTrustRoots cannot contain more than 50 keys.",
         })
         .optional(),
+      maxBudgetUsd: z.number().finite().positive().max(1_000_000).optional(),
+      protectedPaths: z.array(z.string().min(1).max(4096)).max(1000).optional(),
       maxIterations: z
         .number()
         .int()

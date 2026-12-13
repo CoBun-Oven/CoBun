@@ -1,264 +1,60 @@
+import type { IndexWorkOptions } from "./IndexPolicy.js";
 import {
   currentPublishedGenerationId,
   publishIndex,
   type IndexPublicationStatus,
-  type PublishIndexOptions,
+  type IndexRunResult,
 } from "./IndexPublication.js";
+import { startSharedIndexTask, type SharedIndexTask } from "./SharedIndexTask.js";
 import { EmbeddingCache } from "./EmbeddingCache.js";
-import { rankProjectFiles } from "./ImportGraph.js";
 import { existsSync } from "fs";
-import { promises as fsPromises } from "fs";
-import { dirname, isAbsolute, resolve } from "path";
-import { execFile } from "child_process";
-import { z } from "zod";
-import { ConfigLoader } from "@cobun-oven/config";
+import { dirname, resolve } from "path";
 import {
-  findMatchingPaths,
-  HIDDEN_CHILD_PROCESS_OPTIONS,
   indexCacheRoot,
+  indexWorkspaceScope,
+  type IndexWorkspaceScope,
   readBoundedRegularFileAsync,
   redactSecrets,
   resolveSafePath,
   truncateTextToTokenBudget,
 } from "@cobun-oven/shared";
 import { ASTChunker } from "./ASTChunker.js";
-import { HybridSearch } from "../retrieval/HybridSearch.js";
-import { INDEXED_SOURCE_GLOB, parseSourceFile } from "./LanguageParser.js";
+import { HybridSearch } from "../search/HybridSearch.js";
+import { parseSourceFile } from "./LanguageParser.js";
 import { buildLandmarkRepoMap } from "./RepoMapBuilder.js";
+import { refreshRepoMapIndex } from "./RepoMapIndex.js";
 import { getCoBunCachePath } from "../cachePaths.js";
+import { enrichIndexSnapshot } from "./IndexEmbeddings.js";
+import { collectIndexInputs, type IndexInputs } from "./IndexInputs.js";
+import { readIndexFreshness, writeIndexFreshness } from "./IndexFreshness.js";
 import {
-  OpenAIProvider,
-  isOfficialDeepSeekApi,
-  OllamaProvider,
-  type ModelProvider,
-  type ProviderRuntimeOptions,
-} from "@cobun-oven/model-providers";
-
-interface EmbeddingProviderConfig {
-  type?: string;
-  baseUrl?: string;
-  apiKey?: string;
-  apiKeyEnv?: string;
-  apiKeyHeader?: string;
-  apiKeyPrefix?: string;
-  headers?: Record<string, string>;
-  requestTimeoutMs?: number;
-  maxRetries?: number;
-}
-
-interface EmbeddingConfig {
-  provider?: { default?: string; embedding?: string };
-  providers?: Record<string, EmbeddingProviderConfig | undefined>;
-}
+  embeddingReadyAt,
+  parseSymbolIndex,
+  SYMBOL_INDEX_MAX_BYTES,
+  SYMBOL_INDEX_VERSION,
+  type SymbolEntry,
+  type SymbolIndex,
+  writeSymbols,
+} from "./SymbolIndexSnapshot.js";
+export { FileIndexSchema, SymbolEntrySchema, SymbolIndexSchema } from "./SymbolIndexSnapshot.js";
+export type { FileIndex, SymbolEntry, SymbolIndex } from "./SymbolIndexSnapshot.js";
+export { getEmbeddingProvider } from "./EmbeddingProfile.js";
+export type { IndexRunResult } from "./IndexPublication.js";
 
 export type IndexRunStatus = IndexPublicationStatus;
 
-export interface IndexRunResult {
-  status: IndexRunStatus;
-  generationId?: string;
-  previousGenerationId?: string;
-  reason?: string;
-  completedAt: number;
+export interface SymbolIndexOptions extends IndexWorkOptions {
+  lexicalOnly?: boolean;
 }
 
-export type SymbolIndexOptions = PublishIndexOptions;
-
-interface InFlightIndexEntry {
-  promise: Promise<IndexRunResult>;
-  controller: AbortController;
-  waiters: number;
-}
-
-const inFlightIndexes = new Map<string, InFlightIndexEntry>();
-const EMBEDDING_BATCH_MAX_ITEMS = 64;
-const EMBEDDING_BATCH_MAX_CHARS = 120_000;
-
-function embeddingBatches(texts: string[]): string[][] {
-  const batches: string[][] = [];
-  let current: string[] = [];
-  let characters = 0;
-  for (const text of texts) {
-    if (
-      current.length > 0
-      && (current.length >= EMBEDDING_BATCH_MAX_ITEMS
-        || characters + text.length > EMBEDDING_BATCH_MAX_CHARS)
-    ) {
-      batches.push(current);
-      current = [];
-      characters = 0;
-    }
-    current.push(text);
-    characters += text.length;
-  }
-  if (current.length > 0) batches.push(current);
-  return batches;
-}
-
-function workspaceIndexKey(cwd: string): string {
-  const absolute = resolve(cwd).replace(/\\/g, "/");
-  return process.platform === "win32" ? absolute.toLowerCase() : absolute;
-}
-
-function resolveConfiguredApiKey(
-  provider: EmbeddingProviderConfig,
-): string | undefined {
-  try {
-    return (
-      provider.apiKey
-      || (provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined)
-    );
-  } catch {
-    return provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined;
-  }
-}
-
-function providerRuntimeOptions(
-  id: string,
-  provider: EmbeddingProviderConfig,
-): ProviderRuntimeOptions {
-  return {
-    id,
-    apiKeyEnv: provider.apiKeyEnv,
-    apiKeyHeader: provider.apiKeyHeader,
-    apiKeyPrefix: provider.apiKeyPrefix,
-    headers: provider.headers,
-    requestTimeoutMs: provider.requestTimeoutMs,
-    maxRetries: provider.maxRetries,
-    disablePreheat: true,
-  };
-}
-
-function findConfiguredOpenAIEmbeddingProvider(
-  config: EmbeddingConfig,
-): ModelProvider | null {
-  const candidates = Object.entries(config.providers || {}).sort(
-    ([leftId], [rightId]) => embeddingProviderRank(rightId) - embeddingProviderRank(leftId),
-  );
-  for (const [id, provider] of candidates) {
-    if (
-      !provider
-      || (provider.type !== "openai" && provider.type !== "openai-compatible")
-    ) {
-      continue;
-    }
-    const resolved = createEmbeddingProvider(id, provider);
-    if (resolved) return resolved;
-  }
-  return null;
-}
-
-function embeddingProviderRank(id: string): number {
-  if (/embed/i.test(id)) return 3;
-  if (id === "openai") return 2;
-  return 1;
-}
-
-function createEmbeddingProvider(
-  id: string,
-  provider: EmbeddingProviderConfig,
-): ModelProvider | null {
-  const baseUrl = provider.baseUrl;
-  if (provider.type === "ollama") {
-    return new OllamaProvider(baseUrl);
-  }
-  if (provider.type !== "openai" && provider.type !== "openai-compatible") {
-    return null;
-  }
-  if (
-    (provider.type === "openai-compatible" && !baseUrl)
-    || (baseUrl && isOfficialDeepSeekApi(baseUrl))
-  ) {
-    return null;
-  }
-  const apiKey = resolveConfiguredApiKey(provider);
-  if (!apiKey) return null;
-  return new OpenAIProvider(
-    apiKey,
-    baseUrl,
-    providerRuntimeOptions(id, provider),
-  );
-}
-
-export const SymbolEntrySchema = z.object({
-  name: z.string().min(1).max(4096),
-  type: z.enum(["class", "interface", "function", "constant", "type"]),
-  line: z.number().int().positive(),
-});
-
-export const FileIndexSchema = z.object({
-  mtime: z.number().finite().nonnegative(),
-  ctime: z.number().finite().nonnegative().optional(),
-  size: z.number().int().nonnegative().optional(),
-  symbols: z.array(SymbolEntrySchema).max(50_000),
-  imports: z.array(z.string().max(4096)).max(20_000).optional(),
-  language: z
-    .enum([
-      "typescript",
-      "javascript",
-      "python",
-      "go",
-      "rust",
-      "java",
-      "csharp",
-      "cpp",
-      "sql",
-      "text",
-    ])
-    .optional(),
-});
-
-export const SymbolIndexSchema = z.object({
-  version: z.number().int().positive().prefault(1),
-  files: z
-    .record(z.string(), FileIndexSchema)
-    .refine((files) => Object.keys(files).length <= 10_000, {
-      message: "Symbol index contains too many files.",
-    }),
-  indexedAt: z.string(),
-});
-
-export type SymbolEntry = z.infer<typeof SymbolEntrySchema>;
-export type FileIndex = z.infer<typeof FileIndexSchema>;
-export type SymbolIndex = z.infer<typeof SymbolIndexSchema>;
-
-const PackageJsonSchema = z.object({
-  name: z.string().min(1).max(4096).optional(),
-});
-const SYMBOL_INDEX_MAX_BYTES = 256 * 1024 * 1024;
-const SYMBOL_INDEX_VERSION = 2;
-
-/**
- * Resolves an embedding-capable provider without probing unsupported APIs.
- *
- * The official DeepSeek API exposes chat/FIM endpoints but no embeddings
- * endpoint. When DeepSeek is the active chat provider, use a separately
- * configured OpenAI provider with a resolved key or fall back to lexical BM25.
- */
-export function getEmbeddingProvider(
-  config: EmbeddingConfig,
-): ModelProvider | null {
-  const embeddingProviderId = config.provider?.embedding;
-  if (embeddingProviderId) {
-    const embeddingProvider = config.providers?.[embeddingProviderId];
-    return embeddingProvider
-      ? createEmbeddingProvider(embeddingProviderId, embeddingProvider)
-      : null;
-  }
-
-  const providerId = config.provider?.default || "deepseek-openai";
-  const providerConfig = config.providers?.[providerId];
-
-  if (!providerConfig) {
-    return findConfiguredOpenAIEmbeddingProvider(config);
-  }
-
-  return (
-    createEmbeddingProvider(providerId, providerConfig)
-      ?? findConfiguredOpenAIEmbeddingProvider(config)
-  );
-}
+const inFlightIndexes = new Map<string, SharedIndexTask<IndexRunResult>>();
+const inFlightFullIndexes = new Map<string, SharedIndexTask<IndexRunResult>>();
+const inFlightEmbeddings = new Map<string, SharedIndexTask<IndexRunResult>>();
+const MAX_CACHED_REPO_MAP_BUDGETS = 4;
 
 export class SymbolIndexer {
+  private repoMaps?: { snapshot: string; byBudget: Map<number, Promise<string>> };
+
   constructor(private cwd: string) {}
   public get indexPath(): string {
     return getCoBunCachePath(this.cwd, "symbols.json");
@@ -269,79 +65,102 @@ export class SymbolIndexer {
     return this.indexPath;
   }
 
-  /** Run the incremental indexer and report publication outcome without crashing callers. */
+  /** Publish the incremental lexical index, then fill available vectors for explicit callers. */
   public index(options: SymbolIndexOptions = {}): Promise<IndexRunResult> {
-    const key = workspaceIndexKey(this.cwd);
-    if (options.signal?.aborted) {
-      const generationId = currentPublishedGenerationId(indexCacheRoot(this.cwd));
-      return Promise.resolve({
+    return options.lexicalOnly
+      ? this.scan(options)
+      : this.runShared(inFlightFullIndexes, options, (_, active) => this.completeIndex(active));
+  }
+
+  private async completeIndex(options: IndexWorkOptions): Promise<IndexRunResult> {
+    let result = await this.scan(options);
+    while (
+      result.generationId && result.embeddingReadyAt !== undefined
+      && result.embeddingReadyAt <= Date.now()
+    ) {
+      const enriched = await this.enrich(result.generationId, options);
+      if (enriched.status !== "published") {
+        return enriched.status === "aborted" ? enriched : result;
+      }
+      result = enriched;
+    }
+    return result;
+  }
+
+  private scan(options: IndexWorkOptions): Promise<IndexRunResult> {
+    return this.runShared(
+      inFlightIndexes,
+      options,
+      (scope, active) => this.performIndex(scope, active),
+    );
+  }
+
+  /** Complete a bounded batch of vectors for one immutable, already searchable generation. */
+  public enrich(generationId: string, options: IndexWorkOptions = {}): Promise<IndexRunResult> {
+    return this.runShared(
+      inFlightEmbeddings,
+      options,
+      (scope, active) => enrichIndexSnapshot(this.cwd, scope, generationId, active),
+      generationId,
+    );
+  }
+
+  private runShared(
+    tasks: Map<string, SharedIndexTask<IndexRunResult>>,
+    options: IndexWorkOptions,
+    run: (scope: IndexWorkspaceScope, options: IndexWorkOptions) => Promise<IndexRunResult>,
+    generationId?: string,
+  ): Promise<IndexRunResult> {
+    const cancelled = (): IndexRunResult => {
+      const generationId = this.readGenerationForOutcome();
+      return {
         status: "aborted",
         generationId,
         previousGenerationId: generationId,
         reason: "Index request cancelled.",
         completedAt: Date.now(),
-      });
-    }
-
-    let entry = inFlightIndexes.get(key);
-    if (!entry) {
-      const controller = new AbortController();
-      const promise = this.performIndex({
-        signal: controller.signal,
-        lockTimeoutMs: options.lockTimeoutMs,
-        retryDelayMs: options.retryDelayMs,
-      }).finally(() => {
-        if (inFlightIndexes.get(key)?.promise === promise) {
-          inFlightIndexes.delete(key);
-        }
-      });
-      entry = { promise, controller, waiters: 0 };
-      inFlightIndexes.set(key, entry);
-    }
-
-    const activeEntry = entry;
-    const signal = options.signal;
-    if (!signal) {
-      activeEntry.waiters += 1;
-      return activeEntry.promise;
-    }
-    activeEntry.waiters += 1;
-
-    return new Promise<IndexRunResult>((resolveResult) => {
-      let settled = false;
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        activeEntry.waiters = Math.max(0, activeEntry.waiters - 1);
-        if (activeEntry.waiters === 0) {
-          activeEntry.controller.abort();
-        }
-        const generationId = currentPublishedGenerationId(indexCacheRoot(this.cwd));
-        resolveResult({
-          status: "aborted",
-          generationId,
-          previousGenerationId: generationId,
-          reason: "Index wait cancelled.",
-          completedAt: Date.now(),
-        });
       };
-      if (signal.aborted) {
-        onAbort();
-        return;
+    };
+    if (options.signal?.aborted) return Promise.resolve(cancelled());
+
+    let scope: IndexWorkspaceScope;
+    try {
+      scope = indexWorkspaceScope(this.cwd);
+    } catch (error) {
+      return Promise.resolve(this.failedOutcome(error));
+    }
+    const key = JSON.stringify([scope.checkout, generationId, options.policy?.key]);
+    const previous = tasks.get(key);
+    if (previous && !previous.signal.aborted) return previous.wait(options.signal, cancelled);
+
+    const task: SharedIndexTask<IndexRunResult> = startSharedIndexTask(async signal => {
+      try {
+        if (previous) await previous.result;
+        if (signal.aborted) return cancelled();
+        return await run(scope, { ...options, signal });
+      } catch (error) {
+        return signal.aborted ? cancelled() : this.failedOutcome(error);
+      } finally {
+        if (tasks.get(key)?.signal === signal) tasks.delete(key);
       }
-      signal.addEventListener("abort", onAbort, { once: true });
-      void activeEntry.promise.then((result) => {
-        if (settled) return;
-        settled = true;
-        signal.removeEventListener("abort", onAbort);
-        activeEntry.waiters = Math.max(0, activeEntry.waiters - 1);
-        resolveResult(result);
-      });
     });
+    tasks.set(key, task);
+    return task.wait(options.signal, cancelled);
   }
 
-  private async performIndex(options: SymbolIndexOptions = {}): Promise<IndexRunResult> {
-    const root = indexCacheRoot(this.cwd);
+  private readGenerationForOutcome(): string | undefined {
+    try {
+      return currentPublishedGenerationId(indexCacheRoot(this.cwd));
+    } catch {
+      // Reporting a failure or cancellation must also work with an unreadable pointer.
+      return undefined;
+    }
+  }
+
+  private async performIndex(
+    scope: IndexWorkspaceScope,
+    options: SymbolIndexOptions,
+  ): Promise<IndexRunResult> {
     try {
       // Skip indexing if cwd is user's home directory or system root directory
       const normCwd = resolve(this.cwd).toLowerCase().replace(/\\/g, "/");
@@ -360,51 +179,68 @@ export class SymbolIndexer {
         };
       }
 
-      const published = await publishIndex(this.cwd, () => this.buildIndex(), options);
-      return { ...published, completedAt: Date.now() };
-    } catch (error: unknown) {
-      // Leave the previous published generation available and report failure explicitly.
-      const previousGenerationId = currentPublishedGenerationId(root);
-      const rawMessage = error instanceof Error ? error.message : String(error);
-      const reason = redactSecrets(rawMessage || "Index publication failed.").slice(0, 240);
+      let embeddingReadyAt: number | undefined;
+      let inputs: IndexInputs | undefined;
+      let rebuild = false;
+      const published = await publishIndex(
+        this.cwd,
+        async () => {
+          inputs ??= await collectIndexInputs(this.cwd, options.signal, options.policy);
+          const built = await this.buildIndex(inputs, rebuild, options.signal);
+          embeddingReadyAt = built.embeddingReadyAt;
+          return built.changed;
+        },
+        {
+          ...options,
+          reusePrevious: async sameCheckout => {
+            const fresh = await readIndexFreshness(this.cwd);
+            rebuild = fresh.state === "damaged";
+            if (fresh.state !== "valid" || !sameCheckout) return false;
+            inputs = await collectIndexInputs(this.cwd, options.signal, options.policy);
+            const current = await readIndexFreshness(this.cwd);
+            rebuild = current.state !== "valid";
+            if (
+              current.state !== "valid"
+              || current.receipt.inputFingerprint !== inputs.fingerprint
+              || current.receipt.artifactFingerprint !== fresh.receipt.artifactFingerprint
+            ) return false;
+            embeddingReadyAt = current.receipt.embeddingReadyAt;
+            return true;
+          },
+        },
+        scope,
+      );
       return {
-        status: "failed",
-        generationId: previousGenerationId,
-        previousGenerationId,
-        reason,
+        ...published,
         completedAt: Date.now(),
+        ...(published.status === "published" || published.status === "unchanged"
+          ? { embeddingReadyAt }
+          : {}),
       };
+    } catch (error: unknown) {
+      return this.failedOutcome(error);
     }
   }
 
-  private async buildIndex(): Promise<boolean> {
+  private failedOutcome(error: unknown): IndexRunResult {
+    const previousGenerationId = this.readGenerationForOutcome();
+    const rawMessage = error instanceof Error ? error.message : String(error);
+    return {
+      status: "failed",
+      generationId: previousGenerationId,
+      previousGenerationId,
+      reason: redactSecrets(rawMessage || "Index publication failed.").slice(0, 240),
+      completedAt: Date.now(),
+    };
+  }
+
+  private async buildIndex(
+    inputs: IndexInputs,
+    rebuild: boolean,
+    signal?: AbortSignal,
+  ): Promise<{ changed: boolean; embeddingReadyAt?: number }> {
     const indexPath = getCoBunCachePath(this.cwd, "symbols.json");
-    const config = ConfigLoader.loadSync(this.cwd);
-    const userIgnores = config.context?.ignore || [];
-    const defaultSystemIgnores = [
-      "**/node_modules/**",
-      "**/dist/**",
-      "**/build/**",
-      "**/.git/**",
-      "**/coverage/**",
-      "**/.next/**",
-      "**/.turbo/**",
-      "**/AppData/**",
-      "**/Local Settings/**",
-      "**/Downloads/**",
-      "**/Documents/**",
-      "**/Pictures/**",
-      "**/Music/**",
-      "**/Videos/**",
-      "**/.npm/**",
-      "**/.cargo/**",
-      "**/.gradle/**",
-      "**/.rustup/**",
-      "**/.cobun/**",
-    ];
-    const ignorePatterns = Array.from(
-      new Set([...userIgnores, ...defaultSystemIgnores]),
-    );
+    const { embedding, sources, maxFileBytes, fingerprint } = inputs;
 
     // Load existing index if present
     let indexData: SymbolIndex = {
@@ -413,14 +249,14 @@ export class SymbolIndexer {
       indexedAt: new Date().toISOString(),
     };
     let changed = true;
-    if (existsSync(indexPath)) {
+    if (!rebuild && existsSync(indexPath)) {
       try {
         const raw = await readBoundedRegularFileAsync(
           indexPath,
           SYMBOL_INDEX_MAX_BYTES,
         );
         if (raw === undefined) throw new Error("Symbol index is missing.");
-        const parsed = this.parseSymbolIndex(raw);
+        const parsed = parseSymbolIndex(this.cwd, raw);
         if (parsed) {
           indexData = parsed;
           changed = false;
@@ -430,78 +266,40 @@ export class SymbolIndexer {
       }
     }
 
-    const embeddingModel = config.models?.embedding || "text-embedding-3-small";
-    const hybridSearch = new HybridSearch(this.cwd, embeddingModel);
+    const embeddingSpace = embedding?.space ?? null;
+    const hybridSearch = new HybridSearch(this.cwd, embedding?.model, embedding?.space);
     await hybridSearch.load();
     if (
       changed || indexData.version !== SYMBOL_INDEX_VERSION
-      || (Object.keys(indexData.files).length > 0
-        && !hybridSearch.hasValidCaches())
+      || indexData.embeddingSpace !== embeddingSpace
+      || !hybridSearch.hasValidCaches()
     ) {
       changed = true;
       await hybridSearch.clear();
       indexData = {
         version: SYMBOL_INDEX_VERSION,
+        embeddingSpace,
         files: {},
         indexedAt: new Date().toISOString(),
       };
     }
 
-    const embedCache = new EmbeddingCache(this.cwd, embeddingModel);
-    embedCache.initialize();
-    let provider: ModelProvider | null = null;
-    try {
-      provider = getEmbeddingProvider(config);
-    } catch {
-      // Fallback: provider is null, RAG will run BM25 only
-    }
+    let embedCache: EmbeddingCache | undefined;
 
-    // Find every language with a registered parser frontend.
-    const files = await findMatchingPaths(INDEXED_SOURCE_GLOB, {
-      cwd: this.cwd,
+    const activeFiles = new Set(sources.map(source => source.path));
 
-      ignore: ignorePatterns,
-
-      absolute: false,
-    });
-
-    let gitFiles: Set<string> | null = null;
-    try {
-      const stdout = await listGitWorkspaceFiles(this.cwd);
-      gitFiles = new Set(stdout.split("\0").filter(Boolean));
-    } catch {
-      // Not a git repo or git not installed/available
-    }
-
-    const filteredFiles = (
-      gitFiles ? files.filter((f) => gitFiles!.has(f)) : files
-    ).sort((left, right) => left.localeCompare(right));
-
-    const maxFiles = config.context?.maxFilesToIndex ?? 5000;
-    const slicedFiles = filteredFiles.length > maxFiles
-      ? filteredFiles.slice(0, maxFiles)
-      : filteredFiles;
-
-    const activeFiles = new Set<string>();
-    const maxFileBytes = config.context.maxFileSizeKb * 1024;
-
+    let graphChanged = false;
     let i = 0;
     hybridSearch.beginBatch();
 
-    for (const relativePath of slicedFiles) {
+    for (const { path: relativePath, stats } of sources) {
+      signal?.throwIfAborted();
       i++;
       if (i % 50 === 0) {
         await new Promise<void>((res) => setImmediate(res));
       }
       let mutating = false;
       try {
-        // Resolve each path independently so one unsafe symlink cannot abort indexing.
-        const absolutePath = resolveSafePath(this.cwd, relativePath);
-        const stats = await fsPromises.stat(absolutePath);
-        if (!stats.isFile() || stats.size > maxFileBytes) {
-          continue;
-        }
-        activeFiles.add(relativePath);
         const mtime = stats.mtimeMs;
         const cached = indexData.files[relativePath];
 
@@ -513,7 +311,7 @@ export class SymbolIndexer {
 
         // Read and parse file symbols & imports
         const content = await readBoundedRegularFileAsync(
-          absolutePath,
+          resolveSafePath(this.cwd, relativePath),
           maxFileBytes,
         );
         if (content === undefined) continue;
@@ -521,43 +319,23 @@ export class SymbolIndexer {
           content,
           relativePath,
         );
+        const previousImports = cached?.imports ?? [];
+        if (
+          !cached || imports.length !== previousImports.length
+          || imports.some((value, index) => value !== previousImports[index])
+        ) graphChanged = true;
 
         // Chunk file
-        const chunks = ASTChunker.chunkFile(content, relativePath, symbols);
+        const chunks = ASTChunker.chunkFile(redactSecrets(content), relativePath, symbols);
 
-        // Embed chunks
-        const uncachedTexts: string[] = [];
-        for (const chunk of chunks) {
-          const cachedVector = embedCache.get(chunk.text);
-          if (cachedVector) {
-            chunk.vector = cachedVector;
-          } else {
-            uncachedTexts.push(chunk.text);
+        if (embedding) {
+          if (!embedCache) {
+            embedCache = new EmbeddingCache(this.cwd, embedding.model, embedding.space);
+            embedCache.initialize();
           }
-        }
-
-        if (uncachedTexts.length > 0 && provider?.embed) {
-          try {
-            const embeddingModel = config.models?.embedding || "text-embedding-3-small";
-            const embed = provider.embed.bind(provider);
-            const uncachedChunks = chunks.filter((chunk) => !chunk.vector);
-            let cursor = 0;
-            for (const batch of embeddingBatches(uncachedTexts)) {
-              const batchVectors = await embed(batch, { model: embeddingModel });
-              if (!Array.isArray(batchVectors) || batchVectors.length !== batch.length) {
-                break;
-              }
-              for (let i = 0; i < batchVectors.length; i++) {
-                const targetChunk = uncachedChunks[cursor++];
-                const vec = batchVectors[i];
-                if (targetChunk && vec) {
-                  targetChunk.vector = vec;
-                  embedCache.set(targetChunk.text, vec);
-                }
-              }
-            }
-          } catch {
-            // Fail silently on embed errors, chunks will only have lexical BM25 coverage
+          for (const chunk of chunks) {
+            const vector = embedCache.get(chunk.text);
+            if (vector) chunk.vector = vector;
           }
         }
 
@@ -575,6 +353,7 @@ export class SymbolIndexer {
           symbols,
           imports,
           language,
+          ...(embedding && chunks.some(chunk => !chunk.vector) ? { pendingEmbedding: true } : {}),
         };
         changed = true;
       } catch (error) {
@@ -589,19 +368,34 @@ export class SymbolIndexer {
         delete indexData.files[relativePath];
         await hybridSearch.deleteByFilePath(relativePath);
         changed = true;
+        graphChanged = true;
       }
     }
 
-    await hybridSearch.commitBatch(changed);
-    if (changed) {
-      indexData.indexedAt = new Date().toISOString();
-      const snapshot = JSON.stringify(indexData);
-      if (Buffer.byteLength(snapshot) > SYMBOL_INDEX_MAX_BYTES)
-        throw new Error("Symbol index exceeds its read limit.");
-      await fsPromises.writeFile(indexPath, snapshot, { mode: 0o600 });
-      embedCache.save();
+    const repoMap = await refreshRepoMapIndex(this.cwd, indexData.files, {
+      previous: indexData.repoMap,
+      graphChanged,
+      manifestPaths: inputs.manifests.map(file => file.path),
+      signal,
+    });
+    if (repoMap !== indexData.repoMap) {
+      indexData.repoMap = repoMap;
+      changed = true;
     }
-    return changed;
+    signal?.throwIfAborted();
+    await hybridSearch.commitBatch(changed);
+    if (changed) await writeSymbols(this.cwd, indexData);
+    const nextEmbeddingAt = embeddingReadyAt(indexData);
+    const coversSources = Object.keys(indexData.files).length === sources.length
+      && sources.every(({ path, stats }) => matchesInput(indexData.files[path], stats));
+    const coversManifests = Object.keys(repoMap.manifests).length === inputs.manifests.length
+      && inputs.manifests.every(({ path, stats }) => matchesInput(repoMap.manifests[path], stats));
+    if (coversSources && coversManifests) {
+      signal?.throwIfAborted();
+      const sealed = await writeIndexFreshness(this.cwd, fingerprint, nextEmbeddingAt);
+      changed ||= sealed;
+    }
+    return { changed, embeddingReadyAt: nextEmbeddingAt };
   }
 
   /**
@@ -621,7 +415,7 @@ export class SymbolIndexer {
         SYMBOL_INDEX_MAX_BYTES,
       );
       if (raw === undefined) return results;
-      const indexData = this.parseSymbolIndex(raw);
+      const indexData = parseSymbolIndex(this.cwd, raw);
       if (!indexData) return results;
 
       const lowercaseQuery = query.toLowerCase();
@@ -650,81 +444,41 @@ export class SymbolIndexer {
         SYMBOL_INDEX_MAX_BYTES,
       );
       if (raw === undefined) return "";
-      const indexData = this.parseSymbolIndex(raw);
-      if (!indexData) return "";
-
-      // 1. Build package map from workspace package.json files
-      const packageMap: Record<string, string> = Object.create(null);
-      try {
-        const packageJsonFiles = await findMatchingPaths("**/package.json", {
-          cwd: this.cwd,
-
-          ignore: ["**/node_modules/**", "**/dist/**"],
-
-          absolute: false,
-        });
-        for (const relPath of packageJsonFiles) {
-          try {
-            const absPath = resolveSafePath(this.cwd, relPath);
-            const content = await readBoundedRegularFileAsync(
-              absPath,
-              1024 * 1024,
-            );
-            if (content === undefined) continue;
-            const pkg = PackageJsonSchema.safeParse(JSON.parse(content));
-            if (pkg.success && pkg.data.name) {
-              packageMap[pkg.data.name] = dirname(relPath).replace(/\\/g, "/");
-            }
-          } catch {
-            // Ignore
-          }
-        }
-      } catch {
-        // Ignore
+      if (!this.repoMaps || this.repoMaps.snapshot !== raw) {
+        this.repoMaps = { snapshot: raw, byBudget: new Map() };
       }
-
-      const sortedFiles = rankProjectFiles(indexData.files, packageMap);
-      // 4. Assemble PageRank-ordered landmark map in O(N) time
-      const currentOutput = buildLandmarkRepoMap(sortedFiles, indexData.files, tokenLimit);
-      return truncateTextToTokenBudget(currentOutput, tokenLimit);
+      const { byBudget } = this.repoMaps;
+      const cached = byBudget.get(tokenLimit);
+      if (cached) return await cached;
+      if (byBudget.size >= MAX_CACHED_REPO_MAP_BUDGETS) {
+        const oldest = byBudget.keys().next();
+        if (!oldest.done) byBudget.delete(oldest.value);
+      }
+      const pending = this.renderRepoMap(raw, tokenLimit);
+      byBudget.set(tokenLimit, pending);
+      return await pending;
     } catch {
       return "";
     }
   }
 
-  private parseSymbolIndex(raw: string): SymbolIndex | null {
-    const parsed = SymbolIndexSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) return null;
-
-    const files: Record<string, FileIndex> = {};
-    for (const [filePath, fileIndex] of Object.entries(parsed.data.files)) {
-      if (isAbsolute(filePath)) continue;
-      try {
-        resolveSafePath(this.cwd, filePath);
-        files[filePath] = fileIndex;
-      } catch {
-        // Ignore cache entries that no longer resolve inside the workspace.
-      }
-    }
-    return { ...parsed.data, files };
+  private async renderRepoMap(raw: string, tokenLimit: number): Promise<string> {
+    const index = parseSymbolIndex(this.cwd, raw);
+    if (!index) return "";
+    // Older index files are usable before the next lexical publication migrates them.
+    const map = index.repoMap ?? await refreshRepoMapIndex(this.cwd, index.files);
+    const order = map.order.filter(path => Object.hasOwn(index.files, path));
+    return truncateTextToTokenBudget(
+      buildLandmarkRepoMap(order, index.files, tokenLimit),
+      tokenLimit,
+    );
   }
 }
 
-function listGitWorkspaceFiles(cwd: string): Promise<string> {
-  return new Promise((resolvePromise, reject) => {
-    execFile(
-      "git",
-      ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-      {
-        ...HIDDEN_CHILD_PROCESS_OPTIONS,
-        cwd,
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-      },
-      (error, stdout) => {
-        if (error) reject(error);
-        else resolvePromise(stdout);
-      },
-    );
-  });
+function matchesInput(
+  entry: { mtime: number; ctime?: number; size?: number } | undefined,
+  observed: { mtimeMs: number; ctimeMs: number; size: number },
+): boolean {
+  return entry?.mtime === observed.mtimeMs && entry.ctime === observed.ctimeMs
+    && entry.size === observed.size;
 }

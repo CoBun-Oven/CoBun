@@ -1,6 +1,8 @@
+export * from "./cleanup.js";
 export * from "./errors.js";
 export * from "./result.js";
 export * from "./ids.js";
+export * from "./taskPlan.js";
 export * from "./paths.js";
 export * from "./tokens.js";
 export * from "./redaction.js";
@@ -18,4 +20,8 @@ export * from "./dataPaths.js";
 export * from "./ownedProcess.js";
 
 export * from "./indexCachePath.js";
-export { tryAcquireLocalWriterLock } from "./localWriterLock.js";
+export * from "./symbolReferences.js";
+export { tryAcquireLocalLock, tryAcquireLocalWriterLock } from "./localWriterLock.js";
+export * from "./backgroundTaskRecord.js";
+export * from "./workspaceCommandFence.js";
+export * from "./protectedPaths.js";

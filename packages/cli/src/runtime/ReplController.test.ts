@@ -108,6 +108,25 @@ describe("ReplController Instantiation and Completer Tests", () => {
     }, "en")).toBe("✔ Completed · 1 modified file in session · Verification not run");
   });
 
+  it("distinguishes passing project checks from missing deliverables", () => {
+    const message = formatTerminalRunSummary({
+      status: "failed",
+      sessionId: "session",
+      attempts: 2,
+      error: { code: "verification_failed", message: "Missing report.json" },
+      receipt: {
+        modifiedFiles: ["ledger.json"],
+        verification: "passed",
+        delivery: { confirmed: ["ledger.json"], outstanding: ["report.json"] },
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
+        cost: { known: true, usd: 0 },
+      },
+    }, "en");
+    expect(message).toContain("Required files verified 1/2");
+    expect(message).toContain("Checks passed, delivery incomplete");
+    expect(message).not.toContain("Verification passed");
+  });
+
   it("distinguishes a paused run from success", () => {
     expect(formatTerminalRunSummary({
       status: "aborted",
@@ -188,4 +207,42 @@ describe("ReplController Instantiation and Completer Tests", () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     expect(existsSync(endpointPath)).toBe(false);
   });
+});
+
+it("unwinds acquired loop and process hooks when MCP startup fails, then permits retry", async () => {
+  const { AgentLoop } = await import("@cobun-oven/core");
+  const { DEFAULT_CONFIG } = await import("@cobun-oven/config");
+  const { createProviderFromConfig } = await import("./ProviderFactory.js");
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-runtime-unwind-"));
+  const before = process.listenerCount("SIGINT");
+  const original = AgentLoop.prototype.initializeMcp;
+  const dispose = vi.spyOn(AgentLoop.prototype, "dispose");
+  try {
+    AgentLoop.prototype.initializeMcp = async () => {
+      throw new Error("fixture MCP failure");
+    };
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const config = structuredClone(DEFAULT_CONFIG);
+      const controller = new ReplController(
+        cwd,
+        config,
+        createProviderFromConfig(config),
+        {
+          askApproval: async () => false,
+          showText: () => {},
+          showDiff: async () => {},
+        },
+        false,
+        true,
+        { open: false },
+      );
+      await expect(controller.start()).rejects.toThrow("fixture MCP failure");
+      expect(process.listenerCount("SIGINT")).toBe(before);
+      expect(dispose).toHaveBeenCalledTimes(attempt);
+    }
+  } finally {
+    AgentLoop.prototype.initializeMcp = original;
+    dispose.mockRestore();
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

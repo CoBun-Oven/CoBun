@@ -13,6 +13,7 @@ import { ConfigSchema } from "@cobun-oven/config";
 import { eventBus } from "@cobun-oven/core";
 import { createProjectCapability } from "../CapabilityScaffolder.js";
 import { handleWorkflowCommand, type WorkflowCommandContext } from "./WorkflowCommand.js";
+import { WorkflowStore } from "./WorkflowStore.js";
 import { WorkflowStagesSchema } from "./WorkflowSchema.js";
 
 describe("workflow command lifecycle", () => {
@@ -112,6 +113,33 @@ describe("workflow command lifecycle", () => {
     expect(loop.abort).toHaveBeenCalledTimes(1);
     expect(loop.run).toHaveBeenCalledTimes(1);
     expect(active).toBeNull();
+    const id = result.error!.match(/wf_[a-f0-9-]{36}/)![0];
+    const store = new WorkflowStore(cwd);
+    // An earlier process can have stopped while its last snapshot still says running.
+    const snapshot = store.read(id);
+    snapshot.status = "running";
+    snapshot.stages[0].status = "running";
+    store.save(snapshot);
+    const print = vi.spyOn(context, "print").mockClear();
+    await handleWorkflowCommand("/workflow status " + id, context);
+    expect(JSON.parse(print.mock.calls[0][0])).toMatchObject({
+      status: "interrupted",
+      stages: [{ status: "interrupted" }, { status: "pending" }],
+    });
+    const writes = vi.spyOn(WorkflowStore.prototype, "save");
+    for (let request = 0; request < 2; request++) {
+      expect((await handleWorkflowCommand("/workflow cancel " + id, context)).error)
+        .toBeUndefined();
+    }
+    expect(writes).toHaveBeenCalledOnce();
+    expect(store.read(id)).toMatchObject({
+      status: "cancelled",
+      stages: [{ status: "interrupted" }, { status: "pending" }],
+    });
+    expect((await handleWorkflowCommand("/workflow resume " + id, context)).error).toContain(
+      "cancelled",
+    );
+    expect(loop.run).toHaveBeenCalledOnce();
   });
   it("returns actionable failures and does not invoke a model for invalid commands", async () => {
     const { context, loop } = fixture();

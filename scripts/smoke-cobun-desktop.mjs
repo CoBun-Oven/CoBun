@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { testEnvironment } from "./testing/environment.mjs";
 
 const [app, version] = process.argv.slice(2);
 if (!app || !version)
@@ -14,7 +15,7 @@ const workspace = mkdtempSync(join(tmpdir(), "cobun-desktop-smoke-"));
 const launcher = spawn(resolve(resources, runtime.node), [
   join(resources, "launch.mjs"),
   resolve(resources, runtime.cli),
-], { cwd: workspace, stdio: ["ignore", "pipe", "ignore"] });
+], { cwd: workspace, env: testEnvironment(), stdio: ["ignore", "pipe", "ignore"] });
 const output = createInterface({ input: launcher.stdout });
 const signal = AbortSignal.timeout(12_000);
 

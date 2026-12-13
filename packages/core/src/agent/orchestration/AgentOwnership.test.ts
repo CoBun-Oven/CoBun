@@ -3,6 +3,8 @@ import {
   agentOwnershipScopeContains,
   agentOwnershipScopesOverlap,
   normalizeAgentOwnershipScope,
+  ownershipKeys,
+  ownershipKeysOverlap,
 } from "./AgentOwnership.js";
 
 describe("agent ownership scopes", () => {
@@ -35,4 +37,12 @@ describe("agent ownership scopes", () => {
   ])("rejects unsafe or ambiguous scope %j", (scope) => {
     expect(() => normalizeAgentOwnershipScope(scope)).toThrow();
   });
+});
+
+it("compares sorted ownership lists on directory boundaries without changing concrete file authority", () => {
+  const keys = ownershipKeys(["z", "src", "a"]);
+  expect(ownershipKeysOverlap(keys, ownershipKeys(["b", "src-tools", "src/core"]))).toBe(true);
+  expect(ownershipKeysOverlap(keys, ownershipKeys(["b", "src-tools", "src2"]))).toBe(false);
+  expect(ownershipKeysOverlap(keys, ownershipKeys(["*"]))).toBe(true);
+  expect(agentOwnershipScopeContains("src", " src/file")).toBe(false);
 });

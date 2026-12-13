@@ -49,7 +49,7 @@ export function createNavigationRows() {
       const key = id(item);
       const signature = JSON.stringify(content(item));
       let row = byId.get(key);
-      if (!row || signatures.get(row) !== signature) {
+      if (!row || (signatures.get(row) !== signature && !row.dataset.editing)) {
         const updated = render(item);
         updated.dataset.navigationId = key;
         signatures.set(updated, signature);
@@ -76,109 +76,121 @@ export function createNavigationRows() {
   };
 }
 
-/** Dismiss the current folder disclosure when focus leaves it or Escape is pressed, and reveal on hover. */
-export function bindWorkspaceLocation(location: HTMLDetailsElement): void {
-  let openedByHover = false;
-  const summary = location.querySelector("summary");
-  location.addEventListener("pointerenter", (event) => {
-    if (event.pointerType === "touch") return;
-    if (!location.open) {
-      openedByHover = true;
-      location.open = true;
-    }
-  });
-  location.addEventListener("pointerleave", () => {
-    openedByHover = false;
-    location.open = false;
-  });
-  summary?.addEventListener("click", (event) => {
-    if (openedByHover && location.open) {
-      event.preventDefault();
-      openedByHover = false;
-    }
-  });
-  const closeOutside = (event: Event) => {
-    if (location.open && event.target instanceof Node && !location.contains(event.target)) {
-      openedByHover = false;
-      location.open = false;
-    }
-  };
-  document.addEventListener("pointerdown", closeOutside);
-  document.addEventListener("focusin", closeOutside);
-  location.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || !location.open)
-      return;
-    openedByHover = false;
-    event.preventDefault();
-    location.open = false;
-    summary?.focus();
-  });
+/** Preserve the full session label for assistive technology. */
+export function createSessionButton(
+  session: { id: string; active?: boolean; model?: string },
+  standalone: boolean,
+  label: string,
+  prefix: string,
+  time: string,
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "recent-session";
+  if (standalone) button.dataset.projectSessionId = session.id;
+  else button.dataset.sessionId = session.id;
+  button.setAttribute("aria-label", prefix + ": " + label);
+  if (session.active) button.setAttribute("aria-current", "page");
+  const title = document.createElement("span");
+  title.className = "recent-session-title";
+  const titleLabel = document.createElement("span");
+  titleLabel.className = "recent-session-title-text";
+  titleLabel.textContent = label;
+  title.append(titleLabel);
+  button.dataset.sidebarTip = label;
+  const meta = document.createElement("span");
+  meta.className = "recent-session-meta";
+  meta.textContent = time;
+  button.setAttribute(
+    "aria-description",
+    [meta.textContent, session.model].filter(Boolean).join(" · "),
+  );
+  button.append(title, meta);
+  return button;
 }
 
-/** Show a crisp right-side frosted tooltip for sidebar project paths and truncated session names. */
-export function bindSidebarTooltips(sidebar: HTMLElement | null): void {
-  if (!sidebar) return;
-  const tip = document.createElement("div");
-  tip.className = "sidebar-row-tooltip";
-  tip.id = "sidebarRowTooltip";
-  tip.setAttribute("role", "tooltip");
-  tip.hidden = true;
-  document.body.append(tip);
-
-  let activeTarget: HTMLElement | null = null;
-  const hide = () => {
-    activeTarget = null;
-    tip.hidden = true;
+/** Edit the sidebar label in place, without turning a double click into a session switch. */
+export function bindSessionRename(
+  sidebar: HTMLElement,
+  label: string,
+  available: () => boolean,
+  save: (id: string, title: string, standalone: boolean) => void,
+) {
+  let pending: number | undefined;
+  const cancelOpen = () => {
+    window.clearTimeout(pending);
+    pending = undefined;
   };
 
-  sidebar.addEventListener("pointerover", (event) => {
-    if (event.pointerType === "touch") return;
-    const target = event.target instanceof Element
-      ? event.target.closest<HTMLElement>("[data-sidebar-tip]")
-      : null;
-    if (!target) {
-      hide();
-      return;
-    }
-    const text = (target.dataset.sidebarTip || "").trim();
-    if (!text) {
-      hide();
-      return;
-    }
-    if (target.classList.contains("pinned-chat-preview")) {
-      if (target.scrollWidth <= target.clientWidth + 1) {
-        hide();
-        return;
-      }
-    }
-    if (target.classList.contains("recent-session")) {
-      const titleEl = target.querySelector<HTMLElement>(".recent-session-title-text");
-      if (
-        !titleEl
-        || (titleEl.scrollHeight <= titleEl.clientHeight + 1
-          && titleEl.scrollWidth <= titleEl.clientWidth + 1)
-      ) {
-        hide();
-        return;
-      }
-    }
-    activeTarget = target;
-    const sidebarRect = sidebar.getBoundingClientRect();
-    const rowRect = target.getBoundingClientRect();
-    tip.textContent = text;
-    tip.style.left = Math.round(sidebarRect.right + 8) + "px";
-    tip.style.top = Math.round(rowRect.top + rowRect.height / 2) + "px";
-    tip.hidden = false;
-  });
+  function startInlineSessionRename(row: HTMLElement | null) {
+    cancelOpen();
+    const button = row?.querySelector<HTMLButtonElement>(".recent-session");
+    const id = button?.dataset.sessionId || button?.dataset.projectSessionId;
+    if (!row || !button || !id || row.dataset.editing || button.disabled || !available()) return;
+    const initial = button.dataset.sidebarTip || "";
+    const input = document.createElement("input");
+    input.className = "session-rename-input";
+    input.value = initial;
+    input.maxLength = 120;
+    input.setAttribute("aria-label", label);
+    input.autocomplete = "off";
+    const style = getComputedStyle(button);
+    input.style.paddingInline = style.paddingInlineStart;
+    input.style.font = style.font;
+    row.dataset.editing = "true";
+    row.append(input);
 
-  sidebar.addEventListener("pointerout", (event) => {
-    const related = event.relatedTarget instanceof Element
-      ? event.relatedTarget.closest<HTMLElement>("[data-sidebar-tip]")
-      : null;
-    if (related !== activeTarget) hide();
-  });
+    const finish = (commit: boolean) => {
+      if (!row.dataset.editing) return;
+      delete row.dataset.editing;
+      input.remove();
+      const title = input.value.trim();
+      if (commit && title && title !== initial) save(id, title, !!button.dataset.projectSessionId);
+    };
+    input.addEventListener("keydown", event => {
+      event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== "Enter" && event.key !== "Escape") return;
+      event.preventDefault();
+      finish(event.key === "Enter");
+      if (!button.disabled) button.focus({ preventScroll: true });
+    });
+    input.addEventListener("blur", () => finish(true));
+    input.focus({ preventScroll: true });
+    input.select();
+  }
 
-  sidebar.addEventListener("pointerleave", hide);
-  sidebar.addEventListener("pointerdown", hide, true);
-  sidebar.addEventListener("scroll", hide, true);
+  // Only mouse clicks on an inactive title need to wait for a possible second click.
+  let touch = false;
+  document.addEventListener("pointerdown", event => {
+    touch = event.pointerType === "touch";
+    cancelOpen();
+  }, true);
+  document.addEventListener("keydown", cancelOpen, true);
+  sidebar.addEventListener("click", event => {
+    if (
+      !event.detail || !(event.target instanceof Element)
+      || !event.target.closest(".recent-session-title")
+      || touch
+    ) return;
+    const button = event.target.closest<HTMLButtonElement>(".recent-session");
+    if (!button || button.disabled || button.closest(".is-archived")) return;
+    cancelOpen();
+    if (event.detail === 1 && button.hasAttribute("aria-current")) return;
+    event.stopPropagation();
+    if (event.detail === 1) {
+      pending = window.setTimeout(() => {
+        if (button.isConnected && available()) button.click();
+      }, 275);
+    }
+  }, true);
+  sidebar.addEventListener("dblclick", event => {
+    if (
+      touch || !(event.target instanceof Element) || !event.target.closest(".recent-session-title")
+    )
+      return;
+    event.preventDefault();
+    startInlineSessionRename(event.target.closest(".session-row:not(.is-archived)"));
+  });
+  return startInlineSessionRename;
 }

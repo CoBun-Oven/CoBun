@@ -55,8 +55,7 @@ export function ensureSessionTitle(
       return undefined;
     }
     const title = deriveSessionTitle(prompt);
-    activeSession.title = title;
-    loop.sessionManager.getSessionStore().updateSession(activeSession);
+    loop.sessionManager.setTitle(title);
     return title;
   } catch {
     // Session labeling must never delay or block the actual agent turn.

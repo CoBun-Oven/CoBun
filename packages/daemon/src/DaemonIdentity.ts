@@ -1,14 +1,14 @@
-import { createPublicKey, verify as verifySignature } from "crypto";
+import { createHash, createPublicKey, verify as verifySignature } from "crypto";
 import type { IncomingHttpHeaders } from "http";
 import { z } from "zod";
 import {
+  MAX_DAEMON_BEARER_BYTES,
   DaemonIdentitySchema,
   DaemonScopeSchema,
   type DaemonIdentity,
   type DaemonScope,
 } from "./DaemonProtocol.js";
 
-const MAX_JWT_BYTES = 16 * 1024;
 const DEFAULT_CLOCK_SKEW_SECONDS = 300;
 
 const JwtKeySchema = z
@@ -88,7 +88,7 @@ export class JwtDaemonAuthenticator implements DaemonAuthenticator {
     const token = typeof authorization === "string"
       ? /^Bearer\s+([^\s]+)$/i.exec(authorization)?.[1]
       : undefined;
-    if (!token || Buffer.byteLength(token, "utf8") > MAX_JWT_BYTES) {
+    if (!token || Buffer.byteLength(token, "utf8") > MAX_DAEMON_BEARER_BYTES) {
       return undefined;
     }
     const parsed = verifyJwt(token, this.options);
@@ -108,7 +108,9 @@ export class JwtDaemonAuthenticator implements DaemonAuthenticator {
       return undefined;
     }
     return DaemonIdentitySchema.parse({
-      id: `oidc:${subject}`.slice(0, 128),
+      id: subject.length <= 123
+        ? `oidc:${subject}`
+        : `oidc-sha256:${createHash("sha256").update(subject).digest("hex")}`,
       scopes,
       authMethod: this.id,
       issuer: this.options.issuer,
@@ -133,7 +135,7 @@ function verifyJwt(
   const parts = token.split(".");
   if (
     parts.length !== 3
-    || parts.some((part) => part.length === 0 || part.length > MAX_JWT_BYTES)
+    || parts.some((part) => part.length === 0 || part.length > MAX_DAEMON_BEARER_BYTES)
   ) {
     return undefined;
   }

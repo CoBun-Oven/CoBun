@@ -83,7 +83,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
         : hide.dataset.hideLabel || "Hide workspace",
     );
     hide.setAttribute(
-      "title",
+      "aria-description",
       solo
         ? hide.dataset.returnTitle || "Back to chat · keep tabs open"
         : hide.dataset.hideTitle || "Hide · keep tabs open",

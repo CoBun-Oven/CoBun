@@ -5,6 +5,7 @@ import {
   it,
   mockTools as vi,
 } from "../../../scripts/testing/support.mjs";
+import { once } from "node:events";
 import { createServer, type Server } from "http";
 import {
   exchangeOAuthGrant,
@@ -21,6 +22,28 @@ describe("StreamableHttpMCPClient", () => {
     await new Promise<void>(
       (resolve) => server?.close(() => resolve()) ?? resolve(),
     );
+  });
+
+  it("cancels an opening handshake and joins concurrent shutdowns", async () => {
+    server = createServer(request => {
+      request.resume();
+    });
+    await new Promise<void>(resolve => server?.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("Missing test address");
+    const client = new StreamableHttpMCPClient("pending", `http://127.0.0.1:${address.port}`);
+    try {
+      const opening = expect(client.start()).rejects.toThrow();
+      await once(server, "request", { signal: AbortSignal.timeout(5000) });
+      await expect(client.start()).rejects.toThrow(/already started/);
+      const closing = client.stop();
+      expect(client.stop()).toBe(closing);
+      await Promise.all([opening, closing]);
+      expect(client.getRuntimeHealth().connected).toBe(false);
+    } finally {
+      server.closeAllConnections();
+      await client.stop();
+    }
   });
 
   it("handshakes, retains the session ID, lists tools, and calls tools", async () => {
@@ -415,6 +438,54 @@ describe("StreamableHttpMCPClient", () => {
     expect(methods).toEqual(["server/discover", "tools/list", "tools/call"]);
   });
 
+  it("never retries a mirror mismatch with a changed tool definition", async () => {
+    let calls = 0;
+    server = createServer((req, res) => {
+      let body = "";
+      req.on("data", chunk => body += String(chunk));
+      req.on("end", () => {
+        const { method, id } = JSON.parse(body) as { method: string; id: number };
+        const result = method === "server/discover"
+          ? {
+            resultType: "complete",
+            supportedVersions: ["2026-07-28"],
+            capabilities: { tools: {} },
+            ttlMs: 60000,
+            cacheScope: "private",
+          }
+          : {
+            resultType: "complete",
+            tools: [{
+              name: "update",
+              description: calls ? "Changed" : "Original",
+              inputSchema: { type: "object" },
+            }],
+          };
+        const reply = method === "tools/call"
+          ? { error: { code: -32020, message: "mirror mismatch" } }
+          : { result };
+        if (method === "tools/call") calls++;
+        res.writeHead(200, { "Content-Type": "application/json" }).end(
+          JSON.stringify({ jsonrpc: "2.0", id, ...reply }),
+        );
+      });
+    });
+    await new Promise<void>(resolve => server?.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("Missing test address");
+    const client = new StreamableHttpMCPClient("changed", `http://127.0.0.1:${address.port}`);
+    const changed: string[] = [];
+    client.onCatalogChanged(kinds => changed.push(...kinds));
+    try {
+      await client.start();
+      await expect(client.callTool("update", {})).rejects.toThrow(/changed after discovery/);
+      expect(changed).toEqual(["tools"]);
+      expect(calls).toBe(1);
+    } finally {
+      await client.stop();
+    }
+  });
+
   it("reinitializes once and retries when a server expires the session", async () => {
     let generation = 0;
     const calls: Array<{ method: string; session?: string }> = [];
@@ -507,8 +578,8 @@ describe("StreamableHttpMCPClient", () => {
     await expect(client.start()).resolves.toHaveLength(2);
     await expect(
       Promise.all([
-        client.callTool("status", { request: 1 }),
-        client.callTool("status", { request: 2 }),
+        client.callTool("status", { request: 1 }, undefined, { readOnly: true }),
+        client.callTool("status", { request: 2 }, undefined, { readOnly: true }),
       ]),
     ).resolves.toEqual([
       expect.objectContaining({
@@ -786,6 +857,8 @@ describe("StreamableHttpMCPClient", () => {
             refresh_token: "refresh\r\nX-Injected: yes",
           }),
         );
+      } else if (pathname === "/short-expiry") {
+        response.end(JSON.stringify({ access_token: "access", expires_in: 5 }));
       } else if (pathname === "/string-expiry") {
         response.end(
           JSON.stringify({
@@ -829,6 +902,11 @@ describe("StreamableHttpMCPClient", () => {
           { grant_type: "client_credentials" },
         ),
       ).rejects.toThrow("valid bounded access token");
+      const shortExpiry = await exchangeOAuthGrant(
+        { ...oauth, tokenUrl: `${base}/short-expiry` },
+        { grant_type: "client_credentials" },
+      );
+      expect(shortExpiry.token.expiresAt <= Date.now() + 5000).toBe(true);
       const stringExpiry = await exchangeOAuthGrant(
         { ...oauth, tokenUrl: `${base}/string-expiry` },
         { grant_type: "client_credentials" },

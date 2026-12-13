@@ -1,4 +1,4 @@
-import type { CoBunConfig } from "@cobun-oven/config";
+import type { CoBunConfig, AgentProfile } from "@cobun-oven/config";
 
 export type AgentReviewerPerspective = "correctness" | "security" | "testing" | "performance";
 
@@ -65,4 +65,27 @@ export function resolveAgentTeam(config: CoBunConfig): ResolvedAgentTeam {
     ),
     reviewers,
   };
+}
+
+/** Reserve one of the existing repair attempts for a fresh writer without extending its budget. */
+export function writerRepairPolicy(config: CoBunConfig, count: number) {
+  const limit = config.context.maxRepairAttempts;
+  const enabled = config.context.autoRepair && limit > 0 && config.agent.maxReviewAttempts > 1
+    && config.budgetLimit > 0;
+  return {
+    budgetUsd: enabled ? config.budgetLimit * 0.45 / count : 0,
+    innerRepairs: enabled ? limit - 1 : limit,
+  };
+}
+
+/** The active profile may restrict each role's fixed set of tools. */
+export function applyProfileToolPolicy(
+  profile: Partial<Pick<AgentProfile, "allowedTools" | "disallowedTools">> | undefined,
+  tools: string[],
+): string[] {
+  const denied = new Set(profile?.disallowedTools ?? []);
+  const allowed = profile?.allowedTools;
+  return tools.filter(
+    (tool) => !denied.has(tool) && (!allowed || allowed.includes(tool)),
+  );
 }

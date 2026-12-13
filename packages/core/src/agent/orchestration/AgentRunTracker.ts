@@ -1,3 +1,6 @@
+import { SessionUsageLedger, type SharedUsageBudget } from "../SessionUsageLedger.js";
+import { WorktreeManager } from "@cobun-oven/sandbox";
+import { dataPath, redactSecrets, replacePrivateFileAtomically } from "@cobun-oven/shared";
 import { AgentRunStore, type AgentRun, type DurableAgentState } from "@cobun-oven/session";
 import type { AgentLoopRunOutcome } from "../AgentLoop.js";
 import { normalizeAgentOwnershipScope } from "./AgentOwnership.js";
@@ -25,36 +28,78 @@ export class AgentRunTracker {
     private readonly task: string,
     private readonly budgetUsd: number,
     private readonly warn: (message: string) => void,
+    private readonly leaseLost: () => void,
   ) {}
 
-  public initialize(): void {
+  readonly ledger = new SessionUsageLedger();
+
+  sharedBudget(): SharedUsageBudget {
+    return {
+      ledger: this.ledger,
+      limit: this.budgetUsd,
+      persist: () => this.recordUsage(this.ledger.snapshot()),
+    };
+  }
+
+  get id(): string {
+    if (!this.run) throw Error("No agent run is active.");
+    return this.run.id;
+  }
+
+  checkpoint(handoff?: AgentRun["handoff"]): string {
+    if (!this.store || !this.run) throw Error("Cannot persist the stage without an active run.");
+    this.store.setHandoff(this.run.id, handoff);
+    return this.run.id;
+  }
+
+  assertOwner(): void {
+    if (!this.store || !this.run) throw Error("Cannot merge without an active run.");
+    this.store.renewLease(this.run.id);
+  }
+
+  public initialize(resume?: AgentRun, source?: AgentRun["source"]): void {
     try {
       const store = new AgentRunStore(this.cwd);
       store.initialize();
       this.store = store;
-      this.run = store.createRun({
+      this.run = resume ? store.claimHandoff(resume) : store.createRun({
         task: this.task,
+        source,
         budgetUsd: this.budgetUsd,
       });
+      if (resume) this.ledger.restore(this.run.usage);
       this.stopLeaseHeartbeat = store.startLeaseHeartbeat(this.run.id, {
-        onLeaseLost: (error) =>
+        onLeaseLost: (error) => {
+          this.leaseLost();
           this.warn(
             `Agent run lease was lost; durable state is no longer being renewed: ${
               errorMessage(error)
             }`,
-          ),
+          );
+        },
       });
     } catch (error: unknown) {
+      if (resume || source) throw error;
       this.warn(`Agent run state will be memory-only: ${errorMessage(error)}`);
     }
   }
 
-  public add(input: TrackedAgentInput): DurableAgentState | undefined {
+  public add(
+    input: TrackedAgentInput & { cwd: string; options: { allowedTools?: string[] } },
+  ): DurableAgentState | undefined {
     if (!this.store || !this.run) return undefined;
+    let workspace: DurableAgentState["workspace"];
+    try {
+      workspace = new WorktreeManager(this.cwd).identifyWorkspace(input.cwd);
+    } catch {
+      this.warn("Child workspace could not be pinned. Recovery will require inspection.");
+    }
     try {
       return this.store.addAgent(this.run.id, {
         role: input.role,
-        task: input.task,
+        workspace,
+        allowedTools: input.options.allowedTools,
+        task: redactSecrets(input.task).slice(0, 8000),
         model: input.model,
         budgetUsd: this.budgetUsd * input.budgetFraction,
         access: {
@@ -67,6 +112,22 @@ export class AgentRunTracker {
         `Failed to persist ${input.role} state: ${errorMessage(error)}`,
       );
       return undefined;
+    }
+  }
+
+  /** Keep the last plan inspectable without retaining credentials. */
+  public savePlan(plan: string, tasks?: readonly { id: string; task: string }[]): boolean {
+    try {
+      if (this.run?.source && tasks && !this.run.assignments)
+        this.store?.recordAssignments(
+          this.run.id,
+          tasks.map(({ id, task }) => ({ id, text: task })),
+        );
+      replacePrivateFileAtomically(dataPath(this.cwd, "task.md"), redactSecrets(plan));
+      return true;
+    } catch (error) {
+      this.warn("Failed to persist plan: " + errorMessage(error));
+      return false;
     }
   }
 
@@ -137,7 +198,7 @@ export class AgentRunTracker {
     }
   }
 
-  public finish(outcome: AgentLoopRunOutcome): void {
+  public finish(outcome: AgentLoopRunOutcome): string | undefined {
     if (!this.store || !this.run) return;
     const status = outcome.status === "completed"
       ? "completed"
@@ -146,8 +207,9 @@ export class AgentRunTracker {
       : "failed";
     try {
       this.run = this.store.finishRun(this.run.id, status);
-    } catch {
-      // Durable state is observability only; execution remains functional.
+      return this.run.id;
+    } catch (error) {
+      this.warn("Agent run final state could not be saved: " + errorMessage(error));
     } finally {
       this.dispose();
     }
@@ -172,5 +234,5 @@ export class AgentRunTracker {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 2000);
 }

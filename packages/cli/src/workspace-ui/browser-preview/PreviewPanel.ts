@@ -9,7 +9,7 @@ export function renderBrowserPreview(
   const t = (en: string, zh: string, tw: string) =>
     language === "en" ? en : language === "zh-TW" ? tw : zh;
   const tool = (id: string, icon: UiIcon, label: string) =>
-    `<button type="button" class="browser-tool" id="${id}" aria-label="${label}" title="${label}" disabled>${
+    `<button type="button" class="browser-tool" id="${id}" aria-label="${label}" disabled>${
       renderUiIcon(icon)
     }</button>`;
   const address = t("Website address", "网页地址", "網頁位址");
@@ -22,9 +22,7 @@ export function renderBrowserPreview(
       <div class="browser-tab-list" id="browserTabList"></div>
       <button type="button" class="browser-tab-add" id="browserNewTabBtn" aria-label="${
         t("New browser tab (⌘T)", "新建浏览器标签页 (⌘T)", "新增瀏覽器分頁 (⌘T)")
-      }" title="${t("New browser tab (⌘T)", "新建浏览器标签页 (⌘T)", "新增瀏覽器分頁 (⌘T)")}">${
-        renderUiIcon("add")
-      }</button>
+      }">${renderUiIcon("add")}</button>
     </div>
     <div class="browser-navigation">
       <div class="browser-history">
@@ -63,7 +61,6 @@ export function renderBrowserPreview(
           }"
           data-stop-label="${t("Stop loading", "停止加载", "停止載入")}"
           aria-label="${t("Reload entered address", "重新载入输入的地址", "重新載入輸入的位址")}"
-          title="${t("Reload entered address", "重新载入输入的地址", "重新載入輸入的位址")}"
           disabled
         >${renderUiIcon("reload")}</button>
         <a
@@ -73,7 +70,6 @@ export function renderBrowserPreview(
           rel="noopener noreferrer"
           referrerpolicy="no-referrer"
           aria-label="${t("Open in browser", "在浏览器中打开", "在瀏覽器中開啟")}"
-          title="${t("Open in browser", "在浏览器中打开", "在瀏覽器中開啟")}"
           hidden
         >${renderUiIcon("external")}</a>
       </form>
@@ -83,13 +79,6 @@ export function renderBrowserPreview(
           class="browser-tool browser-inspect-btn"
           id="browserInspectBtn"
           aria-label="${
-            t(
-              "Inspect element to chat (⌘⇧I)",
-              "点选页面元素到对话 (⌘⇧I)",
-              "點選頁面元素至對話 (⌘⇧I)",
-            )
-          }"
-          title="${
             t(
               "Inspect element to chat (⌘⇧I)",
               "点选页面元素到对话 (⌘⇧I)",
@@ -112,7 +101,6 @@ export function renderBrowserPreview(
             t("Viewport: Mobile (390px)", "视口：手机 (390px)", "視埠：手機 (390px)")
           }"
           aria-label="${t("Switch viewport size", "切换设备视口尺寸", "切換裝置視埠尺寸")}"
-          title="${t("Viewport: Full", "视口：自适应", "視埠：自適應")}"
           hidden
         >${renderUiIcon("viewport")}</button>
         <button
@@ -120,7 +108,6 @@ export function renderBrowserPreview(
           class="browser-tool browser-window-button"
           id="browserNewWindow"
           aria-label="${t("Open in new window", "新开窗口", "新開視窗")}"
-          title="${t("Open in new window", "新开窗口", "新開視窗")}"
         >${renderUiIcon("newWindow")}</button>
       </div>
     </div>
@@ -135,9 +122,7 @@ export function renderBrowserPreview(
       }</span>
       <button type="button" class="browser-find-btn" id="browserInspectCancel" aria-label="${
         t("Cancel inspect (Esc)", "退出点选 (Esc)", "退出點選 (Esc)")
-      }" title="${t("Cancel inspect (Esc)", "退出点选 (Esc)", "退出點選 (Esc)")}">${
-        renderUiIcon("close")
-      }</button>
+      }">${renderUiIcon("close")}</button>
     </div>
     <div class="browser-find-bar" id="browserFindBar" hidden>
       <span class="browser-find-icon" aria-hidden="true">${renderUiIcon("search")}</span>
@@ -155,15 +140,13 @@ export function renderBrowserPreview(
       }" hidden></span>
       <button type="button" class="browser-find-btn" id="browserFindPrev" aria-label="${
         t("Previous match", "上一个匹配", "上一個相符項")
-      }" title="${t("Previous match", "上一个匹配", "上一個相符項")}">${renderUiIcon("up")}</button>
+      }">${renderUiIcon("up")}</button>
       <button type="button" class="browser-find-btn" id="browserFindNext" aria-label="${
         t("Next match", "下一个匹配", "下一個相符項")
-      }" title="${t("Next match", "下一个匹配", "下一個相符項")}">${renderUiIcon("down")}</button>
+      }">${renderUiIcon("down")}</button>
       <button type="button" class="browser-find-btn" id="browserFindClose" aria-label="${
         t("Close find bar (Esc)", "关闭查找栏 (Esc)", "關閉尋找列 (Esc)")
-      }" title="${t("Close find bar (Esc)", "关闭查找栏 (Esc)", "關閉尋找列 (Esc)")}">${
-        renderUiIcon("close")
-      }</button>
+      }">${renderUiIcon("close")}</button>
     </div>
     <div id="cobunBrowserLaunchRow" class="browser-launch" data-local="${nativeBrowserAvailable}" hidden><button class="secondary-button" id="cobunBrowserLaunch" type="button" data-error="${
       t(
@@ -378,8 +361,6 @@ export function renderBrowserPreview(
       t("Mobile · 390px", "手机 · 390px", "手機 · 390px")
     }" hidden><span id="browserViewportChipLabel"></span><button type="button" id="browserViewportReset" aria-label="${
       t("Reset to full viewport", "恢复自适应视口", "恢復自適應視埠")
-    }" title="${
-      t("Reset to full viewport", "恢复自适应视口", "恢復自適應視埠")
     }">×</button></div><div id="browserViewportStage" class="browser-viewport-stage"></div></div>
     <section class="browser-diagnostics-drawer" id="browserDiagnosticsDrawer" aria-label="${
       t("Console & network diagnostics", "控制台与网络诊断", "主控台與網路診斷")
@@ -403,9 +384,7 @@ export function renderBrowserPreview(
           }</button>
           <button type="button" class="browser-find-btn" id="browserDiagnosticsClose" aria-label="${
             t("Close diagnostics", "关闭诊断面板", "關閉診斷面板")
-          }" title="${t("Close diagnostics", "关闭诊断面板", "關閉診斷面板")}">${
-            renderUiIcon("close")
-          }</button>
+          }">${renderUiIcon("close")}</button>
         </div>
       </div>
       <div class="browser-diagnostics-list" id="browserDiagnosticsList" data-empty="${
@@ -438,16 +417,12 @@ export function renderBrowserPreview(
         t("Allow agent", "允许 CoBun 操作", "允許 CoBun 操作")
       }</span></button><button type="button" class="browser-footer-action" id="browserShare" aria-label="${
         t("Add address to draft", "追加地址到草稿", "附加位址至草稿")
-      }" title="${t("Add address to draft", "追加地址到草稿", "附加位址至草稿")}">${
-        renderUiIcon("chat")
-      }<span class="browser-footer-label">${
+      }">${renderUiIcon("chat")}<span class="browser-footer-label">${
         t("Add address to draft", "追加地址到草稿", "附加位址至草稿")
       }</span></button>
       <button type="button" class="browser-footer-action" id="browserClear" aria-label="${
         t("Close page", "关闭网页", "關閉網頁")
-      }" title="${t("Close page", "关闭网页", "關閉網頁")}">${
-        renderUiIcon("close")
-      }<span class="browser-footer-label">${
+      }">${renderUiIcon("close")}<span class="browser-footer-label">${
         t("Close page", "关闭网页", "關閉網頁")
       }</span></button></div>
     </footer>

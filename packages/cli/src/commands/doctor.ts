@@ -19,8 +19,10 @@ import {
   isOfficialDeepSeekApi,
 } from "@cobun-oven/model-providers";
 import { HIDDEN_CHILD_PROCESS_OPTIONS, redactSecrets } from "@cobun-oven/shared";
-import { peekWorkspaceIndexStatus } from "@cobun-oven/context-engine";
+import { inspectPublishedIndex, peekWorkspaceIndexStatus } from "@cobun-oven/context-engine";
 import { ProcessSandboxBackendSchema, detectProcessSandbox } from "@cobun-oven/sandbox";
+import { ProviderSession } from "../runtime/oauth/ProviderSession.js";
+import { ChatGPTOAuth } from "../runtime/providers/ChatGPTOAuth.js";
 import { buildCacheDiagnostics } from "../runtime/CacheDiagnostics.js";
 import {
   formatProviderBenchmarkSummary,
@@ -135,19 +137,54 @@ export const DoctorSnapshotSchema = z.object({
     mcpSampling: z.literal(true),
     signedExtensions: z.boolean(),
   }),
-  indexStatus: z.object({
-    state: z.enum(["idle", "ready", "stale", "unavailable", "refreshing"]),
-    lastOutcome: z.enum(["published", "unchanged", "skipped", "aborted", "failed", "none"]),
-    generation: z.number().int().nonnegative(),
-    publishedGenerationId: z.string().optional(),
-    consecutiveFailures: z.number().int().nonnegative(),
-    pendingChanges: z.boolean(),
-    degradedReason: z.string().optional(),
-  }).optional(),
+  indexStatus: z.union([
+    z.object({
+      source: z.literal("runtime").optional(),
+      state: z.enum(["idle", "ready", "stale", "unavailable", "refreshing"]),
+      lastOutcome: z.enum(["published", "unchanged", "skipped", "aborted", "failed", "none"]),
+      generation: z.number().int().nonnegative(),
+      publishedGenerationId: z.string().optional(),
+      consecutiveFailures: z.number().int().nonnegative(),
+      pendingChanges: z.boolean(),
+      degradedReason: z.string().optional(),
+    }),
+    z.object({
+      source: z.literal("disk"),
+      state: z.literal("published"),
+      publishedGenerationId: z.string().optional(),
+    }),
+    z.object({
+      source: z.literal("disk"),
+      state: z.literal("unavailable"),
+      degradedReason: z.string(),
+    }),
+  ]).optional(),
   issues: z.array(DoctorIssueSchema),
 });
 
 export type DoctorSnapshot = z.infer<typeof DoctorSnapshotSchema>;
+
+function doctorIndexStatus(cwd: string): DoctorSnapshot["indexStatus"] {
+  const live = peekWorkspaceIndexStatus(cwd);
+  if (!live || live.state === "idle") {
+    const disk = inspectPublishedIndex(cwd);
+    if (disk || !live) return disk;
+  }
+  return {
+    source: "runtime",
+    state: live.state,
+    lastOutcome: live.lastOutcome,
+    generation: live.generation,
+    consecutiveFailures: live.consecutiveFailures,
+    pendingChanges: live.pendingChanges,
+    ...(live.publishedGenerationId
+      ? { publishedGenerationId: redactSecrets(live.publishedGenerationId).slice(0, 80) }
+      : {}),
+    ...(live.degradedReason
+      ? { degradedReason: redactSecrets(live.degradedReason).slice(0, 240) }
+      : {}),
+  };
+}
 
 function defaultExec(command: string, options: Record<string, unknown> = {}) {
   return execSync(command, {
@@ -209,7 +246,10 @@ function apiKeyLoaded(providerId: string, config: CoBunConfig) {
   const provider = config.providers[providerId];
   if (!provider) return false;
   try {
-    return Boolean(provider.apiKey);
+    if (!provider.oauth) return Boolean(provider.apiKey);
+    return provider.oauth === "chatgpt"
+      ? new ChatGPTOAuth().hasSession()
+      : new ProviderSession(provider.oauth).hasSession();
   } catch {
     return false;
   }
@@ -291,7 +331,7 @@ export function buildDoctorSnapshot(
   });
   const fullAccess = isFullAccessEnabled(config);
   const sandboxMode = fullAccess ? "off" : config.tools.bash.sandbox;
-  const sandboxNetwork = config.tools.bash.network;
+  const sandboxNetwork = fullAccess ? "inherit" : config.tools.bash.network;
   const sandboxReason = fullAccess
     ? "OS process sandboxing is disabled while unrestricted Full Access is active."
     : (sandboxCapabilities.reason ?? null);
@@ -334,6 +374,13 @@ export function buildDoctorSnapshot(
       code: "provider.missing",
       message: `Default provider ${defaultProvider} is not configured.`,
       remediation: "Choose a configured provider in CoBun configuration.",
+    });
+  } else if (provider.oauth && !hasApiKey) {
+    issues.push({
+      severity: "error",
+      code: "provider.oauth.missing",
+      message: "Provider authorization is missing.",
+      remediation: "Reconnect in Settings → OAuth.",
     });
   } else if (provider.type !== "ollama" && !hasApiKey) {
     issues.push({
@@ -398,7 +445,7 @@ export function buildDoctorSnapshot(
     });
   }
 
-  const rawIndexStatus = peekWorkspaceIndexStatus(cwd);
+  const rawIndexStatus = doctorIndexStatus(cwd);
   if (
     rawIndexStatus && (rawIndexStatus.state === "stale" || rawIndexStatus.state === "unavailable")
   ) {
@@ -449,7 +496,9 @@ export function buildDoctorSnapshot(
       type: effectiveProviderType,
       baseUrl: sanitizeDiagnosticUrl(provider?.baseUrl),
       apiKeyLoaded: hasApiKey,
-      apiKeySource: provider?.apiKeyEnv || "configured provider key",
+      apiKeySource: provider?.oauth
+        ? provider.oauth + " OAuth"
+        : provider?.apiKeyEnv || "configured provider key",
       deepSeekProfile: isDeepSeekProfile,
       deepSeekApiFormat: provider?.deepSeekApiFormat || "chat-completions",
       deepSeekFlashVersion: DEEPSEEK_FLASH_VERSION,
@@ -499,28 +548,7 @@ export function buildDoctorSnapshot(
       mcpSampling: true,
       signedExtensions: Object.keys(config.security.extensionTrustRoots).length > 0,
     },
-    ...(rawIndexStatus
-      ? {
-        indexStatus: {
-          state: rawIndexStatus.state,
-          lastOutcome: rawIndexStatus.lastOutcome,
-          generation: rawIndexStatus.generation,
-          ...(rawIndexStatus.publishedGenerationId
-            ? {
-              publishedGenerationId: redactSecrets(rawIndexStatus.publishedGenerationId).slice(
-                0,
-                80,
-              ),
-            }
-            : {}),
-          consecutiveFailures: rawIndexStatus.consecutiveFailures,
-          pendingChanges: rawIndexStatus.pendingChanges,
-          ...(rawIndexStatus.degradedReason
-            ? { degradedReason: redactSecrets(rawIndexStatus.degradedReason).slice(0, 240) }
-            : {}),
-        },
-      }
-      : {}),
+    ...(rawIndexStatus ? { indexStatus: rawIndexStatus } : {}),
     issues,
   });
 }
@@ -687,7 +715,7 @@ export function buildDoctorReport(
   });
   const fullAccess = isFullAccessEnabled(config);
   const sandboxMode = fullAccess ? "off" : config.tools.bash.sandbox;
-  const sandboxNetwork = config.tools.bash.network;
+  const sandboxNetwork = fullAccess ? "inherit" : config.tools.bash.network;
   const sandboxReason = fullAccess
     ? "disabled while unrestricted Full Access is active"
     : (sandboxCapabilities.reason
@@ -740,7 +768,9 @@ export function buildDoctorReport(
   lines.push(
     statusLine(
       hasApiKey || provider?.type === "ollama",
-      provider?.type === "ollama"
+      provider?.oauth
+        ? (hasApiKey ? "OAuth session saved." : "Reconnect in Settings → OAuth.")
+        : provider?.type === "ollama"
         ? "API key not required for Ollama."
         : hasApiKey
         ? `API key loaded from ${providerKeyName}.`
@@ -909,13 +939,21 @@ export function buildDoctorReport(
     ),
   );
 
-  const indexStatus = peekWorkspaceIndexStatus(cwd);
+  const indexStatus = doctorIndexStatus(cwd);
   if (indexStatus && (indexStatus.state === "stale" || indexStatus.state === "unavailable")) {
     lines.push(
       picocolors.yellow(
         `⚠️ Workspace index (${indexStatus.state}): ${
           redactSecrets(indexStatus.degradedReason || "degraded")
         }`,
+      ),
+    );
+  } else if (indexStatus?.state === "published") {
+    lines.push(
+      picocolors.gray(
+        `● Workspace index published on disk (${
+          indexStatus.publishedGenerationId ?? "legacy layout"
+        }). Live freshness unknown.`,
       ),
     );
   }

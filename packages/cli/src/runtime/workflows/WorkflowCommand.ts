@@ -1,6 +1,11 @@
 import { randomUUID } from "crypto";
 import type { CoBunConfig } from "@cobun-oven/config";
-import { eventBus, type AgentLoop, type UserInteraction } from "@cobun-oven/core";
+import {
+  eventBus,
+  type AgentLoop,
+  type AgentLoopRunOutcome,
+  type UserInteraction,
+} from "@cobun-oven/core";
 import { redactSecrets } from "@cobun-oven/shared";
 import type { FullscreenTui } from "../../tui/FullscreenTui.js";
 import { loadCustomCommands, type CustomCommand } from "../../commands/customCommands.js";
@@ -24,7 +29,9 @@ export interface WorkflowCommandContext {
 export async function handleWorkflowCommand(
   input: string,
   context: WorkflowCommandContext,
-): Promise<{ shouldExit: false; processed: true; error?: string }> {
+): Promise<
+  { shouldExit: false; processed: true; error?: string; turnStatus?: AgentLoopRunOutcome["status"] }
+> {
   const done = { shouldExit: false as const, processed: true as const };
   try {
     const match = input.match(
@@ -53,30 +60,16 @@ export async function handleWorkflowCommand(
     if (action !== "run" && args)
       throw new Error("Only workflow run accepts additional input.");
     const store = new WorkflowStore(context.cwd);
-    const previous = action === "run" ? undefined : store.read(name);
     if (action === "status") {
-      context.print(JSON.stringify(previous, null, 2));
+      context.print(JSON.stringify(store.status(name), null, 2));
       return done;
     }
     if (action === "cancel") {
-      const release = store.acquire(true);
-      try {
-        const run = store.read(name);
-        if (run.status === "completed")
-          throw new Error("Completed workflows cannot be cancelled.");
-        run.status = "cancelled";
-        run.updatedAt = new Date().toISOString();
-        for (const stage of run.stages)
-          if (stage.status === "running") stage.status = "interrupted";
-        store.save(run);
-        context.print(
-          `Workflow ${name} cancelled. Existing artifacts were preserved.`,
-        );
-      } finally {
-        release();
-      }
+      store.cancel(name);
+      context.print(`Workflow ${name} cancelled. Existing artifacts were preserved.`);
       return done;
     }
+    const previous = action === "resume" ? store.read(name) : undefined;
     const command: CustomCommand | undefined = loadCustomCommands(
       context.cwd,
       BUILTIN_SLASH_COMMANDS,
@@ -140,9 +133,10 @@ export async function handleWorkflowCommand(
         }`,
       );
       return run.status === "completed"
-        ? done
+        ? { ...done, turnStatus }
         : {
           ...done,
+          turnStatus,
           error:
             `Workflow ${run.id} ${run.status}. Inspect /workflow status ${run.id}; explicitly resume when ready.`,
         };

@@ -41,8 +41,47 @@ it("catches up after backpressure, including a terminal update written through a
       "id: 1",
       "id: 2",
       "id: 3",
+      ": cobun-task-end",
     ]);
     expect(closed).toHaveBeenCalledOnce();
+  } finally {
+    stream?.close();
+    socket.destroy();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps a backpressured snapshot fixed when the task gains more committed events", () => {
+  const root = mkdtempSync(join(tmpdir(), "cobun-snapshot-"));
+  const socket = new Socket();
+  let stream: DaemonEventStream | undefined;
+  try {
+    const store = new DaemonStore(root);
+    store.initialize();
+    const task = store.createTask({
+      cwd: root,
+      prompt: "page",
+      options: { fullAccess: false, fullAccessConfirmed: false },
+    });
+    for (let i = 0; i < 35; i++) store.appendEvent(task.id, "step");
+    const response = new ServerResponse(new IncomingMessage(socket));
+    const write = vi.spyOn(response, "write").mockReturnValueOnce(false).mockReturnValue(true);
+    const close = vi.fn();
+    stream = new DaemonEventStream(store, task.id, response, {
+      follow: false,
+      limit: 200,
+      after: 0,
+    }, close);
+    stream.start();
+    expect(write).toHaveBeenCalledTimes(1);
+    store.cancelTask(task.id);
+    response.emit("drain");
+    const lines = write.mock.calls.map(([frame]) => String(frame).split("\n")[0]);
+    expect(lines).toEqual([
+      ...Array.from({ length: 35 }, (_, index) => "id: " + String(index + 1)),
+      ": cobun-task-end",
+    ]);
+    expect(close).toHaveBeenCalledOnce();
   } finally {
     stream?.close();
     socket.destroy();

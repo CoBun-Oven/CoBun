@@ -1,13 +1,55 @@
+import { movedFrom } from "../ProjectConversation.js";
+import { refreshCatalog } from "../RefreshCatalog.js";
 import { createHash } from "node:crypto";
 import picocolors from "picocolors";
-import { eventBus, type AgentLoop } from "@cobun-oven/core";
+import { eventBus, inspectAgentRecovery, latestTaskRoot, type AgentLoop } from "@cobun-oven/core";
 import { type CoBunConfig } from "@cobun-oven/config";
 import type { LocalRuntimeState } from "../LocalRuntimeState.js";
-import { AgentRunStore, ProjectRegistry } from "@cobun-oven/session";
+import { agentRunRevision, AgentRunStore, ProjectRegistry } from "@cobun-oven/session";
 import { openAuthenticatedWebUi } from "./WebUiBrowserLauncher.js";
 import { createWebUiLaunchNotice } from "./WebUiLaunchNotice.js";
 import type { WebUiHandle, WebUiOptions } from "./WebUiContracts.js";
 import { parseWebUiArgs, startCoBunWebUi, updateCoBunWebUiOptions } from "./WebUiServer.js";
+
+/** Keep one lightweight history index for the lifetime of this Task host. */
+export function createWebAgentRuns(cwd: string, loop: AgentLoop, config: CoBunConfig) {
+  const runs = new AgentRunStore(cwd);
+  return {
+    recoverAgentRuns: () => {
+      runs.initialize();
+      return runs.recoverInterruptedRuns();
+    },
+    getAgentRuns: () => {
+      const sessionId = loop.getSessionId();
+      const root = latestTaskRoot(loop.getHistory())?.metadata;
+      const turnId = root?.teamTurnId ?? root?.queueId;
+      const resumeRunId = root?.resumeRunId;
+      return runs.listSessionRuns({
+        sessionId,
+        turnId: typeof turnId === "string" ? turnId : undefined,
+        resumeRunId: typeof resumeRunId === "string" ? resumeRunId : undefined,
+      })
+        .map(run => ({
+          ...run,
+          recoveryVersion: run.status === "failed" || run.status === "aborted"
+            ? agentRunRevision(run)
+            : undefined,
+          agents: run.agents.map(agent => ({
+            ...agent,
+            recoveryBlocked: inspectAgentRecovery(
+              cwd,
+              run,
+              agent,
+              loop.getProvider().id,
+              config.budgetLimit,
+            ),
+          })),
+          projectOnly: !run.source,
+          current: !!run.source && (run.source.turnId === turnId || resumeRunId === run.id),
+        }));
+    },
+  };
+}
 
 export interface WebUiLauncherRuntime {
   cwd: string;
@@ -16,7 +58,7 @@ export interface WebUiLauncherRuntime {
   rawArgs: string;
   env?: NodeJS.ProcessEnv;
   connected?: boolean;
-  sendIpc?: (message: { type: string; url: string }) => void;
+  sendIpc?: (message: { type: string; url: string; movedFrom?: string }) => void;
   readyMessageType: string;
   getLocalState: () => LocalRuntimeState;
   saveLocalState: (state: LocalRuntimeState) => void;
@@ -33,12 +75,14 @@ export interface WebUiLauncherRuntime {
     WebUiOptions,
     | "submitPrompt"
     | "updateInputQueue"
+    | "maintainRuntime"
     | "startTask"
     | "cancelPrompt"
     | "updateSettings"
     | "activateProvider"
     | "updateSession"
     | "updateReview"
+    | "canControlAgent"
     | "controlAgent"
     | "getPendingApproval"
     | "respondToApproval"
@@ -85,9 +129,11 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
           onProjectHandoff: runtime.onProjectHandoff,
           switchWorkspaceMode,
         });
+        chatOptions.config.language = taskOptions.config.language;
         updateOptions(chatOptions);
         return { ok: true };
       }
+      if (chatOptions) taskOptions.config.language = chatOptions.config.language;
       updateOptions(taskOptions);
       return { ok: true };
     };
@@ -97,15 +143,11 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
       config: runtime.config,
       loop: runtime.loop,
       workspaceMode: "task",
+      refreshCatalog: id => refreshCatalog(runtime.config, id),
       port,
       preferredPort,
       getProjects: () => new ProjectRegistry().list({ includeArchived: true }),
-      getAgentRuns: () => {
-        const store = new AgentRunStore(runtime.cwd);
-        store.initialize();
-        store.recoverInterruptedRuns();
-        return store.listRuns(12);
-      },
+      ...createWebAgentRuns(runtime.cwd, runtime.loop, runtime.config),
       ...runtime.taskHandlers,
       exportTrace: (includeHistory) => runtime.loop.exportSessionTrace(includeHistory),
       onProjectHandoff: runtime.onProjectHandoff,
@@ -129,6 +171,7 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
       try {
         runtime.sendIpc({
           type: runtime.readyMessageType,
+          ...(movedFrom(runtime.loop) ? { movedFrom: movedFrom(runtime.loop) } : {}),
           url: handle.url,
         });
       } catch {

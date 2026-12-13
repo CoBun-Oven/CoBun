@@ -24,6 +24,13 @@ describe("FileSummarizer", () => {
     expect(result.excerpt).toBe("one\ntwo\n... [TRUNCATED] ...");
   });
 
+  it("counts UTF-8 bytes and redacts credentials before clipping file contents", async () => {
+    const content = "你好\nAPI_KEY=" + "a".repeat(48);
+    writeFileSync(join(cwd, "config.txt"), content);
+    const result = await new FileSummarizer(cwd).summarize("config.txt");
+    expect(result.summary).toContain(Buffer.byteLength(content) + " bytes");
+    expect(result.excerpt).toContain("***REDACTED***");
+  });
   it("rejects oversized files without materializing them", async () => {
     const filePath = join(cwd, "oversized.txt");
     writeFileSync(filePath, "");
