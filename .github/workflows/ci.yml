@@ -81,31 +81,13 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Trace the isolated Windows recovery case
-        shell: bash
+      - name: Verify project recovery and backup in isolation
         timeout-minutes: 3
-        run: |
-          python - <<'PYTHON'
-          from pathlib import Path
-          from subprocess import run,TimeoutExpired
-          p=Path("packages/cli/src/runtime/CrashRecoveryBaseline.test.ts")
-          src=p.read_text().splitlines()
-          for i,line in enumerate(src):
-              if line.startswith(("      const ", "      rmSync", "      sessionMgr", "      expect(", "      writeFileSync", "      ownerSessions.", "      checkpoints.", "      firstRunStore.", "      restartedRunStore.", "      mkdirSync", "      sideEffectTool();")):
-                  src[i]='      writeFileSync("trace-'+str(i+1)+'","");\n'+line
-          p.write_text("\n".join(src))
-          try:
-              r=run(["node","scripts/testing/run.mjs","CrashRecoveryBaseline"], timeout=48)
-              print("exit",r.returncode)
-          except TimeoutExpired:
-              print("timeout")
-          finally:
-              print("checkpoints",sorted(int(x.name[6:]) for x in Path(".").glob("trace-*")))
-          PYTHON
-      - name: Test Windows runtime paths separately
-        timeout-minutes: 6
-        run: pnpm test LocalDaemonProcess.test ExtensionProcessTool.test ExtensionProcessTermination.test WebUiBrowserLauncher.test ProfileSession.test FleetFilePersistence.test
-
+        run: pnpm test CrashRecoveryBaseline runtime/backup
+      - name: Verify Windows-only cases and extension termination
+        timeout-minutes: 4
+        if: always()
+        run: pnpm test ExtensionProcess.test ExtensionProcessTool.test ExtensionProcessTermination.test SkillRegistry.test ProcessSandbox.test
   native-windows-helper:
     name: Windows AppContainer helper · source build
     runs-on: windows-latest

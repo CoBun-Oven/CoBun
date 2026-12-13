@@ -1,5 +1,5 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync } from "node:fs";
-import { dirname, relative } from "node:path";
+import { dirname, resolve } from "node:path";
 
 /** Flush a directory entry where Node and the filesystem expose directory fsync. */
 export function syncBackupDirectory(directory: string): void {
@@ -18,11 +18,13 @@ export function syncBackupDirectory(directory: string): void {
 /** Persist each newly created directory's name before publishing files inside it. */
 export function ensureBackupDirectory(directory: string, mode?: number): void {
   const firstCreated = mkdirSync(directory, { recursive: true, mode });
-  if (!firstCreated) return;
-  const existingParent = dirname(firstCreated);
-  for (let parent = dirname(directory);; parent = dirname(parent)) {
+  // Windows skips directory fsync and mkdir can return a namespaced path.
+  if (!firstCreated || process.platform === "win32") return;
+  const existingParent = dirname(resolve(firstCreated));
+  for (let parent = dirname(resolve(directory));; parent = dirname(parent)) {
     syncBackupDirectory(parent);
-    if (!relative(existingParent, parent)) return;
+    if (parent === existingParent) return;
+    if (parent === dirname(parent)) throw Error("Unexpected backup directory ancestry.");
   }
 }
 
