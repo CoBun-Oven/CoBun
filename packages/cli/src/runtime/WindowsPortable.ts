@@ -18,6 +18,14 @@ import type { WebUiOptions } from "./webui/WebUiContracts.js";
 
 const updates = ".cobun-updates";
 const cli = "runtime/node_modules/@cobun-oven/cobun";
+const desktopFiles = [
+  "CoBun.exe",
+  "CoBun.exe.config",
+  "launch.mjs",
+  "Microsoft.Web.WebView2.Core.dll",
+  "Microsoft.Web.WebView2.WinForms.dll",
+  "WebView2Loader.dll",
+];
 const manifest = z.object({ name: z.literal("@cobun-oven/cobun"), version: z.string() });
 
 function regular(path: string): boolean {
@@ -118,6 +126,7 @@ export class WindowsPortable {
       const pkg = join(staging, cli, "package.json");
       if (
         !regular(join(staging, "runtime/node.exe")) || !regular(join(staging, cli, "dist/index.js"))
+        || desktopFiles.some(file => !regular(join(staging, "runtime/desktop", file)))
         || !regular(pkg)
         || manifest.parse(JSON.parse(readFileSync(pkg, "utf8"))).version !== version
       )

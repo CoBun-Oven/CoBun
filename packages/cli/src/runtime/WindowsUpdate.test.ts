@@ -120,6 +120,16 @@ describe("Windows portable updates", () => {
       const pkg = join(stage, "runtime/node_modules/@cobun-oven/cobun");
       mkdirSync(join(pkg, "dist"), { recursive: true });
       writeFileSync(join(stage, "runtime/node.exe"), bytes);
+      const desktop = join(stage, "runtime/desktop");
+      mkdirSync(desktop);
+      for (const file of [
+        "CoBun.exe",
+        "CoBun.exe.config",
+        "launch.mjs",
+        "Microsoft.Web.WebView2.Core.dll",
+        "Microsoft.Web.WebView2.WinForms.dll",
+        "WebView2Loader.dll",
+      ]) writeFileSync(join(desktop, file), bytes);
       writeFileSync(join(pkg, "dist/index.js"), bytes);
       writeFileSync(
         join(pkg, "package.json"),
@@ -133,6 +143,12 @@ describe("Windows portable updates", () => {
         options?.onReady?.();
         return next;
       });
+      const incomplete = new WindowsPortable(root, "", async (data, stage) => {
+        await unpack(data, stage);
+        rmSync(join(stage, "runtime/desktop/CoBun.exe"));
+      });
+      await expect(incomplete.install(bytes, "5.1.0", workspace, idle)).rejects.toThrow("package");
+      expect(existsSync(active)).toBe(false);
       base.setAutomatic(true);
       await base.install(bytes, "5.1.0", workspace, idle);
       const update = new WindowsPortable(root, "a", unpack, async () => {

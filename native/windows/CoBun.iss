@@ -40,14 +40,19 @@ Name: "{autodesktop}\CoBun"; Filename: "{app}\{#Desktop}"; WorkingDir: "{app}"; 
 Filename: "{app}\{#Desktop}"; Description: "{cm:LaunchProgram,CoBun}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\.cobun-updates\a"; Check: FileExists(ExpandConstant('{app}\.cobun-updates\a\.managed'))
-Type: filesandordirs; Name: "{app}\.cobun-updates\b"; Check: FileExists(ExpandConstant('{app}\.cobun-updates\b\.managed'))
+Type: filesandordirs; Name: "{app}\.cobun-updates\a"; Check: ManagedSlot('a')
+Type: filesandordirs; Name: "{app}\.cobun-updates\b"; Check: ManagedSlot('b')
 Type: files; Name: "{app}\.cobun-updates\active"
 Type: files; Name: "{app}\.cobun-updates\automatic"
 Type: files; Name: "{app}\.cobun-updates\install.sqlite"
 Type: dirifempty; Name: "{app}\.cobun-updates"
 
 [Code]
+function ManagedSlot(Slot: String): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\.cobun-updates\') + Slot + '\.managed');
+end;
+
 function HasRuntime(Root: Integer): Boolean;
 var
   VersionString: String;
