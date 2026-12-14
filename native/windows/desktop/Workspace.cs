@@ -19,6 +19,7 @@ namespace CoBun
         private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
         private Process service;
         private int port;
+        private readonly Stopwatch handoff = new Stopwatch();
         private bool closing;
 
         internal Workspace(string runtime, EventWaitHandle activate)
@@ -74,6 +75,7 @@ namespace CoBun
                 web.Settings.IsStatusBarEnabled = false;
                 web.Settings.AreDefaultContextMenusEnabled = false;
                 web.Settings.AreBrowserAcceleratorKeysEnabled = false;
+                web.WebResourceResponseReceived += WatchWorkspaceResponse;
                 web.NavigationStarting += Navigate;
                 web.NewWindowRequested += (sender, args) =>
                 {
@@ -139,13 +141,27 @@ namespace CoBun
                 Uri.TryCreate(value, UriKind.Absolute, out uri);
         }
 
+        // Chromium may retain the user gesture when the UI replaces its location after a
+        // workspace change. Only accept a new origin after a successful local handoff request.
+        private void WatchWorkspaceResponse(object sender, CoreWebView2WebResourceResponseReceivedEventArgs args)
+        {
+            if (args.Request.Method != "POST" || !Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var uri)
+                || uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port != port) return;
+            if (uri.AbsolutePath != "/api/project" && uri.AbsolutePath != "/api/windows-update") return;
+            Program.Diagnostic("handoff response " + args.Response.StatusCode);
+            if (args.Response.StatusCode == 200) handoff.Restart();
+        }
+
         private void Navigate(object sender, CoreWebView2NavigationStartingEventArgs args)
         {
             if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var target) &&
                 target.Scheme == "http" && target.Host == "127.0.0.1" && target.Port == port &&
                 target.UserInfo.Length == 0 && target.AbsolutePath == "/" && target.Query.Length == 0) return;
-            if (!args.IsRedirected && !args.IsUserInitiated && Handoff(args.Uri, out var next))
+            Program.Diagnostic("cross origin navigation " + args.IsUserInitiated);
+            if (!args.IsRedirected && Handoff(args.Uri, out var next)
+                && (!args.IsUserInitiated || (handoff.IsRunning && handoff.ElapsedMilliseconds < 3000)))
             {
+                handoff.Reset();
                 port = next.Port;
                 return;
             }

@@ -27,17 +27,30 @@ if (!$task -or !$prompt -or !$prompt.Current.IsEnabled) {
 }
 Write-Host 'Verified native Chat controls'
 $pattern = $null
-if ($task.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-    $pattern.Invoke()
+if ($task.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Toggle()
 } else {
-    $task.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $task.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Milliseconds 400
+    if ($i -eq 12 -or $i -eq 48) {
+        $current = Find-Control 'taskMode'
+        if ($current) {
+            Write-Host "Enabled" $current.Current.IsEnabled "State" $current.GetCurrentPropertyValue([Windows.Automation.TogglePattern]::ToggleStateProperty)
+            if ($current.GetCurrentPropertyValue([Windows.Automation.TogglePattern]::ToggleStateProperty) -ne [Windows.Automation.ToggleState]::On) {
+                $current.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            }
+        }
+    }
     # Wait for the Task-only controls, not the optimistic state of the mode button.
     if ((Find-Control 'commandsButton') -and (Find-Control 'prompt')) {
         Write-Host 'Verified native Task controls'
         exit 0
     }
 }
-throw 'Expected a selected Task button'
+$root.FindAll([Windows.Automation.TreeScope]::Descendants,
+    [Windows.Automation.Condition]::TrueCondition) |
+    ForEach-Object { $_.Current.AutomationId } | Where-Object { $_ -match '^[a-zA-Z]{1,32}$' } |
+    Select-Object -First 40 | Write-Host
+throw 'Expected Task commands and composer'
