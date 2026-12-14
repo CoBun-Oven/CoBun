@@ -6,7 +6,11 @@ import { z } from "zod";
 import { WorkflowStagesSchema } from "../workflows/WorkflowSchema.js";
 import { CommandSkillsSchema } from "../../commands/customCommands.js";
 import { CapabilityNameSchema } from "../CapabilityScaffolder.js";
-import { MAX_AGENT_MAX_ITERATIONS, CoBunLanguageSchema } from "@cobun-oven/config";
+import {
+  ConversationModelSchema,
+  MAX_AGENT_MAX_ITERATIONS,
+  CoBunLanguageSchema,
+} from "@cobun-oven/config";
 
 /** Runtime-validated HTTP request contracts shared by every WebUI route. */
 export const WebTurnIdSchema = TurnIdSchema;
@@ -134,6 +138,7 @@ export const ApprovalDecisionSchema = z
   .strict();
 export const SettingsPatchSchema = z
   .object({
+    newConversationModel: ConversationModelSchema.nullable().optional(),
     language: CoBunLanguageSchema.optional(),
     provider: z.string().trim().min(1).max(256).optional(),
     model: z.string().trim().min(1).max(1024).optional(),
@@ -171,6 +176,11 @@ export const SettingsPatchSchema = z
   })
   .strict()
   .superRefine((patch, context) => {
+    if (patch.newConversationModel !== undefined && Object.keys(patch).length !== 1)
+      context.addIssue({
+        code: "custom",
+        message: "Change the new conversation model separately.",
+      });
     if (patch.reasoning && Object.keys(patch).length !== 1)
       context.addIssue({ code: "custom", message: "Change effort separately." });
     if (patch.permissionMode === "auto" && patch.fullAccessConfirmed !== true) {

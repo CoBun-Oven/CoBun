@@ -231,6 +231,9 @@ async function changeProvider(
 ): Promise<ProviderAuthResult> {
   const { store, credentials, env } = deps;
   const discover = deps.discoverModels ?? discoverProviderModels;
+  const needsFirstConnection = () =>
+    !!deps.activateProvider
+    && !listWebUiProviderProfiles(config, deps).some(item => item.active && item.hasKey);
 
   if (action.action === "oauth-login") {
     const provider = action.providerId;
@@ -262,7 +265,7 @@ async function changeProvider(
             config,
             deps,
             profile,
-            false,
+            needsFirstConnection(),
             "",
             models.length,
             false,
@@ -309,7 +312,7 @@ async function changeProvider(
             config,
             deps,
             profile,
-            false,
+            needsFirstConnection(),
             "",
             models.length,
             false,
@@ -564,9 +567,9 @@ async function changeProvider(
       ok: false,
       message: localizeCoBun(
         config.language,
-        "No chat models found. Check the URL and key, or enter a model ID.",
-        "未获取到可用的对话模型，请检查地址和密钥，或手动填写模型 ID",
-        "未取得可用的對話模型，請檢查位址和金鑰，或手動填寫模型 ID",
+        "No chat models found. Check the URL and key, or enter a model ID under Advanced.",
+        "未获取到可用的对话模型，请检查地址和密钥，或在「高级」中填写模型 ID",
+        "未取得可用的對話模型，請檢查位址和金鑰，或在「進階」中填寫模型 ID",
       ),
     };
   }

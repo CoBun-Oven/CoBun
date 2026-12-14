@@ -16,7 +16,6 @@ export function createProviderAuthController(deps: {
   ) => Promise<ProviderAuthResult>;
   presets: readonly ProviderAuthPreset[];
   resolveProviderName: typeof resolveProviderName;
-  activeProvider: () => string | undefined;
   reload: () => Promise<unknown>;
   toast: (message: string, kind?: string) => void;
 }) {
@@ -67,7 +66,6 @@ export function createProviderAuthController(deps: {
   const keyField = document.getElementById("providerAuthKeyField");
   const keyInput = document.getElementById("providerAuthKey") as HTMLInputElement | null;
   const keyToggle = document.getElementById("providerAuthKeyToggle") as HTMLButtonElement | null;
-  const activateInput = document.getElementById("providerAuthActivate") as HTMLInputElement | null;
   const cancelBtn = document.getElementById("providerAuthCancel") as HTMLButtonElement | null;
   const saveBtn = document.getElementById("providerAuthSave") as HTMLButtonElement | null;
   const signIn = document.getElementById("hearthSignIn") as HTMLButtonElement | null;
@@ -75,7 +73,6 @@ export function createProviderAuthController(deps: {
   const password = document.getElementById("hearthPassword") as HTMLInputElement | null;
   const dialog = document.getElementById("hearthDialog") as HTMLDialogElement | null;
   const hearthForm = document.getElementById("hearthForm") as HTMLFormElement | null;
-  const hearthActivate = document.getElementById("hearthActivate") as HTMLInputElement | null;
   const hearthSubmit = document.getElementById("hearthSubmit") as HTMLButtonElement | null;
   const hearthFeedback = document.getElementById("hearthFeedback");
   const hearthClose = document.getElementById("hearthClose") as HTMLButtonElement | null;
@@ -144,6 +141,33 @@ export function createProviderAuthController(deps: {
   };
   const showKey = bindReveal(keyInput, keyToggle);
   const showPassword = bindReveal(password, reveal);
+
+  const bindModelPage = (id: string, input: HTMLElement | null) => {
+    const button = document.querySelector<HTMLButtonElement>("#" + id + "Page");
+    const basic = document.getElementById(id + "Basic");
+    const advanced = document.getElementById(id + "Advanced");
+    const show = (open: boolean, focus = true) => {
+      if (!button || !basic || !advanced) return;
+      basic.inert = open;
+      advanced.inert = !open;
+      button.setAttribute("aria-expanded", String(open));
+      if (focus) (open ? input : button)?.focus({ preventScroll: true });
+    };
+    button?.addEventListener("click", () => show(!!advanced?.inert));
+    return { button, show, isOpen: () => !!basic?.inert };
+  };
+  const apiPage = bindModelPage("providerAuth", modelInput);
+  const settingsPage = bindModelPage("settingsModel", document.getElementById("customModel"));
+  apiPage.button?.addEventListener("click", () => showKey(false));
+  form?.addEventListener("invalid", event => {
+    if (apiPage.isOpen() && event.target !== modelInput) apiPage.show(false, false);
+  }, true);
+  editor?.addEventListener("keydown", event => {
+    if (event.key === "Escape" && apiPage.isOpen() && !busy && !event.isComposing) {
+      event.preventDefault();
+      apiPage.show(false);
+    }
+  });
 
   const closeForm = () => {
     if (editor?.open) editor.close();
@@ -250,7 +274,7 @@ export function createProviderAuthController(deps: {
     const preset = deps.presets.find(item => item === id);
     if (
       busy || !spec || !preset || !editor || !form || !baseUrlInput || !nameInput || !keyInput
-      || !activateInput || !editorTitle || !backBtn || !keyLabel || !nameField || !keyField
+      || !editorTitle || !backBtn || !keyLabel || !nameField || !keyField
     ) return;
     disarmDelete();
     backBtn.hidden = !picker?.open;
@@ -270,6 +294,8 @@ export function createProviderAuthController(deps: {
           : "chat-completions"),
       );
     }
+    apiPage.show(false, false);
+    if (apiPage.button) apiPage.button.hidden = !custom;
     nameField.hidden = !custom;
     if (modelField) modelField.hidden = !custom;
     if (modelInput) modelInput.value = custom ? existing?.manualModelId ?? "" : "";
@@ -282,7 +308,6 @@ export function createProviderAuthController(deps: {
     keyInput.value = "";
     syncSave();
     showKey(false);
-    activateInput.checked = existing ? existing.id === deps.activeProvider() : true;
     editor.showModal();
     editor.scrollTop = 0;
     (custom && !existing ? nameInput : needsKey ? keyInput : baseUrlInput).focus();
@@ -295,7 +320,6 @@ export function createProviderAuthController(deps: {
     if (signIn) signIn.disabled = next;
     if (contact) contact.readOnly = next;
     if (password) password.readOnly = next;
-    if (hearthActivate) hearthActivate.disabled = next;
     if (hearthClose) hearthClose.disabled = next;
     if (reveal) reveal.disabled = next;
     syncHearthSubmit();
@@ -310,8 +334,8 @@ export function createProviderAuthController(deps: {
     }
     if (cancelBtn) cancelBtn.disabled = next;
     if (backBtn) backBtn.disabled = next;
+    if (apiPage.button) apiPage.button.disabled = next;
     if (keyToggle) keyToggle.disabled = next;
-    if (activateInput) activateInput.disabled = next;
     for (const option of formats) option.disabled = next;
     if (baseUrlInput) baseUrlInput.disabled = next;
     for (const input of [keyInput, nameInput, modelInput]) {
@@ -585,6 +609,7 @@ export function createProviderAuthController(deps: {
   }
   backBtn?.addEventListener("click", () => {
     if (busy || !selectedPreset) return;
+    if (apiPage.isOpen()) return apiPage.show(false);
     const previous = choices.get(selectedPreset);
     closeForm();
     openPicker(previous);
@@ -604,7 +629,7 @@ export function createProviderAuthController(deps: {
       action: "hearth-login" as const,
       contact: contact.value.trim(),
       password: password.value,
-      activate: hearthActivate?.checked ?? true,
+      activate: !profiles.some(p => p.active && p.hasKey),
     };
     password.value = "";
     showPassword(false);
@@ -658,7 +683,7 @@ export function createProviderAuthController(deps: {
         ...(protocol && !protocol.hidden ? { apiFormat: format } : {}),
         baseUrl,
         ...(apiKey ? { apiKey } : {}),
-        activate: activateInput ? activateInput.checked : true,
+        activate: !profiles.some(p => p.active && p.hasKey),
       });
       if (!result?.ok) {
         throw new Error(result?.message || text("saveError", "Could not save provider."));
@@ -764,13 +789,13 @@ export function createProviderAuthController(deps: {
     const existing = profiles.find(item => item.id === providerId);
     opener = addBtn;
     openForm(providerId, existing);
-    if (activateInput) activateInput.checked = providerId === deps.activeProvider();
   }
 
   return {
     render,
     closeForm,
     openKeyEditor,
+    showModelList: () => settingsPage.show(false, false),
     builtinName: (id: string) => builtins.find(item => item.id === id)?.name,
   };
 }

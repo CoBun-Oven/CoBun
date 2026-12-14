@@ -966,6 +966,9 @@ export class ReplController {
       this.invocation,
     );
 
+    if (this.webUiOnly && !arrival && !this.agentProfile && !resumeSessionId)
+      await commandRouter.restoreConversationModel(true);
+
     if (this.config.autocomplete?.enabled) {
       const server = this.startAutocompleteServer(scope.signal);
       scope.defer(async () => {

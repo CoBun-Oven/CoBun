@@ -1,3 +1,4 @@
+import { ProviderProfileStore } from "@cobun-oven/config";
 import {
   defaultTaskDirectory,
   STANDALONE_TASKS_ID,
@@ -959,6 +960,7 @@ export function collectWebUiSettings(options: WebUiOptions) {
   return {
     language: config.language,
     model: activeModel,
+    newConversationModel: new ProviderProfileStore().read().newConversationModel ?? null,
     modelOptions: buildModelOptions(options, activeModel),
     agentProfile: config.agents.defaultProfile || "",
     agentProfileOptions: (profileCatalog?.profiles ?? []).map((profile) => ({

@@ -74,6 +74,12 @@ export function renderWebUiSettings(
 
   const card = (title: string, contents: string) =>
     `<h3 class="settings-group-label">${title}</h3><div class="settings-card">${contents}</div>`;
+  const advancedButton = (
+    id: string,
+    controls: string,
+  ) => `<button id="${id}" type="button" class="model-page-toggle" aria-controls="${controls}" aria-expanded="false">
+      <span>${t("Advanced", "高级", "進階")}</span><span>${t("Basic", "基本", "基本")}</span>
+    </button>`;
   const badge = (value: string, id = "") =>
     `<span class="settings-badge"${id ? ` id="${id}"` : ""}>${value}</span>`;
   const toggle = (id: string, label: string) =>
@@ -359,9 +365,6 @@ export function renderWebUiSettings(
           )
         }</p>
         <p class="provider-auth-feedback" id="hearthFeedback" role="alert" hidden></p>
-        <label class="provider-auth-check"><input id="hearthActivate" type="checkbox" checked /><span>${
-          t("Set as default provider", "设为默认服务商", "設為預設服務商")
-        }</span></label>
         <button class="primary-button" id="hearthSubmit" type="submit" disabled>${
           t("Sign in", "登录", "登入")
         }</button>
@@ -419,67 +422,78 @@ export function renderWebUiSettings(
             renderUiIcon("close")
           }</button>
         </div>
-        <div class="auth-credentials">
-          <div class="auth-field" id="providerAuthNameField" hidden>
-            <label for="providerAuthName">${t("Name", "名称", "名稱")}</label>
-            <input id="providerAuthName" aria-errormessage="providerNameError" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder=" " />
-          </div>
-          <p class="provider-auth-feedback" id="providerNameError" role="alert" hidden>${
-            t(
-              "This name is already in use. Choose another name.",
-              "此名称已被使用，请换一个名称。",
-              "此名稱已被使用，請換一個名稱。",
-            )
-          }</p>
-          <div class="auth-field">
-            <label id="providerAuthBaseUrlLabel" for="providerAuthBaseUrl">${
-              t("Base URL", "接口地址", "介面位址")
-            }</label>
-            <input id="providerAuthBaseUrl" aria-labelledby="providerAuthBaseUrlLabel" type="url" maxlength="4096" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " required />
-          </div>
-          <div class="auth-field" id="providerAuthKeyField">
-            <label for="providerAuthKey" id="providerAuthKeyLabel"></label>
-            <input id="providerAuthKey" type="password" maxlength="16384" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " />
-            <button id="providerAuthKeyToggle" type="button" aria-controls="providerAuthKey" ${revealLabels}
-              data-show-label="${t("Show API key", "显示 API 密钥", "顯示 API 金鑰")}"
-              data-hide-label="${t("Hide API key", "隐藏 API 密钥", "隱藏 API 金鑰")}"></button>
-          </div>
-          <div id="providerProtocol" class="settings-segmented segmented" role="group" aria-label="${
-            t("API protocol", "API 协议", "API 協定")
-          }" hidden>
-            <button type="button" data-format="auto" aria-pressed="false">${
-              t("Auto", "自动", "自動")
-            }</button>
-            <button type="button" data-format="chat-completions" aria-pressed="false">Chat Completions</button>
-            <button type="button" data-format="responses" aria-pressed="false">Responses</button>
-          </div>
-          <div class="auth-field" id="providerAuthModelField" hidden>
-            <label for="providerAuthModel">${
+        <div class="model-pages">
+          <div class="auth-credentials" id="providerAuthBasic">
+            <div class="auth-field" id="providerAuthNameField" hidden>
+              <label for="providerAuthName">${t("Name", "名称", "名稱")}</label>
+              <input id="providerAuthName" aria-errormessage="providerNameError" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder=" " />
+            </div>
+            <p class="provider-auth-feedback" id="providerNameError" role="alert" hidden>${
               t(
-                "Model ID (blank for auto-detection)",
-                "模型 ID（留空自动获取）",
-                "模型 ID（留空自動取得）",
+                "This name is already in use. Choose another name.",
+                "此名称已被使用，请换一个名称。",
+                "此名稱已被使用，請換一個名稱。",
               )
-            }</label>
-            <input id="providerAuthModel" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " />
+            }</p>
+            <div class="auth-field">
+              <label id="providerAuthBaseUrlLabel" for="providerAuthBaseUrl">${
+                t("Base URL", "接口地址", "介面位址")
+              }</label>
+              <input id="providerAuthBaseUrl" aria-labelledby="providerAuthBaseUrlLabel" type="url" maxlength="4096" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " required />
+            </div>
+            <div class="auth-field" id="providerAuthKeyField">
+              <label for="providerAuthKey" id="providerAuthKeyLabel"></label>
+              <input id="providerAuthKey" type="password" maxlength="16384" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " />
+              <button id="providerAuthKeyToggle" type="button" aria-controls="providerAuthKey" ${revealLabels}
+                data-show-label="${t("Show API key", "显示 API 密钥", "顯示 API 金鑰")}"
+                data-hide-label="${t("Hide API key", "隐藏 API 密钥", "隱藏 API 金鑰")}"></button>
+            </div>
+            <div id="providerProtocol" class="settings-segmented segmented" role="group" aria-label="${
+              t("API protocol", "API 协议", "API 協定")
+            }" hidden>
+              <button type="button" data-format="auto" aria-pressed="false">${
+                t("Auto", "自动", "自動")
+              }</button>
+              <button type="button" data-format="chat-completions" aria-pressed="false">Chat Completions</button>
+              <button type="button" data-format="responses" aria-pressed="false">Responses</button>
+            </div>
+          </div>
+          <div id="providerAuthAdvanced" inert>
+            <div class="auth-field" id="providerAuthModelField" hidden>
+              <label for="providerAuthModel">${t("Model ID", "模型 ID", "模型 ID")}</label>
+              <input id="providerAuthModel" aria-describedby="providerAuthModelHelp" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " />
+            </div>
+            <p class="settings-row-desc" id="providerAuthModelHelp">${
+              t(
+                "Leave blank to discover models automatically. Enter an ID to use only that model.",
+                "留空时自动获取模型列表，填写后仅使用指定模型",
+                "留空時自動取得模型清單，填寫後僅使用指定模型",
+              )
+            }</p>
           </div>
         </div>
         <p class="provider-auth-feedback" id="providerAuthFeedback" role="alert" hidden></p>
-        <label class="provider-auth-check"><input id="providerAuthActivate" type="checkbox" checked /><span>${
-          t("Set as default provider", "设为默认服务商", "設為預設服務商")
-        }</span></label>
-        <button class="primary-button" id="providerAuthSave" type="submit">${
-          t("Save", "保存", "儲存")
-        }</button>
+        <div class="provider-auth-actions">
+          ${advancedButton("providerAuthPage", "providerAuthAdvanced")}
+          <button class="primary-button" id="providerAuthSave" type="submit">${
+            t("Save", "保存", "儲存")
+          }</button>
+        </div>
       </form>
     </dialog>
   </section>`;
 
-  const modelSync = t("Synced with the composer", "与输入框的模型同步", "與輸入框的模型同步");
+  const newModel = t("New conversation model", "新对话模型", "新對話模型");
+  const modelSync = t(
+    "Existing conversations keep their model",
+    "不影响已有对话",
+    "不影響已有對話",
+  );
   const models = apiKeysCard + card(
-    modeText(t("Model", "模型", "模型"), t("Models and agents", "模型与智能体", "模型與智慧體")),
-    row(
-      t("Default model", "默认模型", "預設模型"),
+    modeText(t("Model", "模型", "模型"), t("Models and agents", "模型与智能体", "模型與智慧體"))
+      + advancedButton("settingsModelPage", "settingsModelAdvanced"),
+    '<div class="model-pages"><div id="settingsModelBasic">' + row(
+      newModel,
       modelSync,
       `<span id="modelDisconnected" hidden data-connected="${modelSync}" data-hint="${
         t(
@@ -488,23 +502,24 @@ export function renderWebUiSettings(
           "連接後可在輸入框中切換",
         )
       }">${t("Not connected", "尚未连接", "尚未連接")}</span>
-      <select class="field-control settings-select" id="settingsModelSelect" aria-label="${copy.model}"></select>`,
+      <select class="field-control settings-select" id="settingsModelSelect" aria-label="${newModel}"></select>`,
     )
-      + row(
-        copy.agentProfile,
-        copy.agentProfileDescription,
-        `<select class="field-control settings-select" id="settingsAgentProfileSelect" aria-label="${copy.agentProfile}"><option value="">${copy.agentProfileAutomatic}</option></select>`,
-        true,
-      )
+      + '</div><div id="settingsModelAdvanced" inert>'
       + row(
         `<label for="customModel">${copy.customModel}</label>`,
-        "",
+        '<span id="customModelProvider"></span>',
         `<div class="inline-field settings-model-field">
         <input id="customModel" type="text" maxlength="200" placeholder="${
           t("Enter model ID", "输入模型 ID", "輸入模型 ID")
         }" />
         <button class="secondary-button" id="applyModel" type="button" disabled>${copy.apply}</button>
       </div>`,
+      ) + "</div></div>"
+      + row(
+        copy.agentProfile,
+        copy.agentProfileDescription,
+        `<select class="field-control settings-select" id="settingsAgentProfileSelect" aria-label="${copy.agentProfile}"><option value="">${copy.agentProfileAutomatic}</option></select>`,
+        true,
       ),
   ) + card(
     t("Web Search", "联网搜索", "網路搜尋"),

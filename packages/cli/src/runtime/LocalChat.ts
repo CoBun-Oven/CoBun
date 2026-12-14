@@ -1,3 +1,4 @@
+import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
 import { refreshCatalog } from "./RefreshCatalog.js";
 import { hostShutdown, withRuntimeScope } from "./RuntimeScope.js";
 import { getExplicitModelOverride, restoreModelSelection } from "./RuntimeSelection.js";
@@ -78,10 +79,17 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
 
   const store = new SessionStore(cwd, config.session.path);
   store.ownership.reclaimDeletedSessions();
-  let active = state.lastSessionId ? store.getSession(state.lastSessionId) : undefined;
-  if (!active || active.archivedAt)
-    active = store.createSession(config.provider.default, config.models.default);
-  let session = active;
+  function createConversation() {
+    const choice = newConversationModel(config);
+    if (choice) {
+      config.provider.default = choice.provider;
+      config.models.default = choice.model;
+      needsModel = false;
+    }
+    return store.createSession(config.provider.default, config.models.default);
+  }
+  const active = state.lastSessionId ? store.getSession(state.lastSessionId) : undefined;
+  let session = active && !active.archivedAt ? active : createConversation();
   let tokenCache: { key: string; tokens: number } | undefined;
   const getHistory = () => store.getHistory(session.id);
   const currentUsage = () => store.getSession(session.id);
@@ -92,7 +100,29 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
   function select(id: string) {
     const candidate = store.getSession(id);
     if (!candidate || candidate.archivedAt) return false;
-    writeLocalRuntimeState(cwd, { lastSessionId: id });
+    const choice = availableConversationModel(config, {
+      provider: candidate.provider,
+      model: candidate.model,
+      ...(!needsModel && config.provider.default === candidate.provider
+          && config.models.default === candidate.model
+        ? { manual: true }
+        : {}),
+    });
+    if (choice) {
+      config.provider.default = choice.provider;
+      config.models.default = choice.model;
+      needsModel = false;
+    }
+    writeLocalRuntimeState(cwd, {
+      lastSessionId: id,
+      ...(choice
+        ? {
+          lastProvider: choice.provider,
+          lastModel: choice.model,
+          lastModelManual: !!choice.manual,
+        }
+        : {}),
+    });
     session = candidate;
     return true;
   }
@@ -369,7 +399,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     async updateSession(action) {
       if (controller) return { ok: false, message: "Wait for the active reply to finish." };
       if (action.action === "new") {
-        select(store.createSession(config.provider.default, config.models.default).id);
+        select(createConversation().id);
         return { ok: true };
       }
       if (action.action === "fork") {
@@ -415,7 +445,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       }
       if (id === session.id && (action.action === "delete" || action.action === "archive")) {
         const next = store.listSessions().find(item => !item.archivedAt);
-        select((next ?? store.createSession(config.provider.default, config.models.default)).id);
+        select((next ?? createConversation()).id);
       }
       return { ok: true };
     },
@@ -452,6 +482,8 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         language: patch.language ?? config.language,
         chatSearch: search,
       });
+      if (model && (patch.provider || patch.model))
+        store.updateMetadata(session.id, { provider, model });
       config.provider.default = provider;
       if (model) {
         config.models.default = model;
@@ -475,6 +507,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         lastModel: model,
         lastModelManual: false,
       });
+      store.updateMetadata(session.id, { provider: providerId, model });
       needsModel = false;
       config.provider.default = providerId;
       config.models.default = model;

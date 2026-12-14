@@ -1,3 +1,4 @@
+import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
 import { taskEfforts } from "./CatalogEfforts.js";
 import {
   AgentLoop,
@@ -2433,6 +2434,28 @@ export class CommandRouter {
     }
   }
 
+  /** Apply a selection only after the loop has moved to the target conversation. */
+  public async restoreConversationModel(fresh: boolean): Promise<void> {
+    const saved = fresh
+      ? undefined
+      : this.loop.sessionManager.getActiveSession();
+    const choice = fresh
+      ? newConversationModel(this.config)
+      : saved
+        && availableConversationModel(this.config, {
+          provider: saved.provider,
+          model: saved.model,
+        });
+    if (!choice) return;
+    if (
+      choice.provider === this.currentProviderId() && choice.model === this.loop.getModelOverride()
+    ) return;
+    await this.switchProvider(choice.provider, choice.model, {
+      refreshCatalog: false,
+      allowUnlistedModel: choice.manual,
+    });
+  }
+
   private async updateWebUiSession(
     action: WebUiSessionAction,
   ): Promise<{ ok: boolean; message?: string }> {
@@ -2453,11 +2476,12 @@ export class CommandRouter {
           this.providerInstance.id,
           model,
         );
+        await this.restoreConversationModel(true);
         this.tui.loadHistory([]);
         this.saveLocalState({
           lastSessionId: sessionId,
           lastProvider: this.currentProviderId(),
-          lastModel: model,
+          lastModel: this.loop.getModelOverride() || this.config.models.default,
         });
         this.printOutput(`✔ Started new session: ${sessionId}`);
       } else if (action.action === "resume") {
@@ -2467,6 +2491,7 @@ export class CommandRouter {
             message: `Session not found: ${action.sessionId}`,
           };
         }
+        await this.restoreConversationModel(false);
         this.tui.loadHistory(this.loop.getHistory());
         this.saveLocalState({
           lastSessionId: action.sessionId,

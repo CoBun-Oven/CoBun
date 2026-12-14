@@ -235,7 +235,13 @@ For OpenAI and OpenAI-compatible API profiles, select **Auto**, **Chat Completio
 or **Responses** in the API editor. Auto uses the model catalog and the endpoint.
 Unknown gateways default to Chat Completions. A manual protocol choice stays with
 that profile. Existing profiles keep their prior behavior until edited. OAuth
-connections continue to use their provider's protocol.
+connections continue to use their provider's protocol. For a custom connection,
+**Advanced** lets you enter one model ID if automatic discovery is unavailable.
+
+**New conversation model** defaults to **Last used**. To start new Chat and Task
+conversations with a specific account and model, select the pair in Settings.
+Changing the model in the composer leaves this preference intact. Adding another
+connection keeps the current working account active.
 
 API and OAuth catalogs can report token limits, input and output formats, and
 reasoning levels. Available details vary by provider. A listed format describes

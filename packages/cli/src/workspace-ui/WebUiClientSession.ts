@@ -393,6 +393,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   function openModelSettings(returnFocus) {
     setInspector(true, 'settings');
+    providerAuth.showModelList();
     navigateSettingsSection('settingsModels');
     if (returnFocus) state.inspectorReturnFocus = returnFocus;
     if (needsChatModel() && !elements.settingsModelSelect.hidden) elements.settingsModelSelect.focus();
@@ -401,12 +402,16 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   function syncSettingsModel(data) {
     const disconnected = needsChatModel();
-    const choices = settingsSelection(data, state.settingsProviders, language);
+    const choices = settingsSelection(data, state.settingsProviders, language, disconnected ? undefined : state.newConversationModel || null);
     if (disconnected) {
       const connected = new Set(state.settingsProviders.filter(p => p.hasKey).map(p => p.id));
       choices.modelOptions = choices.modelOptions.filter(option => connected.has(option.providerId));
     }
     const empty = disconnected && !choices.modelOptions.length;
+    const fixed = state.newConversationModel;
+    const target = fixed?.provider || data.provider?.id;
+    const profile = state.settingsProviders.find(item => item.id === target);
+    byId('customModelProvider').textContent = profile?.name || target || '';
     elements.settingsModelSelect.hidden = empty;
     const notice = byId('modelDisconnected');
     notice.hidden = !empty;
@@ -826,6 +831,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         select.append(option);
       }
       select.value = data.agentProfile || '';
+      state.newConversationModel = data.newConversationModel || null;
       state.settingsProviders = data.providerProfiles || [];
       providerAuth.render(state.settingsProviders);
       state.settingsCatalogLoaded = true;
@@ -948,7 +954,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         });
         settingsSaved = true;
         await loadStatus();
-        if (Object.prototype.hasOwnProperty.call(patch, 'agentProfile')) {
+        if ('newConversationModel' in patch || 'agentProfile' in patch) {
           await loadSettingsCatalog(true);
         }
         if (touchesSkills) await loadSkills(true);

@@ -9,7 +9,7 @@ import {
 
 import { Prompt } from "@cobun-oven/tui";
 import { AgentLoop, eventBus, type AgentLoopRunOutcome } from "@cobun-oven/core";
-import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
+import { applyPermissionModePreset, ConfigSchema, ProviderProfileStore } from "@cobun-oven/config";
 import { runUpdate } from "../commands/update.js";
 import { startCoBunWebUi, stopCoBunWebUi } from "./webui/index.js";
 
@@ -64,6 +64,7 @@ describe("CommandRouter Unit Tests", () => {
     getConfig: () => mockConfig,
     getModelOverride: () => undefined,
     getHistory: () => [],
+    sessionManager: { getActiveSession: () => undefined },
     getCheckpoints: () => [],
     getRelevantFiles: () => [],
     addRelevantFilePublic: vi.fn(),
@@ -626,6 +627,57 @@ describe("CommandRouter Unit Tests", () => {
       lastProvider: "openai",
       lastModel: "gpt-4",
     });
+  });
+
+  it("starts a Task with the pinned account and restores the original account on resume", async () => {
+    const config = ConfigSchema.parse({
+      provider: { default: "provider-a" },
+      providers: Object.fromEntries(["provider-a", "provider-b"].map(id => [id, {
+        type: "openai-compatible",
+        apiKey: "fixture",
+        disablePreheat: true,
+        models: ["shared-model"],
+      }])),
+      models: { default: "shared-model" },
+    });
+    const loop = {
+      ...mockLoop,
+      sessionManager: {
+        getActiveSession: () => ({ provider: "provider-a", model: "shared-model" }),
+      },
+      setModelOverride: vi.fn(),
+      setProvider: vi.fn(),
+    };
+    const store = new ProviderProfileStore();
+    const previous = store.read().newConversationModel;
+    const router = new CommandRouter(
+      process.cwd(),
+      config,
+      { ...mockProvider, id: "provider-a" },
+      vi.fn(),
+      loop as unknown as ConstructorParameters<typeof CommandRouter>[4],
+      mockTui as unknown as ConstructorParameters<typeof CommandRouter>[5],
+      true,
+      () => emptyCandidates(),
+      vi.fn(),
+      () => localState,
+      vi.fn(),
+      mockInteraction as unknown as ConstructorParameters<typeof CommandRouter>[11],
+      false,
+    );
+    try {
+      store.setConversationModel("newConversationModel", {
+        provider: "provider-b",
+        model: "shared-model",
+      });
+      await router.restoreConversationModel(true);
+      expect(config.provider.default).toBe("provider-b");
+      await router.restoreConversationModel(false);
+      expect(config.provider.default).toBe("provider-a");
+      expect(store.read().newConversationModel?.provider).toBe("provider-b");
+    } finally {
+      store.setConversationModel("newConversationModel", previous ?? null);
+    }
   });
 
   it("archives, restores, and deletes inactive Web UI sessions", async () => {

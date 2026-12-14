@@ -332,7 +332,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
       "applySettings({ provider: elements.providerSelect.value }",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "applySettings({ provider: providerId, model: modelId || choice.value }",
+      "{ newConversationModel: selection }",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "applySettings({ agentProfile: elements.settingsAgentProfileSelect.value }",

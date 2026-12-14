@@ -91,7 +91,6 @@ export function bindWorkspacePanels(
   const providerAuth = factories.provider({
     presets,
     resolveProviderName: factories.resolveProviderName,
-    activeProvider: () => host.state.status?.provider?.id,
     async hearthBalance(revision, signal) {
       const data = await host.api("hearthBalance", { signal });
       return data.revision === revision && typeof data.availableMicros === "number"

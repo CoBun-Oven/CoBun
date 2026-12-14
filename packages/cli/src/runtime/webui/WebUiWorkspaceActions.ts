@@ -1,3 +1,5 @@
+import { ProviderProfileStore } from "@cobun-oven/config";
+import { availableConversationModel, rememberConversationModel } from "../ConversationModels.js";
 import { z } from "zod";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -89,7 +91,15 @@ export class WebUiWorkspaceActions {
             if (!options.updateSettings) return conflict("Settings bridge is not available.");
             const patch = SettingsPatchSchema.parse(body);
             delete patch.fullAccessConfirmed;
+            if (patch.newConversationModel !== undefined) {
+              const choice = patch.newConversationModel;
+              if (choice && !availableConversationModel(options.config, choice))
+                return conflict("Choose a model available to this provider.");
+              new ProviderProfileStore().setConversationModel("newConversationModel", choice);
+              return sendJson(res, 200, { ok: true });
+            }
             const result = await options.updateSettings(patch);
+            if (result.ok) rememberConversationModel(options.config, patch);
             return sendJson(res, result.ok ? 200 : 400, sanitizeActionResult(result));
           }
           case "maintainRuntime": {

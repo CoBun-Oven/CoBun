@@ -237,7 +237,6 @@ for (const width of [1280, 390]) {
       const select = page.locator("#settingsModelSelect");
       await expect(select).toHaveAccessibleName(/model/i);
       await expect(select.locator('option[data-provider-id="deepseek"]')).toHaveText([
-        "DeepSeek / Auto",
         "DeepSeek / deepseek-flash",
         "DeepSeek / deepseek-v4-pro",
       ]);
@@ -1326,11 +1325,9 @@ test("does not recreate retired model options from a stale session override", as
   for (const id of ["modelSelect", "settingsModelSelect"]) {
     const options = page.locator(`#${id} option`);
     if (id === "settingsModelSelect") {
-      await expect(options.first()).toBeDisabled();
-      await expect(options.first()).toHaveText("Select a supported model");
+      await expect(options.first()).toHaveText("Last used");
       await expect(page.locator('#settingsModelSelect option[data-provider-id="deepseek"]'))
         .toHaveText([
-          "DeepSeek / Auto",
           "DeepSeek / deepseek-flash",
           "DeepSeek / deepseek-v4-pro",
         ]);
@@ -2680,6 +2677,9 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
     await expect(page.locator("#languageOptions")).toBeVisible();
     await page.locator("#settingsModelsTab").click();
     const model = page.locator("#customModel");
+    await expect(model).toBeHidden();
+    await page.locator("#settingsModelPage").click();
+    await expect(model).toBeFocused();
     await expect(model).toHaveCSS("font-size", "13px");
     await model.focus();
     await navigateTab(page);
@@ -2687,6 +2687,8 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
     await expect(model).toBeFocused();
     await expect(model).toHaveCSS("outline-style", "solid");
     await expect(model).toHaveCSS("outline-width", "2px");
+    await page.locator("#settingsModelPage").click();
+    await expect(model).toBeHidden();
     await page.locator("#settingsCapabilitiesTab").click();
     const index = await page.locator(".settings-index").boundingBox();
     const section = await page.locator("#settingsCapabilities").boundingBox();
@@ -3212,10 +3214,10 @@ test("signs in to Hearth and clears password fields in Settings", async ({ page 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   await login.click();
-  await page.locator("#hearthActivate").uncheck();
+  await expect(page.locator("#hearthActivate")).toHaveCount(0);
   await page.locator("#hearthClose").click();
   await login.click();
-  await expect(page.locator("#hearthActivate")).toBeChecked();
+
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("hearth-mobile.png"), animations: "disabled" });
   await expect(password).toHaveAttribute("type", "password");
@@ -3271,7 +3273,7 @@ test("signs in to Hearth and clears password fields in Settings", async ({ page 
   expect(errors).toEqual([]);
 });
 
-test("syncs settings and composer across providers with shared model names", async ({ page }) => {
+test("keeps new conversation models independent across providers with shared model names", async ({ page }) => {
   await stopCoBunWebUi();
   const config = structuredClone(DEFAULT_CONFIG);
   config.providers.deepseek.apiKey = "fixture-only";
@@ -3297,22 +3299,26 @@ test("syncs settings and composer across providers with shared model names", asy
   const settings = page.locator("#settingsModelSelect");
   const provider = page.locator("#providerSelect");
   const model = page.locator("#modelSelect");
-  await expect(settings).toHaveValue("deepseek/deepseek-flash");
+  await expect(settings).toHaveValue("__recent__");
   await settings.selectOption("ollama/deepseek-flash");
-  await expect(provider).toHaveValue("ollama");
-  await expect(model).toHaveValue("deepseek-flash");
-  expect(changes).toEqual([{ provider: "ollama", model: "deepseek-flash" }]);
-  await page.locator('#providerAuthList [data-provider-id="deepseek"][data-provider-action="edit"]')
-    .click();
-  await expect(page.locator("#providerAuthActivate")).not.toBeChecked();
-  await page.locator("#providerAuthCancel").click();
-  await model.selectOption("org/model", { force: true });
-  await expect(settings).toHaveValue("ollama/org/model");
-  await settings.selectOption("deepseek/deepseek-flash");
   await expect(provider).toHaveValue("deepseek");
   await expect(model).toHaveValue("deepseek-flash");
-  await provider.selectOption("ollama", { force: true });
+  await page.reload();
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await page.keyboard.press("Control+,");
+  await page.locator("#settingsModelsTab").click();
   await expect(settings).toHaveValue("ollama/deepseek-flash");
+  expect(changes).toEqual([]);
+  await page.locator('#providerAuthList [data-provider-id="deepseek"][data-provider-action="edit"]')
+    .click();
+  await expect(page.locator("#providerAuthActivate")).toHaveCount(0);
+  await page.locator("#providerAuthCancel").click();
+  await model.selectOption("deepseek-v4-pro", { force: true });
+  await expect.poll(() => config.models.default).toBe("deepseek-v4-pro");
+  await expect(settings).toHaveValue("ollama/deepseek-flash");
+  await settings.selectOption("__recent__");
+  await expect(settings).toHaveValue("__recent__");
+  await expect(model).toHaveValue("deepseek-v4-pro");
 });
 
 test(
@@ -3550,14 +3556,32 @@ test(
       "true",
     );
     await page.locator("#providerAuthName").fill("OpenRouter");
-    await page.locator("#providerAuthModel").fill("vendor/model-a");
+    const advanced = page.locator("#providerAuthPage");
+    const manualId = page.locator("#providerAuthModel");
+    await expect(manualId).toBeHidden();
     await page.locator("#providerAuthBaseUrl").fill("https://openrouter.ai/api/v1");
     await page.locator("#providerAuthKey").fill("sk-e2e-demo-secret-12345");
     await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "password");
     await reveal.click();
     await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "text");
-    await reveal.click();
-    await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "password");
+    const saveBox = await save.boundingBox();
+    await advanced.click();
+    await expect(manualId).toBeFocused();
+    await expect(protocol).toBeHidden();
+    await expect(key).toHaveAttribute("type", "password");
+    await manualId.fill("vendor/model-a");
+    await page.screenshot({
+      path: testInfo.outputPath("settings-api-advanced.png"),
+      animations: "disabled",
+    });
+    expect(await save.boundingBox()).toEqual(saveBox);
+    await manualId.press("Escape");
+    await expect(advanced).toBeFocused();
+    await expect(protocol.locator('[data-format="responses"]')).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(key).toHaveAttribute("type", "password");
     await checkControlSpacing();
     await page.screenshot({
       path: testInfo.outputPath("settings-api-keys-form-light.png"),
@@ -3577,6 +3601,8 @@ test(
     await page.locator("#providerAuthSave").click();
     await expect(page.locator("#providerAuthForm")).toBeHidden();
     expect(providerPayloads.at(-1)?.apiFormat).toBe("responses");
+    expect(providerPayloads.at(-1)?.modelId).toBe("vendor/model-a");
+    expect(providerPayloads.at(-1)?.activate).toBe(false);
     await expect(page.locator(".provider-auth-row")).toHaveCount(2);
     await expect(page.locator("#providerAuthList")).not.toContainText("sk-e2e-demo-secret-12345");
     await expect(page.locator(".provider-auth-row", { hasText: "OpenRouter" })).toContainText(
@@ -4349,10 +4375,12 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     const customModel = page.locator("#customModel");
     const applyModel = page.locator("#applyModel");
     await expect(applyModel).toBeDisabled();
+    await page.locator("#settingsModelPage").click();
     await customModel.fill("cobun-e2e-model");
     await expect(applyModel).toBeEnabled();
     await customModel.press("Enter");
     await expect(customModel).toHaveValue("");
+    await expect(customModel).toBeHidden();
     await expect(applyModel).toBeDisabled();
     await page.locator('[data-settings-target="settingsCapabilities"]').click();
     await expect(page.locator("#settingsCapabilities")).toBeInViewport();

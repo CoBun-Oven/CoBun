@@ -20,9 +20,18 @@ export const ProviderProfileSchema = z.object({
   updatedAt: z.string().datetime(),
 });
 
+export const ConversationModelSchema = z.object({
+  provider: z.string().trim().min(1).max(256),
+  model: z.string().trim().min(1).max(512),
+  manual: z.literal(true).optional(),
+}).strict();
+export type ConversationModel = z.infer<typeof ConversationModelSchema>;
+
 const ProviderProfilesFileSchema = z.object({
   version: z.literal(1).prefault(1),
   activeProvider: ProviderProfileIdSchema.optional(),
+  newConversationModel: ConversationModelSchema.optional().catch(undefined),
+  recentConversationModel: ConversationModelSchema.optional().catch(undefined),
   profiles: z.array(ProviderProfileSchema).max(100),
 });
 
@@ -114,8 +123,21 @@ export class ProviderProfileStore {
       (candidate) => candidate.id !== id,
     );
     if (snapshot.activeProvider === id) delete snapshot.activeProvider;
+    if (snapshot.newConversationModel?.provider === id) delete snapshot.newConversationModel;
+    if (snapshot.recentConversationModel?.provider === id) delete snapshot.recentConversationModel;
     this.write(snapshot);
     return profile;
+  }
+
+  /** Keep the user's fixed choice independent of temporary switches in the composer. */
+  public setConversationModel(
+    key: "newConversationModel" | "recentConversationModel",
+    choice: ConversationModel | null,
+  ): void {
+    const snapshot = this.read();
+    if (choice) snapshot[key] = ConversationModelSchema.parse(choice);
+    else delete snapshot[key];
+    this.write(snapshot);
   }
 
   public setActive(id: string | undefined): void {

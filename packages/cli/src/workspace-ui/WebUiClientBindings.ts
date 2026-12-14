@@ -1047,7 +1047,9 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     const choice = elements.settingsModelSelect.selectedOptions[0];
     if (!choice || choice.disabled) return;
     const { providerId, modelId } = choice.dataset;
-    applySettings({ provider: providerId, model: modelId || choice.value }, true).catch(() => {});
+    const selection = providerId && modelId ? { provider: providerId, model: modelId } : null;
+    const patch = needsChatModel() && selection ? selection : { newConversationModel: selection };
+    applySettings(patch, true).catch(() => {});
   });
 
   elements.settingsAgentProfileSelect.addEventListener('change', () => {
@@ -1060,8 +1062,11 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     state.customModelPending = true;
     syncCustomModelAction();
     try {
-      await applySettings({ model });
+      const provider = state.newConversationModel?.provider || state.status?.provider?.id;
+      await applySettings({ newConversationModel: { provider, model, manual: true } });
       elements.customModel.value = '';
+      providerAuth.showModelList();
+      elements.settingsModelSelect.focus({ preventScroll: true });
     } catch {}
     finally {
       state.customModelPending = false;

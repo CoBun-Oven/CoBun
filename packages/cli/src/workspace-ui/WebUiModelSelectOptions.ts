@@ -18,7 +18,7 @@ interface ProviderSelection {
   }>;
 }
 
-/** Pair each model with its provider. Only live status decides the current selection. */
+/** Pair model IDs with accounts. Disconnected onboarding still selects a live connection. */
 export function settingsModelSelection(
   data: ModelSelection & { provider?: ProviderSelection },
   profiles: readonly {
@@ -28,6 +28,7 @@ export function settingsModelSelection(
     modelOptions?: ModelSelection["modelOptions"];
   }[],
   language: WebUiLanguage,
+  fixed?: { provider: string; model: string; manual?: boolean } | null,
 ): ModelSelection {
   const active = data.provider?.id;
   if (!active) return data;
@@ -36,19 +37,34 @@ export function settingsModelSelection(
   if (!providers.includes(active)) providers.unshift(active);
   const automatic = language === "en" ? "Auto" : language === "zh-TW" ? "自動" : "自动";
   const current = data.modelSelection || data.activeModel || "";
+  const models = providers.flatMap(providerId => {
+    const profile = names.get(providerId);
+    const name = profile?.hearthAccount ? "Hearth" : profile?.name || providerId;
+    const models = providerId === active ? data.modelOptions : profile?.modelOptions;
+    return (models ?? []).map(model => ({
+      id: providerId + "/" + model.id,
+      providerId,
+      modelId: model.id,
+      label: name + " / " + (model.id === "__auto__" ? automatic : model.label),
+    }));
+  });
+  if (fixed === undefined) return { modelSelection: active + "/" + current, modelOptions: models };
+  const selected = fixed ? fixed.provider + "/" + fixed.model : "__recent__";
+  const profile = fixed && names.get(fixed.provider);
+  if (fixed?.manual && profile && !models.some(o => o.id === selected)) {
+    models.push({
+      id: selected,
+      label: (profile.hearthAccount ? "Hearth" : profile.name) + " / " + fixed.model,
+      providerId: fixed.provider,
+      modelId: fixed.model,
+    });
+  }
   return {
-    modelSelection: active + "/" + current,
-    modelOptions: providers.flatMap(providerId => {
-      const profile = names.get(providerId);
-      const name = profile?.hearthAccount ? "Hearth" : profile?.name || providerId;
-      const models = providerId === active ? data.modelOptions : profile?.modelOptions;
-      return (models ?? []).map(model => ({
-        id: providerId + "/" + model.id,
-        providerId,
-        modelId: model.id,
-        label: name + " / " + (model.id === "__auto__" ? automatic : model.label),
-      }));
-    }),
+    modelSelection: selected,
+    modelOptions: [
+      { id: "__recent__", label: language === "en" ? "Last used" : "沿用上次使用" },
+      ...models.filter(o => o.modelId !== "__auto__"),
+    ],
   };
 }
 
