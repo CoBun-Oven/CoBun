@@ -82,7 +82,7 @@ namespace CoBun
                 };
                 web.NavigationCompleted += (sender, args) =>
                 {
-                    Program.Diagnostic("navigation " + args.WebErrorStatus);
+                    Program.Diagnostic(args.IsSuccess ? "ready " + port : "navigation " + args.WebErrorStatus);
                     if (args.IsSuccess) view.Focus();
                     else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) Fail();
                 };
