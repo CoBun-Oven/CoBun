@@ -153,11 +153,14 @@ try {
     const updated = await fetch(new URL("/api/status", next), {
       headers: { Authorization: "Bearer " + nextToken },
     });
+    if (!updated.ok) throw Error("Updated workspace HTTP " + updated.status);
+    const after = await updated.json();
     if (
-      !updated.ok || realpathSync((await updated.json()).workspace) !== realpathSync(chat)
-      || next.port === address.port || readFileSync(sentinel, "utf8") !== "preserve"
+      realpathSync.native(after.workspace).toLowerCase() !== realpathSync.native(chat).toLowerCase()
     )
-      throw Error("Workspace handoff failed.");
+      throw Error("Chat workspace changed.");
+    if (next.port === address.port) throw Error("Workspace port reused.");
+    if (readFileSync(sentinel, "utf8") !== "preserve") throw Error("Chat data changed.");
     delete env.NODE_OPTIONS;
     const active = execFileSync(executable, cliArgs, {
       env,

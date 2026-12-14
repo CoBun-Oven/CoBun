@@ -22,6 +22,7 @@ export interface ProjectLaunchOptions {
   launch?: typeof spawn;
   startupTimeoutMs?: number;
   onReady?: () => void;
+  restartMode?: "chat" | "task";
   language?: CoBunLanguage;
   transfer?: ConversationTransfer;
 }
@@ -86,7 +87,12 @@ export async function launchCoBunProject(
   try {
     child = launch(
       options.executable || process.execPath,
-      [entryPoint, "webui", "--cwd", projectPath],
+      [
+        entryPoint,
+        "webui",
+        ...(options.restartMode === "chat" ? ["--chat"] : ["--cwd", projectPath]),
+        ...(options.restartMode ? ["--port", "0"] : []),
+      ],
       {
         ...HIDDEN_CHILD_PROCESS_OPTIONS,
         env: {

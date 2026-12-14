@@ -95,7 +95,7 @@ export class WindowsPortable {
   public async install(
     bytes: Buffer,
     version: string,
-    workspace: Pick<WebUiOptions, "cwd" | "config">,
+    workspace: Pick<WebUiOptions, "cwd" | "config" | "workspaceMode">,
     canActivate: () => boolean,
   ): Promise<string> {
     const directory = this.directory(true);
@@ -138,6 +138,7 @@ export class WindowsPortable {
           entryPoint: join(destination, cli, "dist/index.js"),
           executable: join(destination, "runtime/node.exe"),
           language: workspace.config.language,
+          restartMode: workspace.workspaceMode ?? "task",
           startupTimeoutMs: 45000,
           onReady: () => {
             guard();

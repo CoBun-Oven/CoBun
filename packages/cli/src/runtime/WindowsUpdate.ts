@@ -152,7 +152,7 @@ export class WindowsUpdate {
 
   public async perform(
     action: z.infer<typeof WindowsUpdateRequest>,
-    workspace: Pick<WebUiOptions, "cwd" | "config">,
+    workspace: Pick<WebUiOptions, "cwd" | "config" | "workspaceMode">,
     canActivate: () => boolean,
   ): Promise<State> {
     if (this.stopped || this.installing || action.action === "read") return this.state;
