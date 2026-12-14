@@ -138,6 +138,7 @@ export const ProviderConfigSchema = z.object({
   maxRetries: z.number().int().min(0).max(5).optional(),
   disablePreheat: z.boolean().optional(),
   deepSeekFiles: z.boolean().optional(),
+  apiFormat: z.enum(["auto", "chat-completions", "responses"]).optional(),
   deepSeekApiFormat: z
     .enum(["auto", "chat-completions", "responses", "anthropic"])
     .optional(),

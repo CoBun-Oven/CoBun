@@ -68,6 +68,7 @@ export class DeepSeekProvider implements ModelProvider {
     this.configuredFormat = options.deepSeekApiFormat ?? "auto";
     const common = {
       ...options,
+      apiFormat: undefined,
       id: this.id,
       maxRetries: options.maxRetries ?? 0,
     };

@@ -77,6 +77,7 @@ export const ProviderAuthActionSchema = z.discriminatedUnion("action", [
       providerId: ProviderIdSchema.optional(),
       name: z.string().trim().max(80).optional(),
       modelId: ManualModelIdSchema.optional(),
+      apiFormat: z.enum(["auto", "chat-completions", "responses"]).optional(),
       baseUrl: z.string().trim().min(1).max(4096),
       apiKey: z.string().max(16_384).optional(),
       activate: z.boolean().optional(),
@@ -112,6 +113,7 @@ export interface WebUiProviderProfileSummary {
   keySource: "oauth" | "keychain" | "env" | "local" | "none";
   modelCount: number;
   manualModelId?: string;
+  apiFormat?: "auto" | "chat-completions" | "responses" | "anthropic";
 }
 
 export interface ProviderAuthResult {

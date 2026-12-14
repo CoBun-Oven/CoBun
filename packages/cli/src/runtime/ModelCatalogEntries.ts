@@ -86,6 +86,22 @@ export function readCatalogCapabilities(raw: unknown): DiscoveredModelCapabiliti
     return;
   };
   const capabilities: DiscoveredModelCapabilities = {};
+  const formats = collectStrings(
+    entry.api_formats,
+    entry.apiFormats,
+    declared.api_formats,
+    declared.apiFormats,
+    entry.supported_endpoints,
+  );
+  const supported = new Set(
+    [...formats].map(value =>
+      value.replace(/^\/?(?:v1\/)?/, "").replace("chat/completions", "chat-completions")
+    ),
+  );
+  const protocols = (["chat-completions", "responses", "anthropic"] as const).filter(format =>
+    supported.has(format)
+  );
+  if (protocols.length) capabilities.apiFormats = protocols;
   const maxContextTokens = [
     entry.context_length,
     entry.context_window,

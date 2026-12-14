@@ -155,6 +155,9 @@ export function listWebUiProviderProfiles(
       id,
       name: redactSecrets(saved?.name || preset?.name || id).slice(0, 80),
       type,
+      apiFormat: type === "deepseek"
+        ? saved?.config.deepSeekApiFormat ?? live?.deepSeekApiFormat ?? preset?.deepSeekApiFormat
+        : saved?.config.apiFormat ?? live?.apiFormat,
       baseUrl: sanitizeDisplayUrl(saved?.config.baseUrl ?? live?.baseUrl ?? preset?.baseUrl),
       active,
       savedProfile: Boolean(saved),
@@ -438,6 +441,11 @@ async function changeProvider(
 
   const builtIn = PROVIDER_TEMPLATES.find((entry) => entry.id === action.preset);
   const isCustom = !builtIn;
+  if (
+    action.apiFormat
+    && !["openai", "custom-openai", "deepseek", "tokendance"].includes(action.preset)
+  )
+    return { ok: false, message: "This provider has a fixed API protocol." };
   const rawName = builtIn?.name || action.name?.trim() || "";
   const id = isCustom
     ? slugifyProviderId(action.providerId || rawName)
@@ -579,7 +587,9 @@ async function changeProvider(
       type,
       baseUrl,
       apiKeyEnv: requiresApiKey ? credentialKey : undefined,
-      deepSeekApiFormat: builtIn?.deepSeekApiFormat ?? previousConfig?.deepSeekApiFormat,
+      apiFormat: type === "deepseek" ? undefined : action.apiFormat ?? previousConfig?.apiFormat,
+      deepSeekApiFormat: (type === "deepseek" ? action.apiFormat : undefined)
+        ?? previousConfig?.deepSeekApiFormat ?? builtIn?.deepSeekApiFormat,
       modelSource: manual ? "manual" : undefined,
       models,
       modelCapabilities,

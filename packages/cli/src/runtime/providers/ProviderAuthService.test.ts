@@ -266,7 +266,18 @@ describe("ProviderAuthService", () => {
         name: "My Gateway 2",
         baseUrl: "https://api.example.com/v1",
       };
+      expect(
+        (await applyWebUiProviderAuthAction(config, { ...edit, apiFormat: "responses" }, offline))
+          .ok,
+      ).toBe(true);
+      expect(store.get("my-gateway")?.config.apiFormat).toBe("responses");
+      expect(
+        listWebUiProviderProfiles(config, { store, credentials, env }).find(p =>
+          p.id === "my-gateway"
+        )?.apiFormat,
+      ).toBe("responses");
       expect((await applyWebUiProviderAuthAction(config, edit, offline)).ok).toBe(true);
+      expect(config.providers["my-gateway"]?.apiFormat).toBe("responses");
       for (const baseUrl of [edit.baseUrl, "https://other.example.com/v1"]) {
         const changed = await applyWebUiProviderAuthAction(config, {
           ...edit,

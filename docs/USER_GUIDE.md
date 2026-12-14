@@ -231,6 +231,12 @@ requires `/v1`, include `/v1`; CoBun intentionally does not append or probe
 alternative suffixes. After login, CoBun requests the provider's model catalog
 and exposes returned models in `/model` and the Web UI selector.
 
+For OpenAI and OpenAI-compatible API profiles, select **Auto**, **Chat Completions**
+or **Responses** in the API editor. Auto uses the model catalog and the endpoint.
+Unknown gateways default to Chat Completions. A manual protocol choice stays with
+that profile. Existing profiles keep their prior behavior until edited. OAuth
+connections continue to use their provider's protocol.
+
 API and OAuth catalogs can report token limits, input and output formats, and
 reasoning levels. Available details vary by provider. A listed format describes
 the model and does not guarantee that the composer can attach that file type.
@@ -1015,6 +1021,15 @@ in the background when the app opens and every 24 hours while it runs.
 Choose **Install update** when ready to open the installer, quit CoBun before
 proceeding, and reopen it after installation. The app and its bundled terminal
 command update together. The same settings are available from **CoBun → 检查更新…**.
+
+For Windows x64 portable builds with **Software Updates**, start CoBun using
+`Start-CoBun.cmd`. Open the same settings to check and download updates. Automatic
+checks are off by default. Enabling them checks at startup and every 24 hours.
+The verified ZIP stays in memory until installation or exit. Finish running
+tasks before clicking **Install update**. CoBun opens your workspace in the
+new version and switches the launcher after successful startup. Keep the
+original runtime and `.cobun-updates` together in a writable folder. For older
+builds without this setting, extract the new ZIP into a fresh folder once.
 
 For a global standalone CLI, CoBun verifies the GitHub archive's SHA-256 digest
 before using npm to install the downloaded file into the same prefix. The

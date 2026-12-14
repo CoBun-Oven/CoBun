@@ -1,3 +1,4 @@
+import { buildResponsesRequest } from "../openai/ResponsesRequest.js";
 import type { ModelChatInput, ModelEvent } from "../types.js";
 import {
   providerJsonResponseError,
@@ -46,18 +47,21 @@ export async function* chatWithDeepSeekResponses(
   input: ModelChatInput,
   options: DeepSeekResponsesTransportOptions,
 ): AsyncIterable<ModelEvent> {
-  const body = buildDeepSeekResponsesRequest(
-    input,
-    options.profile,
-    options.runtime.extraBody,
-    options.requestModel,
-  );
+  const label = options.profile ? "DeepSeek Responses" : "OpenAI Responses";
+  const body = !options.profile
+    ? { ...options.runtime.extraBody, ...buildResponsesRequest(input, false) }
+    : buildDeepSeekResponsesRequest(
+      input,
+      options.profile,
+      options.runtime.extraBody,
+      options.requestModel,
+    );
 
   const response = await postProviderJson({
     url: options.endpoint,
-    label: "DeepSeek Responses",
+    label,
     headers: options.headers,
-    body: serializeDeepSeekRequest(body),
+    body: options.profile ? serializeDeepSeekRequest(body) : JSON.stringify(body),
     signal: input.abortSignal,
     key: options.apiKey,
     runtime: options.runtime,
@@ -66,7 +70,7 @@ export async function* chatWithDeepSeekResponses(
       if (isResponsesEndpointUnavailable(status, detail)) {
         throw new DeepSeekResponsesUnavailableError(
           status,
-          "DeepSeek Responses API is unavailable (HTTP " + status + ")"
+          label + " API is unavailable (HTTP " + status + ")"
             + (detail
               ? ": "
                 + sanitizeProviderErrorText(detail, [
@@ -84,7 +88,7 @@ export async function* chatWithDeepSeekResponses(
       yield* parseNonStreamingResponse(input, options, response);
     } catch (error) {
       throw providerJsonResponseError(
-        "DeepSeek Responses",
+        label,
         error,
         [options.apiKey],
         input.abortSignal,

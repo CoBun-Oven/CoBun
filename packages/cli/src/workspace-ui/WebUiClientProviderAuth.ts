@@ -48,6 +48,19 @@ export function createProviderAuthController(deps: {
   const nameError = document.getElementById("providerNameError");
   const nameField = document.getElementById("providerAuthNameField");
   const nameInput = document.getElementById("providerAuthName") as HTMLInputElement | null;
+  const protocol = document.getElementById("providerProtocol");
+  const formats = Array.from(protocol?.querySelectorAll<HTMLButtonElement>("[data-format]") ?? []);
+  let format: "auto" | "chat-completions" | "responses" = "auto";
+  const selectFormat = (value?: string) => {
+    format = value === "responses" || value === "chat-completions" ? value : "auto";
+    for (const button of formats) {
+      const selected = format === button.dataset.format;
+      button.setAttribute("aria-pressed", String(selected));
+      button.classList.toggle("is-active", selected);
+    }
+  };
+  for (const button of formats)
+    button.addEventListener("click", () => selectFormat(button.dataset.format));
   const baseUrlInput = document.getElementById("providerAuthBaseUrl") as HTMLInputElement | null;
   const modelField = document.getElementById("providerAuthModelField");
   const modelInput = document.getElementById("providerAuthModel") as HTMLInputElement | null;
@@ -248,6 +261,15 @@ export function createProviderAuthController(deps: {
     const needsKey = spec.dataset.needsKey === "true";
     const label = spec.dataset.title || id;
     editorTitle.textContent = existing ? text("edit", "Edit") + " · " + existing.name : label;
+    if (protocol) {
+      protocol.hidden = !["openai", "custom-openai", "deepseek", "tokendance"].includes(preset)
+        || existing?.apiFormat === "anthropic";
+      selectFormat(
+        existing?.apiFormat ?? (preset === "deepseek" || (!existing && preset !== "tokendance")
+          ? "auto"
+          : "chat-completions"),
+      );
+    }
     nameField.hidden = !custom;
     if (modelField) modelField.hidden = !custom;
     if (modelInput) modelInput.value = custom ? existing?.manualModelId ?? "" : "";
@@ -290,6 +312,7 @@ export function createProviderAuthController(deps: {
     if (backBtn) backBtn.disabled = next;
     if (keyToggle) keyToggle.disabled = next;
     if (activateInput) activateInput.disabled = next;
+    for (const option of formats) option.disabled = next;
     if (baseUrlInput) baseUrlInput.disabled = next;
     for (const input of [keyInput, nameInput, modelInput]) {
       if (input) input.readOnly = next;
@@ -632,6 +655,7 @@ export function createProviderAuthController(deps: {
         ...(editingId ? { providerId: editingId } : {}),
         ...(name ? { name } : {}),
         ...(modelId ? { modelId } : {}),
+        ...(protocol && !protocol.hidden ? { apiFormat: format } : {}),
         baseUrl,
         ...(apiKey ? { apiKey } : {}),
         activate: activateInput ? activateInput.checked : true,

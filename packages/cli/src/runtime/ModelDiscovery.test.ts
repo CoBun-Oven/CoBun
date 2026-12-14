@@ -38,6 +38,7 @@ describe("discoverProviderModels", () => {
             max_output_tokens: 32_000,
             architecture: { input_modalities: ["text", "image"] },
             capabilities: { reasoning: true },
+            supported_endpoints: ["/v1/responses", "chat/completions", "unknown"],
             supported_parameters: ["tools", "response_format"],
           },
           { id: "embed-large", type: "embedding" },
@@ -63,6 +64,7 @@ describe("discoverProviderModels", () => {
       "video-generator",
     ]);
     expect(result.modelCapabilities["vision-coder"]).toEqual({
+      apiFormats: ["chat-completions", "responses"],
       maxContextTokens: 256_000,
       maxOutputTokens: 32_000,
       vision: true,

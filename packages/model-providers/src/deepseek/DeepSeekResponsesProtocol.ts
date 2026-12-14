@@ -120,7 +120,7 @@ export interface DeepSeekResponsesTransportOptions {
   headers: Record<string, string>;
   apiKey?: string;
   runtime: ProviderRuntimeOptions;
-  profile: DeepSeekV4ModelProfile;
+  profile?: DeepSeekV4ModelProfile;
   requestModel?: string;
   official?: boolean;
 }
@@ -168,7 +168,7 @@ export function terminalResponseError(
 
 export function responseMetadata(
   input: ModelChatInput,
-  profile: DeepSeekV4ModelProfile,
+  profile: DeepSeekV4ModelProfile | undefined,
   response: ResponsesEnvelope,
   requestId?: string,
   official = true,
@@ -179,9 +179,11 @@ export function responseMetadata(
     resolvedModel: response.model,
     providerRequestId: response.id || requestId,
     apiFormat: "responses",
-    modelVersion: profile.modelVersion,
+    modelVersion: profile?.modelVersion,
     reasoningEffort: input.thinking?.enabled === false
       ? "none"
+      : !profile
+      ? input.thinking?.effort
       : getDeepSeekReasoningEffort(
         input.thinking?.budgetTokens,
         input.thinking?.effort,

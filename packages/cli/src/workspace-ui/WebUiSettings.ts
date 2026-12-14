@@ -444,6 +444,15 @@ export function renderWebUiSettings(
               data-show-label="${t("Show API key", "显示 API 密钥", "顯示 API 金鑰")}"
               data-hide-label="${t("Hide API key", "隐藏 API 密钥", "隱藏 API 金鑰")}"></button>
           </div>
+          <div id="providerProtocol" class="settings-segmented segmented" role="group" aria-label="${
+            t("API protocol", "API 协议", "API 協定")
+          }" hidden>
+            <button type="button" data-format="auto" aria-pressed="false">${
+              t("Auto", "自动", "自動")
+            }</button>
+            <button type="button" data-format="chat-completions" aria-pressed="false">Chat Completions</button>
+            <button type="button" data-format="responses" aria-pressed="false">Responses</button>
+          </div>
           <div class="auth-field" id="providerAuthModelField" hidden>
             <label for="providerAuthModel">${
               t(

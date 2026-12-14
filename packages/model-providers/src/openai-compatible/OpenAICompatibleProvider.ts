@@ -1,3 +1,4 @@
+import { selectProtocol } from "./ProtocolSelection.js";
 import { resolveModelAdaptation } from "../ModelAdaptation.js";
 import {
   validateDeepSeekV4RequestInput,
@@ -210,18 +211,17 @@ export class OpenAICompatibleProvider implements ModelProvider {
       );
     }
 
-    const requestedApiFormat = this.options.deepSeekApiFormat ?? "chat-completions";
-    const circuitOpen = requestedApiFormat === "auto"
-      && this.responsesEndpointCircuit !== undefined
-      && this.responsesEndpointCircuit.unavailableUntil > Date.now();
-    const useResponses = deepSeekV4Profile?.supportsResponses === true
-      && (requestedApiFormat === "responses"
-        || (requestedApiFormat === "auto" && !isOfficialDeepSeek))
-      && !circuitOpen;
-    let responsesFallbackStatus: number | undefined = circuitOpen
-      ? this.responsesEndpointCircuit?.status
-      : undefined;
-    if (useResponses && deepSeekV4Profile) {
+    const { requestedApiFormat, fallback, officialOpenAI, useResponses } = selectProtocol(
+      this.options,
+      this.baseUrl,
+      capabilities,
+      isDeepSeekV4,
+      isOfficialDeepSeek,
+      !!this.vertexBase,
+      this.responsesEndpointCircuit,
+    );
+    let responsesFallbackStatus = fallback;
+    if (useResponses) {
       try {
         const responsesInput: ModelChatInput = {
           ...input,
@@ -239,10 +239,10 @@ export class OpenAICompatibleProvider implements ModelProvider {
           apiKey: key,
           runtime: this.options,
           profile: deepSeekV4Profile,
-          requestModel: isOfficialDeepSeek
+          requestModel: isOfficialDeepSeek && deepSeekV4Profile
             ? deepSeekV4Profile.canonicalModel
             : input.model,
-          official: isOfficialDeepSeek,
+          official: isOfficialDeepSeek || officialOpenAI,
         });
         this.responsesEndpointCircuit = undefined;
         return;

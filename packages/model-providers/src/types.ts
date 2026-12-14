@@ -91,6 +91,7 @@ export interface ProviderRuntimeOptions {
   totalTimeoutMs?: number;
   maxRetries?: number;
   disablePreheat?: boolean;
+  apiFormat?: "auto" | "chat-completions" | "responses";
   deepSeekApiFormat?: ProviderApiFormat;
   /** Opt-in one-hour remote image uploads with bounded in-memory reuse. */
   deepSeekFiles?: boolean;

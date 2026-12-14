@@ -29,6 +29,7 @@ export function providerRuntimeOptions(
     totalTimeoutMs: profile.totalTimeoutMs,
     maxRetries: profile.maxRetries,
     disablePreheat: profile.disablePreheat,
+    apiFormat: profile.apiFormat,
     deepSeekApiFormat: profile.deepSeekApiFormat,
     deepSeekFiles: profile.deepSeekFiles,
     extraBody: profile.extraBody,

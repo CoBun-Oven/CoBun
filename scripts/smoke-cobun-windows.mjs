@@ -109,9 +109,10 @@ try {
     !html.ok || !css.ok || !(await html.text()).includes('data-mode="chat"')
     || !(await css.text()).includes(".settings-sheet")
   ) throw Error("Missing Chat layout or styles.");
+  const before = await status.json();
   if (
     ![401, 403].includes(anonymous.status) || !status.ok
-    || realpathSync((await status.json()).workspace) !== realpathSync(chat)
+    || realpathSync(before.workspace) !== realpathSync(chat)
   )
     throw Error("Expected an authenticated private Chat workspace.");
   if (native) {
@@ -155,6 +156,11 @@ try {
     });
     if (!updated.ok) throw Error("Updated workspace HTTP " + updated.status);
     const after = await updated.json();
+    if (
+      !before.session.activeId || before.session.activeId !== after.session.activeId
+      || before.language !== after.language || before.provider.id !== after.provider.id
+    )
+      throw Error("Changed conversation or preferences during restart.");
     if (
       realpathSync.native(after.workspace).toLowerCase() !== realpathSync.native(chat).toLowerCase()
     )

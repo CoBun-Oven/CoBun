@@ -1,3 +1,4 @@
+import { renderWebUiPage } from "../packages/cli/src/workspace-ui/WebUiPage.js";
 import type { Page } from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -264,6 +265,20 @@ for (const width of [1280, 390]) {
     const tiles = menu.locator(".tile");
     await expect(tiles).toHaveCount(3);
     await expect(tiles.first()).toBeFocused();
+    const checkFocus = async (selector: string) => {
+      const focused = menu.locator(selector + ":focus");
+      await expect(focused).toHaveCSS("outline-style", "none");
+      await expect.poll(() => focused.evaluate(el => getComputedStyle(el, "::after").width)).toBe(
+        "3px",
+      );
+      expect(await focused.evaluate(el => getComputedStyle(el, "::after").backgroundColor)).not
+        .toBe("rgba(0, 0, 0, 0)");
+    };
+    await checkFocus(".tile");
+    await page.keyboard.press("ArrowLeft");
+    await checkFocus(".brand");
+    await page.keyboard.press("ArrowRight");
+    await checkFocus(".tile");
     await expect(menu.locator("#mp-lens")).toBeHidden();
     await page.keyboard.press("ArrowRight");
     await expect(menu.locator('[data-id="deepseek-flash"]')).toBeFocused();
@@ -2588,6 +2603,61 @@ test.describe("desktop window", () => {
   });
 });
 
+test(
+  "Windows portable updates reuse the settings panel and require explicit installation",
+  async ({ page }, testInfo) => {
+    const actions: string[] = [];
+    await page.route("**/api/windows-update", async route => {
+      const { action } = route.request().postDataJSON();
+      if (action !== "read") actions.push(action);
+      const phase = actions.includes("download")
+        ? "ready"
+        : actions.includes("check")
+        ? "available"
+        : "idle";
+      await route.fulfill({
+        json: {
+          phase,
+          version: phase === "idle" ? "" : "5.1.0",
+          automatic: false,
+          revision: actions.length,
+          busy: action === "install",
+        },
+      });
+    });
+    await page.route(new URL(handle.url).origin + "/", route => route.fulfill({
+      contentType: "text/html",
+      body: renderWebUiPage({
+        language: "en",
+        platform: "win32",
+        windowsUpdate: true,
+        version: "5.0.0",
+        providerPresets: [],
+        nativeBrowserAvailable: false,
+      }),
+    }));
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.keyboard.press("Control+,");
+    const button = page.locator("#desktopUpdateAction");
+    await expect(button).toContainText("Check for updates");
+    await button.click();
+    await expect(button).toContainText("Download update");
+    await button.click();
+    await expect(button).toContainText("Install update");
+    await expect(page.locator("#desktopUpdateSub")).toContainText("SHA-256");
+    await expect(page.locator("#settingsAutomaticUpdates")).not.toBeChecked();
+    expect(actions).toEqual(["check", "download"]);
+    await page.screenshot({
+      path: testInfo.outputPath("windows-update.png"),
+      animations: "disabled",
+    });
+    await button.click();
+    await expect(page.locator("#desktopUpdateSub")).toContainText("queued tasks");
+    expect(actions).toEqual(["check", "download", "install"]);
+  },
+);
+
 test("keeps polished settings readable, contained, and keyboard accessible", async ({
   page,
 }, testInfo) => {
@@ -3432,6 +3502,13 @@ test(
     await expect(page.locator("#providerAuthBaseUrl")).toHaveValue("");
     await expect(page.locator("#providerAuthName")).toBeFocused();
     await expect(page.locator("#providerAuthNameField")).toBeVisible();
+    const protocol = page.locator("#providerProtocol");
+    await expect(protocol.locator('[data-format="auto"]')).toHaveAttribute("aria-pressed", "true");
+    await protocol.locator('[data-format="responses"]').click();
+    await expect(protocol.locator('[data-format="responses"]')).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await page.locator("#providerAuthName").fill("OpenRouter");
     await page.locator("#providerAuthModel").fill("vendor/model-a");
     await page.locator("#providerAuthBaseUrl").fill("https://openrouter.ai/api/v1");
@@ -3447,6 +3524,7 @@ test(
     });
     await page.locator("#providerAuthSave").click();
     await expect(page.locator("#providerAuthForm")).toBeHidden();
+    expect(providerPayloads.at(-1)?.apiFormat).toBe("responses");
     await expect(page.locator(".provider-auth-row")).toHaveCount(2);
     await expect(page.locator("#providerAuthList")).not.toContainText("sk-e2e-demo-secret-12345");
     await expect(page.locator(".provider-auth-row", { hasText: "OpenRouter" })).toContainText(
@@ -3475,6 +3553,7 @@ test(
 
     await add.click();
     await picker.locator('[data-preset="custom-anthropic"]').click();
+    await expect(page.locator("#providerProtocol")).toBeHidden();
     await expect(page.locator("#providerAuthModel")).toHaveValue("");
     await url.fill("https://other.invalid/v1");
     await key.fill("fixture-only");
