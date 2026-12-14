@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { testEnvironment } from "./testing/environment.mjs";
 
@@ -49,12 +50,10 @@ async function waitFor(label, read) {
 }
 
 const child = spawn(app, [], { cwd: root, env, stdio: ["ignore", "ignore", "pipe"] });
-child.stderr.on("data", bytes => {
-  for (const line of String(bytes).split(/\r?\n/)) {
-    const ready = /^CoBun startup: ready (\d+)$/.exec(line);
-    if (ready) origin = "http://127.0.0.1:" + ready[1];
-    else if (/^CoBun startup: [A-Za-z0-9_. ]+$/.test(line)) console.log(line);
-  }
+createInterface({ input: child.stderr }).on("line", line => {
+  const ready = /^CoBun startup: ready (\d+)$/.exec(line);
+  if (ready) origin = "http://127.0.0.1:" + ready[1];
+  else if (/^CoBun startup: [A-Za-z0-9_. ]+$/.test(line)) console.log(line);
 });
 const exited = once(child, "exit");
 try {

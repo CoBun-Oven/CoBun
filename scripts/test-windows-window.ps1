@@ -18,7 +18,7 @@ for ($i = 0; $i -lt 60; $i++) {
     if ($task -and $prompt -and $prompt.Current.IsEnabled) { break }
     Start-Sleep -Milliseconds 400
 }
-if (!$task -or !$prompt) {
+if (!$task -or !$prompt -or !$prompt.Current.IsEnabled) {
     $root.FindAll([Windows.Automation.TreeScope]::Descendants,
         [Windows.Automation.Condition]::TrueCondition) |
         ForEach-Object { $_.Current.AutomationId } | Where-Object { $_ -match '^[a-zA-Z]{1,32}$' } |
@@ -34,10 +34,8 @@ if ($task.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref
 }
 for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Milliseconds 400
-    $task = Find-Control 'taskMode'
-    if ($task -and ($task.Current.ItemStatus -eq 'pressed' -or
-        $task.GetCurrentPropertyValue([Windows.Automation.AutomationElement]::AriaPropertiesProperty) -match 'pressed=true' -or
-        $task.GetCurrentPropertyValue([Windows.Automation.TogglePattern]::ToggleStateProperty) -eq [Windows.Automation.ToggleState]::On)) {
+    # Wait for the Task-only controls, not the optimistic state of the mode button.
+    if ((Find-Control 'commandsButton') -and (Find-Control 'prompt')) {
         Write-Host 'Verified native Task controls'
         exit 0
     }

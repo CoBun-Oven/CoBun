@@ -29,40 +29,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-mac-browser:
-    name: Build universal CoBun Browser bundle
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Compile and verify universal CoBun Browser.app
-        run: |
-          node -e "import('./scripts/build-cobun-browser.mjs').then(m => m.buildCoBunBrowser('packages/cli/dist'))"
-          codesign --verify --strict "packages/cli/dist/CoBun Browser.app"
-          for arch in arm64 x86_64; do
-            lipo "packages/cli/dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser" -verify_arch "$arch"
-          done
-          tar -czf cobun-mac-browser.tar.gz -C packages/cli/dist "CoBun Browser.app"
-
-      - name: Upload CoBun Browser bundle
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: cobun-mac-browser
-          path: cobun-mac-browser.tar.gz
-          if-no-files-found: error
-          retention-days: 1
-
   publish-npm:
     name: Verify, pack, and publish @cobun-oven/cobun to npm
-    needs: build-mac-browser
     permissions:
       contents: read
       actions: read
@@ -87,14 +55,6 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-
-      - name: Restore the macOS build from this run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --name cobun-mac-browser --dir output/mac-browser
-          tar -xzf output/mac-browser/cobun-mac-browser.tar.gz -C output/mac-browser
-          test -x "$COBUN_MAC_BROWSER_BUNDLE/Contents/MacOS/CoBunBrowser"
 
       - name: Install npm with OIDC trusted publishing support
         run: npm install --global npm@11.18.0 && npm --version
@@ -129,6 +89,41 @@ jobs:
           echo "dist_tag=${dist_tag}" >> "${GITHUB_OUTPUT}"
           echo "already_published=${already_published}" >> "${GITHUB_OUTPUT}"
 
+      - name: Verify the signed release and reuse its universal macOS binary
+        if: steps.meta.outputs.already_published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          filename="cobun-oven-cobun-${VERSION}.tgz"
+          mkdir -p output/mac-browser
+          gh release download "$RELEASE_TAG" --pattern "$filename" --pattern "$filename.sigstore" --dir output
+          export SIGSTORE="$(npm root --global)/npm/node_modules/sigstore"
+          export COMMIT="$(git rev-parse HEAD)"
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { createHash } = require('node:crypto');
+          const { readFileSync } = require('node:fs');
+          const { verify } = require(process.env.SIGSTORE);
+          const { name, version } = require('./packages/cli/package.json');
+          const archive = `output/cobun-oven-cobun-${version}.tgz`;
+          const bundle = JSON.parse(readFileSync(archive + '.sigstore'));
+          const statement = JSON.parse(Buffer.from(bundle.dsseEnvelope.payload, 'base64'));
+          const definition = statement.predicate.buildDefinition;
+          const { ref } = definition.externalParameters.workflow;
+          const repository = `https://github.com/${process.env.GITHUB_REPOSITORY}`;
+          assert.match(ref, /^refs\/(heads|tags)\/[a-zA-Z0-9._/-]+$/);
+          assert.equal(definition.resolvedDependencies[0].digest.gitCommit, process.env.COMMIT);
+          const sha512 = createHash('sha512').update(readFileSync(archive)).digest('hex');
+          assert.deepEqual(statement.subject, [{ name: `pkg:npm/${name}@${version}`, digest: { sha512 } }]);
+          verify(bundle, {
+            certificateIdentityURI: `${repository}/.github/workflows/release.yml@${ref}`,
+            certificateIssuer: 'https://token.actions.githubusercontent.com',
+          }).catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+          tar -xzf "output/$filename" -C output/mac-browser --strip-components=2 --wildcards 'package/dist/CoBun Browser.app/*'
+          test -x "$COBUN_MAC_BROWSER_BUNDLE/Contents/MacOS/CoBunBrowser"
+
       - name: Run release verification suite
         if: steps.meta.outputs.already_published != 'true'
         run: pnpm verify:release:core
@@ -140,8 +135,9 @@ jobs:
           version="${{ steps.meta.outputs.version }}"
           filename="cobun-oven-cobun-${version}.tgz"
           npm pack ./packages/cli --silent
-          test -f "${filename}"
-          sha256sum "${filename}"
+          # Compare the entire tar stream, including paths and permissions, independent of gzip.
+          cmp <(gzip -dc "output/${filename}") <(gzip -dc "${filename}")
+          sha256sum "output/${filename}"
 
       - name: Publish verified CLI tarball to npm
         if: steps.meta.outputs.already_published != 'true'
@@ -151,7 +147,7 @@ jobs:
         run: |
           version="${{ steps.meta.outputs.version }}"
           dist_tag="${{ steps.meta.outputs.dist_tag }}"
-          npm publish "./cobun-oven-cobun-${version}.tgz" --access public --provenance --tag "${dist_tag}"
+          npm publish "./output/cobun-oven-cobun-${version}.tgz" --access public --provenance --tag "${dist_tag}"
 
       - name: Verify published package on npm
         run: |

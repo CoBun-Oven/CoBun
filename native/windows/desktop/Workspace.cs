@@ -122,12 +122,6 @@ namespace CoBun
             service = Process.Start(start);
             // A GUI process may have no standard error handle for the Node IPC child.
             // Drain diagnostics without exposing local paths or authentication data.
-            service.ErrorDataReceived += (sender, args) =>
-            {
-                if (args.Data == null) return;
-                var match = Regex.Match(args.Data, @"\b(?:ERR_[A-Z_]+|EACCES|EBADF|EINVAL|ENOENT|EPERM|EPIPE)\b");
-                if (match.Success) Program.Diagnostic("service " + match.Value);
-            };
             service.BeginErrorReadLine();
             var ready = service.StandardOutput.ReadLineAsync();
             if (await Task.WhenAny(ready, Task.Delay(45000)) != ready) throw new TimeoutException();
