@@ -21,11 +21,11 @@ Actions repeats the contract on Node.js 24 and 26 and on Windows, Linux,
 and macOS.
 
 Publishing is separate from CI. Dispatch **Build GitHub release assets**
-with a tag matching `v<package version>`. It verifies and signs the CLI archive,
+with a tag matching `cobun-v<package version>`. It verifies and signs the CLI archive,
 then builds and smoke-tests the Apple silicon and Intel installers from that exact
-archive. The Windows x64 job builds a portable ZIP from the same archive and
-tests both launchers after extraction. Confirm that the CLI archive, both macOS
-installers, Windows ZIP, checksums, signature and SBOM are attached before
+archive. The Windows x64 job builds an installer and a portable ZIP from the same archive and
+tests the window, workspace handoff, updates, reinstall and removal. Confirm that the CLI archive, both macOS
+installers, Windows Setup EXE and ZIP, checksums, signature and SBOM are attached before
 publishing the matching GitHub Release. CoBun discovers updates from these
 assets and uses the SHA-256 digest reported by GitHub to verify CLI downloads.
 

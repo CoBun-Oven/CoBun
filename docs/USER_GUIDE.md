@@ -7,10 +7,17 @@ the section links as needed; exhaustive option lists stay in `cobun --help`.
 
 On macOS, the installer previews in the [GitHub release](https://github.com/CoBun-Oven/CoBun/releases/latest) install CoBun.app and `cobun` together. Pick the Apple silicon or Intel package. These previews include Node.js and are not notarized.
 
-On Windows x64, extract the entire portable ZIP and double-click `Start-CoBun.cmd`
-to open Chat in your default browser. Keep the terminal open while you work.
-The ZIP includes Node.js. To use the CLI, run `.\cobun.cmd --help` in the extracted folder.
-Chat data stays in your user profile when you replace the application folder.
+On Windows 10 (2004 or later) and Windows 11 x64, use the **Windows-x64-Setup.exe** installer.
+Open CoBun from Start or the desktop shortcut. Setup includes Node.js and installs
+Microsoft WebView2 Runtime if needed (internet required when missing). The app runs
+in its own window. Sign-in and links you choose may open the system browser.
+For portable use, extract the whole ZIP and run `runtime\desktop\CoBun.exe`.
+
+To migrate from an earlier release series, back up your profile and projects,
+quit the old application and install 1.0.0 manually once. The Windows application
+keeps using `%USERPROFILE%\.cobun`. Use the latest Mac installer for your architecture.
+For a standalone npm installation, explicitly install `@cobun-oven/cobun@latest`.
+Older clients cannot follow the new `cobun-v` tags.
 
 For a CLI-only installation, use Node.js 24 or newer. The standard installers from
 [nodejs.org](https://nodejs.org/) include npm on Windows, macOS, and Linux. If
@@ -30,7 +37,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-5.0.1.tgz
+npm install --global ./cobun-oven-cobun-1.0.0.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:
@@ -1034,12 +1041,11 @@ Choose **Install update** when ready to open the installer, quit CoBun before
 proceeding, and reopen it after installation. The app and its bundled terminal
 command update together. The same settings are available from **CoBun → 检查更新…**.
 
-For Windows x64 portable builds with **Software Updates**, start CoBun using
-`Start-CoBun.cmd`. Open the same settings to check and download updates. Automatic
+On Windows, open **Settings → Software Updates** to check and download updates. Automatic
 checks are off by default. Enabling them checks at startup and every 24 hours.
 The verified ZIP stays in memory until installation or exit. Finish running
 tasks before clicking **Install update**. CoBun opens your workspace in the
-new version and switches the launcher after successful startup. Keep the
+new version and switches the launcher after successful startup. The desktop host updates on the next launch. Keep the
 original runtime and `.cobun-updates` together in a writable folder. For older
 builds without this setting, extract the new ZIP into a fresh folder once.
 

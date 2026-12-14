@@ -28,7 +28,7 @@ One agent runtime across your terminal, browser, desktop app, and editor — ins
       srcset="docs/assets/cobun-webui.png"
     />
     <img
-      alt="CoBun 4.3 WebUI and macOS Desktop workspace in Warm Porcelain and Obsidian themes"
+      alt="CoBun WebUI and Desktop workspace in Warm Porcelain and Obsidian themes"
       src="docs/assets/cobun-webui.png"
       width="100%"
     />
@@ -42,7 +42,7 @@ One agent runtime across your terminal, browser, desktop app, and editor — ins
 | Surface                 | Start with                                             | Built for                                                                                                       |
 | :---------------------- | :----------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
 | **Terminal UI**         | `cobun`                                                | Focused, keyboard-first coding with Vim keymap, diff paging, and live steering                                  |
-| **Web UI & macOS App**  | `cobun webui` / `CoBun.app`                            | Dual-mode **Chat** & **Task**, built-in **AI Browser**, `Changes` / `Verify` / `Run`, Fork, and in-app API keys |
+| **Web UI & Desktop**    | `cobun webui` / `CoBun.app` / `CoBun.exe`              | Dual-mode **Chat** & **Task**, built-in **AI Browser**, `Changes` / `Verify` / `Run`, Fork, and in-app API keys |
 | **Headless Automation** | `cobun exec "…" --jsonl`                               | CI pipelines, scripted checks, JSON schemas, and deterministic exit codes                                       |
 | **Editor & Safari**     | VS Code / [Safari Extension](editors/safari/README.md) | Inline diagnostics, completion, and reviewable browser form/context drafting                                    |
 
@@ -64,9 +64,14 @@ npm install --global @cobun-oven/cobun
 npm install --global @cobun-oven/cobun --registry=https://registry.npmmirror.com
 ```
 
-### 2. Or Download macOS Desktop Preview (`.pkg`)
+### 2. Desktop apps
 
-Download the Apple silicon or Intel `.pkg` from [GitHub Releases](https://github.com/CoBun-Oven/CoBun/releases/latest) to install **`CoBun.app`** and the **`cobun` CLI** together (bundled Node.js runtime, no separate Node install required; preview builds are not notarized).
+Download the [latest release](https://github.com/CoBun-Oven/CoBun/releases/latest). Both desktop apps include Node.js.
+
+- **Windows x64** — Run `Windows-x64-Setup.exe` and open CoBun from Start. Setup installs Microsoft WebView2 Runtime if missing. No open browser or terminal is required.
+- **macOS** — Choose the Apple silicon or Intel `.pkg` to install CoBun.app and the CLI. The packages lack Apple notarization.
+
+**Moving from earlier builds** — The new version series begins at 1.0.0. Quit the old app and install once manually. For the standalone CLI, run `npm install --global @cobun-oven/cobun@latest`. Keep your profile and project folders. See the [user guide](docs/USER_GUIDE.md) for update details.
 
 ### 3. Configure a Model & Start Building
 

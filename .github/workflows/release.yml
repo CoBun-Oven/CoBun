@@ -119,7 +119,7 @@ jobs:
         shell: bash
         run: |
           version="$(node -p "require('./packages/cli/package.json').version")"
-          test "${RELEASE_TAG}" = "v${version}"
+          test "${RELEASE_TAG}" = "cobun-v${version}"
       - run: pnpm verify:release:core
       - name: Pack the verified artifact
         id: pack
@@ -204,12 +204,12 @@ jobs:
         run: gh run download "$GITHUB_RUN_ID" --name "cobun-cli-${RELEASE_TAG}" --dir output/cli-release
       - name: Build the installer from the verified archive
         run: |
-          version="${RELEASE_TAG#v}"
+          version="${RELEASE_TAG#cobun-v}"
           (cd output/cli-release && shasum -a 256 -c "cobun-oven-cobun-${version}.tgz.sha256")
           node scripts/build-cobun-installer.mjs "output/cli-release/cobun-oven-cobun-${version}.tgz"
       - name: Install the app and exercise both entry points
         run: |
-          version="${RELEASE_TAG#v}"
+          version="${RELEASE_TAG#cobun-v}"
           pkg="CoBun-${version}-macOS-${{ matrix.arch }}-preview.pkg"
           sudo installer -pkg "output/desktop/${pkg}" -target /
           test "$(/usr/local/bin/cobun --version)" = "${version}"
@@ -225,7 +225,7 @@ jobs:
           if-no-files-found: error
 
   windows-portable:
-    name: Build and test the portable Windows x64 ZIP
+    name: Build and test the Windows x64 desktop installer and ZIP
     needs: cli-archive
     permissions:
       contents: read
@@ -252,12 +252,15 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          archive="cobun-oven-cobun-${RELEASE_TAG#v}.tgz"
+          archive="cobun-oven-cobun-${RELEASE_TAG#cobun-v}.tgz"
           (cd output/cli-release && sha256sum -c "${archive}.sha256")
           node scripts/build-cobun-windows.mjs "output/cli-release/${archive}"
           node scripts/smoke-cobun-windows.mjs
+          node scripts/smoke-windows-desktop.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cobun-windows-x64-preview
-          path: output/windows/*.zip*
+          path: |
+            output/windows/*.zip*
+            output/windows/*-Setup.exe*
           if-no-files-found: error

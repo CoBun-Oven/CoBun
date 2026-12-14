@@ -38,14 +38,19 @@ export interface ReleaseAsset {
   digest: string;
 }
 
+// A separate tag namespace prevents legacy 5.x archives from being offered to 1.x clients.
+const tagPrefix = "cobun-v";
+
 export function releaseVersion(release: Release): string | undefined {
-  if (release.draft || !release.tag_name.startsWith("v")) return;
-  const version = SemanticVersionSchema.safeParse(release.tag_name.slice(1));
-  if (version.success && release.tag_name === "v" + version.data) return version.data;
+  if (release.draft || !release.tag_name.startsWith(tagPrefix)) return;
+  const version = SemanticVersionSchema.safeParse(release.tag_name.slice(tagPrefix.length));
+  if (version.success && release.tag_name === tagPrefix + version.data) return version.data;
 }
 
 export function releasePage(version: string): string {
-  return `${RELEASES_URL}/tag/v${encodeURIComponent(SemanticVersionSchema.parse(version))}`;
+  return `${RELEASES_URL}/tag/${tagPrefix}${
+    encodeURIComponent(SemanticVersionSchema.parse(version))
+  }`;
 }
 
 export function findReleaseAsset(release: Release, desktopArch?: string): ReleaseAsset | undefined {
@@ -97,7 +102,7 @@ export class GitHubReleases {
   }
 
   public async forVersion(version: string): Promise<Release> {
-    const tag = "v" + SemanticVersionSchema.parse(version);
+    const tag = tagPrefix + SemanticVersionSchema.parse(version);
     const release = releaseSchema.parse(await this.readJson("/tags/" + encodeURIComponent(tag)));
     if (releaseVersion(release) !== version)
       throw new Error("GitHub returned a different CoBun release.");

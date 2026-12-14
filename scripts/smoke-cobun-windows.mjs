@@ -54,7 +54,7 @@ if (native) {
   writeFileSync(pkg, JSON.stringify({ ...manifest, version: "0.0.1" }));
   const name = "CoBun-" + version + "-Windows-x64-preview.zip";
   const release = {
-    tag_name: "v" + version,
+    tag_name: "cobun-v" + version,
     draft: false,
     prerelease: false,
     assets: [{ name, digest: "sha256:" + digest, size: readFileSync(zip).length }],

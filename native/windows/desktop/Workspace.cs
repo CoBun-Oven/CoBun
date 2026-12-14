@@ -1,0 +1,181 @@
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace CoBun
+{
+    internal sealed class Workspace : Form
+    {
+        private readonly string runtime;
+        private readonly EventWaitHandle activate;
+        private readonly WebView2 view = new WebView2();
+        private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
+        private Process service;
+        private int port;
+        private bool closing;
+
+        internal Workspace(string runtime, EventWaitHandle activate)
+        {
+            this.runtime = runtime;
+            this.activate = activate;
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            Text = "CoBun";
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            BackColor = Color.FromArgb(252, 250, 247);
+            MinimumSize = new Size(720, 510);
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Width = Math.Min(1200, area.Width);
+            Height = Math.Min(820, area.Height);
+            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+            view.Dock = DockStyle.Fill;
+            view.DefaultBackgroundColor = BackColor;
+            Controls.Add(view);
+            activation.Interval = 250;
+            activation.Tick += (sender, args) =>
+            {
+                if (!activate.WaitOne(0)) return;
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Activate();
+            };
+            activation.Start();
+        }
+
+        protected override async void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            try
+            {
+                var url = await StartService();
+                if (closing) return;
+                var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "CoBun", "WebView2");
+                var environment = await CoreWebView2Environment.CreateAsync(null, profile);
+                if (closing) return;
+                await view.EnsureCoreWebView2Async(environment);
+                if (closing) return;
+                var web = view.CoreWebView2;
+                web.Settings.AreDevToolsEnabled = false;
+                web.Settings.AreHostObjectsAllowed = false;
+                web.Settings.IsWebMessageEnabled = false;
+                web.Settings.IsStatusBarEnabled = false;
+                web.Settings.AreDefaultContextMenusEnabled = false;
+                web.Settings.AreBrowserAcceleratorKeysEnabled = false;
+                web.NavigationStarting += Navigate;
+                web.NewWindowRequested += (sender, args) =>
+                {
+                    args.Handled = true;
+                    if (args.IsUserInitiated) OpenExternal(args.Uri);
+                };
+                web.NavigationCompleted += (sender, args) =>
+                {
+                    if (args.IsSuccess) view.Focus();
+                    else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) Fail();
+                };
+                web.ProcessFailed += (sender, args) =>
+                {
+                    if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
+                        args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Fail();
+                };
+                port = url.Port;
+                web.Navigate(url.AbsoluteUri);
+            }
+            catch (WebView2RuntimeNotFoundException) { Fail(true); }
+            catch (Exception) { Fail(); }
+        }
+
+        // The same private ready pipe and desktop PID lifecycle are used on macOS.
+        private async Task<Uri> StartService()
+        {
+            var chat = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), ".cobun", "chats");
+            Directory.CreateDirectory(chat);
+            var cli = Path.Combine(runtime, @"node_modules\@cobun-oven\cobun\dist\index.js");
+            var launch = Path.Combine(Application.StartupPath, "launch.mjs");
+            var start = new ProcessStartInfo(Path.Combine(runtime, "node.exe"), $"\"{launch}\" \"{cli}\"")
+            {
+                WorkingDirectory = chat,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true
+            };
+            start.EnvironmentVariables.Remove("NODE_OPTIONS");
+            start.EnvironmentVariables.Remove("NODE_PATH");
+            start.EnvironmentVariables["PATH"] = runtime + ";" + start.EnvironmentVariables["PATH"];
+            start.EnvironmentVariables["COBUN_WINDOWS_PORTABLE"] = "1";
+            start.EnvironmentVariables["COBUN_DESKTOP_HOST_PID"] = Process.GetCurrentProcess().Id.ToString();
+            service = Process.Start(start);
+            var ready = service.StandardOutput.ReadLineAsync();
+            if (await Task.WhenAny(ready, Task.Delay(45000)) != ready) throw new TimeoutException();
+            var line = await ready;
+            if (line == null || line.Length < 3 || line[0] != '"' || line[line.Length - 1] != '"' ||
+                !Handoff(line.Substring(1, line.Length - 2), out var url)) throw new InvalidDataException();
+            return url;
+        }
+
+        private static bool Handoff(string value, out Uri uri)
+        {
+            uri = null;
+            return value != null && value.Length <= 180 &&
+                Regex.IsMatch(value, @"\Ahttp://127\.0\.0\.1:[1-9][0-9]{0,4}/#token=[A-Za-z0-9_-]{32,128}\z") &&
+                Uri.TryCreate(value, UriKind.Absolute, out uri);
+        }
+
+        private void Navigate(object sender, CoreWebView2NavigationStartingEventArgs args)
+        {
+            if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var target) &&
+                target.Scheme == "http" && target.Host == "127.0.0.1" && target.Port == port &&
+                target.UserInfo.Length == 0 && target.AbsolutePath == "/" && target.Query.Length == 0) return;
+            if (!args.IsRedirected && !args.IsUserInitiated && Handoff(args.Uri, out var next))
+            {
+                port = next.Port;
+                return;
+            }
+            args.Cancel = true;
+            if (args.IsUserInitiated && !args.IsRedirected) OpenExternal(args.Uri);
+        }
+
+        private static void OpenExternal(string value)
+        {
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != "https" && uri.Scheme != "http") || uri.UserInfo.Length != 0 ||
+                uri.Fragment.StartsWith("#token=", StringComparison.OrdinalIgnoreCase)) return;
+            try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception) { /* No registered link handler. */ }
+        }
+
+        private void Fail(bool missingRuntime = false)
+        {
+            if (closing) return;
+            closing = true;
+            Environment.ExitCode = 1;
+            BeginInvoke(new Action(() =>
+            {
+                var message = missingRuntime
+                    ? (Program.Chinese ? "缺少 WebView2 运行时，请联网后重新运行安装程序。" :
+                        "WebView2 Runtime is missing. Connect to the internet and run Setup again.")
+                    : (Program.Chinese ? "工作区无法打开。请重启 CoBun，或重新运行安装程序。" :
+                        "Could not open the workspace. Restart CoBun or run Setup again.");
+                MessageBox.Show(this, message, "CoBun", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Close();
+            }));
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            closing = true;
+            activation.Dispose();
+            service?.Dispose();
+            base.OnFormClosed(e);
+        }
+    }
+}

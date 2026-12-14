@@ -1,6 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveNpmInvocation } from "./npm-runner.mjs";
@@ -68,6 +76,48 @@ try {
   for (const name of ["cobun.cmd", "Start-CoBun.cmd"]) {
     const body = readFileSync(join(root, "native/windows", name), "utf8");
     writeFileSync(join(app, name), body.replace(/\r?\n/g, "\r\n"));
+  }
+  // Keep the native host inside runtime so the existing A/B updater can install it too.
+  const project = join(root, "native/windows/desktop");
+  const desktop = join(bin, "desktop");
+  execFileSync("dotnet", ["restore", project, "--locked-mode"], { stdio: "inherit" });
+  execFileSync("dotnet", [
+    "build",
+    project,
+    "--no-restore",
+    "-c",
+    "Release",
+    "-p:Version=" + version,
+    "--output",
+    join(work, "host"),
+  ], { stdio: "inherit" });
+  mkdirSync(desktop);
+  for (const file of [
+    "CoBun.exe",
+    "CoBun.exe.config",
+    "Microsoft.Web.WebView2.Core.dll",
+    "Microsoft.Web.WebView2.WinForms.dll",
+    "WebView2Loader.dll",
+    "WebView2-LICENSE.txt",
+  ]) copyFileSync(join(work, "host", file), join(desktop, file));
+  copyFileSync(join(root, "native/cobun-desktop/launch.mjs"), join(desktop, "launch.mjs"));
+  if (process.platform === "win32") {
+    execFileSync("pwsh.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      join(root, "native/windows/build-setup.ps1"),
+      "-SourceRoot",
+      work,
+      "-Destination",
+      output,
+      "-Version",
+      version,
+    ], { stdio: "inherit" });
+    const setup = "CoBun-" + version + "-Windows-x64-Setup.exe";
+    const path = join(output, setup);
+    writeFileSync(path + ".sha256", sha256(readFileSync(path)) + "  " + setup + "\n");
+    console.log(path);
   }
   const filename = "CoBun-" + version + "-Windows-x64-preview.zip";
   if (process.platform === "win32") {

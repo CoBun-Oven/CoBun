@@ -27,3 +27,6 @@ scripts/webui-preview/.shots/
 # Keep legacy private project state out of source control.
 .orbit/
 /cobun-runs-*/
+
+/native/windows/desktop/bin/
+/native/windows/desktop/obj/

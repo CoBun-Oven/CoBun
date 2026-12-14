@@ -48,13 +48,29 @@ describe("UpdateManager", () => {
       latestVersion: "4.0.2",
       updateAvailable: true,
       installation: "cli",
-      downloadUrl: releaseUrl + "/download/v4.0.2/cobun-4.0.2.tgz",
+      downloadUrl: releaseUrl + "/download/cobun-v4.0.2/cobun-4.0.2.tgz",
     });
     expect(request).toHaveBeenCalledWith(
       apiUrl + "/latest",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("isolates the new release line even when legacy versions sort higher", async () => {
+    const legacy = { ...fixtureRelease("5.0.1"), tag_name: "v5.0.1" };
+    const current = fixtureRelease("1.0.0");
+    const manager = new UpdateManager({
+      request: async url =>
+        Response.json(
+          String(url).endsWith("/latest") ? legacy : [legacy, current],
+        ),
+    });
+    await expect(manager.check("1.0.0")).rejects.toThrow("published CoBun release");
+    await expect(manager.check("1.0.0", "beta")).resolves.toMatchObject({
+      releaseUrl: releaseUrl + "/tag/cobun-v1.0.0",
+      updateAvailable: false,
+    });
   });
 
   it("chooses the highest published prerelease or stable version for beta", async () => {
@@ -89,7 +105,7 @@ describe("UpdateManager", () => {
     const check = await manager.check("4.0.1");
     expect(check).toMatchObject({
       installation: "desktop",
-      downloadUrl: releaseUrl + "/download/v4.0.2/CoBun-4.0.2-macOS-x64-preview.pkg",
+      downloadUrl: releaseUrl + "/download/cobun-v4.0.2/CoBun-4.0.2-macOS-x64-preview.pkg",
     });
     await expect(manager.prepareInstall(check)).rejects.toThrow("desktop app and its CLI together");
   });
@@ -265,7 +281,7 @@ function metadata(name: string, bytes = "4.0.2") {
 
 function fixtureRelease(version: string) {
   return {
-    tag_name: "v" + version,
+    tag_name: "cobun-v" + version,
     draft: false,
     prerelease: false,
     assets: [metadata(`cobun-${version}.tgz`, version)],
@@ -275,7 +291,7 @@ function fixtureRelease(version: string) {
 const requestArchives: typeof fetch = async url => {
   const value = String(url);
   if (value.endsWith("/latest")) return Response.json(fixtureRelease("4.0.2"));
-  const version = value.match(/\/tags\/v(4\.0\.[12])$/)?.[1];
+  const version = value.match(/\/tags\/cobun-v(4\.0\.[12])$/)?.[1];
   if (version) return Response.json(fixtureRelease(version));
   const archive = value.match(/\/cobun-(4\.0\.[12])\.tgz$/)?.[1];
   return archive ? new Response(archive) : new Response(null, { status: 404 });

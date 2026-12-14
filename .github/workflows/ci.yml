@@ -94,13 +94,14 @@ jobs:
           packages/tools/src/runtime/BackgroundTaskRuntime.test.ts
       - run: pnpm verify:source
       - if: matrix.os == 'windows-latest' && matrix.node == 24
-        name: Build and launch the portable Windows ZIP
+        name: Build and test the Windows desktop installer and ZIP
         shell: bash
         run: |
           mkdir -p output/windows
           archive=$(npm pack ./packages/cli --ignore-scripts --pack-destination output/windows --silent)
           node scripts/build-cobun-windows.mjs "output/windows/$archive"
           node scripts/smoke-cobun-windows.mjs
+          node scripts/smoke-windows-desktop.mjs
       - run: pnpm test
       - run: pnpm smoke:cli
       - run: pnpm smoke:install
@@ -109,7 +110,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cobun-windows-x64-preview
-          path: output/windows/*.zip*
+          path: |
+            output/windows/*.zip*
+            output/windows/*-Setup.exe*
           if-no-files-found: error
           retention-days: 7
 

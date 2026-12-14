@@ -9,6 +9,9 @@
     <false/>
     <key>BundleHasStrictIdentifier</key>
     <true/>
+    <!-- Allow a manual installation over the previous 5.x version line. -->
+    <key>BundleIsVersionChecked</key>
+    <false/>
     <key>BundleOverwriteAction</key>
     <string>upgrade</string>
   </dict>

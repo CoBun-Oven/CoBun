@@ -12,7 +12,7 @@ import { findWindowsReleaseAsset } from "./GitHubReleases.js";
 const bytes = Buffer.from("test package");
 const digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
 const asset = { name: "CoBun-5.1.0-Windows-x64-preview.zip", digest, size: bytes.length };
-const release = { tag_name: "v5.1.0", draft: false, prerelease: false, assets: [asset] };
+const release = { tag_name: "cobun-v5.1.0", draft: false, prerelease: false, assets: [asset] };
 const workspace = { cwd: tmpdir(), config: DEFAULT_CONFIG };
 const idle = () => true;
 
@@ -60,6 +60,7 @@ describe("Windows portable updates", () => {
   it("rejects unrelated, unsigned, draft and pre-release files and client-supplied install paths", () => {
     for (const bad of [
       { draft: true },
+      { tag_name: "v5.1.0" },
       { prerelease: true },
       { assets: [{ ...asset, digest: null }] },
       { assets: [{ ...asset, name: "CoBun-5.1.0-macOS-x64.pkg" }] },
