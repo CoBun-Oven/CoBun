@@ -65,13 +65,14 @@ try {
   assert.ok(page.includes('data-mode="chat"'));
   assert.ok(page.includes('name="application-version" content="' + version + '"'));
   assert.ok(page.includes('id="desktopUpdateSettings" data-windows="true"'));
-  execFileSync("powershell.exe", [
+  const automation = spawn("powershell.exe", [
     "-NoProfile",
     "-NonInteractive",
     "-File",
     resolve("scripts/test-windows-window.ps1"),
     String(child.pid),
   ], { stdio: "inherit", timeout: 65000 });
+  assert.equal((await once(automation, "exit"))[0], 0, "Windows UI Automation");
   execFileSync(app, [], { cwd: root, env, timeout: 10000 });
   const close = "(Get-Process -Id " + child.pid + ").CloseMainWindow()";
   assert.equal(

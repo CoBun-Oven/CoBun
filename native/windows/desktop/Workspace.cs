@@ -4,6 +4,8 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,7 +21,6 @@ namespace CoBun
         private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
         private Process service;
         private int port;
-        private readonly Stopwatch handoff = new Stopwatch();
         private bool closing;
 
         internal Workspace(string runtime, EventWaitHandle activate)
@@ -141,15 +142,35 @@ namespace CoBun
                 Uri.TryCreate(value, UriKind.Absolute, out uri);
         }
 
-        // Chromium may retain the user gesture when the UI replaces its location after a
-        // workspace change. Only accept a new origin after a successful local handoff request.
-        private void WatchWorkspaceResponse(object sender, CoreWebView2WebResourceResponseReceivedEventArgs args)
+        [DataContract]
+        private sealed class WorkspaceResponse
+        {
+            [DataMember(Name = "url")]
+            public string Url { get; set; }
+        }
+
+        // Only a response from the current service can authorize a different workspace origin.
+        private async void WatchWorkspaceResponse(object sender, CoreWebView2WebResourceResponseReceivedEventArgs args)
         {
             if (args.Request.Method != "POST" || !Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var uri)
                 || uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port != port) return;
             if (uri.AbsolutePath != "/api/project" && uri.AbsolutePath != "/api/windows-update") return;
-            Program.Diagnostic("handoff response " + args.Response.StatusCode);
-            if (args.Response.StatusCode == 200) handoff.Restart();
+            var status = args.Response.StatusCode;
+            Program.Diagnostic("handoff response " + status);
+            if (status != (uri.AbsolutePath == "/api/project" ? 202 : 200)) return;
+            try
+            {
+                using (var body = await args.Response.GetContentAsync())
+                {
+                    if (body == null) return;
+                    var serializer = new DataContractJsonSerializer(typeof(WorkspaceResponse));
+                    var result = (WorkspaceResponse)serializer.ReadObject(body);
+                    if (closing || uri.Port != port || !Handoff(result?.Url, out var next)) return;
+                    port = next.Port;
+                    view.CoreWebView2.Navigate(next.AbsoluteUri);
+                }
+            }
+            catch (Exception error) { Program.Diagnostic("invalid handoff", error); }
         }
 
         private void Navigate(object sender, CoreWebView2NavigationStartingEventArgs args)
@@ -157,14 +178,8 @@ namespace CoBun
             if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var target) &&
                 target.Scheme == "http" && target.Host == "127.0.0.1" && target.Port == port &&
                 target.UserInfo.Length == 0 && target.AbsolutePath == "/" && target.Query.Length == 0) return;
-            Program.Diagnostic("cross origin navigation " + args.IsUserInitiated);
-            if (!args.IsRedirected && Handoff(args.Uri, out var next)
-                && (!args.IsUserInitiated || (handoff.IsRunning && handoff.ElapsedMilliseconds < 3000)))
-            {
-                handoff.Reset();
-                port = next.Port;
-                return;
-            }
+            // A page-initiated port change is blocked. The authenticated response above
+            // performs the handoff even if the originating gesture was a button click.
             args.Cancel = true;
             if (args.IsUserInitiated && !args.IsRedirected) OpenExternal(args.Uri);
         }
