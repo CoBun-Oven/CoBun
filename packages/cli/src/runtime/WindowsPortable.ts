@@ -124,9 +124,10 @@ export class WindowsPortable {
       staging = mkdtempSync(join(directory, "stage-"));
       await this.unpack(bytes, staging);
       const pkg = join(staging, cli, "package.json");
+      const desktop = join(staging, "runtime/desktop");
       if (
         !regular(join(staging, "runtime/node.exe")) || !regular(join(staging, cli, "dist/index.js"))
-        || desktopFiles.some(file => !regular(join(staging, "runtime/desktop", file)))
+        || desktopFiles.some(file => !regular(join(desktop, file)))
         || !regular(pkg)
         || manifest.parse(JSON.parse(readFileSync(pkg, "utf8"))).version !== version
       )
