@@ -12,6 +12,26 @@ import { ProviderConfigSchema } from "../schema.js";
 const ProviderProfileIdSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/);
 const MAX_PROVIDER_PROFILES_BYTES = 1024 * 1024;
 
+/** Manual entries survive a catalog refresh, including duplicates returned by the API. */
+export function configuredModelIds(profile: {
+  models?: string[];
+  modelSource?: "manual";
+  manualModels?: string[];
+  hiddenModels?: string[];
+}): string[] {
+  const hidden = new Set(profile.modelSource === "manual" ? [] : profile.hiddenModels);
+  const ids = new Set<string>();
+  for (const raw of profile.models ?? []) {
+    const id = raw.trim();
+    if (id && !hidden.has(id)) ids.add(id);
+  }
+  for (const raw of profile.manualModels ?? []) {
+    const id = raw.trim();
+    if (id) ids.add(id);
+  }
+  return [...ids];
+}
+
 export const ProviderProfileSchema = z.object({
   id: ProviderProfileIdSchema,
   name: z.string().trim().min(1).max(120),

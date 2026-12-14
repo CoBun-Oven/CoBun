@@ -25,7 +25,14 @@ describe("workspace panel bindings", () => {
         projectPathKey: path => path,
         workspaceName: () => "",
       },
-      { archive, sidebar, provider, resolveProviderName, fork },
+      {
+        archive,
+        sidebar,
+        provider,
+        modelEditor: vi.fn<Factories["modelEditor"]>(),
+        resolveProviderName,
+        fork,
+      },
       [],
     );
     const [panel] = sidebar.mock.calls[0];

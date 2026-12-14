@@ -30,7 +30,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-5.0.0.tgz
+npm install --global ./cobun-oven-cobun-5.0.1.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:
@@ -235,8 +235,14 @@ For OpenAI and OpenAI-compatible API profiles, select **Auto**, **Chat Completio
 or **Responses** in the API editor. Auto uses the model catalog and the endpoint.
 Unknown gateways default to Chat Completions. A manual protocol choice stays with
 that profile. Existing profiles keep their prior behavior until edited. OAuth
-connections continue to use their provider's protocol. For a custom connection,
-**Advanced** lets you enter one model ID if automatic discovery is unavailable.
+connections continue to use their provider's protocol.
+
+For a custom connection, open **Advanced** and choose **Add model ID**. Paste
+one ID per line or separate them with commas. Double-click an ID to edit it.
+CoBun combines these IDs with the models discovered on that connection. Exact
+matches appear once and keep the capabilities reported by the provider.
+Select the discovery count to hide or restore individual results. Turn off
+discovery to use only your custom IDs. Changes take effect when you save.
 
 **New conversation model** defaults to **Last used**. To start new Chat and Task
 conversations with a specific account and model, select the pair in Settings.

@@ -5,6 +5,7 @@ import type {
 import type { ArchiveAction, bindProjectArchive } from "../WebUiProjectArchive.js";
 import type { createPinnedSidebar } from "../WebUiPinnedSidebar.js";
 import type { createProviderAuthController } from "../WebUiClientProviderAuth.js";
+import type { bindProviderModels } from "../ProviderModels.js";
 import type { createForkUi } from "../WebUiForkUi.js";
 import type { WorkspaceApi } from "../WebUiClientTransport.js";
 
@@ -40,6 +41,7 @@ export function bindWorkspacePanels(
     archive: typeof bindProjectArchive;
     sidebar: typeof createPinnedSidebar;
     provider: typeof createProviderAuthController;
+    modelEditor: typeof bindProviderModels;
     resolveProviderName: typeof resolveProviderName;
     fork: typeof createForkUi;
   },
@@ -89,6 +91,8 @@ export function bindWorkspacePanels(
     workspaceName: host.workspaceName,
   });
   const providerAuth = factories.provider({
+    modelEditor: factories.modelEditor,
+    language: host.getLanguage,
     presets,
     resolveProviderName: factories.resolveProviderName,
     async hearthBalance(revision, signal) {
@@ -102,6 +106,9 @@ export function bindWorkspacePanels(
       const response = await host.api("manageProvider", { json, signal, onDeviceCode });
       return {
         ok: response.ok === true,
+        catalog: Array.isArray(response.catalog)
+          ? response.catalog.filter((id): id is string => typeof id === "string")
+          : undefined,
         firstSignIn: response.firstSignIn === true,
         message: typeof response.message === "string" ? response.message : undefined,
         discoveredModels: typeof response.discoveredModels === "number"

@@ -1,3 +1,4 @@
+import type { bindProviderModels } from "./ProviderModels.js";
 import type {
   ProviderAuthAction,
   ProviderAuthPreset,
@@ -8,6 +9,8 @@ import type {
 
 /** Manage in-app Settings -> Models & Reasoning -> API Keys without exposing plaintext secrets. */
 export function createProviderAuthController(deps: {
+  modelEditor: typeof bindProviderModels;
+  language: () => string;
   hearthBalance: (revision: string, signal: AbortSignal) => Promise<number | null>;
   request: (
     payload: ProviderAuthAction,
@@ -61,8 +64,7 @@ export function createProviderAuthController(deps: {
   for (const button of formats)
     button.addEventListener("click", () => selectFormat(button.dataset.format));
   const baseUrlInput = document.getElementById("providerAuthBaseUrl") as HTMLInputElement | null;
-  const modelField = document.getElementById("providerAuthModelField");
-  const modelInput = document.getElementById("providerAuthModel") as HTMLInputElement | null;
+  const modelBack = document.getElementById("providerModelsBack");
   const keyField = document.getElementById("providerAuthKeyField");
   const keyInput = document.getElementById("providerAuthKey") as HTMLInputElement | null;
   const keyToggle = document.getElementById("providerAuthKeyToggle") as HTMLButtonElement | null;
@@ -150,26 +152,28 @@ export function createProviderAuthController(deps: {
       if (!button || !basic || !advanced) return;
       basic.inert = open;
       advanced.inert = !open;
+      if (id === "providerAuth" && modelBack) modelBack.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
       if (focus) (open ? input : button)?.focus({ preventScroll: true });
     };
     button?.addEventListener("click", () => show(!!advanced?.inert));
     return { button, show, isOpen: () => !!basic?.inert };
   };
-  const apiPage = bindModelPage("providerAuth", modelInput);
+  const apiPage = bindModelPage("providerAuth", document.getElementById("providerModelAdd"));
   const settingsPage = bindModelPage("settingsModel", document.getElementById("customModel"));
   apiPage.button?.addEventListener("click", () => showKey(false));
-  form?.addEventListener("invalid", event => {
-    if (apiPage.isOpen() && event.target !== modelInput) apiPage.show(false, false);
+  form?.addEventListener("invalid", () => {
+    if (apiPage.isOpen()) apiPage.show(false, false);
   }, true);
   editor?.addEventListener("keydown", event => {
     if (event.key === "Escape" && apiPage.isOpen() && !busy && !event.isComposing) {
       event.preventDefault();
-      apiPage.show(false);
+      models.leave();
     }
   });
 
   const closeForm = () => {
+    models.stop();
     if (editor?.open) editor.close();
     if (picker?.open) picker.close();
     form?.reset();
@@ -262,9 +266,38 @@ export function createProviderAuthController(deps: {
     ).duplicate;
     if (nameError) nameError.hidden = !duplicate;
     nameInput.setAttribute("aria-invalid", String(duplicate));
-    saveBtn.disabled = busy || duplicate || !url || (nameInput.required && !nameInput.value.trim())
+    saveBtn.disabled = busy || (custom && !models.valid()) || duplicate || !url
+      || (nameInput.required && !nameInput.value.trim())
       || (keyInput.required && !keyInput.value.trim());
   };
+
+  const connection = () => {
+    const apiKey = keyInput?.value.trim();
+    const name = nameInput?.value.trim();
+    return {
+      ...(editingId ? { providerId: editingId } : {}),
+      ...(name ? { name } : {}),
+      ...(apiKey ? { apiKey } : {}),
+      baseUrl: baseUrlInput?.value.trim() ?? "",
+    };
+  };
+  const models = deps.modelEditor({
+    feedback: setFeedback,
+    change: syncSave,
+    language: deps.language,
+    basic: () => apiPage.show(false),
+    async discover(signal) {
+      if (!selectedPreset || !form?.reportValidity()) return;
+      const result = await deps.request({
+        action: "discover",
+        preset: selectedPreset,
+        ...connection(),
+      }, signal);
+      if (!result.ok)
+        throw new Error(result.message || text("saveError", "Could not load models."));
+      return result.catalog ?? [];
+    },
+  });
 
   const endpoint = (button: HTMLButtonElement, existing?: WebUiProviderProfileSummary) =>
     (button.dataset.fixedUrl !== "true" && existing?.baseUrl) || button.dataset.baseUrl || "";
@@ -281,6 +314,7 @@ export function createProviderAuthController(deps: {
     if (picker?.open) picker.close();
     editingId = existing?.id ?? "";
     selectedPreset = preset;
+    models.reset(existing);
     const custom = preset === "custom-openai" || preset === "custom-anthropic";
     const needsKey = spec.dataset.needsKey === "true";
     const label = spec.dataset.title || id;
@@ -297,8 +331,6 @@ export function createProviderAuthController(deps: {
     apiPage.show(false, false);
     if (apiPage.button) apiPage.button.hidden = !custom;
     nameField.hidden = !custom;
-    if (modelField) modelField.hidden = !custom;
-    if (modelInput) modelInput.value = custom ? existing?.manualModelId ?? "" : "";
     nameInput.required = custom;
     nameInput.value = custom ? existing?.name ?? "" : "";
     baseUrlInput.value = endpoint(spec, existing);
@@ -335,10 +367,13 @@ export function createProviderAuthController(deps: {
     if (cancelBtn) cancelBtn.disabled = next;
     if (backBtn) backBtn.disabled = next;
     if (apiPage.button) apiPage.button.disabled = next;
+    const advanced = document.getElementById("providerAuthModelField");
+    if (advanced) advanced.inert = next;
+    if (modelBack) modelBack.inert = next;
     if (keyToggle) keyToggle.disabled = next;
     for (const option of formats) option.disabled = next;
     if (baseUrlInput) baseUrlInput.disabled = next;
-    for (const input of [keyInput, nameInput, modelInput]) {
+    for (const input of [keyInput, nameInput]) {
       if (input) input.readOnly = next;
     }
     for (
@@ -609,12 +644,13 @@ export function createProviderAuthController(deps: {
   }
   backBtn?.addEventListener("click", () => {
     if (busy || !selectedPreset) return;
-    if (apiPage.isOpen()) return apiPage.show(false);
+    if (apiPage.isOpen()) return models.leave();
     const previous = choices.get(selectedPreset);
     closeForm();
     openPicker(previous);
   });
-  form?.addEventListener("input", () => {
+  form?.addEventListener("input", event => {
+    if (event.target === baseUrlInput || event.target === keyInput) models.invalidate();
     setFeedback();
     syncSave();
   });
@@ -664,11 +700,10 @@ export function createProviderAuthController(deps: {
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (busy || saveBtn?.disabled || !editor?.open || !selectedPreset || !baseUrlInput) return;
+    if (models.browsing()) return models.leave();
     const preset = selectedPreset;
-    const baseUrl = baseUrlInput.value.trim();
-    const apiKey = keyInput?.value.trim() || "";
-    const name = nameInput?.value.trim() || "";
-    const modelId = modelField?.hidden ? "" : modelInput?.value.trim();
+    const selection = preset.startsWith("custom-") ? models.read() : {};
+    if (!selection || saveBtn?.disabled) return;
     const returnTo = opener;
     showKey(false);
     setFeedback();
@@ -677,12 +712,9 @@ export function createProviderAuthController(deps: {
       const result = await deps.request({
         action: "save",
         preset,
-        ...(editingId ? { providerId: editingId } : {}),
-        ...(name ? { name } : {}),
-        ...(modelId ? { modelId } : {}),
+        ...connection(),
+        ...selection,
         ...(protocol && !protocol.hidden ? { apiFormat: format } : {}),
-        baseUrl,
-        ...(apiKey ? { apiKey } : {}),
         activate: !profiles.some(p => p.active && p.hasKey),
       });
       if (!result?.ok) {

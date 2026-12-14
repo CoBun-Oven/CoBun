@@ -498,7 +498,11 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       if (forbidden) return { ok: false, message: forbidden };
       if (!config.providers[providerId])
         return { ok: false, message: "Provider is not configured." };
-      const model = getProviderModelCandidates(config, providerId)[0];
+      const candidates = getProviderModelCandidates(config, providerId);
+      const model =
+        providerId === config.provider.default && candidates.includes(config.models.default)
+          ? config.models.default
+          : candidates[0];
       if (!model) return { ok: false, message: "Enter a model ID in this provider's settings." };
       const modelForbidden = validateManagedRuntimeChange(config, { model });
       if (modelForbidden) return { ok: false, message: modelForbidden };

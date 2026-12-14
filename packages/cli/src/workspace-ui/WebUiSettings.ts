@@ -417,6 +417,9 @@ export function renderWebUiSettings(
           <button class="icon-button" type="button" id="providerAuthBack" aria-label="${
             t("Back to providers", "返回服务商列表", "返回服務商清單")
           }">${t("Back", "返回", "返回")}</button>
+          <button type="button" id="providerModelsBack" hidden>${
+            renderUiIcon("back")
+          }<span></span></button>
           <h3 id="providerEditorTitle"></h3>
           <button class="icon-button" type="button" id="providerAuthCancel" aria-label="${copy.close}">${
             renderUiIcon("close")
@@ -459,17 +462,67 @@ export function renderWebUiSettings(
             </div>
           </div>
           <div id="providerAuthAdvanced" inert>
-            <div class="auth-field" id="providerAuthModelField" hidden>
-              <label for="providerAuthModel">${t("Model ID", "模型 ID", "模型 ID")}</label>
-              <input id="providerAuthModel" aria-describedby="providerAuthModelHelp" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " />
+            <div id="providerAuthModelField">
+              <div class="model-discovery">
+                <svg viewBox="0 0 200 74" aria-hidden="true" fill="none" stroke="currentColor" stroke-width=".75">
+                  ${
+                    Array.from(
+                      { length: 24 },
+                      (_, i) =>
+                        `<ellipse cx="${160 - i * 2.9}" cy="${
+                          -5.5 + i * 3.7
+                        }" rx="95" ry="42.5" transform="rotate(${-44 + i * 1.8} ${160 - i * 2.9} ${
+                          -5.5 + i * 3.7
+                        })"/>`,
+                    ).join("")
+                  }
+                </svg>
+                <button id="providerCatalog" type="button">
+                  <strong>${t("Discover models", "自动获取模型", "自動取得模型")}</strong>
+                  <small><span></span>${renderUiIcon("forward")}</small>
+                </button>
+                <label class="switch"><input id="providerAuto" type="checkbox" role="switch" aria-label="${
+                  t("Discover models", "自动获取模型", "自動取得模型")
+                }"/><span class="switch-track"></span></label>
+              </div>
+              <div class="model-list-heading">${
+                t("Custom model IDs", "自定义模型 ID", "自訂模型 ID")
+              }<span id="providerModelCount"></span></div>
+              <div id="providerModelList" class="provider-model-scroll"></div>
+              <div class="model-id-entry" hidden>
+                <textarea id="providerAuthModel" rows="1" spellcheck="false" autocapitalize="none" autocomplete="off"
+                  aria-label="${t("Model ID", "模型 ID", "模型 ID")}"
+                  placeholder="${
+                    t("Type or paste model IDs", "输入或粘贴多个模型 ID", "輸入或貼上多個模型 ID")
+                  }"></textarea>
+                <button type="button" aria-label="${t("Confirm ID", "确认模型 ID", "確認模型 ID")}">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v7a3 3 0 0 1-3 3H4m5-5-5 5 5 5"/></svg>
+                </button>
+              </div>
+              <button id="providerModelAdd" type="button">${renderUiIcon("add")}${
+                t("Add model ID", "添加模型 ID", "新增模型 ID")
+              }</button>
+              <template id="providerModelRow"><div class="model-id-row">
+                <button class="model-id-name" type="button"></button>
+                <button class="model-id-remove" type="button" aria-label="${
+                  t("Remove", "移除", "移除")
+                }">${renderUiIcon("close")}</button>
+              </div></template>
             </div>
-            <p class="settings-row-desc" id="providerAuthModelHelp">${
-              t(
-                "Leave blank to discover models automatically. Enter an ID to use only that model.",
-                "留空时自动获取模型列表，填写后仅使用指定模型",
-                "留空時自動取得模型清單，填寫後僅使用指定模型",
-              )
-            }</p>
+            <div id="providerCatalogPage" hidden>
+              <div class="model-catalog-tools">
+                <span aria-live="polite"></span>
+                <div class="model-catalog-search">
+                  <button type="button" aria-label="${
+                    t("Search models", "搜索模型", "搜尋模型")
+                  }" aria-expanded="false">${renderUiIcon("search")}</button>
+                  <input type="search" aria-label="${
+                    t("Search models", "搜索模型", "搜尋模型")
+                  }" placeholder="${t("Search models", "搜索模型", "搜尋模型")}" hidden/>
+                </div>
+              </div>
+              <div id="providerCatalogResults" class="provider-model-scroll"></div>
+            </div>
           </div>
         </div>
         <p class="provider-auth-feedback" id="providerAuthFeedback" role="alert" hidden></p>

@@ -12,6 +12,7 @@ import { FullscreenTui, pageText } from "../tui/FullscreenTui.js";
 import {
   applyPermissionModePreset,
   ConfigSchema,
+  configuredModelIds,
   discoverAgentProfiles,
   isFullAccessEnabled,
   localizeCoBun,
@@ -2360,7 +2361,7 @@ export class CommandRouter {
       if (
         cleanPreferredModel && !automaticRouting && !options.allowUnlistedModel
         && !models.includes(cleanPreferredModel)
-        && !this.config.providers[providerId].models?.includes(cleanPreferredModel)
+        && !configuredModelIds(this.config.providers[providerId]).includes(cleanPreferredModel)
       ) {
         return {
           ok: false,

@@ -1,3 +1,4 @@
+import { configuredModelIds } from "@cobun-oven/config";
 import {
   DEEPSEEK_FLASH,
   DEEPSEEK_V4_PRO,
@@ -10,6 +11,9 @@ type ProviderConfigLike = {
   type?: string;
   baseUrl?: string;
   models?: string[];
+  modelSource?: "manual";
+  manualModels?: string[];
+  hiddenModels?: string[];
   modelCapabilities?: Record<string, { kind?: string } | undefined>;
 };
 
@@ -168,12 +172,14 @@ function providerModels(config: ConfigLike | undefined, providerId: string | und
   const providerConfig = providerId
     ? config?.providers?.[providerId]
     : undefined;
-  const configuredModels = Array.isArray(providerConfig?.models)
-    ? uniqueModels(providerConfig.models).filter((model) =>
+  if (providerConfig?.models?.length || providerConfig?.manualModels?.length) {
+    const configuredModels = configuredModelIds(providerConfig).filter((model) =>
       isChatModelCandidate(config, providerId, model)
-    )
-    : [];
-  if (providerConfig?.models?.length) {
+    );
+    if (
+      providerConfig.modelSource === "manual" || providerConfig.manualModels?.length
+      || providerConfig.hiddenModels?.length
+    ) return configuredModels;
     if (isOfficialDeepSeekProvider(config, providerId)) {
       const officialModels = normalizeOfficialDeepSeekModels(configuredModels);
       return officialModels.length > 0 ? officialModels : DEEPSEEK_MODELS;

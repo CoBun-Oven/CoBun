@@ -131,6 +131,9 @@ export const ProviderConfigSchema = z.object({
     .optional(),
   headers: HttpHeadersSchema.optional(),
   models: z.array(z.string().min(1).max(1024)).max(1000).optional(),
+  // Keep discovery replaceable. A manual ID can also occur in the current catalog.
+  manualModels: z.array(z.string().trim().min(1).max(200)).max(1000).optional(),
+  hiddenModels: z.array(z.string().trim().min(1).max(1024)).max(1000).optional(),
   modelSource: z.literal("manual").optional(),
   requestTimeoutMs: z.number().int().min(1000).max(600000).optional(),
   streamTimeoutMs: z.number().int().min(1000).max(600000).optional(),

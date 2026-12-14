@@ -1,5 +1,5 @@
 import type { CoBunTool } from "@cobun-oven/tools";
-import type { CoBunConfig } from "@cobun-oven/config";
+import { configuredModelIds, type CoBunConfig } from "@cobun-oven/config";
 import {
   type CoBunMessage,
   type ModelChatInput,
@@ -102,12 +102,14 @@ export async function executeHistoryCompaction(
       ?.content.find((block) => block.type === "text");
     const messagesToSummarize = newlyDroppedHistory ?? droppedHistory;
     if (summaryMode === "semantic" && (messagesToSummarize?.length || previousSummary) && summary) {
-      const providerModels = context.config.providers[context.provider.id]?.models;
+      const providerModels = configuredModelIds(
+        context.config.providers[context.provider.id] ?? {},
+      );
       const preferredSummarizer = context.config.models.summarizer;
       const fast = context.config.models.fast;
-      const summaryModel = preferredSummarizer && providerModels?.includes(preferredSummarizer)
+      const summaryModel = preferredSummarizer && providerModels.includes(preferredSummarizer)
         ? preferredSummarizer
-        : providerModels?.includes(fast)
+        : providerModels.includes(fast)
         ? fast
         : status.model;
       const summaryWindow = resolveLoopContextWindowStatus(context, summaryModel);

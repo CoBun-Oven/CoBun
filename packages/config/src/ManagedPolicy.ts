@@ -255,8 +255,8 @@ export function applyManagedPolicy(
       if (!allowed.has(config.models[key])) config.models[key] = fallback;
     }
     for (const provider of Object.values(config.providers)) {
-      if (provider.models) {
-        provider.models = provider.models.filter((model) => allowed.has(model));
+      for (const field of ["models", "manualModels", "hiddenModels"] as const) {
+        if (provider[field]) provider[field] = provider[field].filter(model => allowed.has(model));
       }
     }
   }

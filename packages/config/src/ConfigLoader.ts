@@ -8,7 +8,7 @@ import {
   bindProviderCredential,
   HEARTH_CREDENTIAL_SLOT,
 } from "./credentials/ProviderCredential.js";
-import { ProviderProfileStore } from "./credentials/ProviderProfiles.js";
+import { configuredModelIds, ProviderProfileStore } from "./credentials/ProviderProfiles.js";
 import { applyManagedPolicy } from "./ManagedPolicy.js";
 import {
   applyInstalledExtensionContributions,
@@ -74,12 +74,13 @@ export class ConfigLoader {
     if (profiles.activeProvider && Object.hasOwn(config.providers, profiles.activeProvider)) {
       config.provider.default = profiles.activeProvider;
       const selected = config.providers[profiles.activeProvider];
+      const models = configuredModelIds(selected);
       if (
         (selected.oauth || selected.apiKeyEnv === HEARTH_CREDENTIAL_SLOT
           || selected.type === "openai-compatible" || selected.type === "anthropic-compatible")
-        && selected.models?.length
-        && !selected.models.includes(config.models.default)
-      ) config.models.default = selected.models[0];
+        && models.length
+        && !models.includes(config.models.default)
+      ) config.models.default = models[0];
     }
     const trusted = options.trustProjectExecutables ?? config.security.trustProjectExecutables;
     config = readConfigLayer(config, join(cwd, "cobun.config.yaml"), trusted);

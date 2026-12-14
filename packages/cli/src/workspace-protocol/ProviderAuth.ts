@@ -72,11 +72,15 @@ export const ProviderAuthActionSchema = z.discriminatedUnion("action", [
   }).strict(),
   z
     .object({
-      action: z.literal("save"),
+      action: z.enum(["save", "discover"]),
       preset: z.enum(PROVIDER_AUTH_PRESETS),
       providerId: ProviderIdSchema.optional(),
       name: z.string().trim().max(80).optional(),
       modelId: ManualModelIdSchema.optional(),
+      modelIds: z.array(ManualModelIdSchema).max(1000).optional(),
+      autoDiscover: z.boolean().optional(),
+      hiddenModels: z.array(z.string().trim().min(1).max(1024).regex(/^[^\p{Cc}]+$/u)).max(1000)
+        .optional(),
       apiFormat: z.enum(["auto", "chat-completions", "responses"]).optional(),
       baseUrl: z.string().trim().min(1).max(4096),
       apiKey: z.string().max(16_384).optional(),
@@ -113,6 +117,10 @@ export interface WebUiProviderProfileSummary {
   keySource: "oauth" | "keychain" | "env" | "local" | "none";
   modelCount: number;
   manualModelId?: string;
+  modelIds?: string[];
+  autoDiscover?: boolean;
+  hiddenModels?: string[];
+  catalog?: string[];
   apiFormat?: "auto" | "chat-completions" | "responses" | "anthropic";
 }
 
@@ -121,6 +129,7 @@ export interface ProviderAuthResult {
   message?: string;
   providerId?: string;
   discoveredModels?: number;
+  catalog?: string[];
   firstSignIn?: boolean;
 }
 

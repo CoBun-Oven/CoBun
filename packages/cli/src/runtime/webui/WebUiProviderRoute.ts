@@ -41,6 +41,7 @@ export async function handleWebUiProviderAuthRequest(
     if (controller.signal.aborted) return;
     finish(result.ok ? 200 : 400, {
       ok: result.ok,
+      ...(result.catalog ? { catalog: result.catalog } : {}),
       ...(result.firstSignIn ? { firstSignIn: true } : {}),
       ...(result.providerId ? { providerId: result.providerId } : {}),
       ...(result.discoveredModels !== undefined

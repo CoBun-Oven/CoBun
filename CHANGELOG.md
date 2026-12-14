@@ -3,6 +3,14 @@
 All notable user-facing changes are recorded here. CoBun follows semantic
 versioning, and configuration or API migrations are called out explicitly.
 
+## 5.0.1 - 2026-12-14
+
+- Add or paste multiple model IDs under Advanced for custom OpenAI and Anthropic connections. CoBun merges exact matches with discovered models, keeps provider capabilities and remembers which results you hide.
+- Choose Auto, Chat Completions or Responses for supported API connections. New conversations can follow the last selection or start with a fixed provider and model.
+- Make keyboard navigation easier to follow in the model picker and keep the add button accessible while editing long lists.
+- Check for updates in the Windows portable app, verify downloads and confirm installation. Windows 5.0.0 users need to download 5.0.1 manually once.
+- Improve Windows workspace handoff, recovery and credential storage.
+
 ## 5.0.0 - 2026-12-14
 
 - Start CoBun on Windows x64 from a portable ZIP with bundled Node.js. The Web UI opens in the default browser.

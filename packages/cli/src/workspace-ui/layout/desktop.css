@@ -7385,7 +7385,7 @@ body > #taskWorkspaceMenu.is-new-task {
 .model-pages { display: grid; grid-template-columns: minmax(0, 1fr); }
 .model-pages > * { grid-area: 1 / 1; min-width: 0; align-self: center; }
 .model-pages > [inert] { visibility: hidden; }
-.model-pages:has(#providerAuthModelField[hidden]) > #providerAuthAdvanced { display: none; }
+.model-pages:has(#providerAuthNameField[hidden]) > #providerAuthAdvanced { display: none; }
 [data-mode="task"] .settings-card > .model-pages { border-bottom: 1px solid var(--border); }
 .provider-auth-actions { display: flex; align-items: center; gap: 16px; }
 #providerAuthSave { flex: 1; }
@@ -7413,7 +7413,6 @@ body > #taskWorkspaceMenu.is-new-task {
 .model-page-toggle[hidden] { display: none; }
 .model-page-toggle[aria-expanded="true"] > :first-child,
 .model-page-toggle[aria-expanded="false"] > :last-child { visibility: hidden; }
-#providerAuthModelHelp { margin: 10px 4px; }
 @media (prefers-reduced-motion: no-preference) {
   .model-pages > :not([inert]) { animation: model-page-in 150ms ease-out; }
   @keyframes model-page-in { from { opacity: 0; transform: translateY(3px); } }

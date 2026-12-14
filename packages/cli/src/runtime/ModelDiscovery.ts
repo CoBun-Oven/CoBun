@@ -34,6 +34,7 @@ export interface ModelDiscoveryOptions {
   apiKey?: string;
   providerType?: CoBunConfig["providers"][string]["type"];
   timeoutMs?: number;
+  signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }
 
@@ -77,6 +78,9 @@ export async function discoverProviderModels(
     ? new URL("/v1beta1/publishers/google/models", base)
     : buildModelEndpoint(base, options.providerType);
   const controller = new AbortController();
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, controller.signal])
+    : controller.signal;
   const timeout = setTimeout(
     () => controller.abort(),
     Math.max(1000, Math.min(30_000, options.timeoutMs ?? 8000)),
@@ -97,7 +101,7 @@ export async function discoverProviderModels(
       method: "GET",
       headers,
       redirect: "error",
-      signal: controller.signal,
+      signal,
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
@@ -153,7 +157,7 @@ export async function discoverProviderModels(
         normalized.models,
         normalized.modelCapabilities,
         fetchImpl,
-        controller.signal,
+        signal,
       );
     }
     return {

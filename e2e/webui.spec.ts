@@ -3363,6 +3363,19 @@ test(
     await page.route("**/api/provider", async (route) => {
       const payload = route.request().postDataJSON() as Record<string, unknown>;
       providerPayloads.push(payload);
+      if (payload.action === "discover") {
+        await route.fulfill({
+          json: {
+            ok: true,
+            catalog: [
+              "vendor/model-a",
+              "vendor/model-a",
+              ...Array.from({ length: 409 }, (_, i) => "vendor/extra-" + i),
+            ],
+          },
+        });
+        return;
+      }
       if (payload.action === "save") {
         if (payload.preset === "openai") {
           await route.fulfill({ status: 400, json: { ok: false, message: "Retry connection" } });
@@ -3566,16 +3579,42 @@ test(
     await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "text");
     const saveBox = await save.boundingBox();
     await advanced.click();
-    await expect(manualId).toBeFocused();
+    const plus = page.locator("#providerModelAdd");
+    await expect(plus).toBeFocused();
     await expect(protocol).toBeHidden();
     await expect(key).toHaveAttribute("type", "password");
-    await manualId.fill("vendor/model-a");
+    await page.locator("#providerCatalog").click();
+    const results = page.locator("#providerCatalogResults button");
+    await expect(results).toHaveCount(410);
+    await page.locator(".model-catalog-search button").click();
+    await page.locator(".model-catalog-search input").fill("extra-408");
+    await expect(results).toHaveCount(1);
+    await results.click();
+    await expect(results).toHaveAttribute("aria-pressed", "false");
+    await save.click();
+    await expect(page.locator("#providerCatalog")).toContainText("409 / 410");
+    await plus.click();
+    await expect(manualId).toBeFocused();
+    await expect(manualId).toHaveCSS("cursor", "text");
+    await manualId.fill("vendor/model-a, gpt-6.2-sol，gemini-pro,vendor/model-a");
+    await manualId.press("Enter");
+    await manualId.press("Escape");
+    const idRows = page.locator(".model-id-name");
+    await expect(idRows).toHaveCount(3);
+    await expect(idRows.last()).toHaveCSS("cursor", "default");
+    await idRows.last().dblclick();
+    await manualId.fill("gemini-nano-banana-3");
+    await expect(plus).toBeVisible();
+    await plus.click();
+    await expect(idRows.last()).toHaveText("gemini-nano-banana-3");
+    await expect(manualId).toHaveValue("");
+    await manualId.press("Escape");
     await page.screenshot({
       path: testInfo.outputPath("settings-api-advanced.png"),
       animations: "disabled",
     });
-    expect(await save.boundingBox()).toEqual(saveBox);
-    await manualId.press("Escape");
+    expect((await save.boundingBox())?.y).toBe(saveBox?.y);
+    await page.locator("#providerModelsBack").click();
     await expect(advanced).toBeFocused();
     await expect(protocol.locator('[data-format="responses"]')).toHaveAttribute(
       "aria-pressed",
@@ -3601,7 +3640,13 @@ test(
     await page.locator("#providerAuthSave").click();
     await expect(page.locator("#providerAuthForm")).toBeHidden();
     expect(providerPayloads.at(-1)?.apiFormat).toBe("responses");
-    expect(providerPayloads.at(-1)?.modelId).toBe("vendor/model-a");
+    expect(providerPayloads.at(-1)?.modelIds).toEqual([
+      "vendor/model-a",
+      "gpt-6.2-sol",
+      "gemini-nano-banana-3",
+    ]);
+    expect(providerPayloads.at(-1)?.autoDiscover).toBe(true);
+    expect(providerPayloads.at(-1)?.hiddenModels).toEqual(["vendor/extra-408"]);
     expect(providerPayloads.at(-1)?.activate).toBe(false);
     await expect(page.locator(".provider-auth-row")).toHaveCount(2);
     await expect(page.locator("#providerAuthList")).not.toContainText("sk-e2e-demo-secret-12345");
@@ -3686,9 +3731,14 @@ test(
     await expect(page.locator("#providerAuthList .provider-auth-row")).toHaveCount(0);
     await add.click();
     await expect(picker.locator('[data-preset="deepseek"]')).toBeFocused();
-    expect(providerPayloads.map((p) => p.action)).toEqual(["save", "save", "delete", "delete"]);
-    expect(providerPayloads[1]?.preset).toBe("custom-openai");
-    expect(providerPayloads[1]?.modelId).toBe("vendor/model-a");
+    expect(providerPayloads.map((p) => p.action)).toEqual([
+      "save",
+      "discover",
+      "save",
+      "delete",
+      "delete",
+    ]);
+    expect(providerPayloads[2]?.preset).toBe("custom-openai");
     expect(browserErrors).toEqual([]);
   },
 );

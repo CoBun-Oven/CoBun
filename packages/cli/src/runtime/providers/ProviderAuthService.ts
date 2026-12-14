@@ -5,6 +5,7 @@ import {
 } from "./ProviderProfileWrite.js";
 import {
   CredentialsManager,
+  configuredModelIds,
   HEARTH_CREDENTIAL_SLOT,
   type ProviderProfile,
   bindProviderCredential,
@@ -151,6 +152,15 @@ export function listWebUiProviderProfiles(
     const requiresApiKey = type !== "ollama" && keySource !== "oauth";
     const active = config.provider.default === id;
     if (!saved && !active && keySource === "none" && !preset) continue;
+    const profile = saved?.config ?? live;
+    const custom = !preset && !profile?.oauth && apiKeyEnv !== HEARTH_CREDENTIAL_SLOT
+      && (type === "openai-compatible" || type === "anthropic-compatible");
+    const autoDiscover = profile?.modelSource !== "manual";
+    const manual = autoDiscover ? profile?.manualModels : profile?.models;
+    const catalog = live?.baseUrl === profile?.baseUrl && live?.type === type ? live : profile;
+    const visible = (model: string) =>
+      redactSecrets(model) === model
+      && !validateManagedRuntimeChange(config, { provider: id, model });
     items.push({
       id,
       name: redactSecrets(saved?.name || preset?.name || id).slice(0, 80),
@@ -167,9 +177,15 @@ export function listWebUiProviderProfiles(
       requiresApiKey,
       hasKey: keySource !== "none",
       keySource,
-      modelCount: saved?.config.models?.length ?? live?.models?.length ?? 0,
-      ...(saved?.config.modelSource === "manual"
-        ? { manualModelId: saved.config.models?.[0] }
+      modelCount: catalog ? configuredModelIds(catalog).length : 0,
+      ...(custom
+        ? {
+          autoDiscover,
+          modelIds: manual?.filter(visible) ?? [],
+          manualModelId: !autoDiscover && manual?.[0] && visible(manual[0]) ? manual[0] : undefined,
+          hiddenModels: profile?.hiddenModels?.filter(visible) ?? [],
+          catalog: autoDiscover ? catalog?.models?.filter(visible) ?? [] : [],
+        }
         : {}),
     });
   }
@@ -520,15 +536,28 @@ async function changeProvider(
   if (requiresApiKey && !sameEndpoint && (!trimmedKey || env[credentialKey])) {
     return { ok: false, message: "Enter a dedicated API key for the new endpoint." };
   }
-  const manual = isCustom ? action.modelId : undefined;
-  if (manual) {
-    const denied = validateManagedRuntimeChange(config, { provider: id, model: manual });
-    if (denied) return { ok: false, message: denied };
-  }
+  const preview = action.action === "discover";
+  if (preview && !isCustom) return { ok: false, message: "Select a custom provider." };
+  const autoDiscover = preview || !isCustom || (action.autoDiscover ?? !action.modelId);
+  const manual = isCustom && !preview
+    ? Array.from(new Set(action.modelIds ?? (action.modelId ? [action.modelId] : [])))
+    : [];
+  const hiddenModels = isCustom && !preview ? Array.from(new Set(action.hiddenModels ?? [])) : [];
+  if (!autoDiscover && !manual.length)
+    return {
+      ok: false,
+      message: localizeCoBun(
+        config.language,
+        "Add a model ID or enable discovery.",
+        "请添加模型 ID 或开启自动获取。",
+        "請新增模型 ID 或開啟自動取得。",
+      ),
+    };
   // A different account, protocol or endpoint cannot inherit the old account's catalog.
-  const reuse = sameEndpoint && existing?.config.type === type && !trimmedKey
-    && existing.config.modelSource !== "manual" && !manual;
-  let models = manual ? [manual] : reuse ? existing.config.models : undefined;
+  const reuse = !preview && autoDiscover && sameEndpoint && existing?.config.type === type
+    && !trimmedKey
+    && existing.config.modelSource !== "manual";
+  let models = !autoDiscover ? manual : reuse ? existing.config.models : undefined;
   let modelCapabilities = reuse ? existing.config.modelCapabilities : undefined;
   let discoveredCount = 0;
   const effectiveKey = requiresApiKey
@@ -537,29 +566,48 @@ async function changeProvider(
         ? env[credentialKey] || credentials.getSecret(credentialKey) || undefined
         : undefined)
     : undefined;
-  if (manual && manual === effectiveKey)
+  if (
+    [...manual, ...hiddenModels].some(model =>
+      redactSecrets(model) !== model || Object.hasOwn(Object.prototype, model)
+      || (effectiveKey
+        && (model === effectiveKey || effectiveKey.length >= 12 && model.includes(effectiveKey)))
+    )
+  )
     return { ok: false, message: "Enter a model ID, not an API key." };
-  if (!manual && (builtIn?.discoverModels || isCustom)) {
+  for (const model of manual) {
+    const denied = validateManagedRuntimeChange(config, { provider: id, model });
+    if (denied) return { ok: false, message: denied };
+  }
+  if (autoDiscover && (builtIn?.discoverModels || isCustom)) {
     try {
       const discovered = await discover({
         baseUrl,
         apiKey: effectiveKey,
         timeoutMs: 8_000,
         providerType: type,
+        signal: deps.signal,
       });
       if (discovered.models.length > 0) {
-        models = discovered.models;
+        models = Array.from(new Set(discovered.models));
         modelCapabilities = discovered.modelCapabilities;
-        discoveredCount = discovered.models.length;
+        discoveredCount = models.length;
       }
     } catch {
       // Keep a matching cached catalog. New gateways can supply a model ID instead.
     }
   }
   if (deps.signal?.aborted) return { ok: false, message: "Cancelled" };
+  const manualModels = autoDiscover && manual.length ? manual : undefined;
+  const selection = {
+    models,
+    modelCapabilities,
+    manualModels,
+    modelSource: autoDiscover ? undefined : "manual" as const,
+    hiddenModels: hiddenModels.length ? hiddenModels : undefined,
+  };
   if (
     isCustom && !getProviderModelCandidates({
-      providers: { [id]: { type, baseUrl, models, modelCapabilities } },
+      providers: { [id]: { type, baseUrl, ...selection } },
       managedPolicy: config.managedPolicy,
     }, id).length
   ) {
@@ -573,6 +621,15 @@ async function changeProvider(
       ),
     };
   }
+
+  if (preview)
+    return {
+      ok: true,
+      catalog: (models ?? []).filter(model =>
+        redactSecrets(model) === model
+        && !validateManagedRuntimeChange(config, { provider: id, model })
+      ),
+    };
 
   // Another workspace can save a provider while model discovery is awaiting a response.
   if (isCustom && customNameTaken(config, store, name, action.providerId)) return duplicateName;
@@ -593,9 +650,7 @@ async function changeProvider(
       apiFormat: type === "deepseek" ? undefined : action.apiFormat ?? previousConfig?.apiFormat,
       deepSeekApiFormat: (type === "deepseek" ? action.apiFormat : undefined)
         ?? previousConfig?.deepSeekApiFormat ?? builtIn?.deepSeekApiFormat,
-      modelSource: manual ? "manual" : undefined,
-      models,
-      modelCapabilities,
+      ...selection,
     },
   });
 

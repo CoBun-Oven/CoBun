@@ -1,7 +1,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CredentialsManager, DEFAULT_CONFIG, ProviderProfileStore } from "@cobun-oven/config";
+import {
+  ConfigLoader,
+  CredentialsManager,
+  DEFAULT_CONFIG,
+  ProviderProfileStore,
+} from "@cobun-oven/config";
+import { ProviderAuthActionSchema } from "../../workspace-protocol/ProviderAuth.js";
+import { getProviderModelCandidates } from "../ModelCatalog.js";
+import { refreshCatalog } from "../RefreshCatalog.js";
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import {
   applyWebUiProviderAuthAction,
@@ -10,6 +18,138 @@ import {
 } from "./ProviderAuthService.js";
 
 describe("ProviderAuthService", () => {
+  it("merges custom models with discovery across save, reload, refresh and manual-only mode", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-models-"));
+    try {
+      const config = structuredClone(DEFAULT_CONFIG);
+      const store = new ProviderProfileStore({ cobunDir: root });
+      const credentials = new CredentialsManager({
+        cobunDir: root,
+        keyStore: null,
+        fallbackKey: Buffer.alloc(32, 6),
+      });
+      let probes = 0;
+      const deps = {
+        store,
+        credentials,
+        env: {},
+        discoverModels: async ({ baseUrl }: { baseUrl: string }) => {
+          probes++;
+          return {
+            baseUrl,
+            modelsEndpoint: baseUrl + "/models",
+            models: ["hidden", "common", "common", "remote", "embed"],
+            modelCapabilities: {
+              common: { kind: "chat" as const, maxContextTokens: 64000 },
+              embed: { kind: "embedding" as const },
+            },
+          };
+        },
+      };
+      const gateway = {
+        preset: "custom-openai" as const,
+        name: "Studio",
+        baseUrl: "https://models.example/v1",
+        apiKey: "fixture-private",
+      };
+      const before = config.provider.default;
+      const preview = await applyWebUiProviderAuthAction(
+        config,
+        { ...gateway, action: "discover" },
+        deps,
+      );
+      expect(preview.catalog).toEqual(["hidden", "common", "remote", "embed"]);
+      expect(store.list()).toEqual([]);
+      expect(config.provider.default).toBe(before);
+      const action = ProviderAuthActionSchema.parse({
+        ...gateway,
+        action: "save",
+        modelIds: [" common ", "Manual", "Manual", "manual"],
+        autoDiscover: true,
+        hiddenModels: ["hidden"],
+      });
+      expect((await applyWebUiProviderAuthAction(config, action, deps)).ok).toBe(true);
+      const expected = ["common", "remote", "Manual", "manual"];
+      expect(getProviderModelCandidates(config, "studio")).toEqual(expected);
+      const reloaded = ConfigLoader.loadSync(root, undefined, {
+        homeDir: root,
+        providerProfileStore: store,
+        credentialsManager: credentials,
+        env: {},
+      });
+      expect(reloaded.models.default).toBe("common");
+      expect(getProviderModelCandidates(reloaded, "studio")).toEqual(expected);
+      expect(reloaded.providers.studio.modelCapabilities?.common?.maxContextTokens).toBe(64000);
+      const summary = () => listWebUiProviderProfiles(config, deps).find(p => p.id === "studio")!;
+      expect(summary().modelIds).toEqual(["common", "Manual", "manual"]);
+      expect(summary().autoDiscover).toBe(true);
+      expect(summary().hiddenModels).toEqual(["hidden"]);
+      expect(JSON.stringify(summary())).not.toContain(gateway.apiKey);
+      expect(
+        await refreshCatalog(
+          config,
+          "studio",
+          1000,
+          async () => Response.json({ data: [{ id: "new" }, { id: "hidden" }, { id: "manual" }] }),
+        ),
+      ).toBe(true);
+      expect(getProviderModelCandidates(config, "studio")).toEqual([
+        "new",
+        "manual",
+        "common",
+        "Manual",
+      ]);
+      expect(summary().catalog).toEqual(["new", "hidden", "manual"]);
+      const edit = {
+        ...gateway,
+        providerId: "studio",
+        apiKey: undefined,
+        action: "save" as const,
+        autoDiscover: false,
+      };
+      expect((await applyWebUiProviderAuthAction(config, { ...edit, modelIds: [] }, deps)).ok).toBe(
+        false,
+      );
+      expect(
+        (await applyWebUiProviderAuthAction(config, { ...edit, modelIds: ["solo", "two"] }, deps))
+          .ok,
+      ).toBe(true);
+      expect(summary().autoDiscover).toBe(false);
+      expect(summary().modelIds).toEqual(["solo", "two"]);
+      expect(
+        await refreshCatalog(config, "studio", 1000, async () => {
+          probes++;
+          return Response.json({});
+        }),
+      ).toBe(false);
+      expect(probes).toBe(2);
+      expect(
+        (await applyWebUiProviderAuthAction(config, {
+          ...edit,
+          modelIds: ["valid", gateway.apiKey],
+        }, deps)).ok,
+      ).toBe(false);
+      expect(getProviderModelCandidates(config, "studio")).toEqual(["solo", "two"]);
+      const offline = {
+        ...deps,
+        discoverModels: async () => {
+          throw new Error("offline");
+        },
+      };
+      expect(
+        (await applyWebUiProviderAuthAction(config, {
+          ...edit,
+          autoDiscover: true,
+          modelIds: ["only"],
+        }, offline)).ok,
+      ).toBe(true);
+      expect(getProviderModelCandidates(config, "studio")).toEqual(["only"]);
+      expect(summary().autoDiscover).toBe(true);
+      expect(summary().catalog).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
   it("keeps failed discovery out of the active profile and saves a manual model without a second probe", async () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-manual-model-"));
     try {
