@@ -56,12 +56,15 @@ namespace CoBun
             base.OnShown(e);
             try
             {
+                Program.Diagnostic("starting service");
                 var url = await StartService();
+                Program.Diagnostic("service ready");
                 if (closing) return;
                 var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "CoBun", "WebView2");
                 var environment = await CoreWebView2Environment.CreateAsync(null, profile);
                 if (closing) return;
+                Program.Diagnostic("creating view");
                 await view.EnsureCoreWebView2Async(environment);
                 if (closing) return;
                 var web = view.CoreWebView2;
@@ -79,6 +82,7 @@ namespace CoBun
                 };
                 web.NavigationCompleted += (sender, args) =>
                 {
+                    Program.Diagnostic("navigation " + args.WebErrorStatus);
                     if (args.IsSuccess) view.Focus();
                     else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) Fail();
                 };
@@ -88,9 +92,10 @@ namespace CoBun
                         args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Fail();
                 };
                 port = url.Port;
+                Program.Diagnostic("navigating");
                 web.Navigate(url.AbsoluteUri);
             }
-            catch (WebView2RuntimeNotFoundException) { Fail(true); }
+            catch (WebView2RuntimeNotFoundException error) { Fail(true, error); }
             catch (Exception error) { Fail(error: error); }
         }
 
@@ -117,6 +122,12 @@ namespace CoBun
             service = Process.Start(start);
             // A GUI process may have no standard error handle for the Node IPC child.
             // Drain diagnostics without exposing local paths or authentication data.
+            service.ErrorDataReceived += (sender, args) =>
+            {
+                if (args.Data == null) return;
+                var match = Regex.Match(args.Data, @"\b(?:ERR_[A-Z_]+|EACCES|EBADF|EINVAL|ENOENT|EPERM|EPIPE)\b");
+                if (match.Success) Program.Diagnostic("service " + match.Value);
+            };
             service.BeginErrorReadLine();
             var ready = service.StandardOutput.ReadLineAsync();
             if (await Task.WhenAny(ready, Task.Delay(45000)) != ready) throw new TimeoutException();
@@ -162,8 +173,7 @@ namespace CoBun
             if (closing) return;
             closing = true;
             Environment.ExitCode = 1;
-            if (error != null)
-                Console.Error.WriteLine($"CoBun startup: {error.GetType().Name} (0x{error.HResult:X8})");
+            Program.Diagnostic("workspace failed", error);
             BeginInvoke(new Action(() =>
             {
                 var message = missingRuntime

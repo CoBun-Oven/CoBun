@@ -12,9 +12,19 @@ namespace CoBun
         private const string Instance = @"Local\CoBun.Desktop";
         internal static bool Chinese => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
 
+        internal static void Diagnostic(string stage, Exception error = null)
+        {
+            if (Environment.GetEnvironmentVariable("COBUN_DESKTOP_DIAGNOSTICS") != "1") return;
+            var detail = error == null ? "" :
+                $" {error.GetBaseException().GetType().Name} 0x{error.GetBaseException().HResult:X8} {error.GetBaseException().TargetSite?.Name}";
+            Console.Error.WriteLine($"CoBun startup: {stage}{detail}");
+        }
+
         [STAThread]
         private static int Main()
         {
+            Diagnostic("main");
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             try
@@ -34,8 +44,9 @@ namespace CoBun
                 }
                 return Environment.ExitCode;
             }
-            catch (Exception)
+            catch (Exception error)
             {
+                Diagnostic("failed", error);
                 MessageBox.Show(Chinese ? "无法启动 CoBun。请重新运行安装程序。" :
                     "Could not start CoBun. Run Setup again to repair the installation.",
                     "CoBun", MessageBoxButtons.OK, MessageBoxIcon.Error);

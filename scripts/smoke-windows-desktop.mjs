@@ -40,6 +40,7 @@ await once(server, "listening");
 const port = server.address().port;
 server.close();
 await once(server, "close");
+env.COBUN_DESKTOP_DIAGNOSTICS = "1";
 env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=" + port;
 env.WEBVIEW2_USER_DATA_FOLDER = join(env.TMPDIR, "WebView2");
 
@@ -94,8 +95,9 @@ async function page(mode) {
 
 const child = spawn(app, [], { cwd: root, env, stdio: ["ignore", "ignore", "pipe"] });
 child.stderr.on("data", bytes => {
-  const failure = /^CoBun startup: \w+ \(0x[0-9A-F]+\)/m.exec(String(bytes));
-  if (failure) console.error(failure[0]);
+  for (const line of String(bytes).split(/\r?\n/)) {
+    if (/^CoBun startup: [A-Za-z0-9_. ]+$/.test(line)) console.log(line);
+  }
 });
 const exited = once(child, "exit");
 try {
@@ -131,6 +133,18 @@ try {
   console.log(
     "Verified GUI host, Chat, Task, update controls, single instance, close, reinstall and uninstall.",
   );
+} catch (error) {
+  execFileSync("pwsh.exe", [
+    "-NoProfile",
+    "-Command",
+    `
+    Get-Process CoBun,node,msedgewebview2 -ErrorAction SilentlyContinue |
+      Select-Object Name,Id,Responding,MainWindowHandle
+    Get-ChildItem -Path '${join(root, "runtime", "desktop")}' | Select-Object Name,Length
+    exit 0
+  `,
+  ], { stdio: "inherit" });
+  throw error;
 } finally {
   if (child.exitCode === null) child.kill();
 }
