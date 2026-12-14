@@ -21,6 +21,7 @@ export interface ProjectLaunchOptions {
   executable?: string;
   launch?: typeof spawn;
   startupTimeoutMs?: number;
+  onReady?: () => void;
   language?: CoBunLanguage;
   transfer?: ConversationTransfer;
 }
@@ -90,6 +91,9 @@ export async function launchCoBunProject(
         ...HIDDEN_CHILD_PROCESS_OPTIONS,
         env: {
           ...process.env,
+          ...(options.executable && process.platform === "win32"
+            ? { PATH: dirname(options.executable) + ";" + (process.env.PATH ?? "") }
+            : {}),
           COBUN_HANDOFF_LANGUAGE: options.language,
           COBUN_HANDOFF_INTENT: options.transfer ? "move" : request.newSession ? "new" : undefined,
         },
@@ -144,7 +148,14 @@ export async function launchCoBunProject(
             return;
         }
         const url = parseReadyUrl(message);
-        if (url) finish({ path: projectPath, url });
+        if (!url || settled) return;
+        try {
+          options.onReady?.();
+          finish({ path: projectPath, url });
+        } catch {
+          child.kill();
+          finish(undefined, new Error("Could not activate the new workspace."));
+        }
       };
       const onError = (error: Error) =>
         finish(

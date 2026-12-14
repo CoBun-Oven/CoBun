@@ -12,6 +12,7 @@ export const WORKSPACE_ROUTES = {
   completions: { method: "GET", path: "/api/completions", body: "none" },
   uploadAttachment: { method: "POST", path: "/api/attachment", body: "binary" },
   removeAttachment: { method: "DELETE", path: "/api/attachment", body: "none" },
+  windowsUpdate: { method: "POST", path: "/api/windows-update", body: "json" },
   openBrowser: { method: "POST", path: "/api/browser/open", body: "json" },
   browserPorts: { method: "GET", path: "/api/browser/ports", body: "none" },
   browserBridgeReply: { method: "POST", path: "/api/browser/bridge-reply", body: "json" },

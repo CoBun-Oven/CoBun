@@ -37,13 +37,29 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 }
 #modelPicker [hidden]{display:none!important}
 #modelPicker button:focus-visible {outline:none}
-:root[data-input-mode="keyboard"] #modelPicker button:focus-visible {outline:2px solid var(--muted);outline-offset:2px}
+:root[data-input-mode="keyboard"] #modelPicker button:not(.brand,.tile):focus-visible {outline:2px solid var(--muted);outline-offset:2px}
+:root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus {
+ outline:none;z-index:2;
+ box-shadow:var(--glint),0 8px 20px -8px #36271e40;
+}
+:root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus::after {
+ inset:50% auto auto 5px;width:3px;height:40%;max-height:28px;transform:translateY(-50%);
+ background:color-mix(in srgb,var(--focus-tone) 48%,var(--ink-strong));opacity:1;border-radius:4px;
+}
+#modelPicker .brand {--focus-tone:var(--tone,var(--ink-strong))}
+#modelPicker .tile {--focus-tone:var(--dye,var(--ink-strong))}
+@media(prefers-reduced-motion:no-preference){
+ :root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus {translate:0 -2px}
+}
+@media(forced-colors:active){
+ :root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus::after {background:Highlight;forced-color-adjust:none}
+}
 #modelPicker svg {width:16px;height:16px;flex:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;fill:none}
 #modelPicker .paper {
  background:var(--shine),var(--glass);
  box-shadow:var(--glint),var(--lift);
  border:0;
- transition:transform .29s var(--ease),box-shadow .24s,background-color .24s
+ transition:translate .16s var(--ease),transform .29s var(--ease),box-shadow .24s,background-color .24s
 }
 #modelPicker :is(.brand,#mp-finder,.lit,.flight,#mp-empty){
  -webkit-backdrop-filter:var(--frost);backdrop-filter:var(--frost)
@@ -60,7 +76,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 @property --wash {syntax:"<percentage>";inherits:false;initial-value:0%}
 #modelPicker .brand {
  --wash:0%;
- transition-property:transform,box-shadow,background-color,--wash;
+ transition-property:transform,box-shadow,background-color,--wash,translate;
  transition-duration:.29s,.24s,.24s,.26s;
  background:var(--shine),linear-gradient(118deg,transparent,color-mix(in srgb,var(--tone) var(--wash),transparent) 88%),var(--glass);
  display:flex;align-items:center;position:relative;white-space:nowrap;gap:11px;padding-inline:15px;

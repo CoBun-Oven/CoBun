@@ -15,6 +15,7 @@ export function serveWorkspaceShell(
   url: URL,
   host: string,
   options: Pick<WebUiOptions, "cwd" | "config" | "workspaceMode" | "allowProjects">,
+  windowsUpdate = false,
 ): boolean {
   if (req.method !== "GET") return false;
   if (url.pathname === "/") {
@@ -34,6 +35,7 @@ export function serveWorkspaceShell(
         autofocusComposer: !userAgent.includes("CoBunBrowserWorkspace/1"),
         generalChat: options.workspaceMode === "chat" || options.cwd === chatPath,
         chatPath,
+        windowsUpdate,
         desktop: userAgent.includes("CoBunDesktop/1"),
         standaloneChat: options.allowProjects === false,
         savedLayout: {

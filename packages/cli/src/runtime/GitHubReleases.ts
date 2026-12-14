@@ -57,6 +57,18 @@ export function findReleaseAsset(release: Release, desktopArch?: string): Releas
       `CoBun-${version}-macOS-${desktopArch}-preview.pkg`,
     ]
     : [`cobun-oven-cobun-${version}.tgz`, `cobun-${version}.tgz`];
+  return findAsset(release, names);
+}
+
+/** Only accept stable Windows x64 portable bundles from this release. */
+export function findWindowsReleaseAsset(release: Release): ReleaseAsset | undefined {
+  const version = releaseVersion(release);
+  if (!version || release.prerelease || !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(version)) return;
+  const prefix = "CoBun-" + version + "-Windows-x64";
+  return findAsset(release, [prefix + ".zip", prefix + "-preview.zip"]);
+}
+
+function findAsset(release: Release, names: string[]): ReleaseAsset | undefined {
   for (const name of names) {
     const asset = release.assets.find(candidate => candidate.name === name);
     const digest = asset?.digest?.match(sha256)?.[1];

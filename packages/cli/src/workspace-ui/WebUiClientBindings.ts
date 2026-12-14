@@ -1487,6 +1487,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     syncSidebarInteractivity();
     try {
       await bootstrapSession();
+      window.dispatchEvent(new Event("cobun:session-ready"));
       await Promise.all([renderMessages({ forceBottom: true }), loadStatus(), loadSlashCommands()]);
       if (!appliedStartupView
         && document.body.dataset.mode === 'chat'

@@ -99,7 +99,7 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
       { icon: '›', label: copy.focusComposer, detail: language !== 'en' ? chinese('发送消息', '傳送訊息') : 'Message CoBun', keywords: 'focus prompt message composer', run: focusMessageComposer },
       { icon: '◫', label: copy.openActivity, detail: language !== 'en' ? chinese('运行状态与工具', '執行狀態與工具') : 'Runtime and tools', keywords: 'activity details runtime tools', run: () => setInspector(true, 'activity') },
       { icon: '⚙', label: copy.openSettings, detail: menuShortcut(','), keywords: 'settings preferences configuration', run: () => setInspector(true, 'settings') },
-      ...(document.body.dataset.desktop === 'true'
+      ...(document.getElementById('desktopUpdateSettings')
         ? [{
           icon: '↻',
           label: stageCopy('Check for updates…', '检查桌面端更新…', '檢查桌面版更新…'),

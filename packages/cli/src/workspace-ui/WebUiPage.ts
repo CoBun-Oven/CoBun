@@ -18,6 +18,7 @@ export interface WebUiPageOptions {
   autofocusComposer?: boolean;
   generalChat?: boolean;
   chatPath?: string;
+  windowsUpdate?: boolean;
   desktop?: boolean;
   standaloneChat?: boolean;
   providerPresets: readonly ProviderFormPreset[];
@@ -39,6 +40,7 @@ export function renderWebUiPage({
   autofocusComposer = true,
   generalChat = false,
   chatPath = "",
+  windowsUpdate = false,
   desktop = false,
   standaloneChat = false,
   providerPresets,
@@ -479,7 +481,15 @@ export function renderWebUiPage({
     workspaceNotices,
     conversation,
     workbench: renderWorkbench(copy, language, nativeBrowserAvailable, t),
-    settings: renderWebUiSettings(copy, language, desktop, version, t, providerPresets),
+    settings: renderWebUiSettings(
+      copy,
+      language,
+      desktop,
+      version,
+      t,
+      providerPresets,
+      windowsUpdate,
+    ),
     palette: renderCommandPaletteMarkup(copy),
     dialogs,
   });

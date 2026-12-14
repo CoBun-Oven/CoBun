@@ -39,6 +39,7 @@ export function renderWebUiSettings(
   version: string,
   t: (en: string, zh: string, tw: string) => string,
   providerPresets: readonly ProviderFormPreset[],
+  windowsUpdate = false,
 ): string {
   const escapeMarkup = (value: string) =>
     value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll(
@@ -83,8 +84,8 @@ export function renderWebUiSettings(
     "自动检查并下载更新",
     "自動檢查並下載更新",
   );
-  const updates = desktop
-    ? `<section id="desktopUpdateSettings" class="settings-update-section" tabindex="-1" hidden>${
+  const updates = desktop || windowsUpdate
+    ? `<section id="desktopUpdateSettings" data-windows="${windowsUpdate}" class="settings-update-section" tabindex="-1" hidden>${
       card(
         t("Software Updates", "软件更新", "軟體更新"),
         row(
@@ -101,11 +102,17 @@ export function renderWebUiSettings(
           }</span></button>`,
         ) + row(
           automaticUpdates,
-          t(
-            "Download in the background. Install when you choose, then reopen CoBun.",
-            "在后台静默下载安装包。由你决定何时安装，装完后重新打开 CoBun。",
-            "在背景靜默下載安裝套件。由你決定何時安裝，安裝後重新開啟 CoBun。",
-          ),
+          windowsUpdate
+            ? t(
+              "Download in the background. Install and restart when ready.",
+              "在后台下载，点击安装后自动重启 CoBun",
+              "在背景下載，點擊安裝後自動重新啟動 CoBun",
+            )
+            : t(
+              "Download in the background. Install when you choose, then reopen CoBun.",
+              "在后台静默下载安装包。由你决定何时安装，装完后重新打开 CoBun。",
+              "在背景靜默下載安裝套件。由你決定何時安裝，安裝後重新開啟 CoBun。",
+            ),
           toggle("settingsAutomaticUpdates", automaticUpdates),
         ),
       )
@@ -721,7 +728,7 @@ export function renderWebUiSettings(
           t("Local loopback", "仅监听本地回环", "僅監聽本機迴路")
         } 127.0.0.1</p></div>
       </div>${
-        desktop
+        desktop || windowsUpdate
           ? `<button class="settings-badge settings-badge-btn" id="aboutUpdateBadge" type="button" aria-description="${
             t("Open software update settings", "前往软件更新设置", "前往軟體更新設定")
           }" hidden>${t("Up to date", "已是最新", "已是最新")}</button>`

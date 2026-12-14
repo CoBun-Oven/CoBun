@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -41,6 +44,42 @@ if (!native) env.COBUN_DESKTOP_CHAT_DIRECTORY = chat;
 const start = native
   ? ["/d", "/c", "Start-CoBun.cmd", "--no-open"]
   : [entry, "webui", "--chat", "--no-open"];
+// Exercise the shipped launcher and real ZIP with an isolated simulated older client.
+// Only the two GitHub requests are stubbed. The update service has no test endpoint.
+const pidFile = join(directory, "candidate.pid");
+const fixture = join(directory, "release.mjs");
+if (native) {
+  const pkg = join(cli, "../package.json");
+  const manifest = JSON.parse(readFileSync(pkg, "utf8"));
+  writeFileSync(pkg, JSON.stringify({ ...manifest, version: "0.0.1" }));
+  const name = "CoBun-" + version + "-Windows-x64-preview.zip";
+  const release = {
+    tag_name: "v" + version,
+    draft: false,
+    prerelease: false,
+    assets: [{ name, digest: "sha256:" + digest, size: readFileSync(zip).length }],
+  };
+  writeFileSync(
+    fixture,
+    `
+    import {readFileSync,writeFileSync} from 'node:fs';
+    if (process.execPath.includes(".cobun-updates")) writeFileSync(${
+      JSON.stringify(pidFile)
+    },String(process.pid));
+    const release = ${JSON.stringify(release)};
+    const request = globalThis.fetch;
+    globalThis.fetch = async (input,init) => {
+      const url = String(input);
+      const api = 'https://api.github.com/repos/CoBun-Oven/CoBun/releases';
+      if (url === api+'/latest' || url === api+'/tags/'+release.tag_name) return Response.json(release);
+      if (url === 'https://github.com/CoBun-Oven/CoBun/releases/download/'+release.tag_name+'/'+release.assets[0].name)
+        return new Response(readFileSync(${JSON.stringify(zip)}));
+      return request(input,init);
+    };
+  `,
+  );
+  env.NODE_OPTIONS = "--import=" + pathToFileURL(fixture).href;
+}
 const child = spawn(executable, start, { env, cwd, stdio: ["ignore", "pipe", "ignore"] });
 const signal = AbortSignal.timeout(30000);
 const lines = createInterface({ input: child.stdout });
@@ -75,12 +114,75 @@ try {
     || realpathSync((await status.json()).workspace) !== realpathSync(chat)
   )
     throw Error("Expected an authenticated private Chat workspace.");
+  if (native) {
+    const endpoint = new URL("/api/windows-update", address);
+    const update = async (action, revision) => {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ action, revision }),
+        signal: AbortSignal.timeout(150000),
+      });
+      if (!res.ok) throw Error("Update request rejected: " + res.status);
+      return res.json();
+    };
+    const anonymousUpdate = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: '{"action":"read"}',
+    });
+    if (anonymousUpdate.status !== 401 || (await update("read")).automatic)
+      throw Error("Unexpected update defaults.");
+    const waitFor = async phase => {
+      for (let n = 0; n < 100; n++) {
+        const state = await update("read");
+        if (state.phase === phase) return state;
+        if (state.phase === "failed") break;
+        await delay(100);
+      }
+      throw Error("Did not reach " + phase);
+    };
+    const sentinel = join(chat, "retained.txt");
+    writeFileSync(sentinel, "preserve");
+    await update("check");
+    await update("download", (await waitFor("available")).revision);
+    const result = await update("install", (await waitFor("ready")).revision);
+    if (!result.url) throw Error("Upgrade failed: " + result.phase);
+    const next = new URL(result.url);
+    const nextToken = new URLSearchParams(next.hash.slice(1)).get("token");
+    const updated = await fetch(new URL("/api/status", next), {
+      headers: { Authorization: "Bearer " + nextToken },
+    });
+    if (
+      !updated.ok || realpathSync((await updated.json()).workspace) !== realpathSync(chat)
+      || next.port === address.port || readFileSync(sentinel, "utf8") !== "preserve"
+    )
+      throw Error("Workspace handoff failed.");
+    delete env.NODE_OPTIONS;
+    const active = execFileSync(executable, cliArgs, {
+      env,
+      cwd,
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    if (active.trim() !== version) throw Error("Launcher did not select the updated version.");
+    console.log("Verified Windows in-app update, workspace handoff and launcher restart.");
+  }
   console.log(
     "Verified Windows ZIP, CLI and authenticated Chat via "
       + (native ? "Windows launchers" : "host Node only") + ".",
   );
 } finally {
   lines.close();
+  if (native && existsSync(pidFile)) {
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    if (Number.isSafeInteger(pid) && pid > 0) {
+      try {
+        process.kill(pid);
+      } catch { /* Candidate may already have exited. */ }
+      await delay(500);
+    }
+  }
   if (child.pid && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, "exit");
     if (native)

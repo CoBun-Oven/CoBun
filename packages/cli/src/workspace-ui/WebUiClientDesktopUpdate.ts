@@ -1,3 +1,6 @@
+import type { WorkspaceApi } from "./WebUiClientTransport.js";
+import { sanitizeLocalWebUiUrl } from "../workspace-protocol/ProjectHandoff.js";
+
 type UpdateAction = { action: "read" | "update" } | { action: "setAutomatic"; enabled: boolean };
 type UpdatePhase =
   | "idle"
@@ -14,11 +17,14 @@ interface DesktopUpdateState {
   phase: UpdatePhase;
   revision: number;
   version: string;
+  busy?: boolean;
 }
 
 function bindDesktopUpdate(
   t: (en: string, zh: string, tw: string) => string,
   openSettings: () => void,
+  api: WorkspaceApi,
+  localUrl: typeof sanitizeLocalWebUiUrl,
 ): void {
   const panel = document.getElementById("desktopUpdateSettings");
   const toggle = panel?.querySelector<HTMLInputElement>("#settingsAutomaticUpdates");
@@ -38,7 +44,9 @@ function bindDesktopUpdate(
     };
   };
   const bridge = host.webkit?.messageHandlers?.cobunDesktopUpdate;
-  if (!panel || !toggle || !status || !button || !bridge) return;
+  const windows = panel?.dataset.windows === "true";
+  if (!panel || !toggle || !status || !button || (!bridge && !windows)) return;
+  let phase: UpdatePhase = "idle";
 
   const checkLabel = t("Check for updates", "检查更新", "檢查更新");
   const checkingLabel = t("Checking…", "检查中…", "檢查中…");
@@ -66,6 +74,7 @@ function bindDesktopUpdate(
 
   const render = (state: DesktopUpdateState): void => {
     if (state.revision < revision) return;
+    phase = state.phase;
     revision = state.revision;
     automatic = state.automatic;
     toggle.checked = automatic;
@@ -142,6 +151,36 @@ function bindDesktopUpdate(
         "網路異常或安裝套件驗證未通過，稍後可以重新檢查。",
       ),
     };
+    if (windows) {
+      subMessages.available = t(
+        "Download the Windows update in the background.",
+        "点击后将在后台下载 Windows 更新",
+        "點擊後將在背景下載 Windows 更新",
+      );
+      subMessages.ready = state.busy
+        ? t(
+          "Finish running and queued tasks before installing.",
+          "请等运行中和排队中的任务结束后再安装",
+          "請等執行中和排隊中的任務結束後再安裝",
+        )
+        : t(
+          "SHA-256 verified. Installing restarts CoBun in this tab.",
+          "已通过 SHA-256 校验，安装后将在此页重新打开 CoBun",
+          "已通過 SHA-256 驗證，安裝後將在此頁重新開啟 CoBun",
+        );
+      messages.opening = t("Restarting CoBun…", "正在重启 CoBun…", "正在重新啟動 CoBun…");
+      subMessages.opening = t(
+        "Checking the new version before switching.",
+        "正在确认新版可以打开当前对话",
+        "正在確認新版可以開啟目前對話",
+      );
+      subMessages.failed = t(
+        "Check your connection and folder permissions, then retry.",
+        "请检查网络和安装目录的写入权限后重试",
+        "請檢查網路和安裝目錄的寫入權限後重試",
+      );
+      toggle.disabled = phase === "opening";
+    }
     status.textContent = messages[state.phase];
     if (sub) sub.textContent = subMessages[state.phase];
 
@@ -183,7 +222,9 @@ function bindDesktopUpdate(
         sidebarText.textContent = t("Update ready", "新版本已出炉", "新版本已出爐");
         sidebarVer.textContent = verTag;
       } else if (state.phase === "opening") {
-        sidebarText.textContent = t("Opening installer…", "正在打开安装器…", "正在開啟安裝程式…");
+        sidebarText.textContent = windows
+          ? messages.opening
+          : t("Opening installer…", "正在打开安装器…", "正在開啟安裝程式…");
         sidebarVer.textContent = "";
       } else if (state.phase === "failed") {
         sidebarText.textContent = t("Update check failed", "更新检查未完成", "更新檢查未完成");
@@ -217,11 +258,53 @@ function bindDesktopUpdate(
 
   const send = (message: UpdateAction): void => {
     const sentAt = revision;
-    void bridge.postMessage(message).then(render).catch(() => {
+    const pending = windows ? windowsMessage(message) : bridge!.postMessage(message);
+    void pending.then(render).catch(() => {
       if (sentAt !== revision) return;
+      if (windows) {
+        button.disabled = false;
+        toggle.disabled = false;
+        button.classList.remove("is-busy");
+        panel.hidden = false;
+      }
       toggle.checked = automatic;
       status.textContent = errorLabel;
     });
+  };
+
+  let timer: number | undefined;
+  let installing = false;
+  const windowsMessage = async (message: UpdateAction): Promise<DesktopUpdateState> => {
+    window.clearTimeout(timer);
+    const action = message.action !== "update"
+      ? message
+      : phase === "ready"
+      ? { action: "install", revision }
+      : phase === "available"
+      ? { action: "download", revision }
+      : { action: "check" };
+    if (action.action === "install") {
+      installing = true;
+      render({ phase: "opening", automatic, version: "", revision });
+    }
+    try {
+      const result = await api("windowsUpdate", { json: action });
+      const url = localUrl(result.url);
+      if (action.action === "install" && url) window.location.replace(url);
+      return result as unknown as DesktopUpdateState;
+    } finally {
+      if (action.action === "install") installing = false;
+      if (!installing) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(
+          () => send({ action: "read" }),
+          message.action === "read"
+            && !["checking", "downloading", "opening"].includes(phase)
+            ? 30000
+            : 650,
+        );
+      }
+    }
   };
 
   toggle.addEventListener(
@@ -231,16 +314,19 @@ function bindDesktopUpdate(
   button.addEventListener("click", () => send({ action: "update" }));
   sidebarRow?.addEventListener("click", focusUpdateSettings);
   aboutBadge?.addEventListener("click", focusUpdateSettings);
-  window.addEventListener(
-    "cobun:desktop-update",
-    event => render((event as CustomEvent<DesktopUpdateState>).detail),
-  );
+  if (!windows)
+    window.addEventListener(
+      "cobun:desktop-update",
+      event => render((event as CustomEvent<DesktopUpdateState>).detail),
+    );
   window.addEventListener("cobun:show-update-settings", focusUpdateSettings);
-  send({ action: "read" });
+  if (windows)
+    window.addEventListener("cobun:session-ready", () => send({ action: "read" }), { once: true });
+  else send({ action: "read" });
 }
 
 export const WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT =
   `(${bindDesktopUpdate.toString()})(stageCopy, () => {
     setInspector(true, "settings");
     navigateSettingsSection("settingsGeneral");
-  });\n`;
+  }, api, ${sanitizeLocalWebUiUrl.toString()});\n`;

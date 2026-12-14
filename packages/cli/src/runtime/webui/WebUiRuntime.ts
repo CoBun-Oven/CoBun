@@ -1,3 +1,5 @@
+import { currentWindowsPortable } from "../WindowsPortable.js";
+import { WindowsUpdate, WindowsUpdateRequest } from "../WindowsUpdate.js";
 import { takeMovedDraft } from "../ProjectConversation.js";
 import { readHearthBalance } from "../providers/HearthLogin.js";
 import { handleWebUiInputQueue } from "./WebUiInputQueue.js";
@@ -85,6 +87,7 @@ type RuntimeState = "idle" | "starting" | "running" | "stopping" | "stopped";
 export class CoBunWebUiRuntime {
   private options: WebUiOptions;
   private readonly events: WebUiEventStream;
+  private windowsUpdate?: WindowsUpdate;
   private state: RuntimeState = "idle";
   private token: string | undefined;
   private recoveryTimer?: NodeJS.Timeout;
@@ -119,6 +122,7 @@ export class CoBunWebUiRuntime {
       invalidateCompletions: () => this.invalidateCompletionCandidates(),
     });
     this.turns = new WebUiTurns(this.events, this.attachments, options => {
+      if (this.windowsUpdate?.installing) return "Installing a Windows update.";
       if (this.actions.busyReason) return this.actions.busyReason;
       if (this.events.terminalTurn) return "A terminal turn is running.";
       if (this.state !== "running" || this.options !== options) return "The workspace changed.";
@@ -164,7 +168,10 @@ export class CoBunWebUiRuntime {
     const options = this.options;
     if (!options.recoverAgentRuns || options.workspaceMode !== "task") return;
     const recover = () => {
-      if (options !== this.options || !this.isRunning || this.actions.busyReason) return;
+      if (
+        options !== this.options || !this.isRunning || this.actions.busyReason
+        || this.windowsUpdate?.installing
+      ) return;
       try {
         if (archiveBlocksRequest("controlAgent", options)) return;
         if (options.recoverAgentRuns?.()) this.events.broadcast({ kind: "sessions_changed" });
@@ -241,6 +248,11 @@ export class CoBunWebUiRuntime {
         this.server = server;
         this.state = "running";
         this.events.start();
+        const portable = currentWindowsPortable();
+        if (portable && this.options.onProjectHandoff) {
+          this.windowsUpdate = new WindowsUpdate(portable);
+          this.windowsUpdate.start();
+        }
         this.scheduleRecovery();
         const handle: WebUiHandle = {
           closed: new Promise<void>(resolve => {
@@ -296,6 +308,7 @@ export class CoBunWebUiRuntime {
   private async stopInternal(): Promise<void> {
     if (this.state === "stopped") return;
     this.state = "stopping";
+    this.windowsUpdate?.stop();
     closeCoBunBrowser(this.handle?.url);
     clearInterval(this.recoveryTimer);
     this.events.stop();
@@ -335,7 +348,7 @@ export class CoBunWebUiRuntime {
     }
     // Route against a fixed base after Host validation.
     const url = new URL(req.url || "/", "http://127.0.0.1");
-    if (serveWorkspaceShell(req, res, url, host, options)) return;
+    if (serveWorkspaceShell(req, res, url, host, options, Boolean(this.windowsUpdate))) return;
     const route = matchWorkspaceRoute(req.method, url.pathname);
     if (route === "bootstrap") {
       if (!isBearerAuthorizedWebRequest(req, token)) {
@@ -356,6 +369,25 @@ export class CoBunWebUiRuntime {
     }
     if (!route) return sendJson(res, 404, { error: "Not found" });
     if (WORKSPACE_ROUTES[route].body === "json" && !acceptWebJsonContentType(req, res)) return;
+    if (route === "windowsUpdate") {
+      if (!this.windowsUpdate) return sendJson(res, 404, { error: "Not available." });
+      const action = WindowsUpdateRequest.safeParse(await readJsonBody(req, 1024));
+      if (!action.success) return sendJson(res, 400, { error: "Invalid update request." });
+      const result = await this.windowsUpdate.perform(
+        action.data,
+        options,
+        () =>
+          !res.destroyed && this.isRunning && this.options === options && !this.hasActiveTurn
+          && !this.actions.busyReason && !this.pendingAttachmentUploads
+          && !options.loop?.getQueuedInputHeaders?.().length
+          && !options.loop?.getQueuedInputs?.().length
+          && !options.loop?.getBackgroundTasks?.().some(task => task.status === "running"),
+      );
+      if (result.url && options.onProjectHandoff) res.once("finish", options.onProjectHandoff);
+      return sendJson(res, 200, result);
+    }
+    if (this.windowsUpdate?.installing && req.method !== "GET")
+      return sendJson(res, 409, { error: "Installing a Windows update." });
     if (archiveBlocksRequest(route, options))
       return sendJson(res, 409, {
         ok: false,
