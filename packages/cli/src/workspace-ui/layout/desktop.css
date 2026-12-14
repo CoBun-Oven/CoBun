@@ -7395,11 +7395,61 @@ body > #taskWorkspaceMenu.is-new-task {
 #providerAuthBaseUrl { font-size: 14px; }
 #providerAuthKey { font-size: 13px; }
 #providerProtocol[hidden] { display: none; }
-#providerProtocol { width: 100%; margin-block: 5px; grid-template-columns: 1fr 2fr 1.5fr; }
-#providerProtocol button { min-width: 0; padding-inline: 5px; font-size: 11.5px; white-space: nowrap; }
+/* Keep the hit targets taller than their visible backgrounds. */
+#providerProtocol, #providerProtocol button, #providerAuthKeyToggle {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  box-shadow: none;
+}
+#providerProtocol {
+  width: 100%;
+  grid-template-columns: 1fr 2fr 1.5fr;
+  /* The floating label below already has its own top inset. */
+  margin-block: 3px -6px;
+  padding: 0 3px;
+  gap: 2px;
+  border: 0;
+}
+#providerProtocol button {
+  min-width: 0;
+  height: 44px;
+  padding-inline: 3px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+#providerProtocol::before, #providerProtocol button::before, #providerAuthKeyToggle::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 10px 0;
+  border-radius: 6px;
+}
+#providerProtocol::before {
+  inset-block: 7px;
+  border-radius: 9px;
+  background: var(--surface-subtle);
+}
+#providerProtocol button[aria-pressed="true"]::before {
+  background: var(--surface-raised);
+  box-shadow: 0 1px 3px #32231112;
+}
+#providerAuthKeyToggle:hover:enabled::before { background: var(--surface-subtle); }
 #providerAuthKey:not(:focus)::placeholder { color: transparent; }
 #providerAuthKey:focus::placeholder { color: var(--faint); opacity: 1; }
-#providerAuthKeyToggle { align-self: end; margin-bottom: 1px; }
+#providerAuthKeyToggle {
+  --key-offset: 0px;
+  height: 100%;
+  padding: calc(2 * var(--key-offset)) 6px 0;
+}
+#providerAuthKey:is(:focus, :not(:placeholder-shown)) + #providerAuthKeyToggle {
+  --key-offset: 8px;
+}
+#providerAuthKeyToggle::before {
+  inset-block: calc(50% - 12px + var(--key-offset)) auto;
+  height: 24px;
+}
 .provider-picker-content { gap: 6px; padding-block: 10px 12px; }
 .provider-choices {
   display: grid;

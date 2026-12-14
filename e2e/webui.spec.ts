@@ -3504,6 +3504,46 @@ test(
     await expect(page.locator("#providerAuthNameField")).toBeVisible();
     const protocol = page.locator("#providerProtocol");
     await expect(protocol.locator('[data-format="auto"]')).toHaveAttribute("aria-pressed", "true");
+    const reveal = page.locator("#providerAuthKeyToggle");
+    const checkControlSpacing = async () => {
+      await reveal.hover();
+      const layout = await protocol.evaluate(group => {
+        const key = document.getElementById("providerAuthKey")!;
+        const reveal = document.getElementById("providerAuthKeyToggle")!;
+        const keyRect = key.getBoundingClientRect();
+        const field = key.parentElement!.getBoundingClientRect();
+        const bar = group.getBoundingClientRect();
+        const padding = key.matches(":placeholder-shown")
+          ? 0
+          : parseFloat(getComputedStyle(key).paddingTop);
+        const highlight = (element: Element) => {
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element, "::before");
+          const top = rect.top + parseFloat(style.top);
+          const height = parseFloat(style.height);
+          return { hit: rect.height, top, bottom: top + height, height };
+        };
+        const track = highlight(group);
+        const active = highlight(group.querySelector('[aria-pressed="true"]')!);
+        const toggle = highlight(reveal);
+        return {
+          toggle,
+          active,
+          keyCenter: keyRect.top + (keyRect.height + padding) / 2,
+          insets: [active.top - track.top, track.bottom - active.bottom],
+          edges: [bar.left, bar.right],
+          field: [field.left, field.right],
+        };
+      });
+      expect(layout.edges).toEqual(layout.field);
+      expect(layout.insets).toEqual([3, 3]);
+      expect((layout.toggle.top + layout.toggle.bottom) / 2).toBeCloseTo(layout.keyCenter);
+      for (const control of [layout.toggle, layout.active]) {
+        expect(control.hit).toBeGreaterThanOrEqual(44);
+        expect(control.height).toBe(24);
+      }
+    };
+    await checkControlSpacing();
     await protocol.locator('[data-format="responses"]').click();
     await expect(protocol.locator('[data-format="responses"]')).toHaveAttribute(
       "aria-pressed",
@@ -3514,14 +3554,26 @@ test(
     await page.locator("#providerAuthBaseUrl").fill("https://openrouter.ai/api/v1");
     await page.locator("#providerAuthKey").fill("sk-e2e-demo-secret-12345");
     await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "password");
-    await page.locator("#providerAuthKeyToggle").click();
+    await reveal.click();
     await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "text");
-    await page.locator("#providerAuthKeyToggle").click();
+    await reveal.click();
     await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "password");
+    await checkControlSpacing();
     await page.screenshot({
       path: testInfo.outputPath("settings-api-keys-form-light.png"),
       animations: "disabled",
     });
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await checkControlSpacing();
+    expect(await protocol.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath("settings-protocol-dark.png"),
+      animations: "disabled",
+    });
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: "light" });
     await page.locator("#providerAuthSave").click();
     await expect(page.locator("#providerAuthForm")).toBeHidden();
     expect(providerPayloads.at(-1)?.apiFormat).toBe("responses");
