@@ -43,37 +43,48 @@ await once(server, "close");
 env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=" + port;
 env.WEBVIEW2_USER_DATA_FOLDER = join(env.TMPDIR, "WebView2");
 
+let stage = "launch";
 async function waitFor(label, read) {
   for (let i = 0; i < 180; i++) {
     const value = await read();
     if (value) return value;
     await delay(250);
   }
-  throw Error("Timed out waiting for " + label);
+  throw Error("Timed out waiting for " + label + " (" + stage + ")");
 }
 
 // Inspect only the isolated runner's WebView. Never log the workspace URL or credentials.
 async function page(mode) {
   const targets = await fetch("http://127.0.0.1:" + port + "/json/list")
     .then(r => r.json()).catch(() => []);
-  const target = targets.find(t => t.type === "page" && t.url.startsWith("http://127.0.0.1:"));
-  if (!target) return;
+  const target = targets.find(t =>
+    ["page", "webview"].includes(t.type) && t.url.startsWith("http://127.0.0.1:")
+  );
+  if (!target) {
+    stage = "WebView targets: " + targets.map(t => t.type).join(", ");
+    return;
+  }
+  stage = "connecting to WebView";
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   try {
     await once(socket, "open", { signal: AbortSignal.timeout(3000) });
+    stage = "evaluating workspace";
     const expression = `(() => {
-      if (document.body?.dataset.mode !== ${JSON.stringify(mode)} ||
-        document.querySelector('meta[name="application-version"]')?.content !== ${
-          JSON.stringify(version)
-        } ||
-        !document.querySelector('#desktopUpdateSettings[data-windows="true"]') ||
-        !document.querySelector('#prompt:enabled')) return false;
+      if (document.body?.dataset.mode !== ${JSON.stringify(mode)}) return "mode";
+      if (document.querySelector('meta[name="application-version"]')?.content !== ${
+        JSON.stringify(version)
+      }) return "version";
+      if (!document.querySelector('#desktopUpdateSettings[data-windows="true"]')) return "update settings";
+      if (!document.querySelector('#prompt:enabled')) return "composer";
       if (document.body.dataset.mode === 'chat') document.querySelector('#taskMode').click();
       return true;
     })()`;
     socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression } }));
     const [reply] = await once(socket, "message", { signal: AbortSignal.timeout(3000) });
-    return JSON.parse(reply.data).result?.result?.value && new URL(target.url).origin;
+    const result = JSON.parse(reply.data).result?.result?.value;
+    if (result === true) return new URL(target.url).origin;
+    stage = result ?? "missing evaluation result";
+    return false;
   } catch {
     return false;
   } finally {
@@ -81,10 +92,17 @@ async function page(mode) {
   }
 }
 
-const child = spawn(app, [], { cwd: root, env, stdio: "ignore" });
+const child = spawn(app, [], { cwd: root, env, stdio: ["ignore", "ignore", "pipe"] });
+child.stderr.on("data", bytes => {
+  const failure = /^CoBun startup: \w+ \(0x[0-9A-F]+\)/m.exec(String(bytes));
+  if (failure) console.error(failure[0]);
+});
 const exited = once(child, "exit");
 try {
-  await waitFor("Chat", () => page("chat"));
+  await waitFor("Chat", () => {
+    assert.equal(child.exitCode, null, "Desktop exited before Chat loaded");
+    return page("chat");
+  });
   const origin = await waitFor("Task handoff", async () => {
     const task = await page("task");
     if (!task) await page("chat");
@@ -96,6 +114,7 @@ try {
     execFileSync("pwsh.exe", ["-NoProfile", "-Command", close], { encoding: "utf8" }).trim(),
     "True",
   );
+  await waitFor("window close", () => child.exitCode !== null);
   assert.equal((await exited)[0], 0);
   await waitFor("workspace shutdown", async () => {
     try {

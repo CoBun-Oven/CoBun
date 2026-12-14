@@ -91,7 +91,7 @@ namespace CoBun
                 web.Navigate(url.AbsoluteUri);
             }
             catch (WebView2RuntimeNotFoundException) { Fail(true); }
-            catch (Exception) { Fail(); }
+            catch (Exception error) { Fail(error: error); }
         }
 
         // The same private ready pipe and desktop PID lifecycle are used on macOS.
@@ -106,7 +106,8 @@ namespace CoBun
                 WorkingDirectory = chat,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                RedirectStandardOutput = true
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
             };
             start.EnvironmentVariables.Remove("NODE_OPTIONS");
             start.EnvironmentVariables.Remove("NODE_PATH");
@@ -114,6 +115,9 @@ namespace CoBun
             start.EnvironmentVariables["COBUN_WINDOWS_PORTABLE"] = "1";
             start.EnvironmentVariables["COBUN_DESKTOP_HOST_PID"] = Process.GetCurrentProcess().Id.ToString();
             service = Process.Start(start);
+            // A GUI process may have no standard error handle for the Node IPC child.
+            // Drain diagnostics without exposing local paths or authentication data.
+            service.BeginErrorReadLine();
             var ready = service.StandardOutput.ReadLineAsync();
             if (await Task.WhenAny(ready, Task.Delay(45000)) != ready) throw new TimeoutException();
             var line = await ready;
@@ -153,11 +157,13 @@ namespace CoBun
             catch (System.ComponentModel.Win32Exception) { /* No registered link handler. */ }
         }
 
-        private void Fail(bool missingRuntime = false)
+        private void Fail(bool missingRuntime = false, Exception error = null)
         {
             if (closing) return;
             closing = true;
             Environment.ExitCode = 1;
+            if (error != null)
+                Console.Error.WriteLine($"CoBun startup: {error.GetType().Name} (0x{error.HResult:X8})");
             BeginInvoke(new Action(() =>
             {
                 var message = missingRuntime
