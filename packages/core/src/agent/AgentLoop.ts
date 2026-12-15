@@ -1018,7 +1018,6 @@ export class AgentLoop {
     this.promptCache = { context: null };
     this.routing = new AgentModelPolicy();
     this.progressGuard.reset();
-    let nudged = false;
     const approvedToolScopes = new Map<string, ToolBinding>();
     let failure: { code: AgentLoopFailureCode; message: string } | undefined;
     this.finalResponseOnlyReason = await this.restoreTerminalCompletion();
@@ -1124,16 +1123,11 @@ export class AgentLoop {
           stepRunner: this.stepRunner,
           runTool: this.runTool.bind(this),
           rollback: () => this.rollbackLastCheckpoint(previousCheckpointIds),
-        }, nudged);
-        if (completion.kind === "steered") {
-          nudged = false;
-          continue;
-        }
-        if (completion.kind === "repair") continue;
-        if (completion.kind === "nudge") {
-          nudged = true;
-          continue;
-        }
+        });
+        if (
+          completion.kind === "steered" || completion.kind === "repair"
+          || completion.kind === "nudge"
+        ) continue;
         if (completion.kind === "blocked")
           return this.createFailedOutcome("verification_failed", completion.message);
         if (completion.kind === "failed")

@@ -31,6 +31,21 @@ export class RunVerificationState {
   }
 
   private currentRevision = 0;
+  private lastReminderRevision = 0;
+  private reminders = 0;
+
+  /** Allow one check request per changed revision, with a hard bound even for repeated rewrites. */
+  public requestVerification(): boolean {
+    if (
+      this.status !== "not run" || this.revision === this.lastReminderRevision
+      || this.reminders >= 3
+    )
+      return false;
+    this.lastReminderRevision = this.revision;
+    this.reminders++;
+    return true;
+  }
+
   private readonly workspace = new VerificationWorkspace();
   private evidence?: VerificationSnapshot;
   private failure?: string;

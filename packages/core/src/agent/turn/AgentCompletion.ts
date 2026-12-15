@@ -296,7 +296,6 @@ async function verifyProjectTests(
 /** Choose a single next action after an assistant reply without calls. */
 export async function decideAgentCompletion(
   host: CompletionContext,
-  nudged: boolean,
 ): Promise<CompletionDecision> {
   const hasEdits = host.verification.revision > 0;
   const latest = latestTaskInstruction(host.state.history);
@@ -318,9 +317,10 @@ export async function decideAgentCompletion(
     }
   }
   if (
-    hasEdits
-    && host.verification.status === "not run"
-    && !nudged
+    !host.reportOnly
+    && isToolEnabled("run_tests", host.config)
+    && host.toolRegistry.get("run_tests")
+    && host.verification.requestVerification()
   ) {
     host.state.history.push({
       id: `msg_completion_verification_${Date.now()}`,
@@ -330,7 +330,7 @@ export async function decideAgentCompletion(
         {
           type: "text",
           text: [
-            "CoBun completion gate: files were modified, but no verification has run.",
+            "CoBun completion gate: the latest edits have not been verified.",
             "Use run_tests now with the smallest relevant build, test, compile, or syntax check for the changed files.",
             "If it fails, repair the root cause before claiming completion. Do not repeat discovery.",
           ].join(" "),

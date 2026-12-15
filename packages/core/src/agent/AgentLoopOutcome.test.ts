@@ -1518,6 +1518,7 @@ describe("AgentLoop run outcome", () => {
       chat,
     };
     const config = createConfig();
+    config.tools.bash.enabled = true;
     config.context.autoRepair = false;
     config.permissions = {
       ...config.permissions,
@@ -2031,6 +2032,7 @@ describe("AgentLoop run outcome", () => {
       chat,
     };
     const config = createConfig();
+    config.tools.bash.enabled = true;
     config.context.autoRepair = false;
     config.permissions = {
       ...config.permissions,
@@ -2053,6 +2055,7 @@ describe("AgentLoop run outcome", () => {
       status: "failed",
       error: { code: "verification_failed" },
     });
+    expect(output.join("\n")).not.toContain("is not enabled");
     expect(output.join("\n")).toContain("Completion gate");
   });
 

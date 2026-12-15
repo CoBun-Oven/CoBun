@@ -29,6 +29,18 @@ describe("verification evidence", () => {
     expect(state.unchangedSincePlanReview).toBe(false);
   });
 
+  it("requests verification only once per changed revision and bounds edit loops", () => {
+    const state = new RunVerificationState();
+    expect(state.requestVerification()).toBe(false);
+    for (let revision = 1; revision <= 4; revision++) {
+      state.invalidate(["changed.ts"]);
+      expect(state.requestVerification()).toBe(revision <= 3);
+      expect(state.requestVerification()).toBe(false);
+      state.record(revision % 2 === 0);
+      expect(state.requestVerification()).toBe(false);
+    }
+  });
+
   it("invalidates both successful and failed evidence at the next mutation", () => {
     const state = new RunVerificationState();
     expect(state.status).toBe("not run");
