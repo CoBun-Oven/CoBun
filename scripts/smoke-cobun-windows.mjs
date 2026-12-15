@@ -5,15 +5,18 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { testEnvironment } from "./testing/environment.mjs";
 
-const [folder = "output/windows"] = process.argv.slice(2);
+const [folder = "output/windows", baseline] = process.argv.slice(2);
 const { version } = JSON.parse(
   readFileSync(new URL("../packages/cli/package.json", import.meta.url)),
 );
-const zip = resolve(folder, "CoBun-" + version + "-Windows-x64-preview.zip");
+const zip = resolve(
+  folder,
+  "CoBun-" + version + "-Windows-x64" + (version.includes("-") ? "-preview" : "") + ".zip",
+);
 const digest = createHash("sha256").update(readFileSync(zip)).digest("hex");
 if (digest !== readFileSync(zip + ".sha256", "utf8").split(" ")[0]) throw Error("Bad ZIP digest.");
 const env = testEnvironment();
@@ -26,7 +29,9 @@ if (native) {
     "-NonInteractive",
     "-Command",
     "[IO.Compression.ZipFile]::ExtractToDirectory($env:COBUN_ZIP, $env:COBUN_DEST)",
-  ], { env: { ...process.env, COBUN_ZIP: zip, COBUN_DEST: directory } });
+  ], {
+    env: { ...process.env, COBUN_ZIP: baseline ? resolve(baseline) : zip, COBUN_DEST: directory },
+  });
 } else {
   execFileSync("tar", ["-xf", zip], { cwd: directory });
 }
@@ -38,21 +43,21 @@ const entry = join(cli, "index.js");
 const executable = native ? join(process.env.SystemRoot, "System32/cmd.exe") : process.execPath;
 const cliArgs = native ? ["/d", "/c", "cobun.cmd", "--version"] : [entry, "--version"];
 const reported = execFileSync(executable, cliArgs, { env, cwd, encoding: "utf8", timeout: 15000 });
-if (reported.trim() !== version) throw Error("Unexpected CLI version.");
+if (reported.trim() !== (baseline ? "1.0.0" : version)) throw Error("Unexpected CLI version.");
 const chat = join(env.HOME, ".cobun", "chats");
 if (!native) env.COBUN_DESKTOP_CHAT_DIRECTORY = chat;
 const start = native
   ? ["/d", "/c", "Start-CoBun.cmd", "--no-open"]
   : [entry, "webui", "--chat", "--no-open"];
-// Exercise the shipped launcher and real ZIP with an isolated simulated older client.
+// Exercise the original portable installation when supplied, or simulate an older version.
 // Only the two GitHub requests are stubbed. The update service has no test endpoint.
 const pidFile = join(directory, "candidate.pid");
 const fixture = join(directory, "release.mjs");
 if (native) {
   const pkg = join(cli, "../package.json");
   const manifest = JSON.parse(readFileSync(pkg, "utf8"));
-  writeFileSync(pkg, JSON.stringify({ ...manifest, version: "0.0.1" }));
-  const name = "CoBun-" + version + "-Windows-x64-preview.zip";
+  if (!baseline) writeFileSync(pkg, JSON.stringify({ ...manifest, version: "0.0.1" }));
+  const name = basename(zip);
   const release = {
     tag_name: "cobun-v" + version,
     draft: false,

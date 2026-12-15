@@ -120,7 +120,8 @@ try {
     writeFileSync(path + ".sha256", sha256(readFileSync(path)) + "  " + setup + "\n");
     console.log(path);
   }
-  const filename = "CoBun-" + version + "-Windows-x64-preview.zip";
+  const filename = "CoBun-" + version + "-Windows-x64" + (version.includes("-") ? "-preview" : "")
+    + ".zip";
   if (process.platform === "win32") {
     // Windows tar can crash while writing ZIPs. Use the Windows ZIP implementation.
     execFileSync("pwsh.exe", [

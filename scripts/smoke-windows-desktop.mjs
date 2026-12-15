@@ -20,13 +20,19 @@ assert.equal(
   createHash("sha256").update(readFileSync(setup)).digest("hex"),
   readFileSync(setup + ".sha256", "utf8").split(" ")[0],
 );
-const install = () =>
-  execFileSync(setup, [
+const install = (installer = setup) =>
+  execFileSync(installer, [
     "/VERYSILENT",
     "/SUPPRESSMSGBOXES",
     "/NORESTART",
     "/DIR=" + root,
   ], { timeout: 180000 });
+const baseline = process.argv[2];
+if (baseline) {
+  install(resolve(baseline));
+  const manifest = join(root, "runtime/node_modules/@cobun-oven/cobun/package.json");
+  assert.equal(JSON.parse(readFileSync(manifest, "utf8")).version, "1.0.0");
+}
 install();
 const exe = readFileSync(app);
 assert.equal(exe.readUInt16LE(exe.readUInt32LE(60) + 24 + 68), 2, "Expected Windows GUI subsystem");
