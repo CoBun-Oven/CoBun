@@ -7,6 +7,10 @@ on:
         description: Version tag for the release artifacts
         required: true
         type: string
+      windows_live:
+        description: Verify published Windows downloads on a disposable machine
+        type: boolean
+        default: false
       windows_from_release:
         description: Build Windows x64 using the published 1.1.1 CLI and verify upgrades from 1.0.0
         type: boolean
@@ -28,8 +32,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  windows-live:
+    if: inputs.windows_live && inputs.tag == 'cobun-v1.1.1'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify public assets and upgrade the original Windows app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/windows
+          cd output/windows
+          base=https://github.com/CoBun-Oven/CoBun/releases/download
+          for file in CoBun-1.1.1-Windows-x64{.zip,-Setup.exe}; do
+            curl -fsSL --retry 3 -O "$base/cobun-v1.1.1/$file"
+            curl -fsSL --retry 3 -O "$base/cobun-v1.1.1/$file.sha256"
+          done
+          sha256sum -c *.sha256
+          echo '3f07952af701b6cbb4e4aafb7de7a886a58d77aaa15ec3110ec2df90a8c243c0  CoBun-1.1.1-Windows-x64-Setup.exe' | sha256sum -c -
+          echo 'c5dbb370a3406f491ad9072fdbfad5539f5d049362f6f8b7187346c423f965fb  CoBun-1.1.1-Windows-x64.zip' | sha256sum -c -
+          curl -fsSL --retry 3 -O "$base/cobun-v1.0.0/CoBun-1.0.0-Windows-x64-preview.zip"
+          curl -fsSL --retry 3 -O "$base/cobun-v1.0.0/CoBun-1.0.0-Windows-x64-Setup.exe"
+          echo 'fd93319bd37db876ab7dea7da16479cf04c785c37b3cba35eb53f8cabb4aca50  CoBun-1.0.0-Windows-x64-preview.zip' | sha256sum -c -
+          echo '9485dee004525981df44e07930422a4de7045ca68fdadc6ac081989c2fae4aae  CoBun-1.0.0-Windows-x64-Setup.exe' | sha256sum -c -
+          cd ../..
+          node scripts/smoke-cobun-windows.mjs output/windows output/windows/CoBun-1.0.0-Windows-x64-preview.zip --live
+          node scripts/smoke-windows-desktop.mjs output/windows/CoBun-1.0.0-Windows-x64-Setup.exe
+
   mac-safari:
-    if: ${{ !inputs.windows_from_release }}
+    if: ${{ !inputs.windows_from_release && !inputs.windows_live }}
     uses: ./.github/workflows/safari.yml
     with:
       ref: ${{ inputs.source_ref || inputs.tag }}
@@ -171,7 +209,7 @@ jobs:
           bash scripts/testing/installed-mac.sh "${RELEASE_TAG#cobun-v}"
 
   native-windows-helper:
-    if: ${{ !inputs.skip_windows }}
+    if: ${{ !inputs.skip_windows && !inputs.windows_live }}
     name: Compile Windows AppContainer helper
     runs-on: windows-latest
     timeout-minutes: 15
@@ -328,7 +366,7 @@ jobs:
           echo 'fd93319bd37db876ab7dea7da16479cf04c785c37b3cba35eb53f8cabb4aca50  CoBun-1.0.0-Windows-x64-preview.zip' | sha256sum -c -
           echo '9485dee004525981df44e07930422a4de7045ca68fdadc6ac081989c2fae4aae  CoBun-1.0.0-Windows-x64-Setup.exe' | sha256sum -c -
       - name: Download the verified CLI archive
-        if: ${{ !inputs.windows_from_release }}
+        if: ${{ !inputs.windows_from_release && !inputs.windows_live }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -362,7 +400,7 @@ jobs:
 
   release-checks:
     name: Confirm every requested platform passed
-    if: ${{ !cancelled() && !inputs.windows_from_release }}
+    if: ${{ !cancelled() && !inputs.windows_from_release && !inputs.windows_live }}
     needs: [mac-install, mac-upgrade, windows-portable]
     runs-on: ubuntu-latest
     timeout-minutes: 2

@@ -10,6 +10,9 @@ import { createInterface } from "node:readline";
 import { testEnvironment } from "./testing/environment.mjs";
 
 const [folder = "output/windows", baseline] = process.argv.slice(2);
+const live = process.argv[4] === "--live";
+if (live && (!baseline || process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true"))
+  throw Error("Live updates require the original ZIP on a hosted Windows runner.");
 const { version } = JSON.parse(
   readFileSync(new URL("../packages/cli/package.json", import.meta.url)),
 );
@@ -50,7 +53,7 @@ const start = native
   ? ["/d", "/c", "Start-CoBun.cmd", "--no-open"]
   : [entry, "webui", "--chat", "--no-open"];
 // Exercise the original portable installation when supplied, or simulate an older version.
-// Only the two GitHub requests are stubbed. The update service has no test endpoint.
+// In live mode only record the candidate process for cleanup. Leave fetch untouched.
 const pidFile = join(directory, "candidate.pid");
 const fixture = join(directory, "release.mjs");
 if (native) {
@@ -64,13 +67,15 @@ if (native) {
     prerelease: false,
     assets: [{ name, digest: "sha256:" + digest, size: readFileSync(zip).length }],
   };
-  writeFileSync(
-    fixture,
-    `
+  const tracker = `
     import {readFileSync,writeFileSync} from 'node:fs';
     if (process.execPath.includes(".cobun-updates")) writeFileSync(${
       JSON.stringify(pidFile)
     },String(process.pid));
+  `;
+  writeFileSync(
+    fixture,
+    live ? tracker : tracker + `
     const release = ${JSON.stringify(release)};
     const request = globalThis.fetch;
     globalThis.fetch = async (input,init) => {
@@ -140,7 +145,7 @@ try {
     if (anonymousUpdate.status !== 401 || (await update("read")).automatic)
       throw Error("Unexpected update defaults.");
     const waitFor = async phase => {
-      for (let n = 0; n < 100; n++) {
+      for (let n = 0; n < (live ? 1300 : 100); n++) {
         const state = await update("read");
         if (state.phase === phase) return state;
         if (state.phase === "failed") break;
@@ -151,7 +156,9 @@ try {
     const sentinel = join(chat, "retained.txt");
     writeFileSync(sentinel, "preserve");
     await update("check");
-    await update("download", (await waitFor("available")).revision);
+    const available = await waitFor("available");
+    if (available.version !== version) throw Error("Unexpected update version");
+    await update("download", available.revision);
     const result = await update("install", (await waitFor("ready")).revision);
     if (!result.url) throw Error("Upgrade failed: " + result.phase);
     const next = new URL(result.url);
@@ -180,6 +187,7 @@ try {
       timeout: 15000,
     });
     if (active.trim() !== version) throw Error("Launcher did not select the updated version.");
+    if (live) console.log("Verified public Windows update from 1.0.0 to " + version);
     console.log("Verified Windows in-app update, workspace handoff and launcher restart.");
   }
   console.log(
