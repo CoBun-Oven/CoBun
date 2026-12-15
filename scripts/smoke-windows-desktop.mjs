@@ -28,18 +28,19 @@ const install = (installer = setup) =>
     "/DIR=" + root,
   ], { timeout: 180000 });
 const baseline = process.argv[2];
+const home = join(env.USERPROFILE, ".cobun", "chats");
+mkdirSync(home, { recursive: true });
+const sentinel = join(home, "retained.txt");
+writeFileSync(sentinel, "keep");
 if (baseline) {
   install(resolve(baseline));
   const manifest = join(root, "runtime/node_modules/@cobun-oven/cobun/package.json");
   assert.equal(JSON.parse(readFileSync(manifest, "utf8")).version, "1.0.0");
 }
 install();
+assert.equal(readFileSync(sentinel, "utf8"), "keep");
 const exe = readFileSync(app);
 assert.equal(exe.readUInt16LE(exe.readUInt32LE(60) + 24 + 68), 2, "Expected Windows GUI subsystem");
-const home = join(env.USERPROFILE, ".cobun", "chats");
-mkdirSync(home, { recursive: true });
-const sentinel = join(home, "retained.txt");
-writeFileSync(sentinel, "keep");
 
 env.COBUN_DESKTOP_DIAGNOSTICS = "1";
 env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--force-renderer-accessibility";

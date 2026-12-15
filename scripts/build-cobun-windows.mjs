@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -68,11 +69,25 @@ try {
   const manifest = JSON.parse(readFileSync(join(cli, "package.json"), "utf8"));
   if (manifest.name !== "@cobun-oven/cobun" || manifest.version !== version)
     throw new Error("Expected the matching CoBun CLI package.");
-  for (const name of [".bin", ".package-lock.json"]) {
+  // Only remove known development trees. Keep dependency licenses and runtime exports.
+  for (const name of [
+    ".bin",
+    ".package-lock.json",
+    "zod/src",
+    "@xterm/xterm/src",
+    "@xterm/xterm/lib/xterm.js.map",
+    "@xterm/xterm/lib/xterm.mjs.map",
+  ]) {
     rmSync(join(modules, name), { recursive: true, force: true });
   }
   for (const name of ["CoBun Browser.app", "safari-extension"]) {
     rmSync(join(cli, "dist", name), { recursive: true, force: true });
+  }
+  for (const path of readdirSync(modules, { recursive: true })) {
+    if (
+      /(^|[\\/])(tests?|__tests__|fixtures|\.cobun|\.git|\.npmrc|\.env(?:\..*)?)$|\.(map|pem|key|pfx)$/i
+        .test(path)
+    ) throw new Error("Unexpected development or private file in Windows runtime: " + path);
   }
   for (const name of ["cobun.cmd", "Start-CoBun.cmd"]) {
     const body = readFileSync(join(root, "native/windows", name), "utf8");
