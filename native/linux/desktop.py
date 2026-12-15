@@ -114,6 +114,7 @@ def launch(smoke):
         def open_workspace(self, url):
             view = WebKit.WebView()
             view.get_settings().set_enable_developer_extras(False)
+            view.get_settings().set_user_agent_with_application_details("CoBunLinux", "1")
             view.connect("decide-policy", self.navigate)
             view.connect("permission-request", self.permission)
             view.connect("web-process-terminated", self.recover)

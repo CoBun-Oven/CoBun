@@ -5,7 +5,7 @@ import { projectArchiveMarkup } from "./WebUiProjectArchive.js";
 import { renderUiIcon, type UiIcon } from "./WebUiIcon.js";
 import { renderCommandPaletteMarkup } from "./WebUiClientPalette.js";
 import { renderCoBunMark } from "./WebUiBrand.js";
-import { renderWebUiSettings } from "./WebUiSettings.js";
+import { renderWebUiSettings, type WorkspaceHost } from "./WebUiSettings.js";
 import { COPY, type WebUiLanguage } from "./WebUiCopy.js";
 import { renderWorkbench } from "./WebUiWorkbench.js";
 
@@ -19,8 +19,7 @@ export interface WebUiPageOptions {
   generalChat?: boolean;
   chatPath?: string;
   windowsUpdate?: boolean;
-  windowsDesktop?: boolean;
-  desktop?: boolean;
+  host?: WorkspaceHost;
   standaloneChat?: boolean;
   providerPresets: readonly ProviderFormPreset[];
   savedLayout?: {
@@ -42,8 +41,7 @@ export function renderWebUiPage({
   generalChat = false,
   chatPath = "",
   windowsUpdate = false,
-  windowsDesktop = false,
-  desktop = false,
+  host = "browser",
   standaloneChat = false,
   providerPresets,
   savedLayout,
@@ -446,7 +444,7 @@ export function renderWebUiPage({
   </div>`;
 
   const layoutDataParts: string[] = [];
-  if (windowsDesktop) layoutDataParts.push('data-windows-desktop="true"');
+  if (host === "Windows") layoutDataParts.push('data-windows-desktop="true"');
   if (typeof savedLayout?.sidebarWidth === "number") {
     layoutDataParts.push(`data-saved-sidebar-width="${savedLayout.sidebarWidth}"`);
   }
@@ -478,7 +476,7 @@ export function renderWebUiPage({
     version,
     mode: generalChat ? "chat" : "task",
     chatPath: encodeURIComponent(chatPath),
-    desktop: String(desktop || windowsDesktop),
+    desktop: String(host !== "browser"),
     standaloneChat: String(standaloneChat),
     layoutDataAttrs,
     shellClasses,
@@ -487,7 +485,7 @@ export function renderWebUiPage({
     detailsLabel: copy.details,
     avatar: renderCoBunMark("message-mark"),
     sidebar,
-    windowControls: windowsDesktop
+    windowControls: host === "Windows"
       ? `<div id="windowControls" hidden>
       <button type="button" id="windowMinimize" aria-label="${t("Minimize", "最小化", "最小化")}">
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6.5h10"/></svg>
@@ -509,12 +507,11 @@ export function renderWebUiPage({
     settings: renderWebUiSettings(
       copy,
       language,
-      desktop,
+      host,
       version,
       t,
       providerPresets,
       windowsUpdate,
-      windowsDesktop,
     ),
     palette: renderCommandPaletteMarkup(copy),
     dialogs,

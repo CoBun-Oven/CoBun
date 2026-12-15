@@ -36,8 +36,13 @@ export function serveWorkspaceShell(
         generalChat: options.workspaceMode === "chat" || options.cwd === chatPath,
         chatPath,
         windowsUpdate,
-        windowsDesktop: userAgent.includes("CoBunWindows/1"),
-        desktop: userAgent.includes("CoBunDesktop/1"),
+        host: userAgent.includes("CoBunWindows/1")
+          ? "Windows"
+          : userAgent.includes("CoBunDesktop/1")
+          ? "macOS"
+          : userAgent.includes("CoBunLinux/1")
+          ? "Linux"
+          : "browser",
         standaloneChat: options.allowProjects === false,
         savedLayout: {
           ...(layout.sidebarWidth !== undefined ? { sidebarWidth: layout.sidebarWidth } : {}),

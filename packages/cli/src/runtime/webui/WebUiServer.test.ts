@@ -344,9 +344,21 @@ describe("WebUiServer", () => {
       version: "1.1.1",
       platform: "win32",
       nativeBrowserAvailable: false,
-      windowsDesktop: true,
+      host: "Windows",
       generalChat: true,
     });
+    const linuxPage = renderWebUiPage({
+      providerPresets: PROVIDER_FORM_PRESETS,
+      language: "en",
+      version: "1.2.0",
+      platform: "linux",
+      nativeBrowserAvailable: false,
+      host: "Linux",
+    });
+    expect(linuxPage).toContain('data-desktop="true"');
+    expect(linuxPage).toContain("Window controls are provided by the Linux desktop");
+    expect(linuxPage).not.toContain('id="windowControls"');
+    expect(linuxPage).not.toContain('id="desktopUpdateSettings"');
     expect(englishPage).not.toContain("data-windows-desktop");
     expect(windowsPage).toContain('data-windows-desktop="true"');
     expect(windowsPage).toContain('data-desktop="true"');

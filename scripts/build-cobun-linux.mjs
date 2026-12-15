@@ -51,6 +51,7 @@ try {
     bin,
     join(pkg, "DEBIAN"),
     join(pkg, "usr/bin"),
+    join(pkg, "etc/apparmor.d"),
     join(share, icon),
     join(share, "applications"),
     join(share, "doc/cobun-desktop"),
@@ -67,11 +68,25 @@ try {
     join(share, icon, "cobun-desktop.png"),
   );
   const launcher = join(pkg, "usr/bin/cobun-desktop");
-  writeFileSync(
+  execFileSync("cc", [
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-O2",
+    "-fPIE",
+    "-pie",
+    "-Wl,-z,relro,-z,now",
+    join(root, "native/linux/launcher.c"),
+    "-o",
     launcher,
-    '#!/bin/sh\nexec /usr/bin/python3 -I -B /usr/lib/cobun-desktop/desktop.py "$@"\n',
-  );
-  chmodSync(launcher, 0o755);
+  ]);
+  copyFileSync(join(root, "native/linux/apparmor"), join(pkg, "etc/apparmor.d/cobun-desktop"));
+  writeFileSync(join(pkg, "DEBIAN/conffiles"), "/etc/apparmor.d/cobun-desktop\n");
+  for (const name of ["postinst", "postrm"]) {
+    const file = join(pkg, "DEBIAN", name);
+    copyFileSync(join(root, "native/linux", name), file);
+    chmodSync(file, 0o755);
+  }
   writeFileSync(
     join(share, "applications/cobun-desktop.desktop"),
     [
@@ -94,7 +109,7 @@ try {
       "Maintainer: CoBun <CoBun-Oven@users.noreply.github.com>",
       "Section: devel",
       "Priority: optional",
-      "Depends: libc6 (>= 2.39), libstdc++6, python3 (>= 3.12), python3-gi, gir1.2-gtk-4.0, gir1.2-webkit-6.0, zenity, git, ca-certificates, xdg-utils",
+      "Depends: apparmor (>= 4), libc6 (>= 2.39), libstdc++6, python3 (>= 3.12), python3-gi, gir1.2-gtk-4.0, gir1.2-webkit-6.0, zenity, git, ca-certificates, xdg-utils",
       "Recommends: libsecret-tools",
       "Homepage: https://github.com/CoBun-Oven/CoBun",
       "Description: CoBun local AI workspace for chat and coding tasks",

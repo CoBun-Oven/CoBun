@@ -18,7 +18,7 @@ export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$prof
 mkdir -p "$HOME" "$XDG_DATA_HOME"
 launch() {
   desktop-file-validate /usr/share/applications/cobun-desktop.desktop
-  timeout 65s dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 cobun-desktop --smoke-test
+  timeout 65s xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 cobun-desktop --smoke-test
   test -d "$XDG_DATA_HOME/cobun/chats"
   if pgrep -u "$USER" -f '^/usr/lib/cobun-desktop/node ' >/dev/null; then
     echo 'Desktop service survived shutdown'

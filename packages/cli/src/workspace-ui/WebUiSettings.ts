@@ -32,16 +32,19 @@ const paneIcons: Record<SettingsPane, string> = {
     '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h2m3 0h2m3 0h0M7 14h10"/>',
 };
 
+export type WorkspaceHost = "browser" | "macOS" | "Windows" | "Linux";
+
 export function renderWebUiSettings(
   copy: WebUiCopy,
   language: WebUiLanguage,
-  desktop: boolean,
+  host: WorkspaceHost,
   version: string,
   t: (en: string, zh: string, tw: string) => string,
   providerPresets: readonly ProviderFormPreset[],
   windowsUpdate = false,
-  windowsDesktop = false,
 ): string {
+  const desktop = host === "macOS";
+  const windowsDesktop = host === "Windows";
   const escapeMarkup = (value: string) =>
     value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll(
       '"',
@@ -148,12 +151,18 @@ export function renderWebUiSettings(
           "使用右上角的按钮最小化、最大化或关闭窗口",
           "使用右上角的按鈕最小化、最大化或關閉視窗",
         )
+        : host === "Linux"
+        ? t(
+          "Window controls are provided by the Linux desktop",
+          "窗口控件由 Linux 桌面环境提供",
+          "視窗控制項由 Linux 桌面環境提供",
+        )
         : t(
           "Window controls are provided by the browser",
           "由当前浏览器提供窗口控件",
           "由目前的瀏覽器提供視窗控制項",
         ),
-      badge(desktop ? "macOS" : windowsDesktop ? "Windows" : t("Browser", "浏览器", "瀏覽器")),
+      badge(host === "browser" ? t("Browser", "浏览器", "瀏覽器") : host),
     ),
   );
 
@@ -800,7 +809,7 @@ export function renderWebUiSettings(
     `<div class="settings-row">
       <div class="settings-about-brand">${renderCoBunMark("settings-mark")}
         <div class="settings-row-info"><h3 class="settings-row-title">${
-          desktop || windowsDesktop ? "CoBun Desktop" : "CoBun"
+          host !== "browser" ? "CoBun Desktop" : "CoBun"
         } · v${version}</h3>
         <p class="settings-row-desc">Apache-2.0 · ${
           t("Local loopback", "仅监听本地回环", "僅監聽本機迴路")

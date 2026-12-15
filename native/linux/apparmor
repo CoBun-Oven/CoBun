@@ -1,0 +1,8 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# WebKitGTK uses bubblewrap to isolate web processes on Ubuntu 24.04.
+profile cobun-desktop /usr/bin/cobun-desktop flags=(unconfined) {
+  userns,
+  include if exists <local/cobun-desktop>
+}
