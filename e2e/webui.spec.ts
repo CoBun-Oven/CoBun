@@ -2560,6 +2560,9 @@ test.describe("Windows desktop window", () => {
           }).map(control => control.id);
       })).toEqual([]);
     };
+    // The first workspace status restores the saved panel layout. Wait for
+    // that handoff before testing the caption with the panel open.
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
     await checkCaption();
     await page.locator("#tasksButton").click();
     await expect(page.locator("#workbench")).toBeVisible();
