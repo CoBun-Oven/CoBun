@@ -51,12 +51,14 @@ it("retains partial assistant text with its actual outcome and request ID across
         { headers: { "Content-Type": "text/event-stream" } },
       );
     };
+    expect(runtime.loop!.getSessions!()).toHaveLength(0);
+    await expect(runtime.submitPrompt!("First", [], "turn_failed")).rejects.toThrow();
+    expect(runtime.loop!.getSessions!()).toHaveLength(1);
     await runtime.updateSession!({
       action: "rename",
       sessionId: runtime.loop!.getSessionId!(),
       title: "Chosen title",
     });
-    await expect(runtime.submitPrompt!("First", [], "turn_failed")).rejects.toThrow();
     cancel = true;
     await expect(runtime.submitPrompt!("Second", [], "turn_aborted")).rejects.toThrow();
     fail = false;
@@ -90,8 +92,10 @@ it("keeps the active chat when another host has deleted the requested fork sourc
   try {
     const options = { port: 0, allowProjects: false };
     const chat = createLocalChatOptions(options);
+    chat.publishDraft!();
     const original = chat.loop!.getSessionId!();
     await chat.updateSession!({ action: "new" });
+    chat.publishDraft!();
     const active = chat.loop!.getSessionId!();
     const other = createLocalChatOptions(options);
     expect(await other.updateSession!({ action: "delete", sessionId: original })).toMatchObject({
@@ -106,7 +110,9 @@ it("keeps the active chat when another host has deleted the requested fork sourc
       ok: true,
     });
     expect(await chat.updateSession!({ action: "fork" })).toMatchObject({ ok: false });
-    expect(chat.loop!.getSessions!()).toHaveLength(1);
+    expect(chat.loop!.getSessions!()).toHaveLength(0);
+    expect(other.loop!.isDraft!()).toBe(true);
+    other.publishDraft!();
     expect(await other.updateSession!({ action: "fork" })).toMatchObject({ ok: true });
     expect(other.loop!.getSessions!()).toHaveLength(2);
   } finally {

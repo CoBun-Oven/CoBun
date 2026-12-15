@@ -74,7 +74,7 @@ test(
       await expect(page.locator("#projectToggle")).toHaveAttribute("aria-expanded", "true");
       await expect(page.locator("#workspaceName")).toHaveText("hi");
       await expect(page.locator("#prompt")).toHaveValue("Unsent");
-      await expect(page.locator(".sidebar-empty-chat").first()).toBeVisible();
+      await expect(page.locator('[data-order-id="sort1"] .pinned-project-chats')).toBeHidden();
       const drag = async (from: string, to: string, cancel = false) => {
         const a = (await page.locator(from).boundingBox())!;
         const b = (await page.locator(to).boundingBox())!;
@@ -114,10 +114,10 @@ test(
       await expect(page.locator(labels)).toHaveText(["侧栏交互", "hi", "更新链路设计"]);
       await page.locator("#projectToggle").hover();
       await page.locator("#pinCurrentProject").click();
-      await expect(page.locator("#pinnedOtherProjects #projectSection")).toBeVisible();
+      await expect(page.locator("#pinnedSectionBody #projectSection")).toBeVisible();
       await page.locator('[data-order-id="sort2"] .project-disclosure').hover();
       await page.locator('[data-order-id="sort2"] .registered-project-pin').click();
-      const pinLabels = page.locator("#pinnedOtherProjects .project-copy strong");
+      const pinLabels = page.locator("#pinnedSectionBody .project-copy strong");
       await expect(pinLabels).toHaveText(["CoBun", "Hearth"]);
       await drag('[data-order-id="sort2"] .project-disclosure', "#projectToggle");
       await expect(pinLabels).toHaveText(["Hearth", "CoBun"]);
@@ -126,8 +126,7 @@ test(
       await expect(page.locator("#projectList #projectSection")).toBeVisible();
       await page.locator('[data-order-id="sort2"] .project-disclosure').hover();
       await page.locator('[data-order-id="sort2"] .registered-project-pin').click();
-      await expect(page.locator(folders)).toHaveText(["undrawn", "Hearth", "CoBun"]);
-      await drag("#projectToggle", '[data-order-id="sort2"] .project-disclosure');
+      // Reordering pins leaves the regular project list intact.
       await expect(page.locator(folders)).toHaveText(["undrawn", "CoBun", "Hearth"]);
       await page.locator('[data-order-id="order1"] .recent-session').click();
       await expect(page.locator("#workspaceName")).toHaveText("更新链路设计");
@@ -143,7 +142,11 @@ test(
         await fresh.locator("#menuButton").click();
         await expect(fresh.locator(folders)).toHaveText(["undrawn", "CoBun", "Hearth"]);
         await expect(fresh.locator(labels)).toHaveText(["侧栏交互", "hi", "更新链路设计"]);
-        await expect(fresh.locator(".sidebar-empty-chat").first()).toBeVisible();
+        await expect(fresh.locator('[data-order-id="sort1"] .project-disclosure')).toHaveAttribute(
+          "aria-expanded",
+          "true",
+        );
+        await expect(fresh.locator('[data-order-id="sort1"] .pinned-project-chats')).toBeHidden();
         await fresh.locator("#projectToggle").press("Alt+ArrowDown");
         await expect(fresh.locator(folders)).toHaveText(["undrawn", "Hearth", "CoBun"]);
         await expect(fresh.locator("#projectToggle")).toBeFocused();

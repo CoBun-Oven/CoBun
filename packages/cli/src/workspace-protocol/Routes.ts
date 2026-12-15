@@ -11,6 +11,7 @@ export const WORKSPACE_ROUTES = {
   trace: { method: "GET", path: "/api/trace", body: "none" },
   workbench: { method: "POST", path: "/api/workbench", body: "json" },
   completions: { method: "GET", path: "/api/completions", body: "none" },
+  saveDraft: { method: "POST", path: "/api/draft", body: "json" },
   uploadAttachment: { method: "POST", path: "/api/attachment", body: "binary" },
   removeAttachment: { method: "DELETE", path: "/api/attachment", body: "none" },
   windowsUpdate: { method: "POST", path: "/api/windows-update", body: "json" },

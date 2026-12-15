@@ -446,6 +446,11 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
 
   async function updateSession(action) {
+    if (action.action === 'new' && state.status?.session?.draft && !state.busy) {
+      closeSidebar();
+      elements.prompt.focus();
+      return;
+    }
     if ((action.action === 'new' || action.action === 'resume') && canNavigateWorkspace() &&
       (state.busy || (action.sessionId && state.status?.backgroundSessions?.includes(action.sessionId)))) {
       const intent = action.action === 'new' ? { newSession: true } : { sessionId: action.sessionId };
@@ -459,6 +464,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     const navigates = action.action === 'new' || action.action === 'resume' || action.action === 'fork';
     updateSendButtonState();
     try {
+      await flushComposerDraft();
       if (navigates) await sidebarOrder.flush();
       await api(action.action === 'rename-chat' ? 'changeProject' : 'changeSession', {
         json: action,
@@ -466,6 +472,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       if (action.action === 'delete' && state.status) {
         const deleted = drafts.key(state.status.workspace || '', action.sessionId);
         drafts.write(deleted, '');
+        drafts.write(deleted + '.pasted', '');
         discardAttachmentDraft(deleted);
       }
       if (navigates) {
@@ -532,9 +539,16 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       resetConversationHistory();
     }
     if (data.movedDraft && sessionId) drafts.write(drafts.key(data.workspace, sessionId), data.movedDraft);
-    activateComposerDraft(data.workspace || '', sessionId);
+    activateComposerDraft(data.workspace || '', sessionId, data.session?.draft, data.composerDraft);
     sidebarOrder.restore(data.sidebarOrder || []);
     state.status = data;
+    if (state.pendingTaskDraft && data.workspaceMode === 'task' && data.session?.draft &&
+        projectPathKey(data.workspace) === projectPathKey(state.pendingTaskDraft.path)) {
+      elements.prompt.value = [elements.prompt.value, state.pendingTaskDraft.text].filter(Boolean).join('\n\n');
+      state.pendingTaskDraft = null;
+      drafts.save(elements.prompt.value);
+      autoSizePrompt();
+    }
     if (data.canBackground && data.workspaceMode && (document.body.dataset.mode !== data.workspaceMode ||
         (state.bindingWorkspace && sessionOrWorkspaceChanged))) {
       showWorkspaceMode(data.workspaceMode, false, state.bindingWorkspace);

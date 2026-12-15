@@ -74,7 +74,7 @@ export function bindHoverCards() {
     });
   }
 
-  /** Preview only project paths, including dynamically rendered and pinned folders. */
+  /** Share placement and dismissal for project paths and pinned chat details. */
   function bindSidebarProjectPaths(sidebar: HTMLElement): void {
     const card = document.createElement("div");
     card.className = "sidebar-project-path";
@@ -87,20 +87,33 @@ export function bindHoverCards() {
       active = null;
       card.remove();
     };
-    sidebar.addEventListener("pointerover", event => {
-      if (event.pointerType !== "mouse" || event.buttons || !(event.target instanceof Element))
-        return;
-      const button = event.target.closest<HTMLElement>("#projectToggle, .registered-project-open");
+    function show(target: EventTarget | null) {
+      if (!(target instanceof Element)) return;
+      const button = target.closest<HTMLElement>(
+        "#projectToggle, .registered-project-open, [data-pin-source]",
+      );
       const path = button?.dataset.sidebarTip;
       if (!button || !path) return;
       hover.enter();
-      if (active === button && card.textContent === path) return;
+      if (active === button) return;
       active = button;
       card.textContent = path;
+      const source = button.dataset.pinSource;
+      card.classList.toggle("sidebar-pin-info", Boolean(source));
+      if (source) {
+        const details = document.createElement("div");
+        const project = document.createElement("span");
+        project.textContent = source;
+        const time = document.createElement("span");
+        time.textContent = button.dataset.pinTime || "";
+        details.append(project, time);
+        card.append(details);
+      }
       const row = button.getBoundingClientRect();
       const left = sidebar.getBoundingClientRect().right + 8;
       const beside = window.innerWidth - left >= 220;
       const x = beside ? left : Math.max(8, row.left);
+      card.style.pointerEvents = source && !beside ? "none" : "";
       card.style.left = x + "px";
       card.style.maxWidth = Math.min(360, window.innerWidth - x - 8) + "px";
       document.body.append(card);
@@ -111,6 +124,18 @@ export function bindHoverCards() {
         ? row.bottom + 8
         : row.top - height - 8;
       card.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + "px";
+    }
+    sidebar.addEventListener("pointerover", event => {
+      if (event.pointerType === "mouse" && !event.buttons) show(event.target);
+    });
+    sidebar.addEventListener("focusin", event => {
+      if (
+        document.documentElement.dataset.inputMode === "keyboard" && event.target instanceof Element
+        && event.target.matches("[data-pin-source]:focus-visible")
+      ) show(event.target);
+    });
+    sidebar.addEventListener("focusout", event => {
+      if (event.target === active) hide();
     });
     sidebar.addEventListener("pointerout", event => {
       if (!active || !(event.target instanceof Node) || !active.contains(event.target)) return;

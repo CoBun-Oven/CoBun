@@ -9,6 +9,13 @@ import { redactAuditText } from "@cobun-oven/session";
 import { webMcpPromptCommands } from "../McpPromptCommands.js";
 import { writeLocalRuntimeState } from "../LocalRuntimeState.js";
 
+import {
+  ComposerDraft,
+  DraftContent,
+  ImageMediaType,
+  IMAGE_ATTACHMENT_LIMIT_BYTES,
+  matchesImageSignature,
+} from "./ComposerDraft.js";
 import { WebUiTurns } from "./WebUiTurns.js";
 import { WebUiWorkspaceActions } from "./WebUiWorkspaceActions.js";
 import { isWorkspaceActionRoute, WORKSPACE_ROUTES } from "../../workspace-protocol/Routes.js";
@@ -71,15 +78,8 @@ import {
   BackgroundActionSchema,
   CompletionQuerySchema,
 } from "./WebUiRequestSchemas.js";
-const IMAGE_ATTACHMENT_LIMIT_BYTES = 5 * 1024 * 1024;
 const IMAGE_ATTACHMENT_STORE_LIMIT = 16;
 const COMPLETION_CACHE_TTL_MS = 2_000;
-const ALLOWED_IMAGE_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-]);
 
 type RuntimeState = "idle" | "starting" | "running" | "stopping" | "stopped";
 
@@ -108,6 +108,17 @@ export class CoBunWebUiRuntime {
     cachedAt: number;
     request: Promise<AutocompleteCandidates>;
   };
+  private composer?: ComposerDraft;
+
+  private activeDraft() {
+    if (!this.options.channel || !this.options.loop?.isDraft?.()) return;
+    if (!this.composer) {
+      this.composer = new ComposerDraft(this.options.cwd);
+      this.composer.restore(this.attachments);
+    }
+    return this.composer;
+  }
+
   private readonly attachments = new Map<string, WebUiImageAttachment>();
   private pendingAttachmentUploads = 0;
 
@@ -128,16 +139,34 @@ export class CoBunWebUiRuntime {
       getUrl: () => this.getHandle().url,
       invalidateCompletions: () => this.invalidateCompletionCandidates(),
     });
-    this.turns = new WebUiTurns(this.events, this.attachments, (options, req) => {
-      if (options.channel?.atCapacity(req))
-        return "Finish a running conversation before starting another.";
-      if (options.channel?.detached) return "This workspace is running in the background.";
-      if (this.windowsUpdate?.installing) return "Installing a Windows update.";
-      if (this.actions.busyReason) return this.actions.busyReason;
-      if (this.events.terminalTurn) return "A terminal turn is running.";
-      if (this.state !== "running" || this.options !== options) return "The workspace changed.";
-      return undefined;
-    }, () => this.reportActivity());
+    this.turns = new WebUiTurns(
+      this.events,
+      this.attachments,
+      (options, req) => {
+        if (options.channel?.atCapacity(req))
+          return "Finish a running conversation before starting another.";
+        if (options.channel?.detached) return "This workspace is running in the background.";
+        if (this.windowsUpdate?.installing) return "Installing a Windows update.";
+        if (this.actions.busyReason) return this.actions.busyReason;
+        if (this.events.terminalTurn) return "A terminal turn is running.";
+        if (this.state !== "running" || this.options !== options) return "The workspace changed.";
+        return undefined;
+      },
+      () => this.reportActivity(),
+      () => {
+        const composer = this.composer;
+        this.composer = undefined;
+        try {
+          composer?.clear();
+        } catch {
+          // The receipt already exists. Never strand an admitted turn on a cleanup failure.
+          this.events.broadcast(
+            { kind: "error", message: "Could not clear the saved draft." },
+            this.options.cwd,
+          );
+        }
+      },
+    );
   }
 
   /** Whether this instance currently accepts Web UI requests. */
@@ -165,6 +194,10 @@ export class CoBunWebUiRuntime {
       throw new Error("CoBun Web UI is not running.");
     }
     const modeChanged = this.options.workspaceMode !== options.workspaceMode;
+    if (modeChanged || this.options.cwd !== options.cwd) {
+      this.composer = undefined;
+      this.attachments.clear();
+    }
     this.options = options;
     this.events.refreshScope(modeChanged);
     this.scheduleRecovery();
@@ -513,6 +546,19 @@ export class CoBunWebUiRuntime {
         ok: false,
         message: "Restore the archived project before changing its chats.",
       });
+    if (route === "saveDraft") {
+      const scope = req.headers["x-cobun-workspace-scope"];
+      const body = DraftContent.safeParse(await readJsonBody(req, 2 * 1024 * 1024));
+      if (!body.success) return sendJson(res, 400, { ok: false, message: "Invalid draft." });
+      const composer = this.activeDraft();
+      if (
+        !composer || scope !== this.events.scopeId || options !== this.options
+        || options.channel?.detached || archiveBlocksRequest(route, options)
+      )
+        return sendJson(res, 409, { ok: false, message: "The composer changed." });
+      composer.save(body.data);
+      return sendJson(res, 200, { ok: true });
+    }
     if (route === "openBrowser")
       return openBrowserFromPanel(req, res, this.getHandle().url, options);
     if (route === "browserBridgeReply")
@@ -548,6 +594,7 @@ export class CoBunWebUiRuntime {
             options.openProject && options.channel && !this.events.terminalTurn,
           ),
           workspaceScope: this.events.scopeId,
+          composerDraft: this.activeDraft()?.snapshot(),
           workspaceMode: options.workspaceMode,
           movedDraft: takeMovedDraft(options.loop),
         },
@@ -646,6 +693,7 @@ export class CoBunWebUiRuntime {
         sendJson(res, 400, { ok: false, message: "Invalid attachment ID." });
         return;
       }
+      this.activeDraft()?.discard(id.data);
       this.attachments.delete(id.data);
       sendJson(res, 200, { ok: true });
       return;
@@ -710,7 +758,7 @@ export class CoBunWebUiRuntime {
         .split(";", 1)[0]
         .trim()
         .toLowerCase();
-      if (!ALLOWED_IMAGE_TYPES.has(mediaType)) {
+      if (!ImageMediaType.safeParse(mediaType).success) {
         sendJson(res, 415, {
           ok: false,
           message: "Use a PNG, JPEG, GIF, or WebP image.",
@@ -729,7 +777,11 @@ export class CoBunWebUiRuntime {
       }
       this.pendingAttachmentUploads += 1;
       slotReserved = true;
+      const scope = this.events.scopeId;
+      const owner = this.options;
       const body = await readBinaryBody(req, IMAGE_ATTACHMENT_LIMIT_BYTES);
+      if (owner !== this.options || scope !== this.events.scopeId || this.options.channel?.detached)
+        return sendJson(res, 409, { ok: false, message: "The composer changed." });
       if (body.length === 0) {
         sendJson(res, 400, { ok: false, message: "Attachment is empty." });
         return;
@@ -754,6 +806,7 @@ export class CoBunWebUiRuntime {
         data: body.toString("base64"),
         size: body.length,
       };
+      this.activeDraft()?.add(attachment);
       this.attachments.set(id, attachment);
       sendJson(res, 201, {
         ok: true,
@@ -875,33 +928,4 @@ export class CoBunWebUiRuntime {
   private invalidateCompletionCandidates(): void {
     this.completionCandidates = undefined;
   }
-}
-
-function matchesImageSignature(mediaType: string, body: Buffer): boolean {
-  if (mediaType === "image/png") {
-    return (
-      body.length >= 8
-      && body.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-    );
-  }
-  if (mediaType === "image/jpeg") {
-    return (
-      body.length >= 3
-      && body[0] === 0xff
-      && body[1] === 0xd8
-      && body[2] === 0xff
-    );
-  }
-  if (mediaType === "image/gif") {
-    return (
-      body.length >= 6
-      && ["GIF87a", "GIF89a"].includes(body.subarray(0, 6).toString("ascii"))
-    );
-  }
-  return (
-    mediaType === "image/webp"
-    && body.length >= 12
-    && body.subarray(0, 4).toString("ascii") === "RIFF"
-    && body.subarray(8, 12).toString("ascii") === "WEBP"
-  );
 }

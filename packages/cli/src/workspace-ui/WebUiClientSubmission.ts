@@ -14,6 +14,8 @@ export const WEB_UI_CLIENT_SUBMISSION_SCRIPT = String
     const scope = drafts.active || '';
     preparingTurn = true;
     try {
+      if (uploadingImages()) return;
+      await flushComposerDraft();
       const intent = await prepareTurnIntent(scope, [sessionId || '', ...identity]);
       if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending
         || scope !== (drafts.active || '') || sessionId !== (state.status?.session?.activeId || undefined)) {

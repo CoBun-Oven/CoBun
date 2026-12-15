@@ -1788,10 +1788,22 @@ export class AgentLoop {
     return true;
   }
 
+  /** Drafts do not own a journal or a background task until their first submission. */
+  public isDraft(): boolean {
+    return this.sessionManager.isDraft();
+  }
+
+  public publishDraft(): void {
+    this.sessionManager.publishDraft();
+  }
+
   public startNewSession(providerId: string, model: string): string {
     this.runLifecycle.assertIdle();
     this.stepRunner.assertIdle();
-    const session = this.sessionManager.startNewSession(providerId, model);
+    if (this.isDraft()) return this.state.sessionId;
+    const session = this.options.deferNewSession
+      ? this.sessionManager.startDraft(providerId, model)
+      : this.sessionManager.startNewSession(providerId, model);
     this.state = createInitialState(
       session.id,
       "REPL Interactive Shell Started",
@@ -1846,7 +1858,8 @@ export class AgentLoop {
   /** Atomically move every session-bound service to one durable session. */
   private rebindSessionRuntime(sessionId: string): void {
     this.verification = new RunVerificationState();
-    this.backgroundTasks.restoreSession(sessionId, deliveredBackgroundTasks(this.state.history));
+    if (!this.isDraft())
+      this.backgroundTasks.restoreSession(sessionId, deliveredBackgroundTasks(this.state.history));
     this.historyBinding++;
     this.checkpointManager = createSessionCheckpointManager(
       this.cwd,

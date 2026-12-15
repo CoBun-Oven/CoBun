@@ -205,7 +205,22 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
       await expect(page.locator("#workspacePath")).toHaveText(name, { timeout: 12000 });
     };
     await createProject("Notes");
+    await expect(page.locator("#recentSessions .session-row")).toHaveCount(0);
+    await expect(page.locator("#workspaceName")).toBeEmpty();
+    await expect(page.locator(".crumb-separator")).toBeHidden();
+    await prompt.fill("A draft for Notes");
+    await page.locator("#projectToggle").hover();
+    await page.locator("#addCurrentChat").click();
+    await expect(prompt).toHaveValue("A draft for Notes");
+    await page.locator("#attachmentInput").setInputFiles({
+      name: "notes.png",
+      mimeType: "image/png",
+      buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    });
+    await expect(page.locator(".attachment-card")).toContainText("notes.png");
     await createProject("Design");
+    await expect(prompt).toHaveValue("");
+    await expect(page.locator(".attachment-card")).toHaveCount(0);
     const groups = page.locator("#projectList .sidebar-project-group");
     const studio = groups.filter({ hasText: "Studio" });
     const notes = groups.filter({ hasText: "Notes" });
@@ -214,7 +229,8 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     await expect(toggle(notes)).toHaveAttribute("aria-expanded", "true");
     await toggle(studio).click();
     await expect(studio.locator(".pinned-chat-preview").first()).toBeHidden();
-    await expect(notes.locator(".pinned-chat-preview").first()).toBeVisible();
+    await expect(toggle(notes)).toHaveAttribute("aria-expanded", "true");
+    await expect(notes.locator(".pinned-chat-preview")).toHaveCount(0);
     await toggle(studio).click();
     await expect(page.locator("#workspacePath")).toHaveText("Design");
     await page.setViewportSize({ width: 920, height: 660 });
@@ -288,6 +304,31 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     await restored(chatRows, chatOrder);
     await mode("task");
     await restored(projectRows, projectOrder);
+    const notesRow = page.locator("#projectList .registered-project").filter({ hasText: "Notes" });
+    await notesRow.hover();
+    await notesRow.locator(".sidebar-new-chat").click();
+    await expect(page.locator("#workspacePath")).toHaveText("Notes", { timeout: 12000 });
+    await expect(prompt).toHaveValue("A draft for Notes");
+    await expect(page.locator(".attachment-card")).toContainText("notes.png");
+    await expect(page.locator("#recentSessions .session-row")).toHaveCount(0);
+    await page.locator("[data-attachment-remove]").click();
+    await expect(page.locator(".attachment-card")).toHaveCount(0);
+    await send(10);
+    pending[9].end(chunk(" saved", true) + "data: [DONE]\n\n");
+    await expect(messages).toContainText("saved");
+    await expect(page.locator("#workspaceName")).toBeVisible();
+    const row = page.locator("#recentSessions .session-row");
+    await expect(row).toHaveCount(1);
+    await row.hover();
+    await row.locator(".session-menu-trigger").click();
+    const remove = page.locator('#sessionPopoverMenu [data-session-action="delete"]');
+    await remove.click();
+    await remove.click();
+    await expect(row).toHaveCount(0);
+    await expect(page.locator("#workspaceName")).toBeEmpty();
+    await expect(messages).toBeEmpty();
+    await expect(prompt).toHaveValue("");
+    await expect(page.locator("#workspacePath")).toHaveText("Notes");
     expect(errors).toEqual([]);
   } finally {
     await page.close();

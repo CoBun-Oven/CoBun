@@ -145,6 +145,7 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
       cwd: runtime.cwd,
       config: runtime.config,
       loop: runtime.loop,
+      publishDraft: () => runtime.loop.publishDraft(),
       workspaceMode: "task",
       refreshCatalog: id => refreshCatalog(runtime.config, id),
       port,

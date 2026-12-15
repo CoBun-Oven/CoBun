@@ -155,6 +155,7 @@ it("returns conflicts for foreign-owned chat edits while allowing a copy of comm
       JSON.stringify(new URL("./webui/WebUiServer.ts", import.meta.url).href)
     };
     const options = createLocalChatOptions({port:0, allowProjects:false});
+    options.publishDraft();
     const host = await startCoBunWebUi(options);
     process.send({url:host.url,id:options.loop.getSessionId(),path:options.config.session.path});
   `;

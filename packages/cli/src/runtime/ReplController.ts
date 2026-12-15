@@ -620,6 +620,7 @@ export class ReplController {
         {
           toolRegistry: supportsCoBunBrowser() ? createBrowserToolRegistry() : undefined,
           disableStatusBar: useFullscreenTui || screenReaderMode,
+          deferNewSession: !!this.webUiOnly,
           sessionId,
           // Full Access is an explicit request for uninterrupted autonomous work.
           // Budget, cancellation, progress, and the configured hard ceiling remain.

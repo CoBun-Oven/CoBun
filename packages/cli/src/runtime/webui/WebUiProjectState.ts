@@ -48,6 +48,7 @@ const chatMutations = new Set<WorkspaceRoute>([
   "review",
   "controlAgent",
   "backgroundTask",
+  "saveDraft",
   "uploadAttachment",
   "openBrowser",
 ]);

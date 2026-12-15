@@ -49,6 +49,8 @@ export const ORCHESTRATED_AGENT_SESSION_PATH = ".cobun/agent-sessions";
 import type { SharedUsageBudget } from "./SessionUsageLedger.js";
 
 export interface AgentLoopOptions {
+  /** A desktop composer has an identity before it has a durable session. */
+  deferNewSession?: boolean;
   instructionLaunch?: AgentInstructionLaunch;
   /** Continue durable task history without adding a synthetic user instruction. */
   continueSavedTask?: boolean;
@@ -190,10 +192,10 @@ function bindAgentSession(
     throw new Error(`CoBun session not found: ${options.sessionId}`);
   }
   if (!session) {
-    session = sessionManager.startNewSession(
-      provider.id,
-      options.modelOverride || config.models.default,
-    );
+    const model = options.modelOverride || config.models.default;
+    session = options.deferNewSession && !options.instructionLaunch && !options.continueSavedTask
+      ? sessionManager.startDraft(provider.id, model)
+      : sessionManager.startNewSession(provider.id, model);
     startedNewSession = true;
   }
   const state = createInitialState(
@@ -266,7 +268,8 @@ function bindAgentSession(
       }
     },
   });
-  backgroundTasks.restoreSession(state.sessionId, deliveredBackgroundTasks(state.history));
+  if (!sessionManager.isDraft())
+    backgroundTasks.restoreSession(state.sessionId, deliveredBackgroundTasks(state.history));
   const toolRuntimeServices: ToolRuntimeServices = {
     workspaceFence,
     backgroundTasks,

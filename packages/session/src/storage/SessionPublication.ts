@@ -10,7 +10,9 @@ export function publishSessionDirectory(
   ownership: SessionOwnership,
   keepOwnership: boolean,
   prepare: (id: string, directory: string) => Session,
+  draftId?: string,
 ): Session {
+  if (draftId !== undefined) SessionIdSchema.parse(draftId);
   const staging = join(ownership.directory(), "creating");
   try {
     mkdirSync(staging, { mode: 0o700 });
@@ -30,8 +32,8 @@ export function publishSessionDirectory(
       if (!(error instanceof SessionOwnershipError)) throw error;
     }
   }
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const id = generateId("sess"), destination = join(root, id);
+  for (let attempt = 0; attempt < (draftId ? 1 : 10); attempt++) {
+    const id = draftId ?? generateId("sess"), destination = join(root, id);
     if (lstatSync(destination, { throwIfNoEntry: false }) || ownership.ownsSession(id)) continue;
     let release: () => void;
     try {

@@ -90,17 +90,22 @@ export function renderWebUiPage({
         t("Archive project", "归档项目", "封存專案")
       }" data-new-chat="${
         t("New chat", "新建对话", "新增對話")
-      }" data-untitled="${copy.untitledTask}" hidden>
-        <div class="pinned-heading" id="pinnedHeading"><span>${
-          t("Pinned", "置顶", "釘選")
-        }</span></div>
-        <div class="pinned-section-body" id="pinnedSectionBody">
-          <div class="pinned-current-chats-wrap" id="pinnedCurrentChatsWrap" hidden>
-            <button class="registered-project-open pinned-group-folder" id="pinnedCurrentFolder" type="button"></button>
-            <div class="pinned-current-chats" id="pinnedCurrentChats"></div>
-          </div>
-          <div class="pinned-other-projects" id="pinnedOtherProjects"></div>
+      }" data-untitled="${copy.untitledTask}" data-all-pinned="${
+        t("All chats pinned", "聊天均已置顶", "對話均已釘選")
+      }" hidden>
+        <template id="sidebarPinFeedback">
+          <span class="sidebar-pin-feedback" data-pin="${
+            t("Release to pin", "松开置顶", "放開以釘選")
+          }" data-unpin="${t("Release to unpin", "松开取消置顶", "放開以取消釘選")}">
+            <span></span>
+          </span>
+        </template>
+        <div class="project-heading">
+          <button id="pinnedToggle" type="button" aria-expanded="true" aria-controls="pinnedSectionBody">${
+            t("Pinned", "置顶", "釘選")
+          }</button>
         </div>
+        <div class="pinned-section-body" id="pinnedSectionBody"></div>
       </section>
 
       <div class="project-heading">

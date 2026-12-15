@@ -16,6 +16,7 @@ test("pages a 10,000-message Chat and refreshes after an external same-length hi
       allowProjects: false,
       overrides: { language: "en" },
     });
+    options.publishDraft!();
     const loop = options.loop!;
     const sessionId = loop.getSessionId!();
     const store = new SessionStore(cwd, options.config.session.path);

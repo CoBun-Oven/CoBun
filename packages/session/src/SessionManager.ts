@@ -1,6 +1,5 @@
 import type { QueueRequest } from "./runs/SessionInputQueue.js";
 import { SessionStore, type SessionMetadataPatch } from "./SessionStore.js";
-import { recoverSession } from "./runs/SessionRecovery.js";
 import type { RunStateOptions } from "./runs/SessionRunState.js";
 import { getToolCallId, serializeAuditValue } from "./audit/auditSerialization.js";
 import type {
@@ -21,6 +20,7 @@ export type SessionStatus = Session["status"];
 export class SessionManager {
   private readonly store: SessionStore;
   private currentSession?: Session;
+  private draft?: Session;
   private historyRevision = 0;
   private recoveryReport?: SessionRecoveryReport;
 
@@ -32,8 +32,32 @@ export class SessionManager {
     this.store = new SessionStore(cwd, sessionRootPath);
   }
 
+  /** Keep an empty composer detached from history, audit and accounting writes. */
+  public startDraft(provider: string, model: string): Session {
+    if (!this.draft) {
+      const draft = this.store.prepareDraft(provider, model);
+      this.clearCurrentSession();
+      this.draft = draft;
+    }
+    return structuredClone(this.draft);
+  }
+
+  public isDraft(): boolean {
+    return !!this.draft;
+  }
+
+  /** Bind the first accepted turn to the same identity as its draft. */
+  public publishDraft(): void {
+    if (!this.draft) return;
+    this.activateNew(this.store.publishDraft(this.draft, this.claimOwnership));
+  }
+
   public startNewSession(provider: string, model: string): Session {
-    const session = this.store.createSession(provider, model, this.claimOwnership);
+    return this.activateNew(this.store.createSession(provider, model, this.claimOwnership));
+  }
+
+  private activateNew(session: Session): Session {
+    const { provider, model } = session;
     return this.switchToSession(session.id, () => {
       this.store.appendEvent(session.id, "session_start", { provider, model });
       return session;
@@ -45,9 +69,8 @@ export class SessionManager {
     title?: string,
     options?: { upToMessageIndex?: number },
   ): Session | undefined {
-    const source = this.currentSession;
-    if (!source) return undefined;
-    return this.forkSessionById(source.id, title, options);
+    const id = this.currentSession?.id;
+    return id ? this.forkSessionById(id, title, options) : undefined;
   }
 
   /** Branch any stored session (optionally sliced up to an inclusive history index) into a new session. */
@@ -78,7 +101,11 @@ export class SessionManager {
   public resumeSession(id: string, activate = true): Session | undefined {
     if (!this.store.getSession(id)) return undefined;
     this.store.ownership.reclaimDeletedSessions();
-    const resume = () => this.switchToSession(id, () => this.restoreSession(id, activate));
+    const resume = () => this.switchToSession(id, () => {
+      const restored = this.store.restoreSession(id, activate);
+      this.recoveryReport = restored?.report;
+      return restored?.session;
+    });
     if (!this.claimOwnership) return this.store.ownership.withSessionOwnership(id, resume);
     this.store.ownership.claimSession(id);
     return resume();
@@ -92,11 +119,9 @@ export class SessionManager {
 
   /** Detach the active session (releasing its ownership lock) before deleting it. */
   public clearCurrentSession(sessionId?: string): void {
-    if (!this.currentSession) return;
-    if (sessionId && this.currentSession.id !== sessionId) return;
-    if (this.claimOwnership) {
-      this.store.ownership.releaseSession(this.currentSession.id);
-    }
+    const id = this.currentSession?.id;
+    if (!id || (sessionId && id !== sessionId)) return;
+    this.releaseOwnership();
     this.currentSession = undefined;
     this.recoveryReport = undefined;
     this.historyRevision++;
@@ -111,6 +136,7 @@ export class SessionManager {
       const current = activate();
       if (!current) return current;
       this.currentSession = structuredClone(current);
+      this.draft = undefined;
       this.historyRevision++;
       committed = true;
       return current;
@@ -122,17 +148,6 @@ export class SessionManager {
         this.store.ownership.releaseSession(previous.id);
       }
     }
-  }
-
-  private restoreSession(id: string, activate: boolean): Session | undefined {
-    const session = this.store.getSession(id);
-    if (!session) return undefined;
-    const { report, recoverable } = recoverSession(this.store, id, this.store.inputQueue(id));
-    this.store.appendEvent(id, "session_resume", { id, recoverable, recovery: report ?? null });
-    const current = activate ? this.store.updateMetadata(id, { status: "active" }) : session;
-    if (!current) return undefined;
-    this.recoveryReport = report;
-    return current;
   }
 
   /** Return a detached view so callers cannot redirect later writes. */
@@ -178,6 +193,7 @@ export class SessionManager {
 
   /** Update the active runtime without replacing this session or its history. */
   public setRuntime(provider: string, model: string): void {
+    if (this.draft) this.draft = { ...this.draft, provider, model };
     if (!this.currentSession) return;
     if (
       this.claimOwnership && this.currentSession.provider === provider

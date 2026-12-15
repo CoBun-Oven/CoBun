@@ -42,16 +42,20 @@ it("keeps fixed and recent account/model pairs separate and rejects stale or mix
 it("only uses a fixed model for new chats and restores the previous chat after a restart", async () => {
   const root = mkdtempSync(join(tmpdir(), "cobun-choice-chat-"));
   const previous = process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
-  process.env.COBUN_DESKTOP_CHAT_DIRECTORY = root;
-  const store = new ProviderProfileStore();
-  const saved = store.read();
+  // Concurrent CLI tests also change the default account. Keep this restart on its own profile.
+  const homeKey = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const home = process.env[homeKey];
   try {
+    process.env[homeKey] = root;
+    process.env.COBUN_DESKTOP_CHAT_DIRECTORY = join(root, "chats");
+    const store = new ProviderProfileStore();
     const options = {
       allowProjects: false,
       overrides: { providers: { ollama: { models: ["org/other"] } } },
     };
     const chat = createLocalChatOptions(options);
     await chat.updateSettings!({ provider: "deepseek", model: "deepseek-flash" });
+    chat.publishDraft!();
     const id = chat.loop!.getSessionId!();
     store.setConversationModel("newConversationModel", { provider: "ollama", model: "org/other" });
     expect(chat.config.provider.default).toBe("deepseek");
@@ -64,7 +68,8 @@ it("only uses a fixed model for new chats and restores the previous chat after a
     expect(reopened.config.provider.default).toBe("deepseek");
     expect(reopened.config.models.default).toBe("deepseek-flash");
   } finally {
-    store.setConversationModel("newConversationModel", saved.newConversationModel ?? null);
+    if (home === undefined) delete process.env[homeKey];
+    else process.env[homeKey] = home;
     if (previous === undefined) delete process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
     else process.env.COBUN_DESKTOP_CHAT_DIRECTORY = previous;
     rmSync(root, { recursive: true, force: true });

@@ -10,9 +10,9 @@ import {
 } from "@cobun-oven/shared";
 
 const key = z.string().regex(
-  /^(?:projects|chat|standalone|project:[A-Za-z0-9_-]{1,64}|local:[a-f0-9]{32})$/,
+  /^(?:projects|pins|chat-pins|chat|standalone|project:[A-Za-z0-9_-]{1,64}|local:[a-f0-9]{32})$/,
 );
-const id = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,280}$/);
 const fileLimit = 4 * 1024 * 1024;
 const file = (root: string) => join(root, "sidebar-order.json");
 const orders = z.array(

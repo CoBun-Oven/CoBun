@@ -4,6 +4,7 @@ import { PROVIDER_AUTH_PRESETS, resolveProviderName } from "../workspace-protoco
 import { WORKSPACE_ROUTES } from "../workspace-protocol/Routes.js";
 import { projectPathKey } from "../workspace-protocol/ProjectHandoff.js";
 import { bindProjectArchive } from "./WebUiProjectArchive.js";
+import { sidebarPinKey } from "../workspace-protocol/SidebarOrder.js";
 import { createPinnedSidebar } from "./WebUiPinnedSidebar.js";
 import { createProviderAuthController } from "./WebUiClientProviderAuth.js";
 import { bindProviderModels } from "./ProviderModels.js";
@@ -98,7 +99,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
   `const reconcileNavigation = (${createNavigationRows.toString()})();`,
   `const { projectArchive, pinnedSidebar, providerAuth, forkUi } = (${bindWorkspacePanels.toString()})(
     { state, getLanguage: () => language, api, loadStatus, loadSettingsCatalog, updateSendButtonState, updateSession, showToast, projectPathKey, workspaceName },
-    { archive: ${bindProjectArchive.toString()}, sidebar: ${createPinnedSidebar.toString()}, provider: ${createProviderAuthController.toString()}, modelEditor: ${bindProviderModels.toString()}, resolveProviderName: ${resolveProviderName.toString()}, fork: ${createForkUi.toString()} },
+    { archive: ${bindProjectArchive.toString()}, sidebar: ${createPinnedSidebar.toString()}, pinKey: ${sidebarPinKey.toString()}, provider: ${createProviderAuthController.toString()}, modelEditor: ${bindProviderModels.toString()}, resolveProviderName: ${resolveProviderName.toString()}, fork: ${createForkUi.toString()} },
     ${JSON.stringify(PROVIDER_AUTH_PRESETS)}
   );`,
   WEB_UI_CLIENT_SESSION_SCRIPT,

@@ -56,6 +56,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private var window: NSWindow!
     private let rootView = NSView(frame: .zero)
     private let web = WKWebView()
+    private let sidebarDrag = SidebarDragOverlay()
     private let terminal = DesktopTerminal()
     private let dragOverlay = DesktopTitlebarDragView(frame: .zero)
     private var service: Process?
@@ -133,6 +134,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopTerminal")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopBrowser")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopWindowDrag")
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopSidebarDrag")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopNotify")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopMode")
         web.navigationDelegate = self
@@ -494,6 +496,15 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             browserHost.handle(body, replyHandler: replyHandler)
             return
         }
+        if message.name == "cobunDesktopSidebarDrag" {
+            if window.isKeyWindow && NSEvent.pressedMouseButtons & 1 != 0 {
+                sidebarDrag.update(body, in: web)
+            } else {
+                sidebarDrag.hide()
+            }
+            replyHandler(true, nil)
+            return
+        }
         if message.name == "cobunDesktopWindowDrag" {
             let blocked = (body["blocked"] as? Bool) ?? false
             let rawRects = (body["rects"] as? [[String: Any]]) ?? []
@@ -641,11 +652,11 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
 
     func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
-        if view === web { terminal.stop() }
+        if view === web { sidebarDrag.hide(); terminal.stop() }
     }
 
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
-        if view === web { terminal.stop(); recoverWorkspace() }
+        if view === web { sidebarDrag.hide(); terminal.stop(); recoverWorkspace() }
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -844,6 +855,8 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopUpdate", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopBrowser", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopWindowDrag", contentWorld: .page)
+        sidebarDrag.hide()
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopSidebarDrag", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopNotify", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopMode", contentWorld: .page)
         if let service, service.isRunning { service.terminate() }

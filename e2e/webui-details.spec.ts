@@ -331,7 +331,10 @@ test("switches drafts and in-flight images with the active chat", async ({ page 
       buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     });
     expect((await upload).ok()).toBe(true);
+    await expect(page.locator("#sendButton")).toBeDisabled();
     await page.locator('.recent-session[data-session-id="second"]').click();
+    // Uploads also disable Send. Wait for the navigation lock after the double-click window.
+    await expect(prompt).toHaveJSProperty("readOnly", true);
     await expect(page.locator("#sendButton")).toBeDisabled();
     await prompt.press("Enter");
     finishSwitch();

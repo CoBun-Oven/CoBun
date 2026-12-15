@@ -1,4 +1,4 @@
-type PreviewChat = { id: string; title?: string; pinned?: boolean };
+type PreviewChat = { id: string; updatedAt?: string; title?: string; pinned?: boolean };
 type SidebarProject = {
   id: string;
   name?: string;
@@ -9,12 +9,14 @@ type SidebarProject = {
   recentChats?: PreviewChat[];
   pinnedChats?: PreviewChat[];
 };
+type PinAction = "pin" | "unpin" | "pin-chat" | "unpin-chat";
 type SidebarSession = { id: string; title?: string; pinned?: boolean; archived?: boolean };
 
-/** Manage the Task-mode sidebar Pinned section for projects (with their chats) and individual chats. */
+/** Project the pinned conversations and folders for the current sidebar mode. */
 export function createPinnedSidebar(deps: {
+  pinKey: (scope: string, id: string) => string;
   persist: (
-    action: "pin" | "unpin" | "unpin-chat",
+    action: PinAction,
     projectId: string,
     sessionId?: string,
   ) => Promise<void>;
@@ -30,11 +32,8 @@ export function createPinnedSidebar(deps: {
   const section = document.getElementById("pinnedSection");
   const body = document.getElementById("pinnedSectionBody");
 
-  const currentChatsWrap = document.getElementById("pinnedCurrentChatsWrap");
-  const currentFolder = document.getElementById("pinnedCurrentFolder");
-  const currentChatsHost = document.getElementById("pinnedCurrentChats");
-  const otherHost = document.getElementById("pinnedOtherProjects");
-  const projectHeading = document.querySelector(".project-heading");
+  const togglePins = document.getElementById("pinnedToggle");
+  const projectHeading = document.querySelector("#sidebar > .project-heading");
   const projectSection = document.getElementById("projectSection");
   const recentProjects = document.getElementById("recentProjectsShell");
   const standaloneTasks = () => document.body.classList.contains("task-no-project");
@@ -53,21 +52,15 @@ export function createPinnedSidebar(deps: {
   const isChatMode = () =>
     document.body.dataset.mode === "chat" || document.body.dataset.chatOnly === "true";
 
-  let currentPinned = false;
-  let hasOtherPinned = false;
-  let hasCurrentPinnedChats = false;
-  let otherSignature = "";
+  type Item = { id: string; signature: unknown[]; render: () => HTMLElement };
+  let pins: Item[] = [];
+  const { pinKey } = deps;
   let lastProjects: SidebarProject[] = [];
   let lastWorkspace = "";
   let lastProjectId: string | undefined;
 
-  const updateVisibility = () => {
-    if (!section) return;
-    section.hidden = isChatMode() || !(currentPinned || hasOtherPinned || hasCurrentPinnedChats);
-  };
-
   async function mutatePin(
-    action: "pin" | "unpin" | "unpin-chat",
+    action: PinAction,
     projectId: string,
     sessionId?: string,
   ) {
@@ -102,7 +95,21 @@ export function createPinnedSidebar(deps: {
   };
   let running: string[] = [];
   let runningLabel = "";
-  const pinnedKey = (id: string) => "pins_" + id.slice(0, 59);
+  const pinScope = () => isChatMode() ? "chat-pins" : "pins";
+  function showPins(open: boolean) {
+    if (body) body.hidden = !open;
+    togglePins?.setAttribute("aria-expanded", String(open));
+  }
+  function expandPins() {
+    if (!body?.hidden) return;
+    showPins(true);
+    remember(pinScope(), true);
+  }
+  togglePins?.addEventListener("click", () => {
+    const open = Boolean(body?.hidden);
+    showPins(open);
+    remember(pinScope(), open);
+  });
   const previewSignature = (chats: PreviewChat[] = []) =>
     chats.map(chat => [chat.id, chat.title || "", running.includes(chat.id)]);
   const previewButton = (project: SidebarProject, chat: PreviewChat) => {
@@ -153,11 +160,10 @@ export function createPinnedSidebar(deps: {
     row: HTMLElement,
     project: SidebarProject,
     list: HTMLElement,
-    pinnedOnly = false,
   ) {
     const toggle = row.querySelector<HTMLButtonElement>(".registered-project-open")!;
     toggle.classList.add("project-disclosure");
-    const key = pinnedOnly ? pinnedKey(project.id) : project.id;
+    const key = project.id;
     list.id = "project-chats-" + key;
     toggle.setAttribute("aria-controls", list.id);
     const icon = toggle.querySelector<HTMLElement>(".project-folder-icon")!;
@@ -166,7 +172,7 @@ export function createPinnedSidebar(deps: {
       toggle.setAttribute("aria-expanded", String(open));
       icon.innerHTML = open ? folderOpenSvg : folderSvg;
     };
-    show(expansion.get(key) ?? (pinnedOnly || Boolean(project.pinnedAt)));
+    show(expansion.get(key) ?? Boolean(project.pinnedAt));
     toggle.addEventListener("click", event => {
       event.stopPropagation();
       show(list.hidden === true);
@@ -209,11 +215,11 @@ export function createPinnedSidebar(deps: {
     const list = document.createElement("div");
     list.className = "pinned-project-chats";
     for (const chat of project.recentChats || []) list.append(previewButton(project, chat));
-    if (!list.childElementCount) {
-      const empty = add.cloneNode(false) as HTMLButtonElement;
-      empty.className = "sidebar-empty-chat";
-      empty.textContent = "+ " + label("newChat", "New chat");
-      list.append(empty);
+    if (!list.childElementCount && project.pinnedChats?.length) {
+      const note = document.createElement("span");
+      note.className = "sidebar-all-pinned";
+      note.textContent = label("allPinned", "All chats pinned");
+      list.append(note);
     }
     bindFolder(row, project, list);
     group.append(list);
@@ -240,7 +246,7 @@ export function createPinnedSidebar(deps: {
         p.id === currentProjectId
         || (currentKey && deps.projectPathKey(p.path || "") === currentKey),
     );
-    currentPinned = !chatMode && Boolean(current && !current.archivedAt && current.pinnedAt);
+    const currentPinned = !chatMode && Boolean(current && !current.archivedAt && current.pinnedAt);
 
     if (pinCurrentBtn) {
       pinCurrentBtn.hidden = chatMode || !current || Boolean(current.archivedAt);
@@ -260,6 +266,7 @@ export function createPinnedSidebar(deps: {
     const grouped = current && !current.archivedAt && !standaloneTasks() && !chatMode
       && current.path !== chatPath;
     if (projectSection && projectHeading) {
+      if (!currentPinned) delete projectSection.dataset.pinKey;
       if (grouped) {
         projectSection.dataset.orderScope = "projects";
         projectSection.dataset.orderId = current.id;
@@ -275,92 +282,68 @@ export function createPinnedSidebar(deps: {
       }
     }
 
-    if (!otherHost) return;
-    if (chatMode) {
-      hasOtherPinned = false;
-      hasCurrentPinnedChats = false;
-      if (currentChatsWrap) currentChatsWrap.hidden = true;
-      if (otherSignature !== "chat") {
-        otherSignature = "chat";
-        otherHost.replaceChildren();
+    pins = [];
+    if (chatMode) return;
+    for (const project of lastProjects) {
+      const activeFolder = grouped && project === current;
+      if (
+        !activeFolder && (!project.available || project.archivedAt
+          || project.id === current?.id || deps.projectPathKey(project.path) === currentKey
+          || project.path === chatPath)
+      ) continue;
+      if (project.pinnedAt) {
+        pins.push({
+          id: pinKey("projects", project.id),
+          signature: activeFolder
+            ? ["active"]
+            : [
+              "folder",
+              project.name,
+              project.path,
+              previewSignature(project.recentChats),
+              Boolean(project.pinnedChats?.length),
+            ],
+          render: () => activeFolder && projectSection ? projectSection : projectGroup(project),
+        });
       }
-      updateVisibility();
-      return;
-    }
-
-    const others = lastProjects.filter(
-      p =>
-        p.available === true
-        && !p.archivedAt
-        && p.id !== current?.id
-        && deps.projectPathKey(p.path || "") !== currentKey
-        && p.path !== chatPath,
-    );
-    const pinnedProjects = lastProjects.filter(p =>
-      p.pinnedAt && (others.includes(p) || (grouped && p === current))
-    );
-    const projectsWithPinnedChats = others.filter(
-      p => !p.pinnedAt && Array.isArray(p.pinnedChats) && p.pinnedChats.length > 0,
-    );
-    hasOtherPinned = pinnedProjects.length > 0 || projectsWithPinnedChats.length > 0;
-    const sig = JSON.stringify([
-      currentPinned ? current?.id : null,
-      pinnedProjects.map(p => [
-        p.id,
-        p.name,
-        p.path,
-        previewSignature(p.recentChats),
-      ]),
-      projectsWithPinnedChats.map(p => [
-        p.id,
-        p.name,
-        p.path,
-        previewSignature(p.pinnedChats),
-      ]),
-    ]);
-    if (sig === otherSignature) {
-      updateVisibility();
-      return;
-    }
-    otherSignature = sig;
-    const nodes: HTMLElement[] = [];
-    const unpinChatLabel = label("unpinChat", "Unpin");
-    for (const project of pinnedProjects)
-      nodes.push(project === current && projectSection ? projectSection : projectGroup(project));
-
-    for (const project of projectsWithPinnedChats) {
-      const group = document.createElement("div");
-      group.className = "pinned-project-group is-chat-only-group";
-      const folder = projectRow(project);
-      group.append(folder);
-      const chatList = document.createElement("div");
-      chatList.className = "pinned-project-chats";
+      if (activeFolder) continue;
       for (const chat of project.pinnedChats || []) {
-        const chatRow = document.createElement("div");
-        chatRow.className = "pinned-chat-row";
-        const chatBtn = previewButton(project, chat);
-        chatRow.dataset.orderScope = "project:" + project.id;
-        chatRow.dataset.orderId = chat.id;
-        delete chatBtn.dataset.orderScope;
-        delete chatBtn.dataset.orderId;
-        const unpinBtn = document.createElement("button");
-        unpinBtn.type = "button";
-        unpinBtn.className = "session-action session-pin-trigger is-pinned-action";
-        unpinBtn.dataset.projectAction = "unpin-chat";
-        unpinBtn.dataset.projectId = project.id;
-        unpinBtn.dataset.sessionId = chat.id;
-        unpinBtn.setAttribute("aria-label", unpinChatLabel + ": " + chatBtn.textContent);
-        unpinBtn.innerHTML = pinSvg;
-        chatRow.append(chatBtn, unpinBtn);
-        chatList.append(chatRow);
+        const source = project.name || deps.workspaceName(project.path);
+        pins.push({
+          id: pinKey("project:" + project.id, chat.id),
+          signature: [
+            "preview",
+            source,
+            project.path,
+            chat.title,
+            chat.updatedAt,
+            running.includes(chat.id),
+          ],
+          render: () => {
+            const unpinChatLabel = label("unpinChat", "Unpin");
+            const chatRow = document.createElement("div");
+            chatRow.className = "pinned-chat-row";
+            const chatBtn = previewButton(project, chat);
+            chatRow.dataset.orderScope = "project:" + project.id;
+            chatRow.dataset.orderId = chat.id;
+            delete chatBtn.dataset.orderScope;
+            delete chatBtn.dataset.orderId;
+            const unpinBtn = document.createElement("button");
+            unpinBtn.type = "button";
+            unpinBtn.className = "session-action session-pin-trigger is-pinned-action";
+            unpinBtn.dataset.projectAction = "unpin-chat";
+            unpinBtn.dataset.projectId = project.id;
+            unpinBtn.dataset.sessionId = chat.id;
+            unpinBtn.setAttribute("aria-label", unpinChatLabel + ": " + chatBtn.textContent);
+            unpinBtn.innerHTML = pinSvg;
+            chatRow.append(chatBtn, unpinBtn);
+            chatBtn.dataset.pinSource = source;
+            chatBtn.dataset.pinUpdated = chat.updatedAt || "";
+            return chatRow;
+          },
+        });
       }
-      bindFolder(folder, project, chatList, true);
-      group.append(chatList);
-      nodes.push(group);
     }
-
-    otherHost.replaceChildren(...nodes);
-    updateVisibility();
   };
 
   return {
@@ -377,23 +360,26 @@ export function createPinnedSidebar(deps: {
         expansion.set(currentId, true);
       return expansion.get(currentId) !== false;
     },
-    chatHost: () => currentChatsHost,
-    isCurrentPinned: () => currentPinned && !isChatMode(),
-    mutate: (action: "pin" | "unpin" | "unpin-chat", projectId: string, sessionId?: string) => {
-      void mutatePin(action, projectId, sessionId);
-    },
+    items: () => pins.slice(),
+    pinKey,
+    pinScope,
+    expandPins,
+    mutate: mutatePin,
     attachChatPin(
       actions: HTMLElement,
       session: SidebarSession,
-      isPinned: boolean,
-      archived: boolean,
       copy: { pinSession?: string; unpinSession?: string },
+      projectId?: string,
     ) {
-      if (archived || isChatMode()) return;
+      if (session.archived) return;
+      const isPinned = session.pinned;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "session-action session-pin-trigger" + (isPinned ? " is-pinned-action" : "");
-      btn.dataset.sessionAction = isPinned ? "unpin" : "pin";
+      if (projectId) {
+        btn.dataset.projectAction = isPinned ? "unpin-chat" : "pin-chat";
+        btn.dataset.projectId = projectId;
+      } else btn.dataset.sessionAction = isPinned ? "unpin" : "pin";
       btn.dataset.sessionId = session.id;
       const text = isPinned ? copy.unpinSession || "Unpin" : copy.pinSession || "Pin";
       btn.setAttribute("aria-label", text);
@@ -402,33 +388,10 @@ export function createPinnedSidebar(deps: {
     },
     previewSignature,
     syncProjects,
-    syncCurrentChats(count: number) {
-      const chatMode = isChatMode();
-      hasCurrentPinnedChats = !chatMode && count > 0;
-      if (currentChatsWrap) currentChatsWrap.hidden = !hasCurrentPinnedChats;
-      const showFolder = hasCurrentPinnedChats && !standaloneTasks();
-      if (currentFolder) {
-        currentFolder.hidden = !showFolder;
-        currentFolder.dataset.sidebarTip = showFolder ? lastWorkspace : "";
-        currentFolder.setAttribute("aria-description", currentFolder.dataset.sidebarTip);
-        if (showFolder) {
-          const nameText = deps.workspaceName(lastWorkspace);
-          const open = expansion.get(pinnedKey(lastProjectId || "")) ?? true;
-          currentFolder.setAttribute("aria-expanded", String(open));
-          currentFolder.setAttribute("aria-controls", "pinnedCurrentChats");
-          currentFolder.innerHTML = '<span class="registered-project-icon project-folder-icon">'
-            + (open ? folderOpenSvg : folderSvg)
-            + '</span><span class="project-copy"><strong></strong></span>';
-          const strong = currentFolder.querySelector("strong");
-          if (strong) strong.textContent = nameText;
-        }
-      }
-      if (currentChatsHost) {
-        currentChatsHost.hidden = showFolder
-          && currentFolder?.getAttribute("aria-expanded") === "false";
-        currentChatsHost.classList.toggle("is-indented", showFolder);
-      }
-      updateVisibility();
+    syncVisibility(count: number) {
+      if (section) section.hidden = !count;
+      if (body) body.dataset.pinScope = pinScope();
+      showPins(expansion.get(pinScope()) !== false);
     },
     bind(
       handleSessionClick: (event: MouseEvent) => void,
@@ -442,19 +405,12 @@ export function createPinnedSidebar(deps: {
         const id = pinCurrentBtn.dataset.projectId;
         if ((act === "pin" || act === "unpin") && id) void mutatePin(act, id);
       });
-      currentFolder?.addEventListener("click", () => {
-        if (!currentChatsHost) return;
-        const open = Boolean(currentChatsHost.hidden);
-        currentChatsHost.hidden = !open;
-        currentFolder.setAttribute("aria-expanded", String(open));
-        const icon = currentFolder.querySelector(".project-folder-icon");
-        if (icon) icon.innerHTML = open ? folderOpenSvg : folderSvg;
-        remember(pinnedKey(lastProjectId || ""), open);
-      });
       body?.addEventListener("click", (event) => {
         const target = event.target as Element | null;
         if (!target || (projectSection && projectSection.contains(target))) return;
-        if (currentChatsHost && currentChatsHost.contains(target)) {
+        if (
+          target.closest(".session-row[data-pin-key]") && !target.closest("[data-project-action]")
+        ) {
           handleSessionClick(event);
           return;
         }
@@ -465,8 +421,10 @@ export function createPinnedSidebar(deps: {
           const id = actionBtn.dataset.projectId || "";
           if (act === "archive" && id) deps.archiveProject(id);
           else if ((act === "pin" || act === "unpin") && id) void mutatePin(act, id);
-          else if (act === "unpin-chat" && id && actionBtn.dataset.sessionId) {
-            void mutatePin("unpin-chat", id, actionBtn.dataset.sessionId);
+          else if (
+            (act === "pin-chat" || act === "unpin-chat") && id && actionBtn.dataset.sessionId
+          ) {
+            void mutatePin(act, id, actionBtn.dataset.sessionId);
           }
           return;
         }

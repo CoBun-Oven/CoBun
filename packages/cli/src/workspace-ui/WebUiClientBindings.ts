@@ -463,13 +463,16 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if (!canNavigateWorkspace() || state.projectPickerPending) return;
     if (trigger?.dataset?.newChat) intent = {newSession:true};
     const fromDialog = !trigger;
+    const transferText = intent.moveDraft ? readComposer().value : '';
+    if (intent.moveDraft) intent = { newSession: true };
     path = String(fromDialog ? elements.projectPathInput.value : path).trim();
     if (!path) {
       setProjectPathMessage(copy.projectPathRequired, true);
       elements.projectPathInput.focus();
       return;
     }
-    if (hasAttachmentDrafts() && !window.confirm(copy.leaveProjectImages)) return;
+    const keepImages = !!state.status?.composerDraft;
+    if (!keepImages && hasAttachmentDrafts() && !window.confirm(copy.leaveProjectImages)) return;
     drafts.save(elements.prompt.value);
     const button = trigger || elements.projectDialogCreate;
     const originalLabel = elements.projectDialogCreate.textContent;
@@ -500,15 +503,17 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     };
     try {
       const destination = state.status?.projects?.find(project => projectPathKey(project.path) === projectPathKey(path));
+      await flushComposerDraft();
       if (destination) sidebarOrder.arrange('project:' + destination.id, destination.recentChats || []);
       await sidebarOrder.flush();
       const result = await api('changeProject', {
         json: { action: fromDialog || create ? 'create' : 'open', path, ...intent, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: { ...desktopPolish.snapshotLayout(), projectExpansion: pinnedSidebar.snapshotExpansion(path) } } : {}) },
       });
       if (result.inPlace) {
+        if (transferText) state.pendingTaskDraft = { path, text: transferText };
         resetLaunch();
         closeProjectDialog(false);
-        if (hasAttachmentDrafts() && drafts.active) discardAttachmentDraft(drafts.active);
+        if (!keepImages && hasAttachmentDrafts() && drafts.active) discardAttachmentDraft(drafts.active);
         connectEvents(true);
         void loadSlashCommands();
         return;
@@ -562,6 +567,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   const { chatMode, taskMode, selectDesktopMode, showWorkspaceMode } = (${bindWorkspaceModes.toString()})({
     byId, state, elements, canNavigateWorkspace, stageCopy, navigateSettingsSection, closeSlashCommands, syncTaskWorkspace,
     setWorkbench, mobileSidebarQuery, closeSidebar, drafts, updateSendButtonState, changeMode: async mode => {
+      await flushComposerDraft();
       await sidebarOrder.flush();
       return api('changeProject', { json: { action: 'mode', mode } });
     },
@@ -681,7 +687,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     const menuItems = [];
 
     if (!archived) {
-      if (document.body.dataset.mode !== 'chat' && document.body.dataset.chatOnly !== 'true') {
+      if (!state.status?.projectArchivedAt) {
         const pinItem = document.createElement('button');
         pinItem.type = 'button';
         pinItem.className = 'session-popover-item';
@@ -901,10 +907,12 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     void updateSession({ action: 'resume', sessionId: button.dataset.sessionId });
   };
   elements.recentSessions.addEventListener('click', handleSessionListClick);
-  elements.standaloneSessions.addEventListener('click', event => {
+  const openStandaloneChat = event => {
     const button = event.target.closest('.recent-session[data-project-session-id]');
     if (button && state.status?.defaultTaskPath) void launchProject(state.status.defaultTaskPath, button);
-  });
+  };
+  elements.standaloneSessions.addEventListener('click', openStandaloneChat);
+  byId('pinnedSectionBody').addEventListener('click', openStandaloneChat);
   pinnedSidebar.bind(handleSessionListClick, launchProject);
   elements.sessionSearch.addEventListener('input', () => {
     state.sessionQuery = elements.sessionSearch.value;
@@ -1558,7 +1566,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     void updateSession({ action:'new' });
   });
   elements.sidebar.addEventListener('keydown', event => {
-    const button=event.target.closest?.('.project-disclosure,#projectToggle,#pinnedCurrentFolder');
+    const button=event.target.closest?.('.project-disclosure,#projectToggle,#pinnedToggle');
     if (!button || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
     event.preventDefault();
     if ((button.getAttribute('aria-expanded')==='true') !== (event.key==='ArrowRight')) button.click();
@@ -1566,6 +1574,20 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   const sidebarDrag = (${bindSidebarDrag.toString()})({
     sidebar: elements.sidebar,
     reorder:sidebarOrder.move,
+    expandPins:pinnedSidebar.expandPins,
+    pinAction:(row,button,remove)=>{
+      if (!state.ready || state.busy || state.projectLaunchPending || state.sessionChanging ||
+        row.matches('.is-archived,[data-background]') || button.matches('.is-running')) return;
+      const {orderScope:scope, orderId:id} = row.dataset;
+      const action = remove ? 'unpin' : 'pin';
+      if (scope === 'projects') return () => pinnedSidebar.mutate(action, id);
+      if (button.dataset.sessionId && !state.status?.projectArchivedAt)
+        return () => updateSession({action,sessionId:id});
+      const projectId = scope === 'standalone' ? state.status?.standaloneChats?.id :
+        scope.startsWith('project:') ? scope.slice(8) : undefined;
+      if (projectId && button.dataset.projectSessionId)
+        return () => pinnedSidebar.mutate(remove ? 'unpin-chat' : 'pin-chat', projectId, id);
+    },
     canTransfer:button=>Boolean(button.dataset.sessionId && state.status?.defaultTaskPath && !state.busy &&
       !state.projectLaunchPending && !state.sessionChanging && document.body.dataset.mode==='task' &&
       !button.closest('[data-background]')),

@@ -338,26 +338,37 @@ export function switchAwayFromActiveSession(
   return true;
 }
 
-function unpinRegisteredProjectChat(
+function setPreviewChatPin(
   projectId: string,
   sessionId: string,
+  pinned: boolean,
   registry: ProjectRegistry,
   context?: WebUiProjectActionContext,
 ): WebUiProjectActionResult {
-  const project = registry.list({ includeArchived: true }).find((entry) => entry.id === projectId);
-  if (!project) return { ok: false, message: "Project is no longer registered." };
-  if (!project.available)
-    return { ok: false, message: "Project directory is no longer available." };
-  const store = new SessionStore(project.path, context?.sessionRootPath);
-  const target = store.getSession(sessionId);
-  if (!target) return { ok: false, message: "Chat no longer exists." };
-  if (target.pinnedAt) {
-    store.ownership.withSessionOwnership(target.id, () => {
-      const current = store.getSession(target.id);
-      if (current?.pinnedAt) store.updateSession({ ...current, pinnedAt: undefined });
-    });
-  }
-  return { ok: true };
+  const standalone = projectId === STANDALONE_TASKS_ID;
+  const path = standalone ? defaultTaskDirectory() : registry.list({ includeArchived: false })
+    .find(entry => entry.id === projectId && entry.available)?.path;
+  if (
+    !path || (context?.cwd && sameProjectPath(context.cwd, path)) || (standalone && !context?.cwd)
+  )
+    return { ok: false, message: "This project is unavailable." };
+  const store = standalone
+    ? standaloneTaskStore(context?.sessionRootPath)
+    : new SessionStore(path, context?.sessionRootPath);
+  if (!store) return { ok: false, message: "This conversation is unavailable." };
+  return store.ownership.withSessionOwnership(sessionId, () => {
+    const chat = store.getSession(sessionId);
+    if (!chat || chat.archivedAt || !sameProjectPath(chat.cwd, path))
+      return { ok: false, message: "This conversation is unavailable." };
+    if (Boolean(chat.pinnedAt) === pinned) return { ok: true };
+    return {
+      ok: Boolean(
+        store.updateMetadata(sessionId, {
+          pinnedAt: pinned ? new Date().toISOString() : undefined,
+        }),
+      ),
+    };
+  });
 }
 
 async function deleteArchivedProject(
@@ -638,8 +649,14 @@ export async function handleWebUiProjectAction(
     if (action.action === "restore-chat") {
       return restoreArchivedProjectChat(action.projectId, action.sessionId, registry, context);
     }
-    if (action.action === "unpin-chat") {
-      return unpinRegisteredProjectChat(action.projectId, action.sessionId, registry, context);
+    if (action.action === "pin-chat" || action.action === "unpin-chat") {
+      return setPreviewChatPin(
+        action.projectId,
+        action.sessionId,
+        action.action === "pin-chat",
+        registry,
+        context,
+      );
     }
     if (action.action === "delete-chat") {
       return await deleteRegisteredProjectChat(

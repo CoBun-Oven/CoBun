@@ -633,6 +633,10 @@ export const WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT =
         showToast(copy.projectSwitchFailed, 'error');
         return;
       }
+      if (state.status?.session?.draft) {
+        void launchProject(path, trigger, true, false, { newSession: true, moveDraft: true });
+        return;
+      }
       void launchProject(path, trigger, true, false, { move: { sessionId, draft: readComposer().value } });
     },
     toggleNavigation,

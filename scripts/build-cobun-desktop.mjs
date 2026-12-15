@@ -82,6 +82,7 @@ export function buildDesktopApp(app, runtime) {
     "-target",
     "arm64-apple-macos26.0",
     resolve(source, "CoBun.swift"),
+    resolve(source, "SidebarDragOverlay.swift"),
     resolve(source, "ImageInstaller.swift"),
     resolve(source, "WorkspaceRecovery.swift"),
     resolve(source, "DesktopUpdater.swift"),

@@ -3,6 +3,7 @@ import type {
   resolveProviderName,
 } from "../../workspace-protocol/ProviderAuth.js";
 import type { ArchiveAction, bindProjectArchive } from "../WebUiProjectArchive.js";
+import type { sidebarPinKey } from "../../workspace-protocol/SidebarOrder.js";
 import type { createPinnedSidebar } from "../WebUiPinnedSidebar.js";
 import type { createProviderAuthController } from "../WebUiClientProviderAuth.js";
 import type { bindProviderModels } from "../ProviderModels.js";
@@ -40,6 +41,7 @@ export function bindWorkspacePanels(
   factories: {
     archive: typeof bindProjectArchive;
     sidebar: typeof createPinnedSidebar;
+    pinKey: typeof sidebarPinKey;
     provider: typeof createProviderAuthController;
     modelEditor: typeof bindProviderModels;
     resolveProviderName: typeof resolveProviderName;
@@ -56,7 +58,7 @@ export function bindWorkspacePanels(
   };
   const error = (message: string) => host.showToast(message, "error");
   const persist = async (
-    action: ArchiveAction | "pin" | "unpin" | "unpin-chat",
+    action: ArchiveAction | "pin" | "unpin" | "pin-chat" | "unpin-chat",
     projectId: string,
     sessionId?: string,
   ) => {
@@ -81,6 +83,7 @@ export function bindWorkspacePanels(
     deleteSession: sessionId => host.updateSession({ action: "delete", sessionId }),
   });
   const pinnedSidebar = factories.sidebar({
+    pinKey: factories.pinKey,
     ready,
     pending,
     reload: host.loadStatus,

@@ -1176,7 +1176,10 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
   }
 
   function canNavigateWorkspace() {
+    // Existing conversations own in-flight uploads independently. A new desktop draft
+    // must finish saving its file before the workspace worker can be replaced.
     return state.ready && !state.sessionChanging && !state.projectLaunchPending &&
+      !(state.status?.composerDraft && uploadingImages()) &&
       (!state.busy || (state.status?.canBackground && state.activeTurnId && !state.submitting &&
         !state.stopping && !state.externalTurn && !state.observingRemoteTurn));
   }
@@ -1191,7 +1194,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.newTaskButton.disabled = disabled || !!state.status?.projectArchivedAt;
     projectArchive.setBusy(disabled || state.busy);
     // The active project can move between the regular and pinned lists.
-    elements.sidebar.querySelectorAll('.session-row button, .pinned-chat-row button, .pinned-chat-preview, .sidebar-empty-chat, .registered-project > button:not(.project-disclosure, #projectToggle)').forEach(button => {
+    elements.sidebar.querySelectorAll('.session-row button, .pinned-chat-row button, .pinned-chat-preview, .registered-project > button:not(.project-disclosure, #projectToggle)').forEach(button => {
       button.disabled = disabled || (state.busy && !button.matches('.recent-session, [data-project-path], #addCurrentChat'));
     });
   }
@@ -1217,7 +1220,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.sendButton.hidden = connect;
     elements.sendButton.disabled = state.busy
       ? !ready || state.stopping || state.observingRemoteTurn
-      : !ready || !hasPrompt;
+      : !ready || !hasPrompt || uploadingImages();
   }
 
   function setEmptyState() {

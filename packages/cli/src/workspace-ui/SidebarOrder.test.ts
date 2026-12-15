@@ -69,6 +69,22 @@ describe("sidebar interactions", () => {
     expect(saved).toEqual(original);
     expect(Math.max(...sizes)).toBe(1000);
   });
+  it("adds resistance beyond the left edge and limits the visible overhang", () => {
+    const { overhang } = sidebarMotion();
+    expect(overhang(-44)).toBe(22);
+    expect(overhang(-88)).toBeGreaterThan(overhang(-44));
+    expect(overhang(-88)).toBeLessThan(2 * overhang(-44));
+    expect(overhang(-10000)).toBe(44);
+  });
+  it("clears the pin gesture as soon as the card returns inside the window", () => {
+    const { offset, overhang } = sidebarMotion();
+    const drag = (travel: number) => overhang(18 + offset(-travel, 210));
+    expect(drag(90)).toBeGreaterThan(0);
+    expect(drag(42)).toBe(1);
+    expect(drag(40)).toBe(0);
+    expect(drag(39)).toBe(0);
+    expect(drag(-20)).toBe(0);
+  });
   it("softens horizontal travel and blends the lifted card faster near its slot", () => {
     const { offset, attraction, factor } = sidebarMotion();
     expect(offset(200, 210) > offset(100, 210)).toBe(true);

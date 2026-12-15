@@ -42,6 +42,7 @@ export interface WebUiQueuedInputSnapshot {
 /** Read-only AgentLoop surface exposed to the local Web UI. */
 export interface WebUiLoopSnapshot {
   getSessionId?: () => string;
+  isDraft?: () => boolean;
   getGoal?: () => string | undefined;
   getProjectMemory?: () => {
     enabled: boolean;
@@ -245,7 +246,11 @@ export type WebUiProjectAction =
   }
   | { action: "remove" | "archive" | "restore" | "pin" | "unpin" | "delete"; projectId: string }
   | { action: "rename-chat"; projectId: string; sessionId: string; title: string }
-  | { action: "restore-chat" | "unpin-chat" | "delete-chat"; projectId: string; sessionId: string }
+  | {
+    action: "restore-chat" | "pin-chat" | "unpin-chat" | "delete-chat";
+    projectId: string;
+    sessionId: string;
+  }
   | ({ action: "layout" } & WebUiLayoutPatch)
   | { action: "mode"; mode: "chat" | "task" };
 
@@ -332,6 +337,8 @@ export interface WebUiOptions {
   }>;
   recoverAgentRuns?: () => number;
   getAgentRuns?: () => unknown[];
+  /** Commit a new composer after request validation and before durable turn receipts. */
+  publishDraft?: () => void;
   submitPrompt?: (
     prompt: string,
     attachments?: WebUiImageAttachment[],

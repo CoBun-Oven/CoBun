@@ -32,7 +32,7 @@ export function createSidebarOrder(
     const ranks = new Map(sequence.map((id, index) => [id, index]));
     const added: string[] = [];
     for (const { id } of items) {
-      if (!id || ranks.has(id) || !/^[a-zA-Z0-9_-]{1,200}$/.test(id)) continue;
+      if (!id || ranks.has(id) || !/^[a-zA-Z0-9_-]{1,280}$/.test(id)) continue;
       ranks.set(id, ranks.size);
       added.push(id);
     }

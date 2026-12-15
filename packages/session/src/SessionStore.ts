@@ -1,5 +1,6 @@
 import { BackgroundTaskJournal } from "./runs/BackgroundTaskJournal.js";
 import { InstructionChanges } from "./runs/InstructionChanges.js";
+import { recoverSession } from "./runs/SessionRecovery.js";
 import { SessionInputQueue } from "./runs/SessionInputQueue.js";
 import { SessionIdSchema } from "./types.js";
 import type {
@@ -51,6 +52,16 @@ export class SessionStore {
     return this.catalog.createSession(provider, model, claimOwnership);
   }
 
+  /** Prepare a new composer with no durable history or inventory entry. */
+  public prepareDraft(provider: string, model: string): Session {
+    return this.catalog.prepareDraft(provider, model);
+  }
+
+  /** Atomically publish a prepared composer, never overwriting a stored session. */
+  public publishDraft(draft: Session, claimOwnership = false): Session {
+    return this.catalog.publishDraft(draft, claimOwnership);
+  }
+
   public forkSession(sourceId: string, options: {
     title?: string;
     upToMessageIndex?: number;
@@ -58,6 +69,16 @@ export class SessionStore {
     surface: "chat" | "task";
   }): Session | undefined {
     return this.catalog.forkSession(sourceId, options);
+  }
+
+  /** Repair and optionally reactivate a session while the caller holds ownership. */
+  public restoreSession(id: string, activate: boolean) {
+    const stored = this.getSession(id);
+    if (!stored) return undefined;
+    const { report, recoverable } = recoverSession(this, id, this.inputQueue(id));
+    this.appendEvent(id, "session_resume", { id, recoverable, recovery: report ?? null });
+    const session = activate ? this.updateMetadata(id, { status: "active" }) : stored;
+    return { session, report };
   }
 
   public getSession(id: string): Session | undefined {

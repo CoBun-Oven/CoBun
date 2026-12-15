@@ -73,6 +73,7 @@ export class WebUiTurns {
       req: IncomingMessage,
     ) => string | undefined,
     private readonly activityChanged?: () => void,
+    private readonly draftAccepted?: () => void,
   ) {}
 
   public lookup(url: URL, res: ServerResponse, options: WebUiOptions): void {
@@ -201,7 +202,7 @@ export class WebUiTurns {
     const store = new TurnReceiptStore(options.cwd, options.config.session.path, sessionId);
     const fingerprint = createHash("sha256").update(JSON.stringify(requestIdentity)).digest("hex");
     const attachments: WebUiImageAttachment[] = [];
-    const admission = store.claim(id, fingerprint, () => {
+    const admit = () => {
       if (
         this.activeTurn || this.blockReason(options, req)
       ) return false;
@@ -211,7 +212,21 @@ export class WebUiTurns {
         attachments.push(attachment);
       }
       return true;
-    });
+    };
+    // A receipt lives inside the session directory. Do not create that directory
+    // for a blocked request, a stale attachment or a composer still being edited.
+    const draft = options.loop?.isDraft?.();
+    if (draft) {
+      if (!admit())
+        return sendJson(res, 409, {
+          ok: false,
+          message: this.blockReason(options, req) ?? "CoBun is already processing a request.",
+        });
+      options.publishDraft?.();
+      if (options.loop?.isDraft?.() || options.loop?.getSessionId?.() !== sessionId)
+        throw Error("Could not open the requested conversation.");
+    }
+    const admission = store.claim(id, fingerprint, () => draft || admit());
     if (admission.kind === "conflict") {
       return sendJson(res, 409, {
         ok: false,
@@ -243,6 +258,7 @@ export class WebUiTurns {
       cancelRequested: false,
     };
     this.activeTurn = turn;
+    if (draft) this.draftAccepted?.();
     this.activityChanged?.();
     this.events.broadcast({
       kind: "turn_started",

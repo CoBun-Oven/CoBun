@@ -32,6 +32,30 @@ describe("SessionManager audit persistence", () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
+  it("defers all storage until the first turn while retaining one composer identity", () => {
+    const manager = new SessionManager(tempDir, ".cobun/sessions", true);
+    const store = manager.getSessionStore();
+    const { id } = manager.startDraft("ollama", "initial");
+    expect(manager.startDraft("ollama", "initial").id).toBe(id);
+    manager.setRuntime("ollama", "selected");
+    manager.logEvent("test", {});
+    manager.saveHistory([]);
+    expect(manager.getActiveSession()).toBeUndefined();
+    expect(store.listSessions()).toHaveLength(0);
+    expect(existsSync(join(tempDir, ".cobun", "sessions", id))).toBe(false);
+    manager.publishDraft();
+    manager.publishDraft();
+    expect(store.listSessions()).toMatchObject([{ id, model: "selected" }]);
+    expect(store.ownership.ownsSession(id)).toBe(true);
+    const next = manager.startDraft("ollama", "other");
+    expect(store.ownership.ownsSession(id)).toBe(false);
+    expect(manager.resumeSession(id)?.id).toBe(id);
+    expect(manager.isDraft()).toBe(false);
+    manager.publishDraft();
+    expect(store.getSession(next.id)).toBeUndefined();
+    manager.releaseOwnership();
+  });
+
   it("persists the chat goal and title across resume", () => {
     const manager = new SessionManager(tempDir);
     const session = manager.startNewSession("deepseek", "deepseek-flash");

@@ -2,6 +2,19 @@ import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { createConversationDrafts } from "./WebUiClientDrafts.js";
 
 describe("conversation drafts", () => {
+  it("recovers an unsent project across worker changes without mixing existing conversations", () => {
+    const drafts = createConversationDrafts(() => {
+      throw Error("Unavailable");
+    });
+    drafts.activate("/project", "worker1", "", true);
+    drafts.save("new conversation");
+    expect(drafts.activate("/project", "existing", "")).toBe("");
+    drafts.save("existing conversation");
+    expect(drafts.activate("/other", "worker2", "", true)).toBe("");
+    expect(drafts.activate("/project", "worker3", "", true)).toBe("new conversation");
+    expect(drafts.activate("/project", "existing", "")).toBe("existing conversation");
+  });
+
   it("keeps drafts scoped to their workspace and chat", () => {
     const items = new Map<string, string>();
     const drafts = createConversationDrafts(() => ({

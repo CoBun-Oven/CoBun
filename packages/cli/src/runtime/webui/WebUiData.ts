@@ -1,5 +1,6 @@
 import { workbenchLayout } from "./WorkbenchFiles.js";
 import { createHash } from "node:crypto";
+import { sidebarPinKey, sidebarPinOwner } from "../../workspace-protocol/SidebarOrder.js";
 import { readSidebarOrder, orderedRows } from "../SidebarOrder.js";
 import { readUiLayoutState } from "../UiLayoutState.js";
 import { ProviderProfileStore } from "@cobun-oven/config";
@@ -177,7 +178,9 @@ export function collectWebUiStatus(
   const relevantFiles = safeCall(() => loop?.getRelevantFiles?.()) || [];
   const historyMessages = countWebUiMessages(loop);
   const sessionId = safeCall(() => loop?.getSessionId?.()) || "";
-  const latest = !activeTurn && new TurnReceiptStore(cwd, config.session.path, sessionId).lookup();
+  const draft = !!loop?.isDraft?.();
+  const latest = !draft && !activeTurn
+    && new TurnReceiptStore(cwd, config.session.path, sessionId).lookup();
   const observed = latest && latest.status === "running";
   if (observed) {
     activeTurn = {
@@ -254,7 +257,7 @@ export function collectWebUiStatus(
     .filter(entry => entry?.path !== defaultTaskPath);
   const project = projectSnapshot(cwd, rawProjects);
   const maintenance = options.workspaceMode === "task" && !!options.maintainRuntime
-    && !!sessionId && !activeTurn && !project.projectArchivedAt;
+    && !draft && !!sessionId && !activeTurn && !project.projectArchivedAt;
   const normalizedSessions = normalizeSessions(
     sessions,
     sessionId,
@@ -318,6 +321,21 @@ export function collectWebUiStatus(
     const ids = order.get(scope)?.filter(id => visible.has(id));
     if (ids?.length) sidebarOrder.push([scope, ids]);
   };
+  const pinScope = sidebarScope === "chat" ? "chat-pins" : "pins";
+  const pinOrder = order.get(pinScope);
+  const visiblePins = new Set<string>();
+  const collectPins = (scope: string, rows: { id: string }[]) => {
+    for (const row of rows) visiblePins.add(sidebarPinKey(scope, row.id));
+  };
+  collectPins(sidebarScope, recentSessions.filter(row => row.pinned));
+  if (standalone) collectPins("standalone", standalone.filter(row => row.pinned && !row.archived));
+  collectPins("projects", project.projects.filter(row => row.pinnedAt && !row.archivedAt));
+  // Keep projects with saved chat pins in the scan even outside the recent preview window.
+  const pinnedScopes = new Set<string>();
+  for (const key of pinOrder ?? []) {
+    const owner = sidebarPinOwner(key);
+    if (owner) pinnedScopes.add(owner);
+  }
   includeOrder("projects", project.projects);
   includeOrder(sidebarScope, recentSessions);
   if (standalone) includeOrder("standalone", standalone);
@@ -326,7 +344,7 @@ export function collectWebUiStatus(
   const projectsWithArchives = project.projects.map((item) => {
     let archivedChats: Array<{ id: string; title: string; updatedAt: string }> = [];
     let recentChats: Array<{ id: string; title: string; pinned: boolean }> = [];
-    let pinnedChats: Array<{ id: string; title: string }> = [];
+    let pinnedChats: Array<{ id: string; title: string; updatedAt: string }> = [];
     if (item.archivedAt && item.id === project.workspaceProjectId) {
       archivedChats = archivedSessions.map(({ id, title, updatedAt }) => ({
         id,
@@ -334,7 +352,10 @@ export function collectWebUiStatus(
         updatedAt,
       }));
     } else if (item.available && item.id !== project.workspaceProjectId) {
-      const priority = Boolean(item.archivedAt || item.pinnedAt || expanded.get(item.id));
+      const priority = Boolean(
+        item.archivedAt || item.pinnedAt || expanded.get(item.id)
+          || pinnedScopes.has("project:" + item.id),
+      );
       if (!priority && scannedActiveProjects >= 24) return item;
       if (!priority) scannedActiveProjects += 1;
       const rawPath = rawPathById.get(item.id);
@@ -363,20 +384,15 @@ export function collectWebUiStatus(
               allNormalized.filter(entry => !entry.archived),
               order.get(scope),
             );
-            recentChats = activeOnly.filter(entry => item.pinnedAt || !entry.pinned)
+            recentChats = activeOnly.filter(entry => !entry.pinned)
               .slice(0, 12).map(({ id, title, pinned }) => ({ id, title, pinned }));
-            if (!item.pinnedAt) {
-              pinnedChats = activeOnly.filter((entry) => entry.pinned).slice(0, 12).map((
-                { id, title },
-              ) => ({
-                id,
-                title,
-              }));
-            }
+            pinnedChats = activeOnly.filter(entry => entry.pinned)
+              .map(({ id, title, updatedAt }) => ({ id, title, updatedAt }));
           }
         }
       }
     }
+    collectPins("project:" + item.id, pinnedChats);
     includeOrder("project:" + item.id, [...recentChats, ...pinnedChats]);
     return {
       ...item,
@@ -385,6 +401,8 @@ export function collectWebUiStatus(
       ...(pinnedChats.length > 0 ? { pinnedChats } : {}),
     };
   });
+  const savedPins = pinOrder?.filter(key => visiblePins.has(key));
+  if (savedPins?.length) sidebarOrder.push([pinScope, savedPins]);
   const taskStatus: WebUiTaskStatus = activeTurn?.cancelRequested
     ? "cancelling"
     : approval
@@ -568,6 +586,7 @@ export function collectWebUiStatus(
     },
     session: {
       activeId: sessionId,
+      draft,
       goal: safeCall(() => loop?.getGoal?.()) || "",
       count: Array.isArray(sessions) ? sessions.length : 0,
       recent: recentSessions,

@@ -24,7 +24,7 @@ export const WEB_UI_CLIENT_NAVIGATION_SCRIPT = String
       : [];
     const active = sessions.find((session) => session.active);
     const activeTitle = state.status?.projectArchivedAt ? byId('archivedWorkspace').querySelector('h2').textContent : active && active.title || copy.untitledTask;
-    byId('workspaceName').textContent = activeTitle;
+    byId('workspaceName').textContent = sessionData?.draft && !state.status?.projectArchivedAt ? '' : activeTitle;
     const query = state.sessionQuery.trim().toLocaleLowerCase();
     const matchingSessions = query
       ? sessions.filter((session) => [session.title, session.model]
@@ -33,52 +33,86 @@ export const WEB_UI_CLIENT_NAVIGATION_SCRIPT = String
       : sessions;
     const running = session => state.status?.backgroundSessions?.includes(session.id);
     const sessionMeta = session => running(session) ? copy.running : relativeSessionTime(session.updatedAt);
-    const renderList = (container, items, standalone = false) => reconcileNavigation(
-      container, items, session => session.id,
-      session => [scope, session.title, session.model, Boolean(session.active), Boolean(session.pinned), sessionMeta(session)],
-      session => {
-        const isActive = Boolean(session.active);
-        const isPinned = Boolean(session.pinned);
-        const row = document.createElement('div');
-        row.className = 'session-row'
-          + (isPinned ? ' is-pinned' : '')
-          + (isActive ? ' is-active' : '');
-        row.dataset.orderScope = standalone ? 'standalone' : scope;
-        row.dataset.orderId = session.id;
-        const button = createSessionButton(session, standalone, session.title || copy.untitledTask,
-          copy.recentSession, sessionMeta(session));
-        row.append(button);
-        if (running(session)) row.dataset.background = 'true';
-        if (standalone || running(session)) return row;
-        const actions = document.createElement('span');
-        actions.className = 'session-actions';
-        const menuTrigger = document.createElement('button');
-        menuTrigger.type = 'button';
-        menuTrigger.className = 'session-action session-menu-trigger';
-        menuTrigger.dataset.sessionMenu = 'active';
-        menuTrigger.dataset.sessionId = session.id;
-        menuTrigger.dataset.sessionActive = isActive ? 'true' : 'false';
-        menuTrigger.dataset.sessionPinned = isPinned ? 'true' : 'false';
-        menuTrigger.setAttribute('aria-haspopup', 'menu');
-        menuTrigger.setAttribute('aria-expanded', 'false');
-        const moreLabel = language === 'en' ? 'More actions' : '更多操作';
-        menuTrigger.setAttribute('aria-label', moreLabel);
-        menuTrigger.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18" cy="12" r="1.35"/></svg>';
-        actions.append(menuTrigger);
-        pinnedSidebar.attachChatPin(actions, session, isPinned, false, copy);
+    const sessionSignature = session => [scope, state.status?.projectArchivedAt, session.title, session.model, Boolean(session.active), Boolean(session.pinned), sessionMeta(session)];
+    const sessionRow = (session, standalone) => {
+      const isActive = Boolean(session.active);
+      const isPinned = Boolean(session.pinned);
+      const row = document.createElement('div');
+      row.className = 'session-row'
+        + (isPinned ? ' is-pinned' : '')
+        + (isActive ? ' is-active' : '');
+      row.dataset.orderScope = standalone ? 'standalone' : scope;
+      row.dataset.orderId = session.id;
+      const button = createSessionButton(session, standalone, session.title || copy.untitledTask,
+        copy.recentSession, sessionMeta(session));
+      row.append(button);
+      if (running(session)) row.dataset.background = 'true';
+      if (running(session) || (standalone && !isPinned)) return row;
+      const actions = document.createElement('span');
+      actions.className = 'session-actions';
+      if (standalone) {
+        pinnedSidebar.attachChatPin(actions, session, copy, state.status.standaloneChats.id);
         row.append(actions);
         return row;
       }
+      const menuTrigger = document.createElement('button');
+      menuTrigger.type = 'button';
+      menuTrigger.className = 'session-action session-menu-trigger';
+      menuTrigger.dataset.sessionMenu = 'active';
+      menuTrigger.dataset.sessionId = session.id;
+      menuTrigger.dataset.sessionActive = isActive ? 'true' : 'false';
+      menuTrigger.dataset.sessionPinned = isPinned ? 'true' : 'false';
+      menuTrigger.setAttribute('aria-haspopup', 'menu');
+      menuTrigger.setAttribute('aria-expanded', 'false');
+      const moreLabel = language === 'en' ? 'More actions' : '更多操作';
+      menuTrigger.setAttribute('aria-label', moreLabel);
+      menuTrigger.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18" cy="12" r="1.35"/></svg>';
+      actions.append(menuTrigger);
+      if (!state.status?.projectArchivedAt) pinnedSidebar.attachChatPin(actions, session, copy);
+      row.append(actions);
+      return row;
+    };
+    const renderList = (container, items, standalone = false) => reconcileNavigation(
+      container, items, session => session.id, sessionSignature, session => sessionRow(session, standalone)
     );
-    const hoistPinned = document.body.dataset.mode !== 'chat' && document.body.dataset.chatOnly !== 'true' && !query && !state.status?.projectArchivedAt && !pinnedSidebar.isCurrentPinned();
+    const hoistPinned = !state.status?.projectArchivedAt;
     const pinnedVisible = hoistPinned ? matchingSessions.filter((session) => session.pinned) : [];
     const regular = hoistPinned ? matchingSessions.filter(session => !session.pinned) : matchingSessions;
     if (!query && active) state.sessionLimit = Math.max(state.sessionLimit, regular.indexOf(active) + 1);
     const regularVisible = regular.slice(0, state.sessionLimit);
-    if (pinnedSidebar.chatHost()) renderList(pinnedSidebar.chatHost(), pinnedVisible, false);
-    pinnedSidebar.syncCurrentChats(pinnedVisible.length);
     renderList(elements.recentSessions, regularVisible, false);
-    const standalone = sidebarOrder.arrange('standalone', state.status?.standaloneChats?.recent || []);
+    const allStandalone = sidebarOrder.arrange('standalone', state.status?.standaloneChats?.recent || []);
+    const standalone = allStandalone.filter(session => !session.pinned);
+    const pinnedStandalone = allStandalone.filter(session => session.pinned);
+    const pins = pinnedSidebar.items();
+    const standaloneName = stageCopy('Standalone chats', '独立对话', '獨立對話');
+    const appendPin = (session, standalone) => {
+      const owner = standalone ? 'standalone' : scope;
+      const source = owner === 'chat' ? 'Chat' : owner === 'standalone' ? standaloneName : workspaceName(state.status.workspace);
+      pins.push({
+        id: pinnedSidebar.pinKey(owner, session.id),
+        signature: ['session', source, standalone, ...sessionSignature(session)],
+        render: () => {
+          const row = sessionRow(session, standalone);
+          const button = row.querySelector('.recent-session');
+          button.dataset.pinSource = source;
+          button.dataset.pinUpdated = session.updatedAt || '';
+          return row;
+        },
+      });
+    };
+    for (const session of pinnedVisible) appendPin(session, false);
+    for (const session of pinnedStandalone) appendPin(session, true);
+    const pinList = byId('pinnedSectionBody');
+    reconcileNavigation(pinList, sidebarOrder.arrange(pinnedSidebar.pinScope(), pins), item => item.id, item => item.signature, item => {
+      const row = item.render();
+      row.dataset.pinKey = item.id;
+      return row;
+    });
+    for (const button of pinList.querySelectorAll('[data-pin-updated]')) {
+      button.dataset.pinTime = button.dataset.pinUpdated ? relativeSessionTime(button.dataset.pinUpdated) : '';
+    }
+    pinnedSidebar.syncVisibility(pins.length);
     byId('standaloneSection').hidden = !standalone.length;
     renderList(elements.standaloneSessions, standalone.slice(0, state.standaloneLimit), true);
     byId('standaloneShowMore').hidden = standalone.length <= state.standaloneLimit;
@@ -92,8 +126,12 @@ export const WEB_UI_CLIENT_NAVIGATION_SCRIPT = String
     });
     elements.sessionSearchField.hidden = sessions.length < 12 && !query;
     elements.sessionShowMore.hidden = regularVisible.length >= regular.length;
-    elements.recentEmpty.textContent = query ? copy.noMatchingChats : copy.noRecentTasks;
-    elements.recentEmpty.hidden = regularVisible.length > 0;
+    elements.recentEmpty.textContent = query ? copy.noMatchingChats :
+      pinnedVisible.length ? byId('pinnedSection').dataset.allPinned : copy.noRecentTasks;
+    const emptyProject = scope?.startsWith('project:') === true && !state.status?.projectArchivedAt &&
+      !query && sessions.length === 0;
+    elements.projectChatBody.classList.toggle('is-empty-project', emptyProject);
+    elements.recentEmpty.hidden = emptyProject || regularVisible.length > 0;
     syncScrollAffordance(elements.projectChatBody);
   }
 
@@ -124,7 +162,7 @@ export const WEB_UI_CLIENT_NAVIGATION_SCRIPT = String
       ...recentProjects.filter(p => p.id !== activeId).map(p => ({name: p.name || workspaceName(p.path), path: p.path})),
     ]);
     reconcileNavigation(elements.projectList, recentProjects, project => project.id === activeId ? '@active' : project.id || project.path,
-      project => project.id === activeId ? ['@active'] : [project.name, project.path, hints.get(project.path), pinnedSidebar.previewSignature(project.recentChats)],
+      project => project.id === activeId ? ['@active'] : [project.name, project.path, hints.get(project.path), Boolean(project.pinnedChats?.length), pinnedSidebar.previewSignature(project.recentChats)],
       project => project.id === activeId ? section : pinnedSidebar.projectGroup(project, hints.get(project.path)));
     elements.recentProjectsShell.hidden = elements.projectList.childElementCount === 0;
     syncScrollAffordance(elements.projectList);

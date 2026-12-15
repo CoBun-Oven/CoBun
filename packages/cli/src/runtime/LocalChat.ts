@@ -89,6 +89,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
 
   const store = new SessionStore(cwd, config.session.path);
   store.ownership.reclaimDeletedSessions();
+  let draft = false;
   function createConversation() {
     const choice = newConversationModel(config);
     if (choice) {
@@ -96,14 +97,25 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       config.models.default = choice.model;
       needsModel = false;
     }
-    return store.createSession(config.provider.default, config.models.default);
+    draft = true;
+    return store.prepareDraft(config.provider.default, config.models.default);
   }
   const initialId = handoff.sessionId ?? state.lastSessionId;
   const active = !handoff.fresh && initialId ? store.getSession(initialId) : undefined;
   if (handoff.sessionId && (!active || active.archivedAt)) throw Error("Conversation unavailable.");
   let session = active && !active.archivedAt ? active : createConversation();
   let tokenCache: { key: string; tokens: number } | undefined;
-  const getHistory = () => store.getHistory(session.id);
+  const getHistory = () => draft ? [] : store.getHistory(session.id);
+  function publishDraft() {
+    if (!draft) return;
+    if (needsModel) throw Error("Enter a model ID in this provider's settings.");
+    session = store.publishDraft({
+      ...session,
+      provider: config.provider.default,
+      model: config.models.default,
+    });
+    draft = false;
+  }
   const currentUsage = () => store.getSession(session.id);
   let controller: AbortController | undefined;
   const chatUserId = `cobun-chat-${createHash("sha256").update(cwd).digest("hex").slice(0, 24)}`;
@@ -114,7 +126,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     conversationSelection.record(patch, update => writeLocalRuntimeState(cwd, update));
   }
   function select(id: string) {
-    const candidate = store.getSession(id);
+    const candidate = draft && id === session.id ? session : store.getSession(id);
     if (!candidate || candidate.archivedAt) return false;
     const choice = availableConversationModel(config, {
       provider: candidate.provider,
@@ -139,13 +151,22 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         }
         : {}),
     });
+    if (candidate !== session) draft = false;
     session = candidate;
     return true;
+  }
+  function selectDraft(provider?: string, model?: string) {
+    if (draft) return session.id;
+    session = provider && model ? store.prepareDraft(provider, model) : createConversation();
+    draft = true;
+    select(session.id);
+    return session.id;
   }
   select(session.id);
 
   const sessions = {
     getSessionId: () => session.id,
+    isDraft: () => draft,
     getSessions: () => store.listSessions(),
     getHistory,
   };
@@ -154,11 +175,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     ...sessions,
     sessionManager: { getSessionStore: () => store },
     resumeSession: select,
-    startNewSession(provider, model) {
-      const next = store.createSession(provider, model);
-      select(next.id);
-      return next.id;
-    },
+    startNewSession: selectDraft,
     setSessionArchived: (id, archived) => Boolean(store.updateMetadata(
       id,
       archived
@@ -242,7 +259,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         tokenCache = { key, tokens: status.estimatedHistoryTokens };
         return status;
       },
-      readTranscript: indices => store.getTranscript(session.id, indices),
+      readTranscript: indices => draft ? [] : store.getTranscript(session.id, indices),
       getModelOverride: () => needsModel ? undefined : config.models.default,
       getTotalInputTokens: () => currentUsage()?.totalInputTokens ?? 0,
       getTotalOutputTokens: () => currentUsage()?.totalOutputTokens ?? 0,
@@ -253,10 +270,12 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       },
       getTotalCacheReadTokens: () => currentUsage()?.totalCacheReadTokens ?? 0,
     },
+    publishDraft,
     async submitPrompt(text, attachments = [], turnId = randomUUID()) {
       if (needsModel)
         return { ok: false, message: "Enter a model ID in this provider's settings." };
       if (controller) return { ok: false, message: "A turn is already running." };
+      publishDraft();
       const sessionId = session.id;
       let toolRuntime: ReturnType<typeof createLocalChatRequests>["toolRuntime"] | undefined;
       store.ownership.claimSession(sessionId);
@@ -437,7 +456,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     async updateSession(action) {
       if (controller) return { ok: false, message: "Wait for the active reply to finish." };
       if (action.action === "new") {
-        select(createConversation().id);
+        selectDraft();
         return { ok: true };
       }
       if (action.action === "fork") {
@@ -483,7 +502,8 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       }
       if (id === session.id && (action.action === "delete" || action.action === "archive")) {
         const next = store.listSessions().find(item => !item.archivedAt);
-        select((next ?? createConversation()).id);
+        if (next) select(next.id);
+        else selectDraft();
       }
       return { ok: true };
     },
@@ -528,7 +548,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         ...(Object.keys(search).length ? { chatSearch: search } : {}),
       }));
       if (changeModel) {
-        store.updateMetadata(session.id, { provider, model });
+        if (!draft) store.updateMetadata(session.id, { provider, model });
         config.provider.default = provider;
         config.models.default = model;
         needsModel = false;
@@ -555,7 +575,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         lastModel: model,
         lastModelManual: false,
       }));
-      store.updateMetadata(session.id, { provider: providerId, model });
+      if (!draft) store.updateMetadata(session.id, { provider: providerId, model });
       needsModel = false;
       config.provider.default = providerId;
       config.models.default = model;

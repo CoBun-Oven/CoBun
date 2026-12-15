@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { publishSessionDirectory } from "./SessionPublication.js";
@@ -37,6 +38,45 @@ export class SessionCatalog {
   ) {}
   public createSession(provider: string, model: string, claimOwnership = false): Session {
     return this.createWithHistory(provider, model, claimOwnership);
+  }
+
+  /** Allocate an identity without creating a directory or publishing a sidebar entry.
+   * Concurrent drafts cannot rely on the short name generator or hold a writer lock while idle.
+   */
+  public prepareDraft(provider: string, model: string): Session {
+    const suffix = randomBytes(16).toString("hex").replace(
+      /[0-9]/g,
+      n => String.fromCharCode(103 + Number(n)),
+    );
+    return this.metadata("sess_draft-" + suffix + "-001", { provider, model });
+  }
+
+  private metadata(
+    id: string,
+    creation: { provider: string; model: string },
+    fork?: Pick<Session, "title" | "goal" | "forkedFrom">,
+  ): Session {
+    const now = new Date().toISOString();
+    return SessionSchema.parse({
+      id,
+      cwd: this.storage.cwd,
+      title: fork?.title ?? "New CoBun Session",
+      goal: fork?.goal,
+      forkedFrom: fork?.forkedFrom,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+      ...creation,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalCostEstimate: 0,
+      costEstimateKnown: true,
+    });
+  }
+
+  /** Publish under the identity already bound to the composer and event stream. */
+  public publishDraft(draft: Session, claimOwnership: boolean): Session {
+    return this.createWithHistory(draft.provider, draft.model, claimOwnership, undefined, draft.id);
   }
 
   /** Copy a committed history and its provenance, including an optional inclusive cutoff. */
@@ -88,6 +128,7 @@ export class SessionCatalog {
     model: string,
     claimOwnership: boolean,
     fork?: Pick<Session, "title" | "goal" | "forkedFrom"> & { history: StoredHistoryMessage[] },
+    draftId?: string,
   ): Session {
     const creation = SessionCreationInputSchema.parse({ provider, model });
     const root = this.storage.root();
@@ -97,27 +138,13 @@ export class SessionCatalog {
       this.storage.ownership,
       claimOwnership,
       (id, directory) => {
-        const now = new Date().toISOString();
-        const created = SessionSchema.parse({
-          id,
-          cwd: this.storage.cwd,
-          title: fork?.title ?? "New CoBun Session",
-          goal: fork?.goal,
-          forkedFrom: fork?.forkedFrom,
-          status: "active",
-          createdAt: now,
-          updatedAt: now,
-          ...creation,
-          totalInputTokens: 0,
-          totalOutputTokens: 0,
-          totalCostEstimate: 0,
-          costEstimateKnown: true,
-        });
+        const created = this.metadata(id, creation, fork);
         if (fork?.history.length)
           writeSessionSnapshot(join(directory, "history.json"), fork.history, StoredHistorySchema);
         writeSessionSnapshot(join(directory, "session.json"), created, SessionSchema);
         return created;
       },
+      draftId,
     );
     syncParentDirectory(join(root, session.id));
     return session;

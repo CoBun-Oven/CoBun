@@ -310,7 +310,7 @@ export const ProjectActionSchema = z.discriminatedUnion("action", [
   }).strict(),
   z
     .object({
-      action: z.enum(["restore-chat", "unpin-chat", "delete-chat"]),
+      action: z.enum(["restore-chat", "pin-chat", "unpin-chat", "delete-chat"]),
       projectId: z
         .string()
         .trim()

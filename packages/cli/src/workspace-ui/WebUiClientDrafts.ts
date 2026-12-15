@@ -1,7 +1,7 @@
 type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /** Keep unsent text with its workspace and chat, including when Safari storage is unavailable. */
-export function createConversationDrafts(storage: () => DraftStorage) {
+export function createConversationDrafts(storage: () => DraftStorage, changed?: () => void) {
   const prefix = "cobun.webui.draft.";
   const fallback = new Map<string, string>();
   let active: string | null = null;
@@ -27,6 +27,7 @@ export function createConversationDrafts(storage: () => DraftStorage) {
     } catch {
       fallback.set(scope, value);
     }
+    if (active && (scope === active || scope === active + ".pasted")) changed?.();
   }
 
   return {
@@ -45,8 +46,9 @@ export function createConversationDrafts(storage: () => DraftStorage) {
       write(scope, recovered);
       return active === scope ? recovered : undefined;
     },
-    activate(workspace: string, session: string, input: string): string | undefined {
-      const next = key(workspace, session);
+    activate(workspace: string, session: string, input: string, draft = false): string | undefined {
+      // A new worker has its own turn identity. Unsent work belongs to the project.
+      const next = key(workspace, draft ? "" : session);
       if (active === next) return;
       const first = active === null;
       active = next;
@@ -60,14 +62,58 @@ export function createConversationDrafts(storage: () => DraftStorage) {
 
 /** Bind draft ownership only after the authenticated status identifies a workspace and chat. */
 export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
-  .raw`  const drafts = (${createConversationDrafts.toString()})(() => localStorage);
+  .raw`  let changingComposer = false;
+  let draftTimer, pendingDraft, writingDraft;
+  const drafts = (${createConversationDrafts.toString()})(() => localStorage, () => {
+    if (changingComposer || !state.status?.composerDraft || state.submitting || state.busy) return;
+    pendingDraft = { scope: state.status.workspaceScope, key: drafts.active };
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(flushComposerDraft, 160);
+  });
+  async function flushComposerDraft() {
+    clearTimeout(draftTimer);
+    if (writingDraft) await writingDraft;
+    const pending = pendingDraft;
+    pendingDraft = undefined;
+    if (!pending || pending.scope !== state.status?.workspaceScope ||
+      pending.key !== drafts.active || !state.status?.composerDraft) return;
+    const json = { text: drafts.read(pending.key), snippets: readPastedSnippets(pending.key) };
+    writingDraft = api('saveDraft', { json }).catch(() => {
+      if (pending.scope === state.status?.workspaceScope && !state.busy)
+        showToast(stageCopy('Draft saved in this window only', '草稿仅保存在当前窗口', '草稿僅儲存在目前視窗'), 'warning');
+    }).finally(() => { writingDraft = undefined; });
+    await writingDraft;
+  }
+  window.addEventListener('pagehide', () => void flushComposerDraft());
   let draftRevision = 0;
-  function activateComposerDraft(workspace, session) {
+  function activateComposerDraft(workspace, session, draft, saved) {
+    changingComposer = true;
+    try {
+      bindComposerDraft(workspace, session, draft, saved);
+    } finally {
+      changingComposer = false;
+    }
+  }
+  function bindComposerDraft(workspace, session, draft, saved) {
     const previousScope = drafts.active;
-    const value = drafts.activate(workspace, session, elements.prompt.value);
+    const blank = drafts.key(workspace, '');
+    if (saved && previousScope !== blank) {
+      drafts.write(blank, saved.text);
+      drafts.write(blank + '.pasted', saved.snippets.length ? JSON.stringify(saved.snippets) : '');
+    }
+    const published = !draft && state.status?.session?.draft &&
+      state.status.workspace === workspace && state.status.session.activeId === session;
+    if (published) {
+      const next = drafts.key(workspace, session);
+      drafts.write(next, elements.prompt.value);
+      drafts.write(previousScope, '');
+      writePastedSnippets(next, state.pastedSnippets);
+      drafts.write(previousScope + '.pasted', '');
+    }
+    const value = drafts.activate(workspace, session, elements.prompt.value, draft);
     if (value !== undefined) {
       elements.prompt.dataset.cobunDraftTarget = String(++draftRevision);
-      switchAttachmentDraft(previousScope, drafts.active);
+      switchAttachmentDraft(previousScope, drafts.active, published, saved?.images);
       closePastePreview();
       writePastedSnippets(drafts.active, previousScope === null
         ? [...readPastedSnippets(drafts.active), ...state.pastedSnippets]

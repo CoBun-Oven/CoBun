@@ -29,7 +29,10 @@ describe("project and chat archive", () => {
       for (const chat of [one, two]) store.updateSession({ ...chat, archivedAt: chat.createdAt });
       const registry = new ProjectRegistry(join(home, "registry"));
       const coordinator = new RunCoordinator();
-      const change = (action: "restore-chat" | "delete-chat", sessionId: string) =>
+      const change = (
+        action: "restore-chat" | "delete-chat" | "pin-chat" | "unpin-chat",
+        sessionId: string,
+      ) =>
         handleWebUiProjectAction(
           { action, projectId: STANDALONE_TASKS_ID, sessionId },
           coordinator,
@@ -58,8 +61,13 @@ describe("project and chat archive", () => {
           { cwd },
         );
       expect((await rename()).ok).toBe(false);
+      expect((await change("pin-chat", one.id)).ok).toBe(false);
       expect((await change("restore-chat", one.id)).ok).toBe(true);
       expect((await rename()).ok).toBe(true);
+      expect((await change("pin-chat", one.id)).ok).toBe(true);
+      expect(status().standaloneChats?.recent[0].pinned).toBe(true);
+      expect((await change("unpin-chat", one.id)).ok).toBe(true);
+      expect(status().standaloneChats?.recent[0].pinned).toBe(false);
       expect(status().standaloneChats?.recent[0].title).toBe("New title");
       expect((await change("delete-chat", one.id)).ok).toBe(false);
       expect((await change("delete-chat", two.id)).ok).toBe(true);
@@ -193,7 +201,7 @@ describe("project and chat archive", () => {
     }
   });
 
-  it("pins and unpins projects (with recent chat previews) and unpins cross-project chats", async () => {
+  it("pins and unpins projects (with recent chat previews) and cross-project chats", async () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-project-pin-"));
     try {
       const currentCwd = join(root, "current");
@@ -243,7 +251,11 @@ describe("project and chat archive", () => {
       expect(unpinned?.recentChats?.map(c => c.id)).toEqual(
         [chat.id],
       );
-      store.updateSession({ ...chat, pinnedAt: new Date().toISOString() });
+      const pin = { action: "pin-chat", projectId: other.id, sessionId: chat.id } as const;
+      expect((await handleWebUiProjectAction(pin, coordinator, registry, { cwd: otherCwd })).ok)
+        .toBe(false);
+      expect((await handleWebUiProjectAction(pin, coordinator, registry, { cwd: currentCwd })).ok)
+        .toBe(true);
       const withPinnedChat = readStatus().projects.find((p) => p.id === other.id) as
         | { pinnedAt?: string; pinnedChats?: Array<{ id: string }> }
         | undefined;

@@ -1,3 +1,4 @@
+import { sidebarPinKey } from "../../workspace-protocol/SidebarOrder.js";
 import { resolveProviderName } from "../../workspace-protocol/ProviderAuth.js";
 import { describe, expect, it, mockTools as vi } from "../../../../../scripts/testing/support.mjs";
 import { bindWorkspacePanels } from "./WorkspacePanels.js";
@@ -28,6 +29,7 @@ describe("workspace panel bindings", () => {
       {
         archive,
         sidebar,
+        pinKey: sidebarPinKey,
         provider,
         modelEditor: vi.fn<Factories["modelEditor"]>(),
         resolveProviderName,

@@ -86,7 +86,20 @@ function createAttachmentController(runtime: AttachmentRuntime) {
     } catch { /* The active document still owns the upload handles. */ }
   }
 
-  function switchAttachmentDraft(previous: string | null, next: string): void {
+  function switchAttachmentDraft(
+    previous: string | null,
+    next: string,
+    published = false,
+    saved?: Omit<BrowserAttachment, "previewUrl">[],
+  ): void {
+    if (previous && published) {
+      try {
+        sessionStorage.removeItem(previous + ".uploads");
+      } catch { /* Keep the live handles when storage is disabled. */ }
+      scopes.set(state.attachments, next);
+      persistReferences(state.attachments);
+      return;
+    }
     if (previous && (state.attachments.length || uploads.get(state.attachments))) {
       inactive.set(previous, state.attachments);
     }
@@ -94,6 +107,15 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       ?? (previous === null && (state.attachments.length || uploads.get(state.attachments))
         ? state.attachments
         : restoreReferences(next));
+    if (saved) {
+      const current = state.attachments;
+      state.attachments = saved.map(file =>
+        current.find(item => item.id === file.id)
+          ?? { ...file, previewUrl: "" }
+      );
+      for (const item of current)
+        if (!state.attachments.includes(item)) URL.revokeObjectURL(item.previewUrl);
+    }
     scopes.set(state.attachments, next);
     inactive.delete(next);
     renderAttachments();
@@ -180,7 +202,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       return;
     }
     uploads.set(group, (uploads.get(group) ?? 0) + 1);
-    syncAttachmentButton();
+    updateSendButtonState();
     try {
       const result = (await api("uploadAttachment", {
         query: { name: file.name || "image" },
@@ -209,7 +231,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       );
     } finally {
       uploads.set(group, (uploads.get(group) ?? 1) - 1);
-      syncAttachmentButton();
+      updateSendButtonState();
       elements.attachmentInput.value = "";
     }
   }
@@ -270,10 +292,10 @@ function createAttachmentController(runtime: AttachmentRuntime) {
   }
 
   return {
+    uploadingImages: () => Boolean(uploads.get(state.attachments)),
+    // Navigation only disposes the active group. Other workspaces own their uploads.
     hasAttachmentDrafts: () =>
-      [state.attachments, ...inactive.values()].some(group =>
-        group.length > 0 || Boolean(uploads.get(group))
-      ),
+      state.attachments.length > 0 || Boolean(uploads.get(state.attachments)),
     syncAttachmentButton,
     switchAttachmentDraft,
     discardAttachmentDraft,
@@ -287,5 +309,5 @@ function createAttachmentController(runtime: AttachmentRuntime) {
 
 /** Image upload, paste, drag-and-drop, preview, and removal behavior. */
 export const WEB_UI_CLIENT_ATTACHMENTS_SCRIPT =
-  `  const { hasAttachmentDrafts, syncAttachmentButton, switchAttachmentDraft, discardAttachmentDraft, renderAttachments, uploadAttachment, addAttachmentFiles, removeAttachment, consumeAttachments } = `
+  `  const { uploadingImages, hasAttachmentDrafts, syncAttachmentButton, switchAttachmentDraft, discardAttachmentDraft, renderAttachments, uploadAttachment, addAttachmentFiles, removeAttachment, consumeAttachments } = `
   + `(${createAttachmentController.toString()})({ copy, elements, state, api, showToast, updateSendButtonState });\n\n`;
