@@ -47,6 +47,13 @@ export class WebUiEventStream {
 
   private state: "idle" | "started" | "stopped" = "idle";
   private readonly eventBridge = (event: CoBunEventEnvelope): void => {
+    if (this.isolatedChat) {
+      const current = this.getActiveTurn();
+      if (
+        !current || event.context?.sessionId !== current.sessionId
+        || event.context.runId !== current.id
+      ) return;
+    }
     this.refreshScope();
     const payload = sanitizeWebEventPayload(event.type, event.payload);
     if (payload === undefined) return;
@@ -134,6 +141,7 @@ export class WebUiEventStream {
     getActiveTurn: () => WebUiTurnContext | undefined,
     private readonly getSessionId?: () => string | undefined,
     private readonly getWorkspace?: () => string | undefined,
+    private readonly isolatedChat = false,
   ) {
     this.getActiveTurn = getActiveTurn;
   }
@@ -199,6 +207,11 @@ export class WebUiEventStream {
       eventBus.off("*", this.eventBridge);
     }
     this.state = "stopped";
+    this.disconnectClients();
+  }
+
+  /** Detach old windows on navigation while preserving the live reply and replay buffer. */
+  public disconnectClients() {
     for (const client of [...this.clients.keys()]) {
       this.removeClient(client, false);
       try {

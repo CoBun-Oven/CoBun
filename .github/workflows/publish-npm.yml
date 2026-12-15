@@ -30,6 +30,8 @@ concurrency:
 
 jobs:
   publish-npm:
+    # Desktop previews stay on GitHub. npm publication remains available by explicit dispatch.
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.release.tag_name, '-preview.')
     name: Verify, pack, and publish @cobun-oven/cobun to npm
     permissions:
       contents: read

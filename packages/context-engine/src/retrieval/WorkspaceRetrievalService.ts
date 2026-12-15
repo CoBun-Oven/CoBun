@@ -1,3 +1,4 @@
+import type { ChangeImpact } from "../indexing/ChangeImpact.js";
 import type { IndexWorkOptions } from "../indexing/IndexPolicy.js";
 import {
   indexWorkspaceScope,
@@ -5,7 +6,7 @@ import {
   currentIndexDirectory,
 } from "@cobun-oven/shared";
 import { withIndexDirectory } from "../cachePaths.js";
-import { startSharedIndexTask, type SharedIndexTask } from "../indexing/SharedIndexTask.js";
+import { startSharedIndexTask, type SharedIndexTask } from "../search/SharedIndexTask.js";
 import { resolve } from "path";
 import {
   loadWorkspaceSnapshot,
@@ -30,11 +31,13 @@ export const MAX_CACHED_WORKSPACE_SERVICES = 8;
 
 interface RetrievalIndex {
   index(options?: SymbolIndexOptions): Promise<IndexRunResult | void>;
+  impactFor?(snapshot: string): ChangeImpact | undefined;
   getRepoMapText(maxTokens: number, snapshot?: string): Promise<string>;
 }
 
 export interface PreparedWorkspaceRetrieval {
   readonly symbolSnapshot?: string;
+  readonly impact?: ChangeImpact;
   isCurrentCheckout(): boolean;
   /** False when a workspace mutation has invalidated these results. */
   isCurrentEvidence(): boolean;
@@ -205,6 +208,7 @@ export class WorkspaceRetrievalService {
           isCurrentEvidence,
           isCurrentCheckout: () => this.isCurrentCheckout(scope),
           symbolSnapshot,
+          impact: symbolSnapshot ? this.index.impactFor?.(symbolSnapshot) : undefined,
           repoMap,
           generation,
           refreshing: indexStatus.refreshing,

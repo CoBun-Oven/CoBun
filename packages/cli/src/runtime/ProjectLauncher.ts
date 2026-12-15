@@ -1,6 +1,12 @@
+import type { Navigate } from "./desktop/WorkspaceChannel.js";
 import type { CoBunLanguage } from "@cobun-oven/config";
 import { REQUEST_CONVERSATION, type ConversationTransfer } from "./ProjectConversation.js";
-import { defaultTaskDirectory, STANDALONE_TASKS_ID, standaloneTaskStore } from "./ChatWorkspace.js";
+import {
+  chatDirectory,
+  defaultTaskDirectory,
+  STANDALONE_TASKS_ID,
+  standaloneTaskStore,
+} from "./ChatWorkspace.js";
 import { ProjectRegistry, SessionStore } from "@cobun-oven/session";
 import type { RunCoordinator } from "./RunCoordinator.js";
 import { selectCoBunProjectFolder } from "./ProjectFolderPicker.js";
@@ -25,6 +31,7 @@ export interface ProjectLaunchOptions {
   restartMode?: "chat" | "task";
   language?: CoBunLanguage;
   transfer?: ConversationTransfer;
+  navigate?: Navigate;
 }
 
 export const PROJECT_WEB_UI_READY_MESSAGE = "cobun-webui-ready";
@@ -52,36 +59,10 @@ export async function launchCoBunProject(
   request: Extract<WebUiProjectAction, { action: "open" | "create" }>,
   options: ProjectLaunchOptions = {},
 ): Promise<ProjectLaunchResult> {
-  if (!isAbsolute(request.path)) {
-    throw new ProjectLaunchError(
-      "absolute_path_required",
-      "Enter an absolute project folder path.",
-    );
-  }
-  const requestedPath = resolve(request.path);
-  rejectFilesystemRoot(requestedPath);
+  const projectPath = resolveProjectDirectory(request);
   const entryPoint = options.entryPoint || process.argv[1];
-  if (!entryPoint) {
-    throw new ProjectLaunchError(
-      "entrypoint_unavailable",
-      "CoBun CLI entry point is unavailable.",
-    );
-  }
-  const defaultTask = requestedPath === defaultTaskDirectory();
-  if (request.action === "create") {
-    if (defaultTask) {
-      mkdirSync(dirname(requestedPath), { recursive: true, mode: 0o700 });
-    }
-    ensureProjectDirectory(requestedPath);
-  } else {
-    requireProjectDirectory(requestedPath);
-  }
-
-  const projectPath = realpathSync.native(requestedPath);
-  rejectFilesystemRoot(projectPath);
-  if (defaultTask && projectPath !== requestedPath) {
-    throw new ProjectLaunchError("create_failed", "The default task directory must not be a link.");
-  }
+  if (!entryPoint)
+    throw new ProjectLaunchError("entrypoint_unavailable", "CoBun CLI entry point is unavailable.");
   const launch = options.launch || spawn;
   let child: ReturnType<typeof spawn>;
   try {
@@ -100,6 +81,7 @@ export async function launchCoBunProject(
           ...(options.executable && process.platform === "win32"
             ? { PATH: dirname(options.executable) + ";" + (process.env.PATH ?? "") }
             : {}),
+          COBUN_HANDOFF_SESSION: request.sessionId,
           COBUN_HANDOFF_LANGUAGE: options.language,
           COBUN_HANDOFF_INTENT: options.transfer ? "move" : request.newSession ? "new" : undefined,
         },
@@ -155,13 +137,18 @@ export async function launchCoBunProject(
         }
         const url = parseReadyUrl(message);
         if (!url || settled) return;
-        try {
-          options.onReady?.();
-          finish({ path: projectPath, url });
-        } catch {
-          child.kill();
-          finish(undefined, new Error("Could not activate the new workspace."));
-        }
+        const activate = (error?: Error | null) => {
+          if (settled) return;
+          try {
+            if (error) throw error;
+            options.onReady?.();
+            finish({ path: projectPath, url });
+          } catch {
+            child.kill();
+            finish(undefined, new Error("Could not activate the new workspace."));
+          }
+        };
+        activate();
       };
       const onError = (error: Error) =>
         finish(
@@ -467,6 +454,7 @@ async function deleteRegisteredProjectChat(
 }
 
 export interface WebUiProjectActionContext {
+  navigate?: Navigate;
   language?: CoBunLanguage;
   cwd?: string;
   sessionRootPath?: string;
@@ -570,9 +558,13 @@ export function webUiProjectHandler(
     loop: WebUiProjectLoopBridge;
     tui: { loadHistory(history: never): void; syncFromLoop(loop: never): void };
   },
-): (action: WebUiProjectAction) => Promise<WebUiProjectActionResult> {
-  return (action) =>
+): (
+  action: WebUiProjectAction,
+  navigate?: Navigate,
+) => Promise<WebUiProjectActionResult> {
+  return (action, navigate) =>
     handleWebUiProjectAction(action, coordinator, undefined, {
+      navigate,
       cwd: runtime.cwd,
       language: runtime.config.language,
       sessionRootPath: runtime.config.session.path,
@@ -606,7 +598,10 @@ export async function handleWebUiProjectAction(
     };
   }
   const release = coordinator.acquire("web");
-  if (!release)
+  // Managed navigation leaves the running loop attached to its own session.
+  const isolated = (action.action === "open" || action.action === "create") && !action.move
+    && context?.navigate && coordinator.isActive("web");
+  if (!release && !isolated)
     return {
       ok: false,
       message: "Wait for the active task before switching projects.",
@@ -667,22 +662,22 @@ export async function handleWebUiProjectAction(
         : registry.archive(action.projectId);
       return ok ? { ok } : { ok, message: "Project is no longer registered." };
     }
-    if (action.action === "open" && action.sessionId && action.path === defaultTaskDirectory()) {
-      const target = standaloneTaskStore(context?.sessionRootPath)?.getSession(action.sessionId);
-      if (!target || target.archivedAt || !sameProjectPath(target.cwd, action.path))
+    if (action.sessionId) {
+      const standalone = action.path === defaultTaskDirectory();
+      const allowed = standalone || sameProjectPath(action.path, chatDirectory())
+        || (context?.cwd && sameProjectPath(action.path, context.cwd))
+        || registry.list({ includeArchived: false }).some(entry =>
+          entry.available && sameProjectPath(entry.path, action.path)
+        );
+      const store = !allowed ? undefined : standalone
+        ? standaloneTaskStore(context?.sessionRootPath)
+        : new SessionStore(action.path, context?.sessionRootPath);
+      const target = store?.getSession(action.sessionId);
+      if (
+        action.action !== "open" || !target || target.archivedAt
+        || !sameProjectPath(target.cwd, action.path)
+      )
         return { ok: false, message: "This conversation is unavailable." };
-      writeLocalRuntimeState(action.path, { lastSessionId: target.id });
-    } else if (action.action === "open" && action.sessionId) {
-      const registered = registry
-        .list({ includeArchived: false })
-        .find((entry) => entry.available && sameProjectPath(entry.path, action.path));
-      if (registered) {
-        const target = new SessionStore(registered.path, context?.sessionRootPath)
-          .getSession(action.sessionId);
-        if (target && !target.archivedAt) {
-          writeLocalRuntimeState(registered.path, { lastSessionId: target.id });
-        }
-      }
     }
     if (action.move) {
       const loop = context?.loop;
@@ -707,10 +702,11 @@ export async function handleWebUiProjectAction(
         if (store.getAgentInputQueue(sessionId)?.items.length)
           return { ok: false, message: "Finish queued messages before moving the conversation." };
         store.recoverStreamingReply(sessionId);
-        const launched = await launchCoBunProject(
+        const launched = await openDestination(
           { action: standalone ? "create" : "open", path: destination },
           {
             language: context.language,
+            navigate: context.navigate,
             transfer: { session, history: store.getHistory(sessionId), draft },
           },
         );
@@ -727,17 +723,16 @@ export async function handleWebUiProjectAction(
           },
         );
         if (!archived.ok) return archived;
-        return { ok: true, url: launched.url };
+        return launched;
       } finally {
         unlock();
       }
     }
-    const launched = await launchCoBunProject(action, { language: context?.language });
-    return {
-      ok: true,
-      message: `Opening CoBun project: ${launched.path}`,
-      url: launched.url,
-    };
+    const launched = await openDestination(action, {
+      language: context?.language,
+      navigate: context?.navigate,
+    });
+    return launched;
   } catch (error: unknown) {
     return {
       ok: false,
@@ -749,6 +744,54 @@ export async function handleWebUiProjectAction(
         : "CoBun could not open the selected project.",
     };
   } finally {
-    release();
+    release?.();
   }
+}
+
+/** Validate and canonicalize destinations before either local routing or an independent launch. */
+export function resolveProjectDirectory(
+  request: Pick<Extract<WebUiProjectAction, { action: "open" | "create" }>, "action" | "path">,
+) {
+  if (!isAbsolute(request.path)) {
+    throw new ProjectLaunchError(
+      "absolute_path_required",
+      "Enter an absolute project folder path.",
+    );
+  }
+  const requestedPath = resolve(request.path);
+  rejectFilesystemRoot(requestedPath);
+  const defaultTask = requestedPath === defaultTaskDirectory();
+  if (request.action === "create") {
+    if (defaultTask) {
+      mkdirSync(dirname(requestedPath), { recursive: true, mode: 0o700 });
+    }
+    ensureProjectDirectory(requestedPath);
+  } else {
+    requireProjectDirectory(requestedPath);
+  }
+
+  const projectPath = realpathSync.native(requestedPath);
+  rejectFilesystemRoot(projectPath);
+  if (defaultTask && projectPath !== requestedPath) {
+    throw new ProjectLaunchError("create_failed", "The default task directory must not be a link.");
+  }
+  return projectPath;
+}
+
+async function openDestination(
+  request: Extract<WebUiProjectAction, { action: "open" | "create" }>,
+  options: ProjectLaunchOptions,
+): Promise<WebUiProjectActionResult> {
+  if (!options.navigate) {
+    const launched = await launchCoBunProject(request, options);
+    return { ok: true, url: launched.url, message: `Opening CoBun project: ${launched.path}` };
+  }
+  await options.navigate({
+    path: resolveProjectDirectory(request),
+    sessionId: request.sessionId,
+    fresh: !!request.newSession,
+    language: options.language ?? "en",
+    transfer: options.transfer,
+  });
+  return { ok: true, inPlace: true };
 }

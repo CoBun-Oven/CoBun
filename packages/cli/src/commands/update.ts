@@ -3,6 +3,7 @@ import picocolors from "picocolors";
 import { z } from "zod";
 import { redactSecrets } from "@cobun-oven/shared";
 import {
+  defaultUpdateChannel,
   UpdateChannelSchema,
   UpdateManager,
   type PreparedCliUpdate,
@@ -16,7 +17,7 @@ const UpdateCommandOptionsSchema = z
     check: z.boolean().prefault(false),
     yes: z.boolean().prefault(false),
     json: z.boolean().prefault(false),
-    channel: UpdateChannelSchema.prefault("stable"),
+    channel: UpdateChannelSchema.optional(),
   })
   .strict();
 
@@ -51,7 +52,8 @@ export async function runUpdate(
   rawOptions: UpdateCommandOptions,
   dependencies: UpdateCommandDependencies = {},
 ): Promise<UpdateCommandResult> {
-  const options = UpdateCommandOptionsSchema.parse(rawOptions);
+  const input = UpdateCommandOptionsSchema.parse(rawOptions);
+  const options = { ...input, channel: input.channel ?? defaultUpdateChannel(currentVersion) };
   const manager = dependencies.manager ?? new UpdateManager();
   const write = dependencies.write ?? ((text: string) => console.log(text));
   const check = await withMirrorHint(() => manager.check(currentVersion, options.channel));

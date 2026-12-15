@@ -47,7 +47,7 @@ export class ReadCycleGuard {
   public observe(signature: string, content?: string) {
     const batch = this.batch;
     if (!batch) return;
-    if (content === undefined || content.includes("[truncated for context budget]"))
+    if (content === undefined || incomplete(content))
       return this.reset();
     batch.fingerprints.push(
       createHash("sha256").update(signature).update("\0").update(content).digest("hex"),
@@ -112,10 +112,34 @@ export function recentReadPaths(history: readonly CoBunMessage[], cwd: string): 
   return [...paths];
 }
 
+// Match equivalent page requests without widening scope across queries, files or versions.
+function evidenceKey(call: CoBunToolCall) {
+  let args = call.arguments;
+  if (call.name === "read_file" && args.length <= 16384) {
+    try {
+      const input = ReadFileInputSchema.safeParse(JSON.parse(args)).data;
+      if (input)
+        args = JSON.stringify([input.path, input.query, input.startLine ?? 1, input.endLine]);
+    } catch {
+      // Preserve the raw signature of legacy receipts.
+    }
+  }
+  return call.name + "\0" + args;
+}
+
+function incomplete(content: string) {
+  return content.includes("[truncated for context budget]")
+    || content.includes("[truncated by read_file]");
+}
+
 /** Keep the first complete observation in the prompt prefix. Never edit the
  * transcript or substitute a result before a fresh tool execution.
  */
-export function projectAgentHistory(history: CoBunMessage[], memory?: string): CoBunMessage[] {
+export function projectAgentHistory(
+  history: CoBunMessage[],
+  memory?: string,
+  attemptsLeft?: number,
+): CoBunMessage[] {
   const messages = projectInterruptedReplies(
     withProjectMemory(history, memory, memory ? latestTaskRoot(history) : undefined),
   );
@@ -145,29 +169,69 @@ export function projectAgentHistory(history: CoBunMessage[], memory?: string): C
       continue;
     }
     let content: CoBunMessage["content"] | undefined;
+    let reused = 0;
     for (const [i, block] of message.content.entries()) {
       if (block.type !== "tool_result") continue;
       const result = block.toolResult;
-      const key = calls[i].name + "\0" + calls[i].arguments;
+      const key = evidenceKey(calls[i]);
       const prior = seen.get(key);
       const body = result.content;
-      if (body.includes("[truncated for context budget]")) {
+      if (incomplete(body)) {
         seen.delete(key);
         continue;
       }
       if (!prior || (body !== prior && !body.startsWith(prior + "\n\n[Loop guard] "))) {
-        if (body.length >= 1024) seen.set(key, body);
-        else seen.delete(key);
+        seen.set(key, body);
         continue;
       }
+      reused++;
+      if (prior.length < 1024 && result.name !== "read_file") continue;
       content ??= message.content.slice();
       content[i] = {
         ...block,
         toolResult: {
           ...result,
-          content:
-            "[Fresh read returned the same output as the earlier call with these arguments. Use that result.]"
+          content: (prior.length < 1024
+            ? prior
+              + "\n\n[Fresh read unchanged. Use these contents now. Re-read only on conflict or evidence of a change.]"
+            : "[Fresh read returned the same output as the earlier call with these arguments. Use that result.]")
             + body.slice(prior.length),
+        },
+      };
+    }
+    // Only the current request sees this reminder. Never mutate the saved receipt or prompt prefix.
+    const last = message.content.length - 1;
+    let tail = (content ?? message.content)[last];
+    if (
+      index === messages.length - 1 && reused === calls.length && tail.type === "tool_result"
+      && (calls.length > 1 || tail.toolResult.name !== "read_file")
+    ) {
+      content ??= message.content.slice();
+      tail = content[last] = {
+        ...tail,
+        toolResult: {
+          ...tail.toolResult,
+          content: tail.toolResult.content
+            + "\n\n[No new evidence from this batch. Reuse the recorded results. Take the next step or target a specific missing fact.]",
+        },
+      };
+    }
+    if (
+      index === messages.length - 1 && attemptsLeft !== undefined && attemptsLeft >= 0
+      && attemptsLeft <= 7
+      && tail.type === "tool_result" && tail.toolResult.name === "read_file"
+      && !incomplete(tail.toolResult.content)
+    ) {
+      const guidance = attemptsLeft === 0
+        ? "Last reply before pause. Report actual progress and anything still unverified."
+        : (attemptsLeft + 1)
+          + " model replies left including this one. If ready, proceed directly to the requested action. Read only missing or changed evidence. Respect stop points and reserve one reply to report the outcome.";
+      content ??= message.content.slice();
+      content[last] = {
+        ...tail,
+        toolResult: {
+          ...tail.toolResult,
+          content: tail.toolResult.content + "\n\n[Run budget: " + guidance + "]",
         },
       };
     }

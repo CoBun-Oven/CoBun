@@ -5,6 +5,17 @@ export function rankProjectFiles(
   files: Readonly<Record<string, { imports?: readonly string[] }>>,
   packageMap: Record<string, string>,
 ): string[] {
+  const resolvedEdges = resolveProjectImports(files, packageMap);
+  const allFiles = [...resolvedEdges.keys()];
+  const pageRanks = computePageRank(allFiles, resolvedEdges);
+  return allFiles.sort((a, b) => (pageRanks[b] || 0) - (pageRanks[a] || 0));
+}
+
+/** Share the same file resolution rules for landmarks and change impact. */
+export function resolveProjectImports(
+  files: Readonly<Record<string, { imports?: readonly string[] }>>,
+  packageMap: Record<string, string>,
+) {
   const allFiles = new Set(Object.keys(files));
   const resolvedEdges = new Map<string, Set<string>>();
   for (const [filePath, fileData] of Object.entries(files)) {
@@ -24,13 +35,7 @@ export function rankProjectFiles(
     resolvedEdges.set(filePath, edges);
   }
 
-  const pageRanks = computePageRank([...allFiles], resolvedEdges);
-
-  return [...allFiles].sort((a, b) => {
-    const scoreA = pageRanks[a] || 0;
-    const scoreB = pageRanks[b] || 0;
-    return scoreB - scoreA;
-  });
+  return resolvedEdges;
 }
 
 function resolveImportPath(
@@ -118,6 +123,9 @@ function getImportCandidates(
   const bases = Array.from(new Set([targetPath, withoutRuntimeExtension]));
   const candidates = bases.flatMap((base) => [
     base,
+    ...(base === withoutRuntimeExtension && /\.[mc]js$/i.test(targetPath)
+      ? [targetPath.slice(0, -2) + "ts"]
+      : []),
     `${base}.ts`,
     `${base}.tsx`,
     `${base}.js`,

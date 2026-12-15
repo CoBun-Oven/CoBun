@@ -244,6 +244,10 @@ export async function runAgentToolBatch(
         admitExecution,
         testCommand,
       });
+      if (execution.kind === "rejected") {
+        rejectInvalidToolCall(tc, execution.reason, declaredRisk, toolStartedAt);
+        continue;
+      }
       if (execution.kind === "interrupted") {
         const outcome = await host.resolveInterruption("serial");
         if (outcome) return outcome;

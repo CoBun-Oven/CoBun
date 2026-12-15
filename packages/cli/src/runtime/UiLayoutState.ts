@@ -1,9 +1,14 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { readBoundedRegularFile, replacePrivateFileAtomically } from "@cobun-oven/shared";
+import {
+  withLocalStateWrite,
+  retryLocalStateWrite,
+  readBoundedRegularFile,
+  replacePrivateFileAtomically,
+} from "@cobun-oven/shared";
 
-const UI_LAYOUT_MAX_BYTES = 8_192;
+const UI_LAYOUT_MAX_BYTES = 24_576;
 const HANDOFF_FRESHNESS_MS = 15_000;
 
 export const UiWorkbenchTabSchema = z.enum([
@@ -17,6 +22,9 @@ export const UiLayoutPatchFieldsSchema = z.object({
   sidebarWidth: z.number().int().min(196).max(320).optional(),
   previewWidth: z.number().min(20).max(80).optional(),
   sidebarCollapsed: z.boolean().optional(),
+  projectExpansion: z.array(z.tuple([z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), z.boolean()])).max(
+    200,
+  ).optional(),
   projectExpanded: z.boolean().optional(),
   workbenchTab: UiWorkbenchTabSchema.nullable().optional(),
 }).strict();
@@ -49,18 +57,20 @@ export function writeUiLayoutState(
   patch: Partial<UiLayoutState>,
   root?: string,
 ): UiLayoutState {
-  const current = readUiLayoutState(root);
-  const next = UiLayoutStateSchema.parse({
-    ...current,
-    ...Object.fromEntries(
-      Object.entries(patch).filter(([, value]) => value !== undefined),
-    ),
+  return withLocalStateWrite(homedir(), () => {
+    const current = readUiLayoutState(root);
+    const next = UiLayoutStateSchema.parse({
+      ...current,
+      ...Object.fromEntries(
+        Object.entries(patch).filter(([, value]) => value !== undefined),
+      ),
+    });
+    replacePrivateFileAtomically(
+      layoutFilePath(root),
+      `${JSON.stringify(next, null, 2)}\n`,
+    );
+    return next;
   });
-  replacePrivateFileAtomically(
-    layoutFilePath(root),
-    `${JSON.stringify(next, null, 2)}\n`,
-  );
-  return next;
 }
 
 /** Return whether an ephemeral project-switch layout handoff is recent enough to apply on boot. */
@@ -74,12 +84,15 @@ export function isFreshUiLayoutHandoff(
 }
 
 /** Persist a layout update or project-switch handoff snapshot safely without throwing on I/O errors. */
-export function persistUiLayoutPatch(patch: UiLayoutPatchFields, markHandoff = false): void {
+export async function persistUiLayoutPatch(
+  patch: UiLayoutPatchFields,
+  markHandoff = false,
+): Promise<void> {
   try {
-    writeUiLayoutState({
-      ...patch,
+    await retryLocalStateWrite(() => writeUiLayoutState({
+      ...UiLayoutPatchFieldsSchema.strip().parse(patch),
       ...(markHandoff ? { handoffAt: new Date().toISOString() } : {}),
-    });
+    }));
   } catch {
     // Layout persistence must never block workspace operations.
   }

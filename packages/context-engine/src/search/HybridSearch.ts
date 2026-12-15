@@ -26,6 +26,21 @@ export class HybridSearch {
   private revision = 0;
   private persistedRevision = 0;
   private referenceSource?: ReferenceSource;
+  private readers?: AbortController;
+  private writes = 0;
+
+  /** A search may only fuse candidates from one complete in-memory generation. */
+  private async mutate(write: () => Promise<void>) {
+    this.writes++;
+    this.readers?.abort();
+    this.readers = undefined;
+    this.referenceSource = undefined;
+    try {
+      await write();
+    } finally {
+      this.writes--;
+    }
+  }
 
   constructor(private cwd: string, embeddingModel?: string, embeddingSpace?: string) {
     this.vectorStore = new JSVectorStore(cwd, embeddingModel, embeddingSpace);
@@ -53,7 +68,7 @@ export class HybridSearch {
 
   /** Use the lexical text already loaded with this generation for reference evidence. */
   public getIndexedReferenceSource(): ReferenceSource | undefined {
-    if (!this.vectorStore.hasValidCache()) return undefined;
+    if (this.writes || !this.vectorStore.hasValidCache()) return undefined;
     this.referenceSource ??= createIndexedReferenceSource(this.vectorStore.getDocuments());
     return this.referenceSource;
   }
@@ -62,31 +77,30 @@ export class HybridSearch {
    * Clear all indexed documents.
    */
   public async clear(): Promise<void> {
-    this.referenceSource = undefined;
-    await settleCacheWrites([this.vectorStore.clear(), this.bm25Store.clear()]);
+    await this.mutate(() => settleCacheWrites([this.vectorStore.clear(), this.bm25Store.clear()]));
   }
 
   /**
    * Add documents to both vector and BM25 stores.
    */
   public async addDocuments(docs: Document[]): Promise<void> {
-    this.referenceSource = undefined;
     const persist = this.batchDepth === 0;
-    await this.vectorStore.addDocuments(docs, persist);
-    await this.bm25Store.addDocuments(docs, persist);
-    if (!persist) this.revision++;
+    await this.mutate(async () => {
+      await this.vectorStore.addDocuments(docs, persist);
+      await this.bm25Store.addDocuments(docs, persist);
+      if (!persist) this.revision++;
+    });
   }
 
   /**
    * Incremental clean: delete old indices for a file path.
    */
   public async deleteByFilePath(filePath: string): Promise<void> {
-    this.referenceSource = undefined;
     const persist = this.batchDepth === 0;
-    await settleCacheWrites([
+    await this.mutate(() => settleCacheWrites([
       this.vectorStore.deleteByFilePath(filePath, persist),
       this.bm25Store.deleteByFilePath(filePath, persist),
-    ]);
+    ]));
     if (!persist) this.revision++;
   }
 
@@ -133,77 +147,63 @@ export class HybridSearch {
       return [];
     }
 
-    // Load stores just in case
     await this.load();
-
-    // 1. Get lexical (BM25) search candidates
-    const bm25Candidates = await this.bm25Store.search(query, candidateLimit);
-
-    // 2. Get semantic (Vector) search candidates
-    let vectorCandidates: Array<Document & { score: number }> = [];
-    if (this.vectorStore.hasEmbeddingsFor(options?.embeddingSpace)) {
-      try {
-        const vectors = await embedQuery(embedFn, query, signal);
-        if (vectors.length > 0) {
-          vectorCandidates = await this.vectorStore.search(vectors[0], candidateLimit);
-        }
-      } catch {
-        // A failing embedding endpoint must not hide lexical matches.
-      }
-    }
-
     signal?.throwIfAborted();
-
-    // 3. Perform Reciprocal Rank Fusion (RRF)
-    // Document ID -> Document (we fetch document details from vector store or cached docs)
-    const docMap = new Map<string, Document>();
-
-    // Rank maps
-    const vectorRanks = new Map<string, number>();
-    const bm25Ranks = new Map<string, number>();
-
-    vectorCandidates.forEach((cand, index) => {
-      vectorRanks.set(cand.id, index + 1); // 1-based index
-      docMap.set(cand.id, cand);
-    });
-
-    bm25Candidates.forEach((cand, index) => {
-      bm25Ranks.set(cand.id, index + 1); // 1-based index
-      if (docMap.has(cand.id)) return;
-      const doc = this.vectorStore.getDocument(cand.id);
-      if (doc) docMap.set(cand.id, doc);
-    });
-
-    const rrfK = 60; // Standard RRF parameter
-    const hybridScores = new Map<string, number>();
-
-    // Calculate RRF Score for all touched documents
-    for (const docId of docMap.keys()) {
-      const vRank = vectorRanks.get(docId);
-      const bRank = bm25Ranks.get(docId);
-
-      const vScore = vRank ? 1 / (rrfK + vRank) : 0;
-      const bScore = bRank ? 1 / (rrfK + bRank) : 0;
-
-      hybridScores.set(docId, vScore + bScore);
+    if (this.writes) return [];
+    const generation = (this.readers ??= new AbortController()).signal;
+    const running = signal ? AbortSignal.any([generation, signal]) : generation;
+    const queryLifetime = new AbortController();
+    const work = AbortSignal.any([running, queryLifetime.signal]);
+    try {
+      // Start the network deadline before the lexical scan. A semantic failure is optional.
+      const semantic = this.vectorStore.hasEmbeddingsFor(options?.embeddingSpace)
+        ? this.semanticSearch(query, embedFn, candidateLimit, work).catch(() => [])
+        : [];
+      const [vectors, lexical] = await Promise.all([
+        semantic,
+        this.bm25Store.search(query, candidateLimit, work),
+      ]);
+      work.throwIfAborted();
+      return this.fuse(vectors, lexical, limit);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (generation.aborted) return [];
+      throw error;
+    } finally {
+      queryLifetime.abort();
     }
+  }
 
-    // Sort by hybrid score descending
-    const sortedIds = Array.from(hybridScores.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limit);
+  private async semanticSearch(
+    query: string,
+    embed: QueryEmbedding,
+    limit: number,
+    signal: AbortSignal,
+  ) {
+    const [vector] = await embedQuery(embed, query, signal);
+    return vector ? this.vectorStore.search(vector, limit, signal) : [];
+  }
 
-    // Build final results
-    return sortedIds.map(([docId, rrfScore]) => {
-      const doc = docMap.get(docId)!;
-      // We strip the vector from the returned results to reduce size
-      const cleanDoc = { ...doc };
-      delete cleanDoc.vector;
-      return {
-        ...cleanDoc,
-        hybridScore: rrfScore,
-      };
-    });
+  /** Reciprocal rank fusion. Vector-first insertion keeps the original tie order. */
+  private fuse(
+    vectors: readonly { id: string }[],
+    lexical: readonly { id: string }[],
+    limit: number,
+  ) {
+    const scores = new Map<string, number>();
+    for (const list of [vectors, lexical]) {
+      list.forEach(({ id }, index) => {
+        scores.set(id, (scores.get(id) ?? 0) + 1 / (60 + index + 1));
+      });
+    }
+    const results: SearchResult[] = [];
+    for (const [id, hybridScore] of [...scores].sort((a, b) => b[1] - a[1])) {
+      const doc = this.vectorStore.getDocument(id);
+      if (!doc) continue;
+      results.push({ id, text: doc.text, metadata: doc.metadata, hybridScore });
+      if (results.length === limit) break;
+    }
+    return results;
   }
 }
 

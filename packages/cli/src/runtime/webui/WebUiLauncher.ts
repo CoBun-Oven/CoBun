@@ -1,3 +1,4 @@
+import { connectTaskWorker } from "../desktop/TaskWorker.js";
 import { movedFrom } from "../ProjectConversation.js";
 import { refreshCatalog } from "../RefreshCatalog.js";
 import { createHash } from "node:crypto";
@@ -109,6 +110,7 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
   const openDefault = runtime.openDefaultBrowser ?? openAuthenticatedWebUi;
   const isConnected = runtime.connected ?? Boolean(process.connected);
 
+  const worker = connectTaskWorker(runtime.onProjectHandoff);
   try {
     const savedState = runtime.getLocalState();
     const savedPort = savedState.webUiPort;
@@ -129,6 +131,7 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
           onProjectHandoff: runtime.onProjectHandoff,
           switchWorkspaceMode,
         });
+        chatOptions.returnTaskPath = runtime.cwd;
         chatOptions.config.language = taskOptions.config.language;
         updateOptions(chatOptions);
         return { ok: true };
@@ -152,12 +155,15 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
       exportTrace: (includeHistory) => runtime.loop.exportSessionTrace(includeHistory),
       onProjectHandoff: runtime.onProjectHandoff,
       openProject: runtime.openProjectHandler,
-      switchWorkspaceMode,
+      switchWorkspaceMode: worker ? undefined : switchWorkspaceMode,
+      channel: worker?.channel,
       invalidateSkills: () => runtime.loop.invalidateSkillsCache(),
     };
 
-    const handle: WebUiHandle = await startServer(taskOptions);
-    if (handle.port >= 1024) {
+    const handle: WebUiHandle = worker
+      ? await worker.start(taskOptions)
+      : await startServer(taskOptions);
+    if (!worker && handle.port >= 1024) {
       const used = new Set(savedState.webUiPorts ?? []);
       if (savedPort) used.add(savedPort);
       const preferred = port !== undefined || !savedPort ? handle.port : savedPort;
@@ -167,7 +173,8 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
       }
     }
 
-    if (runtime.sendIpc && isConnected) {
+    if (worker) worker.ready(movedFrom(runtime.loop));
+    else if (runtime.sendIpc && isConnected) {
       try {
         runtime.sendIpc({
           type: runtime.readyMessageType,
@@ -215,6 +222,7 @@ export async function launchWorkspaceWebUi(runtime: WebUiLauncherRuntime): Promi
       );
     }
   } catch (error: unknown) {
+    if (worker) throw error;
     const message = error instanceof Error ? error.message : String(error);
     runtime.printOutput(
       isZh

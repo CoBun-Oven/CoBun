@@ -126,7 +126,10 @@ export function bindSessionRename(
     cancelOpen();
     const button = row?.querySelector<HTMLButtonElement>(".recent-session");
     const id = button?.dataset.sessionId || button?.dataset.projectSessionId;
-    if (!row || !button || !id || row.dataset.editing || button.disabled || !available()) return;
+    if (
+      !row || row.dataset.background || !button || !id || row.dataset.editing || button.disabled
+      || !available()
+    ) return;
     const initial = button.dataset.sidebarTip || "";
     const input = document.createElement("input");
     input.className = "session-rename-input";
@@ -174,7 +177,10 @@ export function bindSessionRename(
       || touch
     ) return;
     const button = event.target.closest<HTMLButtonElement>(".recent-session");
-    if (!button || button.disabled || button.closest(".is-archived")) return;
+    if (
+      !button || button.disabled || button.closest(".is-archived, [data-background]")
+      || !available()
+    ) return;
     cancelOpen();
     if (event.detail === 1 && button.hasAttribute("aria-current")) return;
     event.stopPropagation();

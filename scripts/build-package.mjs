@@ -32,8 +32,14 @@ const declarations = generateDtsBundle(
 );
 rmSync("dist", { recursive: true, force: true });
 await build({
-  entryPoints: [entry],
-  outfile: "dist/index.js",
+  ...(cli
+    ? {
+      entryPoints: [entry, "src/desktop.ts", "src/task-worker.ts"],
+      outdir: "dist",
+      splitting: true,
+      chunkNames: "shared-[hash]",
+    }
+    : { entryPoints: [entry], outfile: "dist/index.js" }),
   bundle: true,
   platform: "node",
   format: "esm",
@@ -63,7 +69,9 @@ if (cli || manifest.name === "@cobun-oven/core") {
   });
 }
 if (cli || manifest.name === "@cobun-oven/shared") {
-  for (const file of ["processHost.mjs", "commandGuardian.mjs", "commandLifecycle.mjs"])
+  for (
+    const file of ["processHost.mjs", "commandGuardian.mjs", "commandLifecycle.mjs", "context.wasm"]
+  )
     copyFileSync(new URL("../packages/shared/src/" + file, import.meta.url), "dist/" + file);
 }
 if (cli) {

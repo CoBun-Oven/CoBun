@@ -225,6 +225,7 @@ export interface WebUiLayoutPatch {
   sidebarWidth?: number;
   previewWidth?: number;
   sidebarCollapsed?: boolean;
+  projectExpansion?: Array<[string, boolean]>;
   projectExpanded?: boolean;
   workbenchTab?: "changes" | "verification" | "run" | "browser" | null;
 }
@@ -314,6 +315,8 @@ export interface WebUiOptions {
   port?: number;
   /** Preferred origin for fresh launches of a previously opened workspace. */
   preferredPort?: number;
+  /** Previous Task workspace when Chat shares its otherwise idle host. */
+  returnTaskPath?: string;
   /** @deprecated CoBun no longer opens a browser automatically. */
   open?: boolean;
   getProjects?: () => Array<{
@@ -355,10 +358,14 @@ export interface WebUiOptions {
   updateSession?: (
     action: WebUiSessionAction,
   ) => Promise<{ ok: boolean; message?: string }>;
+
+  conversationSelection?: import("../desktop/ConversationSelection.js").ConversationSelection;
+  channel?: import("../desktop/WorkspaceChannel.js").WorkspaceChannel;
   /** Retire the source runtime after its authenticated handoff response is sent. */
   onProjectHandoff?: () => void;
   openProject?: (
     action: WebUiProjectAction,
+    navigate?: import("../desktop/WorkspaceChannel.js").Navigate,
   ) => Promise<WebUiProjectActionResult>;
   /** Switch between general Chat and active Task workspace inside this runtime when supported. */
   switchWorkspaceMode?: (

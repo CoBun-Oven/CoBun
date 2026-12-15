@@ -166,6 +166,11 @@ export class AgentModelPolicy {
     if (outputLimitReached && this.outputLimitRetries < 2) {
       draft.interrupt(host.state.history, providerRequestId ? { providerRequestId } : {});
       this.outputLimitRetries++;
+      host.sessionManager.logEvent("model_output_limit_recovery", {
+        model: activeModel,
+        retry: this.outputLimitRetries,
+        attempt: host.state.attemptCount,
+      });
       host.state.history.push({
         id: `msg_output_limit_recovery_${Date.now()}`,
         role: "user",
@@ -176,7 +181,7 @@ export class AgentModelPolicy {
             text: [
               "CoBun recovery instruction: the previous response exceeded the model's output-token allowance before its actions could be completed.",
               "Continue the same task without repeating discovery. Emit at most four tool calls in this response, keep each write bounded, and split remaining work across later turns.",
-              "Do not stop at an outline; execute the next concrete batch now.",
+              "Reuse completed tool results. Continue only with authorized steps, respect explicit pause points, and report what remains if blocked.",
             ].join(" "),
           },
         ],

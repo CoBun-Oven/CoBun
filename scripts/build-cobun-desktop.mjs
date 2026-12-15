@@ -16,9 +16,21 @@ export function buildDesktopApp(app, runtime) {
   mkdirSync(binaries, { recursive: true });
   copyFileSync(resolve(source, "Info.plist"), info);
   copyFileSync(resolve(source, "CoBun.icns"), resolve(resources, "CoBun.icns"));
-  for (const key of ["CFBundleVersion", "CFBundleShortVersionString"]) {
-    execFileSync("/usr/libexec/PlistBuddy", ["-c", `Set :${key} ${version}`, info]);
+  const preview = /^(\d+\.\d+\.\d+)-preview\.([1-9]\d*)$/.exec(version);
+  if (preview && Number(preview[2]) > 255)
+    throw Error("Mac preview build must be between 1 and 255.");
+  const bundle = {
+    CFBundleShortVersionString: preview?.[1] ?? version,
+    CFBundleVersion: preview ? preview[1] + "b" + preview[2] : version,
+  };
+  for (const [key, value] of Object.entries(bundle)) {
+    execFileSync("/usr/libexec/PlistBuddy", ["-c", `Set :${key} ${value}`, info]);
   }
+  execFileSync("/usr/libexec/PlistBuddy", [
+    "-c",
+    `Add :CoBunSemanticVersion string ${version}`,
+    info,
+  ]);
   writeFileSync(resolve(resources, "runtime.json"), JSON.stringify(runtime));
   copyFileSync(resolve(source, "launch.mjs"), resolve(resources, "launch.mjs"));
   copyFileSync(
@@ -37,6 +49,7 @@ export function buildDesktopApp(app, runtime) {
     "-target",
     `${swiftArch}-apple-macos14.0`,
     resolve(source, "CoBun.swift"),
+    resolve(source, "WorkspaceRecovery.swift"),
     resolve(source, "DesktopUpdater.swift"),
     resolve(source, "../browser-common/BrowserNavigationTracker.swift"),
     resolve(source, "../browser-common/BrowserPageMetadata.swift"),

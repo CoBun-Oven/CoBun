@@ -14,7 +14,6 @@ import { z } from "zod";
 import { CredentialsManager } from "@cobun-oven/config";
 import { DeepSeekProvider } from "@cobun-oven/model-providers";
 
-const model = "deepseek-flash";
 const output = "reconciled.json";
 const maxRequests = 3;
 const holdoutId = "reconcile-orders-holdout";
@@ -30,7 +29,7 @@ const policies = new Map([
 ]);
 
 /** Publish and enforce the same fixture-specific paths, even for cached tool definitions. */
-export function flashSchemas(taskId) {
+export function fixtureSchemas(taskId) {
   const { outputs, reads } = policies.get(taskId);
   if (taskId === catalogId)
     return new Map([
@@ -87,19 +86,60 @@ export function completedFixtureReads(messages) {
   return completed;
 }
 
-/** Limit live trials to fixture reads, plan updates and bounded report and JSON writes. */
-export function flashProvider(taskId) {
-  const { limit, tokens, reads: inputs } = policies.get(taskId);
-  const schemas = flashSchemas(taskId);
+function flashProvider() {
   const key = new CredentialsManager().getSecret("DEEPSEEK_API_KEY");
   if (!key) throw Error("DeepSeek Flash evaluation requires DEEPSEEK_API_KEY.");
-  const provider = new DeepSeekProvider(key, "https://api.deepseek.com", {
+  return new DeepSeekProvider(key, "https://api.deepseek.com", {
     deepSeekApiFormat: "chat-completions",
     disablePreheat: true,
     maxRetries: 0,
     requestTimeoutMs: 20000,
     totalTimeoutMs: 30000,
   });
+}
+
+/** Require explicit zero pricing from the exact free listing before opening the OAuth session. */
+export function verifyMuseListing(listing) {
+  const catalog = z.object({
+    data: z.array(z.object({ id: z.string(), pricing: z.unknown() })).max(20000),
+  }).parse(listing);
+  const rows = catalog.data.filter(item => item.id === museModel);
+  const zero = z.string().regex(/^0(?:\.0+)?$/);
+  if (
+    rows.length !== 1
+    || !z.object({ prompt: zero, completion: zero }).catchall(zero).safeParse(rows[0].pricing)
+      .success
+  )
+    throw Error("The free Muse rate is unavailable. No inference request was made.");
+}
+
+export const museModel = "meta/muse-ember-1.1:free";
+
+async function museProvider() {
+  const { ProviderProfileStore } = await import("@cobun-oven/config");
+  const { createProviderFromConfig } = await import(
+    "../../packages/cli/src/runtime/ProviderFactory.ts"
+  );
+  const id = "oauth-openrouter";
+  const profile = new ProviderProfileStore().read().profiles.find(row => row.id === id)?.config;
+  if (profile?.oauth !== "openrouter" || !profile.models?.includes(museModel))
+    throw Error("Connect the OpenRouter account and refresh the Muse catalog first.");
+  const res = await fetch("https://openrouter.ai/api/v1/models", {
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw Error("OpenRouter catalog unavailable.");
+  verifyMuseListing(await res.json());
+  return createProviderFromConfig({ provider: { default: id }, providers: { [id]: profile } });
+}
+
+/** Limit live trials to fixture reads, plan updates and bounded report and JSON writes. */
+export async function fixtureProvider(taskId, model) {
+  const { limit, tokens, reads: inputs } = policies.get(taskId);
+  const schemas = fixtureSchemas(taskId);
+  if (model !== museModel && model !== "deepseek-flash")
+    throw Error("Unsupported live evaluation model.");
+  const provider = model === museModel ? await museProvider() : flashProvider();
   let requests = 0;
   return {
     id: provider.id,
@@ -107,7 +147,7 @@ export function flashProvider(taskId) {
     capabilities: provider.capabilities,
     async *chat(input) {
       if (input.model !== model || ++requests > limit)
-        throw Error("Flash evaluation request limit.");
+        throw Error("Live evaluation request limit.");
       const completed = completedFixtureReads(input.messages);
       const canWrite = inputs.every(path => completed.has(path));
       const tools = input.tools?.filter(({ name }) =>
@@ -117,13 +157,17 @@ export function flashProvider(taskId) {
       for await (const event of provider.chat({
         ...input,
         tools,
-        thinking: { enabled: false },
-        maxTokens: Math.min(input.maxTokens ?? tokens, tokens),
+        // Keep paid trial limits. The free profile uses the normal agent request budget,
+        // including reasoning tokens where supported by the selected model.
+        ...(model === museModel ? {} : {
+          thinking: { enabled: false },
+          maxTokens: Math.min(input.maxTokens ?? tokens, tokens),
+        }),
       })) {
         if (event.type === "tool_call") {
           const { name, arguments: args } = event.toolCall;
           if (!tools?.some(tool => tool.name === name))
-            throw Error("Unexpected Flash evaluation tool.");
+            throw Error("Unexpected live evaluation tool.");
           const data = schemas.get(name).parse(JSON.parse(args));
           if (
             taskId === catalogId && name === "read_file" && data.path === "catalog.json"
@@ -139,7 +183,7 @@ export function flashProvider(taskId) {
 }
 
 /** A fixed independent verifier checks the result without using a second model. */
-export function flashSuite(cwd, taskId) {
+export function orderSuite(cwd, taskId) {
   const heldOut = taskId === holdoutId;
   const events = heldOut
     ? "K7 canceled 299, A3 paid 1075, B8 paid 1075, K7 canceled 299, C2 paid 181, A3 paid 1075, M5 canceled 101"

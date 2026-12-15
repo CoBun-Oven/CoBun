@@ -1,3 +1,5 @@
+import { eventBus } from "../events/EventBus.js";
+import { tryWorkspaceWriter } from "./turn/WorkspaceWriter.js";
 import { VerificationWorkspace } from "../verification/VerificationWorkspace.js";
 import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import {
@@ -98,6 +100,62 @@ describe("AgentLoop run outcome", () => {
       maxRetries: process.platform === "win32" ? 5 : 0,
       retryDelay: 100,
     });
+  });
+
+  it("rejects a queued tool whose implementation changed while waiting for the writer", async () => {
+    const config = createConfig();
+    applyPermissionModePreset(config, "auto");
+    config.context.autoRepair = false;
+    const registry = createDefaultToolRegistry();
+    const write = registry.get("write_file")!;
+    let requested = false;
+    const loop = agentLoops.initialize(
+      cwd,
+      config,
+      {
+        id: "fixture",
+        type: "openai-compatible",
+        capabilities,
+        async *chat() {
+          if (!requested) {
+            requested = true;
+            yield {
+              type: "tool_call",
+              toolCall: {
+                id: "write",
+                name: "write_file",
+                arguments: '{"path":"original.txt","content":"approved"}',
+              },
+            };
+          } else yield { type: "text_delta", text: "Done" };
+          yield { type: "done" };
+        },
+      },
+      "write the approved draft",
+      interaction,
+      { nonInteractive: true, toolRegistry: registry },
+    );
+    const release = tryWorkspaceWriter(cwd)!;
+    let replaced = false;
+    const unsubscribe = eventBus.subscribeSession(
+      "info",
+      () => loop.getSessionId(),
+      ({ message }) => {
+        if (!message.includes("another workspace edit")) return;
+        registry.register({ ...write, execute: write.execute.bind(write) }, { replace: true });
+        replaced = true;
+        release();
+      },
+    );
+    try {
+      await loop.run();
+      expect(replaced).toBe(true);
+      expect(existsSync(join(cwd, "original.txt"))).toBe(false);
+      expect(loop.getCheckpoints()).toHaveLength(0);
+    } finally {
+      release();
+      unsubscribe();
+    }
   });
 
   it("binds a serial write and its rollback to the normalized target from admission", async () => {

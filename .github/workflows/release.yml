@@ -7,6 +7,10 @@ on:
         description: Version tag for the release artifacts
         required: true
         type: string
+      mac_preview:
+        description: Test only the current ref as an Apple Silicon preview
+        type: boolean
+        default: false
       source_ref:
         description: Candidate commit to build before creating the release tag
         required: false
@@ -20,7 +24,98 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preview-safari:
+    if: inputs.mac_preview
+    uses: ./.github/workflows/safari.yml
+    with:
+      ref: ${{ github.sha }}
+
+  preview-install:
+    if: inputs.mac_preview
+    name: Mac preview · clean install
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Build the candidate from this commit
+        run: |
+          version="$(node -p "require('./packages/cli/package.json').version")"
+          test "$RELEASE_TAG" = "cobun-v$version"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*$ ]]
+          test "$(uname -m)" = arm64
+          pnpm install --frozen-lockfile
+          pnpm build
+          node scripts/verify-cli-package.mjs
+          mkdir -p output/desktop
+          (cd packages/cli && npm pack --ignore-scripts --pack-destination ../../output/desktop --silent)
+          node scripts/build-cobun-installer.mjs "output/desktop/cobun-oven-cobun-$version.tgz"
+          (cd output/desktop && shasum -a 256 *.pkg *.tgz > SHA256SUMS.txt)
+      - name: Validate a clean installation and reinstall
+        run: |
+          test ! -e /Applications/CoBun.app
+          test ! -e /usr/local/bin/cobun
+          for attempt in 1 2; do
+            sudo installer -pkg output/desktop/*.pkg -target /
+            bash scripts/testing/installed-mac-preview.sh "${RELEASE_TAG#cobun-v}"
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: mac-preview-arm64
+          path: output/desktop/
+          if-no-files-found: error
+          retention-days: 7
+
+  preview-upgrade:
+    needs: preview-install
+    name: Mac preview · upgrade from 1.0.0
+    runs-on: macos-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify the published baseline and candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name mac-preview-arm64 --dir candidate
+          (cd candidate && shasum -a 256 -c SHA256SUMS.txt)
+          gh release download cobun-v1.0.0 --pattern 'CoBun-1.0.0-macOS-arm64-preview.pkg' -O baseline.pkg
+          echo "cfb078b65a6871c45f2659b800c459ce064a2b3652a47372a1cf3da43dc9613f  baseline.pkg" | shasum -a 256 -c -
+      - name: Install 1.0.0 and upgrade in place
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          sudo installer -pkg baseline.pkg -target /
+          test "$(/usr/local/bin/cobun --version)" = 1.0.0
+          mkdir -p "$HOME/.cobun/chats"
+          echo "preserve-$GITHUB_RUN_ID" > "$HOME/.cobun/chats/upgrade-marker"
+          sudo touch /Applications/CoBun.app/Contents/Resources/old-version-marker
+          sudo installer -pkg candidate/*.pkg -target /
+          test ! -e /Applications/CoBun.app/Contents/Resources/old-version-marker
+          test "$(cat "$HOME/.cobun/chats/upgrade-marker")" = "preserve-$GITHUB_RUN_ID"
+          bash scripts/testing/installed-mac-preview.sh "${RELEASE_TAG#cobun-v}"
+
   native-windows-helper:
+    if: ${{ !inputs.mac_preview }}
     name: Compile Windows AppContainer helper
     runs-on: windows-latest
     timeout-minutes: 15
@@ -52,6 +147,7 @@ jobs:
           Get-FileHash -LiteralPath $binary -Algorithm SHA256
 
   build-mac-browser:
+    if: ${{ !inputs.mac_preview }}
     name: Build universal CoBun Browser bundle
     runs-on: macos-15-intel
     timeout-minutes: 10
@@ -210,7 +306,7 @@ jobs:
       - name: Install the app and exercise both entry points
         run: |
           version="${RELEASE_TAG#cobun-v}"
-          pkg="CoBun-${version}-macOS-${{ matrix.arch }}-preview.pkg"
+          pkg="CoBun-${version}-macOS-${{ matrix.arch }}.pkg"
           sudo installer -pkg "output/desktop/${pkg}" -target /
           test "$(/usr/local/bin/cobun --version)" = "${version}"
           codesign --verify --deep --strict /Applications/CoBun.app
@@ -220,7 +316,7 @@ jobs:
           sudo /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 5.0.1' /Applications/CoBun.app/Contents/Info.plist
           sudo installer -pkg "output/desktop/${pkg}" -target /
           test "$(/usr/local/bin/cobun --version)" = "${version}"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' /Applications/CoBun.app/Contents/Info.plist)" = "${version}"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CoBunSemanticVersion' /Applications/CoBun.app/Contents/Info.plist)" = "${version}"
           codesign --verify --deep --strict /Applications/CoBun.app
           (cd output/desktop && shasum -a 256 "${pkg}" > "${pkg}.sha256")
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

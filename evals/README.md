@@ -27,6 +27,15 @@ must stay out of saved history. A second process
 verifies each final workspace. These replays measure execution and recovery
 behavior. They cannot estimate how often a model solves unfamiliar issues.
 
+Use `pnpm eval:projects --muse --task repair-shipping` for a live OpenRouter trial
+with the connected OAuth account. The runner requires an explicit zero price for
+`meta/muse-ember-1.1:free` in the live catalog and does not switch providers.
+Only synthetic fixtures should be used. The other supported cases are
+`reconcile-orders`, `reconcile-orders-holdout`, `update-catalog-price`,
+`repair-inventory` and `resume-order-ledger`. Each trial keeps its own report.
+Muse uses the normal agent response budget. Compare repeat runs separately from
+scripted tests and from trials with different response limits.
+
 `pnpm eval:projects --flash` opts into **paid requests**. This separate task
 asks DeepSeek Flash to reconcile duplicate and canceled orders in synthetic data.
 The only allowed edit is a bounded JSON result. The runner uses the official

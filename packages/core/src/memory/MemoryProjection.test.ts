@@ -110,3 +110,13 @@ test("small and disabled memories need no file lookup and explicit task terms ta
     /existing interface/,
   );
 });
+
+test("exact project paths disambiguate preferences with identical words", () => {
+  const memory = entries([
+    "Keep src/a/x.ts unchanged",
+    ...Array.from({ length: 24 }, (_, i) => "Allow vendor/src/a/x.ts " + i),
+  ]);
+  assert.match(projectMemoryText(memory, "review ./src/a/x.ts")!, /unchanged/);
+  assert.match(projectMemoryText(memory, "review", ["src\\a\\x.ts"])!, /unchanged/);
+  assert.doesNotMatch(projectMemoryText(memory, "review vendor/src/a/x.ts")!, /unchanged/);
+});

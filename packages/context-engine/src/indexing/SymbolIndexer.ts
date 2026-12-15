@@ -1,3 +1,4 @@
+import { changeImpactFor, type ChangeImpact } from "./ChangeImpact.js";
 import type { IndexWorkOptions } from "./IndexPolicy.js";
 import {
   currentPublishedGenerationId,
@@ -5,7 +6,7 @@ import {
   type IndexPublicationStatus,
   type IndexRunResult,
 } from "./IndexPublication.js";
-import { startSharedIndexTask, type SharedIndexTask } from "./SharedIndexTask.js";
+import { startSharedIndexTask, type SharedIndexTask } from "../search/SharedIndexTask.js";
 import { EmbeddingCache } from "./EmbeddingCache.js";
 import { existsSync } from "fs";
 import { dirname, resolve } from "path";
@@ -20,7 +21,7 @@ import {
 } from "@cobun-oven/shared";
 import { ASTChunker } from "./ASTChunker.js";
 import { HybridSearch } from "../search/HybridSearch.js";
-import { parseSourceFile } from "./LanguageParser.js";
+import { parseIndexedSourceFile } from "./LanguageParser.js";
 import { buildLandmarkRepoMap } from "./RepoMapBuilder.js";
 import { refreshRepoMapIndex } from "./RepoMapIndex.js";
 import { getCoBunCachePath } from "../cachePaths.js";
@@ -53,7 +54,11 @@ const inFlightEmbeddings = new Map<string, SharedIndexTask<IndexRunResult>>();
 const MAX_CACHED_REPO_MAP_BUDGETS = 4;
 
 export class SymbolIndexer {
-  private repoMaps?: { snapshot: string; byBudget: Map<number, Promise<string>> };
+  private repoMaps?: {
+    snapshot: string;
+    impact?: ChangeImpact;
+    byBudget: Map<number, Promise<string>>;
+  };
 
   constructor(private cwd: string) {}
   public get indexPath(): string {
@@ -325,7 +330,7 @@ export class SymbolIndexer {
           maxFileBytes,
         );
         if (content === undefined) continue;
-        const { symbols, imports, language } = parseSourceFile(
+        const { symbols, imports, language } = await parseIndexedSourceFile(
           content,
           relativePath,
         );
@@ -472,11 +477,18 @@ export class SymbolIndexer {
     }
   }
 
+  /** Never mix a map from another checkout or index publication into a prepared query. */
+  public impactFor(snapshot: string): ChangeImpact | undefined {
+    return this.repoMaps?.snapshot === snapshot ? this.repoMaps.impact : undefined;
+  }
+
   private async renderRepoMap(raw: string, tokenLimit: number): Promise<string> {
     const index = parseSymbolIndex(this.cwd, raw);
     if (!index) return "";
     // Older index files are usable before the next lexical publication migrates them.
     const map = index.repoMap ?? await refreshRepoMapIndex(this.cwd, index.files);
+    if (this.repoMaps?.snapshot === raw)
+      this.repoMaps.impact ??= changeImpactFor({ ...index, repoMap: map });
     const order = map.order.filter(path => Object.hasOwn(index.files, path));
     return truncateTextToTokenBudget(
       buildLandmarkRepoMap(order, index.files, tokenLimit),

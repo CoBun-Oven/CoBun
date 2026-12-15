@@ -44,7 +44,7 @@ export class FileVersions {
     path: string,
     text: string | undefined,
     page?: { start: number; end: number; total: number; obscured: boolean },
-  ) {
+  ): void | { next?: readonly [number, number] } {
     const key = identity(path);
     const version = text === undefined ? null : digest(text);
     const same = this.versions.get(key) === version;
@@ -65,14 +65,20 @@ export class FileVersions {
     else if (!same && prior) this.unread.set(key, []);
     this.versions.set(key, version);
     this.conflicts.delete(key);
+    if (page && !page.obscured) {
+      const gap = this.unread.get(key)?.[0];
+      return gap ? { next: [gap[0], gap[1]] } : {};
+    }
   }
 
   assertComplete(path: string, requested: string) {
     const key = identity(path);
     if (this.unread.has(key)) {
       this.conflicts.add(key);
+      const gap = this.unread.get(key)?.[0];
+      const detail = gap ? ` Missing coverage at lines ${gap[0]}-${gap[1]}.` : "";
       throw Error(
-        `Only part of ${requested} was read. Use edit_file with exact oldText or a targeted patch. Read the entire file before replacing or deleting it.`,
+        `Only part of ${requested} was read. Use edit_file with exact oldText or a targeted patch. Read the entire file before replacing or deleting it.${detail}`,
       );
     }
   }

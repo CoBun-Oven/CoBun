@@ -1,3 +1,4 @@
+import { tryAcquireLocalWriterLock } from "@cobun-oven/shared";
 import {
   afterEach,
   beforeEach,
@@ -19,6 +20,27 @@ describe("ProviderProfileStore", () => {
 
   afterEach(() => {
     rmSync(cobunDir, { recursive: true, force: true });
+  });
+
+  it("does not let a competing process replace another conversation preference", () => {
+    const store = new ProviderProfileStore({ cobunDir });
+    const fixed = { provider: "alpha", model: "a" };
+    const recent = { provider: "beta", model: "b" };
+    store.setConversationModel("newConversationModel", fixed);
+    const release = tryAcquireLocalWriterLock(join(cobunDir, "providers.sqlite"))!;
+    try {
+      expect(() => store.setConversationModel("recentConversationModel", recent)).toThrow(
+        /saving preferences/,
+      );
+      expect(store.read().recentConversationModel).toBeUndefined();
+    } finally {
+      release();
+    }
+    store.setConversationModel("recentConversationModel", recent);
+    expect(store.read()).toMatchObject({
+      newConversationModel: fixed,
+      recentConversationModel: recent,
+    });
   });
 
   it("stores provider metadata, selects it, and deletes it", () => {

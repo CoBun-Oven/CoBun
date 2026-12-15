@@ -815,6 +815,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     projectDialogReturnFocus: null,
     projectPickerPending: false,
     projectLaunchPending: false,
+    bindingWorkspace:false,
     promptQueue: [],
     queueEditingId: null,
     queueSubmitting: false,
@@ -1151,24 +1152,32 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     else elements.applyModel.removeAttribute('aria-label');
   }
 
+  function canNavigateWorkspace() {
+    return state.ready && !state.sessionChanging && !state.projectLaunchPending &&
+      (!state.busy || (state.status?.canBackground && state.activeTurnId && !state.submitting &&
+        !state.stopping && !state.externalTurn && !state.observingRemoteTurn));
+  }
   let lastNavigationDisabled;
   function syncNavigationControls(refreshRows = false) {
-    const disabled = !state.ready || state.sessionChanging || state.projectLaunchPending || state.busy;
+    const disabled = !canNavigateWorkspace();
+    const mode = disabled ? "locked" : state.busy ? "navigating" : "idle";
     elements.newProjectButton.disabled = disabled || state.projectPickerPending;
-    byId('promoteTaskButton').disabled = elements.newProjectButton.disabled;
-    if (lastNavigationDisabled === disabled && !refreshRows) return;
-    lastNavigationDisabled = disabled;
+    byId('promoteTaskButton').disabled = state.busy || elements.newProjectButton.disabled;
+    if (lastNavigationDisabled === mode && !refreshRows) return;
+    lastNavigationDisabled = mode;
     elements.newTaskButton.disabled = disabled || !!state.status?.projectArchivedAt;
-    projectArchive.setBusy(disabled);
+    projectArchive.setBusy(disabled || state.busy);
     for (const list of [elements.recentSessions, elements.standaloneSessions, elements.projectList]) {
-      list.querySelectorAll(disabled ? 'button:enabled' : 'button:disabled').forEach(button => { button.disabled = disabled; });
+      list.querySelectorAll('button').forEach(button => {
+        button.disabled = disabled || (state.busy && !button.matches('.recent-session, [data-project-path], .project-disclosure'));
+      });
     }
   }
 
   function updateSendButtonState() {
     const ready = state.ready && !state.sessionChanging && !state.projectLaunchPending;
     syncNavigationControls();
-    elements.prompt.readOnly = state.sessionChanging || state.projectLaunchPending;
+    elements.prompt.readOnly = state.sessionChanging || state.projectLaunchPending || state.bindingWorkspace;
     syncAttachmentButton();
     elements.prompt.setAttribute('aria-busy', String(!ready));
     const hasPrompt = Boolean(elements.prompt.value.trim() || state.pastedSnippets.length);

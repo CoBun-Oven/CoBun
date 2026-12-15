@@ -28,6 +28,60 @@ function exchange(
 }
 
 describe("read evidence", () => {
+  it("recognizes equivalent pages in mixed batches but preserves changed or clipped results", () => {
+    const a = exchange("3", "facts", "read_file", '{"startLine":1,"path":"a"}');
+    const b = exchange("4", "hits", "grep", '{"query":"x"}');
+    const batch = a.map((message, i) => ({
+      ...message,
+      content: [...b[i].content, ...message.content],
+    }));
+    const history = [
+      ...exchange("1", "facts"),
+      ...exchange("2", "hits", "grep", '{"query":"x"}'),
+      ...batch,
+    ];
+    const prompt = JSON.stringify(projectAgentHistory(history));
+    expect(prompt).toContain("No new evidence");
+    expect(prompt).toContain("Fresh read unchanged");
+    expect(JSON.stringify(history)).not.toContain("No new evidence");
+    expect(JSON.stringify(projectAgentHistory([...exchange("1", "changed"), ...history.slice(2)])))
+      .not.toContain("No new evidence");
+    const clipped = text + "[truncated by read_file]";
+    const pages = [...exchange("1", clipped), ...exchange("2", clipped)];
+    expect(projectAgentHistory(pages)).toEqual(pages);
+  });
+  it("only shows the remaining budget on the latest successful file read", () => {
+    const history = [...exchange("1", "unchanged"), ...exchange("2", "unchanged")];
+    expect(JSON.stringify(projectAgentHistory(history, undefined, 2)[3])).toContain(
+      "3 model replies left",
+    );
+    expect(
+      JSON.stringify(
+        projectAgentHistory([...history, ...exchange("3", "new", "write_file")], undefined, 1),
+      ),
+    )
+      .not.toContain("Run budget");
+    expect(JSON.stringify(history)).not.toContain("Run budget");
+    expect(JSON.stringify(projectAgentHistory(exchange("fresh", "new"), undefined, 0))).toContain(
+      "Last reply before pause",
+    );
+    expect(JSON.stringify(projectAgentHistory(history, undefined, 8))).not.toContain("Run budget");
+    expect(JSON.stringify(projectAgentHistory(history, undefined, 1).slice(0, 3))).not.toContain(
+      "Run budget",
+    );
+  });
+  it("keeps small exact content in view and only nudges after an unchanged fresh read", () => {
+    const history = [
+      ...exchange("1", "price 12"),
+      ...exchange("2", "price 12"),
+      ...exchange("3", "price 15"),
+    ];
+    const result = projectAgentHistory(history);
+    expect(JSON.stringify(result[3])).toContain("Fresh read unchanged");
+    expect(JSON.stringify(result[3])).toContain("price 12");
+    expect(result[5]).toEqual(history[5]);
+    expect(JSON.stringify(history)).not.toContain("Fresh read");
+  });
   it("reuses complete symbol evidence only while the workspace is unchanged", () => {
     for (const tool of ["search_symbols", "find_symbol_references"]) {
       const history = [

@@ -1,10 +1,12 @@
-import { dataPath } from "@cobun-oven/shared";
+import { setImmediate as yieldToIO } from "node:timers/promises";
+import { dataPath, identifierWords } from "@cobun-oven/shared";
 import { existsSync } from "fs";
 import { saveRetrievalCache, clearRetrievalCache } from "./RetrievalCacheFile.js";
 import { z } from "zod";
 import { readBoundedRegularFileAsync } from "@cobun-oven/shared";
 import { type Document, DocumentSchema } from "./VectorStore.js";
 import { FileDocumentStore, type StoredDocument } from "./FileDocumentStore.js";
+import { startSharedIndexTask, type SharedIndexTask } from "./SharedIndexTask.js";
 import { TopResults } from "./TopResults.js";
 import { getCoBunCachePath, assertWritableIndexFile } from "../cachePaths.js";
 
@@ -68,14 +70,7 @@ const KEYWORDS = new Set([
 ]);
 
 export function tokenize(text: string): string[] {
-  const rawWords = text
-    .replace(/([a-z])([A-Z])/g, "$1 $2") // Split camelCase
-    .replace(/[^a-zA-Z0-9_\u4e00-\u9fa5]/g, " ") // Keep alphanumeric, underscore, and chinese
-    .split(/[\s_]+/)
-    .map((w) => w.toLowerCase().trim())
-    .filter((w) => w.length > 1);
-
-  return rawWords.filter((w) => !KEYWORDS.has(w));
+  return identifierWords(text).filter(word => !KEYWORDS.has(word));
 }
 
 const IndexDocSchema = z.object({
@@ -104,6 +99,7 @@ interface RankedHit {
 
 export class BM25Store {
   private readonly docs = new FileDocumentStore<IndexDoc>(doc => doc.filePath);
+  private building?: SharedIndexTask<Map<string, Posting>>;
   private postings?: Map<string, Posting>;
   private totalLength = 0;
   private dbPath: string;
@@ -151,34 +147,56 @@ export class BM25Store {
     if (changed && persist) await this.save();
   }
 
-  public async search(query: string, limit: number): Promise<Array<{ id: string; score: number }>> {
+  public async search(
+    query: string,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<Array<{ id: string; score: number }>> {
+    signal?.throwIfAborted();
     if (!Number.isInteger(limit) || limit <= 0) return [];
     if (!this.loaded) await this.load();
+    const check = this.docs.scanGuard(signal);
+    check();
     if (this.docs.size === 0) return [];
 
     const N = this.docs.size;
     const averageLength = this.totalLength / N;
     const k1 = 1.2;
     const b = 0.75;
-    const scores = new Map<StoredDocument<IndexDoc>, number>();
+    // Stable store ordinals avoid hashing each match. Iterate only touched slots after deletions.
+    const scores: number[] = [];
+    const matched: StoredDocument<IndexDoc>[] = [];
     const queryTerms = tokenize(query);
     if (queryTerms.length === 0) return [];
-    const postings = this.postings ?? this.buildPostings();
+    const postings = this.postings ?? await this.loadPostings(signal);
+    check();
+    let work = 0;
     for (const term of queryTerms) {
       const posting = postings.get(term);
       if (!posting) continue;
       const df = postingSize(posting);
       const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
       for (const entry of posting instanceof Set ? posting : [posting]) {
+        if (++work % 4096 === 0) {
+          await yieldToIO();
+          check();
+        }
         const { terms, docLen } = entry.value;
         const tf = terms[term];
         const weight = (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (docLen / averageLength)));
-        scores.set(entry, (scores.get(entry) ?? 0) + idf * weight);
+        const score = scores[entry.order];
+        if (score === undefined) matched.push(entry);
+        scores[entry.order] = (score ?? 0) + idf * weight;
       }
     }
 
     const best = new TopResults<RankedHit>(limit, (a, b) => b.score - a.score || a.order - b.order);
-    for (const [entry, score] of scores) {
+    for (const entry of matched) {
+      const score = scores[entry.order];
+      if (++work % 4096 === 0) {
+        await yieldToIO();
+        check();
+      }
       const { id } = entry.value;
       best.add({ id, score, order: lexicalOrder(id, entry.order) });
     }
@@ -186,11 +204,13 @@ export class BM25Store {
   }
 
   private index(entry: StoredDocument<IndexDoc>): void {
+    this.building = undefined;
     this.totalLength += entry.value.docLen;
     if (this.postings) addToPostings(this.postings, entry);
   }
 
   private unindex(entry: StoredDocument<IndexDoc>): void {
+    this.building = undefined;
     this.totalLength -= entry.value.docLen;
     const postings = this.postings;
     if (!postings) return;
@@ -204,9 +224,33 @@ export class BM25Store {
     }
   }
 
-  private buildPostings(): Map<string, Posting> {
+  /** Concurrent cold queries share one build. Only the last departing reader cancels it. */
+  private loadPostings(signal?: AbortSignal) {
+    if (!this.building || this.building.signal.aborted) {
+      const task = startSharedIndexTask(shared => this.buildPostings(this.docs.scanGuard(shared)));
+      this.building = task;
+      const done = () => {
+        if (this.building === task) this.building = undefined;
+      };
+      void task.result.then(done, done);
+    }
+    return this.building.wait(signal, () => {
+      throw signal?.reason;
+    });
+  }
+
+  private async buildPostings(check: () => void): Promise<Map<string, Posting>> {
     const postings = new Map<string, Posting>();
-    for (const entry of this.docs.values()) addToPostings(postings, entry);
+    let work = 0;
+    for (const entry of this.docs.values()) {
+      addToPostings(postings, entry);
+      work += entry.value.docLen;
+      if (work >= 8192) {
+        work = 0;
+        await yieldToIO();
+        check();
+      }
+    }
     this.postings = postings;
     return postings;
   }
@@ -304,6 +348,7 @@ export class BM25Store {
   }
 
   private reset(): void {
+    this.building = undefined;
     this.docs.clear();
     this.postings = undefined;
     this.totalLength = 0;

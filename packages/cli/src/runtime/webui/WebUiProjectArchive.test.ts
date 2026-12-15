@@ -239,6 +239,10 @@ describe("project and chat archive", () => {
           registry,
         )).ok,
       ).toBe(true);
+      const unpinned = readStatus().projects.find(p => p.id === other.id) as typeof pinnedEntry;
+      expect(unpinned?.recentChats?.map(c => c.id)).toEqual(
+        [chat.id],
+      );
       store.updateSession({ ...chat, pinnedAt: new Date().toISOString() });
       const withPinnedChat = readStatus().projects.find((p) => p.id === other.id) as
         | { pinnedAt?: string; pinnedChats?: Array<{ id: string }> }

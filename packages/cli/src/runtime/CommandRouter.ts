@@ -1,3 +1,4 @@
+import { prepareTaskSettings } from "./TaskSettings.js";
 import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
 import { taskEfforts } from "./CatalogEfforts.js";
 import {
@@ -11,8 +12,6 @@ import {
 import { FullscreenTui, pageText } from "../tui/FullscreenTui.js";
 import {
   applyPermissionModePreset,
-  ConfigSchema,
-  configuredModelIds,
   discoverAgentProfiles,
   isFullAccessEnabled,
   localizeCoBun,
@@ -153,6 +152,8 @@ export class CommandRouter {
     private onProjectHandoff?: () => void,
     private activeAgentProfile?: RegisteredAgentProfile,
     private readonly invocation: TeamInvocation = {},
+    private readonly commitSettings: (state: LocalRuntimeState) => void | Promise<void> =
+      saveLocalState,
   ) {}
 
   /** Acquires the shared agent loop for a terminal turn. */
@@ -2119,200 +2120,48 @@ export class CommandRouter {
       });
       if (denied) return { ok: false, message: denied };
     }
-    const changesProvider = Boolean(patch.provider) && patch.provider !== this.providerInstance.id;
-    if (patch.model && patch.model !== "__auto__" && !changesProvider) {
-      const providerId = this.config.provider.default;
-      const availableModels = getProviderModelCandidates(
-        this.config,
-        providerId,
-      );
-      const currentOverride = this.loop.getModelOverride();
-      const allowExistingUnlisted = !isOfficialDeepSeekProvider(this.config, providerId)
-        && patch.model === currentOverride;
-      if (
-        !availableModels.includes(patch.model) && !allowExistingUnlisted
-        && (!isCompatibleGateway(this.config, providerId)
-          || this.config.providers[providerId].oauth)
-      ) {
-        return {
-          ok: false,
-          message: `Model is not available for provider ${providerId}: ${patch.model}`,
-        };
-      }
-    }
-    const violation = validateManagedRuntimeChange(this.config, patch);
-    if (violation) return { ok: false, message: violation };
-    const draft = JSON.parse(JSON.stringify(this.config));
-    if (patch.language) {
-      draft.language = patch.language;
-    }
-    if (patch.provider) {
-      draft.provider.default = patch.provider;
-    }
-    if (patch.permissionMode) {
-      const preset = applyPermissionModePreset(draft, patch.permissionMode);
-      if (!preset.ok) return preset;
-    }
-    if (typeof patch.agentMaxIterations === "number") {
-      draft.agent.maxIterations = patch.agentMaxIterations;
-    }
-    if (typeof patch.webSearchEnabled === "boolean") {
-      draft.tools.webSearch.enabled = patch.webSearchEnabled;
-    }
-    if (patch.webSearchProvider) {
-      draft.tools.webSearch.taskProvider = patch.webSearchProvider;
-    }
-    if (typeof patch.webSearchMaxResults === "number") {
-      draft.tools.webSearch.maxResults = patch.webSearchMaxResults;
-    }
-    if (typeof patch.skillsEnabled === "boolean") {
-      draft.skills.enabled = patch.skillsEnabled;
-    }
-    if (patch.skillsActivation) {
-      draft.skills.activation = patch.skillsActivation;
-    }
-    if (typeof patch.skillsMaxActive === "number") {
-      draft.skills.maxActive = patch.skillsMaxActive;
-    }
-    if (patch.skillsDisabled) {
-      draft.skills.disabled = patch.skillsDisabled;
-    }
-    if (patch.agentProfile !== undefined) {
-      draft.agents.defaultProfile = patch.agentProfile || undefined;
-      if (resolvedProfile?.permissionMode) {
-        const preset = applyPermissionModePreset(
-          draft,
-          resolvedProfile.permissionMode,
-        );
-        if (!preset.ok) return preset;
-      }
-      if (resolvedProfile?.maxTurns !== undefined) {
-        draft.agent.maxIterations = resolvedProfile.maxTurns;
-      }
-    }
-
-    const parsed = ConfigSchema.safeParse(draft);
-    if (!parsed.success) {
-      return { ok: false, message: parsed.error.message };
-    }
-
-    const providerChanged = Boolean(patch.provider) && patch.provider !== this.providerInstance.id;
-    if (patch.provider && providerChanged) {
-      const switched = await this.switchProvider(patch.provider, patch.model);
-      if (!switched.ok) return switched;
-    }
-    if (
-      patch.agentProfile !== undefined
-      && resolvedProfile?.provider
-      && resolvedProfile.provider !== this.providerInstance.id
-    ) {
-      const switched = await this.switchProvider(
-        resolvedProfile.provider,
-        resolvedProfile.model,
-        { allowUnlistedModel: true },
-      );
-      if (!switched.ok) return switched;
-    }
-    if (patch.model && !providerChanged) {
-      if (patch.model === "__auto__") {
-        this.loop.clearModelOverride();
-        this.saveLocalState({
-          lastProvider: this.currentProviderId(),
-          lastModel: "",
-        });
-      } else {
-        this.loop.setModelOverride(patch.model);
-        this.saveLocalState({
-          lastProvider: this.currentProviderId(),
-          lastModel: patch.model,
-          ...(isCompatibleGateway(this.config)
-              && !getProviderModelCandidates(this.config).includes(patch.model)
-            ? { lastModelManual: true }
-            : {}),
-        });
-      }
-    }
-    if (patch.language) {
-      this.config.language = patch.language;
-      this.saveLocalState({ language: patch.language });
-    }
-    if (patch.permissionMode) {
-      const preset = applyPermissionModePreset(
-        this.config,
-        patch.permissionMode,
-      );
-      if (!preset.ok) return preset;
-      this.tui.setPermissionsMode(patch.permissionMode);
-      this.saveLocalState({ permissionMode: patch.permissionMode });
-    }
-    if (typeof patch.agentMaxIterations === "number") {
-      this.config.agent.maxIterations = patch.agentMaxIterations;
-      this.saveLocalState({ agentMaxIterations: patch.agentMaxIterations });
-    }
-    if (typeof patch.webSearchEnabled === "boolean") {
-      this.config.tools.webSearch.enabled = patch.webSearchEnabled;
-    }
-    if (patch.webSearchProvider) {
-      this.config.tools.webSearch.taskProvider = patch.webSearchProvider;
-    }
-    if (typeof patch.webSearchMaxResults === "number") {
-      this.config.tools.webSearch.maxResults = patch.webSearchMaxResults;
-    }
-    const skillsChanged = typeof patch.skillsEnabled === "boolean"
-      || patch.skillsActivation !== undefined
-      || typeof patch.skillsMaxActive === "number"
-      || patch.skillsDisabled !== undefined;
-    if (typeof patch.skillsEnabled === "boolean") {
-      this.config.skills.enabled = patch.skillsEnabled;
-    }
-    if (patch.skillsActivation) {
-      this.config.skills.activation = patch.skillsActivation;
-    }
-    if (typeof patch.skillsMaxActive === "number") {
-      this.config.skills.maxActive = patch.skillsMaxActive;
-    }
-    if (patch.skillsDisabled) {
-      this.config.skills.disabled = [...patch.skillsDisabled];
-    }
-    if (skillsChanged) {
-      // Persist so a disabled skill stays disabled across restarts.
-      this.saveLocalState({
-        skills: {
-          enabled: this.config.skills.enabled,
-          activation: this.config.skills.activation,
-          maxActive: this.config.skills.maxActive,
-          disabled: [...this.config.skills.disabled],
-        },
+    const profile = patch.agentProfile !== undefined ? resolvedProfile : undefined;
+    const settings = prepareTaskSettings(this.config, patch, profile);
+    if (!settings.ok) return settings;
+    const provider = profile?.provider ?? patch.provider;
+    const model = profile?.model ?? patch.model;
+    if (provider && provider !== this.providerInstance.id) {
+      const switched = await this.switchProvider(provider, model, {
+        allowUnlistedModel: Boolean(profile?.model),
+        settings: settings.state,
       });
-      this.loop.invalidateSkillsCache();
+      if (!switched.ok) return switched;
+    } else {
+      if (model) {
+        const providerId = this.config.provider.default;
+        const automatic = model === "__auto__";
+        const manual = Boolean(profile?.model) || isCompatibleGateway(this.config, providerId)
+          || (!isOfficialDeepSeekProvider(this.config, providerId)
+            && model === this.loop.getModelOverride());
+        const choice = automatic
+          ? undefined
+          : availableConversationModel(this.config, { provider: providerId, model, manual });
+        if (!automatic && !choice)
+          return {
+            ok: false,
+            message: `Model is not available for provider ${providerId}: ${model}`,
+          };
+        settings.state.lastProvider = providerId;
+        settings.state.lastModel = choice?.model ?? "";
+        if (choice?.manual) settings.state.lastModelManual = true;
+      }
+      if (Object.keys(settings.state).length) await this.commitSettings(settings.state);
+      if (model === "__auto__") this.loop.clearModelOverride();
+      else if (model) this.loop.setModelOverride(model);
     }
+    settings.apply();
+    if (settings.state.permissionMode) this.tui.setPermissionsMode(settings.state.permissionMode);
+    if (settings.state.skills) this.loop.invalidateSkillsCache();
     if (patch.agentProfile !== undefined) {
-      if (resolvedProfile?.permissionMode) {
-        const preset = applyPermissionModePreset(
-          this.config,
-          resolvedProfile.permissionMode,
-        );
-        if (!preset.ok) return preset;
-        this.tui.setPermissionsMode(resolvedProfile.permissionMode);
-      }
-      if (resolvedProfile?.maxTurns !== undefined) {
-        this.config.agent.maxIterations = resolvedProfile.maxTurns;
-      }
-      this.config.agents.defaultProfile = resolvedProfile?.name;
       this.activeAgentProfile = resolvedProfile;
       await this.loop.setAgentProfile(resolvedProfile);
-      this.saveLocalState({
-        agentProfile: resolvedProfile?.name ?? "",
-        ...(resolvedProfile?.permissionMode
-          ? { permissionMode: resolvedProfile.permissionMode }
-          : {}),
-        ...(resolvedProfile?.maxTurns !== undefined
-          ? { agentMaxIterations: resolvedProfile.maxTurns }
-          : {}),
-      });
       this.tui.syncFromLoop(this.loop);
     }
-
     return { ok: true };
   }
 
@@ -2329,6 +2178,7 @@ export class CommandRouter {
     options: {
       allowUnlistedModel?: boolean;
       refreshCatalog?: boolean;
+      settings?: LocalRuntimeState;
     } = {},
   ): Promise<{ ok: boolean; message?: string }> {
     const policyViolation = validateManagedRuntimeChange(this.config, {
@@ -2358,26 +2208,22 @@ export class CommandRouter {
       const currentModel = previousModelOverride || this.config.models.default;
       const cleanPreferredModel = preferredModel?.trim();
       const automaticRouting = cleanPreferredModel === "__auto__";
-      if (
-        cleanPreferredModel && !automaticRouting && !options.allowUnlistedModel
-        && !models.includes(cleanPreferredModel)
-        && !configuredModelIds(this.config.providers[providerId]).includes(cleanPreferredModel)
-      ) {
+      const explicit = cleanPreferredModel && !automaticRouting
+        ? availableConversationModel(this.config, {
+          provider: providerId,
+          model: cleanPreferredModel,
+          manual: options.allowUnlistedModel,
+        })
+        : undefined;
+      if (cleanPreferredModel && !automaticRouting && !explicit) {
         return {
           ok: false,
-          message: "This model is no longer in the provider catalog. Select a model again.",
+          message: "This model is unavailable for chat. Select a model again.",
         };
       }
-      const nextModel = cleanPreferredModel
-          && !automaticRouting
-          && (options.allowUnlistedModel || models.includes(cleanPreferredModel))
-        ? cleanPreferredModel
-        : models.includes(currentModel)
-        ? currentModel
-        : models.includes(this.config.models.default)
-        ? this.config.models.default
-        : models.find((model) => model.includes("deepseek-flash"))
-          || models[0];
+      const nextModel = explicit?.model
+        ?? [currentModel, previousDefaultModel].find(candidate => models.includes(candidate))
+        ?? models[0];
       const gateway = isCompatibleGateway(this.config, providerId);
       if (gateway && !nextModel)
         return { ok: false, message: "Enter a model ID in this provider's settings." };
@@ -2391,24 +2237,26 @@ export class CommandRouter {
           : nextModel ?? defaultModel,
       });
       if (denied) return { ok: false, message: denied };
+      const selection = {
+        lastProvider: providerId,
+        lastModel: automaticRouting ? "" : nextModel ?? "",
+        ...(explicit?.manual
+          ? { lastModelManual: true }
+          : {}),
+      };
+      if (options.settings) await this.commitSettings({ ...options.settings, ...selection });
       this.config.provider.default = providerId;
       this.config.models.default = defaultModel;
       this.providerInstance = provider;
       this.setProviderInstance(provider);
       this.loop.setProvider(provider);
-      let persistedModel = "";
       if (automaticRouting || !nextModel) {
         this.loop.clearModelOverride();
       } else {
         this.loop.setModelOverride(nextModel);
-        persistedModel = nextModel;
       }
       this.tui.syncFromLoop(this.loop);
-      this.saveLocalState({
-        lastProvider: providerId,
-        lastModel: persistedModel,
-        ...(options.allowUnlistedModel && persistedModel ? { lastModelManual: true } : {}),
-      });
+      if (!options.settings) this.saveLocalState(selection);
       return { ok: true };
     } catch (error: unknown) {
       this.config.provider.default = previousProviderId;

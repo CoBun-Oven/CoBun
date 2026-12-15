@@ -4,6 +4,7 @@ import { join } from "path";
 import { z } from "zod";
 import {
   ensurePrivateDirectory,
+  withLocalFileWrite,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
 } from "@cobun-oven/shared";
@@ -116,37 +117,40 @@ export class ProviderProfileStore {
     },
     { activate = false } = {},
   ): ProviderProfile {
-    const snapshot = this.read();
-    const existing = snapshot.profiles.find(
-      (candidate) => candidate.id === profile.id,
-    );
-    const now = new Date().toISOString();
-    const validated = ProviderProfileSchema.parse({
-      ...profile,
-      createdAt: profile.createdAt ?? existing?.createdAt ?? now,
-      updatedAt: profile.updatedAt ?? now,
+    return this.change(snapshot => {
+      const existing = snapshot.profiles.find(
+        (candidate) => candidate.id === profile.id,
+      );
+      const now = new Date().toISOString();
+      const validated = ProviderProfileSchema.parse({
+        ...profile,
+        createdAt: profile.createdAt ?? existing?.createdAt ?? now,
+        updatedAt: profile.updatedAt ?? now,
+      });
+      snapshot.profiles = [
+        validated,
+        ...snapshot.profiles.filter((candidate) => candidate.id !== validated.id),
+      ];
+      if (activate) snapshot.activeProvider = validated.id;
+      this.write(snapshot);
+      return validated;
     });
-    snapshot.profiles = [
-      validated,
-      ...snapshot.profiles.filter((candidate) => candidate.id !== validated.id),
-    ];
-    if (activate) snapshot.activeProvider = validated.id;
-    this.write(snapshot);
-    return validated;
   }
 
   public delete(id: string): ProviderProfile | undefined {
-    const snapshot = this.read();
-    const profile = snapshot.profiles.find((candidate) => candidate.id === id);
-    if (!profile) return undefined;
-    snapshot.profiles = snapshot.profiles.filter(
-      (candidate) => candidate.id !== id,
-    );
-    if (snapshot.activeProvider === id) delete snapshot.activeProvider;
-    if (snapshot.newConversationModel?.provider === id) delete snapshot.newConversationModel;
-    if (snapshot.recentConversationModel?.provider === id) delete snapshot.recentConversationModel;
-    this.write(snapshot);
-    return profile;
+    return this.change(snapshot => {
+      const profile = snapshot.profiles.find((candidate) => candidate.id === id);
+      if (!profile) return undefined;
+      snapshot.profiles = snapshot.profiles.filter(
+        (candidate) => candidate.id !== id,
+      );
+      if (snapshot.activeProvider === id) delete snapshot.activeProvider;
+      if (snapshot.newConversationModel?.provider === id) delete snapshot.newConversationModel;
+      if (snapshot.recentConversationModel?.provider === id)
+        delete snapshot.recentConversationModel;
+      this.write(snapshot);
+      return profile;
+    });
   }
 
   /** Keep the user's fixed choice independent of temporary switches in the composer. */
@@ -154,24 +158,34 @@ export class ProviderProfileStore {
     key: "newConversationModel" | "recentConversationModel",
     choice: ConversationModel | null,
   ): void {
-    const snapshot = this.read();
-    if (choice) snapshot[key] = ConversationModelSchema.parse(choice);
-    else delete snapshot[key];
-    this.write(snapshot);
+    return this.change(snapshot => {
+      if (choice) snapshot[key] = ConversationModelSchema.parse(choice);
+      else delete snapshot[key];
+      this.write(snapshot);
+    });
   }
 
   public setActive(id: string | undefined): void {
-    const snapshot = this.read();
-    if (id !== undefined) {
-      const validatedId = ProviderProfileIdSchema.parse(id);
-      if (!snapshot.profiles.some((profile) => profile.id === validatedId)) {
-        throw new Error(`Provider profile not found: ${validatedId}`);
+    return this.change(snapshot => {
+      if (id !== undefined) {
+        const validatedId = ProviderProfileIdSchema.parse(id);
+        if (!snapshot.profiles.some((profile) => profile.id === validatedId)) {
+          throw new Error(`Provider profile not found: ${validatedId}`);
+        }
+        snapshot.activeProvider = validatedId;
+      } else {
+        delete snapshot.activeProvider;
       }
-      snapshot.activeProvider = validatedId;
-    } else {
-      delete snapshot.activeProvider;
-    }
-    this.write(snapshot);
+      this.write(snapshot);
+    });
+  }
+
+  private change<T>(mutate: (snapshot: ProviderProfilesSnapshot) => T): T {
+    ensurePrivateDirectory(this.cobunDir, {
+      platform: this.isWindows ? "win32" : "linux",
+      windowsAcl: false,
+    });
+    return withLocalFileWrite(join(this.cobunDir, "providers.sqlite"), () => mutate(this.read()));
   }
 
   private write(snapshot: ProviderProfilesSnapshot): void {
@@ -180,10 +194,6 @@ export class ProviderProfileStore {
     if (Buffer.byteLength(serialized) > MAX_PROVIDER_PROFILES_BYTES) {
       throw new Error("Provider profiles exceed the 1 MiB storage limit.");
     }
-    ensurePrivateDirectory(this.cobunDir, {
-      platform: this.isWindows ? "win32" : "linux",
-      windowsAcl: false,
-    });
     const current = readBoundedRegularFile(
       this.profilePath,
       MAX_PROVIDER_PROFILES_BYTES,

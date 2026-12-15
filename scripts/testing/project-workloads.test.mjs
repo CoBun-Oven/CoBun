@@ -160,7 +160,7 @@ test("shipping repair merges a concurrent fee change and verifies threshold boun
 });
 
 test("Flash only counts successful reads with a matching result", async () => {
-  const { completedFixtureReads } = await import("./project-flash.mjs");
+  const { completedFixtureReads } = await import("./project-live.mjs");
   const call = path => ({
     type: "tool_call",
     toolCall: { id: "id", name: "read_file", arguments: JSON.stringify({ path }) },
@@ -181,8 +181,8 @@ test("Flash only counts successful reads with a matching result", async () => {
 });
 
 test("Flash shipping tool contracts permit only fixture reads and configuration writes", async () => {
-  const { flashSchemas } = await import("./project-flash.mjs");
-  const schemas = flashSchemas("repair-shipping");
+  const { fixtureSchemas } = await import("./project-live.mjs");
+  const schemas = fixtureSchemas("repair-shipping");
   assert.deepEqual([...schemas.keys()].sort(), ["read_file", "write_file"]);
   const read = schemas.get("read_file");
   const write = schemas.get("write_file");
@@ -193,8 +193,8 @@ test("Flash shipping tool contracts permit only fixture reads and configuration 
   }
   assert.ok(!write.safeParse({ path: "checkout.mjs", content: "{}" }).success);
   assert.ok(write.safeParse({ path: "rates.json", content: "{}" }).success);
-  assert.ok(!flashSchemas("resume-order-ledger").has("read_file"));
-  const inventory = flashSchemas("repair-inventory");
+  assert.ok(!fixtureSchemas("resume-order-ledger").has("read_file"));
+  const inventory = fixtureSchemas("repair-inventory");
   assert.ok(inventory.get("read_file").safeParse({ path: "regression.json" }).success);
   assert.ok(!inventory.get("read_file").safeParse({ path: "verify.py" }).success);
   assert.ok(!inventory.get("write_file").safeParse({ path: "schema.sql", content: "" }).success);
@@ -219,8 +219,8 @@ test(
     const cwd = mkdtempSync(join(tmpdir(), "cobun-catalog-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
     const task = "update-catalog-price";
-    const { flashSchemas } = await import("./project-flash.mjs");
-    const tools = flashSchemas(task);
+    const { fixtureSchemas } = await import("./project-live.mjs");
+    const tools = fixtureSchemas(task);
     assert.deepEqual([...tools.keys()], ["read_file", "edit_file"]);
     const edit = tools.get("edit_file");
     assert.ok(!edit.safeParse({ path: "checkout.mjs", oldText: "x", newText: "y" }).success);
@@ -239,17 +239,33 @@ test(
 test("the held-out order fixture keeps its original input, verifier and budget", async t => {
   const cwd = mkdtempSync(join(tmpdir(), "cobun-held-out-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const { flashSuite, flashSchemas } = await import("./project-flash.mjs");
+  const { orderSuite, fixtureSchemas } = await import("./project-live.mjs");
   const id = "reconcile-orders-holdout";
-  const suite = flashSuite(cwd, id);
+  const suite = orderSuite(cwd, id);
   const digest = createHash("sha256").update(JSON.stringify(suite))
     .update(readFileSync(join(cwd, "verify.mjs"))).digest("hex");
   assert.equal(digest, "9f9b06e2a2d8fda48d72a5a93fea520d81cffeda62113dce581540c9f1afc5ca");
-  assert.deepEqual([...flashSchemas(id).keys()], ["write_file"]);
+  assert.deepEqual([...fixtureSchemas(id).keys()], ["write_file"]);
   const output = join(cwd, "reconciled.json");
   const check = () => execFileSync(process.execPath, ["verify.mjs"], { cwd, stdio: "pipe" });
   writeFileSync(output, '{"paid_cents":1256,"excluded_cents":400,"paid_count":2}');
   assert.throws(check);
   writeFileSync(output, '{"paid_cents":2331,"excluded_cents":400,"paid_count":3}');
   check();
+});
+
+test("Muse trials fail closed for missing, ambiguous and non-zero price listings", async () => {
+  const { verifyMuseListing, museModel } = await import("./project-live.mjs");
+  const row = { id: museModel, pricing: { prompt: "0", completion: "0.00" } };
+  verifyMuseListing({ data: [row] });
+  for (const data of [
+    [],
+    [row, row],
+    [{ ...row, id: "other" }],
+    [{ ...row, pricing: { prompt: "0" } }],
+    [{ ...row, pricing: { ...row.pricing, request: "0.1" } }],
+  ]) {
+    assert.throws(() => verifyMuseListing({ data }));
+  }
+  await assert.rejects(evaluateProjects(".", { muse: true, flash: true }), /one live evaluation/);
 });

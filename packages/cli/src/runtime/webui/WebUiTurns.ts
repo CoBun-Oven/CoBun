@@ -37,6 +37,18 @@ type OwnedWebTurn = ActiveWebTurn & {
 /** Handles admission, replay, cancellation and final notification for turns submitted by a workspace client. */
 export class WebUiTurns {
   private activeTurn?: OwnedWebTurn;
+  private execution?: Promise<void>;
+
+  /** Cancel only when the owner is shutting down. Navigation leaves the turn attached. */
+  public async shutdown() {
+    const turn = this.activeTurn;
+    if (!turn || turn.settling) return this.execution;
+    const cancel = turn.owner.cancelPrompt;
+    if (cancel && !turn.cancelRequested) {
+      await this.requestCancellation(turn, cancel, turn.owner.cwd).catch(() => {});
+    }
+    await this.execution;
+  }
   private readonly pendingCancellations = new WeakMap<
     ActiveWebTurn,
     Promise<{ ok: boolean; message?: string }>
@@ -56,7 +68,11 @@ export class WebUiTurns {
   constructor(
     private readonly events: WebUiEventStream,
     private readonly attachments: Map<string, WebUiImageAttachment>,
-    private readonly blockReason: (options: WebUiOptions) => string | undefined,
+    private readonly blockReason: (
+      options: WebUiOptions,
+      req: IncomingMessage,
+    ) => string | undefined,
+    private readonly activityChanged?: () => void,
   ) {}
 
   public lookup(url: URL, res: ServerResponse, options: WebUiOptions): void {
@@ -109,6 +125,7 @@ export class WebUiTurns {
       }
       const submit = options.submitPrompt;
       this.startTurn(
+        req,
         res,
         options,
         sessionId,
@@ -151,6 +168,7 @@ export class WebUiTurns {
         return sendJson(res, 409, { ok: false, message: "The active chat changed." });
       }
       this.startTurn(
+        req,
         res,
         options,
         sessionId,
@@ -167,6 +185,7 @@ export class WebUiTurns {
   }
 
   private startTurn(
+    req: IncomingMessage,
     res: ServerResponse,
     options: WebUiOptions,
     sessionId: string,
@@ -184,7 +203,7 @@ export class WebUiTurns {
     const attachments: WebUiImageAttachment[] = [];
     const admission = store.claim(id, fingerprint, () => {
       if (
-        this.activeTurn || this.blockReason(options)
+        this.activeTurn || this.blockReason(options, req)
       ) return false;
       for (const attachmentId of attachmentIds) {
         const attachment = this.attachments.get(attachmentId);
@@ -204,7 +223,7 @@ export class WebUiTurns {
       return sendJson(res, 409, {
         ok: false,
         turnId: this.activeTurn?.id,
-        message: this.blockReason(options) ?? "CoBun is already processing a request.",
+        message: this.blockReason(options, req) ?? "CoBun is already processing a request.",
       });
     }
     if (admission.kind === "replay") {
@@ -224,6 +243,7 @@ export class WebUiTurns {
       cancelRequested: false,
     };
     this.activeTurn = turn;
+    this.activityChanged?.();
     this.events.broadcast({
       kind: "turn_started",
       turnId: turn.id,
@@ -233,7 +253,7 @@ export class WebUiTurns {
     try {
       sendJson(res, 202, { ok: true, ...admission.receipt, sessionId });
     } finally {
-      void this.runWebTurn(
+      this.execution = this.runWebTurn(
         turn,
         () => execute(attachments, turn.id),
         attachments,
@@ -284,6 +304,7 @@ export class WebUiTurns {
         ok: status === "completed",
         ...(message ? { message } : {}),
       }, turn.owner.cwd);
+      this.activityChanged?.();
     }
   }
 

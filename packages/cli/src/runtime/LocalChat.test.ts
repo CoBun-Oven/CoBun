@@ -1,3 +1,4 @@
+import { readLocalRuntimeState, writeLocalRuntimeState } from "./LocalRuntimeState.js";
 import { WebFetchTool } from "@cobun-oven/tools";
 import { SessionStore } from "@cobun-oven/session";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -303,6 +304,35 @@ it("requires an explicit model for old empty gateways and restores the typed ID 
   } finally {
     if (previous === undefined) delete process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
     else process.env.COBUN_DESKTOP_CHAT_DIRECTORY = previous;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("prepares a desktop chat without changing the foreground or replaying stale preferences", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cobun-chat-prepare-"));
+  const original = process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+  process.env.COBUN_DESKTOP_CHAT_DIRECTORY = root;
+  try {
+    const first = createLocalChatOptions({ allowProjects: true });
+    const prepared = createLocalChatOptions({
+      allowProjects: true,
+      selection: { fresh: true, language: "en" },
+    });
+    expect(prepared.loop?.getSessionId?.()).not.toBe(first.loop?.getSessionId?.());
+    expect(readLocalRuntimeState(first.cwd).lastSessionId).toBe(first.loop?.getSessionId?.());
+    writeLocalRuntimeState(first.cwd, {
+      lastModel: "newer",
+      language: "zh",
+      chatSearch: { maxResults: 11 },
+    });
+    expect((await prepared.updateSettings!({ webSearchEnabled: false })).ok).toBe(true);
+    const state = readLocalRuntimeState(first.cwd);
+    expect(state.lastModel).toBe("newer");
+    expect(state.language).toBe("zh");
+    expect(state.chatSearch).toEqual({ enabled: false, maxResults: 11 });
+  } finally {
+    if (original === undefined) delete process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+    else process.env.COBUN_DESKTOP_CHAT_DIRECTORY = original;
     rmSync(root, { recursive: true, force: true });
   }
 });

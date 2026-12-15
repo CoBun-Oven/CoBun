@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_AGENT_MAX_ITERATIONS, CoBunLanguageSchema } from "@cobun-oven/config";
 import {
+  withLocalStateWrite,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
   resolveSafePath,
@@ -30,6 +31,7 @@ export const LocalRuntimeStateSchema = z.object({
     provider: z.enum(["auto", "searxng", "tavily", "bing", "duckduckgo", "deepseek"]).optional(),
     maxResults: z.number().int().min(1).max(20).optional(),
   }).optional(),
+  permissionRevision: z.string().uuid().optional(),
   permissionMode: z.enum(["strict", "normal", "auto", "plan"]).optional(),
   agentMaxIterations: z
     .number()
@@ -70,20 +72,29 @@ export function readLocalRuntimeState(cwd: string): LocalRuntimeState {
 export function writeLocalRuntimeState(
   cwd: string,
   patch: LocalRuntimeState,
+  prepareGrant?: () => void,
 ): void {
-  const statePath = resolveSafePath(cwd, ".cobun/state.json");
-  const previous = readLocalRuntimeState(cwd);
-  const updated = LocalRuntimeStateSchema.parse({
-    ...previous,
-    ...patch,
+  withLocalStateWrite(cwd, () => {
+    const statePath = resolveSafePath(cwd, ".cobun/state.json");
+    const previous = readLocalRuntimeState(cwd);
+    const updated = LocalRuntimeStateSchema.parse({
+      ...previous,
+      ...patch,
+      ...(patch.skills ? { skills: { ...previous.skills, ...patch.skills } } : {}),
+      ...(patch.chatSearch ? { chatSearch: { ...previous.chatSearch, ...patch.chatSearch } } : {}),
+    });
+    if (
+      patch.lastModelManual === undefined
+      && (updated.lastProvider !== previous.lastProvider
+        || updated.lastModel !== previous.lastModel)
+    )
+      delete updated.lastModelManual;
+    if (patch.permissionMode && !prepareGrant) delete updated.permissionRevision;
+    // The host grant is unusable until the checkout publishes its matching revision.
+    prepareGrant?.();
+    replacePrivateFileAtomically(
+      statePath,
+      `${JSON.stringify(updated, null, 2)}\n`,
+    );
   });
-  if (
-    patch.lastModelManual === undefined
-    && (updated.lastProvider !== previous.lastProvider || updated.lastModel !== previous.lastModel)
-  )
-    delete updated.lastModelManual;
-  replacePrivateFileAtomically(
-    statePath,
-    `${JSON.stringify(updated, null, 2)}\n`,
-  );
 }

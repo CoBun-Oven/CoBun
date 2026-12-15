@@ -347,13 +347,20 @@ type WorkspaceMode = "chat" | "task";
 
 /** Keep sidebar shortcuts, settings and the workspace in sync across Chat and Task. */
 export function bindWorkspaceModes(deps: {
+  canNavigateWorkspace: () => boolean;
   byId: (id: string) => HTMLElement;
   state: {
     ready: boolean;
     busy: boolean;
     sessionChanging: boolean;
     projectLaunchPending: boolean;
-    status?: { workspace: string; defaultTaskPath?: string; canSwitchWorkspaceMode?: boolean };
+    status?: {
+      workspace: string;
+      defaultTaskPath?: string;
+      canSwitchWorkspaceMode?: boolean;
+      backgroundSessions?: string[];
+      backgroundTaskPath?: string;
+    };
   };
   elements: {
     searchToggle: HTMLElement;
@@ -504,9 +511,12 @@ export function bindWorkspaceModes(deps: {
     }
   }
   function selectDesktopMode(mode: WorkspaceMode) {
-    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
+    if (!deps.canNavigateWorkspace()) return;
     if (document.body.dataset.mode === mode) return;
-    if (state.status?.canSwitchWorkspaceMode) {
+    if (
+      !state.busy && !state.status?.backgroundSessions?.length
+      && state.status?.canSwitchWorkspaceMode
+    ) {
       void switchWorkspaceModeInPlace(mode);
       return;
     }
@@ -520,6 +530,10 @@ export function bindWorkspaceModes(deps: {
       return;
     }
     if (mode === "task" && state.status.workspace === home) {
+      if (state.status.backgroundTaskPath) {
+        void launchProject(state.status.backgroundTaskPath, taskMode, false, true);
+        return;
+      }
       const firstProject = elements.projectList.querySelector<HTMLElement>("[data-project-path]");
       if (firstProject && firstProject.dataset.projectPath) {
         chatMode.setAttribute("aria-pressed", "false");
@@ -545,7 +559,7 @@ import { renderUiIcon } from "./WebUiIcon.js";
 export const WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT =
   `const initTaskWorkspacePicker = () => (${bindTaskWorkspacePicker.toString()})({
   createHover,
-  isReady: () => state.ready && !state.busy && !state.sessionChanging && !state.projectLaunchPending,
+  isReady: canNavigateWorkspace,
   getStatus: () => state.status,
   getChatPath: () => decodeURIComponent(document.body.dataset.chatPath || ''),
   projectPathKey,

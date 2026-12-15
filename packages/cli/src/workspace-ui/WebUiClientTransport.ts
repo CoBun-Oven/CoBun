@@ -59,10 +59,7 @@ export function createAuthenticatedApi(
     }
     const url = query ? route.path + "?" + new URLSearchParams(query) : route.path;
     const headers = new Headers({ Accept: "application/json" });
-    if (
-      "idleWorkspace" in route || name === "startTask" || name === "sendChat"
-      || name === "controlAgent"
-    ) {
+    if (route.method !== "GET") {
       const scope = runtime.getWorkspaceScope?.();
       if (scope) headers.set("X-CoBun-Workspace-Scope", scope);
     }

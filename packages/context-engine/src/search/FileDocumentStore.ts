@@ -8,6 +8,17 @@ export class FileDocumentStore<T extends { id: string }> {
   private readonly documents = new Map<string, StoredDocument<T>>();
   private files?: Map<string, Set<string>>;
   private nextOrder = 0;
+  private version = 0;
+
+  /** Check a scan after yielding, before consuming mutable postings or cached vectors. */
+  public scanGuard(signal?: AbortSignal) {
+    const version = this.version;
+    return () => {
+      signal?.throwIfAborted();
+      if (version !== this.version)
+        throw new DOMException("Index changed during retrieval.", "AbortError");
+    };
+  }
 
   constructor(private readonly pathOf: (document: T) => string) {}
 
@@ -44,6 +55,7 @@ export class FileDocumentStore<T extends { id: string }> {
       this.addFileMember(file, value.id);
     }
     const entry = { value, order: previous?.order ?? this.nextOrder++ };
+    this.version++;
     this.documents.set(value.id, entry);
     return entry;
   }
@@ -51,6 +63,7 @@ export class FileDocumentStore<T extends { id: string }> {
   public delete(id: string): StoredDocument<T> | undefined {
     const entry = this.documents.get(id);
     if (entry) {
+      this.version++;
       this.documents.delete(id);
       this.removeFileMember(this.pathOf(entry.value), id);
     }
@@ -58,6 +71,7 @@ export class FileDocumentStore<T extends { id: string }> {
   }
 
   public clear(): void {
+    this.version++;
     this.documents.clear();
     this.files = undefined;
     this.nextOrder = 0;

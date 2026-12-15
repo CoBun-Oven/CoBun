@@ -51,18 +51,19 @@ function replaceMarker(path: string, value: string): void {
 }
 
 /** Resolve from the running package, never from a workspace or HTTP parameter. */
-export function currentWindowsPortable(): WindowsPortable | undefined {
+export function currentWindowsPortable(desktopEntry?: string): WindowsPortable | undefined {
   if (
     process.platform !== "win32" || process.arch !== "x64"
     || process.env.COBUN_WINDOWS_PORTABLE !== "1" || !process.env.COBUN_DESKTOP_CHAT_DIRECTORY
-    || process.argv[2] !== "webui" || !process.argv[1]
+    || (!desktopEntry && (process.argv[2] !== "webui" || !process.argv[1]))
   ) return;
   try {
     const executable = realpathSync.native(process.execPath);
     const home = dirname(dirname(executable));
     if (
       executable !== join(home, "runtime/node.exe")
-      || realpathSync.native(process.argv[1]) !== join(home, cli, "dist/index.js")
+      || realpathSync.native(desktopEntry ?? process.argv[1])
+        !== join(home, cli, desktopEntry ? "dist/desktop.js" : "dist/index.js")
     ) return;
     const slot = basename(dirname(home)) === updates ? basename(home) : "";
     if (slot !== "" && slot !== "a" && slot !== "b") return;

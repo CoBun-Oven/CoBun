@@ -1,3 +1,4 @@
+import { retryLocalStateWrite } from "@cobun-oven/shared";
 import { currentWindowsPortable } from "../WindowsPortable.js";
 import { WindowsUpdate, WindowsUpdateRequest } from "../WindowsUpdate.js";
 import { takeMovedDraft } from "../ProjectConversation.js";
@@ -5,10 +6,11 @@ import { readHearthBalance } from "../providers/HearthLogin.js";
 import { handleWebUiInputQueue } from "./WebUiInputQueue.js";
 import { redactAuditText } from "@cobun-oven/session";
 import { webMcpPromptCommands } from "../McpPromptCommands.js";
+import { writeLocalRuntimeState } from "../LocalRuntimeState.js";
+
 import { WebUiTurns } from "./WebUiTurns.js";
 import { WebUiWorkspaceActions } from "./WebUiWorkspaceActions.js";
 import { isWorkspaceActionRoute, WORKSPACE_ROUTES } from "../../workspace-protocol/Routes.js";
-import { serveWorkspaceShell } from "./WebUiShell.js";
 import { archiveBlocksRequest } from "./WebUiProjectState.js";
 import {
   attachEmbeddedBrowserStream,
@@ -92,6 +94,7 @@ export class CoBunWebUiRuntime {
   private token: string | undefined;
   private recoveryTimer?: NodeJS.Timeout;
   private readonly turns: WebUiTurns;
+
   private readonly actions: WebUiWorkspaceActions;
   private server: http.Server | undefined;
   private handle: WebUiHandle | undefined;
@@ -113,21 +116,27 @@ export class CoBunWebUiRuntime {
       () => this.turns.activeFor(this.options),
       () => this.options.loop?.getSessionId?.(),
       () => this.options.cwd,
+      !!options.channel && options.workspaceMode === "chat",
     );
     this.actions = new WebUiWorkspaceActions({
       events: this.events,
       isCurrent: owner => this.isRunning && owner === this.options,
       hasActiveTurn: () => this.hasActiveTurn,
+
+      ownsTurn: () => !!this.turns.activeFor(this.options),
       getUrl: () => this.getHandle().url,
       invalidateCompletions: () => this.invalidateCompletionCandidates(),
     });
-    this.turns = new WebUiTurns(this.events, this.attachments, options => {
+    this.turns = new WebUiTurns(this.events, this.attachments, (options, req) => {
+      if (options.channel?.atCapacity(req))
+        return "Finish a running conversation before starting another.";
+      if (options.channel?.detached) return "This workspace is running in the background.";
       if (this.windowsUpdate?.installing) return "Installing a Windows update.";
       if (this.actions.busyReason) return this.actions.busyReason;
       if (this.events.terminalTurn) return "A terminal turn is running.";
       if (this.state !== "running" || this.options !== options) return "The workspace changed.";
       return undefined;
-    });
+    }, () => this.reportActivity());
   }
 
   /** Whether this instance currently accepts Web UI requests. */
@@ -246,27 +255,7 @@ export class CoBunWebUiRuntime {
         const token = this.token;
         if (!token) throw new Error("CoBun Web UI authentication failed.");
         this.server = server;
-        this.state = "running";
-        this.events.start();
-        const portable = currentWindowsPortable();
-        if (portable && this.options.onProjectHandoff) {
-          this.windowsUpdate = new WindowsUpdate(portable);
-          this.windowsUpdate.start();
-        }
-        this.scheduleRecovery();
-        const handle: WebUiHandle = {
-          closed: new Promise<void>(resolve => {
-            this.notifyClosed = resolve;
-          }),
-          port: actualPort,
-          url: `http://127.0.0.1:${actualPort}/#token=${encodeURIComponent(token)}`,
-          browserOpened: false,
-          openBrowser: () => launchCoBunBrowser(handle.url, this.options),
-          close: () => this.stop(),
-        };
-        this.handle = handle;
-        attachEmbeddedBrowserStream(handle.url, this.options, this.events);
-        return handle;
+        return this.activate(actualPort, token);
       } catch (error: unknown) {
         lastError = error;
         if (this.server === server) {
@@ -309,8 +298,24 @@ export class CoBunWebUiRuntime {
     if (this.state === "stopped") return;
     this.state = "stopping";
     this.windowsUpdate?.stop();
-    closeCoBunBrowser(this.handle?.url);
+    if (this.options.channel && this.turns.active) {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          this.turns.shutdown(),
+          new Promise<void>(resolve => {
+            timer = setTimeout(resolve, 2000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!this.options.channel?.detached || this.options.workspaceMode === "task")
+      closeCoBunBrowser(this.handle?.url);
+    clearTimeout(this.activityPoll);
     clearInterval(this.recoveryTimer);
+    if (this.options.channel) this.options.channel.refresh = undefined;
     this.events.stop();
     this.token = undefined;
     this.handle = undefined;
@@ -331,7 +336,79 @@ export class CoBunWebUiRuntime {
     this.notifyClosed = undefined;
   }
 
-  private async handleRequest(
+  private activate(port: number, token: string) {
+    const channel = this.options.channel;
+    if (channel) {
+      channel.refresh = (language, activated) => {
+        const cursor = this.options.conversationSelection?.setVisible(!channel.detached);
+        if (activated) {
+          attachEmbeddedBrowserStream(this.getHandle().url, this.options, this.events);
+          this.options.config.language = language;
+          if (cursor) {
+            void retryLocalStateWrite(() => {
+              if (this.state === "running" && this.options.conversationSelection?.current(cursor))
+                writeLocalRuntimeState(this.options.cwd, cursor);
+            }).catch(() => {/* Read-only history. */});
+          }
+        } else if (channel.detached) this.events.disconnectClients();
+        else this.events.broadcast({ kind: "sessions_changed" });
+      };
+    }
+    this.state = "running";
+    this.events.start();
+
+    const portable = channel ? undefined : currentWindowsPortable();
+    if (portable && this.options.onProjectHandoff) {
+      this.windowsUpdate = new WindowsUpdate(portable);
+      this.windowsUpdate.start();
+    }
+    this.scheduleRecovery();
+    const handle: WebUiHandle = {
+      closed: new Promise<void>(resolve => {
+        this.notifyClosed = resolve;
+      }),
+      port: port,
+      url: `http://127.0.0.1:${port}/#token=${encodeURIComponent(token)}`,
+      browserOpened: false,
+      openBrowser: () => launchCoBunBrowser(handle.url, this.options),
+      close: () => this.stop(),
+    };
+    this.handle = handle;
+    if (!channel) attachEmbeddedBrowserStream(handle.url, this.options, this.events);
+    return handle;
+  }
+
+  private activityPoll?: NodeJS.Timeout;
+  public get activity() {
+    const loop = this.options.loop;
+    return {
+      sessionId: loop?.getSessionId?.() ?? "",
+      running: this.hasActiveTurn
+        || !!loop?.getBackgroundTasks?.().some(task => task.status === "running"),
+      busy: !!(this.pendingAttachmentUploads || loop?.getQueuedInputHeaders?.().length
+        || loop?.getQueuedInputs?.().length),
+    };
+  }
+  private reportActivity() {
+    if (!this.isRunning || !this.options.channel) return;
+    const activity = this.activity;
+    clearTimeout(this.activityPoll);
+    if (activity.running && !this.hasActiveTurn) {
+      this.activityPoll = setTimeout(() => this.reportActivity(), 1000);
+      this.activityPoll.unref();
+    }
+    if (activity.sessionId) this.options.channel.report(activity);
+  }
+
+  /** A hosted conversation uses the desktop listener or a private worker pipe. */
+  public mount(port: number, token: string): WebUiHandle {
+    if (this.state !== "idle") throw Error("Workspace already mounted.");
+    this.token = token;
+    return this.activate(port, token);
+  }
+
+  /** Process an authenticated workspace request on the owning conversation. */
+  public async handleRequest(
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
@@ -348,7 +425,17 @@ export class CoBunWebUiRuntime {
     }
     // Route against a fixed base after Host validation.
     const url = new URL(req.url || "/", "http://127.0.0.1");
-    if (serveWorkspaceShell(req, res, url, host, options, Boolean(this.windowsUpdate))) return;
+    if (
+      req.method === "GET" && !url.pathname.startsWith("/api/")
+      && (await import("./WebUiShell.js")).serveWorkspaceShell(
+        req,
+        res,
+        url,
+        host,
+        options,
+        Boolean(this.windowsUpdate || options.channel?.updates),
+      )
+    ) return;
     const route = matchWorkspaceRoute(req.method, url.pathname);
     if (route === "bootstrap") {
       if (!isBearerAuthorizedWebRequest(req, token)) {
@@ -367,6 +454,12 @@ export class CoBunWebUiRuntime {
       sendJson(res, 401, { error: "Unauthorized." });
       return;
     }
+    if (options.channel && req.method !== "GET") {
+      const scope = req.headers["x-cobun-workspace-scope"];
+      if (options.channel.detached || (scope && scope !== this.events.scopeId))
+        return sendJson(res, 409, { ok: false, message: "The active conversation changed." });
+      res.once("finish", () => this.reportActivity());
+    }
     if (!route) return sendJson(res, 404, { error: "Not found" });
     if (WORKSPACE_ROUTES[route].body === "json" && !acceptWebJsonContentType(req, res)) return;
     if (route === "windowsUpdate") {
@@ -378,7 +471,8 @@ export class CoBunWebUiRuntime {
         options,
         () =>
           !res.destroyed && this.isRunning && this.options === options && !this.hasActiveTurn
-          && !this.actions.busyReason && !this.pendingAttachmentUploads
+          && !options.channel?.sessions.length && !this.actions.busyReason
+          && !this.pendingAttachmentUploads
           && !options.loop?.getQueuedInputHeaders?.().length
           && !options.loop?.getQueuedInputs?.().length
           && !options.loop?.getBackgroundTasks?.().some(task => task.status === "running"),
@@ -408,12 +502,27 @@ export class CoBunWebUiRuntime {
       return;
     }
     if (route === "status") {
+      const status = collectWebUiStatus(
+        options,
+        this.turns.activeFor(options) ?? this.events.terminalTurn,
+      );
+      const tasks = status.projects.filter(project => project.available && !project.archivedAt).map(
+        project => project.path,
+      );
+      if (status.defaultTaskPath) tasks.push(status.defaultTaskPath);
       sendJson(
         res,
         200,
         {
-          ...collectWebUiStatus(options, this.turns.activeFor(options) ?? this.events.terminalTurn),
+          ...status,
+          backgroundTaskPath: options.channel?.latestTask(tasks)
+            ?? tasks.find(path => path === options.returnTaskPath),
+          backgroundSessions: options.channel?.sessions ?? [],
+          canBackground: Boolean(
+            options.openProject && options.channel && !this.events.terminalTurn,
+          ),
           workspaceScope: this.events.scopeId,
+          workspaceMode: options.workspaceMode,
           movedDraft: takeMovedDraft(options.loop),
         },
       );

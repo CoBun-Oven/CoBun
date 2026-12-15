@@ -13,6 +13,24 @@ import { WebUiEventStream } from "./WebUiEventStream.js";
 describe("WebUiEventStream", () => {
   let stream: WebUiEventStream | undefined;
 
+  it("isolates concurrent hosted chats including unscoped and previous turn events", () => {
+    stream = new WebUiEventStream(
+      () => ({ id: "active", sessionId: "chat" }),
+      () => "chat",
+      undefined,
+      true,
+    );
+    const broadcast = vi.spyOn(stream, "broadcast");
+    stream.start();
+    const emit = () => eventBus.emitEvent("model_delta", { text: "token" });
+    emit();
+    eventBus.runWithContext({ sessionId: "other", runId: "active" }, emit);
+    eventBus.runWithContext({ sessionId: "chat", runId: "prior" }, emit);
+    expect(broadcast).toHaveBeenCalledTimes(0);
+    eventBus.runWithContext({ sessionId: "chat", runId: "active" }, emit);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
   it("filters scoped events from other sessions and retains origin identity", () => {
     stream = new WebUiEventStream(() => ({
       id: "turn-current",

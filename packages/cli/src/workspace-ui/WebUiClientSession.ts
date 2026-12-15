@@ -460,9 +460,11 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           .some((value) => String(value).toLocaleLowerCase().includes(query)))
       : sessions;
     const visibleSessions = matchingSessions.slice(0, state.sessionLimit);
+    const running = session => state.status?.backgroundSessions?.includes(session.id);
+    const sessionMeta = session => running(session) ? copy.running : relativeSessionTime(session.updatedAt);
     const renderList = (container, items, standalone = false) => reconcileNavigation(
       container, items, session => session.id,
-      session => [session.title, session.model, Boolean(session.active), Boolean(session.pinned), relativeSessionTime(session.updatedAt)],
+      session => [session.title, session.model, Boolean(session.active), Boolean(session.pinned), sessionMeta(session)],
       session => {
         const isActive = Boolean(session.active);
         const isPinned = Boolean(session.pinned);
@@ -471,9 +473,10 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           + (isPinned ? ' is-pinned' : '')
           + (isActive ? ' is-active' : '');
         const button = createSessionButton(session, standalone, session.title || copy.untitledTask,
-          copy.recentSession, relativeSessionTime(session.updatedAt));
+          copy.recentSession, sessionMeta(session));
         row.append(button);
-        if (standalone) return row;
+        if (running(session)) row.dataset.background = 'true';
+        if (standalone || running(session)) return row;
         const actions = document.createElement('span');
         actions.className = 'session-actions';
         const menuTrigger = document.createElement('button');
@@ -521,7 +524,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   function renderProjectNavigation(projects, currentWorkspace) {
     const current = projectPathKey(currentWorkspace || '');
-    pinnedSidebar.syncProjects(projects, currentWorkspace, state.status?.workspaceProjectId);
+    pinnedSidebar.syncProjects(projects, currentWorkspace, state.status?.workspaceProjectId, state.status?.backgroundSessions || [], copy.running);
     const recentProjects = (Array.isArray(projects) ? projects : [])
       .filter((item) => item.available === true && !item.archivedAt && !item.pinnedAt && item.id !== state.status?.workspaceProjectId && projectPathKey(item.path || '') !== current && item.path !== decodeURIComponent(document.body.dataset.chatPath || ''));
     const hints = projectFolderHints([
@@ -530,49 +533,19 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       ...recentProjects.map(p => ({name: p.name || workspaceName(p.path), path: p.path})),
     ]);
     reconcileNavigation(elements.projectList, recentProjects, project => project.id || project.path,
-      project => [project.name, project.path, hints.get(project.path)], project => {
-      const row = document.createElement('div');
-      row.className = 'registered-project';
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'registered-project-open';
-      button.dataset.projectPath = project.path || '';
-      button.setAttribute('aria-label', (language !== 'en' ? chinese('打开项目：', '開啟專案：') : 'Open project: ') + (project.name || 'CoBun'));
-      const icon = document.createElement('span');
-      icon.className = 'registered-project-icon project-folder-icon';
-      icon.innerHTML = '${renderUiIcon("folder")}';
-      const copyNode = document.createElement('span');
-      copyNode.className = 'project-copy';
-      const name = document.createElement('strong');
-      name.textContent = project.name || workspaceName(project.path);
-      const pathTip = project.path || '';
-      button.dataset.sidebarTip = pathTip;
-      button.removeAttribute('title');
-      button.setAttribute('aria-description', pathTip);
-      copyNode.append(name);
-      if (hints.has(project.path)) {
-        const path = document.createElement('small');
-        path.textContent = hints.get(project.path);
-        copyNode.append(path);
-      }
-      button.append(icon, copyNode);
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'registered-project-remove';
-      remove.dataset.projectAction = 'archive';
-      remove.dataset.projectId = project.id || '';
-      remove.setAttribute('aria-label', copy.archiveProject + ': ' + (project.name || 'CoBun'));
-      remove.innerHTML = '${renderUiIcon("archive")}';
-      row.append(button, remove);
-      pinnedSidebar.attachProjectPin(row, project);
-      return row;
-    });
+      project => [project.name, project.path, hints.get(project.path), pinnedSidebar.previewSignature(project.recentChats)],
+      project => pinnedSidebar.projectGroup(project, hints.get(project.path)));
     elements.recentProjectsShell.hidden = elements.projectList.childElementCount === 0;
     syncScrollAffordance(elements.projectList);
     window.dispatchEvent(new Event('cobun:projects-updated'));
   }
 
   async function updateSession(action) {
+    if ((action.action === 'new' || action.action === 'resume') && canNavigateWorkspace() &&
+      (state.busy || (action.sessionId && state.status?.backgroundSessions?.includes(action.sessionId)))) {
+      const intent = action.action === 'new' ? { newSession: true } : { sessionId: action.sessionId };
+      return launchProject(state.status.workspace, elements.newTaskButton, false, false, intent);
+    }
     if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
     state.sessionChanging = true;
     const target = Array.from(elements.recentSessions.querySelectorAll('[data-session-id]'))
@@ -611,7 +584,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   async function loadStatus() {
     const epoch = state.statusEpoch, request = ++state.statusRequest;
-    const requestedTurn = state.activeTurnId, data = await api('status');
+    let requestedTurn = state.activeTurnId;
+    const data = await api('status');
     if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
     const sessionId = data.session?.activeId || '';
     const previousRevision = state.status?.context?.revision;
@@ -625,7 +599,25 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       state.agentSteeringId = null;
       state.agentSteeringDraft = '';
     }
+    if (workspaceChanged) {
+      state.settingsCatalogPromise = null;
+      state.settingsCatalogLoaded = false;
+      state.skills = null;
+      state.skillsPromise = null;
+      state.skillRequestId++;
+      cachedWorkspaceFiles = [];
+      closeContextPicker({ skipRestore: true });
+    }
     if (sessionOrWorkspaceChanged) {
+      cancelScheduledStreamFlush();
+      state.pendingDelta = state.pendingThinking = state.streamText = '';
+      state.currentThinkingRow = null;
+      state.toolRows.clear();
+      requestedTurn = state.activeTurnId = state.controlTurnId = null;
+      state.controlPrompt = '';
+      state.stopping = state.externalTurn = state.observingRemoteTurn = false;
+      renderPendingApproval(null);
+      setBusy(false, '');
       clearActivity();
       state.controlTurns.clear();
       state.changeQuery = '';
@@ -635,7 +627,10 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     if (data.movedDraft && sessionId) drafts.write(drafts.key(data.workspace, sessionId), data.movedDraft);
     activateComposerDraft(data.workspace || '', sessionId);
     state.status = data;
-    if (previousWorkspace === undefined || workspaceChanged) {
+    if (data.canBackground && data.workspaceMode && (document.body.dataset.mode !== data.workspaceMode ||
+        (state.bindingWorkspace && sessionOrWorkspaceChanged))) {
+      showWorkspaceMode(data.workspaceMode, false, state.bindingWorkspace);
+    } else if (previousWorkspace === undefined || workspaceChanged) {
       syncTaskWorkspace();
       window.dispatchEvent(new Event('cobun:workspace-mode-changed'));
     }
@@ -673,6 +668,9 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         archivedChats: data.standaloneChats.archived });
     }
     projectArchive.render(archiveSources, data.workspaceProjectId);
+    if (previousWorkspace === undefined || workspaceChanged) {
+      setProjectExpanded(pinnedSidebar.restoreExpansion(data.projectExpansion || [], data.workspaceProjectId));
+    }
     renderProjectNavigation(data.projects || [], data.workspace);
     renderSessionNavigation(data.session || {});
     syncNavigationControls(true);

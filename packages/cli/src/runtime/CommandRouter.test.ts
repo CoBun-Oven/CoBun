@@ -1163,9 +1163,9 @@ describe("CommandRouter Unit Tests", () => {
 
   it.each([
     ["glm-5", "glm-5"],
-    ["happyhorse-1.0-r2v", "deepseek-flash"],
+    ["happyhorse-1.0-r2v", ""],
   ])(
-    "selects a safe Web UI model when switching provider (%s -> %s)",
+    "only switches providers when the requested model supports chat (%s)",
     async (requestedModel, expectedModel) => {
       const config = ConfigSchema.parse({
         provider: { default: "deepseek-openai" },
@@ -1219,13 +1219,15 @@ describe("CommandRouter Unit Tests", () => {
         }
       ).updateWebUiSettings.bind(router);
 
-      await expect(
-        updateSettings({
-          provider: "tokendance",
-          model: requestedModel,
-        }),
-      ).resolves.toEqual({ ok: true });
-
+      const result = await updateSettings({ provider: "tokendance", model: requestedModel });
+      if (!expectedModel) {
+        expect(result.ok).toBe(false);
+        expect(config.provider.default).toBe("deepseek-openai");
+        expect(loop.setProvider).not.toHaveBeenCalled();
+        expect(setModelOverride).not.toHaveBeenCalled();
+        return;
+      }
+      expect(result).toEqual({ ok: true });
       expect(config.provider.default).toBe("tokendance");
       expect(setModelOverride).toHaveBeenCalledWith(expectedModel);
       expect(setModelOverride).toHaveBeenCalledTimes(1);

@@ -6,6 +6,48 @@ import { dirname, join } from "node:path";
 import { UpdateManager, type NpmCommandRunner } from "./UpdateManager.js";
 
 describe("UpdateManager", () => {
+  it("keeps desktop previews on their release line and graduates to stable using the same archive", async () => {
+    const cache = mkdtempSync(join(tmpdir(), "cobun-preview-"));
+    const item = (v: string) => ({
+      ...fixtureRelease(v),
+      prerelease: v.includes("-"),
+      assets: [metadata("CoBun-" + v + "-macOS-arm64-preview.pkg", v)],
+    });
+    const versions = [
+      item("1.0.0"),
+      item("1.1.0-preview.2"),
+      item("1.1.0-preview.10"),
+      item("1.2.0-preview.1"),
+      item("1.1.0-beta.12"),
+      { ...item("1.1.0-preview.11"), draft: true },
+    ];
+    const manager = new UpdateManager({
+      desktopArch: "arm64",
+      request: async url => {
+        const path = String(url);
+        if (path.endsWith("/latest")) return Response.json(versions[0]);
+        if (path.endsWith(".pkg"))
+          return new Response(path.split("/").at(-2)?.slice("cobun-v".length));
+        return Response.json(versions);
+      },
+    });
+    try {
+      const current = "1.1.0-preview.1";
+      expect((await manager.check("1.0.0")).updateAvailable).toBe(false);
+      expect((await manager.check(current, "stable")).updateAvailable).toBe(false);
+      for (const v of ["1.1.0-preview.10", "1.1.0"]) {
+        if (v === "1.1.0") versions.unshift(item(v));
+        const check = await manager.check(current);
+        expect(check).toMatchObject({ latestVersion: v, updateAvailable: true });
+        const staged = await manager.stageDesktopInstaller(current, cache);
+        expect(staged.check).toEqual(check);
+        expect(readFileSync(staged.installerPath!, "utf8")).toBe(v);
+      }
+      expect((await manager.check("1.1.0")).updateAvailable).toBe(false);
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  });
   it("uninstalls only the running npm installation and verifies removal", () => {
     const prefix = mkdtempSync(join(tmpdir(), "cobun-npm-prefix-"));
     try {

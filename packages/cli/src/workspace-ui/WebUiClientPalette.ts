@@ -152,7 +152,7 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
       });
     }
     const status = state.status || {};
-    for (const button of elements.projectList.querySelectorAll('[data-project-path]')) {
+    for (const button of elements.projectList.querySelectorAll('.registered-project-open[data-project-path]')) {
       actions.push({
         navigation: 'project', icon: '▱', label: button.querySelector('strong').textContent, detail: button.dataset.projectPath,
         keywords: 'project workspace folder 项目 專案 ' + button.dataset.projectPath,

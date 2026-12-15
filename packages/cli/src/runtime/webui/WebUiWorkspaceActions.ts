@@ -1,3 +1,4 @@
+import { retryLocalStateWrite } from "@cobun-oven/shared";
 import { ProviderProfileStore } from "@cobun-oven/config";
 import { availableConversationModel, rememberConversationModel } from "../ConversationModels.js";
 import { z } from "zod";
@@ -32,6 +33,7 @@ import {
 import { missingWorkflowSkills } from "./WebUiWorkflowDependencies.js";
 
 interface WorkspaceActionHost {
+  ownsTurn(): boolean;
   events: WebUiEventStream;
   isCurrent(options: WebUiOptions): boolean;
   hasActiveTurn(): boolean;
@@ -68,10 +70,15 @@ export class WebUiWorkspaceActions {
         return conflict("Restore the archived project before changing its chats.");
       const project = route === "changeProject" ? ProjectActionSchema.parse(body) : undefined;
       if (project?.action === "layout") {
-        persistUiLayoutPatch(project);
+        await persistUiLayoutPatch(project);
         return sendJson(res, 200, { ok: true });
       }
-      if (this.host.hasActiveTurn())
+      const navigation = project && (project.action === "pick"
+        || ((project.action === "open" || project.action === "create") && !project.move));
+      if (
+        options.channel?.detached || (this.host.hasActiveTurn()
+          && !(navigation && options.channel && this.host.ownsTurn()))
+      )
         return conflict("Wait for the active task to finish before changing the workspace.");
       if (this.busyReason) return conflict(this.busyReason);
       const hostUrl = this.host.getUrl();
@@ -95,11 +102,14 @@ export class WebUiWorkspaceActions {
               const choice = patch.newConversationModel;
               if (choice && !availableConversationModel(options.config, choice))
                 return conflict("Choose a model available to this provider.");
-              new ProviderProfileStore().setConversationModel("newConversationModel", choice);
+              const profiles = new ProviderProfileStore();
+              await retryLocalStateWrite(() =>
+                profiles.setConversationModel("newConversationModel", choice)
+              );
               return sendJson(res, 200, { ok: true });
             }
             const result = await options.updateSettings(patch);
-            if (result.ok) rememberConversationModel(options.config, patch);
+            if (result.ok) await rememberConversationModel(options.config, patch);
             return sendJson(res, result.ok ? 200 : 400, sanitizeActionResult(result));
           }
           case "maintainRuntime": {
@@ -139,7 +149,13 @@ export class WebUiWorkspaceActions {
           }
           case "changeSession": {
             if (!options.updateSession) return conflict("Session navigation is not available.");
-            const result = await options.updateSession(SessionActionSchema.parse(body));
+            const action = SessionActionSchema.parse(body);
+            if (
+              "sessionId" in action && action.sessionId
+              && options.channel?.sessions.includes(action.sessionId)
+            )
+              return conflict("This conversation is running in the background.");
+            const result = await options.updateSession(action);
             if (result.ok) {
               await updateBrowserChat(hostUrl, options);
               this.host.events.broadcast({ kind: "sessions_changed" });
@@ -171,6 +187,27 @@ export class WebUiWorkspaceActions {
     options: WebUiOptions,
     hostUrl: string,
   ) {
+    if (
+      "projectId" in action
+      && (action.action === "archive" || action.action === "remove" || action.action === "delete")
+    ) {
+      const project = options.getProjects?.().find(entry => entry.id === action.projectId);
+      if (project && options.channel?.runningIn(project.path))
+        return sendJson(res, 409, {
+          ok: false,
+          message: "This project has a running conversation.",
+        });
+    }
+    const affected = "projectId" in action && "sessionId" in action
+      ? action.sessionId
+      : "move" in action
+      ? action.move?.sessionId
+      : undefined;
+    if (affected && options.channel?.sessions.includes(affected))
+      return sendJson(res, 409, {
+        ok: false,
+        message: "This conversation is running in the background.",
+      });
     if (action.action === "mode") {
       if (!options.switchWorkspaceMode)
         return sendJson(res, 409, { ok: false, message: "In-place mode switch is not available." });
@@ -197,9 +234,17 @@ export class WebUiWorkspaceActions {
     if (!options.openProject)
       return sendJson(res, 409, { ok: false, message: "Project launcher is not available." });
     if ((action.action === "open" || action.action === "create") && action.layout) {
-      persistUiLayoutPatch(action.layout, true);
+      await persistUiLayoutPatch(action.layout, true);
+      if (res.destroyed) return;
+      if (!this.host.isCurrent(options) || options.channel?.detached)
+        return sendJson(res, 409, { ok: false, message: "The workspace changed." });
     }
-    const result = sanitizeProjectActionResult(await options.openProject(action));
+    const launching = action.action === "open" || action.action === "create";
+    const result = sanitizeProjectActionResult(
+      options.channel
+        ? await options.openProject(action, options.channel.navigationFor(req))
+        : await options.openProject(action),
+    );
     if (result.ok) {
       await handoffCoBunBrowser(req, res, hostUrl, result.url).catch(() => {});
     }
@@ -211,7 +256,6 @@ export class WebUiWorkspaceActions {
     }
     if (result.ok && "projectId" in action)
       this.host.events.broadcast({ kind: "sessions_changed" });
-    const launching = action.action === "open" || action.action === "create";
     sendJson(res, result.ok ? (launching ? 202 : 200) : 409, result);
   }
 

@@ -18,7 +18,8 @@ const [archive, destination = "output/windows", localNode] = process.argv.slice(
 if (!archive)
   throw new Error("Expected a CoBun CLI tarball, output directory and optional Node ZIP.");
 const { version } = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8"));
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid release version.");
+if (!/^\d+\.\d+\.\d+(?:-preview\.[1-9]\d*)?$/.test(version))
+  throw new Error("Invalid release version.");
 const nodeVersion = "v24.24.0";
 const runtime = `node-${nodeVersion}-win-x64`;
 const digest = "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc";

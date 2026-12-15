@@ -14,6 +14,12 @@ function terms(text: string) {
   return result;
 }
 
+function pathReferences(text: string) {
+  return (text.replaceAll("\\", "/").match(/[\p{L}\p{N}_@./-]+/gu) ?? [])
+    .map(token => token.replace(/^\.\//, "").replace(/\.$/, ""))
+    .filter(token => token.includes("/") && !token.startsWith("/") && !token.includes(".."));
+}
+
 /** Prefer relevant and recent explicit preferences. Never split an individual rule. */
 export function projectMemoryText(
   memory: ProjectMemory | undefined,
@@ -32,10 +38,11 @@ export function projectMemoryText(
   if (
     candidates.length > limit || candidates.reduce((n, entry) => n + entry.text.length, 0) > budget
   ) {
-    const query = terms(
-      task.length <= 8000 ? task : task.slice(0, 4000) + "\n" + task.slice(-4000),
-    );
+    const prompt = task.length <= 8000 ? task : task.slice(0, 4000) + "\n" + task.slice(-4000);
+    const query = terms(prompt);
+    const requested = new Set(pathReferences(prompt));
     const paths = typeof files === "function" ? files() : files;
+    const observed = new Set(paths.slice(-24).map(path => path.replaceAll("\\", "/")));
     const scope = terms(paths.slice(-24).map(file => file.slice(-200)).join(" "));
     // Common words such as src and json carry less evidence than a component name.
     const frequency = new Map<string, number>();
@@ -44,16 +51,24 @@ export function projectMemoryText(
       for (const word of words) frequency.set(word, (frequency.get(word) ?? 0) + 1);
       return words;
     });
-    const scores = matches.map(words => {
+    const scores = matches.map((words, index) => {
+      const refs = pathReferences(candidates[index].text);
       const score = (context: Set<string>) =>
         words.reduce(
           (total, word) => total + (context.has(word) ? 1 / frequency.get(word)! : 0),
           0,
         );
-      return { task: score(query), file: score(scope) };
+      return {
+        task: score(query),
+        file: score(scope),
+        requested: Number(refs.some(path => requested.has(path))),
+        observed: Number(refs.some(path => observed.has(path))),
+      };
     });
     candidates.sort((a, b) =>
-      scores[b.index].task - scores[a.index].task
+      scores[b.index].requested - scores[a.index].requested
+      || scores[b.index].task - scores[a.index].task
+      || scores[b.index].observed - scores[a.index].observed
       || scores[b.index].file - scores[a.index].file || b.updated - a.updated || b.index - a.index
     );
   }

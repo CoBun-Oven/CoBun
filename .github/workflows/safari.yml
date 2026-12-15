@@ -34,6 +34,11 @@ jobs:
           swiftc native/browser-common/BrowserNavigationTracker.swift \
             native/browser-common/tests/BrowserNavigationTests.swift -o "$RUNNER_TEMP/cobun-browser-navigation"
           "$RUNNER_TEMP/cobun-browser-navigation"
+      - name: Verify desktop recovery limits
+        run: |
+          swiftc native/cobun-desktop/WorkspaceRecovery.swift \
+            native/cobun-desktop/tests/WorkspaceRecoveryTests.swift -o "$RUNNER_TEMP/cobun-recovery"
+          "$RUNNER_TEMP/cobun-recovery"
       - name: Verify windowless desktop browser actions and grants
         run: node scripts/testing/desktop-browser-host.mjs
       - name: Exercise native browser layout and takeover

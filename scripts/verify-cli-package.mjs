@@ -198,7 +198,13 @@ for (const requiredPath of [
   "commands/math-draft.md",
   "commands/cumcm-draft.md",
   "dist/index.js",
+  "dist/desktop.js",
+  "dist/task-worker.js",
+  ...readdirSync(join(cliRoot, "dist")).filter(file =>
+    file.startsWith("shared-") && file.endsWith(".js")
+  ).map(file => "dist/" + file),
   "dist/index.d.ts",
+  "dist/context.wasm",
   "dist/processHost.mjs",
   "dist/commandGuardian.mjs",
   "dist/gitCommitPublisher.mjs",
@@ -232,6 +238,13 @@ for (const requiredPath of [
 ]) {
   if (!paths.has(requiredPath)) fail(`missing ${requiredPath}`);
 }
+
+const kernel = readFileSync(join(cliRoot, "dist/context.wasm"));
+if (
+  !kernel.equals(readFileSync(join(repositoryRoot, "packages/shared/src/context.wasm")))
+  || WebAssembly.Module.imports(new WebAssembly.Module(kernel)).length !== 0
+)
+  fail("unexpected context kernel");
 
 const forbiddenPath = [...paths].find((path) =>
   /(^|\/)(?:\.env(?:\.|$)|src|test|tests|coverage|\.git|__pycache__)(?:\/|$)|\.(?:map|log|pem|key|pyc)$/i

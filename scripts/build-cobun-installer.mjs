@@ -29,7 +29,7 @@ if (
 const nodeArch = execFileSync(node, ["-p", "process.arch"], { encoding: "utf8" }).trim();
 if (!["arm64", "x64"].includes(nodeArch) || nodeArch !== process.arch)
   throw new Error("Use the same native architecture for Node and Swift.");
-const packagePath = resolve(destination, `CoBun-${version}-macOS-${nodeArch}-preview.pkg`);
+const packagePath = resolve(destination, `CoBun-${version}-macOS-${nodeArch}.pkg`);
 const work = mkdtempSync(join(tmpdir(), "cobun-install-"));
 try {
   const payload = join(work, "payload");

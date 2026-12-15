@@ -1,7 +1,14 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { parseSourceFile } from "./LanguageParser.js";
+import { parseSourceFile, parseIndexedSourceFile } from "./LanguageParser.js";
 
 describe("LanguageParser", () => {
+  it("keeps the synchronous and deferred compiler frontends equivalent", async () => {
+    for (const path of ["index.ts", "index.jsx", "index.py", "index.md"]) {
+      const source = "export const counter = 42;";
+      const direct = parseSourceFile(source, path);
+      expect(await parseIndexedSourceFile(source, path)).toEqual(direct);
+    }
+  });
   it("parses Python declarations, constants, and dependency imports", () => {
     const parsed = parseSourceFile(
       `
@@ -84,7 +91,7 @@ export const VERSION = "1";`,
       symbols: ["result_rows", "score"],
       imports: [],
     },
-  ])("indexes declarations in $path", (fixture) => {
+  ])("indexes declarations in $path", async (fixture) => {
     const parsed = parseSourceFile(fixture.source, fixture.path);
     expect(parsed.language).toBe(fixture.language);
     expect(parsed.symbols.map((symbol) => symbol.name)).toEqual(

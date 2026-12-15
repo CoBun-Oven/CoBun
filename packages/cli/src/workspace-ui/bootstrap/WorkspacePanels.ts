@@ -86,6 +86,8 @@ export function bindWorkspacePanels(
     reload: host.loadStatus,
     error,
     persist,
+    saveExpansion: projectExpansion =>
+      host.api("changeProject", { json: { action: "layout", projectExpansion } }),
     archiveProject: projectId => projectArchive.request(projectId),
     projectPathKey: host.projectPathKey,
     workspaceName: host.workspaceName,

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,10 @@ const bundleBudgetBytes = readBudget(
   1_000_000,
   100_000_000,
 );
-const bundleBytes = statSync(cliEntry).size;
+const dist = join(cliRoot, "dist");
+const bundleBytes = readdirSync(dist).filter(file =>
+  file === "context.wasm" || /^(?:index|desktop|task-worker|shared-[\w-]+)\.js$/.test(file)
+).reduce((total, file) => total + statSync(join(dist, file)).size, 0);
 const childEnvironment = { ...process.env, FORCE_COLOR: "0" };
 delete childEnvironment.NO_COLOR;
 if (bundleBytes > bundleBudgetBytes) {

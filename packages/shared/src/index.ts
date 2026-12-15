@@ -1,3 +1,4 @@
+export { identifierWords } from "./contextKernel.js";
 export * from "./cleanup.js";
 export * from "./errors.js";
 export * from "./result.js";
@@ -21,7 +22,14 @@ export * from "./ownedProcess.js";
 
 export * from "./indexCachePath.js";
 export * from "./symbolReferences.js";
-export { tryAcquireLocalLock, tryAcquireLocalWriterLock } from "./localWriterLock.js";
+export {
+  localWriterPath,
+  withLocalFileWrite,
+  withLocalStateWrite,
+  retryLocalStateWrite,
+  tryAcquireLocalLock,
+  tryAcquireLocalWriterLock,
+} from "./localWriterLock.js";
 export * from "./backgroundTaskRecord.js";
 export * from "./workspaceCommandFence.js";
 export * from "./protectedPaths.js";

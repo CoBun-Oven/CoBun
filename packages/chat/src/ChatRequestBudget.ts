@@ -1,5 +1,5 @@
 import {
-  projectModelInputTokens,
+  projectRequestWindow,
   type CoBunMessage,
   type ModelChatInput,
   type ModelProvider,
@@ -49,36 +49,20 @@ export function fitChatRequest(
       throw new RangeError("Invalid Chat token budget.");
   }
   const request = { ...input, maxTokens: budget.outputTokens };
-  const fits = (messages: CoBunMessage[], limit = budget.inputTokens) =>
-    projectModelInputTokens({ ...request, messages }, provider) <= limit;
-  if (fits(request.messages, target)) return request;
+  const projection = projectRequestWindow(request, provider);
+  if (projection.total <= target) return request;
 
-  const starts: number[] = [];
-  request.messages.forEach((message, index) => {
-    if (message.role === "user") starts.push(index);
-  });
-  const messagesFrom = (start: number) =>
-    request.messages.filter(
-      (message, index) => index >= start || message.role === "system",
-    );
-  let active = messagesFrom(starts.at(-1) ?? 0);
-  if (fits(active)) {
-    if (target < budget.inputTokens && !fits(active, target))
-      return { ...request, messages: active };
-    // Find the longest contiguous suffix starting with a complete user exchange.
-    let low = 0;
-    let high = starts.length - 2;
-    while (low <= high) {
-      const middle = Math.floor((low + high) / 2);
-      const candidate = messagesFrom(starts[middle]);
-      if (fits(candidate, target)) {
-        active = candidate;
-        high = middle - 1;
-      } else low = middle + 1;
-    }
+  const selected = projection.exchanges.find(exchange => exchange.tokens <= target)
+    ?? projection.exchanges.at(-1);
+  const active = selected
+    ? request.messages.filter(
+      (message, index) => index >= selected.start || message.role === "system",
+    )
+    : request.messages;
+  if ((selected?.tokens ?? projection.total) <= budget.inputTokens)
     return { ...request, messages: active };
-  }
 
+  const fits = (messages: CoBunMessage[]) => projection.measure(messages) <= budget.inputTokens;
   // Only tool observations can be shortened inside the active exchange.
   const minimum = clipToolResults(active, 0);
   if (!fits(minimum)) {

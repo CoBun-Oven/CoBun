@@ -35,6 +35,7 @@ export interface AdmissionContext
 export interface ApprovedTool {
   kind: "allowed";
   invocation: ToolInvocation;
+  revalidate(): void;
   assertAuthorized(): void;
   decision: PermissionDecision;
   evalArgsRecord: Record<string, unknown>;
@@ -228,6 +229,10 @@ export async function authorizeSerialTool(
     return {
       kind: "allowed",
       invocation,
+      revalidate() {
+        if (!invocation.matches(tc)) throw Error("Tool or proposal changed during admission.");
+        assertPermissionCurrent(initial, evaluate());
+      },
       assertAuthorized() {
         assertPermissionCurrent(initial, evaluate());
         if (remember && reusableApprovalScope && invocation.binding.matches())

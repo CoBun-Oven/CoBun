@@ -1,3 +1,4 @@
+import { SessionRecovery } from "./SessionRecovery.js";
 import { activePlan, editChecklist, updateSessionTaskPlan } from "./TaskProgress.js";
 import type { ToolBinding, ToolInvocation } from "../tool-runtime/ToolInvocation.js";
 import type { WorkspaceMutationDelta } from "./WorkspaceMutationTracker.js";
@@ -103,7 +104,6 @@ import {
   TaskInstructionIdSchema,
   buildInheritedChildEnvironment,
   buildSanitizedChildEnvironment,
-  resolveSafePath,
 } from "@cobun-oven/shared";
 import { VerificationContractManager } from "../verification/VerificationContractManager.js";
 import { type ContextWindowStatus } from "./ContextWindowManager.js";
@@ -2066,33 +2066,15 @@ export class AgentLoop {
 
   public async rollbackLastCheckpoint(previousIds?: ReadonlySet<string>): Promise<boolean> {
     this.stepRunner.assertIdle();
+    const owner = this.checkpointManager;
     await this.toolRuntimeServices.workspaceFence?.wait(this.runLifecycle.signalFor());
-    const checkpoints = this.checkpointManager.getCheckpoints().reverse();
-    const last = checkpoints.find((checkpoint) => !previousIds?.has(checkpoint.id));
-    if (!last) {
-      this.interaction.showText(
-        previousIds
-          ? "This turn has no file checkpoint to roll back."
-          : "No file checkpoints found to roll back.",
-      );
-      return false;
-    }
-    this.interaction.showText(
-      `Rolling back last changes for tool call ${last.toolCallId}...`,
-    );
-    const group = last.patchGroup
-      ? checkpoints.filter(item => item.patchGroup === last.patchGroup)
-      : [last];
-    const res = this.rollbackManager.rollbackMany(group);
-    if (res.success) {
-      for (const item of group) this.checkpointManager.removeCheckpoint(item.id);
-      this.interaction.showText(
-        `Successfully rolled back: ${res.restored.join(", ")}`,
-      );
-    } else {
-      this.interaction.showText(`Rollback failed: ${res.error}`);
-    }
-    return res.success;
+    this.stepRunner.assertIdle();
+    if (owner !== this.checkpointManager) return false;
+    this.sessionReviewCache = undefined;
+    return new SessionRecovery(this.cwd, owner, this.rollbackManager).rollback({
+      kind: "last",
+      previousIds,
+    }, this.interaction);
   }
 
   public getCheckpoints(): Array<{
@@ -2153,36 +2135,15 @@ export class AgentLoop {
 
   public async rewindToCheckpoint(checkpointId: string): Promise<boolean> {
     this.stepRunner.assertIdle();
+    const owner = this.checkpointManager;
     await this.toolRuntimeServices.workspaceFence?.wait(this.runLifecycle.signalFor());
+    this.stepRunner.assertIdle();
+    if (owner !== this.checkpointManager) return false;
     this.sessionReviewCache = undefined;
-    const checkpoints = this.checkpointManager.getCheckpoints();
-    const targetIndex = checkpoints.findIndex(
-      (checkpoint) => checkpoint.id === checkpointId,
-    );
-    if (targetIndex === -1) {
-      this.interaction.showText(`Checkpoint not found: ${checkpointId}`);
-      return false;
-    }
-
-    const group = checkpoints[targetIndex].patchGroup;
-    const first = group ? checkpoints.findIndex(item => item.patchGroup === group) : targetIndex;
-    const checkpointsToRollback = checkpoints.slice(first).reverse();
-    const restored = new Set<string>();
-    const result = this.rollbackManager.rollbackMany(checkpointsToRollback);
-    if (!result.success) {
-      this.interaction.showText(
-        `Rewind failed: ${result.error || "unknown error"}`,
-      );
-      return false;
-    }
-    for (const file of result.restored) restored.add(file);
-    for (const checkpoint of checkpointsToRollback) {
-      this.checkpointManager.removeCheckpoint(checkpoint.id);
-    }
-    this.interaction.showText(
-      `Rewound ${checkpointsToRollback.length} checkpoint(s): ${Array.from(restored).join(", ")}`,
-    );
-    return true;
+    return new SessionRecovery(this.cwd, owner, this.rollbackManager).rollback({
+      kind: "rewind",
+      checkpointId,
+    }, this.interaction);
   }
 
   public rollbackFileToCheckpoint(filePath: string): boolean {
@@ -2200,58 +2161,9 @@ export class AgentLoop {
     this.stepRunner.assertIdle();
     this.toolRuntimeServices.workspaceFence?.assertReady();
     this.sessionReviewCache = undefined;
-    const checkpoints = this.checkpointManager.getCheckpoints().reverse();
-    const selected: Array<{
-      requestedPath: string;
-      checkpoint: (typeof checkpoints)[number];
-      backup: (typeof checkpoints)[number]["backups"][number];
-    }> = [];
-    const unresolved: string[] = [];
-    for (const requestedPath of [...new Set(filePaths)]) {
-      let targetAbs: string;
-      try {
-        targetAbs = resolveSafePath(this.cwd, requestedPath);
-      } catch {
-        unresolved.push(requestedPath);
-        continue;
-      }
-      let match: (typeof selected)[number] | undefined;
-      for (const checkpoint of checkpoints) {
-        const backup = checkpoint.backups.find((candidate) => {
-          try {
-            return resolveSafePath(this.cwd, candidate.path) === targetAbs;
-          } catch {
-            return false;
-          }
-        });
-        if (backup) {
-          match = { requestedPath, checkpoint, backup };
-          break;
-        }
-      }
-      if (match) selected.push(match);
-      else unresolved.push(requestedPath);
-    }
-
-    const result = this.rollbackManager.rollbackMany(
-      selected.map(({ checkpoint, backup }) => ({
-        ...checkpoint,
-        backups: [backup],
-      })),
+    return new SessionRecovery(this.cwd, this.checkpointManager, this.rollbackManager).files(
+      filePaths,
     );
-    if (!result.success) {
-      return {
-        success: false,
-        restored: [],
-        unresolved,
-        error: result.error,
-      };
-    }
-    return {
-      success: true,
-      restored: selected.map(({ requestedPath }) => requestedPath),
-      unresolved,
-    };
   }
 
   private chatModel(input: ModelChatInput, onUsageSettled?: (usage: TokenUsage) => void) {
@@ -2389,6 +2301,7 @@ export class AgentLoop {
       system,
       messages,
       tools,
+      attemptsLeft: this.state.maxAttempts - this.state.attemptCount,
       memory,
     });
   }

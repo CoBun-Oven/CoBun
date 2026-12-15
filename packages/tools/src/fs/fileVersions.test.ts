@@ -27,6 +27,24 @@ describe("file versions across tool calls", () => {
   });
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
+  it("finds the first uncovered gap across unordered pages and restarts at a changed digest", async () => {
+    const ctx = context();
+    const target = join(cwd, path);
+    const page = async (startLine: number, endLine: number) =>
+      (await reader.execute({ path, startLine, endLine }, ctx)).metadata?.fileWindow;
+    const lines = Array.from({ length: 850 }, (_, i) => String(i)).join("\n");
+    writeFileSync(target, lines);
+    expect(await page(601, 850)).toContain("startLine=1, endLine=400");
+    expect(await page(1, 400)).toContain("startLine=401, endLine=600");
+    expect(await page(501, 600)).toContain("startLine=401, endLine=500");
+    expect(() => ctx.fileVersions.assertComplete(target, path)).toThrow(/401-500/);
+    expect(await page(401, 500)).toContain("All lines already seen");
+    ctx.fileVersions.assertComplete(target, path);
+    writeFileSync(target, "different" + lines);
+    expect(await page(501, 600)).toContain("startLine=1, endLine=400");
+    expect(() => ctx.fileVersions.assertComplete(target, path)).toThrow(/1-500/);
+  });
+
   it("prevents losing an unseen tail even after exact edits and refuses fuzzy guesses", async () => {
     const ctx = context();
     const file = join(cwd, path);

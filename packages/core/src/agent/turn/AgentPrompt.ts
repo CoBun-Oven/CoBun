@@ -203,7 +203,11 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
   if (requestCompaction?.changed) host.showAutomaticCompactionResult(requestCompaction);
   // Keep persisted screenshots intact while stripping images ephemerally for text-only models.
   const messages = sanitizeVisualObservationsForModel(
-    projectAgentHistory(host.state.history, memory),
+    projectAgentHistory(
+      host.state.history,
+      memory,
+      host.state.maxAttempts - host.state.attemptCount,
+    ),
     capabilities.vision,
   );
   const supportsThinking = capabilities.thinking;

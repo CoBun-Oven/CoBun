@@ -1,5 +1,6 @@
+import { createRequire } from "node:module";
 import { extname } from "path";
-import ts from "typescript";
+import type { Node } from "typescript";
 import type { SymbolEntry } from "./SymbolIndexer.js";
 
 export type IndexedLanguage =
@@ -53,23 +54,48 @@ export const INDEXED_SOURCE_GLOB =
   "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,pyw,go,rs,java,cs,c,h,cc,cpp,cxx,hpp,sql,md,mdx,sh,bash,ps1,css,scss}";
 
 /** Parse one supported source file through its language-specific frontend. */
-export function parseSourceFile(
+export function parseSourceFile(content: string, filePath: string): ParsedSourceFile {
+  const extension = extname(filePath).toLowerCase();
+  // The package's synchronous public API resolves its declared compiler dependency on demand.
+  if (isScript(extension)) {
+    const compiler: typeof import("typescript") = createRequire(import.meta.url)("typescript");
+    return parseScript(compiler, content, filePath, extension);
+  }
+  return parseOther(content, extension);
+}
+
+/** The standalone CLI bundles the compiler separately for JS/TS cache misses. */
+export async function parseIndexedSourceFile(
   content: string,
   filePath: string,
-): ParsedSourceFile {
+): Promise<ParsedSourceFile> {
   const extension = extname(filePath).toLowerCase();
+  if (!isScript(extension)) return parseOther(content, extension);
+  const { default: compiler } = await import("typescript");
+  return parseScript(compiler, content, filePath, extension);
+}
+
+function isScript(extension: string) {
+  return TYPESCRIPT_EXTENSIONS.has(extension) || JAVASCRIPT_EXTENSIONS.has(extension);
+}
+
+function parseScript(
+  compiler: typeof import("typescript"),
+  content: string,
+  filePath: string,
+  extension: string,
+) {
+  return parseTypeScriptSource(
+    compiler,
+    content,
+    filePath,
+    TYPESCRIPT_EXTENSIONS.has(extension) ? "typescript" : "javascript",
+  );
+}
+
+function parseOther(content: string, extension: string): ParsedSourceFile {
   if (PYTHON_EXTENSIONS.has(extension)) {
     return parsePythonSource(content);
-  }
-  if (
-    TYPESCRIPT_EXTENSIONS.has(extension)
-    || JAVASCRIPT_EXTENSIONS.has(extension)
-  ) {
-    return parseTypeScriptSource(
-      content,
-      filePath,
-      TYPESCRIPT_EXTENSIONS.has(extension) ? "typescript" : "javascript",
-    );
   }
   const genericLanguage = GENERIC_LANGUAGE_BY_EXTENSION[extension];
   if (genericLanguage) return parseGenericSource(content, genericLanguage);
@@ -145,6 +171,7 @@ function parseGenericSource(
 }
 
 function parseTypeScriptSource(
+  ts: typeof import("typescript"),
   content: string,
   filePath: string,
   language: "typescript" | "javascript",
@@ -157,10 +184,10 @@ function parseTypeScriptSource(
     ts.ScriptTarget.Latest,
     true,
   );
-  const lineOf = (node: ts.Node): number =>
+  const lineOf = (node: Node): number =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1;
 
-  const visit = (node: ts.Node): void => {
+  const visit = (node: Node): void => {
     if (ts.isImportDeclaration(node)) {
       const specifier = node.moduleSpecifier;
       if (ts.isStringLiteral(specifier)) imports.push(specifier.text);

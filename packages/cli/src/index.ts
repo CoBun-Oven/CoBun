@@ -371,13 +371,17 @@ program
   .command("update")
   .description("check GitHub Releases and update CoBun")
   .option("--check", "check for an update without installing it")
-  .option("--channel <channel>", "update channel: stable or beta", "stable")
+  .option("--channel <channel>", "update channel: stable, preview or beta")
   .option("--yes", "install an available update without prompting")
   .option("--json", "print a versioned machine-readable result")
   .addOption(new Option("--stage-desktop", "prepare a verified macOS installer").hideHelp())
   .action(async (options, command: Command) => {
     if (options.stageDesktop) {
-      const result = await new UpdateManager().stageDesktopInstaller(readCliVersion());
+      const result = await new UpdateManager().stageDesktopInstaller(
+        readCliVersion(),
+        undefined,
+        options.channel,
+      );
       console.log(JSON.stringify({ schemaVersion: 1, ...result }));
       return;
     }

@@ -40,6 +40,11 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - if: matrix.node == 24
+        name: Check Rust context kernel against the packaged WebAssembly
+        run: |
+          rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
+          node scripts/build-context-kernel.mjs --check
       - run: pnpm verify:source
       # Coverage executes the complete test inventory in the same runner.
       - if: matrix.node == 24

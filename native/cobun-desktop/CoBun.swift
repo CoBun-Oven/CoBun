@@ -61,6 +61,11 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private var servicePort: Int?
     private var shuttingDown = false
     private var workspaceReady = false
+    private var workspaceEntry: URL?
+    private var recovery = WorkspaceRecovery()
+    private var retryTask: Task<Void, Never>?
+    private var recoveryAlert: NSAlert?
+
     private weak var paletteItem: NSMenuItem?
     private var activeLogURL: URL?
     private var pendingAttentionCount = 0
@@ -254,6 +259,9 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
 
     @MainActor private func start() async {
+        clearWorkspaceRecovery()
+        allowedWorkspacePorts.removeAll()
+        workspacePort = nil
         workspaceReady = false
         servicePort = nil
         let (logURL, logHandle) = prepareDesktopLogURL()
@@ -292,6 +300,9 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                     workspacePort = port
                     allowedWorkspacePorts.insert(port)
                 }
+                guard !shuttingDown else { return }
+                guard service === process, process.isRunning else { break }
+                workspaceEntry = url
                 workspaceReady = true
                 web.load(URLRequest(url: url))
                 return
@@ -318,6 +329,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         let exitedPort = servicePort
         service = nil
         servicePort = nil
+        clearWorkspaceRecovery()
         guard !shuttingDown, workspaceReady else { return }
         if let exitedPort, let currentPort = workspacePort, currentPort != exitedPort {
             allowedWorkspacePorts.remove(exitedPort)
@@ -530,6 +542,69 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         }
     }
 
+    private func clearWorkspaceRecovery() {
+        retryTask?.cancel()
+        retryTask = nil
+        workspaceEntry = nil
+        recovery = WorkspaceRecovery()
+        if let alert = recoveryAlert {
+            recoveryAlert = nil
+            window.endSheet(alert.window, returnCode: .cancel)
+        }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        if view === web { recoverWorkspace() }
+    }
+
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) {
+        handleWorkspaceFailure(view, error)
+    }
+
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handleWorkspaceFailure(view, error)
+    }
+
+    private func handleWorkspaceFailure(_ view: WKWebView, _ error: Error) {
+        let failure = error as NSError
+        guard view === web, failure.domain == NSURLErrorDomain,
+              [NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost,
+               NSURLErrorTimedOut].contains(failure.code) else { return }
+        recoverWorkspace()
+    }
+
+    // Only reload the entry issued by the running service. No task is resubmitted.
+    private func recoverWorkspace() {
+        guard !shuttingDown, workspaceReady, let process = service, process.isRunning,
+              let entry = workspaceEntry, workspacePort == entry.port, entry.port == servicePort else { return }
+        switch recovery.failed(at: ProcessInfo.processInfo.systemUptime) {
+        case .ignore: return
+        case .retry(let delay):
+            retryTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                guard let self, !Task.isCancelled, service === process else { return }
+                recovery.dispatched()
+                guard !shuttingDown, process.isRunning, workspacePort == entry.port else { return }
+                web.load(URLRequest(url: entry, cachePolicy: .reloadIgnoringLocalCacheData))
+            }
+        case .ask:
+            let alert = NSAlert()
+            recoveryAlert = alert
+            alert.messageText = isChineseLanguage ? "工作区暂时无法显示" : "Workspace unavailable"
+            alert.informativeText = isChineseLanguage ? "重新连接不会重复提交任务。" : "Reconnecting will not resubmit tasks."
+            alert.addButton(withTitle: isChineseLanguage ? "重新连接" : "Reconnect")
+            alert.addButton(withTitle: isChineseLanguage ? "退出" : "Quit")
+            alert.beginSheetModal(for: window) { [weak self, weak alert] response in
+                guard let self, let alert, recoveryAlert === alert, service === process, !shuttingDown else { return }
+                recoveryAlert = nil
+                recovery = WorkspaceRecovery()
+                if response == .alertFirstButtonReturn { recoverWorkspace() }
+                else { NSApp.terminate(nil) }
+            }
+        }
+    }
+
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
@@ -649,6 +724,24 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !shuttingDown else { return .terminateLater }
+        shuttingDown = true
+        clearWorkspaceRecovery()
+        guard let service, service.isRunning else { return .terminateNow }
+        service.terminationHandler = nil
+        service.terminate()
+        Task { @MainActor in
+            let deadline = ProcessInfo.processInfo.systemUptime + WorkspaceRecovery.shutdownGrace
+            while service.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            if service.isRunning { kill(service.processIdentifier, SIGKILL) }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         shuttingDown = true
         clearDockAttention()
@@ -659,16 +752,6 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopWindowDrag", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopNotify", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopMode", contentWorld: .page)
-        if let service, service.isRunning {
-            service.terminationHandler = nil
-            service.terminate()
-            let deadline = Date().addingTimeInterval(1.2)
-            while service.isRunning && Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.05)
-            }
-            if service.isRunning {
-                kill(service.processIdentifier, SIGKILL)
-            }
-        }
+        if let service, service.isRunning { service.terminate() }
     }
 }

@@ -85,6 +85,8 @@ export interface RunAgentOptions {
   agentProfile?: string;
   webUi?: {
     browser?: boolean;
+    conversationSelection?:
+      import("../runtime/desktop/ConversationSelection.js").ConversationSelection;
     port?: number;
     /** Open the authenticated URL only when explicitly requested. */
     open?: boolean;

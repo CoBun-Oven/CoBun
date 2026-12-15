@@ -74,7 +74,7 @@ export function fileWindow(text: string, { startLine = 1, endLine, query }: Read
   const hint = [
     partial ? "Partial read, " + range + ". Use exact edit_file or a targeted patch." : "",
     match ? `Match at line ${match}.` : "",
-    end < total ? `Continue with startLine=${end + 1}.` : "",
   ].filter(Boolean).join(" ");
-  return { data: visible, coverage: { start, end, total, obscured }, range, hint };
+  const continuation = end < total ? `Continue with startLine=${end + 1}.` : "";
+  return { data: visible, coverage: { start, end, total, obscured }, range, hint, continuation };
 }

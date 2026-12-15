@@ -443,6 +443,7 @@ export function sanitizeProjectActionResult(result: {
   path?: string;
   url?: string;
   cancelled?: boolean;
+  inPlace?: boolean;
 }): {
   ok: boolean;
   message?: string;
@@ -450,6 +451,7 @@ export function sanitizeProjectActionResult(result: {
   path?: string;
   url?: string;
   cancelled?: boolean;
+  inPlace?: boolean;
 } {
   const url = result.ok ? sanitizeLocalWebUiUrl(result.url) : undefined;
   const errorCode = !result.ok
@@ -464,6 +466,7 @@ export function sanitizeProjectActionResult(result: {
       ? { path: safeWebText(result.path, 4096) }
       : {}),
     ...(url ? { url } : {}),
+    ...(result.ok && result.inPlace === true ? { inPlace: true } : {}),
     ...(result.ok && result.cancelled ? { cancelled: true } : {}),
   };
 }

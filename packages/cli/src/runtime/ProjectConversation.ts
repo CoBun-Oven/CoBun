@@ -3,7 +3,7 @@ import { SessionSchema, SessionStore, StoredHistorySchema } from "@cobun-oven/se
 import { z } from "zod";
 
 export const REQUEST_CONVERSATION = "cobun-request-conversation";
-const TransferSchema = z.object({
+export const TransferSchema = z.object({
   session: SessionSchema,
   history: StoredHistorySchema,
   draft: z.string().max(100000),
@@ -14,10 +14,15 @@ export type ConversationTransfer = z.infer<typeof TransferSchema>;
 export function takeProjectLaunch() {
   const language = CoBunLanguageSchema.safeParse(process.env.COBUN_HANDOFF_LANGUAGE);
   const intent = process.env.COBUN_HANDOFF_INTENT;
+  const sessionId = z.string().max(200).regex(/^[a-zA-Z0-9_-]+$/).safeParse(
+    process.env.COBUN_HANDOFF_SESSION,
+  );
+  delete process.env.COBUN_HANDOFF_SESSION;
   delete process.env.COBUN_HANDOFF_LANGUAGE;
   delete process.env.COBUN_HANDOFF_INTENT;
   return {
     language: language.success ? language.data : undefined,
+    sessionId: sessionId.success ? sessionId.data : undefined,
     fresh: intent === "new",
     moving: intent === "move",
   };

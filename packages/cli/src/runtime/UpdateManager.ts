@@ -17,8 +17,15 @@ import {
   type ReleaseAsset,
 } from "./GitHubReleases.js";
 
-export const UpdateChannelSchema = z.enum(["stable", "beta"]);
+export const UpdateChannelSchema = z.enum(["stable", "beta", "preview"]);
 export type UpdateChannel = z.infer<typeof UpdateChannelSchema>;
+
+const previewVersion = /^(\d+\.\d+\.\d+)-preview\.([1-9]\d*)$/;
+
+/** Previews follow their own release line. A stable installation never opts in implicitly. */
+export function defaultUpdateChannel(currentVersion: string): UpdateChannel {
+  return previewVersion.test(currentVersion) ? "preview" : "stable";
+}
 
 export const UpdateCheckSchema = z.object({
   currentVersion: SemanticVersionSchema,
@@ -87,7 +94,7 @@ export class UpdateManager {
 
   public async check(
     currentVersion: string,
-    channel: UpdateChannel = "stable",
+    channel: UpdateChannel = defaultUpdateChannel(currentVersion),
   ): Promise<UpdateCheck> {
     return (await this.resolveUpdate(currentVersion, channel)).check;
   }
@@ -99,7 +106,7 @@ export class UpdateManager {
     const current = SemanticVersionSchema.parse(currentVersion);
     const release = UpdateChannelSchema.parse(channel) === "stable"
       ? await this.releases.latest()
-      : await this.latestIncludingBeta();
+      : await this.latestIncludingBeta(channel === "preview" ? current : undefined);
     const latest = releaseVersion(release);
     if (
       !latest
@@ -128,11 +135,19 @@ export class UpdateManager {
     return { check, asset };
   }
 
-  private async latestIncludingBeta(): Promise<Release> {
+  private async latestIncludingBeta(preview?: string): Promise<Release> {
+    const line = preview && previewVersion.exec(preview)?.[1];
+    if (preview && !line) throw new Error("The preview channel requires a preview build.");
     const releases = await this.releases.recent();
     const versions = releases.flatMap(release => {
       const version = releaseVersion(release);
-      return version && findReleaseAsset(release, this.desktopArch) ? [{ version, release }] : [];
+      if (!version || !findReleaseAsset(release, this.desktopArch)) return [];
+      if (line) {
+        const candidate = previewVersion.exec(version);
+        if (candidate ? candidate[1] !== line : release.prerelease || version.includes("-"))
+          return [];
+      }
+      return [{ version, release }];
     });
     versions.sort((left, right) => compareSemanticVersions(right.version, left.version));
     const release = versions[0]?.release;
@@ -145,9 +160,10 @@ export class UpdateManager {
   public async stageDesktopInstaller(
     currentVersion: string,
     cacheDirectory = join(homedir(), "Library", "Caches", "CoBunDesktopUpdates"),
+    channel: UpdateChannel = defaultUpdateChannel(currentVersion),
   ): Promise<{ check: UpdateCheck; installerPath?: string }> {
     if (!this.desktopArch) throw new Error("Open CoBun Desktop to download a macOS update.");
-    const { check, asset } = await this.resolveUpdate(currentVersion, "stable");
+    const { check, asset } = await this.resolveUpdate(currentVersion, channel);
     if (!check.updateAvailable || !asset) {
       await cleanupStaleDesktopUpdateCache(cacheDirectory, { removeInstaller: true });
       return { check };

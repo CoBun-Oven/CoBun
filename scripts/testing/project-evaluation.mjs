@@ -3,6 +3,7 @@ import { evaluateProjects } from "./project-workloads.mjs";
 
 const { values } = parseArgs({
   options: {
+    muse: { type: "boolean" },
     flash: { type: "boolean" },
     json: { type: "boolean" },
     baseline: { type: "string" },
@@ -14,6 +15,7 @@ const { values } = parseArgs({
 });
 await evaluateProjects(process.cwd(), {
   flash: values.flash,
+  muse: values.muse,
   json: values.json,
   task: values.task,
   baseline: values.baseline,

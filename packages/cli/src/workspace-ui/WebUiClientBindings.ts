@@ -416,7 +416,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
 
   function requestNewTask() {
-    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
+    if (!canNavigateWorkspace()) return;
     closeContextPicker({ skipRestore: true });
     if (document.body.dataset.mode === 'task' && state.status?.defaultTaskPath) {
       workspacePicker.open(elements.newTaskButton);
@@ -449,7 +449,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     state.projectDialogReturnFocus = null;
   };
   const openProjectDialog = (event) => {
-    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending || state.projectPickerPending) return;
+    if (!canNavigateWorkspace() || state.projectPickerPending) return;
     setProjectPathMessage();
     state.projectDialogReturnFocus = event?.currentTarget || document.activeElement;
     elements.projectDialog.hidden = false;
@@ -459,7 +459,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     elements.projectPathInput.select();
   };
   async function launchProject(path, trigger, create = false, silent = false, intent = {}) {
-    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending || state.projectPickerPending) return;
+    if (!canNavigateWorkspace() || state.projectPickerPending) return;
     const fromDialog = !trigger;
     path = String(fromDialog ? elements.projectPathInput.value : path).trim();
     if (!path) {
@@ -485,18 +485,8 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       button.classList.add('is-switching');
       if (intent.move) button.classList.add('is-moving-chat');
     }
-    try {
-      const result = await api('changeProject', {
-        json: { action: fromDialog || create ? 'create' : 'open', path, ...intent, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: desktopPolish.snapshotLayout() } : {}) },
-      });
-      const url = (${sanitizeLocalWebUiUrl.toString()})(result.url);
-      if (!url) throw new Error(copy.projectSwitchFailed);
-      window.location.replace(url);
-    } catch (error) {
+    const resetLaunch = () => {
       document.body.classList.remove('is-mode-switching');
-      const currentMode = document.body.dataset.mode === 'chat' ? 'chat' : 'task';
-      chatMode.setAttribute('aria-pressed', String(currentMode === 'chat'));
-      taskMode.setAttribute('aria-pressed', String(currentMode === 'task'));
       state.projectLaunchPending = false;
       elements.projectPathInput.readOnly = false;
       elements.projectDialog.removeAttribute('aria-busy');
@@ -505,6 +495,28 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       elements.projectDialogCreate.textContent = originalLabel;
       button.classList.remove('is-switching', 'is-moving-chat');
       button.removeAttribute('aria-busy');
+    };
+    try {
+      const result = await api('changeProject', {
+        json: { action: fromDialog || create ? 'create' : 'open', path, ...intent, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: { ...desktopPolish.snapshotLayout(), projectExpansion: pinnedSidebar.snapshotExpansion(path) } } : {}) },
+      });
+      if (result.inPlace) {
+        resetLaunch();
+        closeProjectDialog(false);
+        if (hasAttachmentDrafts() && drafts.active) discardAttachmentDraft(drafts.active);
+        connectEvents(true);
+        void loadSlashCommands();
+        return;
+      }
+      const url = (${sanitizeLocalWebUiUrl.toString()})(result.url);
+      if (!url) throw new Error(copy.projectSwitchFailed);
+      window.location.replace(url);
+    } catch (error) {
+      document.body.classList.remove('is-mode-switching');
+      const currentMode = document.body.dataset.mode === 'chat' ? 'chat' : 'task';
+      chatMode.setAttribute('aria-pressed', String(currentMode === 'chat'));
+      taskMode.setAttribute('aria-pressed', String(currentMode === 'task'));
+      resetLaunch();
       updateSendButtonState();
       if (fromDialog) {
         setProjectPathMessage(projectErrorMessage(error), ['absolute_path_required', 'filesystem_root', 'project_missing', 'project_not_directory', 'parent_missing', 'parent_not_directory'].includes(error?.projectErrorCode));
@@ -516,7 +528,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
   }
   const pickProjectFolder = async () => {
-    if (state.busy || state.projectPickerPending) return;
+    if (!canNavigateWorkspace() || state.projectPickerPending) return;
     state.projectPickerPending = true;
     setProjectPathMessage();
     elements.projectDialogBrowse.disabled = true;
@@ -543,7 +555,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
   };
   const { chatMode, taskMode, selectDesktopMode, showWorkspaceMode } = (${bindWorkspaceModes.toString()})({
-    byId, state, elements, stageCopy, navigateSettingsSection, closeSlashCommands, syncTaskWorkspace,
+    byId, state, elements, canNavigateWorkspace, stageCopy, navigateSettingsSection, closeSlashCommands, syncTaskWorkspace,
     setWorkbench, mobileSidebarQuery, closeSidebar, drafts, updateSendButtonState, changeMode: mode => api('changeProject', { json: { action: 'mode', mode } }),
     copy, loadStatus, loadSlashCommands, showToast, projectErrorMessage, launchProject
   });
@@ -559,7 +571,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   elements.projectList.addEventListener('click', (event) => {
     const archive = event.target.closest('[data-project-action="archive"]');
     const pin = event.target.closest('[data-project-action="pin"]');
-    if (!state.ready || state.busy || state.projectLaunchPending || state.sessionChanging) return;
+    if (!canNavigateWorkspace() || (state.busy && (archive || pin))) return;
     if (archive) { projectArchive.request(archive.dataset.projectId); return; }
     if (pin) { pinnedSidebar.mutate('pin', pin.dataset.projectId); return; }
     const button = event.target.closest('[data-project-path]');
@@ -872,7 +884,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
     if (!sessionPopoverMenu.hidden) closeSessionPopover({ restoreFocus: false });
     const button = event.target.closest('.recent-session[data-session-id]');
-    if (!button || state.busy || button.closest('.is-archived')) return;
+    if (!button || !canNavigateWorkspace() || button.closest('.is-archived')) return;
     if (button.closest('.is-active')) {
       focusMessageComposer();
       return;
@@ -905,7 +917,9 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     window.requestAnimationFrame(() => syncScrollAffordance(elements.projectChatBody));
   };
   elements.projectToggle.addEventListener('click', () => {
-    setProjectExpanded(elements.projectToggle.getAttribute('aria-expanded') !== 'true');
+    const open = elements.projectToggle.getAttribute('aria-expanded') !== 'true';
+    setProjectExpanded(open);
+    pinnedSidebar.rememberCurrent(open);
   });
   elements.sessionDeleteBackdrop.addEventListener('click', () => closeSessionDeleteDialog());
   elements.sessionDeleteCancel.addEventListener('click', () => closeSessionDeleteDialog());
@@ -1417,7 +1431,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
       event.preventDefault();
-      if (!state.busy) requestNewTask();
+      requestNewTask();
     }
     if ((event.ctrlKey || event.metaKey) && event.key === ',') {
       event.preventDefault();

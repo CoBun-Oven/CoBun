@@ -150,6 +150,7 @@ export const WEB_UI_CLIENT_SUBMISSION_SCRIPT = String
       const result = await sendSubmission('sendChat', intent, { prompt: value, sessionId, attachmentIds });
       consumeAttachments(attachmentIds, attachments);
       state.submitting = false;
+      updateSendButtonState();
       if (result.replayed && result.status !== 'running' && state.activeTurnId === result.turnId) {
         void finishTurn(result);
       } else {
@@ -212,6 +213,7 @@ export const WEB_UI_CLIENT_SUBMISSION_SCRIPT = String
     try {
       const result = await sendSubmission('startTask', intent, { ...task, sessionId });
       state.submitting = false;
+      updateSendButtonState();
       if (result.replayed && result.status !== 'running' && state.activeTurnId === result.turnId) {
         void finishTurn(result);
       } else {

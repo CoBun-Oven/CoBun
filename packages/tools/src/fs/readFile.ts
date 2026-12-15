@@ -45,12 +45,22 @@ export class ReadFileTool implements CoBunTool<ReadFileInput, string> {
         throw new Error(`File not found: ${input.path}`);
       }
       const view = fileWindow(content, input);
-      ctx.fileVersions?.observe(safePath, content, view.coverage);
+      const coverage = ctx.fileVersions?.observe(safePath, content, view.coverage);
+      let continuation = view.continuation;
+      if (coverage && (view.coverage.start > 1 || view.coverage.end < view.coverage.total)) {
+        if (coverage.next) {
+          const [first, last] = coverage.next;
+          continuation = `For full coverage, next missing range: startLine=${first}, endLine=${
+            Math.min(last, first + 399)
+          }.`;
+        } else continuation = "All lines already seen at this version. Reuse prior pages.";
+      }
+      const hint = [view.hint, continuation].filter(Boolean).join(" ");
       return {
         ok: true,
         data: view.data,
         display: `Read ${view.range} in ${input.path}`,
-        ...(view.hint ? { metadata: { fileWindow: view.hint } } : {}),
+        ...(hint ? { metadata: { fileWindow: hint } } : {}),
       };
     } catch (error: unknown) {
       return {

@@ -1,3 +1,4 @@
+import { ConversationSelection } from "./desktop/ConversationSelection.js";
 import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
 import { refreshCatalog } from "./RefreshCatalog.js";
 import { hostShutdown, withRuntimeScope } from "./RuntimeScope.js";
@@ -5,7 +6,7 @@ import { getExplicitModelOverride, restoreModelSelection } from "./RuntimeSelect
 import { recoverProjectRestore } from "./backup/ProjectRestoreTransaction.js";
 import { createHash, randomUUID } from "node:crypto";
 import { runChatTurn } from "@cobun-oven/chat";
-import { ConfigLoader, validateManagedRuntimeChange } from "@cobun-oven/config";
+import { type CoBunConfig, ConfigLoader, validateManagedRuntimeChange } from "@cobun-oven/config";
 import { eventBus, isVolatileContextMessage, resolveContextWindowStatus } from "@cobun-oven/core";
 import {
   type CoBunContentBlock,
@@ -13,27 +14,34 @@ import {
   ProviderError,
 } from "@cobun-oven/model-providers";
 import { ProjectRegistry, SessionStore, type SessionMetadataPatch } from "@cobun-oven/session";
-import { ensurePrivateDirectory } from "@cobun-oven/shared";
+import { ensurePrivateDirectory, retryLocalStateWrite } from "@cobun-oven/shared";
 import { WebFetchTool, WebSearchTool } from "@cobun-oven/tools";
 import { createLocalChatRequests } from "./LocalChatRequests.js";
 import { chatFailureCode } from "./ChatFailure.js";
 import { chatDirectory, isChatPromotion } from "./ChatWorkspace.js";
-import { readLocalRuntimeState, writeLocalRuntimeState } from "./LocalRuntimeState.js";
+import {
+  readLocalRuntimeState,
+  writeLocalRuntimeState,
+  type LocalRuntimeState,
+} from "./LocalRuntimeState.js";
 import { getProviderModelCandidates, isCompatibleGateway } from "./ModelCatalog.js";
 import { createProviderFromConfig } from "./ProviderFactory.js";
 import { takeProjectLaunch } from "./ProjectConversation.js";
 import {
   handleWebUiProjectAction,
+  launchCoBunProject,
   PROJECT_WEB_UI_READY_MESSAGE,
   type WebUiProjectLoopBridge,
 } from "./ProjectLauncher.js";
 import { RunCoordinator } from "./RunCoordinator.js";
-import { startCoBunWebUi } from "./webui/WebUiServer.js";
+import { DesktopService } from "./desktop/DesktopService.js";
 import { createWebUiLaunchNotice } from "./webui/WebUiLaunchNotice.js";
 import { openAuthenticatedWebUi } from "./webui/WebUiBrowserLauncher.js";
 import type { WebUiHandle, WebUiOptions } from "./webui/WebUiContracts.js";
 
 interface LocalChatOptions {
+  ready?: (url: string) => void;
+  desktopEntry?: string;
   port?: number;
   open?: boolean;
   browser?: boolean;
@@ -50,6 +58,7 @@ export interface LocalChatWebUiOptionsInput {
   allowProjects: boolean;
   overrides?: Record<string, unknown>;
   projectCoordinator?: RunCoordinator;
+  selection?: { sessionId?: string; fresh: boolean; language: CoBunConfig["language"] };
   openProject?: WebUiOptions["openProject"];
   onProjectHandoff?: WebUiOptions["onProjectHandoff"];
   switchWorkspaceMode?: WebUiOptions["switchWorkspaceMode"];
@@ -69,7 +78,8 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     && !getExplicitModelOverride(options.overrides)
     && !(state.lastModelManual && state.lastProvider === config.provider.default
       && state.lastModel === config.models.default);
-  config.language = takeProjectLaunch().language ?? state.language ?? config.language;
+  const handoff = options.selection ?? takeProjectLaunch();
+  config.language = handoff.language ?? state.language ?? config.language;
   if (
     state.chatSearch
     && !validateManagedRuntimeChange(config, { webSearchEnabled: state.chatSearch.enabled })
@@ -88,7 +98,9 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     }
     return store.createSession(config.provider.default, config.models.default);
   }
-  const active = state.lastSessionId ? store.getSession(state.lastSessionId) : undefined;
+  const initialId = handoff.sessionId ?? state.lastSessionId;
+  const active = !handoff.fresh && initialId ? store.getSession(initialId) : undefined;
+  if (handoff.sessionId && (!active || active.archivedAt)) throw Error("Conversation unavailable.");
   let session = active && !active.archivedAt ? active : createConversation();
   let tokenCache: { key: string; tokens: number } | undefined;
   const getHistory = () => store.getHistory(session.id);
@@ -97,6 +109,10 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
   const chatUserId = `cobun-chat-${createHash("sha256").update(cwd).digest("hex").slice(0, 24)}`;
   const projectCoordinator = options.projectCoordinator ?? new RunCoordinator();
 
+  const conversationSelection = new ConversationSelection(!options.selection);
+  function saveState(patch: LocalRuntimeState) {
+    conversationSelection.record(patch, update => writeLocalRuntimeState(cwd, update));
+  }
   function select(id: string) {
     const candidate = store.getSession(id);
     if (!candidate || candidate.archivedAt) return false;
@@ -113,7 +129,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       config.models.default = choice.model;
       needsModel = false;
     }
-    writeLocalRuntimeState(cwd, {
+    saveState({
       lastSessionId: id,
       ...(choice
         ? {
@@ -150,12 +166,33 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         : { archivedAt: undefined },
     )),
   };
-  const openProject: NonNullable<WebUiOptions["openProject"]> = action => {
+  const openProject: NonNullable<WebUiOptions["openProject"]> = (action, navigate) => {
+    if (!options.allowProjects) {
+      // A chat-only launch may change conversations, never enter Task or open a folder.
+      if (
+        action.action !== "open" || action.path !== cwd || action.move
+        || (!action.newSession && !action.sessionId)
+      )
+        return Promise.resolve({ ok: false, message: "Choose a chat in this workspace." });
+      if (navigate)
+        return navigate({
+          path: cwd,
+          sessionId: action.sessionId,
+          fresh: !!action.newSession,
+          language: config.language,
+        }).then(() => ({ ok: true, inPlace: true }));
+      return launchCoBunProject(action, {
+        restartMode: "chat",
+        language: config.language,
+      })
+        .then(({ url }) => ({ ok: true, url }));
+    }
     const moving = "move" in action && action.move;
-    if (!moving && options.openProject) return options.openProject(action);
+    if (!moving && options.openProject) return options.openProject(action, navigate);
     if (moving && (controller || !isChatPromotion(action, session.id)))
       return Promise.resolve({ ok: false, message: "Cannot move this conversation." });
     return handleWebUiProjectAction(action, projectCoordinator, undefined, {
+      navigate,
       language: config.language,
       sessionRootPath: config.session.path,
       ...(moving
@@ -173,6 +210,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     cwd,
     config,
     workspaceMode: "chat",
+    conversationSelection,
     refreshCatalog: id => refreshCatalog(config, id),
     allowProjects: options.allowProjects,
     port: options.port,
@@ -455,37 +493,43 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       const forbidden = validateManagedRuntimeChange(config, patch);
       if (forbidden) return { ok: false, message: forbidden };
       const provider = patch.provider ?? config.provider.default;
-      if (!config.providers[provider]) return { ok: false, message: "Provider is not configured." };
+      if (!Object.hasOwn(config.providers, provider))
+        return { ok: false, message: "Provider is not configured." };
       const defaultModel = provider === config.provider.default && !needsModel
         ? config.models.default
         : getProviderModelCandidates(config, provider)[0];
       const model = patch.model && patch.model !== "__auto__" ? patch.model : defaultModel;
       if (!model && (patch.provider || patch.model))
         return { ok: false, message: "Enter a model ID in this provider's settings." };
-      if (
-        patch.model && config.providers[provider].oauth
-        && !getProviderModelCandidates(config, provider).includes(model)
-      )
+      const changeModel = model && (patch.provider || patch.model);
+      const choice = changeModel
+        ? availableConversationModel(config, {
+          provider,
+          model,
+          manual: !config.providers[provider].oauth && (isCompatibleGateway(config, provider)
+            || (provider === config.provider.default && model === config.models.default
+              && !needsModel)),
+        })
+        : undefined;
+      if (changeModel && !choice)
         return { ok: false, message: "Choose a model available to the connected account." };
-      const modelForbidden = validateManagedRuntimeChange(config, { model });
-      if (modelForbidden) return { ok: false, message: modelForbidden };
       const search = {
-        enabled: patch.webSearchEnabled ?? config.tools.webSearch.enabled,
-        provider: patch.webSearchProvider ?? config.tools.webSearch.provider,
-        maxResults: patch.webSearchMaxResults ?? config.tools.webSearch.maxResults,
-      };
-      writeLocalRuntimeState(cwd, {
-        ...(model ? { lastProvider: provider, lastModel: model } : {}),
-        ...(patch.model && model
-          ? { lastModelManual: !getProviderModelCandidates(config, provider).includes(model) }
+        ...(patch.webSearchEnabled !== undefined ? { enabled: patch.webSearchEnabled } : {}),
+        ...(patch.webSearchProvider !== undefined ? { provider: patch.webSearchProvider } : {}),
+        ...(patch.webSearchMaxResults !== undefined
+          ? { maxResults: patch.webSearchMaxResults }
           : {}),
-        language: patch.language ?? config.language,
-        chatSearch: search,
-      });
-      if (model && (patch.provider || patch.model))
+      };
+      await retryLocalStateWrite(() => saveState({
+        ...(choice
+          ? { lastProvider: provider, lastModel: model, lastModelManual: !!choice.manual }
+          : {}),
+        ...(patch.language ? { language: patch.language } : {}),
+        ...(Object.keys(search).length ? { chatSearch: search } : {}),
+      }));
+      if (changeModel) {
         store.updateMetadata(session.id, { provider, model });
-      config.provider.default = provider;
-      if (model) {
+        config.provider.default = provider;
         config.models.default = model;
         needsModel = false;
       }
@@ -506,11 +550,11 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       if (!model) return { ok: false, message: "Enter a model ID in this provider's settings." };
       const modelForbidden = validateManagedRuntimeChange(config, { model });
       if (modelForbidden) return { ok: false, message: modelForbidden };
-      writeLocalRuntimeState(cwd, {
+      await retryLocalStateWrite(() => saveState({
         lastProvider: providerId,
         lastModel: model,
         lastModelManual: false,
-      });
+      }));
       store.updateMetadata(session.id, { provider: providerId, model });
       needsModel = false;
       config.provider.default = providerId;
@@ -518,29 +562,24 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       return { ok: true };
     },
     ...(options.allowProjects
-      ? {
-        getProjects: () => new ProjectRegistry().list({ includeArchived: true }),
-        openProject,
-        ...(options.onProjectHandoff ? { onProjectHandoff: options.onProjectHandoff } : {}),
-      }
+      ? { getProjects: () => new ProjectRegistry().list({ includeArchived: true }) }
       : {}),
+    ...(options.allowProjects || options.onProjectHandoff ? { openProject } : {}),
+    ...(options.onProjectHandoff ? { onProjectHandoff: options.onProjectHandoff } : {}),
     ...(options.switchWorkspaceMode ? { switchWorkspaceMode: options.switchWorkspaceMode } : {}),
   };
 }
 
 /** Local storage, settings and transport adapter for the standalone conversation engine. */
 export async function startLocalChat(options: LocalChatOptions): Promise<WebUiHandle> {
-  const runtimeRef: { current?: WebUiHandle } = {};
-  const callbacks = createLocalChatOptions({
+  const service = new DesktopService((selection, close) => createLocalChatOptions({
     port: options.port,
     allowProjects: options.allowProjects,
     overrides: options.overrides,
-    onProjectHandoff: () => {
-      void runtimeRef.current?.close();
-    },
-  });
-  const runtime = await startCoBunWebUi(callbacks);
-  runtimeRef.current = runtime;
+    selection,
+    onProjectHandoff: close,
+  }));
+  const { handle: runtime, callbacks } = await service.start(options.desktopEntry);
   try {
     writeLocalRuntimeState(callbacks.cwd, { webUiPort: runtime.port });
   } catch (error) {
@@ -556,8 +595,12 @@ export async function runLocalChat(options: LocalChatOptions): Promise<void> {
     const handle = await startLocalChat(options);
     scope.defer(() => handle.close());
     const shutdown = hostShutdown(scope);
-    if (process.connected) process.send?.({ type: PROJECT_WEB_UI_READY_MESSAGE, url: handle.url });
-    console.log(createWebUiLaunchNotice(handle.url, false).terminalLine);
+    if (options.ready) options.ready(handle.url);
+    else {
+      if (process.connected)
+        process.send?.({ type: PROJECT_WEB_UI_READY_MESSAGE, url: handle.url });
+      console.log(createWebUiLaunchNotice(handle.url, false).terminalLine);
+    }
     if (options.open && options.browser) {
       try {
         await handle.openBrowser?.();

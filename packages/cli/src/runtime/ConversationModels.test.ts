@@ -26,6 +26,12 @@ it("keeps fixed and recent account/model pairs separate and rejects stale or mix
       ...fixed,
       manual: true,
     });
+    config.providers.ollama.hiddenModels = [fixed.model];
+    expect(availableConversationModel(config, { ...fixed, manual: true })).toBeUndefined();
+    config.providers.ollama.modelCapabilities = { "org/other": { kind: "embedding" } };
+    expect(
+      availableConversationModel(config, { provider: "ollama", model: "org/other", manual: true }),
+    ).toBeUndefined();
     store.setConversationModel("newConversationModel", null);
     expect(newConversationModel(config, store)).toEqual(recent);
   } finally {

@@ -23,6 +23,8 @@ describe("CodebaseContextRetriever policy", () => {
   });
 
   it("keeps ordinary chat out of repository retrieval", () => {
+    expect(selectCodebaseRetrievalMode("核对computePrice()", true)).toBe("automatic");
+    expect(selectCodebaseRetrievalMode("核对computePrice()", false)).toBe("off");
     expect(selectCodebaseRetrievalMode("你好，今天怎么样？", true)).toBe("off");
     expect(selectCodebaseRetrievalMode("Fix the parser", false)).toBe("off");
   });
@@ -73,6 +75,12 @@ describe("CodebaseContextRetriever policy", () => {
                 },
                 hybridScore: 1,
               },
+              {
+                id: "small-match",
+                text: "second implementation detail",
+                metadata: { filePath: "src/other.ts", startLine: 1, endLine: 1 },
+                hybridScore: 0.8,
+              },
             ],
           },
         };
@@ -92,6 +100,7 @@ describe("CodebaseContextRetriever policy", () => {
     expect(requestedRepoMapTokens).toBe(512);
     expect(estimateTokenCount(context)).toBeLessThanOrEqual(6_144);
     expect(context).toContain("Search Match #1");
+    expect(context).toContain("second implementation detail");
     expect(context).toContain("Codebase Landmark Repo Map");
     checkoutCurrent = false;
     const stale = await retriever.retrieve(
@@ -146,4 +155,31 @@ describe("CodebaseContextRetriever policy", () => {
       rmSync(cwd, { recursive: true, force: true });
     }
   });
+});
+
+it("surfaces a transitive test for a named file and drops obsolete paths after re-indexing", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-test-impact-"));
+  try {
+    writeFileSync(join(cwd, "cost.ts"), "export function computeCost(){return 1;}");
+    writeFileSync(
+      join(cwd, "cart.ts"),
+      "import { computeCost } from './cost.js'; export const total=computeCost();",
+    );
+    writeFileSync(
+      join(cwd, "checkout.spec.ts"),
+      "import { total } from './cart.js'; console.log(total);",
+    );
+    const service = new WorkspaceRetrievalService(cwd);
+    const retriever = new CodebaseContextRetriever(cwd, service);
+    const config = ConfigSchema.parse({});
+    const read = () => retriever.retrieve("修改cost.ts后要跑哪些测试", config, "automatic");
+    const a = await read();
+    expect(a).toContain('"cost.ts" <- "cart.ts" <- "checkout.spec.ts"');
+    writeFileSync(join(cwd, "cart.ts"), "export const total=1;");
+    service.invalidate();
+    await service.settle();
+    expect(await read()).not.toContain('"cost.ts" <- "cart.ts"');
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

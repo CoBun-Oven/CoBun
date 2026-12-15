@@ -1,3 +1,4 @@
+import { readUiLayoutState } from "../UiLayoutState.js";
 import { ProviderProfileStore } from "@cobun-oven/config";
 import {
   defaultTaskDirectory,
@@ -295,6 +296,8 @@ export function collectWebUiStatus(
       .filter((entry) => entry && typeof entry.path === "string")
       .map((entry) => [String(entry.id || "").slice(0, 64), entry.path]),
   );
+  const projectExpansion = readUiLayoutState().projectExpansion ?? [];
+  const expanded = new Map(projectExpansion);
   let scannedActiveProjects = 0;
   const projectsWithArchives = project.projects.map((item) => {
     let archivedChats: Array<{ id: string; title: string; updatedAt: string }> = [];
@@ -307,7 +310,7 @@ export function collectWebUiStatus(
         updatedAt,
       }));
     } else if (item.available && item.id !== project.workspaceProjectId) {
-      const priority = Boolean(item.archivedAt || item.pinnedAt);
+      const priority = Boolean(item.archivedAt || item.pinnedAt || expanded.get(item.id));
       if (!priority && scannedActiveProjects >= 24) return item;
       if (!priority) scannedActiveProjects += 1;
       const rawPath = rawPathById.get(item.id);
@@ -332,13 +335,9 @@ export function collectWebUiStatus(
           }));
           if (!item.archivedAt) {
             const activeOnly = allNormalized.filter((entry) => !entry.archived);
-            if (item.pinnedAt) {
-              recentChats = activeOnly.slice(0, 12).map(({ id, title, pinned }) => ({
-                id,
-                title,
-                pinned,
-              }));
-            } else {
+            recentChats = activeOnly.filter(entry => item.pinnedAt || !entry.pinned)
+              .slice(0, 12).map(({ id, title, pinned }) => ({ id, title, pinned }));
+            if (!item.pinnedAt) {
               pinnedChats = activeOnly.filter((entry) => entry.pinned).slice(0, 12).map((
                 { id, title },
               ) => ({
@@ -412,9 +411,12 @@ export function collectWebUiStatus(
   const snapshot = {
     language: config.language,
     workspace: cwd,
-    ...(options.openProject || cwd === defaultTaskPath ? { defaultTaskPath } : {}),
+    ...((options.openProject && options.allowProjects !== false) || cwd === defaultTaskPath
+      ? { defaultTaskPath }
+      : {}),
     canSwitchWorkspaceMode: Boolean(options.switchWorkspaceMode),
     ...project,
+    projectExpansion,
     projects: projectsWithArchives,
     ...(standalone
       ? {

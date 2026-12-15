@@ -95,6 +95,8 @@ export function generateNativeToolsPrompt(
     "### Native Tool Use",
     "Use the provided native function tools when an operation requires workspace access.",
     "Validate every argument against the supplied schema, use exact tool names, and wait for tool results before claiming success.",
+    "Batch independent reads. Reuse successful results until there is evidence of a change. On a file conflict, reread the affected file and merge with its latest contents.",
+    "Respect explicit step boundaries. When asked to pause, wait for confirmation or make only one call, stop at that boundary even if later steps are already known.",
     "Do not print XML <tool_call> blocks or imitate tool calls in normal response text.",
     `Available tools: ${names || "none"}.`,
   ].join("\n");

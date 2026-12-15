@@ -158,7 +158,7 @@ async function execute(cwd, task, live) {
   const interaction = projectInteraction;
   const ledger = task.id === ledgerId;
   const provider = live
-    ? (await import("./project-flash.mjs")).flashProvider(task.id)
+    ? await (await import("./project-live.mjs")).fixtureProvider(task.id, task.model)
     : ledger
     ? new ScriptedModelProvider(ledgerReplay())
     : replay(task);
@@ -173,6 +173,9 @@ async function execute(cwd, task, live) {
   config.agent.maxIterations = ledger || task.id === resumeId ? 2 : task.limits.maxAttempts;
   config.budgetLimit = task.limits.maxCostUsd ?? 1;
   config.managedPolicy = { ...config.managedPolicy, maxBudgetUsd: config.budgetLimit };
+  if (live && provider.id === "oauth-openrouter") {
+    config.pricing[task.model] = { inputCostPer1M: 0, outputCostPer1M: 0 };
+  }
   if (!live) {
     config.provider.default = provider.id;
     config.providers[provider.id] = { type: provider.type, baseUrl: "https://example.invalid" };
@@ -193,7 +196,7 @@ async function execute(cwd, task, live) {
     disableMcp: true,
     nonInteractive: true,
     allowedTools: live
-      ? [...(await import("./project-flash.mjs")).flashSchemas(task.id).keys()]
+      ? [...(await import("./project-live.mjs")).fixtureSchemas(task.id).keys()]
       : ledger
       ? ["update_plan", "write_file"]
       : task.id === catalogId
@@ -323,33 +326,40 @@ function offlineSuite(cwd) {
   };
 }
 
-async function projectSuite(cwd, id, flash) {
+async function projectSuite(cwd, id, live) {
   const write = (file, text) => materialize(cwd, file, text);
   switch (id) {
     case catalogId:
-      return catalogSuite(write, flash);
+      return catalogSuite(write, live);
     case shippingId:
-      return shippingSuite(write, flash);
+      return shippingSuite(write, live);
     case inventoryId:
       return inventorySuite(
         name => copyFixture(cwd, "evals/fixtures/inventory/" + name, name),
-        flash,
+        live,
       );
     case ledgerId:
-      return ledgerSuite(cwd, flash);
+      return ledgerSuite(cwd, live);
     default:
-      return flash ? (await import("./project-flash.mjs")).flashSuite(cwd, id) : offlineSuite(cwd);
+      return live ? (await import("./project-live.mjs")).orderSuite(cwd, id) : offlineSuite(cwd);
   }
 }
 
 /** Exercise real file tools, independent project checks and session recovery in a disposable repository. */
 export async function evaluateProjects(
   reportRoot,
-  { flash = false, observeWorkspace, ...options } = {},
+  { flash = false, muse = false, observeWorkspace, ...options } = {},
 ) {
+  if (muse && flash) throw Error("Select one live evaluation model.");
+  const live = muse || flash;
+  const model = muse
+    ? (await import("./project-live.mjs")).museModel
+    : flash
+    ? "deepseek-flash"
+    : "offline-replay";
   const cwd = mkdtempSync(join(tmpdir(), "cobun-project-eval-"));
   try {
-    const suite = await projectSuite(cwd, options.task, flash);
+    const suite = await projectSuite(cwd, options.task, live);
     materialize(cwd, "suite.json", JSON.stringify(suite));
     materialize(cwd, ".gitignore", ".cobun/\n");
     const env = buildSanitizedChildEnvironment({ mode: "minimal" });
@@ -375,11 +385,11 @@ export async function evaluateProjects(
       {
         ...options,
         allowCommands: true,
-        provider: flash ? "deepseek" : "scripted-provider",
-        model: flash ? "deepseek-flash" : "offline-replay",
+        provider: muse ? "oauth-openrouter" : flash ? "deepseek" : "scripted-provider",
+        model,
       },
       async (path, task) => {
-        const outcome = await execute(path, task, flash);
+        const outcome = await execute(path, task, live);
         observeWorkspace?.(path, task.id);
         return outcome;
       },

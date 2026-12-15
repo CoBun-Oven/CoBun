@@ -1,3 +1,4 @@
+import { setImmediate as yieldToIO } from "node:timers/promises";
 import { dataPath } from "@cobun-oven/shared";
 import { existsSync } from "fs";
 import { saveRetrievalCache, clearRetrievalCache } from "./RetrievalCacheFile.js";
@@ -31,6 +32,7 @@ export interface VectorStore {
   search(
     queryVector: number[],
     limit: number,
+    signal?: AbortSignal,
   ): Promise<Array<Document & { score: number }>>;
   deleteByFilePath(filePath: string): Promise<void>;
   save(): Promise<void>;
@@ -141,10 +143,14 @@ export class JSVectorStore implements VectorStore {
   public async search(
     queryVector: number[],
     limit: number,
+    signal?: AbortSignal,
   ): Promise<Array<Document & { score: number }>> {
+    signal?.throwIfAborted();
     const validatedVector = EmbeddingVectorSchema.safeParse(queryVector);
     if (!validatedVector.success || !Number.isInteger(limit) || limit <= 0) return [];
     if (!this.loaded) await this.load();
+    const check = this.documents.scanGuard(signal);
+    check();
     const query = validatedVector.data;
     if (this.dimensionMismatch(query.length)) return [];
 
@@ -153,7 +159,14 @@ export class JSVectorStore implements VectorStore {
       limit,
       (a, b) => b.score - a.score || a.entry.order - b.entry.order,
     );
+    // Bound both object traversal and arithmetic for high-dimensional embeddings.
+    const chunkSize = Math.min(2048, Math.ceil(262144 / query.length));
+    let visited = 0;
     for (const stored of this.vectors.values()) {
+      if (++visited % chunkSize === 0) {
+        await yieldToIO();
+        check();
+      }
       const { entry, vector } = stored;
       if (vector.length !== query.length) continue;
       stored.magnitude ??= vectorMagnitude(vector);

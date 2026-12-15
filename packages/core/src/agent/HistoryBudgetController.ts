@@ -166,6 +166,7 @@ export async function enforceRequestContextBudget(
     messages: CoBunMessage[];
     tools?: ModelChatInput["tools"];
     memory?: string;
+    attemptsLeft?: number;
   },
 ): Promise<HistoryCompactionResult | null> {
   const { model, system, messages, tools } = request;
@@ -178,7 +179,7 @@ export async function enforceRequestContextBudget(
   const estimate = (history: CoBunMessage[]) =>
     overhead
     + estimateHistoryTokens(
-      projectAgentHistory(history, request.memory),
+      projectAgentHistory(history, request.memory, request.attemptsLeft),
       imageTokens,
     );
   const requestTokens = estimate(messages);

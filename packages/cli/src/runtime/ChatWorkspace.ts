@@ -12,9 +12,14 @@ export function chatDirectory(): string {
 
 /** Private working directory for Task runs outside a user-selected project. */
 export function defaultTaskDirectory(): string {
-  const root = dataPath(homedir());
-  // Project launches canonicalize the cwd, including /var aliases on macOS.
-  return join(existsSync(root) ? realpathSync.native(root) : root, "default-task");
+  // Resolve the existing parent even before the first launch creates .cobun.
+  // Never canonicalize the final child here. Launch must reject a replaced directory.
+  const home = homedir();
+  const root = dataPath(home);
+  const parent = existsSync(root)
+    ? realpathSync.native(root)
+    : dataPath(existsSync(home) ? realpathSync.native(home) : home);
+  return join(parent, "default-task");
 }
 
 /** A Chat promotion always continues the active conversation outside a project. */

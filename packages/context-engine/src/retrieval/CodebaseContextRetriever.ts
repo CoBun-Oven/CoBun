@@ -1,5 +1,7 @@
+import { queryIdentifiers, querySourcePaths } from "../indexing/ChangeImpact.js";
 import type { CoBunConfig } from "@cobun-oven/config";
-import { redactSecrets, truncateTextToTokenBudget } from "@cobun-oven/shared";
+import type { SearchResult } from "../search/HybridSearch.js";
+import { estimateTokenCount, redactSecrets, truncateTextToTokenBudget } from "@cobun-oven/shared";
 import { contextPathFilter } from "../ContextAccess.js";
 import { ReferencesRetriever } from "./ReferencesRetriever.js";
 import { indexPolicy } from "../indexing/IndexPolicy.js";
@@ -14,8 +16,8 @@ const CODEBASE_FORCE_MARKER_ALL = /@codebase\b/gi;
 const CODEBASE_DISABLE_MARKER_ALL = /@no-codebase\b/gi;
 const CODE_INTENT =
   /\b(?:implement|fix|debug|refactor|review|inspect|trace|codebase|repository|repo|function|class|module|dependency|build|test|error|stack\s*trace)\b|(?:实现|修改|修复|调试|重构|审查|检查|代码|项目|仓库|函数|类|模块|依赖|构建|测试|报错|异常|架构)/i;
-const SOURCE_REFERENCE =
-  /(?:^|[\s`'"(])[^\s`'"()]+\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|pyw)(?=$|[\s`'"),:])/i;
+const FUNCTION_CALL = /\b[A-Za-z_$][\w$]{2,159}\(\s*\)/;
+const SOURCE_REFERENCE = /(?:^|[^\w.-])[\w.-]+\.(?:[cm]?[jt]sx?|pyw?)\b/i;
 
 export type CodebaseRetrievalMode = "off" | "explicit" | "automatic";
 
@@ -67,6 +69,7 @@ export function selectCodebaseRetrievalMode(
   }
   if (!autoEnabled) return "off";
   return CODE_INTENT.test(userQuery) || SOURCE_REFERENCE.test(userQuery)
+      || FUNCTION_CALL.test(userQuery)
     ? "automatic"
     : "off";
 }
@@ -77,6 +80,51 @@ export function cleanCodebaseQuery(userQuery: string): string {
     .replace(CODEBASE_DISABLE_MARKER_ALL, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Reserve evidence for distinct files before spending the remaining slots on additional chunks. */
+function selectEvidence(
+  matches: SearchResult[],
+  permitted: (file: string) => boolean,
+  limit: number,
+  query: string,
+) {
+  const allowed = new Map<string, boolean>();
+  const first: SearchResult[] = [];
+  const extra: SearchResult[] = [];
+  const names = queryIdentifiers(query);
+  const pathQuery = querySourcePaths(query);
+  const priority = (hit: SearchResult) => {
+    const { filePath, symbolName } = hit.metadata;
+    return (pathQuery.has(filePath) ? 2 : 0) + (symbolName && names.has(symbolName) ? 1 : 0);
+  };
+  const ranked = matches.map(result => ({ result, score: priority(result) })).sort((a, b) =>
+    b.score - a.score
+  );
+  for (const { result } of ranked) {
+    const path = result.metadata.filePath;
+    if (!allowed.has(path)) {
+      allowed.set(path, permitted(path));
+      if (allowed.get(path)) first.push(result);
+      if (first.length === limit) break;
+    } else if (allowed.get(path)) extra.push(result);
+  }
+  return first.concat(extra).slice(0, limit);
+}
+
+/** Divide the remaining budget among remaining matches so one long function cannot bury all callers. */
+function renderEvidence(results: SearchResult[], tokens: number) {
+  let remaining = tokens;
+  return results.map((result, index) => {
+    const share = Math.max(0, Math.floor(remaining / (results.length - index)));
+    const text = truncateTextToTokenBudget(
+      `--- Search Match #${index + 1} (Score: ${result.hybridScore.toFixed(4)}) ---\n`
+        + redactSecrets(result.text) + "\n",
+      share,
+    );
+    remaining -= estimateTokenCount(text) + 1;
+    return text;
+  }).join("\n");
 }
 
 /** Builds bounded repo-map, hybrid-search, and reference context for one turn. */
@@ -115,26 +163,24 @@ export class CodebaseContextRetriever {
     if (!prepared) return "(Codebase index unavailable for this request.)";
     let chunksText: string;
     let referencesText = "";
+    let impactText = "";
     try {
       const permitted = contextPathFilter(this.cwd, config);
       const matches = await prepared.search.search(
         searchQuery,
         async (texts, abortSignal) =>
           embedding?.provider.embed?.(texts, { model: embedding.model, abortSignal }) ?? [],
-        { limit: budget.resultLimit, embeddingSpace, signal },
+        { limit: budget.resultLimit * 3, embeddingSpace, signal },
       );
-      const results = matches.filter(result => permitted(result.metadata.filePath));
+      signal?.throwIfAborted();
+      const results = selectEvidence(matches, permitted, budget.resultLimit, searchQuery);
+      impactText = truncateTextToTokenBudget(
+        prepared.impact?.(searchQuery, results.map(match => match.metadata.filePath), permitted)
+          ?? "",
+        mode === "automatic" ? 384 : 768,
+      );
       if (results.length > 0) {
-        chunksText = truncateTextToTokenBudget(
-          results
-            .map(
-              (result, index) =>
-                `--- Search Match #${index + 1} (Score: ${result.hybridScore.toFixed(4)}) ---\n`
-                + `${redactSecrets(result.text)}\n`,
-            )
-            .join("\n"),
-          budget.searchTokens,
-        );
+        chunksText = renderEvidence(results, budget.searchTokens);
         const referencedSymbols = Array.from(
           new Set(
             results
@@ -188,7 +234,7 @@ export class CodebaseContextRetriever {
         mode === "explicit" ? "Requested" : "Automatic"
       } Codebase Search Context for Query: "${searchQuery}" ===\n`
       + "Use the following repository evidence when it is relevant; verify files before editing.\n\n"
-      + `${chunksText}\n${referencesText}`
+      + `${impactText}\n${chunksText}\n${referencesText}`
       + `=== Codebase Landmark Repo Map ===\n`
       + `${repoMap}\n`
       + "================================================================";

@@ -1,6 +1,11 @@
+import { estimateTokenCount } from "@cobun-oven/shared";
 import { describe, expect, it } from "../../../scripts/testing/support.mjs";
 import { z } from "zod";
-import { projectHistoryTokens, projectModelInputTokens } from "./RequestProjection.js";
+import {
+  projectHistoryTokens,
+  projectModelInputTokens,
+  projectRequestWindow,
+} from "./RequestProjection.js";
 import type { CoBunMessage } from "./types.js";
 
 function imageHistory(data: string): CoBunMessage[] {
@@ -58,4 +63,44 @@ describe("shared request projection", () => {
     expect(models).toEqual([input.model, input.model]);
     expect(base).toBeLessThan(4096);
   });
+});
+
+it("projects all complete suffixes with interleaved systems and measures every image once", () => {
+  const messages: CoBunMessage[] = [];
+  for (
+    const role of ["assistant", "system", "user", "assistant", "system", "user", "tool"] as const
+  ) {
+    messages.push({
+      role,
+      createdAt: "",
+      id: String(messages.length),
+      content: [
+        { type: "text", text: "规则😀\t\u0000".repeat(300) },
+        { type: "image", mediaType: "image/png", data: "unused" },
+      ],
+    });
+  }
+  const input = { model: "fixture", messages, system: "abc" };
+  let calls = 0;
+  const snapshot = projectRequestWindow(input, {
+    estimateImageTokens() {
+      calls++;
+      return 100;
+    },
+  });
+  expect(calls).toBe(messages.length);
+  const expected = (subset: CoBunMessage[]) => {
+    const data = subset.map(({ role, content }) => ({
+      role,
+      content: [content[0], { type: "image", mediaType: "image/png" }],
+    }));
+    return estimateTokenCount(JSON.stringify(data)) + subset.length * 100
+      + estimateTokenCount(JSON.stringify({ system: "abc" })) + 64;
+  };
+  expect(snapshot.total).toBe(expected(messages));
+  expect(snapshot.exchanges).toEqual([2, 5].map(start => ({
+    start,
+    tokens: expected(messages.filter((m, i) => i >= start || m.role === "system")),
+  })));
+  expect(snapshot.measure([])).toBe(expected([]));
 });

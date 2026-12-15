@@ -1,4 +1,4 @@
-import { estimateTokenCount } from "@cobun-oven/shared";
+import { jsonTokenWeight, fitJsonString } from "@cobun-oven/shared";
 import type { ActiveSkill, ContextPack, SkillSummary } from "../types.js";
 
 export interface ContextInputs {
@@ -17,32 +17,7 @@ export function contextLimit(requested = 128_000): number {
   return requested;
 }
 
-const cost = (value: unknown) => estimateTokenCount(JSON.stringify(value));
-
-/** Clip one field independently, including escape expansion in the serialized projection. */
-function fitText(text: string, available: number): string {
-  if (available <= 0) return "";
-  if (cost(text) <= available) return text;
-  const marker = "\n... [truncated to fit token budget] ...\n";
-  if (cost(marker) >= available) return "";
-  let low = 1, high = Math.min(text.length, available * 4), best = "";
-  const splitsPair = (offset: number) => {
-    const unit = text.charCodeAt(offset);
-    return unit >= 0xdc00 && unit <= 0xdfff;
-  };
-  while (low <= high) {
-    const target = Math.floor((low + high) / 2);
-    const head = Math.floor(target * 0.8);
-    const tail = text.length - target + head;
-    const candidate = text.slice(0, splitsPair(head) ? head - 1 : head)
-      + marker + text.slice(splitsPair(tail) ? tail + 1 : tail);
-    if (cost(candidate) <= available) {
-      best = candidate;
-      low = target + 1;
-    } else high = target - 1;
-  }
-  return best;
-}
+const cost = (value: unknown) => Math.ceil(jsonTokenWeight(value) / 16);
 
 function withContent(skill: ActiveSkill, content: string): ActiveSkill {
   return content === skill.content
@@ -98,12 +73,12 @@ export function fitContext(
   const reserve = inputs.relevantFiles.length ? Math.min(384, Math.floor(remaining / 4)) : 0;
   const required = remaining - reserve;
   const instructionShare = explicit.length ? Math.floor(required / 2) : required;
-  pack.projectInstructions = fitText(inputs.projectInstructions, instructionShare);
+  pack.projectInstructions = fitJsonString(inputs.projectInstructions, instructionShare);
   remaining -= cost(pack.projectInstructions) - cost("");
   for (const [index, skill] of explicit.entries()) {
     const allowance = Math.floor((remaining - reserve) / (explicit.length - index));
     const base = pack.activeSkills[index];
-    const next = withContent(skill, fitText(skill.content, allowance));
+    const next = withContent(skill, fitJsonString(skill.content, allowance));
     const delta = cost(next) - cost(base) + 1;
     if (delta <= remaining) {
       pack.activeSkills[index] = next;
@@ -111,7 +86,7 @@ export function fitContext(
     }
   }
   if (pack.projectInstructions !== inputs.projectInstructions && remaining > reserve) {
-    const text = fitText(
+    const text = fitJsonString(
       inputs.projectInstructions,
       remaining - reserve + cost(pack.projectInstructions) - 1,
     );
@@ -133,21 +108,21 @@ export function fitContext(
     const base = cost(metadata) + 1;
     if (base > remaining) continue;
     const shares = Math.min(4, inputs.relevantFiles.length - i);
-    const excerpt = fitText(file.excerpt ?? "", Math.floor((remaining - base) / shares));
+    const excerpt = fitJsonString(file.excerpt ?? "", Math.floor((remaining - base) / shares));
     const entry = { ...file, excerpt };
     if (take(cost(entry) + 1)) pack.relevantFiles.push(entry);
   }
   remaining += retrievalReserve;
   if (inputs.codebaseContext) {
     const allowance = remaining - cost({ codebaseContext: "" }) - 1;
-    const text = fitText(inputs.codebaseContext, allowance);
+    const text = fitJsonString(inputs.codebaseContext, allowance);
     if (text && take(cost({ codebaseContext: text }) + 1)) pack.codebaseContext = text;
   }
   for (const skill of inputs.activeSkills) {
     if (skill.activation !== "auto") continue;
     const allowance = remaining - cost(withContent(skill, "")) - 2;
     if (allowance < 64) continue;
-    const entry = withContent(skill, fitText(skill.content, allowance));
+    const entry = withContent(skill, fitJsonString(skill.content, allowance));
     if (take(cost(entry) + 1)) pack.activeSkills.push(entry);
   }
   for (const item of inputs.skillsIndex) {

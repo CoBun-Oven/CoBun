@@ -6,14 +6,142 @@ reviewed together. The maintainer guide remains the detailed change handbook.
 
 ## Repository boundaries
 
-| Location                         | Responsibility                                                                                                                   |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/`                      | TypeScript runtime, protocols, user interfaces and the distributable CLI. Each package exposes its supported API at its root.    |
-| `native/`                        | macOS browser and desktop hosts, plus the Windows AppContainer helper. Platform lifecycle and OS integration live with the host. |
-| `editors/`                       | VS Code and Safari integration clients. Shared runtime behavior belongs to the package that implements it.                       |
-| `scripts/`, `.github/workflows/` | Local build, verification and packaging commands, and their CI entry points.                                                     |
-| `e2e/`, `evals/`                 | Browser workflows and task-level evaluation fixtures. Unit tests live beside the code they exercise.                             |
-| `docs/`                          | Maintainer procedures, architecture decisions, user documentation and release guidance.                                          |
+| Location                         | Responsibility                                                                                                                                    |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/`                      | TypeScript runtime, protocols, user interfaces and the distributable CLI. Each package exposes its supported API at its root.                     |
+| `native/`                        | macOS and Windows desktop hosts, the macOS browser and the Windows AppContainer helper. Platform lifecycle and OS integration live with the host. |
+| `editors/`                       | VS Code and Safari integration clients. Shared runtime behavior belongs to the package that implements it.                                        |
+| `scripts/`, `.github/workflows/` | Local build, verification and packaging commands, and their CI entry points.                                                                      |
+| `e2e/`, `evals/`                 | Browser workflows and task-level evaluation fixtures. Unit tests live beside the code they exercise.                                              |
+| `docs/`                          | Maintainer procedures, architecture decisions, user documentation and release guidance.                                                           |
+
+## Desktop conversation ownership
+
+The Swift and WebView2 shells start `native/cobun-desktop/launch.mjs`. Its private
+ready pipe reports one authenticated loopback URL. The shell owns the window.
+`DesktopService` owns that origin, credentials, the Windows update lifecycle and
+the conversation directory. Headless CLI and terminal sessions can still run an
+independent WebUI server with their own lifetimes.
+
+| Owner                          | Lifetime and responsibility                                                                                                                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ConversationDirectory`        | One desktop service. Prepare a destination by canonical project path and session ID. Commit on an accepted navigation response. Retire unsuccessful preparations.                                                                                      |
+| Hosted Chat                    | One live conversation in the desktop process. An event needs matching session and run IDs. Each conversation has its own model, history, cancellation and replay state.                                                                                |
+| `TaskProcess` and `TaskWorker` | One isolated agent environment per live Task. Typed child IPC carries control messages. A private Unix socket or Windows named pipe carries authenticated requests and streamed replies.                                                               |
+| `WebUiTurns`                   | One admitted turn. Bind the receipt before execution. Explicit cancellation targets the owning session and turn. Reconnection reads the snapshot and receipt without resubmission.                                                                     |
+| `WorkspaceWriter`              | One authorized serial mutation. A SQLite writer lock keyed by the canonical checkout covers checkpoint capture, dispatch and review. It releases on owner exit. External edits, independent hooks and detached programs still require conflict checks. |
+
+Navigation detaches stream subscribers while the underlying turn runs. The client
+reconciles the new stream, status and history before enabling submission. The
+sidebar can expand multiple project groups independently of the active conversation.
+A crashed Task releases its process resources and the desktop returns to Chat.
+Application shutdown requests cancellation and drains workers with a bounded grace
+period. A process restart uses durable session recovery. It never replays a paid request
+merely because its stream disconnected. The Mac host gives the local service five
+seconds to drain workers on quit. If the workspace renderer exits while the service
+is healthy, the host reloads the validated entry on the same port twice at most
+within a minute before requesting a user decision. It never repeats a form submission.
+
+The Mac updater reads the bundled CLI's semantic version. A preview follows newer
+previews of its own version and graduates to a stable release at or above that version.
+Stable installations skip previews. Checking and staging apply the same channel policy.
+
+File reads share coverage only at the same content digest. Out-of-order reads
+report the first missing line range. Redacted or clipped pages cannot authorize
+a whole-file replacement. Repeated evidence is condensed only in the model prompt.
+The transcript retains actual tool results.
+
+The listener assigns a private request ID after authentication. Only a validated
+navigation acquires the foreground. A layout save can therefore overlap with a
+switch. The Task process echoes the ID on preparation and acknowledgement.
+Disconnects cancel uncommitted preparation. A late response from an earlier
+visit cannot select a workspace, even when the same process is foreground again.
+
+`ConversationSelection` holds session and model changes during preparation.
+Activation publishes just that cursor. Background workers cannot replay a stale
+language, search configuration or permission mode when they become visible.
+The local state writer serializes read, validation, merge and atomic replacement
+across processes under a short, separate SQLite lease. A permission change first
+validates the complete draft, then stages a revision in private host storage and
+publishes that revision in project state. A mismatched revision cannot grant access.
+Provider metadata has its own writer lease. A fixed account/model pair stays
+independent of recent selections. An explicit model rejected by catalog or
+policy checks cannot silently select another model during a provider switch.
+
+`DesktopResources` samples CPU count, memory limits and available memory at
+dispatch. Per-desktop ceilings range from 2 to 24 active Chats and 1 to 8 Tasks.
+Low memory reduces new admissions without evicting running turns. Navigation,
+receipt replay and cancellation remain available at capacity. One idle Task may
+stay warm for 30 seconds after returning to Chat when there is enough headroom.
+Other idle conversations retire on navigation. Task startup waits if two
+endpoints are already opening or draining. Cancelling a pending switch removes
+its waiter. Worker API requests skip loading the UI shell.
+
+`SessionRecovery` uses the same canonical checkout writer as normal edits.
+Recovery fails promptly when another session owns that writer. Queued serial tools
+recheck their implementation and permissions after acquiring the writer and before
+capturing a checkpoint. JS/TS indexing loads the compiler on a cache miss.
+The CLI, desktop and worker entry points share build chunks, all of which must
+travel with the installation.
+
+The session, provider and tool contracts stay in TypeScript so both desktop platforms
+and the CLI use the same implementations. Native window and update integration stays
+in Swift and C#. Pure, CPU-bound operations can run inside the owning process
+without a second service, event protocol or copy of a conversation.
+
+Run `pnpm exec playwright test --project=webkit e2e/webui-concurrent.spec.ts`
+to exercise concurrent streams against the desktop entry with a local provider.
+`scripts/smoke-cobun-desktop.mjs` checks the packaged runtime and worker transition.
+
+## Retrieval ownership
+
+Search reads one complete index generation. A matching embedding space permits
+a semantic request alongside the lexical scan. Failure or timeout of that request
+leaves lexical matches available. BM25 readers share a cold postings build
+through `search/SharedIndexTask`. Cancelling the last waiter stops that build.
+Postings and vector scans yield to the event loop and check for mutations before
+resuming. An index mutation invalidates pending queries, so a document that reuses
+an ID cannot inherit a previous document’s score. Reciprocal rank fusion combines
+both rankings in one map and returns only text, metadata, ID and rank score.
+
+## Context accounting across Chat and Task
+
+The Rust kernel in `native/context/kernel.rs` scans bounded UTF-16 blocks with
+WebAssembly SIMD. The module has no imports. Each JS isolate creates one instance
+on demand, clears the scratch buffer after use and uses the scalar TypeScript
+implementation for short strings or unavailable WebAssembly. No model credentials,
+network or repository access are part of the kernel interface.
+
+`shared/contextKernel` measures exact sixteenths of a **local estimate**. Every ASCII
+character costs five units. Other code points cost sixteen. A JSON field pays
+for its escapes, including unpaired surrogates. `shared/tokens` clips by measuring
+only the added spans at each end, keeping surrogate pairs together. The common
+projection leaves long strings out of intermediate JSON and accounts for their
+content separately. Chat sums exchange costs from the end and preserves system
+instructions at every cutoff. Round only at the request projection boundaries.
+The provider receipt remains authoritative for billing.
+
+BM25 also uses the kernel for identifier normalization. Each block supplies its
+previous UTF-16 unit so camel-case boundaries survive chunking. Concatenating
+normalized blocks before splitting preserves long identifiers. A scalar reference
+defines punctuation, CJK and minimum word length behavior.
+
+The checked-in `packages/shared/src/context.wasm` ships with the shared package
+and the CLI, including both desktop distributions. Ordinary builds need only
+the packaged module. To rebuild from the Rust source and verify parity, run
+
+```sh
+rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
+node scripts/build-context-kernel.mjs
+node scripts/build-context-kernel.mjs --check
+pnpm test textCost.test identifierWords.test tokens.test RequestProjection.test ChatRequestBudget.test ContextBudget.test
+```
+
+CI recompiles the module and compares its bytes with the checked-in copy.
+The parity tests invoke the actual module directly so a missing accelerator
+cannot pass unnoticed via the scalar fallback. Run `node scripts/bench-context.mjs`
+to compare warmed scalar and SIMD medians on the same machine, including buffer
+copying and cleanup. The timings cover only local text accounting.
 
 ## Harness ownership in 2.0
 
@@ -738,6 +866,14 @@ indexer can reuse the preceding generation as input for incremental refresh.
 Subdirectory workspaces discover their nearest Git checkout while keeping
 their own index paths. Symbol and reference tools reject results spanning a
 checkout change, and Web UI file completions invalidate immediately on checkout.
+
+The reverse import map uses the same symbol snapshot and module resolver as
+file ranking. Exact, unambiguous identifiers can anchor a definition and its
+direct dependencies. A named source file can bring in direct callers and tests up to
+three imports away, even when a query has no lexical matches. Each hop passes
+the active path policy. These links suggest where to verify a change and never
+authorize a tool call. Search results share the prompt budget across distinct
+files before drawing more chunks from the same file.
 
 [`ContextPackBuilder`](../packages/context-engine/README.md) resolves the active
 configuration once. A policy change drops the previous snapshot and prevents

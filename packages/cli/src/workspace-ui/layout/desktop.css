@@ -8153,3 +8153,47 @@ article.message.user.is-outline-target .message-content {
 .workspace-view.is-preview-open .message-outline {
   display: none;
 }
+
+.sidebar-project-group { min-width: 0; }
+.pinned-project-chats[hidden] { display: none; }
+.recent-projects-shell:has(.project-disclosure[aria-expanded="true"]) {
+  max-height: min(390px, 46dvh);
+}
+.project-disclosure {
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto 0 2px;
+  width: 28px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 7px;
+  color: var(--sidebar-muted);
+  cursor: pointer;
+}
+.registered-project:has(.project-disclosure):is(:hover, :focus-within) .project-folder-icon {
+  visibility: hidden;
+}
+.registered-project:is(:hover, :focus-within) .project-disclosure::after {
+  content: "";
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin: auto;
+  border-right: 1.4px solid currentColor;
+  border-bottom: 1.4px solid currentColor;
+  transform: rotate(-45deg);
+}
+.registered-project:is(:hover, :focus-within) .project-disclosure[aria-expanded="true"]::after {
+  transform: translateY(-1px) rotate(45deg);
+}
+.pinned-chat-preview.is-running::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 2px;
+}

@@ -18,6 +18,7 @@ interface ConnectionRuntime {
     eventCursor: string;
     eventSource: EventSource | null;
     ready: boolean;
+    bindingWorkspace?: boolean;
     statusEpoch: number;
     connectionGeneration: number;
   };
@@ -47,8 +48,14 @@ export function createConnectionController(runtime: ConnectionRuntime) {
     recoverAuthenticatedSession,
     restoreSnapshot,
   } = runtime;
-  function connectEvents() {
+  function connectEvents(navigation = false) {
     if (state.shuttingDown) return;
+    // Keep the previous draft read-only until the destination owns a reconciled snapshot.
+    // A retry must retain this barrier even when its connection generation changes.
+    if (navigation) {
+      state.bindingWorkspace = true;
+      state.eventCursor = "";
+    }
     if (state.eventRetryTimer) {
       window.clearTimeout(state.eventRetryTimer);
       state.eventRetryTimer = 0;
@@ -86,6 +93,7 @@ export function createConnectionController(runtime: ConnectionRuntime) {
           if (state.statusEpoch !== epoch) return;
         }
         state.eventRetryAttempt = 0;
+        state.bindingWorkspace = false;
         state.ready = true;
         updateSendButtonState();
         setConnection("connected", copy.connected);

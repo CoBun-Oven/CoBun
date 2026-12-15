@@ -1,5 +1,10 @@
-import { toNamespacedPath } from "node:path";
-import { closeSync, constants, lstatSync, openSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { dataPath } from "./dataPaths.js";
+import { ensurePrivateDirectory } from "./privateStorage.js";
+import { join, toNamespacedPath } from "node:path";
+import { closeSync, constants, lstatSync, realpathSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 const SQLITE_BUSY = 5;
@@ -73,4 +78,50 @@ export function tryAcquireLocalLock(
     lock.close();
     released = true;
   };
+}
+
+/** Place coordination files outside the checkout. Aliases of one directory share a lock. */
+export function localWriterPath(scope: "workspace-writers" | "runtime-state", cwd: string): string {
+  const root = realpathSync.native(cwd);
+  const key = createHash("sha256").update(process.platform === "win32" ? root.toLowerCase() : root)
+    .digest("hex");
+  const directory = dataPath(homedir(), scope);
+  if (lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink())
+    throw Error("Invalid workspace lock directory.");
+  ensurePrivateDirectory(directory);
+  return join(directory, key + ".sqlite");
+}
+
+class StateBusy extends Error {}
+
+/** Only retry a failed acquisition. An exception after admission must never replay a write. */
+export async function retryLocalStateWrite<T>(write: () => T, signal?: AbortSignal): Promise<T> {
+  const deadline = performance.now() + 500;
+  let backoff = 5;
+  for (;;) {
+    signal?.throwIfAborted();
+    try {
+      return write();
+    } catch (error) {
+      if (!(error instanceof StateBusy) || performance.now() >= deadline) throw error;
+      await delay(backoff, undefined, { signal });
+      backoff = Math.min(50, backoff * 2);
+    }
+  }
+}
+
+/** Serialize short synchronous read/merge/replace operations independently of long-running edits. */
+export function withLocalStateWrite<T>(cwd: string, write: () => T): T {
+  return withLocalFileWrite(localWriterPath("runtime-state", cwd), write);
+}
+
+/** Protect the entire read/modify/replace cycle using a sibling lock in private storage. */
+export function withLocalFileWrite<T>(lockPath: string, write: () => T): T {
+  const release = tryAcquireLocalWriterLock(lockPath);
+  if (!release) throw new StateBusy("Another process is saving preferences. Try again.");
+  try {
+    return write();
+  } finally {
+    release();
+  }
 }

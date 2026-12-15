@@ -38,7 +38,8 @@ try {
     fetch(statusUrl, { headers: { Authorization: `Bearer ${token}` }, signal }),
   ]);
   if (!html.ok || !css.ok) throw new Error("Desktop runtime could not serve its installed assets.");
-  if (!status.ok || (await status.json()).workspace !== realpathSync(workspace))
+  const chat = await status.json();
+  if (!status.ok || chat.workspace !== realpathSync(workspace))
     throw new Error(
       "Desktop runtime could not authenticate against the bundled workspace service.",
     );
@@ -51,8 +52,43 @@ try {
   ) {
     throw new Error("Desktop runtime served unexpected layout or version information.");
   }
+  const navigate = async (view, request) => fetch(new URL("/api/project", url), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "X-CoBun-Workspace-Scope": view.workspaceScope,
+    },
+    body: JSON.stringify(request),
+    signal,
+  });
+  const read = async () => {
+    const response = await fetch(statusUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    });
+    if (!response.ok) throw Error("Desktop workspace status failed.");
+    return response.json();
+  };
+  const entered = await navigate(chat, { action: "create", path: chat.defaultTaskPath });
+  if (entered.status !== 202 || !(await entered.json()).inPlace)
+    throw Error("Task worker could not start in place.");
+  const task = await read();
+  if (
+    task.workspaceMode !== "task" || task.workspace !== chat.defaultTaskPath
+    || task.workspaceScope === chat.workspaceScope
+  ) throw Error("Unexpected task identity.");
+  if ((await fetch(statusUrl, { signal })).status !== 401)
+    throw Error("Unauthenticated task status.");
+  const back = { action: "open", path: chat.workspace, sessionId: chat.session.activeId };
+  if ((await navigate(chat, back)).status !== 409)
+    throw Error("Stale chat command reached the task.");
+  if (
+    (await navigate(task, back)).status !== 202
+    || (await read()).session.activeId !== chat.session.activeId
+  ) throw Error("Original chat was not restored.");
   console.log(
-    `Verified CoBun ${version} desktop runtime, authenticated workspace, layout, and CSS.`,
+    `Verified CoBun ${version} desktop runtime, Chat and Task navigation, authentication, stale request rejection, layout, and CSS.`,
   );
 } finally {
   output.close();

@@ -36,6 +36,7 @@ import type { AutocompleteCandidates } from "./AutocompleteCandidates.js";
 import { buildMcpPromptCommandCandidates } from "./McpPromptCommands.js";
 import { stopCoBunWebUi } from "./webui/index.js";
 import {
+  retryLocalStateWrite,
   redactSecrets,
   readBoundedRegularFile,
   replacePrivateFileAtomically,
@@ -187,6 +188,7 @@ export class ReplController {
     private direct?: boolean,
     private webUiOnly?: {
       browser?: boolean;
+      conversationSelection?: import("./desktop/ConversationSelection.js").ConversationSelection;
       port?: number;
       /** Open the authenticated URL only when explicitly requested. */
       open?: boolean;
@@ -288,7 +290,8 @@ export class ReplController {
 
   private saveLocalState(state: LocalState): void {
     try {
-      writeTaskPreferences(this.cwd, state);
+      const patch = this.webUiOnly?.conversationSelection?.record(state) ?? state;
+      if (Object.keys(patch).length) writeTaskPreferences(this.cwd, patch);
     } catch (error) {
       eventBus.emitEvent("warning", {
         message: redactSecrets(
@@ -588,6 +591,8 @@ export class ReplController {
     let resumeSessionId: string | undefined;
     if (arrival || handoff?.fresh) {
       resumeSessionId = arrival?.id;
+    } else if (handoff?.sessionId) {
+      resumeSessionId = handoff.sessionId;
     } else if (this.initialSession?.resumeSessionId) {
       resumeSessionId = this.initialSession.resumeSessionId;
     } else if (this.initialSession?.continueLastSession && localState.lastSessionId) {
@@ -636,7 +641,10 @@ export class ReplController {
     try {
       loop = initLoop(resumeSessionId);
     } catch (error) {
-      if (this.webUiOnly && resumeSessionId && error instanceof SessionOwnershipError) {
+      if (
+        this.webUiOnly && !handoff?.sessionId && resumeSessionId
+        && error instanceof SessionOwnershipError
+      ) {
         const message = this.config.language !== "en"
           ? `⚠️ 上次会话 ${resumeSessionId} 正被其他窗口占用，已为当前 Task 窗口开启新会话。`
           : `⚠️ Previous session ${resumeSessionId} is open elsewhere; starting a fresh session.`;
@@ -648,6 +656,8 @@ export class ReplController {
     }
 
     scope.defer(() => loop.dispose());
+    if (handoff?.sessionId && loop.getSessionId() !== handoff.sessionId)
+      throw Error("Conversation unavailable.");
     if (arrival) bindConversation(loop, arrival);
     tui.setActiveInputHandler((submitted) => {
       try {
@@ -964,6 +974,10 @@ export class ReplController {
       handleProjectHandoff,
       this.agentProfile,
       this.invocation,
+      async state => {
+        await retryLocalStateWrite(() => writeTaskPreferences(this.cwd, state), scope.signal);
+        this.webUiOnly?.conversationSelection?.record(state);
+      },
     );
 
     if (this.webUiOnly && !arrival && !this.agentProfile && !resumeSessionId)
