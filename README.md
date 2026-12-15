@@ -6,7 +6,7 @@
 
 Keep a conversation open while another task runs. Review files, commands and changes beside the conversation that produced them.
 
-[Download for Mac](#mac) · [Install the CLI](#command-line) · [User guide](docs/USER_GUIDE.md) · [Release notes](CHANGELOG.md)
+[Mac](#mac) · [Windows](#windows) · [Install the CLI](#command-line) · [User guide](docs/USER_GUIDE.md) · [Release notes](CHANGELOG.md)
 
 <picture>
   <source
@@ -39,11 +39,17 @@ Both installers include CoBun.app, the command-line tools and Node.js. Open **Ab
 
 These installers lack Apple notarization. macOS may block installation. Check the download against the SHA-256 hashes on the [release page](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v1.1.1).
 
-The [Windows desktop installer](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v1.0.0) remains at 1.0.0.
+### Windows
+
+[Download Setup (.exe)](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-Windows-x64-Setup.exe) · [Portable version (.zip)](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-Windows-x64.zip)
+
+For Windows 10 (version 2004 or later) and Windows 11 on x64. Setup adds CoBun to the Start menu and includes Node.js. If WebView2 is missing, Setup needs an internet connection to install it. For portable use, extract the entire ZIP and open `runtime\desktop\CoBun.exe`.
+
+**Already on 1.0.0?** Open **Settings → Software Updates**. Finish running tasks before installing the update. The installer is unsigned. Each Windows download has a matching `.sha256` file on the [release page](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v1.1.1).
 
 ### Command line
 
-Install the [npm package](https://www.npmjs.com/package/@cobun-oven/cobun) with Node.js 24 or later on macOS, Linux or Windows. Skip this step if you installed the Mac package.
+Install the [npm package](https://www.npmjs.com/package/@cobun-oven/cobun) with Node.js 24 or later on macOS, Linux or Windows. Skip this step if you installed the desktop app.
 
 ```sh
 npm install --global @cobun-oven/cobun@latest

@@ -7,7 +7,7 @@ the section links as needed; exhaustive option lists stay in `cobun --help`.
 
 On macOS, download the Apple silicon or Intel installer from [GitHub](https://github.com/CoBun-Oven/CoBun/releases) or the [CNB mirror](https://cnb.cool/CoBun-Oven/CoBun/-/releases). Both sites distribute the same files. The installer includes CoBun.app, `cobun` and Node.js. The current packages lack Apple notarization.
 
-On Windows 10 (2004 or later) and Windows 11 x64, use the **Windows-x64-Setup.exe** installer.
+On Windows 10 (2004 or later) and Windows 11 x64, use the [Windows x64 installer](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-Windows-x64-Setup.exe).
 Open CoBun from Start or the desktop shortcut. Setup includes Node.js and installs
 Microsoft WebView2 Runtime if needed (internet required when missing). The app runs
 in its own window. Sign-in and links you choose may open the system browser.
@@ -15,7 +15,7 @@ For portable use, extract the whole ZIP and run `runtime\desktop\CoBun.exe`.
 
 To migrate from an earlier release series, back up your profile and projects,
 quit the old application and install the latest package for your platform once.
-Use 1.1.1 on Mac and 1.0.0 on Windows. The Windows application keeps using
+Use 1.1.1 on Mac and Windows. The Windows application keeps using
 `%USERPROFILE%\.cobun`.
 For a standalone npm installation, explicitly install `@cobun-oven/cobun@latest`.
 Older clients cannot follow the new `cobun-v` tags.
@@ -1065,7 +1065,7 @@ Your chats and settings are outside the installation.
 Mac 1.0.0 and 1.1.0 Preview 1 can update directly to 1.1.1 through GitHub.
 If GitHub is unreachable, download 1.1.1 for your chip from [CNB](https://cnb.cool/CoBun-Oven/CoBun/-/releases) and install it manually. Subsequent updates can use either site.
 
-On Windows, open **Settings → Software Updates** to check and download updates. Automatic
+On Windows 1.0.0 or later, open **Settings → Software Updates** to check and download updates. Automatic
 checks are off by default. Enabling them checks at startup and every 24 hours.
 The verified ZIP stays in memory until installation or exit. Finish running
 tasks before clicking **Install update**. CoBun opens your workspace in the
