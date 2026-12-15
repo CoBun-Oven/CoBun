@@ -17,7 +17,7 @@ namespace CoBun
         private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
         [DllImport("user32.dll")]
-        private static extern bool IsZoomed(IntPtr window);
+        internal static extern bool IsZoomed(IntPtr window);
 
         internal static bool RefreshFrame(IntPtr handle)
         {
@@ -25,18 +25,13 @@ namespace CoBun
             return SetWindowPos(handle, IntPtr.Zero, 0, 0, 0, 0, noSize | noMove | noZOrder | noActivate | frameChanged);
         }
 
-        // Keep Windows' own resize margins on all four edges. WinForms has
-        // already computed the other three sides in the first NCCALCSIZE rect.
+        // Use the full top edge when restored so DWM cannot paint part of the
+        // old caption. When maximized the invisible frame sits outside the monitor.
         internal static void ExtendClientArea(ref Message message, int top, int bottom)
         {
-            int border = Math.Max(0, bottom - Marshal.ReadInt32(message.LParam, 12));
+            int border = IsZoomed(message.HWnd) ? Math.Max(0, bottom - Marshal.ReadInt32(message.LParam, 12)) : 0;
             Marshal.WriteInt32(message.LParam, 4, top + border);
             message.Result = IntPtr.Zero;
-        }
-
-        internal static bool IsResizeEdge(IntPtr window, int y)
-        {
-            return !IsZoomed(window) && y < 0;
         }
 
         internal static void Apply(IntPtr handle, bool dark)

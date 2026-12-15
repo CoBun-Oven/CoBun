@@ -32,6 +32,11 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:COBUN_WINDOW_REVIEW -eq '1') {
 using System;
 using System.Runtime.InteropServices;
 public static class WindowSnapshot {
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
 }
 '@
@@ -47,6 +52,23 @@ public static class WindowSnapshot {
         $bitmap.Save((Join-Path $PWD "output/windows/$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
         $bitmap.Dispose()
     }
+    function Invoke-CaptionButton([string]$Id) {
+        $button = Find-Control $Id
+        $box = $button.Current.BoundingRectangle
+        $x = [int]($box.Left + $box.Width / 2)
+        $y = [int]($box.Top + $box.Height / 2)
+        if ([WindowSnapshot]::GetForegroundWindow() -eq $window.MainWindowHandle -and
+            [WindowSnapshot]::SetCursorPos($x, $y)) {
+            Start-Sleep -Milliseconds 100
+            if ([WindowSnapshot]::GetForegroundWindow() -ne $window.MainWindowHandle) { throw 'Window lost focus' }
+            [WindowSnapshot]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+            [WindowSnapshot]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            Write-Host "Pointer click $Id"
+        } else {
+            $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Write-Host "Accessibility invoke $Id"
+        }
+    }
     Save-WorkspaceSnapshot 'chat'
     $maximize = Find-Control 'windowMaximize'
     if (!$maximize -or !(Find-Control 'windowClose') -or !(Find-Control 'windowMinimize')) {
@@ -54,7 +76,7 @@ public static class WindowSnapshot {
     }
     $startState = $root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Current.WindowVisualState
     foreach ($round in 1,2) {
-        (Find-Control 'windowMaximize').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Invoke-CaptionButton 'windowMaximize'
         for ($attempt = 0; $attempt -lt 30; $attempt++) {
             Start-Sleep -Milliseconds 100
             $state = $root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Current.WindowVisualState
@@ -63,7 +85,13 @@ public static class WindowSnapshot {
         if ($attempt -eq 30) { throw 'Unable to toggle caption size' }
         if ($round -eq 1) { Save-WorkspaceSnapshot 'restored' }
     }
-    Write-Host 'Verified integrated caption and maximize/restore'
+    Start-Sleep -Milliseconds 600
+    Invoke-CaptionButton 'windowMinimize'
+    Start-Sleep -Milliseconds 700
+    if (![WindowSnapshot]::IsIconic($window.MainWindowHandle)) { throw 'Unable to minimize window' }
+    [void][WindowSnapshot]::ShowWindow($window.MainWindowHandle, 9)
+    Start-Sleep -Milliseconds 700
+    Write-Host 'Verified integrated caption, maximize/restore and minimize'
 }
 for ($i = 0; $i -lt 60; $i++) {
     if ($i % 12 -eq 0) {

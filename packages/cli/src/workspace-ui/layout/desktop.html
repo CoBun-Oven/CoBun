@@ -12,7 +12,6 @@
 </head>
 <body data-mode="{{mode}}" data-chat-path="{{chatPath}}" data-desktop="{{desktop}}" data-chat-only="{{standaloneChat}}"{{layoutDataAttrs}}>
   <template id="cobunAvatarTemplate">{{avatar}}</template>
-{{windowControls}}
   <div class="app-window">
     <div class="app-workspace app-shell{{shellClasses}}" id="appShell" data-testid="cobun-app">
       <button class="drawer-scrim sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="{{closeLabel}}" tabindex="-1"></button>
@@ -39,5 +38,6 @@
 {{dialogs}}
     <div class="toast-region" id="toasts" aria-live="polite" aria-relevant="additions"></div>
   </div>
+{{windowControls}}
 </body>
 </html>

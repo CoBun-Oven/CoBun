@@ -49,7 +49,15 @@ function Test-Restart([string]$Phase) {
                 Start-Sleep -Milliseconds 500
             }
         }
-        if (!$child.CloseMainWindow() -or !$child.WaitForExit(15000) -or $child.ExitCode -ne 0) {
+        if ($Phase -eq 'maximized') {
+            $condition = [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::AutomationIdProperty, 'windowClose')
+            $close = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+            $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        } elseif (!$child.CloseMainWindow()) {
+            throw "Unable to send system close on $Phase"
+        }
+        if (!$child.WaitForExit(15000) -or $child.ExitCode -ne 0) {
             throw "Window did not close on $Phase"
         }
     } finally {

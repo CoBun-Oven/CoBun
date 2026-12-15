@@ -4332,8 +4332,8 @@ select.settings-select, .settings-capabilities select.field-control {
     max-width: 840px;
   }
 }
-[data-desktop="true"] :is(.brand-row,.topbar,.workbench-header) { -webkit-app-region: drag; -webkit-user-select: none; user-select: none; }
-[data-desktop="true"] :is(.brand-row,.topbar,.workbench-header) :is(button,summary,details,input,a) { -webkit-app-region: no-drag; }
+[data-desktop="true"] :is(.brand-row,.topbar,.workbench-header) { -webkit-app-region: drag; app-region: drag; -webkit-user-select: none; user-select: none; }
+[data-desktop="true"] :is(.brand-row,.topbar,.workbench-header) :is(button,summary,details,input,a) { -webkit-app-region: no-drag; app-region: no-drag; }
 :root[data-theme="dark"] .sidebar-resizer:hover::before,
 :root[data-theme="dark"] .sidebar-resizer:focus-visible::before,
 :root[data-theme="dark"] .sidebar-resizer.is-dragging::before { background: rgba(255, 248, 238, 0.2); }
@@ -8200,6 +8200,7 @@ body[data-windows-desktop] { --caption-width: 120px; }
   height: 51px;
   z-index: 10000;
   -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 #windowControls:not([hidden]) { display: flex; }
 #windowControls button {
@@ -8218,15 +8219,16 @@ body[data-windows-desktop] { --caption-width: 120px; }
 #windowControls #windowClose:hover { color: white; background: #c42b1c; }
 #windowMaximize.is-maximized .maximize,
 #windowMaximize:not(.is-maximized) .restore { display: none; }
-#windowControls:not([hidden]) ~ .app-window .topbar { padding-right: calc(var(--caption-width) + 12px); }
+body:has(> #windowControls:not([hidden])) .app-window .topbar { padding-right: calc(var(--caption-width) + 12px); }
 @media (min-width: 901px) {
-  #windowControls:not([hidden]) ~ .app-window .workspace-view.is-preview-open:not(.is-preview-focus) > .topbar { padding-right: 20px; }
-  #windowControls:not([hidden]) ~ .app-window .workspace-view.is-preview-open:not(.is-preview-focus:has(#jumpApproval:not([hidden]))) #workbench .workbench-header {
+  body:has(> #windowControls:not([hidden])) .app-window .workspace-view.is-preview-open:not(.is-preview-focus) > .topbar { padding-right: 20px; }
+  body:has(> #windowControls:not([hidden])) .app-window .workspace-view.is-preview-open:not(.is-preview-focus:has(#jumpApproval:not([hidden]))) #workbench .workbench-header {
     padding-right: calc(var(--caption-width) + 8px);
   }
-  #windowControls:not([hidden]) ~ .app-window #workbench .workbench-tabs {
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
+  @container (max-width: 395px) {
+    body:has(> #windowControls:not([hidden])) #workbench .workbench-tabs {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
   }
 }

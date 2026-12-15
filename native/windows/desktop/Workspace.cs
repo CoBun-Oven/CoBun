@@ -78,9 +78,16 @@ namespace CoBun
             if (integratedCaption && message.Msg == hitTest)
             {
                 var point = PointToClient(new Point(unchecked((int)message.LParam.ToInt64())));
-                if (WindowCaption.IsResizeEdge(Handle, point.Y))
+                if (point.Y < Padding.Top && !WindowCaption.IsZoomed(Handle))
                     message.Result = (IntPtr)(point.X < 0 ? topLeft : point.X >= ClientSize.Width ? topRight : topEdge);
             }
+        }
+
+        private void UpdateResizeEdge()
+        {
+            // Leave a native hit target above the child WebView when restored.
+            int edge = integratedCaption && !maximized ? Math.Max(1, DeviceDpi / 24) : 0;
+            Padding = new Padding(0, edge, 0, 0);
         }
 
         private void SendCaptionState()
@@ -101,6 +108,7 @@ namespace CoBun
                 case "\"caption:dark\"":
                 case "\"caption:light\"":
                     dark = value == "\"caption:dark\"";
+                    BackColor = dark ? Color.FromArgb(25, 23, 21) : Color.FromArgb(252, 250, 247);
                     WindowCaption.Apply(Handle, dark);
                     break;
                 case "\"window:ready\"" when supportsDrag:
@@ -108,6 +116,7 @@ namespace CoBun
                     {
                         integratedCaption = true;
                         if (!WindowCaption.RefreshFrame(Handle)) integratedCaption = false;
+                        UpdateResizeEdge();
                     }
                     SendCaptionState();
                     break;
@@ -131,6 +140,7 @@ namespace CoBun
                 bool next = WindowState == FormWindowState.Maximized;
                 if (maximized == next) return;
                 maximized = next;
+                UpdateResizeEdge();
                 SendCaptionState();
             }
         }
@@ -139,6 +149,7 @@ namespace CoBun
         {
             MinimumSize = WindowPlacement.Minimum(Screen.FromRectangle(e.SuggestedRectangle).WorkingArea, e.DeviceDpiNew);
             base.OnDpiChanged(e);
+            UpdateResizeEdge();
         }
 
         protected override void OnSystemColorsChanged(EventArgs e)
@@ -284,6 +295,7 @@ namespace CoBun
                 if (integratedCaption && !closing)
                 {
                     integratedCaption = false;
+                    UpdateResizeEdge();
                     WindowCaption.RefreshFrame(Handle);
                 }
                 return;

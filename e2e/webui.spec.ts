@@ -2523,6 +2523,61 @@ test("discovers terminal-style slash commands and argument suggestions", async (
   expect(browserErrors).toEqual([]);
 });
 
+test.describe("Windows desktop window", () => {
+  test.use({ userAgent: "Mozilla/5.0 AppleWebKit/605.1.15 CoBunWindows/1" });
+
+  test("integrates the caption only after the host confirms and keeps the tools accessible", async ({ page }) => {
+    await page.addInitScript(() => {
+      const bridge = Object.assign(new EventTarget(), {
+        postMessage(message: string) {
+          if (message.startsWith("window:")) document.body.dataset.captionAction = message;
+        },
+      });
+      Object.defineProperty(window, "chrome", { value: { webview: bridge } });
+      window.addEventListener("test:maximized", () => {
+        bridge.dispatchEvent(new MessageEvent("message", { data: "window:maximized" }));
+      });
+    });
+    await page.setViewportSize({ width: 1180, height: 780 });
+    await page.goto(handle.url);
+    const controls = page.locator("#windowControls");
+    await expect(page.locator("body")).toHaveAttribute("data-desktop", "true");
+    await expect(page.locator("body")).toHaveAttribute("data-caption-action", "window:ready");
+    await expect(controls).toBeHidden();
+    await page.evaluate(() => window.dispatchEvent(new Event("test:maximized")));
+    await expect(controls).toBeVisible();
+    await expect(page.locator("#windowMaximize")).toHaveAccessibleName("Restore");
+    const checkCaption = async () => {
+      await expect.poll(() => page.evaluate(() => {
+        const caption = document.getElementById("windowControls")!.getBoundingClientRect();
+        return Array.from(
+          document.querySelectorAll(".topbar button, .topbar summary, .workbench-header button"),
+        )
+          .filter(control => {
+            const rect = control.getBoundingClientRect();
+            return rect.height && rect.y < caption.bottom && rect.right > caption.x
+              && rect.bottom > 0;
+          }).map(control => control.id);
+      })).toEqual([]);
+    };
+    await checkCaption();
+    await page.locator("#tasksButton").click();
+    await expect(page.locator("#workbench")).toBeVisible();
+    for (const width of [1180, 1024, 901, 730, 680]) {
+      await page.setViewportSize({ width, height: 720 });
+      await checkCaption();
+    }
+    for (const [id, message] of [
+      ["windowMinimize", "window:minimize"],
+      ["windowMaximize", "window:toggle"],
+      ["windowClose", "window:close"],
+    ]) {
+      await page.locator("#" + id).click();
+      await expect(page.locator("body")).toHaveAttribute("data-caption-action", message);
+    }
+  });
+});
+
 test.describe("desktop window", () => {
   test.use({ userAgent: "Mozilla/5.0 AppleWebKit/605.1.15 CoBunDesktop/1" });
 
