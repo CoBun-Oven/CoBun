@@ -55,6 +55,8 @@ export async function* readCompletedModelStream(
 ): AsyncGenerator<Exclude<ModelEvent, { type: "error" }>> {
   let done = false;
   let invalidToolIds = false;
+  let invalidBlock = false;
+  const blockKinds = new Map<number, ModelEvent["type"]>();
   let malformedTail = false;
   const toolIds = new Set<string>();
   try {
@@ -64,6 +66,17 @@ export async function* readCompletedModelStream(
       if (done && event.type !== "usage") {
         malformedTail = true;
         continue;
+      }
+      if ("blockIndex" in event && event.blockIndex !== undefined) {
+        const index = event.blockIndex;
+        const prior = blockKinds.get(index);
+        const continuation = prior === event.type
+          && (prior === "text_delta" || prior === "thinking_delta");
+        if (!Number.isSafeInteger(index) || index < 0 || (prior && !continuation)) {
+          invalidBlock = true;
+          continue;
+        }
+        blockKinds.set(index, event.type);
       }
       if (event.type === "tool_call") {
         const id = event.toolCall.id;
@@ -81,7 +94,8 @@ export async function* readCompletedModelStream(
     signal?.throwIfAborted();
     // The consumer has not seen the withheld marker or rejected proposal.
     // Preserve this delivery evidence before its retry and billing decisions.
-    if (done || invalidToolIds) throw normalizeProviderStreamError(error, [], invalidToolIds);
+    if (done || invalidToolIds || invalidBlock)
+      throw normalizeProviderStreamError(error, [], invalidToolIds || invalidBlock);
     throw error;
   }
   signal?.throwIfAborted();
@@ -94,6 +108,11 @@ export async function* readCompletedModelStream(
       delivery: "uncertain",
     });
   }
+  if (invalidBlock)
+    throw new ProviderError("MALFORMED_RESPONSE", "Invalid or conflicting response block index.", {
+      delivery: "uncertain",
+      partialOutput: true,
+    });
   if (invalidToolIds)
     throw new ProviderError(
       "MALFORMED_RESPONSE",

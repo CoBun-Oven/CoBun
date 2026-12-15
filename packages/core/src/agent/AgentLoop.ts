@@ -134,6 +134,7 @@ import {
   type LifecycleHookContext,
   type LifecycleHookEvent,
 } from "./LifecycleHooks.js";
+import { restrictedModel } from "./ModelRouter.js";
 import { AgentModelPolicy } from "./turn/AgentModelPolicy.js";
 import { prepareAgentPrompt, type AgentPromptCache } from "./turn/AgentPrompt.js";
 import { runAgentModelTurn, type ProposedToolBatch } from "./turn/AgentModelTurn.js";
@@ -2194,6 +2195,8 @@ export class AgentLoop {
   }
 
   private chatModel(input: ModelChatInput, onUsageSettled?: (usage: TokenUsage) => void) {
+    const selected = restrictedModel(this.config.models.default, this.options?.modelOverride);
+    if (selected && input.model !== selected) input = { ...input, model: selected };
     const pricing = this.resolvePricing(input.model);
     if (!pricing) this.noteUnknownPricing(input.model);
     return runAgentModelRequest(

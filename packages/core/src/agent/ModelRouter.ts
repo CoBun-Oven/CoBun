@@ -130,6 +130,13 @@ export function classifyTaskComplexity(input: {
   return "balanced";
 }
 
+/** Keep explicit selections and free-only defaults across hidden requests and retries. */
+export function restrictedModel(defaultModel: string, lockedModel?: string): string | undefined {
+  return lockedModel || (defaultModel.endsWith(":free") || defaultModel === "openrouter/free"
+    ? defaultModel
+    : undefined);
+}
+
 /** Selects an explainable model lane without mutating runtime state. */
 export function routeModel(input: ModelRoutingInput): ModelRoutingDecision {
   const value = RoutingInputSchema.parse(input);
@@ -138,6 +145,9 @@ export function routeModel(input: ModelRoutingInput): ModelRoutingDecision {
 
   if (value.lockedModel) {
     return decision(value.lockedModel, "locked", "user_locked", "high");
+  }
+  if (restrictedModel(value.defaultModel)) {
+    return decision(value.defaultModel, "balanced", "default_lane", "high");
   }
   if (value.fallbackModel) {
     return decision(

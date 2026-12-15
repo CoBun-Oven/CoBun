@@ -7,6 +7,7 @@ import {
   type ModelProvider,
   projectModelInputTokens,
 } from "@cobun-oven/model-providers";
+import { restrictedModel } from "./ModelRouter.js";
 import { projectAgentHistory } from "./ReadProgress.js";
 import { AgentLoopExecutionError } from "./AgentRunOutcome.js";
 import {
@@ -107,11 +108,12 @@ export async function executeHistoryCompaction(
       );
       const preferredSummarizer = context.config.models.summarizer;
       const fast = context.config.models.fast;
-      const summaryModel = preferredSummarizer && providerModels.includes(preferredSummarizer)
-        ? preferredSummarizer
-        : providerModels.includes(fast)
-        ? fast
-        : status.model;
+      const summaryModel = restrictedModel(context.config.models.default, context.modelOverride)
+        ?? (preferredSummarizer && providerModels.includes(preferredSummarizer)
+          ? preferredSummarizer
+          : providerModels.includes(fast)
+          ? fast
+          : status.model);
       const summaryWindow = resolveLoopContextWindowStatus(context, summaryModel);
       const maxOutputTokens = Math.min(1200, summaryWindow.reservedOutputTokens);
       const semantic = await buildSemanticCompactionSummary(

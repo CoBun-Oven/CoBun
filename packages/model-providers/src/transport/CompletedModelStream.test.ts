@@ -113,3 +113,33 @@ it("releases cancellation listeners on long streams and preserves the last recei
   equal(count, 10002);
   equal(getEventListeners(signal, "abort").length, 0);
 });
+
+it("rejects conflicting indexed blocks before completion without losing usage", async () => {
+  const fragment = { ...text, blockIndex: 0 };
+  const tool = (id: string) => ({
+    type: "tool_call" as const,
+    toolCall: { id, name: "lookup", arguments: "{}" },
+    blockIndex: 0,
+  });
+  const hidden = { type: "redacted_thinking", data: "opaque", blockIndex: 0 } as const;
+  for (const batch of [
+    [tool("one"), tool("two")],
+    [fragment, tool("three")],
+    [hidden, hidden],
+    [{ ...fragment, blockIndex: -1 }],
+    [{ ...fragment, blockIndex: 0.5 }],
+  ]) {
+    const seen: ModelEvent[] = [];
+    await rejects(async () => {
+      for await (const event of readCompletedModelStream(events(...batch, done, receipt)))
+        seen.push(event);
+    }, { code: "MALFORMED_RESPONSE", delivery: "uncertain" });
+    deepStrictEqual(seen.at(-1), receipt);
+    equal(seen.includes(done), false);
+  }
+  deepStrictEqual(await collect(readCompletedModelStream(events(fragment, fragment, done))), [
+    fragment,
+    fragment,
+    done,
+  ]);
+});

@@ -33,13 +33,13 @@ describe("HistoryBudgetController", () => {
       providers: {
         "test-provider": {
           type: "openai-compatible",
-          models: ["small-model"],
+          models: ["small-model", "summary-model"],
           modelCapabilities: {
             "small-model": { maxContextTokens: 4096, maxOutputTokens: 1024 },
           },
         },
       },
-      models: { default: "small-model", fast: "small-model", summarizer: "small-model" },
+      models: { default: "small-model", fast: "small-model", summarizer: "summary-model" },
       context: { autoCompact: true, compactThreshold: 0.7 },
     });
     let saved: CoBunMessage[] | undefined;
@@ -54,6 +54,7 @@ describe("HistoryBudgetController", () => {
     const chatSummary = vi.fn(createTestProvider().chat);
     const context: HistoryBudgetControllerContext = {
       config,
+      modelOverride: "small-model",
       provider: createTestProvider(),
       getHistory: () => history,
       setHistory: (next) => {
@@ -74,6 +75,7 @@ describe("HistoryBudgetController", () => {
     expect(compacted.changed).toBe(true);
     expect(compacted.afterTokens).toBeLessThan(compacted.beforeTokens);
     expect(saved).toBe(history);
+    expect(chatSummary.mock.calls[0]?.[0].model).toBe("small-model");
     expect(formatAutomaticCompactionNotice(compacted)).toContain(
       "Context compacted for small-model",
     );

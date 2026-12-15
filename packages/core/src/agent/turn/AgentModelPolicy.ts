@@ -1,4 +1,4 @@
-import { routeModel, type ModelRoutingInput } from "../ModelRouter.js";
+import { restrictedModel, routeModel, type ModelRoutingInput } from "../ModelRouter.js";
 import type { AgentReplyDraft } from "../AgentReplyDraft.js";
 import { wasModelRequestRejected } from "../AgentModelRequest.js";
 import { AgentLoopExecutionError, safeAgentLoopErrorMessage } from "../AgentRunOutcome.js";
@@ -226,7 +226,7 @@ export class AgentModelPolicy {
       }
     }
     const canFallbackToFlash = !this.fallbackModel
-      && !host.options?.modelOverride
+      && !restrictedModel(host.config.models.default, host.options?.modelOverride)
       && activeModel !== host.config.models.fast
       && Boolean(host.config.models.fast)
       && providerFailure && safeToRepeat && [

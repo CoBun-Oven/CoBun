@@ -8,6 +8,18 @@ const base = {
 };
 
 describe("routeModel", () => {
+  it("does not turn a free default into a paid request during escalation or recovery", () => {
+    for (const defaultModel of ["meta/test:free", "openrouter/free"]) {
+      for (const query of ["list files", "architecture redesign"]) {
+        const input = { ...base, defaultModel, query };
+        expect(routeModel(input).model).toBe(defaultModel);
+        expect(routeModel({ ...input, repairTurn: true }).model).toBe(defaultModel);
+        expect(routeModel({ ...input, fallbackModel: "paid" }).model).toBe(defaultModel);
+        expect(routeModel({ ...input, lockedModel: "chosen" }).model).toBe("chosen");
+      }
+    }
+  });
+
   it("honors an explicit user lock", () => {
     expect(
       routeModel({ ...base, query: "refactor", lockedModel: "custom", fallbackModel: "fallback" }),
