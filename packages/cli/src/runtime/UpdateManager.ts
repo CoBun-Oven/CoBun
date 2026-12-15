@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import { tryAcquireLocalWriterLock } from "@cobun-oven/session";
 import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
+import { cnbAsset, downloadMacInstaller, macUpdateFeed } from "./MacUpdateFeed.js";
 import { cleanupStaleDesktopUpdateCache, stageDesktopArchive } from "./DesktopUpdateArchive.js";
 import {
   compareSemanticVersions,
@@ -68,11 +69,12 @@ export interface PreparedCliUpdate {
   dispose(): void;
 }
 
-/** Discover releases on GitHub and update the installation that is currently running. */
+/** Discover releases and update the installation that is currently running. */
 export class UpdateManager {
   private readonly executable: string;
   private readonly argumentPrefix: string[];
   private readonly run: NpmCommandRunner;
+  private readonly request: typeof fetch;
   private readonly releases: GitHubReleases;
   private readonly timeoutMs: number;
   private readonly platform: NodeJS.Platform;
@@ -87,7 +89,8 @@ export class UpdateManager {
     this.argumentPrefix = this.platform === "win32" ? ["/d", "/s", "/c", "npm.cmd"] : [];
     this.run = options.run ?? runNpmCommand;
     this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.releases = new GitHubReleases(options.request ?? fetch, this.timeoutMs);
+    this.request = options.request ?? fetch;
+    this.releases = new GitHubReleases(this.request, this.timeoutMs);
     this.desktopArch = options.desktopArch ?? desktopArchitecture(this.platform);
     this.entryFile = options.entryFile ?? process.argv[1];
   }
@@ -102,11 +105,16 @@ export class UpdateManager {
   private async resolveUpdate(
     currentVersion: string,
     channel: UpdateChannel,
-  ): Promise<{ check: UpdateCheck; asset: ReleaseAsset | undefined }> {
+  ): Promise<{ check: UpdateCheck; asset: ReleaseAsset | undefined; preferCNB: boolean }> {
     const current = SemanticVersionSchema.parse(currentVersion);
-    const release = UpdateChannelSchema.parse(channel) === "stable"
-      ? await this.releases.latest()
-      : await this.latestIncludingBeta(channel === "preview" ? current : undefined);
+    UpdateChannelSchema.parse(channel);
+    const feed = this.desktopArch && channel !== "beta"
+      ? await macUpdateFeed(this.request, this.timeoutMs)
+      : undefined;
+    const preferCNB = feed?.preferCNB ?? false;
+    const release = channel === "stable"
+      ? feed?.stable ?? await this.releases.latest()
+      : await this.latestIncludingBeta(channel === "preview" ? current : undefined, feed?.releases);
     const latest = releaseVersion(release);
     if (
       !latest
@@ -129,16 +137,16 @@ export class UpdateManager {
       updateAvailable,
       installation: this.desktopArch ? "desktop" : "cli",
       releaseUrl,
-      downloadUrl: asset?.url,
+      downloadUrl: preferCNB && asset ? cnbAsset(asset).url : asset?.url,
       downloadSha256: asset?.digest,
     };
-    return { check, asset };
+    return { check, asset, preferCNB };
   }
 
-  private async latestIncludingBeta(preview?: string): Promise<Release> {
+  private async latestIncludingBeta(preview?: string, catalog?: Release[]): Promise<Release> {
     const line = preview && previewVersion.exec(preview)?.[1];
     if (preview && !line) throw new Error("The preview channel requires a preview build.");
-    const releases = await this.releases.recent();
+    const releases = catalog ?? await this.releases.recent();
     const versions = releases.flatMap(release => {
       const version = releaseVersion(release);
       if (!version || !findReleaseAsset(release, this.desktopArch)) return [];
@@ -163,7 +171,7 @@ export class UpdateManager {
     channel: UpdateChannel = defaultUpdateChannel(currentVersion),
   ): Promise<{ check: UpdateCheck; installerPath?: string }> {
     if (!this.desktopArch) throw new Error("Open CoBun Desktop to download a macOS update.");
-    const { check, asset } = await this.resolveUpdate(currentVersion, channel);
+    const { check, asset, preferCNB } = await this.resolveUpdate(currentVersion, channel);
     if (!check.updateAvailable || !asset) {
       await cleanupStaleDesktopUpdateCache(cacheDirectory, { removeInstaller: true });
       return { check };
@@ -171,7 +179,7 @@ export class UpdateManager {
     const installerPath = await stageDesktopArchive(
       cacheDirectory,
       asset,
-      () => this.releases.download(asset),
+      () => downloadMacInstaller(this.request, asset, preferCNB, this.timeoutMs),
     );
     return { check, installerPath };
   }

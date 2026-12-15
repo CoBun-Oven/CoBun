@@ -5,7 +5,7 @@ the section links as needed; exhaustive option lists stay in `cobun --help`.
 
 ## First five minutes
 
-On macOS, the installer previews in the [GitHub release](https://github.com/CoBun-Oven/CoBun/releases/latest) install CoBun.app and `cobun` together. Pick the Apple silicon or Intel package. These previews include Node.js and are not notarized.
+On macOS, download the Apple silicon or Intel installer from [GitHub](https://github.com/CoBun-Oven/CoBun/releases) or the [CNB mirror](https://cnb.cool/CoBun-Oven/CoBun/-/releases). Both sites distribute the same files. The installer includes CoBun.app, `cobun` and Node.js. The current packages lack Apple notarization.
 
 On Windows 10 (2004 or later) and Windows 11 x64, use the **Windows-x64-Setup.exe** installer.
 Open CoBun from Start or the desktop shortcut. Setup includes Node.js and installs
@@ -1040,6 +1040,17 @@ in the background when the app opens and every 24 hours while it runs.
 Choose **Install update** when ready to open the installer, quit CoBun before
 proceeding, and reopen it after installation. The app and its bundled terminal
 command update together. The same settings are available from **CoBun → 检查更新…**.
+
+Mac builds with mirror support check signed update lists from GitHub and CNB.
+The first valid response determines the preferred download site. If neither list
+verifies, the app checks GitHub Releases directly. A stalled or damaged download
+retries from the other site with the same expected size and SHA-256. No account
+or token is required. Stable builds stay on stable releases. A preview follows
+its own preview series until a newer stable release is available.
+
+The original 1.0.0 and 1.1.0 Preview 1 apps check GitHub only. If GitHub is
+unreachable, install a newer build with mirror support manually from CNB once
+it is published. Reinstalling the same version does not change how it updates.
 
 On Windows, open **Settings → Software Updates** to check and download updates. Automatic
 checks are off by default. Enabling them checks at startup and every 24 hours.

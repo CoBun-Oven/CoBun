@@ -1,16 +1,10 @@
-import { createHash } from "node:crypto";
 import { z } from "zod";
+import { downloadReleaseAsset, readBody } from "./ReleaseTransport.js";
 
 const repository = "CoBun-Oven/CoBun";
 const api = "https://api.github.com/repos/" + repository + "/releases";
 export const RELEASES_URL = "https://github.com/" + repository + "/releases";
 const sha256 = /^sha256:([a-f0-9]{64})$/;
-const artifactHosts = new Set([
-  "github.com",
-  "release-assets.githubusercontent.com",
-  "objects.githubusercontent.com",
-]);
-
 export const SemanticVersionSchema = z
   .string()
   .trim()
@@ -22,7 +16,7 @@ const assetSchema = z.object({
   digest: z.string().nullable().optional(),
 });
 
-const releaseSchema = z.object({
+export const releaseSchema = z.object({
   tag_name: z.string(),
   draft: z.boolean(),
   prerelease: z.boolean(),
@@ -110,31 +104,7 @@ export class GitHubReleases {
   }
 
   public async download(asset: ReleaseAsset): Promise<Buffer> {
-    if (asset.size > 64 * 1024 * 1024) throw new Error("The CoBun release archive is too large.");
-    const response = await this.fetchArchive(new URL(asset.url));
-    const bytes = await readBody(response, asset.size);
-    if (!matchesReleaseAsset(bytes, asset)) {
-      throw new Error("The CoBun download did not match GitHub's SHA-256 digest.");
-    }
-    return bytes;
-  }
-
-  private async fetchArchive(initialUrl: URL): Promise<Response> {
-    const signal = AbortSignal.timeout(Math.max(this.timeoutMs, 120_000));
-    let url = initialUrl;
-    for (let redirect = 0; redirect < 4; redirect++) {
-      if (
-        url.protocol !== "https:" || !artifactHosts.has(url.host) || url.username || url.password
-      ) {
-        throw new Error("GitHub redirected the CoBun download to an unexpected host.");
-      }
-      const response = await this.request(url, { redirect: "manual", signal });
-      const location = response.headers.get("location");
-      if (response.status < 300 || response.status >= 400 || !location) return response;
-      await response.body?.cancel();
-      url = new URL(location, url);
-    }
-    throw new Error("The CoBun download exceeded the GitHub redirect limit.");
+    return downloadReleaseAsset(this.request, asset, this.timeoutMs);
   }
 
   private async readJson(suffix: string): Promise<unknown> {
@@ -148,34 +118,7 @@ export class GitHubReleases {
   }
 }
 
-export function matchesReleaseAsset(bytes: Buffer, asset: ReleaseAsset): boolean {
-  return bytes.length === asset.size
-    && createHash("sha256").update(bytes).digest("hex") === asset.digest;
-}
-
-async function readBody(response: Response, limit: number): Promise<Buffer> {
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    throw new Error(`Could not read the CoBun GitHub release (HTTP ${response.status}).`);
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return Buffer.concat(chunks, size);
-      size += value.length;
-      if (size > limit) {
-        await reader.cancel();
-        throw new Error("The CoBun GitHub response exceeded the expected size.");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
+export { matchesReleaseAsset } from "./ReleaseTransport.js";
 
 export function compareSemanticVersions(left: string, right: string): number {
   const parse = (version: string): { core: number[]; prerelease: string[] } => {
