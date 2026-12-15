@@ -116,6 +116,7 @@ jobs:
     uses: ./.github/workflows/safari.yml
     with:
       ref: ${{ inputs.source_ref || inputs.tag }}
+      intel_browser: ${{ inputs.skip_windows && startsWith(github.ref, 'refs/heads/codex/') }}
 
   mac-install:
     needs: cli-archive
@@ -129,7 +130,7 @@ jobs:
         include:
           - {
               arch: arm64,
-              runner: "${{ startsWith(github.ref, 'refs/heads/codex/') && 'macos-15' || 'macos-latest' }}",
+              runner: macos-latest,
               cpu: arm64,
               baseline: cfb078b65a6871c45f2659b800c459ce064a2b3652a47372a1cf3da43dc9613f,
             }

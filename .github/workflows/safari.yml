@@ -6,6 +6,9 @@ on:
       ref:
         required: true
         type: string
+      intel_browser:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +16,9 @@ permissions:
 jobs:
   browser:
     name: WebKit and system Safari
-    runs-on: ${{ startsWith(github.ref, 'refs/heads/codex/') && 'macos-15' || 'macos-latest' }}
+    # The browser bundle is universal. Use the Intel pool for Mac rehearsals
+    # so both installer builds need not wait for an extra arm64 runner.
+    runs-on: ${{ inputs.intel_browser && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
