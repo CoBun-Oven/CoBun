@@ -11,6 +11,12 @@ import { testEnvironment } from "./testing/environment.mjs";
 // Use a disposable Windows runner. Never install over a developer's shortcuts or account.
 if (process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true")
   throw Error("Run desktop installation checks on a hosted Windows runner.");
+execFileSync("pwsh.exe", [
+  "-NoProfile",
+  "-NonInteractive",
+  "-Command",
+  "Add-Type -Path @('native/windows/desktop/ViewStartup.cs','native/windows/tests/ViewStartupTests.cs') -ErrorAction Stop; [ViewStartupTests]::RunAsync().GetAwaiter().GetResult()",
+], { stdio: "inherit", timeout: 30000 });
 const env = testEnvironment();
 const root = join(env.TMPDIR, "CoBun 测试");
 const app = join(root, "runtime", "desktop", "CoBun.exe");

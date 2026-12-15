@@ -18,7 +18,8 @@ namespace CoBun
     {
         private readonly string runtime;
         private readonly EventWaitHandle activate;
-        private readonly WebView2 view = new WebView2();
+        private WebView2 view = new WebView2();
+        private readonly CancellationTokenSource closed = new CancellationTokenSource();
         private readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
         private Process service;
         private int port;
@@ -49,9 +50,7 @@ namespace CoBun
             maximized = placement.Maximized;
             loaded = true;
             WindowCaption.Apply(Handle, dark);
-            view.Dock = DockStyle.Fill;
-            view.DefaultBackgroundColor = BackColor;
-            Controls.Add(view);
+            AttachView();
             activation.Interval = 250;
             activation.Tick += (sender, args) =>
             {
@@ -158,6 +157,34 @@ namespace CoBun
             if (loaded && !closing) WindowCaption.Apply(Handle, dark);
         }
 
+        private void AttachView()
+        {
+            view.Dock = DockStyle.Fill;
+            view.DefaultBackgroundColor = BackColor;
+            Controls.Add(view);
+        }
+
+        private void ReplacePendingView()
+        {
+            Program.Diagnostic("retrying stalled view");
+            var previous = view;
+            view = new WebView2();
+            Controls.Remove(previous);
+            previous.Dispose();
+            AttachView();
+        }
+
+        private async Task InitializeViewAsync()
+        {
+            var pending = view;
+            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CoBun", "WebView2");
+            var environment = await CoreWebView2Environment.CreateAsync(null, profile);
+            if (closing || pending != view || pending.IsDisposed) return;
+            Program.Diagnostic("creating view");
+            await pending.EnsureCoreWebView2Async(environment);
+        }
+
         protected override async void OnShown(EventArgs e)
         {
             base.OnShown(e);
@@ -167,12 +194,8 @@ namespace CoBun
                 var url = await StartService();
                 Program.Diagnostic("service ready");
                 if (closing) return;
-                var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "CoBun", "WebView2");
-                var environment = await CoreWebView2Environment.CreateAsync(null, profile);
-                if (closing) return;
-                Program.Diagnostic("creating view");
-                await view.EnsureCoreWebView2Async(environment);
+                await ViewStartup.OpenAsync(InitializeViewAsync, ReplacePendingView,
+                    TimeSpan.FromSeconds(18), closed.Token);
                 if (closing) return;
                 var web = view.CoreWebView2;
                 web.Settings.AreDevToolsEnabled = false;
@@ -339,6 +362,8 @@ namespace CoBun
                 WindowPlacement.Save(WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size,
                     DeviceDpi, WindowState == FormWindowState.Minimized ? maximized : WindowState == FormWindowState.Maximized);
             closing = true;
+            closed.Cancel();
+            closed.Dispose();
             activation.Dispose();
             service?.Dispose();
             base.OnFormClosed(e);
