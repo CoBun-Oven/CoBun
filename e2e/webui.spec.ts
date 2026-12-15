@@ -2563,9 +2563,15 @@ test.describe("Windows desktop window", () => {
     // The first workspace status restores the saved panel layout. Wait for
     // that handoff before testing the caption with the panel open.
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    const workbench = page.locator("#workbench");
+    const toggle = page.locator("#tasksButton");
+    if (await workbench.isVisible()) {
+      await toggle.click();
+      await expect(workbench).toBeHidden();
+    }
     await checkCaption();
-    await page.locator("#tasksButton").click();
-    await expect(page.locator("#workbench")).toBeVisible();
+    await toggle.click();
+    await expect(workbench).toBeVisible();
     for (const width of [1180, 1024, 901, 730, 680]) {
       await page.setViewportSize({ width, height: 720 });
       await checkCaption();
