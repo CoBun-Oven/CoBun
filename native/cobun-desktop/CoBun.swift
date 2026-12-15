@@ -56,6 +56,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private var window: NSWindow!
     private let rootView = NSView(frame: .zero)
     private let web = WKWebView()
+    private let terminal = DesktopTerminal()
     private let dragOverlay = DesktopTitlebarDragView(frame: .zero)
     private var service: Process?
     private var servicePort: Int?
@@ -119,6 +120,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     func applicationDidFinishLaunching(_ notification: Notification) {
         web.customUserAgent = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 CoBunDesktop/1"
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopUpdate")
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopTerminal")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopBrowser")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopWindowDrag")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopNotify")
@@ -427,6 +429,24 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             replyHandler(nil, "Invalid CoBun desktop request.")
             return
         }
+        if message.name == "cobunDesktopTerminal" {
+            guard message.frameInfo.request.url?.port == workspacePort, web.url?.port == workspacePort else {
+                replyHandler(nil, "Workspace changed.")
+                return
+            }
+            let value = terminal.handle(body) { cwd in
+                let alert = NSAlert()
+                alert.messageText = isChineseLanguage ? "在此目录启动本机终端？" : "Start a local shell here?"
+                alert.informativeText = cwd + "\n\n" + (isChineseLanguage
+                    ? "命令使用你的 Mac 账户权限运行，不受智能体权限设置限制。"
+                    : "Commands run with your Mac account privileges, independently of agent permissions.")
+                alert.addButton(withTitle: isChineseLanguage ? "取消" : "Cancel")
+                alert.addButton(withTitle: isChineseLanguage ? "启动终端" : "Start shell")
+                return alert.runModal() == .alertSecondButtonReturn
+            }
+            replyHandler(value, value == nil ? "Terminal unavailable." : nil)
+            return
+        }
         if message.name == "cobunDesktopBrowser" {
             browserHost.handle(body, replyHandler: replyHandler)
             return
@@ -550,8 +570,12 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         }
     }
 
+    func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
+        if view === web { terminal.stop() }
+    }
+
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
-        if view === web { recoverWorkspace() }
+        if view === web { terminal.stop(); recoverWorkspace() }
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -743,6 +767,8 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         shuttingDown = true
         clearDockAttention()
         updater.stop()
+        terminal.stop()
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopTerminal", contentWorld: .page)
         browserHost.stop()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopUpdate", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopBrowser", contentWorld: .page)

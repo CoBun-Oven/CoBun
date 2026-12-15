@@ -60,27 +60,38 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
   // Exercise the actual desktop entry point with an isolated home and no native credential helpers.
   for (const tool of ["security", "secret-tool"])
     writeFileSync(join(root, tool), "#!/bin/sh\nexit 44\n", { mode: 0o700 });
-  const cli = spawn(process.execPath, [
-    resolve("native/cobun-desktop/launch.mjs"),
-    resolve("packages/cli/dist/index.js"),
-  ], {
-    cwd: chats,
-    env: {
-      PATH: process.platform === "win32" ? process.env.PATH : root + ":" + process.env.PATH,
-      HOME: root,
-      USERPROFILE: root,
-      TMPDIR: root,
-      TEMP: root,
-      TMP: root,
-      COBUN_DESKTOP_HOST_PID: String(process.pid),
-      COBUN_DESKTOP_CHAT_DIRECTORY: chats,
-    },
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  try {
+  const launch = () =>
+    spawn(process.execPath, [
+      resolve("native/cobun-desktop/launch.mjs"),
+      resolve("packages/cli/dist/index.js"),
+    ], {
+      cwd: chats,
+      env: {
+        PATH: process.platform === "win32" ? process.env.PATH : root + ":" + process.env.PATH,
+        HOME: root,
+        USERPROFILE: root,
+        TMPDIR: root,
+        TEMP: root,
+        TMP: root,
+        COBUN_DESKTOP_HOST_PID: String(process.pid),
+        COBUN_DESKTOP_CHAT_DIRECTORY: chats,
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+  let cli = launch();
+  const connect = async () => {
     const lines = createInterface({ input: cli.stdout });
     const [ready] = await once(lines, "line", { signal: AbortSignal.timeout(12000) });
     await page.goto(JSON.parse(ready));
+  };
+  const stopDesktop = async () => {
+    if (cli.exitCode !== null || cli.signalCode) return;
+    const exit = once(cli, "exit");
+    cli.kill();
+    await exit;
+  };
+  try {
+    await connect();
     const prompt = page.locator("#prompt");
     const messages = page.locator("#messages");
     const rejected: number[] = [];
@@ -165,7 +176,12 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     pending[3].end(chunk(" finished-away", true) + "data: [DONE]\n\n");
     await page.locator("#sendButton").click();
     await expect(page.locator("#sendButton")).not.toHaveClass(/is-stop/);
-    await page.locator("#projectList [data-project-path]").filter({ hasText: "Studio" }).click();
+    const studioButton = page.locator("#projectList .project-disclosure").filter({
+      hasText: "Studio",
+    });
+    if (await studioButton.getAttribute("aria-expanded") !== "true") await studioButton.click();
+    await page.locator("#projectList .pinned-chat-preview").filter({ hasText: "prompt-4" }).first()
+      .click();
     await expect(messages).toContainText("finished-away", { timeout: 12000 });
     await expect(messages).not.toContainText("prompt-3");
     await send(5);
@@ -234,14 +250,50 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     await expect(page.locator("#sendButton")).not.toHaveClass(/is-stop/);
     await expect.poll(() => pending[8].destroyed).toBe(true);
     expect(pending.length).toBe(9);
+
+    // Restart the packaged desktop service against the same isolated home, with a new origin.
+    const reorder = async (selector: string) => {
+      const rows = page.locator(selector);
+      const before = await rows.evaluateAll(list =>
+        list.map(el => el.getAttribute("data-order-id"))
+      );
+      expect(before.length).toBeGreaterThanOrEqual(2);
+      const saved = page.waitForResponse(response => {
+        const body = response.request().postData();
+        return !!body && body.includes('"sidebarOrder"') && body.includes('"seed":false')
+          && response.ok();
+      });
+      await rows.nth(1).locator("button").first().press("Alt+ArrowUp");
+      await saved;
+      return [before[1], before[0], ...before.slice(2)];
+    };
+    const chatRows = "#recentSessions > [data-order-id]";
+    const projectRows = "#projectList > [data-order-id]";
+    const chatOrder = await reorder(chatRows);
+    await mode("task");
+    const projectOrder = await reorder(projectRows);
+    await page.goto("about:blank");
+    await stopDesktop();
+    cli = launch();
+    await connect();
+    await expect(prompt).toBeEditable();
+    const restored = async (selector: string, expected: (string | null)[]) => {
+      await expect.poll(() =>
+        page.locator(selector).evaluateAll((list, ids) =>
+          list
+            .map(el => el.getAttribute("data-order-id")).filter(id => ids.includes(id)), expected)
+      ).toEqual(expected);
+    };
+    await mode("chat");
+    await restored(chatRows, chatOrder);
+    await mode("task");
+    await restored(projectRows, projectOrder);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
-    const exit = once(cli, "exit");
-    cli.kill();
+    await stopDesktop();
     server.closeAllConnections();
     server.close();
-    if (cli.exitCode === null && !cli.signalCode) await exit;
     rmSync(root, { recursive: true, force: true, maxRetries: 4 });
   }
 });

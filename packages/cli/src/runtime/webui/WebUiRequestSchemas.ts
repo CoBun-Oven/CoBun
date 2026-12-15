@@ -1,3 +1,4 @@
+import { SidebarOrderPatch } from "../SidebarOrder.js";
 import { STANDALONE_TASKS_ID } from "../ChatWorkspace.js";
 import { effortSchema } from "../CatalogEfforts.js";
 import { TurnIdSchema } from "@cobun-oven/session";
@@ -288,6 +289,7 @@ export const ProjectActionSchema = z.discriminatedUnion("action", [
     .strict(),
   UiLayoutPatchFieldsSchema.extend({
     action: z.literal("layout"),
+    sidebarOrder: SidebarOrderPatch.optional(),
   }).strict(),
   z
     .object({

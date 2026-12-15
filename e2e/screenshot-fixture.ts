@@ -18,8 +18,8 @@ export const test = base.extend({
           const policy = headers["content-security-policy"];
           if (policy)
             headers["content-security-policy"] = policy.replace(
-              "style-src 'self';",
-              `style-src 'self' 'sha256-${screenshotHash}';`,
+              "style-src 'self'",
+              `style-src 'self' 'sha256-${screenshotHash}'`,
             );
           await route.fulfill({ response, headers });
         },

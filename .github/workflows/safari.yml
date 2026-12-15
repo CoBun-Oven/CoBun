@@ -41,6 +41,8 @@ jobs:
           "$RUNNER_TEMP/cobun-recovery"
       - name: Verify windowless desktop browser actions and grants
         run: node scripts/testing/desktop-browser-host.mjs
+      - name: Verify native terminal sessions with windowless WebKit
+        run: node scripts/testing/desktop-terminal.mjs
       - name: Exercise native browser layout and takeover
         run: |
           swiftc native/browser-common/*.swift native/cobun-browser/{CoBunBrowser,BrowserCommands,BrowserChrome}.swift \

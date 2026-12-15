@@ -425,22 +425,22 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   overflow: hidden;
   color: var(--code-ink);
   background: var(--code);
-  border: 1px solid color-mix(in srgb, var(--code-ink) 10%, transparent);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 
 .code-header {
-  min-height: 38px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 7px 0 13px;
-  color: #999b98;
-  background: rgba(255, 255, 255, 0.035);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  font: 10px/1 var(--font-mono);
+  padding: 0 7px 0 15px;
+  color: var(--muted);
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+  font: 11px/1 var(--font-mono);
 }
 
 .code-identity,
@@ -452,7 +452,7 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 }
 
 .code-language {
-  color: #d2d4cf;
+  color: var(--ink);
   font-weight: 650;
   text-transform: lowercase;
 }
@@ -460,7 +460,7 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 .code-metadata {
   min-width: 0;
   overflow: hidden;
-  color: #80837e;
+  color: var(--faint);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -469,17 +469,17 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 .expand-code {
   height: 25px;
   padding: 0 8px;
-  color: #b9bbb7;
+  color: var(--muted);
   background: transparent;
   border: 0;
   border-radius: 6px;
-  font: 10px/1 var(--font-sans);
+  font: 11px/1 var(--font-sans);
 }
 
 .copy-code:hover,
 .expand-code:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-strong);
+  background: var(--surface-hover);
 }
 
 .code-frame {
@@ -489,7 +489,7 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 .code-viewport {
   max-height: 620px;
   overflow: auto;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: var(--border-strong) transparent;
   scrollbar-width: thin;
   transition: max-height 180ms ease;
 }
@@ -527,7 +527,7 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   display: block;
   min-width: 100%;
   min-height: 1.62em;
-  padding: 0 18px 0 56px;
+  padding: 0 16px 0 46px;
   white-space: pre;
 }
 
@@ -535,8 +535,9 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   content: attr(data-line);
   position: absolute;
   left: 0;
-  width: 42px;
-  color: #61645f;
+  width: 34px;
+  color: var(--faint);
+  font-size: 11px;
   text-align: right;
   user-select: none;
 }
@@ -546,51 +547,72 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 }
 
 .token-comment {
-  color: #777d78;
+  color: var(--muted);
   font-style: italic;
 }
 
 .token-string {
-  color: #b7d59f;
+  color: var(--success);
 }
 
 .token-keyword {
-  color: #c5a7e7;
+  color: var(--code-keyword);
 }
 
 .token-number,
 .token-literal {
-  color: #e3bd7f;
+  color: var(--code-number);
 }
 
 .token-function {
-  color: #8fc7d5;
+  color: var(--accent-strong);
 }
 
 .token-property {
-  color: #9ebbe4;
+  color: var(--code-property);
 }
 
 .code-line.is-addition {
-  color: #c1e5c8;
-  background: rgba(70, 150, 91, 0.16);
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 9%, transparent);
   box-shadow: inset 3px 0 rgba(79, 172, 104, 0.52);
 }
 
 .code-line.is-deletion {
-  color: #efc2bd;
-  background: rgba(190, 79, 69, 0.15);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
   box-shadow: inset 3px 0 rgba(214, 92, 82, 0.5);
 }
 
 .code-line.is-hunk {
-  color: #b9cde5;
+  color: var(--code-property);
   background: rgba(84, 125, 168, 0.14);
 }
 
 .code-line.is-diff-file {
-  color: #a2a7a0;
+  color: var(--muted);
   font-weight: 650;
+}
+
+.code-block.is-shell .code-line {
+  padding-left: 15px;
+}
+.code-block.is-shell .code-metadata {
+  display: none;
+}
+.code-block.is-shell .code-line::before {
+  content: none;
+}
+.code-block.is-shell .code-language {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--muted);
+}
+.code-block.is-shell .code-language::before {
+  content: "❯_";
+  font: 600 11px/1 var(--font-mono);
+  color: var(--accent);
 }
 
 .thinking-block {

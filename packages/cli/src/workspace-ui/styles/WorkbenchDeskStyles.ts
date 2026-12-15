@@ -1,0 +1,114 @@
+/** Compact inspector chrome and flat secondary surfaces, sharing the sidebar palette. */
+export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
+#workbench {background:var(--sidebar);color:var(--sidebar-ink);container-type:inline-size}
+#workbench [hidden]{display:none!important}
+#workbench .workbench-header{padding:0 12px;gap:4px}
+#workbench .workbench-header::after{right:12px}
+#workbench .workbench-tabs{flex:1;gap:2px;overflow:visible;padding:0;background:none;border:0;box-shadow:none}
+#workbench .workbench-tabs .inspector-tab{box-sizing:border-box;position:relative;flex:0 1 32px;min-width:24px;justify-content:center;padding:0;height:30px;border:0;border-radius:9px;box-shadow:none;color:var(--sidebar-muted);background:none}
+#workbench .workbench-tabs .ui-icon{width:16px;height:16px}
+#workbench .workbench-tabs button:hover{background:var(--surface-hover)}
+#workbench .workbench-tabs .is-active{background:var(--sidebar-active);color:var(--ink-strong);box-shadow:0 1px 3px var(--border)}
+#workbench .workbench-tabs button:hover::before{position:absolute;content:attr(data-hint);animation:desk-hint .15s .42s backwards;z-index:8;inset:auto auto -31px 0;font-size:11px;background:var(--ink-strong);color:var(--canvas);padding:4px 8px;white-space:nowrap;border-radius:6px;pointer-events:none}
+#workbench .workbench-tab-dot{position:absolute;right:3px;top:3px;width:5px;height:5px}
+#workbench #changesTabCount{display:none}
+#workbench #changesTabCount.is-nonzero{display:block;position:absolute;bottom:0;right:-3px;min-width:13px;height:13px;padding:0 2px;font-size:9px;line-height:13px;border-radius:6px}
+#workbench .inspector-content:not([hidden]){padding:15px 20px 24px;gap:14px;min-height:0;overflow:auto;overscroll-behavior:contain}
+#workbench .inspector-content>*{flex-shrink:0;min-width:0}
+#workbench .tab-panel:not([hidden]){gap:16px}
+#workbench .detail-section,#workbench .task-overview-card,#workbench .task-action-card,#workbench .task-overview-stats>div,#workbench .review-row,#workbench .review-preset-grid button{background:transparent;border:0;box-shadow:none;border-radius:0;padding:0}
+#workbench :is(.detail-section,.task-actions,.desk-advanced){padding-block:12px 4px;border-top:1px solid var(--border)}
+#workbench .detail-section:first-child{border:0;padding-top:0}
+#workbench .task-overview{min-height:0}
+#workbench .task-overview-title{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px}
+#workbench .task-overview-title strong{grid-column:1/-1;color:var(--ink-strong);font-size:16px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
+#workbench .task-overview-status{display:flex;align-items:center;gap:6px;padding:0;background:none;color:var(--accent);font-size:12px;font-weight:500}
+#workbench .task-overview-status::before{content:"";border-radius:50%;width:6px;height:6px;background:currentColor}
+#workbench .desk-model{justify-self:end;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;max-width:100%;color:var(--muted);font-size:11px}
+#workbench .task-overview-stats{display:grid;grid-template-columns:1fr;gap:6px}
+#workbench .task-overview-stats>div{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+#workbench .task-overview-stats :is(dd,dt,small){font-size:11.5px;margin:0}
+#workbench .task-overview-stats small{margin-left:auto}
+#workbench .workbench-run>.inspector-tabs{padding:5px 16px 0;gap:12px;border:0;background:none}
+#workbench .workbench-run>.inspector-tabs button{height:28px;background:none;box-shadow:none;padding:0 5px;font-weight:500;color:var(--muted)}
+#workbench .workbench-run>.inspector-tabs .is-active{color:var(--ink-strong);font-weight:650}
+#workbench .task-action-grid{display:flex;flex-direction:column;gap:2px}
+#workbench .task-action-card{padding:10px 8px;display:flex;align-items:center;gap:10px;border-radius:9px;text-align:left;color:var(--ink)}
+#workbench .task-action-card::after{content:"↗";color:var(--faint);margin-left:auto}
+#workbench .task-action-icon{padding:0;width:19px;height:19px;background:none;color:var(--muted)}
+#workbench .task-action-card strong{font-size:12.5px;color:var(--ink-strong)}
+#workbench .task-action-card small{color:var(--muted);font-size:11.5px;line-height:1.6}
+#workbench .task-action-card:not(:disabled):hover,#workbench .review-preset-grid button:hover,.desk-button:hover,.desk-tasks button:hover,.desk-button[aria-pressed=true]{background:var(--surface-hover)}
+#workbench .review-preset-grid{display:flex;gap:3px;flex-wrap:wrap}
+#workbench .review-preset-grid button{padding:5px 8px;border-radius:6px;color:var(--ink);font-size:12px}
+#workbench .detail-section:has(:is(#agentRunList,#planReview)>.review-empty:only-child){display:none}
+#workbench #planReview{display:grid;gap:0}
+#workbench #planReview .review-row{position:relative;padding:9px 0;font-size:12px}
+#planReview .review-row:not(:last-child)::before{content:"";position:absolute;top:25px;left:7px;height:calc(100% - 14px);width:1px;background:var(--border-strong)}
+#planReview .review-marker{display:grid;place-items:center;width:15px;height:15px;border-radius:50%;color:var(--faint)}
+#planReview .is-completed .review-marker{background:var(--accent);color:var(--canvas);font-size:10px}
+#planReview .is-in_progress .review-marker{border:1px solid var(--accent);color:var(--accent)}
+#workbench :is(.section-heading h3,.desk-heading,#verificationTab,.desk-advanced>summary){color:var(--sidebar-muted);font-size:12px;font-weight:600;line-height:1.65;margin:0}
+#workbench summary{cursor:pointer}
+#verificationCount{float:right;color:var(--muted)}
+#verificationPanel{margin-top:10px}
+.desk-surface,.desk-menu{font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
+.desk-line,.desk-tasks{display:flex;align-items:center;gap:6px;justify-content:space-between;min-width:0}
+.desk-line>*,.desk-button>*{min-width:0}
+.desk-line small,.desk-surface small,.desk-hint{color:var(--muted);font-size:11.5px}
+.desk-button,.desk-tasks button{display:inline-flex;align-items:center;gap:7px;min-height:30px;min-width:0;border:none;background:none;border-radius:8px;color:var(--ink);font:inherit;padding:5px 7px;text-align:left;cursor:pointer}
+.desk-button>.ui-icon,.desk-tasks .ui-icon{width:15px;height:15px;flex:none;color:var(--muted)}
+.desk-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desk-button small{margin-left:auto;flex:none;color:var(--accent)}
+.desk-context-row>.desk-button:first-child{flex:1}
+.desk-surface .desk-icon{flex:none;gap:0;padding:5px;width:28px;min-height:28px;justify-content:center}
+.desk-surface .desk-icon span{display:none}
+.desk-context-row .desk-icon[aria-pressed=true] .ui-icon{color:var(--accent)}
+.desk-line .desk-button:last-child{flex-shrink:0}
+.desk-tree .desk-file,.desk-menu .desk-button{width:100%}
+.desk-search{background:var(--sidebar-active);border:1px solid var(--border);border-radius:9px;color:inherit;flex:1;padding:7px 10px;font:inherit}
+.desk-menu{position:fixed;z-index:500;padding:5px;background:var(--surface-raised);box-shadow:var(--shadow-md);border-radius:11px;border:1px solid var(--border);min-width:162px}
+.desk-tasks{justify-content:start;font-size:12px;margin-bottom:6px}
+.desk-surface progress{width:100%;accent-color:var(--accent);height:6px}
+#workbench .desk-surface .code-block{--code:var(--sidebar);--code-ink:var(--sidebar-ink);border:0;box-shadow:none;border-radius:0;background:var(--code)}
+.desk-surface .code-header{background:none;padding:0;border-bottom:1px solid var(--sidebar-border)}
+.desk-surface .code-lines{padding-block:10px}
+.desk-surface .code-block.is-shell .code-line{padding-left:0}
+.desk-document img{display:block;max-width:100%;max-height:60vh;margin:auto;object-fit:contain}
+.desk-document,.desk-document .code-block,.desk-surface details{min-width:0;max-width:100%}
+.desk-surface pre,.desk-source,.desk-markdown{white-space:pre-wrap;user-select:text;-webkit-user-select:text;overflow:auto;max-width:100%}
+.desk-surface p{margin:0}
+.desk-markdown{font-size:13px;line-height:1.75;white-space:normal}
+.desk-markdown :is(h1,h2,h3){font-size:1.15em;margin:12px 0 5px}
+#workbench #terminalPanel{gap:12px;padding-top:8px}
+#shellActions{justify-content:flex-start;gap:2px}
+.desk-shell-tabs{display:flex;align-items:center;flex:1;gap:2px;overflow-x:auto;scrollbar-width:none}
+.desk-shell-tab{display:flex;flex:none;align-items:center;border-radius:8px;gap:1px;padding-right:4px}
+.desk-shell-tab:has([aria-pressed=true]){background:var(--sidebar-active)}
+.desk-shell-tab:hover:not(:has([aria-pressed=true])){background:var(--surface-hover)}
+.desk-shell-tab .desk-button[aria-pressed]{background:none;color:var(--sidebar-muted);font-size:12px;padding:4px 3px 4px 10px;min-height:28px}
+.desk-shell-tab .desk-button[aria-pressed=true]{color:var(--sidebar-ink);font-weight:600}
+.desk-shell-tab .desk-icon{width:18px;min-height:18px;padding:0;border-radius:5px;opacity:0}
+.desk-shell-tab .desk-icon>.ui-icon{width:12px;height:12px}
+.desk-shell-tab:has([aria-pressed=true]) .desk-icon{opacity:.75}
+.desk-shell-tab:hover .desk-icon,.desk-shell-tab:focus-within .desk-icon{opacity:1}
+#shellActions>.desk-icon{margin-right:-6px}
+#shellView{min-height:140px;padding:12px 0 4px;overflow:hidden;border-top:1px solid var(--sidebar-border);background:var(--sidebar)}
+#shellView :is(.xterm,.xterm-viewport){background-color:var(--sidebar)}
+#shellView .xterm-viewport{scrollbar-width:thin}
+#terminalPanel .desk-command{font:12px/1.65 var(--font-mono);color:var(--sidebar-ink);margin:0;padding:0;overflow-wrap:anywhere;background:none}
+#terminalPanel .desk-heading{font-weight:550}
+#terminalPanel :is(#shellAgent,#shellPorts,#shellJobs):not(:empty){display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--sidebar-border)}
+#terminalPanel #shellJobs:empty{display:none}
+#workbench #terminalPanel #shellView{flex:1 0 auto;height:clamp(180px,36vh,560px)}
+#terminalPanel #shellAgent:has(>.desk-hint:only-of-type){display:flex;align-items:center;justify-content:space-between;min-height:40px}
+#shellPorts>.desk-line .desk-hint{margin-left:auto;text-align:right}
+#shellPorts .desk-icon{margin-right:-6px}
+#shellPorts>.desk-line{min-height:28px}
+@keyframes desk-hint{from{opacity:0}to{opacity:1}}
+@container (max-width:360px){
+  #workbench .workbench-header{padding-inline:8px;gap:2px}
+  #workbench .workbench-tabs .inspector-tab{flex-basis:29px}
+  #workbench .inspector-content:not([hidden]){padding-inline:14px}
+}
+`;

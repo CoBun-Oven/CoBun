@@ -411,24 +411,6 @@ body:not(.task-no-project) .project-section:has(.project-toggle[aria-expanded="f
   font-variant-numeric: tabular-nums;
 }
 
-.project-toggle-chevron {
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  color: var(--sidebar-faint);
-  transition: transform 150ms ease;
-}
-
-.project-toggle-chevron .ui-icon {
-  width: 13px;
-  height: 13px;
-}
-
-.project-toggle[aria-expanded="false"] .project-toggle-chevron {
-  transform: rotate(-90deg);
-}
-
 .project-chat-body {
   min-width: 0;
   min-height: 0;

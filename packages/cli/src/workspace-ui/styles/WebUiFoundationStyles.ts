@@ -35,8 +35,11 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
   --warning-soft: #f5ebd8;
   --danger: #b84442;
   --danger-soft: #f7e4e2;
-  --code: #1a1816;
-  --code-ink: #ebe6df;
+  --code: var(--surface);
+  --code-ink: var(--ink-strong);
+  --code-keyword: #82467d;
+  --code-number: #905425;
+  --code-property: #375d96;
   --shadow-sm: 0 1px 2px rgba(28, 22, 16, 0.055), 0 4px 12px rgba(28, 22, 16, 0.035);
   --shadow-md: 0 18px 48px rgba(24, 19, 14, 0.13), 0 3px 10px rgba(24, 19, 14, 0.05);
   --shadow-lg: 0 32px 90px rgba(24, 19, 14, 0.19), 0 6px 20px rgba(24, 19, 14, 0.07);
@@ -87,8 +90,9 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
   --warning-soft: #362c1c;
   --danger: #e88984;
   --danger-soft: #3a2423;
-  --code: #12100e;
-  --code-ink: #ebe6df;
+  --code-keyword: #d6a1d2;
+  --code-number: #efbb89;
+  --code-property: #92b5ed;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
   --shadow-md: 0 14px 38px rgba(0, 0, 0, 0.32), 0 2px 8px rgba(0, 0, 0, 0.22);
   --shadow-lg: 0 24px 72px rgba(0, 0, 0, 0.5), 0 4px 18px rgba(0, 0, 0, 0.28);
@@ -131,8 +135,9 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
     --warning-soft: #362c1c;
     --danger: #e88984;
     --danger-soft: #3a2423;
-    --code: #12100e;
-    --code-ink: #ebe6df;
+    --code-keyword: #d6a1d2;
+    --code-number: #efbb89;
+    --code-property: #92b5ed;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
     --shadow-md: 0 14px 38px rgba(0, 0, 0, 0.32), 0 2px 8px rgba(0, 0, 0, 0.22);
     --shadow-lg: 0 24px 72px rgba(0, 0, 0, 0.5), 0 4px 18px rgba(0, 0, 0, 0.28);

@@ -1167,11 +1167,10 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     lastNavigationDisabled = mode;
     elements.newTaskButton.disabled = disabled || !!state.status?.projectArchivedAt;
     projectArchive.setBusy(disabled || state.busy);
-    for (const list of [elements.recentSessions, elements.standaloneSessions, elements.projectList]) {
-      list.querySelectorAll('button').forEach(button => {
-        button.disabled = disabled || (state.busy && !button.matches('.recent-session, [data-project-path], .project-disclosure'));
-      });
-    }
+    // The active project can move between the regular and pinned lists.
+    elements.sidebar.querySelectorAll('.session-row button, .pinned-chat-row button, .pinned-chat-preview, .sidebar-empty-chat, .registered-project > button:not(.project-disclosure, #projectToggle)').forEach(button => {
+      button.disabled = disabled || (state.busy && !button.matches('.recent-session, [data-project-path], #addCurrentChat'));
+    });
   }
 
   function updateSendButtonState() {

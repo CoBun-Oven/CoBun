@@ -1,6 +1,6 @@
 {
   "name": "@cobun-oven/cobun",
-  "version": "1.1.0-preview.1",
+  "version": "1.1.1",
   "license": "Apache-2.0",
   "description": "Local-first AI coding agent CLI, TUI, Web UI, diagnostics, and LSP runtime",
   "keywords": [
@@ -49,6 +49,8 @@
     "prepack": "node ../../scripts/build-package.mjs --pack"
   },
   "dependencies": {
+    "@xterm/xterm": "6.0.0",
+    "ignore": "5.3.2",
     "picocolors": "^1.0.1",
     "jose": "6.3.1",
     "commander": "^15.0.0",

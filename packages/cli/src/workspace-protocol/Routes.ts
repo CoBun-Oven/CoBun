@@ -9,6 +9,7 @@ export const WORKSPACE_ROUTES = {
   settings: { method: "GET", path: "/api/settings", body: "none" },
   skills: { method: "GET", path: "/api/skills", body: "none" },
   trace: { method: "GET", path: "/api/trace", body: "none" },
+  workbench: { method: "POST", path: "/api/workbench", body: "json" },
   completions: { method: "GET", path: "/api/completions", body: "none" },
   uploadAttachment: { method: "POST", path: "/api/attachment", body: "binary" },
   removeAttachment: { method: "DELETE", path: "/api/attachment", body: "none" },

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { IncomingMessage, Server, ServerResponse } from "http";
 import { WORKSPACE_ROUTES, type WorkspaceRoute } from "../../workspace-protocol/Routes.js";
 import { WebUiRequestError } from "./WebUiErrors.js";
@@ -68,6 +69,8 @@ export function sendHtml(
   body: string,
   workspaceHost?: string,
 ): void {
+  const nonce = workspaceHost ? randomBytes(18).toString("base64") : "";
+  const style = nonce ? " 'nonce-" + nonce + "'" : "";
   const frames = workspaceHost?.startsWith("127.0.0.1:")
     ? "https: http://localhost:*"
     : workspaceHost
@@ -77,14 +80,21 @@ export function sendHtml(
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
     "Content-Security-Policy":
-      `default-src 'none'; frame-src ${frames}; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+      `default-src 'none'; frame-src ${frames}; style-src 'self'${style}; script-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
   };
   res.writeHead(status, headers);
-  res.end(body);
+  res.end(
+    nonce
+      ? body.replace(
+        '<link rel="stylesheet" href="/assets/cobun.css"',
+        '<link rel="stylesheet" nonce="' + nonce + '" href="/assets/cobun.css"',
+      )
+      : body,
+  );
 }
 
 /** Send an in-memory Web UI asset without allowing browser caching. */

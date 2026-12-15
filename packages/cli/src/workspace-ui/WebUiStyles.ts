@@ -1,3 +1,4 @@
+import { WEB_UI_WORKBENCH_DESK_STYLES } from "./styles/WorkbenchDeskStyles.js";
 import { readFileSync } from "node:fs";
 import { WEB_UI_COMPOSER_STYLES } from "./styles/WebUiComposerStyles.js";
 import { WEB_UI_APPROVAL_STYLES } from "./styles/WebUiApprovalStyles.js";
@@ -35,6 +36,7 @@ const WEB_UI_STYLE_SECTIONS = [
   readFileSync(new URL("./layout/desktop.css", import.meta.url), "utf8"),
   WEB_UI_PICKER_STYLES,
   WEB_UI_PROVIDER_MODEL_STYLES,
+  WEB_UI_WORKBENCH_DESK_STYLES,
 ] as const;
 
 /**

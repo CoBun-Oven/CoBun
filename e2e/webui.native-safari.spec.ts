@@ -345,7 +345,11 @@ test("system Safari switches projects and chats in one narrow tab", async () => 
       await waitForProject("Harbor");
       expect(await readSafari(safari, "return document.querySelector('#prompt').value")).toBe("");
       await clickSafari(safari, "#menuButton");
-      await clickSafari(safari, "#projectList .registered-project-open");
+      await clickSafari(safari, "#projectList .project-disclosure");
+      await waitForProject("Harbor");
+      await clickSafari(safari, "#findConversation");
+      await typeSafari(safari, "#commandSearch", "Atlas");
+      await clickSafari(safari, "#commandResults button");
       await waitForProject("Atlas");
       expect(
         await readSafari(

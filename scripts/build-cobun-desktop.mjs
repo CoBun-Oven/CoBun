@@ -58,8 +58,23 @@ export function buildDesktopApp(app, runtime) {
   const helper = resolve(binaries, "cobun-updater");
   copyFileSync(resolve(targetDir, target, "release/cobun-updater"), helper);
   execFileSync("codesign", ["--force", "--sign", "-", helper], { stdio: "inherit" });
+  const pty = resolve(targetDir, "TerminalPTY-" + swiftArch + ".o");
+  execFileSync("xcrun", [
+    "clang",
+    "-O2",
+    "-target",
+    swiftArch + "-apple-macos14.0",
+    "-c",
+    resolve(source, "TerminalPTY.c"),
+    "-o",
+    pty,
+  ], { stdio: "inherit" });
   execFileSync("xcrun", [
     "swiftc",
+    "-import-objc-header",
+    resolve(source, "TerminalPTY.h"),
+    resolve(source, "DesktopTerminal.swift"),
+    pty,
     "-parse-as-library",
     "-O",
     "-target",

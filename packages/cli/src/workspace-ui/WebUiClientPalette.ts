@@ -156,7 +156,7 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String
       actions.push({
         navigation: 'project', icon: '▱', label: button.querySelector('strong').textContent, detail: button.dataset.projectPath,
         keywords: 'project workspace folder 项目 專案 ' + button.dataset.projectPath,
-        idle: true, run: () => button.click(),
+        idle: true, run: () => launchProject(button.dataset.projectPath, button),
       });
     }
     appendChatActions(actions, status);

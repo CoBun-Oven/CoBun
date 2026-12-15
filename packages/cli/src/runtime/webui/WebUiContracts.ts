@@ -115,10 +115,12 @@ export interface WebUiLoopSnapshot {
     }
     | undefined;
   getSessions?: () => unknown[];
+  setContextFilePinned?: (path: string, pinned: boolean) => boolean;
   getRelevantFiles?: () => Array<{
     path: string;
     reason?: string;
     readOnly?: boolean;
+    pinned?: boolean;
   }>;
   getHistory?: () => unknown[];
   /** Changes whenever visible source messages may have changed, including same-length edits. */

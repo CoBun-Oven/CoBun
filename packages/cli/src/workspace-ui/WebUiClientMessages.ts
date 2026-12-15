@@ -210,6 +210,8 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     const root = document.createElement('div');
     root.className = 'code-block' + (isDiff ? ' is-diff' : '') + (isCollapsible ? ' is-collapsed' : '') + (streaming ? ' is-streaming' : '');
     root.dataset.language = language.toLowerCase();
+    if (/^(?:sh|zsh|bash|shell|shellscript|console|terminal|fish|powershell|pwsh|cmd)$/i.test(language))
+      root.classList.add('is-shell');
     const header = document.createElement('div');
     header.className = 'code-header';
     const identity = document.createElement('div');
@@ -615,6 +617,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     if (state.streaming.progress) state.streaming.progress.hidden = true;
     const id = String(payload.toolCallId || payload.toolName || 'tool');
     const block = { type: 'tool', id, name: payload.toolName || copy.tool, status, detail: payload.error || payload.detail || payload.explanation || '', summary: payload.display || '', isError: status === 'error' };
+    desk.tool(block);
     let card = findStreamingToolCard(state.streaming, state.streamingTools, id);
     if (card) { updateToolCard(card, block); } else {
       card = createToolCard(block);

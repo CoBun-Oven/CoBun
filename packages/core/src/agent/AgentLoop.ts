@@ -1725,6 +1725,20 @@ export class AgentLoop {
     this.promptCache.context = null;
   }
 
+  /** Give an already attached file priority within this conversation's context budget. */
+  public setContextFilePinned(path: string, pinned: boolean): boolean {
+    this.runLifecycle.assertIdle();
+    this.stepRunner.assertIdle();
+    const files = this.state.relevantFiles;
+    const file = files.find(item => item.path === path);
+    if (!file) return false;
+    if (pinned) file.pinned = true;
+    else delete file.pinned;
+    files.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+    this.promptCache.context = null;
+    return true;
+  }
+
   public removeRelevantFilePublic(path: string) {
     this.state.relevantFiles = this.state.relevantFiles.filter(
       (f) => f.path !== path,

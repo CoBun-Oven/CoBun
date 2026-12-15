@@ -206,6 +206,11 @@ function createMissionControl(runtime: MissionControlRuntime) {
     heading.append(title, status);
     const goal = document.createElement("p");
     goal.textContent = goalText;
+    goal.hidden = !nextFiles && !verifiedFiles && !meaningfulGoal && !(workActive && plan.active);
+    const model = document.createElement("small");
+    model.className = "desk-model";
+    model.textContent = data.activeModel || "";
+    heading.append(model);
     const meaningfulReason =
       data.task.reason && data.task.reason !== "REPL Interactive Shell Started"
         ? data.task.reason
@@ -252,6 +257,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
       ],
     ];
     for (const [label, value, detail] of rows) {
+      if (value === "0 / 0" || (label === copy.cost && !team && !session.cost)) continue;
       const item = document.createElement("div");
       const term = document.createElement("dt");
       const description = document.createElement("dd");
@@ -262,7 +268,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
       item.append(term, description, small);
       stats.append(item);
     }
-    card.append(stats);
+    if (stats.childElementCount) card.append(stats);
     backgroundControls(data, card);
     elements.taskOverview.replaceChildren(card);
     const runTabDot = document.getElementById("runTabDot");
@@ -546,10 +552,10 @@ function createMissionControl(runtime: MissionControlRuntime) {
     return editor;
   }
 
-  return { renderTaskOverview, renderAgentRuns };
+  return { renderTaskOverview, renderAgentRuns, backgroundControls };
 }
 
 /** Mission Control task summary and durable child-agent controls. */
 export const WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT =
-  `  const { renderTaskOverview, renderAgentRuns } = `
+  `  const { renderTaskOverview, renderAgentRuns, backgroundControls } = `
   + `(${createMissionControl.toString()})({ copy, elements, state, language, chinese, inspect: json => api("backgroundTask",{json}), refresh: () => loadStatus() });\n\n`;

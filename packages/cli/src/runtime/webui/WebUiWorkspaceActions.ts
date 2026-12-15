@@ -1,3 +1,4 @@
+import { saveSidebarOrder } from "../SidebarOrder.js";
 import { retryLocalStateWrite } from "@cobun-oven/shared";
 import { ProviderProfileStore } from "@cobun-oven/config";
 import { availableConversationModel, rememberConversationModel } from "../ConversationModels.js";
@@ -70,7 +71,8 @@ export class WebUiWorkspaceActions {
         return conflict("Restore the archived project before changing its chats.");
       const project = route === "changeProject" ? ProjectActionSchema.parse(body) : undefined;
       if (project?.action === "layout") {
-        await persistUiLayoutPatch(project);
+        if (project.sidebarOrder) await saveSidebarOrder(project.sidebarOrder);
+        else await persistUiLayoutPatch(project);
         return sendJson(res, 200, { ok: true });
       }
       const navigation = project && (project.action === "pick"

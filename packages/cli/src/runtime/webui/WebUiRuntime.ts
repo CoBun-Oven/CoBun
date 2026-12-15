@@ -1,3 +1,4 @@
+import { WorkbenchRequest, workbenchRequest } from "./WorkbenchFiles.js";
 import { retryLocalStateWrite } from "@cobun-oven/shared";
 import { currentWindowsPortable } from "../WindowsPortable.js";
 import { WindowsUpdate, WindowsUpdateRequest } from "../WindowsUpdate.js";
@@ -462,6 +463,31 @@ export class CoBunWebUiRuntime {
     }
     if (!route) return sendJson(res, 404, { error: "Not found" });
     if (WORKSPACE_ROUTES[route].body === "json" && !acceptWebJsonContentType(req, res)) return;
+    if (route === "workbench") {
+      const scope = req.headers["x-cobun-workspace-scope"];
+      const current = () =>
+        Boolean(
+          scope && scope === this.events.scopeId && this.options === options
+            && !options.channel?.detached,
+        );
+      const request = WorkbenchRequest.safeParse(await readJsonBody(req, 8192));
+      if (!request.success) return sendJson(res, 400, { error: "Invalid workbench request." });
+      if (!current()) return sendJson(res, 409, { error: "Workspace changed." });
+      if (request.data.action === "pin" && (this.hasActiveTurn || this.actions.busyReason))
+        return sendJson(res, 409, { error: "Workspace busy." });
+      try {
+        const result = await workbenchRequest(
+          options,
+          request.data,
+          async () => (await this.getCompletionCandidates(options))?.files,
+          current,
+        );
+        if (!current()) return sendJson(res, 409, { error: "Workspace changed." });
+        return sendJson(res, 200, result);
+      } catch {
+        return sendJson(res, 403, { error: "Unavailable in the current workspace." });
+      }
+    }
     if (route === "windowsUpdate") {
       if (!this.windowsUpdate) return sendJson(res, 404, { error: "Not available." });
       const action = WindowsUpdateRequest.safeParse(await readJsonBody(req, 1024));

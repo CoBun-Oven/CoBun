@@ -336,6 +336,36 @@ describe("AgentLoop run outcome", () => {
     expect(output.join("\n")).toContain("exceeded its output limit");
   });
 
+  it("prioritizes pinned files without granting write access or attaching unknown paths", () => {
+    const loop = agentLoops.initialize(
+      cwd,
+      createConfig(),
+      {
+        id: "test-provider",
+        type: "openai-compatible",
+        capabilities,
+        chat: vi.fn<ModelProvider["chat"]>(),
+      },
+      "answer briefly",
+      interaction,
+      { disableStatusBar: true },
+    );
+    loop.addRelevantFilePublic("other.ts", "selected");
+    loop.addReadOnlyFilePublic("first.ts", "reference");
+    expect(loop.setContextFilePinned("unknown", true)).toBe(false);
+    expect(loop.setContextFilePinned("first.ts", true)).toBe(true);
+    expect(loop.getRelevantFiles()).toEqual([
+      { path: "first.ts", reason: "reference", pinned: true, readOnly: true },
+      { path: "other.ts", reason: "selected" },
+    ]);
+    loop.setContextFilePinned("first.ts", false);
+    expect(loop.getRelevantFiles()[0]).toEqual({
+      path: "first.ts",
+      reason: "reference",
+      readOnly: true,
+    });
+  });
+
   it("returns aborted immediately without calling the provider", async () => {
     const chat = vi.fn<ModelProvider["chat"]>();
     const provider: ModelProvider = {

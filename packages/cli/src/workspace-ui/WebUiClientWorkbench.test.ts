@@ -134,9 +134,9 @@ describe("nonmodal workbench", () => {
     expect(browser.hidden).toBe(true);
     expect(ui.get("changesPanel").hidden).toBe(false);
     ui.controller.setWorkbench("verification");
-    expect(ui.get("changesPanel").hidden).toBe(true);
-    expect(ui.get("verificationPanel").hidden).toBe(false);
-    expect(ui.get("verificationTab").attributes.get("aria-selected")).toBe("true");
+    expect(ui.get("changesPanel").hidden).toBe(false);
+    expect(ui.get("verificationGroup")).toHaveProperty("open", true);
+    expect(ui.get("changesTab").attributes.get("aria-selected")).toBe("true");
     ui.controller.setWorkbench("browser", false);
     expect(ui.get("browserPreviewPanel")).toBe(browser);
     expect(ui.get("browserTab").attributes.get("aria-selected")).toBe("true");
@@ -149,9 +149,9 @@ describe("nonmodal workbench", () => {
     const preventDefault = vi.fn();
     ui.get("browserTab").events.get("keydown")!({ key: "Home", preventDefault });
     expect(preventDefault).toHaveBeenCalledOnce();
-    expect(ui.active()).toBe(ui.get("changesTab"));
-    expect(ui.get("changesPanel").hidden).toBe(false);
-    ui.get("changesTab").events.get("keydown")!({ key: "ArrowLeft", preventDefault });
+    expect(ui.active()).toBe(ui.get("filesTab"));
+    expect(ui.get("filesPanel").hidden).toBe(false);
+    ui.get("filesTab").events.get("keydown")!({ key: "ArrowLeft", preventDefault });
     expect(ui.active()).toBe(ui.get("browserTab"));
     ui.get("runTab").events.get("keydown")!({ key: "End", preventDefault });
     expect(ui.active()).toBe(ui.get("browserTab"));

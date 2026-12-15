@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 - 2026-12-15
+
+- Keep Chat and Task running in the background as you switch projects. Expand several projects and drag projects and conversations to reorder them. CoBun remembers the order after restart.
+- Review files, context, changes and outputs alongside your conversation. Open a native terminal in the Mac app and keep separate sessions for each project.
+- Restore interrupted tasks, coordinate writes to shared workspaces and follow related tests from the current checkout.
+- Check signed Mac updates across GitHub and CNB, resume interrupted downloads and recover the installed app after a failed upgrade.
+- Update directly from Mac 1.0.0 via GitHub or install the matching package manually. This release covers Apple silicon, Intel and the npm CLI. The Windows desktop app remains at 1.0.0.
+
 ## 1.1.0-preview.1 - 2026-12-15
 
 - Follow previews of this release until its stable build is available. Keep stable installations on the stable channel.

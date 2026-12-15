@@ -86,14 +86,13 @@ export function renderWebUiPage({
         t("Unpin project", "取消置顶项目", "取消釘選專案")
       }" data-unpin-chat="${t("Unpin", "取消置顶", "取消釘選")}" data-archive-project="${
         t("Archive project", "归档项目", "封存專案")
-      }" data-open-project="${
-        t("Open project: ", "打开项目：", "開啟專案：")
+      }" data-new-chat="${
+        t("New chat", "新建对话", "新增對話")
       }" data-untitled="${copy.untitledTask}" hidden>
         <div class="pinned-heading" id="pinnedHeading"><span>${
           t("Pinned", "置顶", "釘選")
         }</span></div>
         <div class="pinned-section-body" id="pinnedSectionBody">
-          <div class="pinned-current-slot" id="pinnedCurrentSlot"></div>
           <div class="pinned-current-chats-wrap" id="pinnedCurrentChatsWrap" hidden>
             <button class="registered-project-open pinned-group-folder" id="pinnedCurrentFolder" type="button"></button>
             <div class="pinned-current-chats" id="pinnedCurrentChats"></div>
@@ -124,8 +123,8 @@ export function renderWebUiPage({
           <span class="project-copy">
             <strong id="sidebarWorkspace">—</strong>
           </span>
-          <span class="project-toggle-chevron">${renderUiIcon("down")}</span>
         </button>
+        <button type="button" class="sidebar-new-chat" id="addCurrentChat" aria-label="${copy.newTask}">+</button>
         <button type="button" id="pinCurrentProject" class="registered-project-pin" hidden>${
           renderUiIcon("pin")
         }</button>${projectArchive.currentAction}</div>
@@ -246,6 +245,9 @@ export function renderWebUiPage({
               <p class="task-label" id="runtimeIndexRow" hidden><span>${
                 t("Index", "索引", "索引")
               }</span><strong id="runtimeIndexState">—</strong></p>
+              <button class="text-button" id="openContextDesk" type="button" aria-controls="workbench">${
+                t("Manage context", "管理上下文", "管理上下文")
+              }</button>
               <button class="text-button task-label" id="openRuntimeActivity" type="button">${copy.activity}</button>
             </div>
           </details>

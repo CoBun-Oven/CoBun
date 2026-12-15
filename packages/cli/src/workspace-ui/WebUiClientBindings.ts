@@ -1,3 +1,4 @@
+import { bindSidebarDrag, sidebarMotion } from "./SidebarDrag.js";
 import { bindSessionRename } from "./WebUiNavigationRows.js";
 import { bindWorkspaceModes } from "./WebUiClientWorkspacePicker.js";
 import { sanitizeLocalWebUiUrl } from "../workspace-protocol/ProjectHandoff.js";
@@ -460,6 +461,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   };
   async function launchProject(path, trigger, create = false, silent = false, intent = {}) {
     if (!canNavigateWorkspace() || state.projectPickerPending) return;
+    if (trigger?.dataset?.newChat) intent = {newSession:true};
     const fromDialog = !trigger;
     path = String(fromDialog ? elements.projectPathInput.value : path).trim();
     if (!path) {
@@ -497,6 +499,9 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       button.removeAttribute('aria-busy');
     };
     try {
+      const destination = state.status?.projects?.find(project => projectPathKey(project.path) === projectPathKey(path));
+      if (destination) sidebarOrder.arrange('project:' + destination.id, destination.recentChats || []);
+      await sidebarOrder.flush();
       const result = await api('changeProject', {
         json: { action: fromDialog || create ? 'create' : 'open', path, ...intent, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: { ...desktopPolish.snapshotLayout(), projectExpansion: pinnedSidebar.snapshotExpansion(path) } } : {}) },
       });
@@ -556,7 +561,10 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   };
   const { chatMode, taskMode, selectDesktopMode, showWorkspaceMode } = (${bindWorkspaceModes.toString()})({
     byId, state, elements, canNavigateWorkspace, stageCopy, navigateSettingsSection, closeSlashCommands, syncTaskWorkspace,
-    setWorkbench, mobileSidebarQuery, closeSidebar, drafts, updateSendButtonState, changeMode: mode => api('changeProject', { json: { action: 'mode', mode } }),
+    setWorkbench, mobileSidebarQuery, closeSidebar, drafts, updateSendButtonState, changeMode: async mode => {
+      await sidebarOrder.flush();
+      return api('changeProject', { json: { action: 'mode', mode } });
+    },
     copy, loadStatus, loadSlashCommands, showToast, projectErrorMessage, launchProject
   });
   byId('composerCommands').addEventListener('click', () => elements.commandsButton.click());
@@ -569,6 +577,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   elements.projectDialogBrowse.addEventListener('click', () => void pickProjectFolder());
   elements.projectDialogCreate.addEventListener('click', () => void launchProject());
   elements.projectList.addEventListener('click', (event) => {
+    if (event.target.closest('#projectSection')) return;
     const archive = event.target.closest('[data-project-action="archive"]');
     const pin = event.target.closest('[data-project-action="pin"]');
     if (!canNavigateWorkspace() || (state.busy && (archive || pin))) return;
@@ -1502,7 +1511,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       readLocalStorage('cobun.webui.sidebar', 'expanded') === 'collapsed',
     );
     setProjectExpanded(readLocalStorage('cobun.webui.project', 'expanded') !== 'collapsed');
-    desktopPolish?.applyHandoffLayout?.(setWorkbench, setProjectExpanded);
+    desktopPolish?.applyHandoffLayout?.(undefined, setProjectExpanded);
     syncSidebarInteractivity();
     try {
       await bootstrapSession();
@@ -1543,78 +1552,39 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
 
   byId('dropFolderHint')?.addEventListener('click', openProjectDialog);
   const workspacePicker = initTaskWorkspacePicker();
-  const standaloneDrop = byId('standaloneDrop');
-  let draggingChat = null;
-  function clearChatDrag() {
-    const drag = draggingChat;
-    if (!drag) return;
-    draggingChat = null;
-    drag.target?.classList.remove('is-chat-target');
-    drag.preview?.remove();
-    standaloneDrop.hidden = true;
-    if (drag.chat.hasPointerCapture(drag.pointer)) drag.chat.releasePointerCapture(drag.pointer);
-  }
-  function chatDestination(event) {
-    const node = document.elementFromPoint(event.clientX, event.clientY);
-    const target = node?.closest('#standaloneDrop,.registered-project-open[data-project-path]')
-      || node?.closest('.registered-project')?.querySelector('.registered-project-open[data-project-path]');
-    if (!target) return null;
-    const path = target === standaloneDrop ? state.status.defaultTaskPath : target.dataset.projectPath;
-    return path && projectPathKey(path) !== projectPathKey(draggingChat.workspace) ? target : null;
-  }
-  document.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !event.isPrimary || event.pointerType === 'touch' || draggingChat) return;
-    const chat = event.target.closest?.('.session-row .recent-session[data-session-id]');
-    if (!chat || event.target.closest('input') || !state.status?.defaultTaskPath || state.busy || state.projectLaunchPending ||
-      state.sessionChanging || document.body.dataset.mode !== 'task') return;
-    draggingChat = { id: chat.dataset.sessionId, workspace: state.status.workspace, chat,
-      pointer: event.pointerId, x: event.clientX, y: event.clientY };
+  byId('addCurrentChat').addEventListener('click', () => {
+    setProjectExpanded(true);
+    pinnedSidebar.rememberCurrent(true);
+    void updateSession({ action:'new' });
   });
-  document.addEventListener('pointermove', (event) => {
-    const drag = draggingChat;
-    if (!drag || event.pointerId !== drag.pointer) return;
-    if (!event.buttons || !drag.chat.isConnected) return clearChatDrag();
-    if (!drag.preview) {
-      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
-      drag.chat.setPointerCapture(drag.pointer);
-      drag.preview = document.createElement('div');
-      drag.preview.className = 'chat-drag-preview';
-      drag.preview.textContent = drag.chat.querySelector('.recent-session-title-text').textContent;
-      document.body.append(drag.preview);
-      standaloneDrop.hidden = isDefaultTask(drag.workspace);
-    }
-    drag.preview.style.transform = 'translate(' + (event.clientX + 12) + 'px,' + (event.clientY + 12) + 'px)';
-    const target = chatDestination(event);
-    if (target !== drag.target) {
-      drag.target?.classList.remove('is-chat-target');
-      drag.target = target;
-      target?.classList.add('is-chat-target');
-    }
+  elements.sidebar.addEventListener('keydown', event => {
+    const button=event.target.closest?.('.project-disclosure,#projectToggle,#pinnedCurrentFolder');
+    if (!button || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    if ((button.getAttribute('aria-expanded')==='true') !== (event.key==='ArrowRight')) button.click();
   });
-  document.addEventListener('pointerup', (event) => {
-    const drag = draggingChat;
-    if (!drag || drag.pointer !== event.pointerId) return;
-    const target = drag.preview && chatDestination(event);
-    clearChatDrag();
-    if (drag.preview) {
-      const blockClick = click => { click.preventDefault(); click.stopImmediatePropagation(); };
-      document.addEventListener('click', blockClick, { capture: true, once: true });
-      setTimeout(() => document.removeEventListener('click', blockClick, true), 0);
-    }
-    if (!target || drag.workspace !== state.status.workspace || document.body.dataset.mode !== 'task') return;
-    const path = target === standaloneDrop ? state.status.defaultTaskPath : target.dataset.projectPath;
-    drafts.save(elements.prompt.value);
-    const draft = drafts.read(drafts.key(drag.workspace, drag.id));
-    void launchProject(path, target, target === standaloneDrop, false, { move: { sessionId: drag.id, draft } });
-  }, true);
-  document.addEventListener('pointercancel', clearChatDrag);
-  window.addEventListener('blur', clearChatDrag);
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && draggingChat) {
-      event.stopImmediatePropagation();
-      clearChatDrag();
-    }
-  }, true);
+  const sidebarDrag = (${bindSidebarDrag.toString()})({
+    sidebar: elements.sidebar,
+    reorder:sidebarOrder.move,
+    canTransfer:button=>Boolean(button.dataset.sessionId && state.status?.defaultTaskPath && !state.busy &&
+      !state.projectLaunchPending && !state.sessionChanging && document.body.dataset.mode==='task' &&
+      !button.closest('[data-background]')),
+    transfer:(sessionId,target)=>{
+      const standalone=target.id==='standaloneDrop';
+      const path=standalone?state.status.defaultTaskPath:target.dataset.projectPath;
+      if(!path||projectPathKey(path)===projectPathKey(state.status.workspace))return;
+      drafts.save(elements.prompt.value);
+      const draft=drafts.read(drafts.key(state.status.workspace,sessionId));
+      void launchProject(path,target,standalone,false,{move:{sessionId,draft}});
+    },
+    refresh:()=>{
+      if(!navigationDeferred)return;
+      navigationDeferred=false;
+      renderProjectNavigation(state.status.projects || [],state.status.workspace);
+      renderSessionNavigation(state.status.session || {});
+      syncNavigationControls(true);
+    },
+  },(${sidebarMotion.toString()})());
   const desktopPolish = initDesktopPolish();
   initialize();
 `;

@@ -4,7 +4,7 @@ export interface AgentState {
   sessionId: string;
   task: string;
   history: CoBunMessage[];
-  relevantFiles: Array<{ path: string; reason: string; readOnly?: boolean }>;
+  relevantFiles: Array<{ path: string; reason: string; readOnly?: boolean; pinned?: boolean }>;
   done: boolean;
   attemptCount: number;
   maxAttempts: number;

@@ -112,6 +112,11 @@ export function createAuthenticatedApi(
         method: route.method,
         credentials: "same-origin",
         headers: requestHeaders,
+        // A small preference write may still be in flight when a window closes.
+        keepalive: !!json
+          && ((name === "changeProject" && "sidebarOrder" in json)
+            || (name === "workbench" && "action" in json && json.action === "layout"))
+          && typeof body === "string" && body.length < 60000,
         body,
         signal: controller?.signal ?? signal,
       });

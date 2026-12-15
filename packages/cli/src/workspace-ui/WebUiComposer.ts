@@ -142,6 +142,14 @@ export function renderComposer(
         </div>
       </div>
       <section class="context-picker" id="contextPicker" role="dialog" aria-label="${copy.contextPickerTitle}" aria-hidden="true" hidden>
+        <div class="desk-tasks task-label">
+          <button type="button" data-desk-action="buildPlanButton">${
+            renderUiIcon("tasks")
+          }${copy.buildPlan}</button>
+          <button type="button" data-desk-action="parallelImproveButton">${
+            renderUiIcon("improve")
+          }${copy.parallelImprove}</button>
+        </div>
         <div class="context-picker-header">
           <span class="context-picker-icon" aria-hidden="true">${renderUiIcon("context")}</span>
           <strong>${copy.contextPickerTitle}</strong>

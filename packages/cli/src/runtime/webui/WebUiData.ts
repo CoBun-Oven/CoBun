@@ -1,3 +1,6 @@
+import { workbenchLayout } from "./WorkbenchFiles.js";
+import { createHash } from "node:crypto";
+import { readSidebarOrder, orderedRows } from "../SidebarOrder.js";
 import { readUiLayoutState } from "../UiLayoutState.js";
 import { ProviderProfileStore } from "@cobun-oven/config";
 import {
@@ -106,11 +109,11 @@ export function summarizeWebUiContextFiles(
   value: unknown,
   limit = 24,
 ): {
-  files: Array<{ path: string; readOnly: boolean }>;
+  files: Array<{ path: string; readOnly: boolean; pinned?: boolean }>;
   total: number;
   truncated: boolean;
 } {
-  const files: Array<{ path: string; readOnly: boolean }> = [];
+  const files: Array<{ path: string; readOnly: boolean; pinned?: boolean }> = [];
   const seen = new Set<string>();
   if (Array.isArray(value)) {
     for (const candidate of value) {
@@ -118,7 +121,11 @@ export function summarizeWebUiContextFiles(
       const path = normalizeSafeWebUiPath(candidate.path);
       if (!path || seen.has(path)) continue;
       seen.add(path);
-      files.push({ path, readOnly: candidate.readOnly === true });
+      files.push({
+        path,
+        readOnly: candidate.readOnly === true,
+        ...(candidate.pinned === true ? { pinned: true } : {}),
+      });
     }
   }
   const safeLimit = Math.max(1, Math.min(100, limit));
@@ -297,6 +304,23 @@ export function collectWebUiStatus(
       .map((entry) => [String(entry.id || "").slice(0, 64), entry.path]),
   );
   const projectExpansion = readUiLayoutState().projectExpansion ?? [];
+  const sidebarScope = options.workspaceMode === "chat"
+    ? "chat"
+    : cwd === defaultTaskPath
+    ? "standalone"
+    : project.workspaceProjectId
+    ? "project:" + project.workspaceProjectId
+    : "local:" + createHash("sha256").update(cwd).digest("hex").slice(0, 32);
+  const order = readSidebarOrder();
+  const sidebarOrder: Array<[string, string[]]> = [];
+  const includeOrder = (scope: string, rows: { id: string }[]) => {
+    const visible = new Set(rows.map(row => row.id));
+    const ids = order.get(scope)?.filter(id => visible.has(id));
+    if (ids?.length) sidebarOrder.push([scope, ids]);
+  };
+  includeOrder("projects", project.projects);
+  includeOrder(sidebarScope, recentSessions);
+  if (standalone) includeOrder("standalone", standalone);
   const expanded = new Map(projectExpansion);
   let scannedActiveProjects = 0;
   const projectsWithArchives = project.projects.map((item) => {
@@ -320,7 +344,7 @@ export function collectWebUiStatus(
         );
         if (Array.isArray(stored) && stored.length > 0) {
           const allNormalized = normalizeSessions(
-            stored.slice(0, 50),
+            stored,
             "",
             config.language,
             item.archivedAt,
@@ -328,13 +352,17 @@ export function collectWebUiStatus(
           const relevantArchived = item.archivedAt
             ? allNormalized
             : allNormalized.filter((entry) => entry.archived);
-          archivedChats = relevantArchived.map(({ id, title, updatedAt }) => ({
+          archivedChats = relevantArchived.slice(0, 50).map(({ id, title, updatedAt }) => ({
             id,
             title,
             updatedAt,
           }));
           if (!item.archivedAt) {
-            const activeOnly = allNormalized.filter((entry) => !entry.archived);
+            const scope = "project:" + item.id;
+            const activeOnly = orderedRows(
+              allNormalized.filter(entry => !entry.archived),
+              order.get(scope),
+            );
             recentChats = activeOnly.filter(entry => item.pinnedAt || !entry.pinned)
               .slice(0, 12).map(({ id, title, pinned }) => ({ id, title, pinned }));
             if (!item.pinnedAt) {
@@ -349,6 +377,7 @@ export function collectWebUiStatus(
         }
       }
     }
+    includeOrder("project:" + item.id, [...recentChats, ...pinnedChats]);
     return {
       ...item,
       ...(archivedChats.length > 0 ? { archivedChats } : {}),
@@ -417,6 +446,9 @@ export function collectWebUiStatus(
     canSwitchWorkspaceMode: Boolean(options.switchWorkspaceMode),
     ...project,
     projectExpansion,
+    sidebarScope,
+    workbenchLayout: workbenchLayout(options),
+    sidebarOrder,
     projects: projectsWithArchives,
     ...(standalone
       ? {
@@ -608,6 +640,7 @@ export function collectWebUiStatus(
     },
     review,
     context: {
+      canPin: !!loop?.setContextFilePinned,
       relevantFiles: contextFiles.total,
       files: contextFiles.files,
       filesTruncated: contextFiles.truncated,

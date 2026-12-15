@@ -41,6 +41,7 @@ published runtime bundle. It is generated from the lockfile with
 
 - `@clack/core` 1.4.3 — https://github.com/bombshell-dev/clack/tree/main/packages/core#readme
 - `@clack/prompts` 1.7.0 — https://github.com/bombshell-dev/clack/tree/main/packages/prompts#readme
+- `@xterm/xterm` 6.0.0 — https://github.com/xtermjs/xterm.js#readme
 - `ajv` 8.20.0 — https://ajv.js.org
 - `balanced-match` 4.0.4 — https://github.com/juliangruber/balanced-match#readme
 - `brace-expansion` 5.0.13 — https://github.com/juliangruber/brace-expansion#readme
@@ -54,6 +55,7 @@ published runtime bundle. It is generated from the lockfile with
 - `fast-wrap-ansi` 0.2.2 — https://github.com/43081j/fast-wrap-ansi#readme
 - `get-stream` 8.0.1 — https://github.com/sindresorhus/get-stream#readme
 - `htmlparser2` 12.0.0 — https://github.com/fb55/htmlparser2#readme
+- `ignore` 5.3.2 — https://github.com/kaelzhang/node-ignore#readme
 - `ipaddr.js` 2.4.0 — https://github.com/whitequark/ipaddr.js#readme
 - `is-stream` 3.0.0 — https://github.com/sindresorhus/is-stream#readme
 - `jose` 6.3.1 — https://github.com/panva/jose

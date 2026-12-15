@@ -1,4 +1,4 @@
-import { createSessionButton } from "./WebUiNavigationRows.js";
+import { WEB_UI_CLIENT_NAVIGATION_SCRIPT } from "./WebUiClientNavigation.js";
 import { WEB_UI_CLIENT_CONNECTION_SCRIPT } from "./WebUiClientConnection.js";
 import { WEB_UI_CLIENT_SUBMISSION_SCRIPT } from "./WebUiClientSubmission.js";
 import { createMaintenanceClient } from "./WebUiClientMaintenance.js";
@@ -45,7 +45,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const context = data.context || {};
     const metric = (value) => Number(value || 0).toLocaleString();
     const contextUsage = context.maxContextTokens
-      ? metric(context.estimatedHistoryTokens) + ' / ' + (context.estimatedLimit ? '≈' : '') + metric(context.maxContextTokens)
+      ? metric(context.estimatedHistoryTokens) + ' / ' + metric(context.maxContextTokens)
+        + (context.estimatedLimit ? stageCopy(' (estimated limit)', '（估算上限）', '（估算上限）') : '')
       : '—';
     const sessionGoal = data.session && typeof data.session.goal === 'string'
       ? data.session.goal.trim()
@@ -97,6 +98,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     renderAgentRuns(data.agentRuns);
     renderChangeReview(data.review || {});
     renderToolHistory(data.review || {});
+    if (typeof desk !== "undefined") desk.sync(data);
   }
 
   function renderToolHistory(review) {
@@ -441,104 +443,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     return language !== 'en' ? days + ' 天' : days + 'd';
   }
 
-  const createSessionButton = ${createSessionButton.toString()};
-  function renderSessionNavigation(sessionData) {
-    state.sessionData = sessionData || {};
-    const sessions = Array.isArray(sessionData && sessionData.recent)
-      ? sessionData.recent
-      : [];
-    const archivedSessions = Array.isArray(sessionData && sessionData.archived)
-      ? sessionData.archived
-      : [];
-    const active = sessions.find((session) => session.active);
-    const activeTitle = state.status?.projectArchivedAt ? byId('archivedWorkspace').querySelector('h2').textContent : active && active.title || copy.untitledTask;
-    byId('workspaceName').textContent = activeTitle;
-    const query = state.sessionQuery.trim().toLocaleLowerCase();
-    const matchingSessions = query
-      ? sessions.filter((session) => [session.title, session.model]
-          .filter(Boolean)
-          .some((value) => String(value).toLocaleLowerCase().includes(query)))
-      : sessions;
-    const visibleSessions = matchingSessions.slice(0, state.sessionLimit);
-    const running = session => state.status?.backgroundSessions?.includes(session.id);
-    const sessionMeta = session => running(session) ? copy.running : relativeSessionTime(session.updatedAt);
-    const renderList = (container, items, standalone = false) => reconcileNavigation(
-      container, items, session => session.id,
-      session => [session.title, session.model, Boolean(session.active), Boolean(session.pinned), sessionMeta(session)],
-      session => {
-        const isActive = Boolean(session.active);
-        const isPinned = Boolean(session.pinned);
-        const row = document.createElement('div');
-        row.className = 'session-row'
-          + (isPinned ? ' is-pinned' : '')
-          + (isActive ? ' is-active' : '');
-        const button = createSessionButton(session, standalone, session.title || copy.untitledTask,
-          copy.recentSession, sessionMeta(session));
-        row.append(button);
-        if (running(session)) row.dataset.background = 'true';
-        if (standalone || running(session)) return row;
-        const actions = document.createElement('span');
-        actions.className = 'session-actions';
-        const menuTrigger = document.createElement('button');
-        menuTrigger.type = 'button';
-        menuTrigger.className = 'session-action session-menu-trigger';
-        menuTrigger.dataset.sessionMenu = 'active';
-        menuTrigger.dataset.sessionId = session.id;
-        menuTrigger.dataset.sessionActive = isActive ? 'true' : 'false';
-        menuTrigger.dataset.sessionPinned = isPinned ? 'true' : 'false';
-        menuTrigger.setAttribute('aria-haspopup', 'menu');
-        menuTrigger.setAttribute('aria-expanded', 'false');
-        const moreLabel = language === 'en' ? 'More actions' : '更多操作';
-        menuTrigger.setAttribute('aria-label', moreLabel);
-        menuTrigger.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18" cy="12" r="1.35"/></svg>';
-        actions.append(menuTrigger);
-        pinnedSidebar.attachChatPin(actions, session, isPinned, false, copy);
-        row.append(actions);
-        return row;
-      }
-    );
-    const hoistPinned = document.body.dataset.mode !== 'chat' && document.body.dataset.chatOnly !== 'true' && !query && !state.status?.projectArchivedAt && !pinnedSidebar.isCurrentPinned();
-    const pinnedVisible = hoistPinned ? matchingSessions.filter((session) => session.pinned) : [];
-    const regularVisible = hoistPinned ? matchingSessions.filter((session) => !session.pinned).slice(0, state.sessionLimit) : visibleSessions;
-    if (pinnedSidebar.chatHost()) renderList(pinnedSidebar.chatHost(), pinnedVisible, false);
-    pinnedSidebar.syncCurrentChats(pinnedVisible.length);
-    renderList(elements.recentSessions, regularVisible, false);
-    const standalone = state.status?.standaloneChats?.recent || [];
-    byId('standaloneSection').hidden = !standalone.length;
-    renderList(elements.standaloneSessions, standalone.slice(0, state.standaloneLimit), true);
-    byId('standaloneShowMore').hidden = standalone.length <= state.standaloneLimit;
-    renderArchivedChats(archivedSessions, {
-      projectTitle: document.body?.dataset?.chatOnly !== 'true' && state.status?.workspace && !isDefaultTask(state.status.workspace)
-        ? workspaceName(state.status.workspace)
-        : '',
-      untitledTask: copy.untitledTask,
-      fallbackRestore: copy.restoreSession || 'Restore',
-      formatTime: relativeSessionTime,
-    });
-    elements.sessionSearchField.hidden = sessions.length < 12 && !query;
-    elements.sessionShowMore.hidden = visibleSessions.length >= matchingSessions.length;
-    elements.recentEmpty.textContent = query ? copy.noMatchingChats : copy.noRecentTasks;
-    elements.recentEmpty.hidden = regularVisible.length > 0;
-    syncScrollAffordance(elements.projectChatBody);
-  }
-
-  function renderProjectNavigation(projects, currentWorkspace) {
-    const current = projectPathKey(currentWorkspace || '');
-    pinnedSidebar.syncProjects(projects, currentWorkspace, state.status?.workspaceProjectId, state.status?.backgroundSessions || [], copy.running);
-    const recentProjects = (Array.isArray(projects) ? projects : [])
-      .filter((item) => item.available === true && !item.archivedAt && !item.pinnedAt && item.id !== state.status?.workspaceProjectId && projectPathKey(item.path || '') !== current && item.path !== decodeURIComponent(document.body.dataset.chatPath || ''));
-    const hints = projectFolderHints([
-      ...(currentWorkspace && !isDefaultTask(currentWorkspace)
-        ? [{ name: workspaceName(currentWorkspace), path: currentWorkspace }] : []),
-      ...recentProjects.map(p => ({name: p.name || workspaceName(p.path), path: p.path})),
-    ]);
-    reconcileNavigation(elements.projectList, recentProjects, project => project.id || project.path,
-      project => [project.name, project.path, hints.get(project.path), pinnedSidebar.previewSignature(project.recentChats)],
-      project => pinnedSidebar.projectGroup(project, hints.get(project.path)));
-    elements.recentProjectsShell.hidden = elements.projectList.childElementCount === 0;
-    syncScrollAffordance(elements.projectList);
-    window.dispatchEvent(new Event('cobun:projects-updated'));
-  }
+${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
 
   async function updateSession(action) {
     if ((action.action === 'new' || action.action === 'resume') && canNavigateWorkspace() &&
@@ -554,6 +459,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const navigates = action.action === 'new' || action.action === 'resume' || action.action === 'fork';
     updateSendButtonState();
     try {
+      if (navigates) await sidebarOrder.flush();
       await api(action.action === 'rename-chat' ? 'changeProject' : 'changeSession', {
         json: action,
       });
@@ -600,6 +506,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       state.agentSteeringDraft = '';
     }
     if (workspaceChanged) {
+      sidebarDrag.cancel();
       state.settingsCatalogPromise = null;
       state.settingsCatalogLoaded = false;
       state.skills = null;
@@ -626,6 +533,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
     if (data.movedDraft && sessionId) drafts.write(drafts.key(data.workspace, sessionId), data.movedDraft);
     activateComposerDraft(data.workspace || '', sessionId);
+    sidebarOrder.restore(data.sidebarOrder || []);
     state.status = data;
     if (data.canBackground && data.workspaceMode && (document.body.dataset.mode !== data.workspaceMode ||
         (state.bindingWorkspace && sessionOrWorkspaceChanged))) {

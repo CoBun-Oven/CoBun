@@ -889,7 +889,7 @@ test("keeps sidebar metadata and browser state readable without widening the she
   await page.locator("#contextPickerButton").click();
   await page.locator("#browserPreviewButton").click();
   const projectButton = page.getByRole("button", {
-    name: "Open project: CoBun documentation project",
+    name: "CoBun documentation project",
     exact: true,
   });
   const sessionMeta = page.getByRole("button", {
@@ -1942,7 +1942,13 @@ test("adds an existing project and reports handoff failures", async ({
   expect(page.context().pages()).toHaveLength(1);
   await expect(page.locator("#prompt")).toHaveValue("");
   await page.locator("#prompt").fill("Unsent destination draft");
-  await page.getByRole("button", { name: "Open project: Source workspace" }).click();
+  const sourceFolder = page.getByRole("button", { name: "Source workspace", exact: true });
+  await sourceFolder.click();
+  await expect(sourceFolder).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#prompt")).toHaveValue("Unsent destination draft");
+  await page.locator("#findConversation").click();
+  await page.locator("#commandSearch").fill("Source workspace");
+  await page.locator("#commandSearch").press("Enter");
   await expect(page.locator("#prompt")).toHaveValue("Unsent source draft");
   await expect(page.locator("#projectList")).toContainText("picked-project");
   expect(browserErrors).toEqual([]);
@@ -2160,10 +2166,12 @@ test("reviews changes and stages image attachments without layout regressions", 
 test("launches focused reviews and controls durable agents", async ({ page }) => {
   await page.goto(handle.url);
   await page.getByTestId("tasks").click();
+  await page.locator("#changesTab").click();
   await page.locator('[data-review-preset="security"]').click();
   await expect.poll(() => submittedPrompts).toContain("/review security");
 
   await page.locator("#tasksButton").click();
+  await page.locator("#runTab").click();
   await expect(page.locator("#agentRunList")).toContainText(
     "reviewer:accessibility",
   );
@@ -2402,6 +2410,7 @@ test("keeps the task center keyboard reachable on desktop and mobile", async ({
   });
   expect(taskScrollPosition).toBeGreaterThan(0);
   await page.locator("#activityTab").click();
+  await page.locator(".desk-advanced > summary").click();
   const activityScrollPosition = await runContent.evaluate((element) => {
     element.scrollTop = 180;
     return element.scrollTop;

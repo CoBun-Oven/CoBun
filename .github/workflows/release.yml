@@ -7,8 +7,8 @@ on:
         description: Version tag for the release artifacts
         required: true
         type: string
-      mac_preview:
-        description: Test only the current ref as an Apple Silicon preview
+      skip_windows:
+        description: Build Mac installers and the signed npm archive without Windows
         type: boolean
         default: false
       source_ref:
@@ -24,74 +24,83 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  preview-safari:
-    if: inputs.mac_preview
+  mac-safari:
     uses: ./.github/workflows/safari.yml
     with:
-      ref: ${{ github.sha }}
+      ref: ${{ inputs.source_ref || inputs.tag }}
 
-  preview-updater:
-    if: inputs.mac_preview
-    name: Mac updater · Intel
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Test native Intel updater
-        working-directory: native/mac-updater
-        run: |
-          test "$(uname -m)" = x86_64
-          rustup toolchain install 1.91.1 --profile minimal
-          cargo +1.91.1 test --locked --release
-
-  preview-install:
-    if: inputs.mac_preview
-    name: Mac preview · clean install
-    runs-on: macos-latest
+  mac-install:
+    needs: cli-archive
+    permissions:
+      contents: read
+      actions: read
+    name: Mac ${{ matrix.arch }} · clean install
+    strategy:
+      fail-fast: false
+      matrix: &mac_targets
+        include:
+          - {
+              arch: arm64,
+              runner: macos-latest,
+              cpu: arm64,
+              baseline: cfb078b65a6871c45f2659b800c459ce064a2b3652a47372a1cf3da43dc9613f,
+            }
+          - {
+              arch: x64,
+              runner: macos-15-intel,
+              cpu: x86_64,
+              baseline: 55934a7e88c93c30407e80c0c6f0605318c17cbc4c6ebbeccc21a7890009e14f,
+            }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.source_ref || inputs.tag }}
           persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-        with:
-          version: 10.34.5
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
+      - name: Restore the signed CLI archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name "cobun-cli-${RELEASE_TAG}" --dir output/cli-release
+          (cd output/cli-release && shasum -a 256 -c *.tgz.sha256)
       - name: Verify the Mac updater
         working-directory: native/mac-updater
         run: |
           rustup toolchain install 1.91.1 --profile minimal --component rustfmt,clippy
           cargo +1.91.1 fmt --check
           cargo +1.91.1 clippy --locked --all-targets -- -D warnings
-          cargo +1.91.1 test --locked
+          cargo +1.91.1 test --locked --release
           echo "RUSTUP_TOOLCHAIN=1.91.1" >> "$GITHUB_ENV"
       - name: Build the candidate from this commit
         run: |
           version="$(node -p "require('./packages/cli/package.json').version")"
           test "$RELEASE_TAG" = "cobun-v$version"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*$ ]]
-          test "$(uname -m)" = arm64
-          pnpm install --frozen-lockfile
-          pnpm build
-          node scripts/verify-cli-package.mjs
-          mkdir -p output/desktop
-          (cd packages/cli && npm pack --ignore-scripts --pack-destination ../../output/desktop --silent)
-          node scripts/build-cobun-installer.mjs "output/desktop/cobun-oven-cobun-$version.tgz"
-          (cd output/desktop && shasum -a 256 *.pkg *.tgz > SHA256SUMS.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?$ ]]
+          test "$(uname -m)" = "${{ matrix.cpu }}"
+          node scripts/build-cobun-installer.mjs "output/cli-release/cobun-oven-cobun-$version.tgz"
+          # The shipped 1.0.0 downloader rejects any archive larger than 64 MiB.
+          pkg="output/desktop/CoBun-$version-macOS-${{ matrix.arch }}.pkg"
+          test "$(stat -f %z "$pkg")" -le 67108864
+          (cd output/desktop && shasum -a 256 *.pkg > "${pkg##*/}.sha256")
       - name: Validate a clean installation and reinstall
         run: |
           test ! -e /Applications/CoBun.app
           test ! -e /usr/local/bin/cobun
           for attempt in 1 2; do
             sudo installer -pkg output/desktop/*.pkg -target /
-            bash scripts/testing/installed-mac-preview.sh "${RELEASE_TAG#cobun-v}"
+            bash scripts/testing/installed-mac.sh "${RELEASE_TAG#cobun-v}"
+            if [ "$attempt" = 1 ]; then
+              for key in CFBundleVersion CFBundleShortVersionString; do
+                sudo /usr/libexec/PlistBuddy -c "Set :$key 5.0.1" /Applications/CoBun.app/Contents/Info.plist
+              done
+            fi
           done
       - name: Exercise Swift, bundled CLI and installed updater against the public signed feed
         run: |
@@ -101,22 +110,25 @@ jobs:
           cp /Applications/CoBun.app/Contents/Info.plist "$probe/Info.plist"
           /usr/libexec/PlistBuddy -c 'Set :CoBunSemanticVersion 0.9.0' "$probe/Info.plist"
           /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.cobun-oven.updater-probe' "$probe/Info.plist"
-          swiftc -target arm64-apple-macos14.0 native/cobun-desktop/DesktopUpdater.swift \
+          swiftc -target ${{ matrix.cpu }}-apple-macos14.0 native/cobun-desktop/DesktopUpdater.swift \
             native/cobun-desktop/tests/DesktopUpdaterTests.swift -o "$probe/MacOS/CoBun"
           "$probe/MacOS/CoBun"
           /usr/local/bin/cobun update --check --json
           /usr/local/bin/cobun update --check --channel stable --json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: mac-preview-arm64
-          path: output/desktop/
+          name: cobun-macos-installer-${{ matrix.arch }}
+          path: output/desktop/*.pkg*
           if-no-files-found: error
           retention-days: 7
 
-  preview-upgrade:
-    needs: preview-install
-    name: Mac preview · upgrade from 1.0.0
-    runs-on: macos-latest
+  mac-upgrade:
+    needs: mac-install
+    name: Mac ${{ matrix.arch }} · upgrade from 1.0.0
+    strategy:
+      fail-fast: false
+      matrix: *mac_targets
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     permissions:
       contents: read
@@ -124,6 +136,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.source_ref || inputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
@@ -133,10 +146,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name mac-preview-arm64 --dir candidate
-          (cd candidate && shasum -a 256 -c SHA256SUMS.txt)
-          gh release download cobun-v1.0.0 --pattern 'CoBun-1.0.0-macOS-arm64-preview.pkg' -O baseline.pkg
-          echo "cfb078b65a6871c45f2659b800c459ce064a2b3652a47372a1cf3da43dc9613f  baseline.pkg" | shasum -a 256 -c -
+          gh run download "$GITHUB_RUN_ID" --name cobun-macos-installer-${{ matrix.arch }} --dir candidate
+          (cd candidate && shasum -a 256 -c *.pkg.sha256)
+          gh release download cobun-v1.0.0 --pattern 'CoBun-1.0.0-macOS-${{ matrix.arch }}-preview.pkg' -O baseline.pkg
+          echo "${{ matrix.baseline }}  baseline.pkg" | shasum -a 256 -c -
       - name: Install 1.0.0 and upgrade in place
         env:
           RELEASE_TAG: ${{ inputs.tag }}
@@ -150,10 +163,10 @@ jobs:
           sudo installer -pkg candidate/*.pkg -target /
           test ! -e /Applications/CoBun.app/Contents/Resources/old-version-marker
           test "$(cat "$HOME/.cobun/chats/upgrade-marker")" = "preserve-$GITHUB_RUN_ID"
-          bash scripts/testing/installed-mac-preview.sh "${RELEASE_TAG#cobun-v}"
+          bash scripts/testing/installed-mac.sh "${RELEASE_TAG#cobun-v}"
 
   native-windows-helper:
-    if: ${{ !inputs.mac_preview }}
+    if: ${{ !inputs.skip_windows }}
     name: Compile Windows AppContainer helper
     runs-on: windows-latest
     timeout-minutes: 15
@@ -184,41 +197,12 @@ jobs:
           }
           Get-FileHash -LiteralPath $binary -Algorithm SHA256
 
-  build-mac-browser:
-    if: ${{ !inputs.mac_preview }}
-    name: Build universal CoBun Browser bundle
-    runs-on: macos-15-intel
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.source_ref || inputs.tag }}
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Compile and verify universal CoBun Browser.app
-        run: |
-          node -e "import('./scripts/build-cobun-browser.mjs').then(m => m.buildCoBunBrowser('packages/cli/dist'))"
-          codesign --verify --strict "packages/cli/dist/CoBun Browser.app"
-          for arch in arm64 x86_64; do
-            lipo "packages/cli/dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser" -verify_arch "$arch"
-          done
-          tar -czf cobun-mac-browser.tar.gz -C packages/cli/dist "CoBun Browser.app"
-
-      - name: Upload CoBun Browser bundle
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: cobun-mac-browser
-          path: cobun-mac-browser.tar.gz
-          if-no-files-found: error
-          retention-days: 1
-
   cli-archive:
     name: Verify and sign CoBun CLI archive
-    needs: [native-windows-helper, build-mac-browser]
+    needs: [native-windows-helper, mac-safari]
+    if: >-
+      !cancelled() && needs.mac-safari.result == 'success' &&
+      (inputs.skip_windows || needs.native-windows-helper.result == 'success')
     permissions:
       contents: read
       actions: read
@@ -308,66 +292,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  desktop-installer:
-    name: Build and install macOS package · ${{ matrix.arch }}
-    needs: cli-archive
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: arm64, runner: macos-latest }
-          - { arch: x64, runner: macos-15-intel }
-    env:
-      RELEASE_TAG: ${{ inputs.tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.source_ref || inputs.tag }}
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Download the verified CLI archive from this run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --name "cobun-cli-${RELEASE_TAG}" --dir output/cli-release
-      - name: Set up Mac updater toolchain
-        run: |
-          rustup toolchain install 1.91.1 --profile minimal
-          echo "RUSTUP_TOOLCHAIN=1.91.1" >> "$GITHUB_ENV"
-      - name: Build the installer from the verified archive
-        run: |
-          version="${RELEASE_TAG#cobun-v}"
-          (cd output/cli-release && shasum -a 256 -c "cobun-oven-cobun-${version}.tgz.sha256")
-          node scripts/build-cobun-installer.mjs "output/cli-release/cobun-oven-cobun-${version}.tgz"
-      - name: Install the app and exercise both entry points
-        run: |
-          version="${RELEASE_TAG#cobun-v}"
-          pkg="CoBun-${version}-macOS-${{ matrix.arch }}.pkg"
-          sudo installer -pkg "output/desktop/${pkg}" -target /
-          test "$(/usr/local/bin/cobun --version)" = "${version}"
-          codesign --verify --deep --strict /Applications/CoBun.app
-          node scripts/smoke-cobun-desktop.mjs /Applications/CoBun.app "${version}"
-          # Reproduce a manual migration from a numerically higher legacy bundle on this runner.
-          sudo /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 5.0.1' /Applications/CoBun.app/Contents/Info.plist
-          sudo /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 5.0.1' /Applications/CoBun.app/Contents/Info.plist
-          sudo installer -pkg "output/desktop/${pkg}" -target /
-          test "$(/usr/local/bin/cobun --version)" = "${version}"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CoBunSemanticVersion' /Applications/CoBun.app/Contents/Info.plist)" = "${version}"
-          codesign --verify --deep --strict /Applications/CoBun.app
-          (cd output/desktop && shasum -a 256 "${pkg}" > "${pkg}.sha256")
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: cobun-macos-installer-${{ matrix.arch }}
-          path: output/desktop/*.pkg*
-          if-no-files-found: error
-
   windows-portable:
+    if: ${{ !inputs.skip_windows }}
     name: Build and test the Windows x64 desktop installer and ZIP
     needs: cli-archive
     permissions:

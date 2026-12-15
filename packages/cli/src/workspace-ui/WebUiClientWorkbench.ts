@@ -1,6 +1,14 @@
 import { createPreviewGeometry } from "./browser-preview/PreviewLayout.js";
 
-type WorkbenchTab = "browser" | "changes" | "run" | "verification";
+type WorkbenchTab =
+  | "files"
+  | "context"
+  | "artifacts"
+  | "terminal"
+  | "browser"
+  | "changes"
+  | "run"
+  | "verification";
 
 interface WorkbenchRuntime {
   geometry: ReturnType<typeof createPreviewGeometry>;
@@ -21,18 +29,24 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   const focusLabel = get("browserPreviewFocusLabel");
   const hide = get("browserPreviewHide");
   const divider = get("browserPreviewDivider");
-  const tabs: WorkbenchTab[] = ["changes", "verification", "run", "browser"];
-  const panels = [
-    get("changesPanel"),
-    get("verificationPanel"),
-    get("runPanel"),
-    get("browserPreviewPanel"),
+  const tabs: WorkbenchTab[] = [
+    "files",
+    "run",
+    "changes",
+    "terminal",
+    "context",
+    "artifacts",
+    "browser",
   ];
-  const buttons = [get("changesTab"), get("verificationTab"), get("runTab"), get("browserTab")];
+  const panels = tabs.map(tab => get(tab === "browser" ? "browserPreviewPanel" : tab + "Panel"));
+  const buttons = tabs.map(tab => get(tab + "Tab"));
   const launchers = [
-    get("changesButton"),
-    get("verificationResultButton"),
+    null,
     get("tasksButton"),
+    get("changesButton"),
+    null,
+    get("openContextDesk"),
+    null,
     get("browserPreviewButton"),
   ];
   let active: WorkbenchTab = "run";
@@ -107,6 +121,10 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       returnFocus = document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    const verification = tab === "verification";
+    if (verification) tab = "changes";
+    if (tab && buttons[tabs.indexOf(tab)]?.hidden)
+      tab = document.body.dataset.mode === "chat" ? "context" : "run";
     if (tab) active = tab;
     workbench.dataset.tab = active;
     workbench.hidden = !tab;
@@ -117,17 +135,24 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       buttons[index].setAttribute("aria-selected", String(selected));
       buttons[index].classList.toggle("is-active", selected);
       buttons[index].tabIndex = selected ? 0 : -1;
-      launchers[index].setAttribute(
+      launchers[index]?.setAttribute(
         "aria-expanded",
         String(Boolean(tab) && selected),
       );
     }
     get("tasksButton").setAttribute("aria-expanded", String(Boolean(tab)));
+    const group = get("verificationGroup") as HTMLDetailsElement;
+    if (verification) group.open = true;
+    get("verificationResultButton").setAttribute(
+      "aria-expanded",
+      String(tab === "changes" && group.open),
+    );
     if (tab) runtime.closeSidebar();
     resize();
     workbench.dispatchEvent(
       new CustomEvent("cobun:workbench", { detail: { tab, moveFocus } }),
     );
+    if (verification) group.scrollIntoView?.({ block: "nearest" });
     if (moveFocus && tab)
       buttons[tabs.indexOf(tab)].focus();
     if (!tab && !wasHidden && moveFocus) {
@@ -147,6 +172,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     ).percent;
     resize();
     runtime.saveWidth(preferred);
+    workbench.dispatchEvent(new CustomEvent("cobun:desk-resize", { detail: { width: preferred } }));
   }
   buttons.forEach((button, index) => {
     button.addEventListener("click", () => setWorkbench(tabs[index], false));
@@ -154,11 +180,13 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
         return;
       event.preventDefault();
-      const next = event.key === "Home"
-        ? 0
-        : event.key === "End"
-        ? tabs.length - 1
-        : (index + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+      const visible = tabs.map((_, i) => i).filter(i => !buttons[i].hidden);
+      const next = visible[
+        event.key === "Home" ? 0 : event.key === "End"
+          ? visible.length - 1
+          : (visible.indexOf(index) + (event.key === "ArrowLeft" ? -1 : 1) + visible.length)
+            % visible.length
+      ];
       setWorkbench(tabs[next], false);
       buttons[next].focus();
     });
@@ -217,6 +245,12 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   window.addEventListener("beforeunload", () => observer.disconnect());
   return {
     setWorkbench,
+    restoreDesk(tab: WorkbenchTab, open: boolean, width?: number) {
+      focused = false;
+      preferred = width ?? runtime.readWidth();
+      active = tab;
+      setWorkbench(open ? tab : null, false);
+    },
     toggleTaskDetails() {
       const open = Boolean(workbench.hidden);
       setWorkbench(open ? active : null);
@@ -230,4 +264,4 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 }
 
 export const WEB_UI_CLIENT_WORKBENCH_SCRIPT = `let previewWidthPersistTimer;
-const { setWorkbench, toggleTaskDetails, showConversation } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => { const saved = Number(document.body?.dataset?.savedPreviewWidth); return Number.isFinite(saved) ? saved : Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')); }, saveWidth: (width) => { writeLocalStorage('cobun.webui.previewWidth', String(width)); const rounded = Number(width.toFixed(1)); if (Number.isFinite(rounded) && rounded >= 20 && rounded <= 80 && state.ready) { clearTimeout(previewWidthPersistTimer); previewWidthPersistTimer = setTimeout(() => { void api('changeProject', { json: { action: 'layout', previewWidth: rounded } }).catch(() => {}); }, 150); } }, syncSidebarInteractivity, closeSidebar });\n`;
+const { setWorkbench, toggleTaskDetails, showConversation, restoreDesk } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => { const saved = Number(document.body?.dataset?.savedPreviewWidth); return Number.isFinite(saved) ? saved : Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')); }, saveWidth: (width) => { writeLocalStorage('cobun.webui.previewWidth', String(width)); const rounded = Number(width.toFixed(1)); if (Number.isFinite(rounded) && rounded >= 20 && rounded <= 80 && state.ready) { clearTimeout(previewWidthPersistTimer); previewWidthPersistTimer = setTimeout(() => { void api('changeProject', { json: { action: 'layout', previewWidth: rounded } }).catch(() => {}); }, 150); } }, syncSidebarInteractivity, closeSidebar });\n`;

@@ -669,7 +669,7 @@ test.describe("desktop task workbench layout", () => {
     }
   });
 
-  test("restores project header and controls without auto-opening workbench after Task -> Chat -> Task switch", async ({ page }) => {
+  test("restores the project header and previous workbench state after Task -> Chat -> Task switch", async ({ page }) => {
     await page.setViewportSize({ width: 1320, height: 820 });
     const config = { ...DEFAULT_CONFIG, language: "en" as const };
     const taskLoop = {
@@ -728,7 +728,8 @@ test.describe("desktop task workbench layout", () => {
       await page.locator("#taskMode").click();
       await expect(page.locator("body")).toHaveAttribute("data-mode", "task");
       await expect(page.locator("body")).not.toHaveClass(/task-no-project/);
-      await expect(page.locator("#workbench")).toBeHidden();
+      await expect(page.locator("#runPanel")).toBeVisible();
+      await page.locator("#browserPreviewHide").click();
       await expect(page.locator("#workspacePath")).toContainText("CoBun");
       await expect(page.locator("#contextPickerButton")).toBeVisible();
       await expect(page.locator("#permissionSelectTrigger")).toBeVisible();

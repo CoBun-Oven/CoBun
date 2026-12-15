@@ -1,0 +1,216 @@
+import { constants } from "node:fs";
+import { lstat, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { promisify } from "node:util";
+import ignoreModule from "ignore";
+import { z } from "zod";
+import {
+  compileProtectedPaths,
+  readBoundedRegularFile,
+  redactSecrets,
+  replacePrivateFileAtomically,
+  retryLocalStateWrite,
+  withLocalStateWrite,
+} from "@cobun-oven/shared";
+import type { WebUiOptions } from "./WebUiContracts.js";
+
+const ignore = ignoreModule.default;
+const run = promisify(execFile);
+const pathSchema = z.string().min(1).max(1024).refine(path =>
+  path === path.trim() && !/[\\:\x00-\x1f\x7f]/.test(path)
+  && path.split("/").every(part =>
+    part && !part.startsWith(".")
+    && !/^(?:node_modules|credentials?|secrets?|id_(?:rsa|ed25519|ecdsa)|private[-_]?key)(?:\.|$)|\.(?:key|pem|p12|pfx|keystore|jks|kdbx|mobileprovision)$/i
+      .test(part)
+  )
+);
+const layout = z.object({
+  tab: z.enum(["run", "files", "context", "changes", "terminal", "artifacts", "browser"]),
+  open: z.boolean(),
+  width: z.number().min(15).max(90).optional(),
+  file: pathSchema.optional(),
+}).strict();
+export const WorkbenchRequest = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("layout"), layout }).strict(),
+  z.object({ action: z.literal("pin"), path: pathSchema, pinned: z.boolean() }).strict(),
+  z.object({ action: z.literal("list") }).strict(),
+  z.object({ action: z.enum(["preview", "reveal", "export"]), path: pathSchema }).strict(),
+]);
+const prefs = z.array(z.tuple([z.string().regex(/^[a-f0-9]{64}$/), layout])).max(256);
+const prefPath = (home: string) => join(home, ".cobun", "workbench.json");
+function readLayouts(home: string) {
+  try {
+    return new Map(
+      prefs.parse(JSON.parse(readBoundedRegularFile(prefPath(home), 2_000_000) || "[]")),
+    );
+  } catch {
+    return new Map<string, z.infer<typeof layout>>();
+  }
+}
+function projectKey(options: Pick<WebUiOptions, "workspaceMode" | "cwd">) {
+  return createHash("sha256").update(
+    options.workspaceMode === "chat" ? "chat" : "task:" + options.cwd,
+  ).digest("hex");
+}
+/** Restore display state without automatically attaching files or starting processes. */
+export function workbenchLayout(
+  options: Pick<WebUiOptions, "workspaceMode" | "cwd">,
+  home = homedir(),
+) {
+  return readLayouts(home).get(projectKey(options));
+}
+async function storeLayout(options: WebUiOptions, value: z.infer<typeof layout>, home: string) {
+  await retryLocalStateWrite(() => withLocalStateWrite(home, () => {
+    const items = readLayouts(home);
+    const key = projectKey(options);
+    items.delete(key);
+    items.set(key, value);
+    replacePrivateFileAtomically(prefPath(home), JSON.stringify([...items].slice(-256)));
+  }));
+}
+
+/** Validate the opened descriptor against the canonical location, including all parents. */
+const textLimit = 512 * 1024;
+
+async function readLocal(root: string, path: string, limit: number) {
+  const full = join(root, path);
+  if (await realpath(full) !== full) throw Error("Unsafe path");
+  const before = await lstat(full);
+  if (!before.isFile() || before.size > limit || before.nlink !== 1) throw Error("Invalid file");
+  const file = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (
+      !stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev || stat.nlink !== 1
+      || stat.size > limit || await realpath(full) !== full
+    ) throw Error("Changed path");
+    const data = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < data.length) {
+      const { bytesRead } = await file.read(data, offset, data.length - offset, offset);
+      if (!bytesRead) throw Error("Short read");
+      offset += bytesRead;
+    }
+    return data;
+  } finally {
+    await file.close();
+  }
+}
+async function allowedFiles(root: string, paths: string[]) {
+  const rules = new Map<string, ReturnType<typeof ignore>>();
+  const result: string[] = [];
+  for (const path of paths) {
+    if (!pathSchema.safeParse(path).success) continue;
+    let base = "";
+    let blocked = false;
+    const parts = path.split("/");
+    for (const part of parts) {
+      let matcher = rules.get(base);
+      if (!matcher) {
+        matcher = ignore();
+        try {
+          const rule = base + ".gitignore";
+          await lstat(join(root, rule));
+          matcher.add((await readLocal(root, rule, 128 * 1024)).toString());
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") matcher.add("*");
+        }
+        rules.set(base, matcher);
+      }
+      if (matcher.ignores(path.slice(base.length))) {
+        blocked = true;
+        break;
+      }
+      base += part + "/";
+    }
+    if (!blocked) result.push(path);
+  }
+  return result;
+}
+async function pdfPreview(data: Buffer) {
+  const dir = await mkdtemp(join(tmpdir(), "cobun-preview-"));
+  try {
+    const source = join(dir, "source.pdf");
+    const output = join(dir, "page.png");
+    await writeFile(source, data, { mode: 0o600 });
+    await run("/usr/bin/sips", ["-s", "format", "png", "-Z", "1400", source, "--out", output], {
+      timeout: 8000,
+      windowsHide: true,
+    });
+    return (await readFile(output)).toString("base64");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** File reads are restricted to the current Task checkout's completion candidates. */
+export async function workbenchRequest(
+  options: WebUiOptions,
+  request: z.infer<typeof WorkbenchRequest>,
+  candidates: () => Promise<string[] | undefined>,
+  current: () => boolean,
+  home = homedir(),
+) {
+  const input = WorkbenchRequest.parse(request);
+  if (!current()) throw Error("Workspace changed");
+  if (input.action === "layout") {
+    await storeLayout(options, input.layout, home);
+    return { ok: true };
+  }
+  if (options.workspaceMode !== "task") throw Error("Task only");
+  if (input.action === "pin") {
+    if (!options.loop?.setContextFilePinned?.(input.path, input.pinned))
+      throw Error("File not attached");
+    return { ok: true };
+  }
+  const root = await realpath(options.cwd);
+  if (root === dirname(root) || root === resolve(home) || root === await realpath(homedir()))
+    throw Error("Select a project");
+  const files = await candidates();
+  if (!files || !current()) throw Error("Workspace changed");
+  const blocked = compileProtectedPaths(options.config.permissions.protectedPaths);
+  if (input.action === "list")
+    return { files: await allowedFiles(root, files.filter(path => !blocked(path))) };
+  const path = input.path;
+  if (blocked(path) || !files.includes(path) || !(await allowedFiles(root, [path])).length)
+    throw Error("Unavailable");
+  const data = await readLocal(
+    root,
+    path,
+    /\.(?:png|gif|jpe?g|webp|pdf)$/i.test(path) ? 8 * 1024 * 1024 : textLimit,
+  );
+  if (!current()) throw Error("Workspace changed");
+  if (input.action === "reveal") {
+    if (process.platform !== "darwin") throw Error("Finder unavailable");
+    await run("/usr/bin/open", ["-R", join(root, path)], { timeout: 5000, windowsHide: true });
+    return { ok: true };
+  }
+  const mime = data.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))
+    ? "image/png"
+    : data.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+    ? "image/jpeg"
+    : /^GIF8[79]a/.test(data.subarray(0, 6).toString())
+    ? "image/gif"
+    : data.subarray(0, 4).toString() === "RIFF" && data.subarray(8, 12).toString() === "WEBP"
+    ? "image/webp"
+    : data.subarray(0, 5).toString() === "%PDF-"
+    ? "application/pdf"
+    : "";
+  if (mime === "application/pdf" && input.action === "preview") {
+    if (process.platform !== "darwin") throw Error("Preview unavailable");
+    return { mime: "image/png", base64: await pdfPreview(data), firstPage: true };
+  }
+  if (mime) return { mime, base64: data.toString("base64") };
+  if (data.length > textLimit) throw Error("Invalid file");
+  if (data.includes(0)) throw Error("Binary file");
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(data);
+  // Configuration files can also use lowercase, quoted keys.
+  const safe = redactSecrets(text).replace(
+    /(^|[\s{,])(["']?(?:api[_-]?key|access[_-]?token|token|password|secret)["']?[ \t]*[:=][ \t]*)(["']?)[\w.~+/-]{8,}={0,2}\3(?=[,}\s]|$)/gim,
+    "$1$2$3***REDACTED***$3",
+  );
+  return { text: safe, redacted: safe !== text };
+}

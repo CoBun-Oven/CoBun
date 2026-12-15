@@ -115,7 +115,7 @@ export function renderRuntimeStatus(
     const usage = limit > 0 ? Math.max(0, estimated / limit * 100) : 0;
     meter.style.setProperty("--context-pct", Math.min(100, usage) + "%");
     if (limit) {
-      percent.textContent = (data.context?.estimatedLimit ? "≈" : "") + Math.round(usage) + "%";
+      percent.textContent = Math.round(usage) + "%";
       if (percent.parentElement) percent.parentElement.hidden = false;
     } else {
       percent.textContent = "";
@@ -140,8 +140,10 @@ export function renderRuntimeStatus(
       });
     }
     const label = limit
-      ? estimated.toLocaleString() + " / " + (data.context?.estimatedLimit ? "≈" : "")
-        + limit.toLocaleString() + " tokens"
+      ? estimated.toLocaleString() + " / " + limit.toLocaleString() + " tokens"
+        + (data.context?.estimatedLimit
+          ? translate(" (estimated limit)", "（上限为估算值）", "（上限為估算值）")
+          : "")
       : translate("Limit unavailable", "暂无上限数据", "暫無上限資料");
     meter.setAttribute("aria-label", label);
     meter.removeAttribute("title");

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Read-only checks against the two system entry points on the disposable macOS runner.
 set -euo pipefail
-version="${1:?missing preview version}"
+version="${1:?missing Mac version}"
 app=/Applications/CoBun.app
 test "$(/usr/local/bin/cobun --version)" = "$version"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CoBunSemanticVersion' "$app/Contents/Info.plist")" = "$version"

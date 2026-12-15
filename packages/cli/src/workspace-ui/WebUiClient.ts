@@ -1,3 +1,4 @@
+import { WORKBENCH_DESK_SCRIPT } from "./WorkbenchDesk.js";
 import { bindWorkspacePanels } from "./bootstrap/WorkspacePanels.js";
 import { PROVIDER_AUTH_PRESETS, resolveProviderName } from "../workspace-protocol/ProviderAuth.js";
 import { WORKSPACE_ROUTES } from "../workspace-protocol/Routes.js";
@@ -112,6 +113,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT,
   MODEL_PICKER_SCRIPT,
+  WORKBENCH_DESK_SCRIPT,
   WEB_UI_CLIENT_BINDINGS_SCRIPT,
   WEB_UI_CLIENT_EPILOGUE,
 ].join("");
