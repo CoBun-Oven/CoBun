@@ -169,3 +169,53 @@ export function createConnectionController(runtime: ConnectionRuntime) {
 }
 
 export const WEB_UI_CLIENT_CONNECTION_SCRIPT = createConnectionController.toString();
+
+/** Coalesce stream notifications across a session write and its subsequent status read. */
+export function createSessionSync<T>(runtime: {
+  state: { sessionChanging: boolean; ready: boolean };
+  loadStatus(): Promise<T>;
+  loadSlashCommands(): Promise<void>;
+  updateSendButtonState(): void;
+  report(error: unknown): void;
+}) {
+  const { state } = runtime;
+  let pending = false;
+  let commands = false;
+
+  async function read() {
+    // The next snapshot covers notifications received before the request was sent.
+    pending = false;
+    const refreshCommands = commands;
+    commands = false;
+    const [snapshot] = await Promise.all([
+      runtime.loadStatus(),
+      refreshCommands ? runtime.loadSlashCommands() : undefined,
+    ]);
+    return snapshot;
+  }
+
+  return {
+    begin() {
+      state.sessionChanging = true;
+      runtime.updateSendButtonState();
+    },
+    notify(mcpChanged = false) {
+      commands ||= mcpChanged;
+      if (state.sessionChanging) pending = true;
+      else void read().catch(runtime.report);
+    },
+    async refresh(modeChanged = false) {
+      commands ||= modeChanged;
+      const snapshot = await read();
+      // A frame during the read invalidates its epoch. Reconcile once before resolving
+      // the action so pin placement and navigation can use the updated DOM.
+      return pending && state.ready ? read() : snapshot;
+    },
+    async finish() {
+      state.sessionChanging = false;
+      runtime.updateSendButtonState();
+      // Release the write barrier even under continuous updates or a failed mutation.
+      if (pending && state.ready) await read().catch(runtime.report);
+    },
+  };
+}

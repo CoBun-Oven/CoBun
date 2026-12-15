@@ -703,3 +703,71 @@ test("the context picker refreshes its file candidates after checkout and fast-f
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("a second session edit during a pending sidebar refresh supersedes the stale response", async ({ page, context }) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-sidebar-status-"));
+  const second = await context.newPage();
+  let title = "Original title";
+  const handle = await startCoBunWebUi({
+    cwd,
+    workspaceMode: "task",
+    config: DEFAULT_CONFIG,
+    port: 0,
+    open: false,
+    loop: {
+      getSessionId: () => "first",
+      getHistory: () => [],
+      getSessions: () => [{ id: "first", title, updatedAt: new Date().toISOString() }],
+    },
+    async updateSession(action) {
+      if (action.action === "rename") title = action.title;
+      return { ok: true };
+    },
+  });
+  const pending = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const row = '.recent-session[data-session-id="first"] .recent-session-title-text';
+  const rename = async (tab: Page, value: string) => {
+    await tab.locator(row).dblclick();
+    const input = tab.locator(".session-rename-input");
+    await input.fill(value);
+    await input.press("Enter");
+  };
+  try {
+    await page.addInitScript(() => {
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          let edits = 0;
+          this.addEventListener("message", event => {
+            if (JSON.parse(event.data).kind === "sessions_changed")
+              document.documentElement.dataset.edits = String(++edits);
+          });
+        }
+      };
+    });
+    for (const tab of [page, second]) {
+      await tab.goto(handle.url);
+      await expect(tab.locator("#connectionState")).toHaveClass(/is-connected/);
+    }
+    await page.locator("#prompt").fill("Unsent draft");
+    await page.route("**/api/status", async route => {
+      const snapshot = await route.fetch();
+      pending.resolve();
+      await release.promise;
+      await route.fulfill({ response: snapshot });
+    }, { times: 1 });
+    await rename(page, "Local edit");
+    await pending.promise;
+    await expect(second.locator(row)).toHaveText("Local edit");
+    await rename(second, "Later edit");
+    await expect(page.locator("html")).toHaveAttribute("data-edits", "2");
+    release.resolve();
+    await expect(page.locator(row)).toHaveText("Later edit");
+    await expect(page.locator("#prompt")).toHaveValue("Unsent draft");
+  } finally {
+    release.resolve();
+    await second.close();
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

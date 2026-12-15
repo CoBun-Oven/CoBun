@@ -1,3 +1,4 @@
+import type { createSessionSync } from "./WebUiClientConnection.js";
 import type { bindHoverCards } from "./WebUiHoverCards.js";
 
 export interface TaskWorkspaceProject {
@@ -376,11 +377,10 @@ export function bindWorkspaceModes(deps: {
   mobileSidebarQuery: Pick<MediaQueryList, "matches">;
   closeSidebar: () => void;
   drafts: { save: (value: string) => void };
-  updateSendButtonState: () => void;
+  sessionSync: ReturnType<typeof createSessionSync>;
+  loadSlashCommands: () => Promise<unknown>;
   changeMode: (mode: WorkspaceMode) => Promise<{ ok: boolean; message?: string }>;
   copy: { projectSwitchFailed: string };
-  loadStatus: () => Promise<unknown>;
-  loadSlashCommands: () => Promise<unknown>;
   showToast: (message: string, tone: "error") => void;
   projectErrorMessage: (error: unknown) => string;
   launchProject: (
@@ -402,11 +402,10 @@ export function bindWorkspaceModes(deps: {
     mobileSidebarQuery,
     closeSidebar,
     drafts,
-    updateSendButtonState,
+    sessionSync,
+    loadSlashCommands,
     changeMode,
     copy,
-    loadStatus,
-    loadSlashCommands,
     showToast,
     projectErrorMessage,
     launchProject,
@@ -488,8 +487,7 @@ export function bindWorkspaceModes(deps: {
     if (previousMode === mode) return;
     const previousLanding = document.body.classList.contains("choosing-project");
     drafts.save(elements.prompt.value);
-    state.sessionChanging = true;
-    updateSendButtonState();
+    sessionSync.begin();
     chatMode.setAttribute("aria-pressed", String(mode === "chat"));
     taskMode.setAttribute("aria-pressed", String(mode === "task"));
     document.body.classList.add("is-mode-switching");
@@ -499,15 +497,14 @@ export function bindWorkspaceModes(deps: {
         throw new Error(result && result.message || copy.projectSwitchFailed);
       }
       showWorkspaceMode(mode, false);
-      await Promise.all([loadStatus(), loadSlashCommands()]);
+      await sessionSync.refresh(true);
       finishModeEnter();
     } catch (error) {
       document.body.classList.remove("is-mode-switching");
       showWorkspaceMode(previousMode, previousLanding, false);
       showToast(projectErrorMessage(error), "error");
     } finally {
-      state.sessionChanging = false;
-      updateSendButtonState();
+      await sessionSync.finish();
     }
   }
   function selectDesktopMode(mode: WorkspaceMode) {

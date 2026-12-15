@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import {
   createConnectionController,
+  createSessionSync,
   WEB_UI_CLIENT_CONNECTION_SCRIPT,
 } from "./WebUiClientConnection.js";
 import { parseWebUiStreamEvent } from "./WebUiClientEventRouting.js";
@@ -76,4 +77,54 @@ it("discards the unapplied cursor on buffer overflow and ignores callbacks from 
   expect(restoreSnapshot).toHaveBeenCalledOnce();
   expect(state.eventCursor).toBe("new:7");
   expect(state.ready).toBe(true);
+});
+
+it("folds early session frames into the write and rereads when the response becomes stale", async () => {
+  const state = { ready: true, sessionChanging: false };
+  const loadStatus = vi.fn(async () => "latest").mockReturnValueOnce(Promise.resolve("old"));
+  const loadSlashCommands = vi.fn(async () => {});
+  const sync = createSessionSync({
+    state,
+    loadStatus,
+    loadSlashCommands,
+    report: vi.fn(),
+    updateSendButtonState() {},
+  });
+  sync.begin();
+  sync.notify();
+  sync.notify();
+  expect(loadStatus).not.toHaveBeenCalled();
+  const snapshot = sync.refresh();
+  sync.notify(true);
+  sync.notify();
+  expect(await snapshot).toBe("latest");
+  await sync.finish();
+  expect(loadStatus).toHaveBeenCalledTimes(2);
+  expect(loadSlashCommands).toHaveBeenCalledOnce();
+  expect(state.sessionChanging).toBe(false);
+});
+
+it("releases the session guard and drains notifications even after a failed edit", async () => {
+  const state = { ready: true, sessionChanging: false };
+  const report = vi.fn();
+  const loadStatus = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  const sync = createSessionSync({
+    state,
+    loadStatus,
+    report,
+    async loadSlashCommands() {},
+    updateSendButtonState() {},
+  });
+  sync.begin();
+  sync.notify();
+  await sync.finish();
+  expect(state.sessionChanging).toBe(false);
+  expect(report).toHaveBeenCalledOnce();
+  state.ready = false;
+  sync.begin();
+  sync.notify();
+  await sync.finish();
+  expect(loadStatus).toHaveBeenCalledOnce();
 });

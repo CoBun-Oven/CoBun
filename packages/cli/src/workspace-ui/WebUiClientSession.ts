@@ -1,5 +1,5 @@
 import { WEB_UI_CLIENT_NAVIGATION_SCRIPT } from "./WebUiClientNavigation.js";
-import { WEB_UI_CLIENT_CONNECTION_SCRIPT } from "./WebUiClientConnection.js";
+import { createSessionSync, WEB_UI_CLIENT_CONNECTION_SCRIPT } from "./WebUiClientConnection.js";
 import { WEB_UI_CLIENT_SUBMISSION_SCRIPT } from "./WebUiClientSubmission.js";
 import { createMaintenanceClient } from "./WebUiClientMaintenance.js";
 import { renderRuntimeStatus } from "./WebUiClientRuntimeStatus.js";
@@ -445,6 +445,11 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
 ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
 
+  const sessionSync = (${createSessionSync.toString()})({
+    state, loadStatus, loadSlashCommands, updateSendButtonState,
+    report: error => showToast(error.message || String(error), 'error'),
+  });
+
   async function updateSession(action) {
     if (action.action === 'new' && state.status?.session?.draft && !state.busy) {
       closeSidebar();
@@ -457,12 +462,11 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       return launchProject(state.status.workspace, elements.newTaskButton, false, false, intent);
     }
     if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
-    state.sessionChanging = true;
     const target = Array.from(elements.recentSessions.querySelectorAll('[data-session-id]'))
       .find(button => button.dataset.sessionId === action.sessionId && button.classList.contains('recent-session'));
     if (action.action === 'resume' && target) target.setAttribute('aria-busy', 'true');
     const navigates = action.action === 'new' || action.action === 'resume' || action.action === 'fork';
-    updateSendButtonState();
+    sessionSync.begin();
     try {
       await flushComposerDraft();
       if (navigates) await sidebarOrder.flush();
@@ -475,13 +479,9 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
         drafts.write(deleted + '.pasted', '');
         discardAttachmentDraft(deleted);
       }
+      const snapshot = await sessionSync.refresh();
       if (navigates) {
-        const snapshot = await loadStatus();
         if (!snapshot) connectEvents();
-      } else {
-        await loadStatus();
-      }
-      if (navigates) {
         closeSidebar();
         elements.prompt.focus();
       }
@@ -490,8 +490,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       connectEvents();
     } finally {
       target?.removeAttribute('aria-busy');
-      state.sessionChanging = false;
-      updateSendButtonState();
+      await sessionSync.finish();
     }
   }
 
@@ -1452,8 +1451,7 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
     handleEvent(event, syncConnection) {
       confirmSubmissionFromEvent(event);
       if (requiresSessionRefresh(event, state.status?.session?.activeId)) {
-        if (event.kind === 'sessions_changed' && event.mcpChanged && !state.sessionChanging) void loadSlashCommands();
-        if (!state.sessionChanging) void loadStatus().catch(error => showToast(error.message, 'error'));
+        sessionSync.notify(event.kind === 'sessions_changed' && event.mcpChanged);
       } else if (event.kind === 'system' || event.kind === 'heartbeat') {
         if (!state.ready || state.observingRemoteTurn) syncConnection();
       } else if (event.kind === 'turn_cancel_state') {

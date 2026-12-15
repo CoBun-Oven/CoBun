@@ -566,12 +566,12 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   };
   const { chatMode, taskMode, selectDesktopMode, showWorkspaceMode } = (${bindWorkspaceModes.toString()})({
     byId, state, elements, canNavigateWorkspace, stageCopy, navigateSettingsSection, closeSlashCommands, syncTaskWorkspace,
-    setWorkbench, mobileSidebarQuery, closeSidebar, drafts, updateSendButtonState, changeMode: async mode => {
+    setWorkbench, mobileSidebarQuery, closeSidebar, drafts, sessionSync, changeMode: async mode => {
       await flushComposerDraft();
       await sidebarOrder.flush();
       return api('changeProject', { json: { action: 'mode', mode } });
     },
-    copy, loadStatus, loadSlashCommands, showToast, projectErrorMessage, launchProject
+    copy, loadSlashCommands, showToast, projectErrorMessage, launchProject
   });
   byId('composerCommands').addEventListener('click', () => elements.commandsButton.click());
   chatMode.addEventListener('click', () => selectDesktopMode('chat'));
