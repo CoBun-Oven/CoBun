@@ -6,7 +6,7 @@
 
 Keep a conversation open while another task runs. Review files, commands and changes beside the conversation that produced them.
 
-[Download for Mac](#mac) · [Install the CLI](#command-line) · [User guide](docs/USER_GUIDE.md) · [Release notes](CHANGELOG.md)
+[Mac](#mac) · [Windows](#windows) · [Linux](#linux) · [CLI](#command-line) · [User guide](docs/USER_GUIDE.md) · [Release notes](CHANGELOG.md)
 
 <picture>
   <source
@@ -32,7 +32,7 @@ English &nbsp; · &nbsp; 简体中文 &nbsp; · &nbsp; 繁體中文
 
 [GitHub releases](https://github.com/CoBun-Oven/CoBun/releases) · [CNB 国内下载](https://cnb.cool/CoBun-Oven/CoBun/-/releases) · [Installation and recovery](docs/MAC_INSTALL.md)
 
-This branch builds a single `macOS-arm64.dmg`. The disk image is a test build until the next Mac release. Verify its SHA-256 checksum before opening it. macOS may block this build because it lacks Apple notarization.
+Download [CoBun 1.2.0 for Apple silicon](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.2.0/CoBun-1.2.0-macOS-arm64.dmg). Verify its SHA-256 checksum before opening it. macOS may block this build because it lacks Apple notarization.
 
 Open the disk image and drag **CoBun** into **Applications**. You can also open CoBun inside the image and choose **Install and Open**. When moving from an older installer, quit CoBun and replace it manually once. Your chats and projects stay in place.
 
@@ -40,7 +40,20 @@ Open the disk image and drag **CoBun** into **Applications**. You can also open 
 
 **Windows 11 25H2 or later · x64 and ARM64**
 
-Choose **Windows-x64-Setup.exe** for Intel or AMD, or **Windows-arm64-Setup.exe** for Windows on Arm from [GitHub releases](https://github.com/CoBun-Oven/CoBun/releases). Both desktop platforms include Node.js.
+Choose [Setup for Intel or AMD](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.2.0/CoBun-1.2.0-Windows-x64-Setup.exe) or [Setup for Windows on Arm](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.2.0/CoBun-1.2.0-Windows-arm64-Setup.exe). Quit CoBun before running Setup over an existing installation.
+
+### Linux
+
+**Ubuntu 24.04 LTS or later · amd64 and arm64**
+
+Run `dpkg --print-architecture` and download the matching [amd64](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.2.0/CoBun-1.2.0-Linux-amd64.deb) or [arm64](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.2.0/CoBun-1.2.0-Linux-arm64.deb) package and its [checksum](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v1.2.0). In the download folder, run the following commands.
+
+```sh
+pkg="CoBun-1.2.0-Linux-$(dpkg --print-architecture).deb"
+sha256sum -c "$pkg.sha256" && sudo apt install "./$pkg"
+```
+
+Open **CoBun** from Applications. To update, install the next package the same way. All desktop installers include a private Node.js runtime.
 
 ### Command line
 
@@ -65,7 +78,7 @@ Choose a provider in **Settings** or run `cobun login`. You can combine models d
 
 > Trace where an unsent draft is stored. Write a regression test for switching projects, fix the issue and show me the test result.
 
-Click a project to expand it. Click a conversation to switch to it. Drag projects and conversations into your preferred order. You can leave several groups open while a task runs in the background.
+Click a project to expand it. Click a conversation to switch to it. Drag projects and conversations into your preferred order. Drag an item past the left edge to pin or unpin it. Move it back before releasing to cancel. Several groups can stay open while a task runs. Empty drafts stay out of history until you send a message.
 
 ## What stays local
 

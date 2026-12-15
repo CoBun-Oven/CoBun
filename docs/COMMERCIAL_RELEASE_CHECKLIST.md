@@ -24,8 +24,10 @@ Publishing is separate from CI. Dispatch **Build GitHub release assets**
 with a tag matching `cobun-v<package version>`. It verifies and signs the CLI archive,
 then builds and smoke-tests the Apple silicon disk image from that exact
 archive. The Windows x64 and ARM64 jobs each build a native desktop installer from that archive and
-test the window, workspace handoff, updates, reinstall and removal. Confirm that the CLI archive, the macOS
-disk image, both Windows Setup executables, checksums, signature and SBOM are attached before
+test the window, workspace handoff, updates, reinstall and removal. On Ubuntu 24.04, install
+the amd64 and arm64 packages on matching runners, verify the connected WebKit window,
+upgrade the package revision, reconnect and purge it while retaining user data. Confirm that the CLI archive, the macOS
+disk image, both Windows Setup executables, both Linux packages, checksums, signature and SBOM are attached before
 publishing the matching GitHub Release. CoBun discovers updates from these
 assets and uses the SHA-256 digest reported by GitHub to verify CLI downloads.
 

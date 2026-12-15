@@ -6,14 +6,14 @@ reviewed together. The maintainer guide remains the detailed change handbook.
 
 ## Repository boundaries
 
-| Location                         | Responsibility                                                                                                                                    |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/`                      | TypeScript runtime, protocols, user interfaces and the distributable CLI. Each package exposes its supported API at its root.                     |
-| `native/`                        | macOS and Windows desktop hosts, the macOS browser and the Windows AppContainer helper. Platform lifecycle and OS integration live with the host. |
-| `editors/`                       | VS Code and Safari integration clients. Shared runtime behavior belongs to the package that implements it.                                        |
-| `scripts/`, `.github/workflows/` | Local build, verification and packaging commands, and their CI entry points.                                                                      |
-| `e2e/`, `evals/`                 | Browser workflows and task-level evaluation fixtures. Unit tests live beside the code they exercise.                                              |
-| `docs/`                          | Maintainer procedures, architecture decisions, user documentation and release guidance.                                                           |
+| Location                         | Responsibility                                                                                                                                           |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/`                      | TypeScript runtime, protocols, user interfaces and the distributable CLI. Each package exposes its supported API at its root.                            |
+| `native/`                        | macOS, Windows and Linux desktop hosts, the macOS browser and the Windows AppContainer helper. Platform lifecycle and OS integration live with the host. |
+| `editors/`                       | VS Code and Safari integration clients. Shared runtime behavior belongs to the package that implements it.                                               |
+| `scripts/`, `.github/workflows/` | Local build, verification and packaging commands, and their CI entry points.                                                                             |
+| `e2e/`, `evals/`                 | Browser workflows and task-level evaluation fixtures. Unit tests live beside the code they exercise.                                                     |
+| `docs/`                          | Maintainer procedures, architecture decisions, user documentation and release guidance.                                                                  |
 
 ## Desktop conversation ownership
 

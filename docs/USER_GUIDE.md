@@ -12,6 +12,12 @@ Open CoBun from Start or the desktop shortcut. Setup includes Node.js and instal
 Microsoft WebView2 Runtime if needed (internet required when missing). The app runs
 in its own window. Sign-in and links you choose may open the system browser.
 
+On Ubuntu 24.04 or newer, [install the desktop package](../README.md#linux) for your architecture.
+Launch CoBun from the application menu or run `cobun-desktop`. The desktop uses GTK 4 and WebKit.
+Private chats live under `$XDG_DATA_HOME/cobun/chats`, normally `~/.local/share/cobun/chats`.
+Quit the app and install a newer package to upgrade. To uninstall, run `sudo apt remove cobun-desktop`.
+Your chats and projects stay in place. The optional npm CLI is installed separately.
+
 To migrate from an earlier release series, back up your profile and projects,
 quit the old application and install the latest package for your platform once.
 The Windows application keeps using
@@ -37,7 +43,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-1.1.1.tgz
+npm install --global ./cobun-oven-cobun-1.2.0.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:

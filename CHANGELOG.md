@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 - 2026-12-16
+
+- Resume work with current project rules and user corrections. Verification belongs to the latest edits. CoBun can request a fresh check after further changes and stops if the same revision remains unverified.
+- Carry relevant earlier user instructions into long Chat sessions. Independent web reads run together, duplicate requests share successful results and the saved reply excludes tool preambles.
+- Find code with Chinese phrases and mixed-language queries. Results favor passages matching several clues and include source lines around the match.
+- Keep a manually selected model for summaries and commit messages. A free-only default stays on its model during task retries. Conflicting provider blocks stop before tool execution.
+- Leave a project empty, pin or archive it, and start a conversation when ready. An unsent conversation stays out of history. Dragging across the left edge toggles pinning.
+- Install on Ubuntu 24.04 or newer with amd64 and arm64 desktop packages. Windows 11 25H2 or newer has native x64 and ARM64 Setup installers and restores the workspace at display-aware dimensions.
+- Move to the Apple silicon disk image on macOS 26 or later. Quit the older app and [replace it once](docs/MAC_INSTALL.md). Subsequent Mac updates can reuse verified blocks across GitHub and CNB. The disk image lacks Apple notarization.
+
 ## 1.1.1 - 2026-12-15
 
 - Keep Chat and Task running in the background as you switch projects. Expand several projects and drag projects and conversations to reorder them. CoBun remembers the order after restart.
