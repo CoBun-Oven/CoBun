@@ -199,10 +199,7 @@ jobs:
 
   cli-archive:
     name: Verify and sign CoBun CLI archive
-    needs: [native-windows-helper, mac-safari]
-    if: >-
-      !cancelled() && needs.mac-safari.result == 'success' &&
-      (inputs.skip_windows || needs.native-windows-helper.result == 'success')
+    needs: mac-safari
     permissions:
       contents: read
       actions: read
@@ -295,7 +292,7 @@ jobs:
   windows-portable:
     if: ${{ !inputs.skip_windows }}
     name: Build and test the Windows x64 desktop installer and ZIP
-    needs: cli-archive
+    needs: [cli-archive, native-windows-helper]
     permissions:
       contents: read
       actions: read
@@ -333,3 +330,21 @@ jobs:
             output/windows/*.zip*
             output/windows/*-Setup.exe*
           if-no-files-found: error
+
+  release-checks:
+    name: Confirm every requested platform passed
+    if: ${{ !cancelled() }}
+    needs: [mac-install, mac-upgrade, windows-portable]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Reject skipped or failed checks
+        env:
+          INSTALL: ${{ needs.mac-install.result }}
+          UPGRADE: ${{ needs.mac-upgrade.result }}
+          WINDOWS: ${{ needs.windows-portable.result }}
+          EXPECTED_WINDOWS: ${{ inputs.skip_windows && 'skipped' || 'success' }}
+        run: |
+          test "$INSTALL" = success
+          test "$UPGRADE" = success
+          test "$WINDOWS" = "$EXPECTED_WINDOWS"
