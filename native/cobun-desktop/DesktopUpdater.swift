@@ -3,11 +3,13 @@ import CryptoKit
 
 private struct DesktopUpdateResult: Decodable {
     struct Check: Decodable {
+        let currentVersion: String
         let latestVersion: String
         let updateAvailable: Bool
         let installation: String
         let downloadSha256: String?
     }
+    let schemaVersion: Int
     let check: Check
     let installerPath: String?
 }
@@ -17,19 +19,18 @@ final class DesktopUpdater {
     enum Phase: String { case idle, checking, downloading, current, available, ready, opening, failed }
 
     private static let automaticKey = "automaticUpdateDownloads"
-    private let runtime: () throws -> (node: URL, cli: URL)
     private let onChange: ([String: Any]) -> Void
     private var scheduledCheck: Task<Void, Never>?
     private var operation: Task<Void, Never>?
     private var child: Process?
     private var backgroundOperation = false
+    private var retryCount = 0
     private var automatic = UserDefaults.standard.bool(forKey: automaticKey)
     private var phase: Phase = .idle
     private var revision = 0
     private var update: DesktopUpdateResult?
 
-    init(runtime: @escaping () throws -> (node: URL, cli: URL), onChange: @escaping ([String: Any]) -> Void) {
-        self.runtime = runtime
+    init(onChange: @escaping ([String: Any]) -> Void) {
         self.onChange = onChange
     }
 
@@ -47,7 +48,13 @@ final class DesktopUpdater {
         scheduledCheck = Task { [weak self] in
             while !Task.isCancelled {
                 self?.check(download: true, background: true)
-                do { try await Task.sleep(for: .seconds(86_400)) }
+                await self?.operation?.value
+                let delay = switch self?.retryCount {
+                case 1: 300
+                case 2: 1_800
+                default: 86_400
+                }
+                do { try await Task.sleep(for: .seconds(delay)) }
                 catch { return }
             }
         }
@@ -88,6 +95,7 @@ final class DesktopUpdater {
         if enabled {
             start()
         } else {
+            retryCount = 0
             scheduledCheck?.cancel()
             scheduledCheck = nil
             if backgroundOperation {
@@ -119,6 +127,7 @@ final class DesktopUpdater {
     private func check(download: Bool, background: Bool = false) {
         guard operation == nil else { return }
         let previousPhase = phase
+        let previousUpdate = update
         let alreadyKnownAvailable = previousPhase == .available && download
         phase = alreadyKnownAvailable ? .downloading : .checking
         backgroundOperation = background
@@ -137,14 +146,12 @@ final class DesktopUpdater {
                 try Task.checkCancellation()
                 var result = try await query(download: alreadyKnownAvailable)
                 try Task.checkCancellation()
-                guard result.check.installation == "desktop" else { throw CocoaError(.fileReadCorruptFile) }
                 if result.check.updateAvailable && download && !alreadyKnownAvailable {
                     update = result
                     phase = .downloading
                     publish()
                     result = try await query(download: true)
                     try Task.checkCancellation()
-                    guard result.check.installation == "desktop" else { throw CocoaError(.fileReadCorruptFile) }
                 }
                 if result.check.updateAvailable && download {
                     guard result.installerPath != nil,
@@ -153,28 +160,32 @@ final class DesktopUpdater {
                         throw CocoaError(.fileNoSuchFile)
                     }
                 }
+                retryCount = 0
                 update = result
                 if result.check.updateAvailable {
                     phase = download ? .ready : .available
                 } else {
-                    Self.cleanupCachedInstallers(removeInstaller: true)
                     phase = .current
                 }
             } catch {
+                if background && !Task.isCancelled {
+                    retryCount = (retryCount + 1) % 3
+                }
+                update = previousUpdate
                 phase = (Task.isCancelled || background) ? previousPhase : .failed
             }
         }
     }
 
     private func query(download: Bool) async throws -> DesktopUpdateResult {
-        let (node, cli) = try runtime()
+        guard let executable = Bundle.main.url(forAuxiliaryExecutable: "cobun-updater"),
+              let version = Bundle.main.object(forInfoDictionaryKey: "CoBunSemanticVersion") as? String,
+              let cache = Self.cacheDirectory else { throw CocoaError(.fileNoSuchFile) }
         let process = Process()
         let output = Pipe()
-        process.executableURL = node
-        process.arguments = [cli.path, "update", "--check", "--json"] + (download ? ["--stage-desktop"] : [])
-        var environment = ProcessInfo.processInfo.environment
-        environment["COBUN_DESKTOP_RUNTIME"] = "1"
-        process.environment = environment
+        process.executableURL = executable
+        process.arguments = [download ? "stage" : "check", version, cache.path]
+        process.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         child = process
@@ -193,15 +204,20 @@ final class DesktopUpdater {
                 continuation.resume(throwing: error)
             }
         }
-        return try JSONDecoder().decode(DesktopUpdateResult.self, from: data)
+        let result = try JSONDecoder().decode(DesktopUpdateResult.self, from: data)
+        guard result.schemaVersion == 1, result.check.currentVersion == version,
+              result.check.installation == "desktop", result.check.downloadSha256?.count == 64 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return result
     }
 
     private func openInstaller() {
         guard operation == nil,
               let path = update?.installerPath, let digest = update?.check.downloadSha256,
-              let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+              let cache = Self.cacheDirectory
         else { return }
-        let installer = caches.appendingPathComponent("CoBunDesktopUpdates/CoBun.pkg").standardizedFileURL
+        let installer = cache.appendingPathComponent("CoBun.pkg").standardizedFileURL
         guard installer.path == path else {
             phase = .failed
             publish()
@@ -224,28 +240,13 @@ final class DesktopUpdater {
         }
     }
 
-    private nonisolated static func cleanupCachedInstallers(removeInstaller: Bool) {
-        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
-            return
-        }
-        let directory = caches.appendingPathComponent("CoBunDesktopUpdates", isDirectory: true)
-        guard let entries = try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil
-        ) else {
-            return
-        }
-        for entry in entries {
-            let name = entry.lastPathComponent
-            if name.hasPrefix("download-") || (name.hasSuffix(".pkg") && name != "CoBun.pkg") {
-                try? FileManager.default.removeItem(at: entry)
-            } else if removeInstaller && name == "CoBun.pkg" {
-                try? FileManager.default.removeItem(at: entry)
-            }
-        }
+    private static var cacheDirectory: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("CoBunDesktopUpdates", isDirectory: true).standardizedFileURL
     }
 
     private nonisolated static func verifyInstaller(_ url: URL, digest: String) throws -> Bool {
+        guard url.deletingLastPathComponent().resolvingSymlinksInPath().path == url.deletingLastPathComponent().path else { return false }
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true,
               let size = values.fileSize, size > 0, size <= 64 * 1024 * 1024 else { return false }

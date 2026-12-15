@@ -1,0 +1,205 @@
+use super::*;
+use crate::network::{Http, Segment};
+use std::{io::Cursor, os::unix::fs::symlink, sync::Mutex};
+use tempfile::tempdir;
+
+fn package(data: &[u8]) -> Package {
+    Package {
+        version: "1.0.0".parse().unwrap(),
+        name: "test.pkg".into(),
+        size: data.len() as u64,
+        hash: format!("{:x}", Sha256::digest(data)),
+    }
+}
+enum Mode {
+    Normal,
+    Drop,
+    Offline,
+    Bad,
+    Full,
+    BadPrimary,
+}
+struct Mirror {
+    mode: Mode,
+    data: Vec<u8>,
+    calls: Mutex<Vec<(Site, u64)>>,
+}
+impl Mirror {
+    fn new(mode: Mode) -> Self {
+        Self {
+            mode,
+            data: (0..150_123).map(|i| (i % 197) as u8).collect(),
+            calls: Mutex::default(),
+        }
+    }
+}
+impl Origin for Mirror {
+    fn segment(
+        &self,
+        site: Site,
+        _: &Package,
+        start: u64,
+        end: u64,
+        probe: bool,
+    ) -> Result<Segment> {
+        let mut full = false;
+        let mut bytes = self.data[start as usize..=end as usize].to_vec();
+        if !probe {
+            self.calls.lock().unwrap().push((site, start));
+            match self.mode {
+                Mode::Offline if start > 0 => bail!("offline"),
+                Mode::Drop | Mode::Offline if start == 0 => bytes.truncate(105_087),
+                Mode::Bad => bytes.fill(0),
+                Mode::BadPrimary if site == Site::Github => bytes.fill(0),
+                Mode::Full => {
+                    full = true;
+                    bytes = self.data.clone();
+                }
+                _ => (),
+            }
+        }
+        Ok(Segment {
+            full,
+            body: Box::new(Cursor::new(bytes)),
+            latency: Duration::from_secs(if site == Site::Github { 0 } else { 3 }),
+        })
+    }
+}
+#[test]
+fn resumes_exact_byte_and_reuses_verified_result() -> Result<()> {
+    let d = tempdir()?;
+    let cache = Cache::acquire(d.path().into())?;
+    let mirror = Mirror::new(Mode::Drop);
+    let p = package(&mirror.data);
+    for _ in 0..2 {
+        assert_eq!(fs::read(stage(&cache, &mirror, &p, 1)?)?, mirror.data);
+    }
+    assert_eq!(
+        *mirror.calls.lock().unwrap(),
+        [(Site::Github, 0), (Site::Cnb, 105_087)]
+    );
+    Ok(())
+}
+#[test]
+fn interrupted_stage_retains_prefix_across_restarts() -> Result<()> {
+    let d = tempdir()?;
+    let mirror = Mirror::new(Mode::Offline);
+    let p = package(&mirror.data);
+    let cache = Cache::acquire(d.path().into())?;
+    cache.save("CoBun.pkg", b"previous")?;
+    assert!(stage(&cache, &mirror, &p, 1).is_err());
+    assert_eq!(cache.read("CoBun.pkg", 100)?, b"previous");
+    drop(cache);
+    let next = Cache::acquire(d.path().into())?;
+    let recovered = Mirror::new(Mode::Normal);
+    assert_eq!(fs::read(stage(&next, &recovered, &p, 2)?)?, mirror.data);
+    assert_eq!(*recovered.calls.lock().unwrap(), [(Site::Github, 105_087)]);
+    Ok(())
+}
+#[test]
+fn handles_ignored_range_and_corrupt_prefix() -> Result<()> {
+    for mode in [Mode::Full, Mode::Normal, Mode::BadPrimary] {
+        let d = tempdir()?;
+        let cache = Cache::acquire(d.path().into())?;
+        let mirror = Mirror::new(mode);
+        let p = package(&mirror.data);
+        cache.partial(&p.hash)?.1.write_all(b"broken")?;
+        assert_eq!(fs::read(stage(&cache, &mirror, &p, 2)?)?, mirror.data);
+        let calls = mirror.calls.lock().unwrap();
+        if matches!(mirror.mode, Mode::Full) {
+            assert_eq!(calls.len(), 1);
+        } else {
+            assert_eq!(calls[1], (Site::Cnb, 0));
+        }
+    }
+    Ok(())
+}
+#[test]
+fn never_publishes_bad_data() -> Result<()> {
+    let d = tempdir()?;
+    let cache = Cache::acquire(d.path().into())?;
+    let mirror = Mirror::new(Mode::Bad);
+    let p = package(&mirror.data);
+    assert!(stage(&cache, &mirror, &p, 1).is_err());
+    assert!(!cache.root.join("CoBun.pkg").exists());
+    Ok(())
+}
+#[test]
+fn rejects_concurrent_writers_and_links() -> Result<()> {
+    let d = tempdir()?;
+    let cache = Cache::acquire(d.path().into())?;
+    assert!(Cache::acquire(d.path().into()).is_err());
+    let target = d.path().join("protected");
+    fs::write(&target, b"untouched")?;
+    let hash = "a".repeat(64);
+    let path = d.path().join(format!("{hash}.part"));
+    symlink(&target, &path)?;
+    assert!(cache.partial(&hash).is_err());
+    fs::remove_file(&path)?;
+    fs::hard_link(&target, &path)?;
+    assert!(cache.partial(&hash).is_err());
+    assert_eq!(fs::read(target)?, b"untouched");
+    Ok(())
+}
+
+// Only the interruption and the initial preference are synthetic. Both byte streams
+// come from the public services and must pass real range and signature checks.
+struct Cutover<'a> {
+    http: &'a Http,
+    first: Site,
+    split: u64,
+    calls: Mutex<Vec<(Site, u64)>>,
+}
+impl Origin for Cutover<'_> {
+    fn segment(
+        &self,
+        site: Site,
+        p: &Package,
+        start: u64,
+        end: u64,
+        probe: bool,
+    ) -> Result<Segment> {
+        if probe && site != self.first {
+            bail!("start on the requested mirror")
+        }
+        if !probe {
+            self.calls.lock().unwrap().push((site, start));
+        }
+        let mut s = self.http.segment(site, p, start, end, probe)?;
+        ensure!(!s.full);
+        if !probe && site == self.first && (start..=end).contains(&self.split) {
+            s.body = Box::new(s.body.take(self.split - start));
+        }
+        Ok(s)
+    }
+}
+#[test]
+#[ignore = "downloads two signed Mac packages from public mirrors"]
+fn live_cutover() -> Result<()> {
+    let http = Http::new()?;
+    let now = std::time::UNIX_EPOCH.elapsed()?.as_millis() as u64;
+    let (_, p, _) = http.latest(&"0.9.0".parse()?, "arm64", now)?;
+    for first in SITES {
+        let d = tempdir()?;
+        let cache = Cache::acquire(d.path().into())?;
+        let split = p.size * 7 / 10;
+        let service = Cutover {
+            http: &http,
+            first,
+            split,
+            calls: Mutex::default(),
+        };
+        let path = stage(&cache, &service, &p, now)?;
+        assert!(matches(&fs::read(path)?, &p));
+        let calls = service.calls.lock().unwrap();
+        assert_eq!(calls[0], (first, 0));
+        assert!(calls.contains(&(first.other(), split)), "{calls:?}");
+        println!(
+            "{first:?} -> {:?} at {split}/{} SHA-256 {}",
+            first.other(),
+            p.size,
+            p.hash
+        );
+    }
+    Ok(())
+}

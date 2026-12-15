@@ -6,5 +6,7 @@ app=/Applications/CoBun.app
 test "$(/usr/local/bin/cobun --version)" = "$version"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CoBunSemanticVersion' "$app/Contents/Info.plist")" = "$version"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "${version%-preview.*}"
+test -x "$app/Contents/MacOS/cobun-updater"
+sudo test ! -e /private/var/db/com.cobun-oven.desktop.upgrade
 codesign --verify --deep --strict "$app"
 node scripts/smoke-cobun-desktop.mjs "$app" "$version"

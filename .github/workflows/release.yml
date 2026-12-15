@@ -30,6 +30,22 @@ jobs:
     with:
       ref: ${{ github.sha }}
 
+  preview-updater:
+    if: inputs.mac_preview
+    name: Mac updater · Intel
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test native Intel updater
+        working-directory: native/mac-updater
+        run: |
+          test "$(uname -m)" = x86_64
+          rustup toolchain install 1.91.1 --profile minimal
+          cargo +1.91.1 test --locked --release
+
   preview-install:
     if: inputs.mac_preview
     name: Mac preview · clean install
@@ -48,6 +64,14 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Verify the Mac updater
+        working-directory: native/mac-updater
+        run: |
+          rustup toolchain install 1.91.1 --profile minimal --component rustfmt,clippy
+          cargo +1.91.1 fmt --check
+          cargo +1.91.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.91.1 test --locked
+          echo "RUSTUP_TOOLCHAIN=1.91.1" >> "$GITHUB_ENV"
       - name: Build the candidate from this commit
         run: |
           version="$(node -p "require('./packages/cli/package.json').version")"
@@ -108,6 +132,7 @@ jobs:
           test "$(/usr/local/bin/cobun --version)" = 1.0.0
           mkdir -p "$HOME/.cobun/chats"
           echo "preserve-$GITHUB_RUN_ID" > "$HOME/.cobun/chats/upgrade-marker"
+          bash scripts/testing/mac-installer-recovery.sh candidate/*.pkg
           sudo touch /Applications/CoBun.app/Contents/Resources/old-version-marker
           sudo installer -pkg candidate/*.pkg -target /
           test ! -e /Applications/CoBun.app/Contents/Resources/old-version-marker
@@ -298,6 +323,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "$GITHUB_RUN_ID" --name "cobun-cli-${RELEASE_TAG}" --dir output/cli-release
+      - name: Set up Mac updater toolchain
+        run: |
+          rustup toolchain install 1.91.1 --profile minimal
+          echo "RUSTUP_TOOLCHAIN=1.91.1" >> "$GITHUB_ENV"
       - name: Build the installer from the verified archive
         run: |
           version="${RELEASE_TAG#cobun-v}"

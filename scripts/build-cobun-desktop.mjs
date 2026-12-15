@@ -42,6 +42,22 @@ export function buildDesktopApp(app, runtime) {
     resolve(resources, "Diagnostics.js"),
   );
   const swiftArch = process.arch === "x64" ? "x86_64" : process.arch;
+  const target = (swiftArch === "arm64" ? "aarch64" : swiftArch) + "-apple-darwin";
+  const targetDir = resolve(root, "output/mac-updater");
+  execFileSync("cargo", [
+    "build",
+    "--locked",
+    "--release",
+    "--target",
+    target,
+    "--manifest-path",
+    resolve(root, "native/mac-updater/Cargo.toml"),
+    "--target-dir",
+    targetDir,
+  ], { stdio: "inherit", env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: "14.0" } });
+  const helper = resolve(binaries, "cobun-updater");
+  copyFileSync(resolve(targetDir, target, "release/cobun-updater"), helper);
+  execFileSync("codesign", ["--force", "--sign", "-", helper], { stdio: "inherit" });
   execFileSync("xcrun", [
     "swiftc",
     "-parse-as-library",

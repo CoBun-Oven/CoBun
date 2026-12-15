@@ -115,11 +115,17 @@ function bindDesktopUpdate(
         "支持后台下载，由原生客户端通过 SHA-256 校验安装包。",
         "支援背景下載，由原生用戶端透過 SHA-256 驗證安裝套件。",
       ),
-      checking: t(
-        "Checking GitHub Releases for the latest desktop build…",
-        "正在连接 GitHub Releases 检查最新桌面端发布…",
-        "正在連線 GitHub Releases 檢查最新桌面版發布…",
-      ),
+      checking: !windows
+        ? t(
+          "Checking signed update lists…",
+          "正在检查已签名的更新列表…",
+          "正在檢查已簽署的更新清單…",
+        )
+        : t(
+          "Checking GitHub Releases for the latest desktop build…",
+          "正在连接 GitHub Releases 检查最新桌面端发布…",
+          "正在連線 GitHub Releases 檢查最新桌面版發布…",
+        ),
       downloading: t(
         "Staging the installer in the background without interrupting your session.",
         "安装包正在后台缓存至本地，当前会话不会被中断。",
@@ -136,9 +142,9 @@ function bindDesktopUpdate(
         "發現新版本，點擊即可在背景下載 macOS 安裝套件。",
       ),
       ready: t(
-        "SHA-256 verified. Open the installer when ready, then reopen CoBun.",
-        "已完成 SHA-256 校验，点击打开安装器，装完后重新打开 CoBun。",
-        "已完成 SHA-256 驗證，點擊開啟安裝程式，安裝後重新開啟 CoBun。",
+        "Verified. Open the installer, then quit CoBun before continuing.",
+        "安装包已校验。打开安装器后，请先退出 CoBun 再继续安装。",
+        "安裝套件已驗證。開啟安裝程式後，請先結束 CoBun 再繼續安裝。",
       ),
       opening: t(
         "Verifying CoBun.pkg and launching the macOS installer…",

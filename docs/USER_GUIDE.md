@@ -1041,12 +1041,19 @@ Choose **Install update** when ready to open the installer, quit CoBun before
 proceeding, and reopen it after installation. The app and its bundled terminal
 command update together. The same settings are available from **CoBun → 检查更新…**.
 
-Mac builds with mirror support check signed update lists from GitHub and CNB.
-The first valid response determines the preferred download site. If neither list
-verifies, the app checks GitHub Releases directly. A stalled or damaged download
-retries from the other site with the same expected size and SHA-256. No account
-or token is required. Stable builds stay on stable releases. A preview follows
-its own preview series until a newer stable release is available.
+On Mac builds with the native updater, CoBun checks GitHub and CNB in parallel
+and uses the newest valid signed list. Downloads compare small samples and
+recent throughput. If a connection fails, the other site can resume at the
+saved byte offset. CoBun checks the entire package against the signed SHA-256
+before making it available and again before opening it. Automatic checks retry
+after 5 and 30 minutes on failure. Stable builds stay on stable releases.
+Previews follow their own series until a newer stable release is available.
+
+Quit CoBun before continuing in macOS Installer. The package saves the previous
+app and terminal command and restores them if post-install verification fails.
+If installation is interrupted, run the new installer again to recover the
+snapshot and retry. This check covers installed files, not later startup errors.
+Your chats and settings are outside the installation.
 
 The original 1.0.0 and 1.1.0 Preview 1 apps check GitHub only. If GitHub is
 unreachable, install a newer build with mirror support manually from CNB once

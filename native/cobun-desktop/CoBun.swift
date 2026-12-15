@@ -100,10 +100,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             )
         }
     )
-    private lazy var updater = DesktopUpdater(runtime: { [unowned self] in
-        let (_, node, cli) = try runtimeLocations()
-        return (node, cli)
-    }, onChange: { [weak self] state in
+    private lazy var updater = DesktopUpdater(onChange: { [weak self] state in
         guard let self, isWorkspaceURL(web.url) else { return }
         web.callAsyncJavaScript(
             "window.dispatchEvent(new CustomEvent('cobun:desktop-update', { detail: state }));",

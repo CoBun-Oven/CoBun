@@ -1,5 +1,15 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,12 +90,28 @@ try {
   execFileSync("codesign", ["--force", "--sign", "-", app], { stdio: "inherit" });
   execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
 
+  const scripts = join(work, "scripts");
+  cpSync(join(root, "native/cobun-desktop/installer"), scripts, { recursive: true });
+  const checksums = [
+    "Applications/CoBun.app/Contents/Info.plist",
+    "Applications/CoBun.app/Contents/_CodeSignature/CodeResources",
+    "Applications/CoBun.app/Contents/MacOS/CoBun",
+    "Applications/CoBun.app/Contents/MacOS/cobun-updater",
+    "Applications/CoBun.app/Contents/MacOS/node",
+    "usr/local/bin/cobun",
+  ].map(path =>
+    createHash("sha256").update(readFileSync(join(payload, path))).digest("hex") + "  " + path
+  );
+  writeFileSync(join(scripts, "manifest.sha256"), checksums.join("\n") + "\n");
+
   // Replace the app bundle on upgrades so a stale dependency cannot survive.
   const components = join(root, "native", "cobun-desktop", "Components.plist");
   mkdirSync(dirname(packagePath), { recursive: true });
   execFileSync("pkgbuild", [
     "--root",
     payload,
+    "--scripts",
+    scripts,
     "--component-plist",
     components,
     "--identifier",
