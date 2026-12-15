@@ -157,25 +157,25 @@ describe("UpdateManager", () => {
     try {
       const release = {
         ...fixtureRelease("4.0.2"),
-        assets: [metadata("CoBun-4.0.2-macOS-arm64.pkg")],
+        assets: [metadata("CoBun-4.0.2-macOS-arm64.pkg"), metadata("CoBun-4.0.2-macOS-arm64.dmg")],
       };
       const request = vi.fn(async (url: URL | RequestInfo) =>
-        String(url).endsWith(".pkg") ? new Response("4.0.2") : Response.json(release)
+        String(url).endsWith(".dmg") ? new Response("4.0.2") : Response.json(release)
       );
       const run = vi.fn();
       const manager = new UpdateManager({ request, run, desktopArch: "arm64" });
-      const installer = join(directory, "CoBun.pkg");
+      const installer = join(directory, "CoBun.dmg");
       const result = await manager.stageDesktopInstaller("4.0.1", directory);
       expect(result.installerPath).toBe(installer);
       expect(readFileSync(installer, "utf8")).toBe("4.0.2");
       expect((await manager.stageDesktopInstaller("4.0.1", directory)).installerPath).toBe(
         installer,
       );
-      expect(request.mock.calls.filter(call => String(call[0]).endsWith(".pkg"))).toHaveLength(1);
+      expect(request.mock.calls.filter(call => String(call[0]).endsWith(".dmg"))).toHaveLength(1);
       writeFileSync(installer, "wrong");
       await manager.stageDesktopInstaller("4.0.1", directory);
       expect(readFileSync(installer, "utf8")).toBe("4.0.2");
-      expect(request.mock.calls.filter(call => String(call[0]).endsWith(".pkg"))).toHaveLength(2);
+      expect(request.mock.calls.filter(call => String(call[0]).endsWith(".dmg"))).toHaveLength(2);
       expect(run).not.toHaveBeenCalled();
     } finally {
       rmSync(directory, { recursive: true, force: true });

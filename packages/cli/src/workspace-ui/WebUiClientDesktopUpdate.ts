@@ -51,9 +51,11 @@ function bindDesktopUpdate(
   const checkLabel = t("Check for updates", "检查更新", "檢查更新");
   const checkingLabel = t("Checking…", "检查中…", "檢查中…");
   const downloadingLabel = t("Downloading…", "下载中…", "下載中…");
-  const openingLabel = t("Opening…", "打开中…", "開啟中…");
+  const openingLabel = t("Restarting…", "重启中…", "重新啟動中…");
   const downloadLabel = t("Download update", "下载更新", "下載更新");
-  const installLabel = t("Install update", "安装更新", "安裝更新");
+  const installLabel = windows
+    ? t("Install update", "安装更新", "安裝更新")
+    : t("Restart and update", "重启并更新", "重新啟動並更新");
   const retryLabel = t("Try again", "重试检查", "重試檢查");
   const errorLabel = t(
     "Could not prepare the update. Try again",
@@ -106,7 +108,7 @@ function bindDesktopUpdate(
           `CoBun ${verTag} 已下載`,
         )
         : t("An update is ready to install", "更新已下载，可以安装", "更新已下載，可以安裝"),
-      opening: t("Opening the installer…", "正在打开安装器…", "正在開啟安裝程式…"),
+      opening: t("Restarting CoBun…", "正在重启 CoBun…", "正在重新啟動 CoBun…"),
       failed: errorLabel,
     };
     const subMessages: Record<UpdatePhase, string> = {
@@ -142,19 +144,19 @@ function bindDesktopUpdate(
         "發現新版本，點擊即可在背景下載 macOS 安裝套件",
       ),
       ready: t(
-        "Verified. Open the installer, then quit CoBun before continuing",
-        "安装包已校验。打开安装器后，请先退出 CoBun 再继续安装",
-        "安裝套件已驗證。開啟安裝程式後，請先結束 CoBun 再繼續安裝",
+        "Verified. Finish running tasks before restarting",
+        "校验通过，请等待任务完成后再重启",
+        "驗證通過，請等待任務完成後再重新啟動",
       ),
       opening: t(
-        "Verifying CoBun.pkg and launching the macOS installer…",
-        "正在校验 CoBun.pkg 并唤起 macOS 安装器…",
-        "正在驗證 CoBun.pkg 並開啟 macOS 安裝程式…",
+        "Verifying the new version before restarting…",
+        "正在校验新版本，完成后会自动重启…",
+        "正在驗證新版本，完成後會自動重新啟動…",
       ),
       failed: t(
-        "Network error or verification mismatch. You can check again anytime",
-        "网络异常或安装包校验未通过，稍后可以重新检查",
-        "網路異常或安裝套件驗證未通過，稍後可以重新檢查",
+        "Check your connection and folder permissions, then retry",
+        "请检查网络和安装目录的写入权限后重试",
+        "請檢查網路和安裝目錄的寫入權限後重試",
       ),
     };
     if (windows) {
@@ -174,7 +176,6 @@ function bindDesktopUpdate(
           "已通过 SHA-256 校验，安装后将在此页重新打开 CoBun",
           "已通過 SHA-256 驗證，安裝後將在此頁重新開啟 CoBun",
         );
-      messages.opening = t("Restarting CoBun…", "正在重启 CoBun…", "正在重新啟動 CoBun…");
       subMessages.opening = t(
         "Checking the new version before switching",
         "正在确认新版可以打开当前对话",
@@ -228,9 +229,7 @@ function bindDesktopUpdate(
         sidebarText.textContent = t("Update ready", "新版本已出炉", "新版本已出爐");
         sidebarVer.textContent = verTag;
       } else if (state.phase === "opening") {
-        sidebarText.textContent = windows
-          ? messages.opening
-          : t("Opening installer…", "正在打开安装器…", "正在開啟安裝程式…");
+        sidebarText.textContent = messages.opening;
         sidebarVer.textContent = "";
       } else if (state.phase === "failed") {
         sidebarText.textContent = t("Update check failed", "更新检查未完成", "更新檢查未完成");

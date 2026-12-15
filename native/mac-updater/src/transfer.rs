@@ -88,7 +88,7 @@ impl Route {
     }
 }
 
-fn verified(reader: impl Read, p: &Package) -> Result<bool> {
+pub(crate) fn verified(reader: impl Read, p: &Package) -> Result<bool> {
     let mut sha = Sha256::new();
     let count = std::io::copy(&mut reader.take(p.size + 1), &mut sha)?;
     Ok(count == p.size && format!("{:x}", sha.finalize()) == p.hash)
@@ -96,7 +96,7 @@ fn verified(reader: impl Read, p: &Package) -> Result<bool> {
 
 fn cached(cache: &Cache, p: &Package) -> bool {
     cache
-        .reader("CoBun.pkg")
+        .reader("CoBun.dmg")
         .and_then(|file| verified(file, p))
         .unwrap_or(false)
 }
@@ -104,7 +104,7 @@ fn cached(cache: &Cache, p: &Package) -> bool {
 // Only retire the exact package known to be installed, never another channel's staged update.
 pub fn retire(cache: &Cache, p: &Package) {
     if cached(cache, p) {
-        let _ = fs::remove_file(cache.root.join("CoBun.pkg"));
+        let _ = fs::remove_file(cache.root.join("CoBun.dmg"));
     }
 }
 
@@ -149,7 +149,7 @@ fn transfer(
 }
 
 pub fn stage(cache: &Cache, origin: &impl Origin, p: &Package, now: u64) -> Result<PathBuf> {
-    let dest = cache.root.join("CoBun.pkg");
+    let dest = cache.root.join("CoBun.dmg");
     if cached(cache, p) {
         return Ok(dest);
     }

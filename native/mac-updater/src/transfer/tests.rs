@@ -6,7 +6,7 @@ use tempfile::tempdir;
 fn package(data: &[u8]) -> Package {
     Package {
         version: "1.0.0".parse().unwrap(),
-        name: "test.pkg".into(),
+        name: "test.dmg".into(),
         size: data.len() as u64,
         hash: format!("{:x}", Sha256::digest(data)),
     }
@@ -86,9 +86,9 @@ fn interrupted_stage_retains_prefix_across_restarts() -> Result<()> {
     let mirror = Mirror::new(Mode::Offline);
     let p = package(&mirror.data);
     let cache = Cache::acquire(d.path().into())?;
-    cache.save("CoBun.pkg", b"previous")?;
+    cache.save("CoBun.dmg", b"previous")?;
     assert!(stage(&cache, &mirror, &p, 1).is_err());
-    assert_eq!(cache.read("CoBun.pkg", 100)?, b"previous");
+    assert_eq!(cache.read("CoBun.dmg", 100)?, b"previous");
     drop(cache);
     let next = Cache::acquire(d.path().into())?;
     let recovered = Mirror::new(Mode::Normal);
@@ -121,7 +121,7 @@ fn never_publishes_bad_data() -> Result<()> {
     let mirror = Mirror::new(Mode::Bad);
     let p = package(&mirror.data);
     assert!(stage(&cache, &mirror, &p, 1).is_err());
-    assert!(!cache.root.join("CoBun.pkg").exists());
+    assert!(!cache.root.join("CoBun.dmg").exists());
     Ok(())
 }
 #[test]
@@ -248,10 +248,10 @@ fn weights_latency_and_recent_history_and_avoids_flapping() {
 fn retires_only_matching_packages() -> Result<()> {
     let d = tempdir()?;
     let cache = Cache::acquire(d.path().into())?;
-    cache.save("CoBun.pkg", b"new")?;
+    cache.save("CoBun.dmg", b"new")?;
     retire(&cache, &package(b"old"));
-    assert_eq!(cache.read("CoBun.pkg", 10)?, b"new");
+    assert_eq!(cache.read("CoBun.dmg", 10)?, b"new");
     retire(&cache, &package(b"new"));
-    assert!(!d.path().join("CoBun.pkg").exists());
+    assert!(!d.path().join("CoBun.dmg").exists());
     Ok(())
 }

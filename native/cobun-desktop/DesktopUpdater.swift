@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 
 private struct DesktopUpdateResult: Decodable {
     struct Check: Decodable {
@@ -112,7 +111,7 @@ final class DesktopUpdater {
 
     func performAction() {
         switch phase {
-        case .ready: openInstaller()
+        case .ready: restartAndUpdate()
         case .available: check(download: true)
         case .idle, .current, .failed: check(download: automatic)
         case .checking, .downloading, .opening: break
@@ -212,13 +211,14 @@ final class DesktopUpdater {
         return result
     }
 
-    private func openInstaller() {
-        guard operation == nil,
-              let path = update?.installerPath, let digest = update?.check.downloadSha256,
-              let cache = Self.cacheDirectory
-        else { return }
-        let installer = cache.appendingPathComponent("CoBun.pkg").standardizedFileURL
-        guard installer.path == path else {
+    var readyToRestart: Bool { phase == .ready && operation == nil }
+
+    private func restartAndUpdate() {
+        guard operation == nil, let result = update, let digest = result.check.downloadSha256,
+              let cache = Self.cacheDirectory,
+              result.installerPath == cache.appendingPathComponent("CoBun.dmg").path,
+              let helper = Bundle.main.url(forAuxiliaryExecutable: "cobun-updater")
+        else {
             phase = .failed
             publish()
             return
@@ -226,15 +226,34 @@ final class DesktopUpdater {
         phase = .opening
         publish()
         operation = Task {
-            defer { operation = nil; publish() }
+            defer { operation = nil; child = nil; publish() }
+            let process = Process()
+            let input = Pipe()
+            let output = Pipe()
+            process.executableURL = helper
+            process.arguments = ["apply", result.check.currentVersion, cache.path, result.check.latestVersion, digest]
+            process.environment = ProcessInfo.processInfo.environment.filter {
+                ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "PATH", "SHELL"].contains($0.key)
+            }
+            process.standardInput = input
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            child = process
             do {
-                let verified = try await Task.detached {
-                    try Self.verifyInstaller(installer, digest: digest)
+                try Task.checkCancellation()
+                try process.run()
+                // Rust rechecks the signed catalog, image and bundle while the app is still usable.
+                let prepared = await Task.detached {
+                    output.fileHandleForReading.readData(ofLength: 5) == Data("ready".utf8)
                 }.value
                 try Task.checkCancellation()
-                guard verified, NSWorkspace.shared.open(installer) else { throw CocoaError(.fileReadCorruptFile) }
-                phase = .ready
+                guard prepared, process.isRunning else { throw CocoaError(.fileReadCorruptFile) }
+                try input.fileHandleForWriting.write(contentsOf: Data([1]))
+                // The helper now owns the replacement and rollback, including across stop().
+                child = nil
+                NSApp.terminate(nil)
             } catch {
+                try? input.fileHandleForWriting.close()
                 phase = .failed
             }
         }
@@ -243,22 +262,5 @@ final class DesktopUpdater {
     private static var cacheDirectory: URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("CoBunDesktopUpdates", isDirectory: true).standardizedFileURL
-    }
-
-    private nonisolated static func verifyInstaller(_ url: URL, digest: String) throws -> Bool {
-        guard url.deletingLastPathComponent().resolvingSymlinksInPath().path == url.deletingLastPathComponent().path else { return false }
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true,
-              let size = values.fileSize, size > 0, size <= 64 * 1024 * 1024 else { return false }
-        let reader = try FileHandle(forReadingFrom: url)
-        defer { try? reader.close() }
-        var hash = SHA256()
-        var count = 0
-        while let data = try reader.read(upToCount: 256 * 1024), !data.isEmpty {
-            count += data.count
-            if count > size { return false }
-            hash.update(data: data)
-        }
-        return count == size && hash.finalize().map { String(format: "%02x", $0) }.joined() == digest
     }
 }

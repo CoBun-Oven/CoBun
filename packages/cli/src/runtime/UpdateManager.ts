@@ -135,7 +135,7 @@ export class UpdateManager {
         installation: z.literal("desktop"),
         downloadSha256: z.string().regex(/^[a-f0-9]{64}$/),
       }),
-      installerPath: z.literal(join(directory, "CoBun.pkg")).nullable(),
+      installerPath: z.literal(join(directory, "CoBun.dmg")).nullable(),
     }).parse(JSON.parse(stdout));
     if (Boolean(installerPath) !== (action === "stage" && check.updateAvailable))
       throw new Error("Inconsistent Mac update result.");

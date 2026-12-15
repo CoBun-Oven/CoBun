@@ -105,10 +105,17 @@ impl Catalog {
                 stable = true;
             }
             let base = format!("CoBun-{version}-macOS-{arch}");
-            let Some(a) = [format!("{base}.pkg"), format!("{base}-preview.pkg")]
-                .iter()
-                .find_map(|name| release.assets.iter().find(|asset| &asset.name == name))
-            else {
+            // A legacy feed may still describe the installed release. Never
+            // stage a PKG as a disk image, even when both formats are listed.
+            let name = format!("{base}.dmg");
+            let Some(a) = release.assets.iter().find(|a| a.name == name).or_else(|| {
+                if version > *current {
+                    return None;
+                }
+                release.assets.iter().find(|a| {
+                    a.name == format!("{base}.pkg") || a.name == format!("{base}-preview.pkg")
+                })
+            }) else {
                 continue;
             };
             let hash = a.digest.strip_prefix("sha256:").context("digest format")?;
@@ -141,7 +148,7 @@ mod tests {
     #[test]
     fn verify_before_selecting() {
         let key = SigningKey::from_bytes(&[7; 32]);
-        let release = |v: &str| json!({"tag_name":format!("cobun-v{v}"),"draft":false,"prerelease":v.contains('-'),"assets":[{"name":format!("CoBun-{v}-macOS-arm64-preview.pkg"),"size":42,"digest":format!("sha256:{}","a".repeat(64))}]});
+        let release = |v: &str| json!({"tag_name":format!("cobun-v{v}"),"draft":false,"prerelease":v.contains('-'),"assets":[{"name":format!("CoBun-{v}-macOS-arm64.dmg"),"size":42,"digest":format!("sha256:{}","a".repeat(64))}]});
         let payload=json!({"format":"CoBun/mac/v1","issued":1000,"stable":"cobun-v1.0.0","releases":(["1.0.0","1.1.0-preview.2","1.1.0-preview.10","1.2.0-preview.1"].map(release))}).to_string();
         let data=json!({"payload":payload,"signature":STANDARD.encode(key.sign(payload.as_bytes()).to_bytes())}).to_string();
         let read = |s: &str, now| Catalog::verify_with(s.as_bytes(), now, &key.verifying_key());

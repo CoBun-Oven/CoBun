@@ -1,6 +1,8 @@
 //! macOS desktop helper. No installation privileges, account credentials or remote executable URLs.
 mod cache;
 mod catalog;
+#[cfg(target_os = "macos")]
+mod install;
 mod network;
 mod transfer;
 
@@ -21,6 +23,13 @@ fn run() -> Result<()> {
         Some(args) => (true, args),
         None => (false, args.as_slice()),
     };
+    #[cfg(target_os = "macos")]
+    if let [action, version, folder, target, hash] = args
+        && action == "apply"
+        && !stable_only
+    {
+        return install::apply(version, folder, target, hash);
+    }
     let [action, version, folder] = args else {
         anyhow::bail!("usage: cobun-updater check|stage version cache [--stable]")
     };

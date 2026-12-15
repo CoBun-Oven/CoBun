@@ -118,6 +118,15 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let path = Bundle.main.bundleURL.path
+        if path.contains("/AppTranslocation/") || path.hasPrefix("/Volumes/CoBun/") ||
+            (try? Bundle.main.bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true {
+            let alert = NSAlert()
+            alert.messageText = isChineseLanguage ? "请先将 CoBun 拖到「应用程序」再打开" : "Drag CoBun to Applications before opening it"
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         web.customUserAgent = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 CoBunDesktop/1"
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopUpdate")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopTerminal")
@@ -162,6 +171,8 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         prefs.target = self
         let update = appMenu.addItem(withTitle: zh ? "检查更新…" : "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         update.target = self
+        let cli = appMenu.addItem(withTitle: zh ? "安装命令行工具…" : "Install Command Line Tool…", action: #selector(installCLI), keyEquivalent: "")
+        cli.target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: zh ? "隐藏 CoBun" : "Hide CoBun", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: zh ? "隐藏其他" : "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -234,8 +245,39 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         windowMenu.addItem(withTitle: zh ? "缩放" : "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windowMenu
         NSApp.activate(ignoringOtherApps: true)
+        if CommandLine.arguments.contains("--update-rolled-back") {
+            let alert = NSAlert()
+            alert.messageText = zh ? "更新未完成，已重新打开 CoBun" : "The update did not finish. CoBun has reopened."
+            alert.beginSheetModal(for: window)
+        }
         updater.start()
         Task { await start() }
+    }
+
+    @objc private func installCLI() {
+        let files = FileManager.default
+        let zh = isChineseLanguage
+        let alert = NSAlert()
+        let directory = files.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
+        let link = directory.appendingPathComponent("cobun")
+        do {
+            guard let launcher = Bundle.main.url(forResource: "cobun", withExtension: nil),
+                  files.isExecutableFile(atPath: launcher.path) else { throw CocoaError(.fileNoSuchFile) }
+            if files.fileExists(atPath: "/usr/local/bin/cobun") {
+                alert.messageText = zh ? "已有 /usr/local/bin/cobun，已保留原命令" : "Kept your existing /usr/local/bin/cobun"
+            } else {
+                if link.resolvingSymlinksInPath() != launcher.resolvingSymlinksInPath() {
+                    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+                    try files.createSymbolicLink(at: link, withDestinationURL: launcher)
+                }
+                alert.messageText = zh ? "命令行工具已就绪" : "Command line tool ready"
+                alert.informativeText = zh ? "运行 ~/.local/bin/cobun，或将 ~/.local/bin 加入 PATH" : "Run ~/.local/bin/cobun or add ~/.local/bin to PATH"
+            }
+        } catch {
+            alert.messageText = zh ? "无法创建命令行入口，已有文件会保留" : "Cannot create the command line link. Existing files are preserved."
+            alert.informativeText = error.localizedDescription
+        }
+        alert.beginSheetModal(for: window)
     }
 
     private func prepareDesktopLogURL() -> (url: URL, handle: FileHandle?) {
@@ -531,6 +573,14 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             }
             updater.setAutomatic(enabled)
         case "update":
+            if updater.readyToRestart {
+                let alert = NSAlert()
+                alert.messageText = isChineseLanguage ? "重启并更新 CoBun？" : "Restart and update CoBun?"
+                alert.informativeText = isChineseLanguage ? "重启将中断正在运行的任务" : "Restarting interrupts running tasks."
+                alert.addButton(withTitle: isChineseLanguage ? "重启并更新" : "Restart and update")
+                alert.addButton(withTitle: isChineseLanguage ? "取消" : "Cancel")
+                guard alert.runModal() == .alertFirstButtonReturn else { break }
+            }
             updater.performAction()
         default:
             replyHandler(nil, "Unknown CoBun desktop update action.")
@@ -567,6 +617,25 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         if let alert = recoveryAlert {
             recoveryAlert = nil
             window.endSheet(alert.window, returnCode: .cancel)
+        }
+    }
+
+    private var needsHealthCheck = CommandLine.arguments.contains("--confirm-update")
+
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        guard needsHealthCheck, view === web, isWorkspaceURL(view.url) else { return }
+        needsHealthCheck = false
+        Task { @MainActor in
+            for _ in 0..<240 {
+                guard !shuttingDown else { return }
+                if service?.isRunning == true, isWorkspaceURL(web.url),
+                   (try? await web.evaluateJavaScript("document.getElementById('connectionState')?.classList.contains('is-connected') === true") as? Bool) == true {
+                    try? FileHandle.standardOutput.write(contentsOf: Data("ready".utf8))
+                    dup2(STDERR_FILENO, STDOUT_FILENO)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
     }
 

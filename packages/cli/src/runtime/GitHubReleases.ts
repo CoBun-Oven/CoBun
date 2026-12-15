@@ -52,6 +52,7 @@ export function findReleaseAsset(release: Release, desktopArch?: string): Releas
   if (!version) return;
   const names = desktopArch
     ? [
+      `CoBun-${version}-macOS-${desktopArch}.dmg`,
       `CoBun-${version}-macOS-${desktopArch}.pkg`,
       `CoBun-${version}-macOS-${desktopArch}-preview.pkg`,
     ]

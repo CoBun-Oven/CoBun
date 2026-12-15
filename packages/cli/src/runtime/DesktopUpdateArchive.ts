@@ -13,7 +13,7 @@ export async function cleanupStaleDesktopUpdateCache(
   for (const entry of await readdir(directory)) {
     if (entry.startsWith("download-") || (entry.endsWith(".pkg") && entry !== "CoBun.pkg")) {
       await rm(join(directory, entry), { recursive: true, force: true });
-    } else if (options.removeInstaller && entry === "CoBun.pkg") {
+    } else if (options.removeInstaller && ["CoBun.pkg", "CoBun.dmg"].includes(entry)) {
       await rm(join(directory, entry), { force: true });
     }
   }
@@ -28,7 +28,8 @@ export async function stageDesktopArchive(
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if (!(await lstat(directory)).isDirectory()) throw new Error("Invalid CoBun update cache.");
   await cleanupStaleDesktopUpdateCache(directory);
-  const destination = join(directory, "CoBun.pkg");
+  const name = asset.name.endsWith(".dmg") ? "CoBun.dmg" : "CoBun.pkg";
+  const destination = join(directory, name);
   const cached = lstatSync(destination, { throwIfNoEntry: false });
   if (
     cached?.isFile() && cached.size === asset.size
@@ -40,7 +41,7 @@ export async function stageDesktopArchive(
   const bytes = await download();
   const temporary = await mkdtemp(join(directory, "download-"));
   try {
-    const archive = join(temporary, "CoBun.pkg");
+    const archive = join(temporary, name);
     await writeFile(archive, bytes, { mode: 0o600 });
     await rename(archive, destination);
     return destination;

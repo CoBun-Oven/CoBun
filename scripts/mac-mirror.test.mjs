@@ -60,3 +60,14 @@ test("limits credentialed confirmation to the intended CNB release", () => {
   assert.throws(() => uploadTargets({ ...data, upload_url: "https://notcnb.cool/file" }, "42"));
   assert.throws(() => uploadTargets({ ...data, verify_url: "https://example.org/token" }, "42"));
 });
+
+test("mirrors signed Mac disk images and checksums for both architectures", () => {
+  const release = item("1.2.0");
+  release.assets = ["arm64", "x64"].flatMap(arch => {
+    const name = `CoBun-1.2.0-macOS-${arch}.dmg`;
+    return [name, name + ".sha256"].map(name => ({ ...release.assets[0], name }));
+  });
+  const [entry] = selectReleases(release, []).items;
+  assert.deepEqual(entry.release.assets, [release.assets[0], release.assets[2]]);
+  assert.deepEqual(entry.checksums, [release.assets[1], release.assets[3]]);
+});

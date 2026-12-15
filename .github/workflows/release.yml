@@ -152,7 +152,7 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Restore the signed CLI archive
+      - name: Restore the verified CLI archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -172,41 +172,34 @@ jobs:
           test "$RELEASE_TAG" = "cobun-v$version"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?$ ]]
           test "$(uname -m)" = "${{ matrix.cpu }}"
+          python3 -m venv "$RUNNER_TEMP/dmg"
+          source "$RUNNER_TEMP/dmg/bin/activate"
+          python -m pip install --require-hashes -r scripts/testing/dmg-requirements.txt
           node scripts/build-cobun-installer.mjs "output/cli-release/cobun-oven-cobun-$version.tgz"
-          # The shipped 1.0.0 downloader rejects any archive larger than 64 MiB.
-          pkg="output/desktop/CoBun-$version-macOS-${{ matrix.arch }}.pkg"
-          test "$(stat -f %z "$pkg")" -le 67108864
-          (cd output/desktop && shasum -a 256 *.pkg > "${pkg##*/}.sha256")
-      - name: Validate a clean installation and reinstall
+          image="output/desktop/CoBun-$version-macOS-${{ matrix.arch }}.dmg"
+          test "$(stat -f %z "$image")" -le 67108864
+          (cd output/desktop && shasum -a 256 *.dmg > "${image##*/}.sha256")
+          echo "COBUN_TEST_DMG=$PWD/$image" >> "$GITHUB_ENV"
+          echo "COBUN_TEST_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Test image integrity, failure rollback and clean installation
         run: |
+          cargo test --locked --release --manifest-path native/mac-updater/Cargo.toml verified_image_and_rollback -- --ignored --nocapture
           test ! -e /Applications/CoBun.app
           test ! -e /usr/local/bin/cobun
-          for attempt in 1 2; do
-            sudo installer -pkg output/desktop/*.pkg -target /
-            bash scripts/testing/installed-mac.sh "${RELEASE_TAG#cobun-v}"
-            if [ "$attempt" = 1 ]; then
-              for key in CFBundleVersion CFBundleShortVersionString; do
-                sudo /usr/libexec/PlistBuddy -c "Set :$key 5.0.1" /Applications/CoBun.app/Contents/Info.plist
-              done
-            fi
-          done
-      - name: Exercise Swift, bundled CLI and installed updater against the public signed feed
+          bash scripts/testing/install-mac-image.sh "$COBUN_TEST_DMG" /Applications
+          bash scripts/testing/installed-mac.sh "$COBUN_TEST_VERSION"
+          test ! -e /usr/local/bin/cobun
+      - name: Exercise restart and workspace health check with a disposable signing key
+        if: ${{ !contains(inputs.tag, '-preview.') }}
+        run: bash scripts/testing/mac-update-handoff.sh "$COBUN_TEST_DMG" "$COBUN_TEST_VERSION"
+      - name: Check the live signed feed using the unmodified bundled CLI
         run: |
-          probe="$RUNNER_TEMP/UpdaterProbe.app/Contents"
-          mkdir -p "$probe/MacOS"
-          cp /Applications/CoBun.app/Contents/MacOS/cobun-updater "$probe/MacOS/"
-          cp /Applications/CoBun.app/Contents/Info.plist "$probe/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CoBunSemanticVersion 0.9.0' "$probe/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.cobun-oven.updater-probe' "$probe/Info.plist"
-          swiftc -target ${{ matrix.cpu }}-apple-macos14.0 native/cobun-desktop/DesktopUpdater.swift \
-            native/cobun-desktop/tests/DesktopUpdaterTests.swift -o "$probe/MacOS/CoBun"
-          "$probe/MacOS/CoBun"
-          /usr/local/bin/cobun update --check --json
-          /usr/local/bin/cobun update --check --channel stable --json
+          /Applications/CoBun.app/Contents/Resources/cobun update --check --json
+          /Applications/CoBun.app/Contents/Resources/cobun update --check --channel stable --json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cobun-macos-installer-${{ matrix.arch }}
-          path: output/desktop/*.pkg*
+          path: output/desktop/*.dmg*
           if-no-files-found: error
           retention-days: 7
 
@@ -235,7 +228,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name cobun-macos-installer-${{ matrix.arch }} --dir candidate
-          (cd candidate && shasum -a 256 -c *.pkg.sha256)
+          (cd candidate && shasum -a 256 -c *.dmg.sha256)
           gh release download cobun-v1.0.0 --pattern 'CoBun-1.0.0-macOS-${{ matrix.arch }}-preview.pkg' -O baseline.pkg
           echo "${{ matrix.baseline }}  baseline.pkg" | shasum -a 256 -c -
       - name: Install 1.0.0 and upgrade in place
@@ -246,9 +239,10 @@ jobs:
           test "$(/usr/local/bin/cobun --version)" = 1.0.0
           mkdir -p "$HOME/.cobun/chats"
           echo "preserve-$GITHUB_RUN_ID" > "$HOME/.cobun/chats/upgrade-marker"
-          bash scripts/testing/mac-installer-recovery.sh candidate/*.pkg
           sudo touch /Applications/CoBun.app/Contents/Resources/old-version-marker
-          sudo installer -pkg candidate/*.pkg -target /
+          sudo mv /Applications/CoBun.app "$RUNNER_TEMP/old.app"
+          bash scripts/testing/install-mac-image.sh candidate/*.dmg /Applications
+          test "$(/usr/local/bin/cobun --version)" = "${RELEASE_TAG#cobun-v}"
           test ! -e /Applications/CoBun.app/Contents/Resources/old-version-marker
           test "$(cat "$HOME/.cobun/chats/upgrade-marker")" = "preserve-$GITHUB_RUN_ID"
           bash scripts/testing/installed-mac.sh "${RELEASE_TAG#cobun-v}"
@@ -340,6 +334,8 @@ jobs:
           --package packages/cli/package.json
           --output cobun-cli-${{ env.RELEASE_TAG }}.cdx.json
       - name: Sign the verified GitHub release tarball
+        # Mac-only branch rehearsals must not publish a provenance statement.
+        if: ${{ !(inputs.skip_windows && inputs.source_ref != '' && startsWith(github.ref, 'refs/heads/codex/')) }}
         shell: bash
         env:
           NPM_TARBALL: ${{ steps.pack.outputs.filename }}

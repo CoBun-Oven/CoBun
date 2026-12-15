@@ -109,17 +109,11 @@ export function renderWebUiSettings(
           }</span></button>`,
         ) + row(
           automaticUpdates,
-          windowsUpdate
-            ? t(
-              "Download in the background. Install and restart when ready",
-              "在后台下载，点击安装后自动重启 CoBun",
-              "在背景下載，點擊安裝後自動重新啟動 CoBun",
-            )
-            : t(
-              "Download in the background. Install when you choose, then reopen CoBun",
-              "在后台静默下载安装包。由你决定何时安装，装完后重新打开 CoBun",
-              "在背景靜默下載安裝套件。由你決定何時安裝，安裝後重新開啟 CoBun",
-            ),
+          t(
+            "Download in the background. Install and restart when ready",
+            "在后台下载，点击安装后自动重启 CoBun",
+            "在背景下載，點擊安裝後自動重新啟動 CoBun",
+          ),
           toggle("settingsAutomaticUpdates", automaticUpdates),
         ),
       )

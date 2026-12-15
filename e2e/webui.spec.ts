@@ -2658,6 +2658,7 @@ test.describe("desktop window", () => {
     await expect(page.locator("#desktopUpdateStatus")).toContainText("4.0.2");
     await expect(page.locator("#desktopUpdateSub")).not.toHaveText(/[。.]$/);
     await expect(action).toBeEnabled();
+    await expect(action).toContainText("Restart and update");
     await expect(page.locator("body")).not.toHaveAttribute("data-installer-opened", "true");
 
     await page.reload();

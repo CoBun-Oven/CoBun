@@ -35,7 +35,9 @@ Both installers include CoBun.app, the command-line tools and Node.js. Open **Ab
 | Apple silicon (M series) | [Download .pkg](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-arm64.pkg) | [苹果芯片](https://cnb.cool/CoBun-Oven/CoBun/-/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-arm64.pkg) |
 | Intel                    | [Download .pkg](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-x64.pkg)   | [英特尔芯片](https://cnb.cool/CoBun-Oven/CoBun/-/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-x64.pkg) |
 
-**Already on 1.0.0?** Choose **CoBun → Check for Updates…** and confirm installation. That version checks GitHub directly. If GitHub is unreachable, quit CoBun and install the matching package from CNB. Keep your profile and project folders in place.
+**Moving from PKG to DMG** · The links above are for the published 1.1.1 PKG. When the first DMG is released, quit CoBun, open the disk image, drag **CoBun** to **Applications**, and choose **Replace** once. Leave your profile, projects and existing CLI in place. Older clients cannot install the DMG automatically.
+
+**After migration** · Choose **CoBun → Check for Updates…** and **Restart and update** when your tasks have finished. For a fresh DMG installation, **CoBun → Install Command Line Tool…** optionally adds `~/.local/bin/cobun`. [Mac installation and recovery](docs/MAC_INSTALL.md)
 
 These installers lack Apple notarization. macOS may block installation. Check the download against the SHA-256 hashes on the [release page](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v1.1.1).
 

@@ -40,6 +40,7 @@ export function selectReleases(latest, recent) {
     if (item !== stable && !item.prerelease) continue;
     const version = tag.slice("cobun-v".length);
     const names = ["arm64", "x64"].flatMap(arch => [
+      `CoBun-${version}-macOS-${arch}.dmg`,
       `CoBun-${version}-macOS-${arch}.pkg`,
       `CoBun-${version}-macOS-${arch}-preview.pkg`,
     ]);
