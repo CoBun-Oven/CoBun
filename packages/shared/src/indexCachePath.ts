@@ -6,6 +6,9 @@ import { HIDDEN_CHILD_PROCESS_OPTIONS } from "./childProcess.js";
 import { resolveSafePath } from "./paths.js";
 import { readBoundedRegularFile } from "./privateStorage.js";
 
+/** One file ceiling for configuration, publication and all persisted index readers. */
+export const MAX_INDEXED_FILES = 100_000;
+
 export interface IndexWorkspaceScope {
   root: string;
   checkout: string;

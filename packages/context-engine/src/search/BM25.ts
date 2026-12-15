@@ -1,5 +1,5 @@
 import { setImmediate as yieldToIO } from "node:timers/promises";
-import { dataPath, identifierWords } from "@cobun-oven/shared";
+import { dataPath, identifierWords, hanPairs } from "@cobun-oven/shared";
 import { existsSync } from "fs";
 import { saveRetrievalCache, clearRetrievalCache } from "./RetrievalCacheFile.js";
 import { z } from "zod";
@@ -70,7 +70,18 @@ const KEYWORDS = new Set([
 ]);
 
 export function tokenize(text: string): string[] {
-  return identifierWords(text).filter(word => !KEYWORDS.has(word));
+  const words = identifierWords(text).filter(word => !KEYWORDS.has(word));
+  if (!/\p{Script=Han}/u.test(text)) return words;
+  // Keep exact terms as well as partial matching. Bound expansion per chunk and query.
+  const seen = new Set(words);
+  const limit = words.length + 512;
+  for (const pair of hanPairs(text)) {
+    if (seen.has(pair)) continue;
+    words.push(pair);
+    seen.add(pair);
+    if (words.length === limit) break;
+  }
+  return words;
 }
 
 const IndexDocSchema = z.object({

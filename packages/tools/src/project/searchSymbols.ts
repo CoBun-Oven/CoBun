@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { existsSync } from "fs";
 import {
+  MAX_INDEXED_FILES,
   pinPublishedSymbols,
   readBoundedRegularFileAsync,
   resolveSafePath,
@@ -23,7 +24,7 @@ const IndexedFileSchema = z.object({
 export const SymbolIndexSchema = z.object({
   files: z
     .record(z.string(), IndexedFileSchema)
-    .refine((files) => Object.keys(files).length <= 10_000, {
+    .refine((files) => Object.keys(files).length <= MAX_INDEXED_FILES, {
       message: "Symbol index contains too many files.",
     }),
   indexedAt: z.string().min(1),

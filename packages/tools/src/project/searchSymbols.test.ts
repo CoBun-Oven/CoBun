@@ -6,7 +6,7 @@ import {
   afterEach,
 } from "../../../../scripts/testing/support.mjs";
 import { execFileSync } from "node:child_process";
-import { indexCacheRoot } from "@cobun-oven/shared";
+import { MAX_INDEXED_FILES, indexCacheRoot } from "@cobun-oven/shared";
 import { writeFileSync, rmSync, mkdirSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -216,7 +216,7 @@ describe("SearchSymbolsTool tests", () => {
 
   it("rejects symbol indexes with an excessive number of files", () => {
     const files = Object.fromEntries(
-      Array.from({ length: 10_001 }, (_, index) => [
+      Array.from({ length: MAX_INDEXED_FILES + 1 }, (_, index) => [
         `src/file-${index}.ts`,
         { mtime: index, symbols: [] },
       ]),

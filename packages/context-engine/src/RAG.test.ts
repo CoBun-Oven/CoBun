@@ -35,6 +35,24 @@ describe("RAG Core Engine Tests", () => {
       expect(tokens).not.toContain("const"); // Keyword removed
     });
 
+    it("finds partial Chinese phrases with bounded postings and no cross-punctuation matches", async () => {
+      const store = new BM25Store(createStoreWorkspace("han"));
+      await store.addDocuments(
+        ["核对退款金额并生成收据", "生成发票", "发送退款提醒"].map((text, index) => ({
+          id: String(index),
+          text,
+          metadata: { filePath: index + ".ts", startLine: 1, endLine: 1 },
+        })),
+      );
+      expect((await store.search("订单退款金额怎么算", 2)).map(hit => hit.id)).toEqual(["0", "2"]);
+      expect(tokenize("生成，收据")).not.toContain("成收");
+      expect(tokenize("𠮷野家")).toContain("𠮷野");
+      const long = Array.from({ length: 3000 }, (_, i) => String.fromCodePoint(0x4e00 + i)).join(
+        "",
+      );
+      expect(tokenize(long).length).toBeLessThanOrEqual(513);
+    });
+
     it("should store and retrieve BM25 records correctly", async () => {
       const store = new BM25Store(createStoreWorkspace("bm25"));
       await store.clear();

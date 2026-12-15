@@ -1,13 +1,13 @@
 import { promises as fs } from "node:fs";
 import { isAbsolute } from "node:path";
-import { resolveSafePath } from "@cobun-oven/shared";
+import { MAX_INDEXED_FILES, resolveSafePath } from "@cobun-oven/shared";
 import { z } from "zod";
 import { assertWritableIndexFile, getCoBunCachePath } from "../cachePaths.js";
 import { RepoMapIndexSchema } from "./RepoMapIndex.js";
 
 export const SYMBOL_INDEX_MAX_BYTES = 256 * 1024 * 1024;
-// Rebuild older chunks before embedding or retrieving potentially unredacted content.
-export const SYMBOL_INDEX_VERSION = 3;
+// Version 4 reindexes lexical postings with bounded Chinese partial matches.
+export const SYMBOL_INDEX_VERSION = 4;
 
 export const SymbolEntrySchema = z.object({
   name: z.string().min(1).max(4096),
@@ -42,7 +42,7 @@ export const SymbolIndexSchema = z.object({
   version: z.number().int().positive().prefault(1),
   files: z
     .record(z.string(), FileIndexSchema)
-    .refine((files) => Object.keys(files).length <= 10_000, {
+    .refine((files) => Object.keys(files).length <= MAX_INDEXED_FILES, {
       message: "Symbol index contains too many files.",
     }),
   indexedAt: z.string(),

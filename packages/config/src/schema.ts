@@ -1,3 +1,4 @@
+import { MAX_INDEXED_FILES } from "@cobun-oven/shared";
 import { z } from "zod";
 import { CoBunLanguageSchema } from "./language.js";
 import { AgentProfileSettingsSchema } from "./AgentProfiles.js";
@@ -450,7 +451,7 @@ export const ConfigSchema = z.object({
     .prefault({}),
   context: z
     .object({
-      maxFilesToIndex: z.number().int().min(1).max(100_000).prefault(5000),
+      maxFilesToIndex: z.number().int().min(1).max(MAX_INDEXED_FILES).prefault(5000),
       maxFileSizeKb: z.number().int().min(1).max(102_400).prefault(512),
       autoCodebaseRetrieval: z.boolean().prefault(true),
       ignore: z

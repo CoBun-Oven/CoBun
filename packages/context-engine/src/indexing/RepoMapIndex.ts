@@ -1,6 +1,10 @@
 import { promises as fs } from "node:fs";
 import { posix } from "node:path";
-import { readBoundedRegularFileAsync, resolveSafePath } from "@cobun-oven/shared";
+import {
+  MAX_INDEXED_FILES,
+  readBoundedRegularFileAsync,
+  resolveSafePath,
+} from "@cobun-oven/shared";
 import { z } from "zod";
 import { rankProjectFiles } from "./ImportGraph.js";
 
@@ -19,7 +23,7 @@ export const RepoMapIndexSchema = z.object({
   manifests: z.record(PathSchema, ManifestStampSchema).refine(
     manifests => Object.keys(manifests).length <= MAX_REPO_MAP_ENTRIES,
   ),
-  order: z.array(PathSchema).max(MAX_REPO_MAP_ENTRIES),
+  order: z.array(PathSchema).max(MAX_INDEXED_FILES),
 });
 
 type RepoMapIndex = z.infer<typeof RepoMapIndexSchema>;
