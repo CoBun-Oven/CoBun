@@ -190,7 +190,7 @@ fn live_cutover() -> Result<()> {
             calls: Mutex::default(),
         };
         let path = stage(&cache, &service, &p, now)?;
-        assert!(matches(&fs::read(path)?, &p));
+        assert!(verified(File::open(path)?, &p)?);
         let calls = service.calls.lock().unwrap();
         assert_eq!(calls[0], (first, 0));
         assert!(calls.contains(&(first.other(), split)), "{calls:?}");
@@ -201,5 +201,57 @@ fn live_cutover() -> Result<()> {
             p.hash
         );
     }
+    Ok(())
+}
+
+#[test]
+fn weights_latency_and_recent_history_and_avoids_flapping() {
+    let rate = |ms, prev| {
+        estimate(
+            BLOCK * 20,
+            Duration::from_millis(ms),
+            Duration::from_millis(100),
+            prev,
+            900_000_000,
+        )
+    };
+    let base = rate(10, Speed::default());
+    assert!(base > rate(200, Speed::default()));
+    assert_eq!(base, rate(10, Speed { at: 1, bps: 500.0 }));
+    assert!(
+        base > rate(
+            10,
+            Speed {
+                at: 899_000_000,
+                bps: 500.0
+            }
+        )
+    );
+    let mut route = Route {
+        site: Site::Cnb,
+        alternate_bps: base,
+        slow_blocks: 0,
+    };
+    route.observe(100_000.);
+    route.observe(800_000.);
+    route.observe(120_000.);
+    assert_eq!(route.site, Site::Cnb);
+    route.observe(140_000.);
+    assert_eq!(route.site, Site::Github);
+    for _ in 0..10 {
+        route.observe(10_000.);
+    }
+    assert_eq!(route.site, Site::Github);
+}
+
+#[test]
+fn retires_only_matching_packages() -> Result<()> {
+    let d = tempdir()?;
+    let cache = Cache::acquire(d.path().into())?;
+    cache.save("CoBun.pkg", b"new")?;
+    retire(&cache, &package(b"old"));
+    assert_eq!(cache.read("CoBun.pkg", 10)?, b"new");
+    retire(&cache, &package(b"new"));
+    assert!(!d.path().join("CoBun.pkg").exists());
     Ok(())
 }

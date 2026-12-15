@@ -42,7 +42,14 @@ seconds to drain workers on quit. If the workspace renderer exits while the serv
 is healthy, the host reloads the validated entry on the same port twice at most
 within a minute before requesting a user decision. It never repeats a form submission.
 
-The Mac updater reads the bundled CLI's semantic version. A preview follows newer
+The Mac shell reads the semantic version from its bundle. Swift and the packaged
+terminal command invoke the sibling Rust helper in `native/mac-updater` for
+stable and preview updates. Only the helper writes the desktop download cache.
+It accepts no remote URLs, compares signed catalogs, locks the cache, measures
+each mirror and resumes by signed content digest. The shell rechecks the digest
+before handing off to macOS Installer. Its package scripts snapshot the app and
+launcher under a root-only directory and validate both before committing.
+No user data or update credentials enter that transaction. A preview follows newer
 previews of its own version and graduates to a stable release at or above that version.
 Stable installations skip previews. Checking and staging apply the same channel policy.
 

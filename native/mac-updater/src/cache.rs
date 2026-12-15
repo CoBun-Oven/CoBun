@@ -61,8 +61,11 @@ impl Cache {
         let file = open(&path, true)?;
         Ok((path, file))
     }
+    pub fn reader(&self, name: &str) -> Result<File> {
+        open(&self.root.join(name), false)
+    }
     pub fn read(&self, name: &str, max: u64) -> Result<Vec<u8>> {
-        let file = open(&self.root.join(name), false)?;
+        let file = self.reader(name)?;
         let mut data = Vec::new();
         file.take(max + 1).read_to_end(&mut data)?;
         ensure!(data.len() as u64 <= max);

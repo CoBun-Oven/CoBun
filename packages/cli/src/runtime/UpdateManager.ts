@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { promisify } from "node:util";
 import { z } from "zod";
 import { tryAcquireLocalWriterLock } from "@cobun-oven/session";
 import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
@@ -99,7 +100,46 @@ export class UpdateManager {
     currentVersion: string,
     channel: UpdateChannel = defaultUpdateChannel(currentVersion),
   ): Promise<UpdateCheck> {
+    if (packagedMac(this.platform) && channel !== "beta") {
+      return (await this.nativeUpdate("check", currentVersion, channel)).check;
+    }
     return (await this.resolveUpdate(currentVersion, channel)).check;
+  }
+
+  /** The installed terminal entry point shares the app's trust policy, cache and writer lock. */
+  private async nativeUpdate(
+    action: "check" | "stage",
+    version: string,
+    channel: UpdateChannel,
+    directory = join(homedir(), "Library", "Caches", "CoBunDesktopUpdates"),
+  ): Promise<{ check: UpdateCheck; installerPath?: string }> {
+    const current = SemanticVersionSchema.parse(version);
+    if (channel !== "stable" && (channel !== "preview" || !previewVersion.test(current))) {
+      throw new Error("Use a stable or matching preview channel for Mac updates.");
+    }
+    const args = [action, current, directory];
+    if (channel === "stable") args.push("--stable");
+    const { stdout } = await promisify(execFile)(
+      join(dirname(process.execPath), "cobun-updater"),
+      args,
+      {
+        env: { PATH: "/usr/bin:/bin", HOME: homedir() },
+        maxBuffer: 16 * 1024,
+        timeout: action === "check" ? 20_000 : 680_000,
+      },
+    );
+    const { check, installerPath } = z.strictObject({
+      schemaVersion: z.literal(1),
+      check: UpdateCheckSchema.extend({
+        currentVersion: z.literal(current),
+        installation: z.literal("desktop"),
+        downloadSha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+      installerPath: z.literal(join(directory, "CoBun.pkg")).nullable(),
+    }).parse(JSON.parse(stdout));
+    if (Boolean(installerPath) !== (action === "stage" && check.updateAvailable))
+      throw new Error("Inconsistent Mac update result.");
+    return installerPath ? { check, installerPath } : { check };
   }
 
   private async resolveUpdate(
@@ -171,6 +211,8 @@ export class UpdateManager {
     channel: UpdateChannel = defaultUpdateChannel(currentVersion),
   ): Promise<{ check: UpdateCheck; installerPath?: string }> {
     if (!this.desktopArch) throw new Error("Open CoBun Desktop to download a macOS update.");
+    if (packagedMac(this.platform))
+      return this.nativeUpdate("stage", currentVersion, channel, cacheDirectory);
     const { check, asset, preferCNB } = await this.resolveUpdate(currentVersion, channel);
     if (!check.updateAvailable || !asset) {
       await cleanupStaleDesktopUpdateCache(cacheDirectory, { removeInstaller: true });
@@ -336,13 +378,17 @@ export class UpdateManager {
   }
 }
 
-function desktopArchitecture(platform: NodeJS.Platform): "arm64" | "x64" | undefined {
-  if (platform !== "darwin" || (process.arch !== "arm64" && process.arch !== "x64")) return;
+function packagedMac(platform: NodeJS.Platform): boolean {
+  if (platform !== "darwin") return false;
   const macOS = dirname(process.execPath);
   const contents = dirname(macOS);
-  const packaged = basename(macOS) === "MacOS" && basename(contents) === "Contents"
+  return basename(macOS) === "MacOS" && basename(contents) === "Contents"
     && basename(dirname(contents)) === "CoBun.app";
-  if (packaged || process.env.COBUN_DESKTOP_RUNTIME === "1") return process.arch;
+}
+
+function desktopArchitecture(platform: NodeJS.Platform): "arm64" | "x64" | undefined {
+  if (platform !== "darwin" || (process.arch !== "arm64" && process.arch !== "x64")) return;
+  if (packagedMac(platform) || process.env.COBUN_DESKTOP_RUNTIME === "1") return process.arch;
 }
 
 function readPackageVersion(directory: string): string {

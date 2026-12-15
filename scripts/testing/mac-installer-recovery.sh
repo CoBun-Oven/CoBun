@@ -27,11 +27,20 @@ pkgutil --expand "$1" "$fixture/expanded"
 scripts="$fixture/expanded/Scripts"
 test -x "$scripts/postinstall"
 printf '%064d  Applications/CoBun.app/Contents/MacOS/CoBun\n' 0 > "$scripts/manifest.sha256"
+# PackageKit does not reliably forward script stderr to installer -dumplog.
+# Record completion in this disposable fixture only, immediately after the restore.
+marker=/private/var/db/com.cobun-oven.desktop.test-restored
+sudo test ! -e "$marker"
+sed -i '' "s|^    restore_previous$|    restore_previous; /usr/bin/touch $marker|" "$scripts/postinstall"
+chmod +x "$scripts/postinstall"
+grep -Fq "$marker" "$scripts/postinstall"
 pkgutil --flatten "$fixture/expanded" "$fixture/broken.pkg"
 if sudo installer -pkg "$fixture/broken.pkg" -target / -dumplog > "$fixture/log" 2>&1; then
     echo "Installer unexpectedly accepted a corrupted manifest" >&2
     exit 1
 fi
-grep -F 'CoBun validation failed' "$fixture/log" || { tail -50 "$fixture/log"; exit 1; }
+sudo test -f "$marker" || { tail -50 "$fixture/log"; exit 1; }
+sudo rm "$marker"
+echo "Postinstall rejected the modified manifest and completed recovery"
 sudo test ! -e "$state"
 assert_restored
