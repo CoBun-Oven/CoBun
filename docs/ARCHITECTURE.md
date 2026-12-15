@@ -55,6 +55,14 @@ No user data or update credentials enter that transaction. A preview follows new
 previews of its own version and graduates to a stable release at or above that version.
 Stable installations skip previews. Checking and staging apply the same channel policy.
 
+Windows and CLI updates normally read GitHub release metadata. A network outage or
+rate limit enables a second signed catalog on GitHub and CNB. Its signature covers
+a distinct format identifier, issue time, stable tag, current Setup assets and up
+to sixteen stable CLI versions for recovery. A missing tag, invalid checksum or
+untrusted asset redirect stops the update. On transport failure Windows can fetch
+the same Setup from CNB and the CLI can fetch the corresponding npm tarball.
+Both paths check the original size and SHA-256 before installation.
+
 File reads share coverage only at the same content digest. Out-of-order reads
 report the first missing line range. Redacted or clipped pages cannot authorize
 a whole-file replacement. Repeated evidence is condensed only in the model prompt.

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ReleaseAsset } from "./GitHubReleases.js";
+import type { ReleaseAsset } from "./ReleaseMetadata.js";
 
 const githubHosts = new Set([
   "github.com",
@@ -8,6 +8,35 @@ const githubHosts = new Set([
 ]);
 
 const cnbHosts = new Set(["cnb.cool", "asset.cnb.cool"]);
+
+const npmHosts = new Set(["registry.npmjs.org"]);
+
+/** Distinguish an unreachable origin from a missing, revoked or invalid release. */
+export class ReleaseUnavailable extends Error {}
+
+/** Only transport failures and temporary service limits permit a mirror lookup. */
+export async function requestRelease(
+  request: typeof fetch,
+  url: string | URL,
+  init: RequestInit,
+  source = "GitHub",
+): Promise<Response> {
+  let response: Response;
+  try {
+    response = await request(url, init);
+  } catch (cause) {
+    throw new ReleaseUnavailable("Could not connect to the CoBun " + source + " release.", {
+      cause,
+    });
+  }
+  if ([403, 408, 429].includes(response.status) || response.status >= 500) {
+    await response.body?.cancel();
+    throw new ReleaseUnavailable(
+      "Could not read the CoBun " + source + " release (HTTP " + response.status + ").",
+    );
+  }
+  return response;
+}
 
 /** Check both the published size and SHA-256 before reusing or staging bytes. */
 export function matchesReleaseAsset(bytes: Buffer, asset: ReleaseAsset): boolean {
@@ -31,7 +60,9 @@ export async function readBody(
   let size = 0;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch((cause: unknown) => {
+        throw new ReleaseUnavailable("Interrupted CoBun " + source + " download.", { cause });
+      });
       if (done) return Buffer.concat(chunks, size);
       progress?.();
       size += value.length;
@@ -51,11 +82,13 @@ export async function downloadReleaseAsset(
   request: typeof fetch,
   asset: ReleaseAsset,
   timeoutMs: number,
-  source: "GitHub" | "CNB" = "GitHub",
+  source: "GitHub" | "CNB" | "npm" = "GitHub",
   idleMs?: number,
 ): Promise<Buffer> {
-  if (asset.size > 64 * 1024 * 1024) throw new Error("The CoBun release archive is too large.");
-  const hosts = source === "GitHub" ? githubHosts : cnbHosts;
+  const maximumMiB = asset.name.endsWith("-Setup.exe") ? 256 : 64;
+  if (asset.size > maximumMiB * 1024 * 1024)
+    throw new Error("The CoBun release archive is too large.");
+  const hosts = { GitHub: githubHosts, CNB: cnbHosts, npm: npmHosts }[source];
   let url = new URL(asset.url);
   const controller = new AbortController();
   const signal = AbortSignal.any([
@@ -68,7 +101,7 @@ export async function downloadReleaseAsset(
       if (url.protocol !== "https:" || !hosts.has(url.host) || url.username || url.password) {
         throw new Error("CoBun download redirected to an unexpected host.");
       }
-      const response = await request(url, { redirect: "manual", signal });
+      const response = await requestRelease(request, url, { redirect: "manual", signal }, source);
       timer?.refresh();
       const location = response.headers.get("location");
       if (response.status >= 300 && response.status < 400 && location) {

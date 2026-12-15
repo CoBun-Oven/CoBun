@@ -87,15 +87,50 @@ export function selectReleases(latest, recent) {
   return { stable: stable.tag_name, items: [...releases.values()] };
 }
 
-/** Never issue a feed signed with a key that the app does not recognize. */
+/** Stable CLI archives include rollback versions. Only current Setup installers may activate. */
+export function stableCatalog(latest, recent) {
+  const stable = releaseSchema.parse(latest);
+  const items = [];
+  for (const item of [stable, ...z.array(releaseSchema).parse(recent)]) {
+    const match = releaseTag.exec(item.tag_name);
+    if (!match || match[2] || item.draft || item.prerelease) continue;
+    if (items.some(entry => entry.release.tag_name === item.tag_name)) continue;
+    const version = match[1];
+    const archives = item.assets.filter(asset =>
+      asset.name === "cobun-oven-cobun-" + version + ".tgz"
+    );
+    if (!archives.length && item !== stable) continue;
+    if (archives.length !== 1) throw Error("Missing or ambiguous stable CLI archive");
+    const assets = [assetSchema.parse(archives[0])];
+    if (item === stable) {
+      assets.push(
+        ...desktopPairs(version, item.assets).filter(asset => asset.name.endsWith("-Setup.exe")),
+      );
+    }
+    items.push({ release: { ...item, assets } });
+    if (items.length === 16) break;
+  }
+  if (items[0]?.release.tag_name !== stable.tag_name) throw Error("Missing stable CLI release");
+  return { stable: stable.tag_name, items };
+}
+
 export function signedFeed(catalog, key, expected = publicKey) {
+  return signCatalog("CoBun/mac/v1", catalog, key, expected);
+}
+
+/** Bind the domain to the signature so clients cannot confuse the two origins of trust. */
+export function signedStableFeed(catalog, key, expected = publicKey) {
+  return signCatalog("CoBun/releases/v1", catalog, key, expected);
+}
+
+function signCatalog(format, catalog, key, expected) {
   if (
     createPublicKey(key).export({ type: "spki", format: "der" }).toString("base64") !== expected
   ) {
     throw new Error("Signing key does not match the Mac updater");
   }
   const payload = JSON.stringify({
-    format: "CoBun/mac/v1",
+    format,
     issued: Date.now(),
     stable: catalog.stable,
     releases: catalog.items.map(item => item.release),
@@ -265,7 +300,7 @@ function git(args, remote = "", input = "") {
 }
 
 // Data-only branches. No checkout, forced updates or edits to the source tree.
-function publishFeed(remote, branch, feed) {
+function publishFeed(remote, branch, feed, releases) {
   const url = remote + ".git";
   const ref = "refs/heads/" + branch;
   const parent = git(["ls-remote", url, ref], remote).split("\t")[0];
@@ -273,13 +308,13 @@ function publishFeed(remote, branch, feed) {
     if (!feed) return;
     git(["fetch", "--no-tags", url, ref], remote);
     const paths = git(["ls-tree", "--name-only", parent]).split("\n");
-    if (paths.some(path => !["README.md", "mac.json"].includes(path)))
+    if (paths.some(path => !["README.md", "mac.json", "releases.json"].includes(path)))
       throw new Error("Unexpected data branch contents");
   }
   const files = {
     "README.md": "# CoBun · Desktop\n\n[国内下载](" + cnb + "/-/releases) · [GitHub](" + github
       + "/releases)\n",
-    ...(feed ? { "mac.json": feed } : {}),
+    ...(feed ? { "mac.json": feed, "releases.json": releases } : {}),
   };
   const entries = Object.entries(files).map(([name, bytes]) =>
     "100644 blob " + git(["hash-object", "-w", "--stdin"], "", bytes) + "\t" + name + "\n"
@@ -297,9 +332,9 @@ function publishFeed(remote, branch, feed) {
 
 async function main() {
   const key = createPrivateKey(process.env.MAC_UPDATE_SIGNING_KEY);
-  const catalog = selectReleases(
-    ...await Promise.all([fromGitHub("/latest"), fromGitHub("?per_page=100")]),
-  );
+  const [latest, recent] = await Promise.all([fromGitHub("/latest"), fromGitHub("?per_page=100")]);
+  const catalog = selectReleases(latest, recent);
+  const releases = signedStableFeed(stableCatalog(latest, recent), key);
   // Validate the signing identity before any remote writes. Leave space for the envelope.
   let remaining = 256 * 1024 - Buffer.byteLength(signedFeed(catalog, key));
   const images = catalog.items.filter(item => item.release.assets.length > 0);
@@ -318,8 +353,8 @@ async function main() {
     }
   }
   const feed = signedFeed(catalog, key);
-  publishFeed(cnb, "main", feed);
-  publishFeed(github, "mac-updates", feed);
+  publishFeed(cnb, "main", feed, releases);
+  publishFeed(github, "mac-updates", feed, releases);
 }
 
 if (import.meta.main) {

@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { test } from "node:test";
-import { selectReleases, signedFeed, uploadTargets } from "./mac-mirror.mjs";
+import {
+  selectReleases,
+  signedFeed,
+  signedStableFeed,
+  stableCatalog,
+  uploadTargets,
+} from "./mac-mirror.mjs";
 
 function item(version, prerelease = false) {
   const name = "CoBun-" + version + "-macOS-arm64.dmg";
@@ -133,4 +139,43 @@ test("keeps verified Windows and Linux pairs separate from the signed Mac catalo
     stable.assets.map(asset => asset === pairs[0] ? { ...asset, digest: null } : asset),
     stable.assets.map(asset => asset === pairs[0] ? { ...asset, size: 300_000_000 } : asset),
   ]) assert.throws(() => selectReleases({ ...stable, assets }, []));
+});
+
+test("separates stable Setup and CLI rollback manifests from disk images and previews", () => {
+  const build = version => {
+    const release = item(version);
+    const windows = "CoBun-" + version + "-Windows-arm64-Setup.exe";
+    for (const name of ["cobun-oven-cobun-" + version + ".tgz", windows, windows + ".sha256"])
+      release.assets.push({ ...release.assets[0], name });
+    return release;
+  };
+  const latest = build("1.2.0");
+  const catalog = stableCatalog(latest, [
+    latest,
+    build("1.1.1"),
+    { ...build("1.3.0"), draft: true },
+    build("1.3.0-preview.1"),
+  ]);
+  assert.deepEqual(catalog.items.map(item => item.release.assets.map(asset => asset.name)), [
+    ["cobun-oven-cobun-1.2.0.tgz", "CoBun-1.2.0-Windows-arm64-Setup.exe"],
+    ["cobun-oven-cobun-1.1.1.tgz"],
+  ]);
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const { payload, signature } = JSON.parse(
+    signedStableFeed(
+      catalog,
+      privateKey,
+      publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+    ),
+  );
+  assert.equal(JSON.parse(payload).format, "CoBun/releases/v1");
+  assert.ok(verify(null, Buffer.from(payload), publicKey, Buffer.from(signature, "base64")));
+  assert.throws(() => stableCatalog(item("1.2.0"), []));
+  assert.throws(() => stableCatalog({ ...latest, draft: true }, []));
+  assert.throws(() =>
+    stableCatalog({
+      ...latest,
+      assets: [...latest.assets, latest.assets.find(a => a.name.endsWith(".tgz"))],
+    }, [])
+  );
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
-import { cnbAsset, downloadMacInstaller, macUpdateFeed } from "./MacUpdateFeed.js";
+import { cnbAsset, downloadMacInstaller, signedReleaseFeed } from "./SignedReleaseFeed.js";
 import { findReleaseAsset } from "./GitHubReleases.js";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -31,7 +31,8 @@ function envelope(issued = Date.now(), stable = release) {
 
 test("accepts a signed CNB index without GitHub and cancels the stalled request", async () => {
   let cancelled = false;
-  const feed = await macUpdateFeed(
+  const feed = await signedReleaseFeed(
+    "mac",
     async (url, options) => {
       assert.equal(options?.redirect, "error");
       assert.equal(options?.headers, undefined);
@@ -62,9 +63,13 @@ test("rejects tampered, stale, future, draft, wrong-key and oversized catalogs",
     { ...signed, payload: "a".repeat(256 * 1024) },
   ];
   for (const bad of invalid)
-    assert.equal(await macUpdateFeed(async () => Response.json(bad), 500, publicKey), undefined);
-  assert.equal(await macUpdateFeed(async () => Response.json(signed), 500), undefined);
-  const feed = await macUpdateFeed(
+    assert.equal(
+      await signedReleaseFeed("mac", async () => Response.json(bad), 500, publicKey),
+      undefined,
+    );
+  assert.equal(await signedReleaseFeed("mac", async () => Response.json(signed), 500), undefined);
+  const feed = await signedReleaseFeed(
+    "mac",
     async url => Response.json(String(url).includes("cnb.cool") ? invalid[0] : signed),
     500,
     publicKey,

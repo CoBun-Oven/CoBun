@@ -1,89 +1,30 @@
+import type { KeyObject } from "node:crypto";
 import { z } from "zod";
-import { downloadReleaseAsset, readBody } from "./ReleaseTransport.js";
+import {
+  downloadReleaseAsset,
+  readBody,
+  requestRelease,
+  ReleaseUnavailable,
+} from "./ReleaseTransport.js";
+import { cnbAsset, signedReleaseFeed } from "./SignedReleaseFeed.js";
+import {
+  releaseSchema,
+  releaseVersion,
+  SemanticVersionSchema,
+  type Release,
+  type ReleaseAsset,
+} from "./ReleaseMetadata.js";
+export * from "./ReleaseMetadata.js";
 
-const repository = "CoBun-Oven/CoBun";
-const api = "https://api.github.com/repos/" + repository + "/releases";
-export const RELEASES_URL = "https://github.com/" + repository + "/releases";
-const sha256 = /^sha256:([a-f0-9]{64})$/;
-export const SemanticVersionSchema = z
-  .string()
-  .trim()
-  .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
-
-const assetSchema = z.object({
-  name: z.string(),
-  size: z.number().int().positive(),
-  digest: z.string().nullable().optional(),
-});
-
-export const releaseSchema = z.object({
-  tag_name: z.string(),
-  draft: z.boolean(),
-  prerelease: z.boolean(),
-  assets: z.array(assetSchema),
-});
-
-export type Release = z.infer<typeof releaseSchema>;
-
-export interface ReleaseAsset {
-  url: string;
-  name: string;
-  size: number;
-  digest: string;
-}
-
-// A separate tag namespace prevents legacy 5.x archives from being offered to 1.x clients.
+const api = "https://api.github.com/repos/CoBun-Oven/CoBun/releases";
 const tagPrefix = "cobun-v";
 
-export function releaseVersion(release: Release): string | undefined {
-  if (release.draft || !release.tag_name.startsWith(tagPrefix)) return;
-  const version = SemanticVersionSchema.safeParse(release.tag_name.slice(tagPrefix.length));
-  if (version.success && release.tag_name === tagPrefix + version.data) return version.data;
-}
-
-export function releasePage(version: string): string {
-  return `${RELEASES_URL}/tag/${tagPrefix}${
-    encodeURIComponent(SemanticVersionSchema.parse(version))
-  }`;
-}
-
-export function findReleaseAsset(release: Release, desktopArch?: string): ReleaseAsset | undefined {
-  const version = releaseVersion(release);
-  if (!version) return;
-  if (desktopArch !== undefined && desktopArch !== "arm64") return;
-  const names = desktopArch
-    ? [`CoBun-${version}-macOS-arm64.dmg`]
-    : [`cobun-oven-cobun-${version}.tgz`, `cobun-${version}.tgz`];
-  return findAsset(release, names);
-}
-
-/** Only accept a stable installer matching the running Windows runtime. */
-export function findWindowsReleaseAsset(release: Release, arch: string): ReleaseAsset | undefined {
-  const version = releaseVersion(release);
-  if (!version || release.prerelease || !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(version)) return;
-  if (arch !== "x64" && arch !== "arm64") return;
-  return findAsset(release, ["CoBun-" + version + "-Windows-" + arch + "-Setup.exe"]);
-}
-
-function findAsset(release: Release, names: string[]): ReleaseAsset | undefined {
-  for (const name of names) {
-    const asset = release.assets.find(candidate => candidate.name === name);
-    const digest = asset?.digest?.match(sha256)?.[1];
-    if (asset && digest) {
-      return {
-        name,
-        size: asset.size,
-        digest,
-        url: `${RELEASES_URL}/download/${encodeURIComponent(release.tag_name)}/${
-          encodeURIComponent(name)
-        }`,
-      };
-    }
-  }
-}
-
 export class GitHubReleases {
-  constructor(private readonly request: typeof fetch, private readonly timeoutMs: number) {}
+  constructor(
+    private readonly request: typeof fetch,
+    private readonly timeoutMs: number,
+    private readonly catalogKey?: KeyObject,
+  ) {}
 
   public async latest(): Promise<Release> {
     return releaseSchema.parse(await this.readJson("/latest"));
@@ -102,16 +43,45 @@ export class GitHubReleases {
   }
 
   public async download(asset: ReleaseAsset): Promise<Buffer> {
-    return downloadReleaseAsset(this.request, asset, this.timeoutMs);
+    try {
+      return await downloadReleaseAsset(this.request, asset, this.timeoutMs, "GitHub", 12000);
+    } catch (error) {
+      // A digest mismatch or an invalid redirect is never a reason to change trust roots.
+      if (!(error instanceof ReleaseUnavailable)) throw error;
+      if (/^CoBun-\d+\.\d+\.\d+-Windows-(?:x64|arm64)-Setup\.exe$/.test(asset.name)) {
+        return downloadReleaseAsset(this.request, cnbAsset(asset), this.timeoutMs, "CNB", 12000);
+      }
+      if (!/^cobun-oven-cobun-\d+\.\d+\.\d+\.tgz$/.test(asset.name)) throw error;
+      const url = "https://registry.npmjs.org/@cobun-oven/cobun/-/"
+        + asset.name.slice("cobun-oven-".length);
+      return downloadReleaseAsset(this.request, { ...asset, url }, this.timeoutMs, "npm", 12000);
+    }
   }
 
   private async readJson(suffix: string): Promise<unknown> {
-    const response = await this.request(api + suffix, {
-      headers: { Accept: "application/vnd.github+json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
-    const bytes = await readBody(response, 4 * 1024 * 1024);
+    let bytes: Buffer;
+    try {
+      const response = await requestRelease(this.request, api + suffix, {
+        headers: { Accept: "application/vnd.github+json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(Math.min(this.timeoutMs, 6000)),
+      });
+      bytes = await readBody(response, 4 * 1024 * 1024);
+    } catch (error) {
+      if (!(error instanceof ReleaseUnavailable) || suffix.startsWith("?")) throw error;
+      const feed = await signedReleaseFeed(
+        "releases",
+        this.request,
+        this.timeoutMs,
+        this.catalogKey,
+      );
+      const item = suffix === "/latest" ? feed?.stable : feed?.releases.find(
+        entry => suffix === "/tags/" + encodeURIComponent(entry.tag_name),
+      );
+      if (!item || item.prerelease || !/^\d+\.\d+\.\d+$/.test(releaseVersion(item) ?? ""))
+        throw error;
+      return item;
+    }
     return JSON.parse(bytes.toString("utf8")) as unknown;
   }
 }

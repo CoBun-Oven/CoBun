@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { tryAcquireLocalWriterLock } from "@cobun-oven/session";
 import { HIDDEN_CHILD_PROCESS_OPTIONS } from "@cobun-oven/shared";
-import { cnbAsset, downloadMacInstaller, macUpdateFeed } from "./MacUpdateFeed.js";
+import { cnbAsset, downloadMacInstaller, signedReleaseFeed } from "./SignedReleaseFeed.js";
 import { cleanupStaleDesktopUpdateCache, stageDesktopArchive } from "./DesktopUpdateArchive.js";
 import {
   compareSemanticVersions,
@@ -148,7 +148,7 @@ export class UpdateManager {
     const current = SemanticVersionSchema.parse(currentVersion);
     UpdateChannelSchema.parse(channel);
     const feed = this.desktopArch && channel !== "beta"
-      ? await macUpdateFeed(this.request, this.timeoutMs)
+      ? await signedReleaseFeed("mac", this.request, this.timeoutMs)
       : undefined;
     const preferCNB = feed?.preferCNB ?? false;
     const release = channel === "stable"

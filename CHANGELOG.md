@@ -7,6 +7,7 @@
 - Find code with Chinese phrases and mixed-language queries. Results favor passages matching several clues and include source lines around the match.
 - Keep a manually selected model for summaries and commit messages. A free-only default stays on its model during task retries. Conflicting provider blocks stop before tool execution.
 - Leave a project empty, pin or archive it, and start a conversation when ready. An unsent conversation stays out of history. Dragging across the left edge toggles pinning.
+- Check stable Windows and CLI updates through signed metadata when GitHub is rate limited. Windows can retry downloads on CNB and the CLI can retry on npm with the same size and SHA-256 checks.
 - Install on Ubuntu 24.04 or newer with amd64 and arm64 desktop packages. Windows 11 25H2 or newer has native x64 and ARM64 Setup installers and restores the workspace at display-aware dimensions.
 - Move to the Apple silicon disk image on macOS 26 or later. Quit the older app and [replace it once](docs/MAC_INSTALL.md). Subsequent Mac updates can reuse verified blocks across GitHub and CNB. The disk image lacks Apple notarization.
 
