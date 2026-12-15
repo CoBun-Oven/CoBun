@@ -1,4 +1,5 @@
 import { lstatSync } from "node:fs";
+import { stableFileIdentity } from "@cobun-oven/shared";
 import type { AgentRun } from "./AgentRunStore.js";
 
 type RunHeader = Pick<AgentRun, "id" | "status" | "updatedAt"> & {
@@ -34,7 +35,7 @@ function rank(run: RunHeader, selection: RunSelection) {
 function version(file: string) {
   const stat = lstatSync(file, { bigint: true });
   if (!stat.isFile()) throw Error("Expected a regular agent run file.");
-  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join("/");
+  return stableFileIdentity(stat);
 }
 
 /** Cache only selection fields. Never reuse cached contents for display, recovery or writes. */
@@ -48,12 +49,13 @@ export class AgentRunIndex {
       try {
         const before = version(file);
         const cached = this.entries.get(file);
-        if (cached?.version === before) {
+        if (cached && cached.version === before) {
           yield cached.header;
           continue;
         }
         const item = header(read(file));
-        if ((cached || this.entries.size < 4096) && before === version(file)) {
+        this.entries.delete(file);
+        if (before && this.entries.size < 4096 && before === version(file)) {
           this.entries.set(file, { version: before, header: item });
         }
         yield item;

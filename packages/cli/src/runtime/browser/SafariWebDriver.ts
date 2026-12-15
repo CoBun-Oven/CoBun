@@ -121,6 +121,8 @@ export async function startSafariWebDriver(): Promise<SafariWebDriver> {
     ...HIDDEN_CHILD_PROCESS_OPTIONS,
     stdio: "ignore",
   });
+  // Wait for our driver and its listening socket to close before the next session.
+  const closed = new Promise<void>(resolve => child.once("close", () => resolve()));
   let processError: Error | undefined;
   child.once("error", (error) => {
     processError = error;
@@ -133,6 +135,12 @@ export async function startSafariWebDriver(): Promise<SafariWebDriver> {
         if (sessionPath) await send(port, "DELETE", sessionPath, undefined, 2500);
       } finally {
         child.kill();
+        const timer = setTimeout(() => child.kill("SIGKILL"), 2000);
+        try {
+          await closed;
+        } finally {
+          clearTimeout(timer);
+        }
       }
     })();
 

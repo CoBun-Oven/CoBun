@@ -10,6 +10,7 @@ import {
   checkWorkspaceBoundary,
   HIDDEN_CHILD_PROCESS_OPTIONS,
   resolveSafePath,
+  stableFileIdentity,
 } from "@cobun-oven/shared";
 
 const git = promisify(execFile);
@@ -78,7 +79,7 @@ async function listFiles(root: string, signal: AbortSignal): Promise<Set<string>
   return paths;
 }
 
-type FileDigest = { identity: string; digest: string };
+type FileDigest = { identity: string | undefined; digest: string };
 
 async function fingerprintFile(
   file: string,
@@ -86,8 +87,8 @@ async function fingerprintFile(
   previous: FileDigest | undefined,
   signal: AbortSignal,
 ): Promise<FileDigest> {
-  const identity = [stat.dev, stat.ino, stat.mode, stat.size, stat.ctimeNs, stat.mtimeNs].join(":");
-  if (previous?.identity === identity) return previous;
+  const identity = stableFileIdentity(stat);
+  if (identity && previous?.identity === identity) return previous;
   const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const opened = await handle.stat({ bigint: true });
@@ -176,7 +177,7 @@ export class VerificationWorkspace {
             const local = relative.split(path.sep).join("/");
             if (originals?.get(local) !== cached.digest) nonEmptyEdits.push(local);
           }
-          next.set(relative, cached);
+          if (cached.identity) next.set(relative, cached);
           entries.set(relative, `file:${stat.mode}:${cached.digest}`);
         }
       };
