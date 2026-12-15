@@ -7,6 +7,10 @@ on:
         description: Version tag for the release artifacts
         required: true
         type: string
+      live_check:
+        description: Test published 1.0.0 to 1.1.1 upgrades on disposable Macs
+        type: boolean
+        default: false
       skip_windows:
         description: Build Mac installers and the signed npm archive without Windows
         type: boolean
@@ -25,6 +29,7 @@ concurrency:
 
 jobs:
   mac-safari:
+    if: ${{ !inputs.live_check }}
     uses: ./.github/workflows/safari.yml
     with:
       ref: ${{ inputs.source_ref || inputs.tag }}
@@ -166,7 +171,7 @@ jobs:
           bash scripts/testing/installed-mac.sh "${RELEASE_TAG#cobun-v}"
 
   native-windows-helper:
-    if: ${{ !inputs.skip_windows }}
+    if: ${{ !inputs.skip_windows && !inputs.live_check }}
     name: Compile Windows AppContainer helper
     runs-on: windows-latest
     timeout-minutes: 15
@@ -290,7 +295,7 @@ jobs:
           retention-days: 90
 
   windows-portable:
-    if: ${{ !inputs.skip_windows }}
+    if: ${{ !inputs.skip_windows && !inputs.live_check }}
     name: Build and test the Windows x64 desktop installer and ZIP
     needs: [cli-archive, native-windows-helper]
     permissions:
@@ -333,7 +338,7 @@ jobs:
 
   release-checks:
     name: Confirm every requested platform passed
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.live_check }}
     needs: [mac-install, mac-upgrade, windows-portable]
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -348,3 +353,42 @@ jobs:
           test "$INSTALL" = success
           test "$UPGRADE" = success
           test "$WINDOWS" = "$EXPECTED_WINDOWS"
+
+  online-upgrade:
+    if: inputs.live_check && inputs.tag == 'cobun-v1.1.1'
+    name: Published 1.0.0 updater · ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix: *mac_targets
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: cobun-v1.1.1
+          persist-credentials: false
+      - name: Verify and install the original app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = "${{ matrix.cpu }}"
+          test "$(git rev-parse HEAD)" = b2dd86ac78664e2adb31b3c7f87ab95744256cf5
+          gh release download cobun-v1.0.0 --pattern 'CoBun-1.0.0-macOS-${{ matrix.arch }}-preview.pkg' -O baseline.pkg
+          echo "${{ matrix.baseline }}  baseline.pkg" | shasum -a 256 -c -
+          sudo installer -pkg baseline.pkg -target /
+          test "$(/usr/local/bin/cobun --version)" = 1.0.0
+      - name: Ask 1.0.0 to stage GitHub Latest without credentials
+        run: |
+          app=/Applications/CoBun.app/Contents
+          "$app/MacOS/node" "$app/Resources/runtime/node_modules/@cobun-oven/cobun/dist/index.js" update --check --json --stage-desktop > result.json
+          jq -e '.check.currentVersion == "1.0.0" and .check.latestVersion == "1.1.1" and .check.updateAvailable and .check.installation == "desktop"' result.json
+          pkg="$HOME/Library/Caches/CoBunDesktopUpdates/CoBun.pkg"
+          if [[ "${{ matrix.arch }}" = arm64 ]]; then
+            sha=42c4c9f293239911b4dd5fa5636cf8ad3b2c3c1cde770322a46eb72de0b92ed7
+          else
+            sha=a315bd6c8a3a0cdac64fe9493652a83cc6bdc896dc5a5e749d778e6ebc1c6e46
+          fi
+          echo "$sha  $pkg" | shasum -a 256 -c -
+          sudo installer -pkg "$pkg" -target /
+          bash scripts/testing/installed-mac.sh 1.1.1
