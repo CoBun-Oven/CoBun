@@ -2589,6 +2589,11 @@ test.describe("desktop window", () => {
     const toggle = page.locator("#settingsAutomaticUpdates");
     const action = page.locator("#desktopUpdateAction");
     await expect(toggle).toBeVisible();
+    const descriptions = page.locator("#settingsGeneral .settings-row-desc");
+    await expect(descriptions).toHaveCount(5);
+    for (const text of await descriptions.allInnerTexts()) {
+      expect(text.trim()).not.toMatch(/[。.]$/);
+    }
     await expect(toggle).not.toBeChecked();
     await toggle.focus();
     await toggle.press("Space");
@@ -2596,6 +2601,7 @@ test.describe("desktop window", () => {
     await expect(action).toBeDisabled();
     await page.evaluate(() => window.dispatchEvent(new Event("test:download-complete")));
     await expect(page.locator("#desktopUpdateStatus")).toContainText("4.0.2");
+    await expect(page.locator("#desktopUpdateSub")).not.toHaveText(/[。.]$/);
     await expect(action).toBeEnabled();
     await expect(page.locator("body")).not.toHaveAttribute("data-installer-opened", "true");
 

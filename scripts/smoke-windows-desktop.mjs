@@ -105,6 +105,15 @@ try {
       return true;
     }
   });
+  if (process.env.COBUN_WINDOW_REVIEW === "1") {
+    execFileSync("powershell.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      resolve("scripts/test-windows-reopen.ps1"),
+      app,
+    ], { env, stdio: "inherit", timeout: 180000 });
+  }
   install();
   execFileSync(join(root, "unins000.exe"), ["/VERYSILENT", "/NORESTART"], { timeout: 60000 });
   await waitFor("uninstall", () => !existsSync(app));

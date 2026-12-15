@@ -56,9 +56,9 @@ function bindDesktopUpdate(
   const installLabel = t("Install update", "安装更新", "安裝更新");
   const retryLabel = t("Try again", "重试检查", "重試檢查");
   const errorLabel = t(
-    "Could not prepare the update. Try again.",
-    "更新未能准备好，请重试。",
-    "更新未能準備好，請重試。",
+    "Could not prepare the update. Try again",
+    "更新未能准备好，请重试",
+    "更新未能準備好，請重試",
   );
   let revision = -1;
   let automatic = false;
@@ -91,29 +91,29 @@ function bindDesktopUpdate(
           `正在下載 CoBun ${verTag}…`,
         )
         : t("Checking and downloading…", "正在检查并下载…", "正在檢查並下載…"),
-      current: t("CoBun is up to date.", "CoBun 已是最新版本。", "CoBun 已是最新版本。"),
+      current: t("CoBun is up to date", "CoBun 已是最新版本", "CoBun 已是最新版本"),
       available: verTag
         ? t(
-          `CoBun ${verTag} is available.`,
-          `CoBun ${verTag} 可更新。`,
-          `CoBun ${verTag} 可更新。`,
+          `CoBun ${verTag} is available`,
+          `CoBun ${verTag} 可更新`,
+          `CoBun ${verTag} 可更新`,
         )
-        : t("A new version of CoBun is available.", "发现 CoBun 新版本。", "發現 CoBun 新版本。"),
+        : t("A new version of CoBun is available", "发现 CoBun 新版本", "發現 CoBun 新版本"),
       ready: verTag
         ? t(
-          `CoBun ${verTag} is ready to install.`,
-          `CoBun ${verTag} 已下载。`,
-          `CoBun ${verTag} 已下載。`,
+          `CoBun ${verTag} is ready to install`,
+          `CoBun ${verTag} 已下载`,
+          `CoBun ${verTag} 已下載`,
         )
-        : t("An update is ready to install.", "更新已下载，可以安装。", "更新已下載，可以安裝。"),
+        : t("An update is ready to install", "更新已下载，可以安装", "更新已下載，可以安裝"),
       opening: t("Opening the installer…", "正在打开安装器…", "正在開啟安裝程式…"),
       failed: errorLabel,
     };
     const subMessages: Record<UpdatePhase, string> = {
       idle: t(
-        "Background downloads verified locally with SHA-256.",
-        "支持后台下载，由原生客户端通过 SHA-256 校验安装包。",
-        "支援背景下載，由原生用戶端透過 SHA-256 驗證安裝套件。",
+        "Background downloads verified locally with SHA-256",
+        "支持后台下载，由原生客户端通过 SHA-256 校验安装包",
+        "支援背景下載，由原生用戶端透過 SHA-256 驗證安裝套件",
       ),
       checking: !windows
         ? t(
@@ -127,24 +127,24 @@ function bindDesktopUpdate(
           "正在連線 GitHub Releases 檢查最新桌面版發布…",
         ),
       downloading: t(
-        "Staging the installer in the background without interrupting your session.",
-        "安装包正在后台缓存至本地，当前会话不会被中断。",
-        "安裝套件正在背景快取至本機，目前對話不會被中斷。",
+        "Staging the installer in the background without interrupting your session",
+        "安装包正在后台缓存至本地，当前会话不会被中断",
+        "安裝套件正在背景快取至本機，目前對話不會被中斷",
       ),
       current: t(
-        "Verified locally with SHA-256.",
-        "由原生客户端通过 SHA-256 校验安装包。",
-        "由原生用戶端透過 SHA-256 驗證安裝套件。",
+        "Verified locally with SHA-256",
+        "由原生客户端通过 SHA-256 校验安装包",
+        "由原生用戶端透過 SHA-256 驗證安裝套件",
       ),
       available: t(
-        "A newer macOS installer is ready to download.",
-        "发现新版本，点击即可在后台下载 macOS 安装包。",
-        "發現新版本，點擊即可在背景下載 macOS 安裝套件。",
+        "A newer macOS installer is ready to download",
+        "发现新版本，点击即可在后台下载 macOS 安装包",
+        "發現新版本，點擊即可在背景下載 macOS 安裝套件",
       ),
       ready: t(
-        "Verified. Open the installer, then quit CoBun before continuing.",
-        "安装包已校验。打开安装器后，请先退出 CoBun 再继续安装。",
-        "安裝套件已驗證。開啟安裝程式後，請先結束 CoBun 再繼續安裝。",
+        "Verified. Open the installer, then quit CoBun before continuing",
+        "安装包已校验。打开安装器后，请先退出 CoBun 再继续安装",
+        "安裝套件已驗證。開啟安裝程式後，請先結束 CoBun 再繼續安裝",
       ),
       opening: t(
         "Verifying CoBun.pkg and launching the macOS installer…",
@@ -152,36 +152,36 @@ function bindDesktopUpdate(
         "正在驗證 CoBun.pkg 並開啟 macOS 安裝程式…",
       ),
       failed: t(
-        "Network error or verification mismatch. You can check again anytime.",
-        "网络异常或安装包校验未通过，稍后可以重新检查。",
-        "網路異常或安裝套件驗證未通過，稍後可以重新檢查。",
+        "Network error or verification mismatch. You can check again anytime",
+        "网络异常或安装包校验未通过，稍后可以重新检查",
+        "網路異常或安裝套件驗證未通過，稍後可以重新檢查",
       ),
     };
     if (windows) {
       subMessages.available = t(
-        "Download the Windows update in the background.",
+        "Download the Windows update in the background",
         "点击后将在后台下载 Windows 更新",
         "點擊後將在背景下載 Windows 更新",
       );
       subMessages.ready = state.busy
         ? t(
-          "Finish running and queued tasks before installing.",
+          "Finish running and queued tasks before installing",
           "请等运行中和排队中的任务结束后再安装",
           "請等執行中和排隊中的任務結束後再安裝",
         )
         : t(
-          "SHA-256 verified. Installing restarts CoBun in this tab.",
+          "SHA-256 verified. Installing restarts CoBun in this tab",
           "已通过 SHA-256 校验，安装后将在此页重新打开 CoBun",
           "已通過 SHA-256 驗證，安裝後將在此頁重新開啟 CoBun",
         );
       messages.opening = t("Restarting CoBun…", "正在重启 CoBun…", "正在重新啟動 CoBun…");
       subMessages.opening = t(
-        "Checking the new version before switching.",
+        "Checking the new version before switching",
         "正在确认新版可以打开当前对话",
         "正在確認新版可以開啟目前對話",
       );
       subMessages.failed = t(
-        "Check your connection and folder permissions, then retry.",
+        "Check your connection and folder permissions, then retry",
         "请检查网络和安装目录的写入权限后重试",
         "請檢查網路和安裝目錄的寫入權限後重試",
       );

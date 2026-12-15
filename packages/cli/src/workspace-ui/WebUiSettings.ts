@@ -110,14 +110,14 @@ export function renderWebUiSettings(
           automaticUpdates,
           windowsUpdate
             ? t(
-              "Download in the background. Install and restart when ready.",
+              "Download in the background. Install and restart when ready",
               "在后台下载，点击安装后自动重启 CoBun",
               "在背景下載，點擊安裝後自動重新啟動 CoBun",
             )
             : t(
-              "Download in the background. Install when you choose, then reopen CoBun.",
-              "在后台静默下载安装包。由你决定何时安装，装完后重新打开 CoBun。",
-              "在背景靜默下載安裝套件。由你決定何時安裝，安裝後重新開啟 CoBun。",
+              "Download in the background. Install when you choose, then reopen CoBun",
+              "在后台静默下载安装包。由你决定何时安装，装完后重新打开 CoBun",
+              "在背景靜默下載安裝套件。由你決定何時安裝，安裝後重新開啟 CoBun",
             ),
           toggle("settingsAutomaticUpdates", automaticUpdates),
         ),
@@ -130,7 +130,7 @@ export function renderWebUiSettings(
     row(
       t("Theme", "主题色温", "主題色溫"),
       t(
-        "Warm porcelain light and warm rock dark, applied to the entire interface and specimen boxes.",
+        "Warm porcelain light and warm rock dark, applied to the entire interface and specimen boxes",
         "暖瓷浅色与暖岩深色，实时同步全界面与标本盒",
         "暖瓷淺色與暖岩深色，即時同步整個介面與標本盒",
       ),
@@ -143,12 +143,12 @@ export function renderWebUiSettings(
       t("Window chrome", "窗口外壳样式", "視窗外殼樣式"),
       desktop
         ? t(
-          "Uses the native macOS window controls.",
+          "Uses the native macOS window controls",
           "由 macOS 提供原生红绿灯与标题栏",
           "由 macOS 提供原生紅綠燈與標題列",
         )
         : t(
-          "Window controls are provided by the browser.",
+          "Window controls are provided by the browser",
           "由当前浏览器提供窗口控件",
           "由目前的瀏覽器提供視窗控制項",
         ),
@@ -178,7 +178,7 @@ export function renderWebUiSettings(
           "選擇啟動 CoBun 時開啟的檢視",
         ),
         t(
-          "Choose which view opens when starting the local workspace.",
+          "Choose which view opens when starting the local workspace",
           "选择打开本地工作区时显示的视图",
           "選擇開啟本機工作區時顯示的檢視",
         ),
@@ -194,7 +194,7 @@ export function renderWebUiSettings(
       modeText(
         t("Animate the boxes in new chats", "新建对话时播放入场动画", "新增對話時播放進場動畫"),
         t(
-          "Animate the six boxes when the empty Chat view opens.",
+          "Animate the six boxes when the empty Chat view opens",
           "切入 Chat 空状态时播放立体翻倒与接力动效",
           "切入 Chat 空白檢視時播放立體翻倒與接力動效",
         ),
@@ -322,9 +322,9 @@ export function renderWebUiSettings(
         }</h3></div>
         <p id="oauthPlanNote">${
           t(
-            "Choose a ChatGPT model to use your plan. You can manage usage in ChatGPT settings. Your default model is unchanged.",
-            "选择 ChatGPT 下的模型会使用你的套餐额度。用量可在 ChatGPT 设置中管理。默认模型保持不变。",
-            "選擇 ChatGPT 下的模型會使用你的方案額度。用量可在 ChatGPT 設定中管理。預設模型保持不變。",
+            "Choose a ChatGPT model to use your plan. You can manage usage in ChatGPT settings. Your default model is unchanged",
+            "选择 ChatGPT 下的模型会使用你的套餐额度。用量可在 ChatGPT 设置中管理。默认模型保持不变",
+            "選擇 ChatGPT 下的模型會使用你的方案額度。用量可在 ChatGPT 設定中管理。預設模型保持不變",
           )
         }</p>
         <button class="primary-button" type="submit" autofocus>${
@@ -359,9 +359,9 @@ export function renderWebUiSettings(
         </div>
         <p id="hearthNote">${
           t(
-            "Uses your Hearth balance. CoBun does not save your password.",
-            "使用 Hearth 账户余额。CoBun 不保存密码。",
-            "使用 Hearth 帳戶餘額。CoBun 不儲存密碼。",
+            "Uses your Hearth balance. CoBun does not save your password",
+            "使用 Hearth 账户余额。CoBun 不保存密码",
+            "使用 Hearth 帳戶餘額。CoBun 不儲存密碼",
           )
         }</p>
         <p class="provider-auth-feedback" id="hearthFeedback" role="alert" hidden></p>
@@ -594,7 +594,7 @@ export function renderWebUiSettings(
               "選擇網路搜尋使用的服務",
             ),
             t(
-              "Uses the search configuration shared with the CLI.",
+              "Uses the search configuration shared with the CLI",
               "与 CLI 共享搜索引擎配置",
               "與 CLI 共用搜尋引擎設定",
             ),
@@ -624,7 +624,7 @@ export function renderWebUiSettings(
     row(
       t("Process sandbox policy", "操作系统进程沙箱", "作業系統程序沙箱"),
       t(
-        "Controls the isolation required for shell commands.",
+        "Controls the isolation required for shell commands",
         "显示当前 Shell 命令的隔离策略",
         "顯示目前 Shell 指令的隔離策略",
       ),
@@ -651,7 +651,7 @@ export function renderWebUiSettings(
     row(
       t("Edit checkpoints", "改动检查点", "變更檢查點"),
       t(
-        "Review and restore checkpoints from the workbench.",
+        "Review and restore checkpoints from the workbench",
         "在工作台的改动面板查看检查点与回退选项",
         "在工作臺的變更面板檢視檢查點與回復選項",
       ),
@@ -660,7 +660,7 @@ export function renderWebUiSettings(
       + row(
         t("CoBun Browser", "CoBun Browser", "CoBun Browser"),
         t(
-          "The workbench hosts the workspace’s browser view with optional agent control.",
+          "The workbench hosts the workspace’s browser view with optional agent control",
           "工作台内置浏览器支持显式授权后由 CoBun 协同观察、输入与点击",
           "工作臺內建瀏覽器支援明確授權後由 CoBun 協同觀察、輸入與點擊",
         ),
@@ -670,7 +670,7 @@ export function renderWebUiSettings(
         ? row(
           t("Keep browser sign-in", "保留网页登录状态", "保留網頁登入狀態"),
           t(
-            "Store cookies in an isolated CoBun browser profile (separate from Safari and your workspace). Off uses a private session.",
+            "Store cookies in an isolated CoBun browser profile (separate from Safari and your workspace). Off uses a private session",
             "使用独立隔离档案保存网页登录态（与 Safari 和 CoBun 工作区完全隔离）；关闭则为无痕会话",
             "使用獨立隔離檔案保存網頁登入態（與 Safari 和 CoBun 工作區完全隔離）；關閉則為無痕工作階段",
           ),
@@ -682,7 +682,7 @@ export function renderWebUiSettings(
           + row(
             t("Embedded browser data", "内嵌浏览器数据", "內建瀏覽器資料"),
             t(
-              "Clear cookies, cache, and site storage saved by the embedded browser.",
+              "Clear cookies, cache, and site storage saved by the embedded browser",
               "清除内嵌浏览器保存的 Cookie、缓存和站点本地存储",
               "清除內建瀏覽器保存的 Cookie、快取與站點本機儲存空間",
             ),
@@ -698,7 +698,7 @@ export function renderWebUiSettings(
     row(
       t("Configured services", "已配置的服务", "已設定的服務"),
       t(
-        "Runtime configuration for this workspace.",
+        "Runtime configuration for this workspace",
         "显示此工作区的运行时配置",
         "顯示此工作區的執行階段設定",
       ),

@@ -301,7 +301,7 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain('aria-label="搜索操作…"');
     expect(localizedPage).toContain('aria-controls="commandResults"');
     expect(localizedPage).toContain('aria-autocomplete="list"');
-    expect(localizedPage).toContain("需要时使用已配置的搜索工具。");
+    expect(localizedPage).toContain("需要时使用已配置的搜索工具</span>");
     expect(localizedPage).toContain('id="searchDependencies"');
     expect(localizedPage).toContain('class="switch-track" aria-hidden="true"');
     expect(localizedPage).toContain('aria-label="Agent 搜索"');
@@ -338,6 +338,18 @@ describe("WebUiServer", () => {
       platform: "darwin",
       nativeBrowserAvailable: true,
     });
+    const windowsPage = renderWebUiPage({
+      providerPresets: PROVIDER_FORM_PRESETS,
+      language: "en",
+      version: "1.1.1",
+      platform: "win32",
+      nativeBrowserAvailable: false,
+      windowsDesktop: true,
+      generalChat: true,
+    });
+    expect(englishPage).not.toContain("data-windows-desktop");
+    expect(windowsPage).toContain('data-windows-desktop="true"');
+    expect(windowsPage).toContain('class="chat-brand chat-label"><strong>Chat</strong>');
     expect(englishPage).toContain(
       'role="alertdialog" aria-modal="true" aria-labelledby="fullAccessTitle"',
     );

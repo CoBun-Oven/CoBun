@@ -252,7 +252,7 @@ namespace CoBun
         {
             if (loaded && !closing)
                 WindowPlacement.Save(WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size,
-                    DeviceDpi, maximized);
+                    DeviceDpi, WindowState == FormWindowState.Minimized ? maximized : WindowState == FormWindowState.Maximized);
             closing = true;
             activation.Dispose();
             service?.Dispose();
