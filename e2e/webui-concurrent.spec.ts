@@ -105,7 +105,8 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     };
     await send(1);
     const original = new URL(page.url()).port;
-    const documentId = await page.evaluate(() => performance.timeOrigin);
+    // WebKit may round timeOrigin differently across reads. Keep the actual document instead.
+    const initialDocument = await page.evaluateHandle(() => document);
     // Pause the destination snapshot. Typing here used to overwrite the previous chat's draft.
     let resume!: () => void;
     const gate = new Promise<void>(resolve => {
@@ -224,7 +225,8 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     pending[7].end(chunk(" done-eight", true) + "data: [DONE]\n\n");
     await expect(messages).toContainText("done-seven");
     expect(pending.length).toBe(8);
-    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentId);
+    expect(await initialDocument.evaluate(original => original === document)).toBe(true);
+    await initialDocument.dispose();
     await send(9);
     await page.reload();
     await expect(messages).toContainText("live-9");
