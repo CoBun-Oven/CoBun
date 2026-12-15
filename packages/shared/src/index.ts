@@ -6,6 +6,7 @@ export * from "./ids.js";
 export * from "./taskPlan.js";
 export * from "./paths.js";
 export * from "./tokens.js";
+export * from "./contextTerms.js";
 export * from "./redaction.js";
 export * from "./externalError.js";
 export * from "./truncator.js";

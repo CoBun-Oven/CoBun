@@ -1,3 +1,4 @@
+import { recallUserExcerpts } from "./ConversationRecall.js";
 import {
   projectRequestWindow,
   type CoBunMessage,
@@ -52,8 +53,12 @@ export function fitChatRequest(
   const projection = projectRequestWindow(request, provider);
   if (projection.total <= target) return request;
 
-  const selected = projection.exchanges.find(exchange => exchange.tokens <= target)
-    ?? projection.exchanges.at(-1);
+  const cutoff = projection.exchanges.findIndex(exchange => exchange.tokens <= target);
+  if (cutoff > 0) {
+    const messages = recallUserExcerpts(request.messages, projection, cutoff, target);
+    if (messages) return { ...request, messages };
+  }
+  const selected = projection.exchanges[cutoff] ?? projection.exchanges.at(-1);
   const active = selected
     ? request.messages.filter(
       (message, index) => index >= selected.start || message.role === "system",

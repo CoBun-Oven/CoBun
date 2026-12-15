@@ -1,18 +1,6 @@
 import type { CoBunMessage } from "@cobun-oven/model-providers";
 import type { ProjectMemory } from "./ProjectMemoryStore.js";
-import { redactSecrets } from "@cobun-oven/shared";
-
-function terms(text: string) {
-  const words = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
-    .toLowerCase().match(/[a-z0-9]{3,}|[\p{Script=Han}]{2,}/gu) ?? [];
-  const result = new Set<string>();
-  for (const word of words) {
-    if (/^\p{Script=Han}/u.test(word)) {
-      for (let i = 1; i < word.length; i++) result.add(word.slice(i - 1, i + 1));
-    } else result.add(word);
-  }
-  return result;
-}
+import { contextTerms as terms, redactSecrets } from "@cobun-oven/shared";
 
 function pathReferences(text: string) {
   return (text.replaceAll("\\", "/").match(/[\p{L}\p{N}_@./-]+/gu) ?? [])

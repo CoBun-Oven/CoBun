@@ -489,6 +489,16 @@ current exchange to use the remaining input window. If that exchange exceeds the
 tool observations may be shortened with an explicit marker. An oversized required prompt fails
 locally. These adjustments affect the outbound request only.
 
+When older exchanges drop out, Chat reserves up to one eighth of the preferred window
+(capped at 1,536 estimated tokens) for up to six matching user statements. Recall
+and explicit Task memory use the same identifier and Han word boundaries. Chat
+scans at most 4,096 recent turns with a 256 KiB character budget. It skips mixed
+attachments, generated context and statements changed by secret redaction. Quoted
+excerpts stay in chronological order in a user message. They never enter system
+instructions or durable memory. A final projection includes the cost of the quotes,
+tool definitions and images. The current exchange and its immediately preceding
+exchange have priority over recalled history.
+
 Chat and Task share the session ledger for model calls and metered built-in web tools. Each model
 call resolves its current configured rate and records the reservation before network I/O. A known
 charge settles once, including cache reads. A transport interruption with uncertain usage leaves

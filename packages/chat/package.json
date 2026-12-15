@@ -17,7 +17,8 @@
     "build": "node ../../scripts/build-package.mjs"
   },
   "dependencies": {
-    "@cobun-oven/model-providers": "workspace:*"
+    "@cobun-oven/model-providers": "workspace:*",
+    "@cobun-oven/shared": "workspace:*"
   },
   "devDependencies": {
     "zod": "^4.6.7"

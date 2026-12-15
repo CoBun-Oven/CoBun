@@ -7,7 +7,7 @@ export const allowedPackageImports = Object.freeze({
   "@cobun-oven/shared": [],
   "@cobun-oven/workspace": ["@cobun-oven/shared"],
   "@cobun-oven/config": ["@cobun-oven/shared"],
-  "@cobun-oven/chat": ["@cobun-oven/model-providers"],
+  "@cobun-oven/chat": ["@cobun-oven/model-providers", "@cobun-oven/shared"],
   "@cobun-oven/model-providers": ["@cobun-oven/shared"],
   "@cobun-oven/permissions": ["@cobun-oven/shared", "@cobun-oven/config"],
   "@cobun-oven/sandbox": ["@cobun-oven/shared", "@cobun-oven/config"],
