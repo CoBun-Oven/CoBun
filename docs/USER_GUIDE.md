@@ -14,8 +14,9 @@ in its own window. Sign-in and links you choose may open the system browser.
 For portable use, extract the whole ZIP and run `runtime\desktop\CoBun.exe`.
 
 To migrate from an earlier release series, back up your profile and projects,
-quit the old application and install 1.0.0 manually once. The Windows application
-keeps using `%USERPROFILE%\.cobun`. Use the latest Mac installer for your architecture.
+quit the old application and install the latest package for your platform once.
+Use 1.1.1 on Mac and 1.0.0 on Windows. The Windows application keeps using
+`%USERPROFILE%\.cobun`.
 For a standalone npm installation, explicitly install `@cobun-oven/cobun@latest`.
 Older clients cannot follow the new `cobun-v` tags.
 
@@ -37,7 +38,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-1.0.0.tgz
+npm install --global ./cobun-oven-cobun-1.1.1.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:
@@ -111,6 +112,12 @@ CoBun treats one folder as one project. Each project can contain multiple
 persistent chats, and every chat retains its own history, active model, goal,
 plan, metrics, and checkpoints.
 
+- Click a project name to expand or collapse it while keeping the current conversation open.
+  Several projects can stay expanded. Drag a project or conversation to change its position.
+  The order survives restarts. Switch conversations while Chat or Task continues working.
+- Open **Files** to preview a file or add it to the conversation. In **Context**, pin a file to give it priority.
+  In the Mac app, **Terminal** opens a local shell after you approve the request.
+  Close the session to stop its foreground job. Switching projects leaves it running.
 - `/chat` lists, creates, switches, and deletes chats from the terminal.
 - `/webui` starts the authenticated browser workspace for the current process
   and opens Safari on macOS or the default browser on Windows. It also
@@ -1055,9 +1062,8 @@ If installation is interrupted, run the new installer again to recover the
 snapshot and retry. This check covers installed files, not later startup errors.
 Your chats and settings are outside the installation.
 
-The original 1.0.0 and 1.1.0 Preview 1 apps check GitHub only. If GitHub is
-unreachable, install a newer build with mirror support manually from CNB once
-it is published. Reinstalling the same version does not change how it updates.
+Mac 1.0.0 and 1.1.0 Preview 1 can update directly to 1.1.1 through GitHub.
+If GitHub is unreachable, download 1.1.1 for your chip from [CNB](https://cnb.cool/CoBun-Oven/CoBun/-/releases) and install it manually. Subsequent updates can use either site.
 
 On Windows, open **Settings → Software Updates** to check and download updates. Automatic
 checks are off by default. Enabling them checks at startup and every 24 hours.

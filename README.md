@@ -30,10 +30,10 @@ English &nbsp; · &nbsp; 简体中文 &nbsp; · &nbsp; 繁體中文
 
 Both installers include CoBun.app, the command-line tools and Node.js. Open **About This Mac** to identify your chip.
 
-| Mac                      | GitHub                                                                                                          | CNB 国内下载                                                                                             |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Apple silicon (M series) | [Download .pkg](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-arm64.pkg) | [苹果芯片](https://cnb.cool/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-arm64.pkg) |
-| Intel                    | [Download .pkg](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-x64.pkg)   | [英特尔芯片](https://cnb.cool/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-x64.pkg) |
+| Mac                      | GitHub                                                                                                          | CNB 国内下载                                                                                               |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Apple silicon (M series) | [Download .pkg](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-arm64.pkg) | [苹果芯片](https://cnb.cool/CoBun-Oven/CoBun/-/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-arm64.pkg) |
+| Intel                    | [Download .pkg](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-x64.pkg)   | [英特尔芯片](https://cnb.cool/CoBun-Oven/CoBun/-/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-x64.pkg) |
 
 **Already on 1.0.0?** Choose **CoBun → Check for Updates…** and confirm installation. That version checks GitHub directly. If GitHub is unreachable, quit CoBun and install the matching package from CNB. Keep your profile and project folders in place.
 
