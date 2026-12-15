@@ -195,6 +195,10 @@ it("preserves reasoning and signatures on tool continuation and reports each rec
     history: [],
     signal: new AbortController().signal,
     onText: text => visible.push(text),
+    onToolRound() {
+      expect(visible).toEqual(["Looking."]);
+      visible.length = 0;
+    },
     onUsage: receipt => usage.push(receipt.totalTokens),
     tools: [{
       definition: { name: "lookup", description: "Read a label", inputSchema: z.object({}) },
@@ -228,7 +232,7 @@ it("preserves reasoning and signatures on tool continuation and reports each rec
       },
     },
   });
-  expect(visible).toEqual(["Looking.", "Finished."]);
+  expect(visible).toEqual(["Finished."]);
   expect(usage).toEqual([2, 2]);
 });
 

@@ -305,13 +305,14 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         const signal = (controller = new AbortController()).signal;
         const providerId = config.provider.default;
         const model = config.models.default;
-        const journal = store.streamingReply(sessionId, {
+        const createJournal = () => store.streamingReply(sessionId, {
           userId: message.id,
           turnId,
           id: assistant.id,
           createdAt: assistant.createdAt,
           model,
         });
+        let journal = createJournal();
         try {
           store.saveHistory(sessionId, [...history, message]);
           promptSaved = true;
@@ -376,6 +377,12 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
               journal.append(delta);
               reply += delta;
               eventBus.emitEvent("model_delta", { text: delta });
+            },
+            onToolRound() {
+              journal.discard();
+              journal = createJournal();
+              reply = "";
+              eventBus.emitEvent("model_delta", { text: "", reset: true });
             },
             onToolStart(call) {
               let argsObj: Record<string, unknown> = {};

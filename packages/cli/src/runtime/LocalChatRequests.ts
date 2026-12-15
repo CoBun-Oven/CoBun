@@ -62,6 +62,7 @@ export function createLocalChatRequests(
   ): ChatTool {
     return {
       definition: tool,
+      independentRead: true,
       async execute(input, signal) {
         const result = await runBudgetedToolRequest(
           tool.name,

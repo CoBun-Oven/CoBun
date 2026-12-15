@@ -102,7 +102,11 @@ describe("WebUiEventStream", () => {
     const tools = snapshot().tools!;
     expect(tools).toHaveLength(64);
     expect(tools.slice(0, 2).map(tool => tool.toolCallId)).toEqual(["first", "third"]);
+    eventBus.emitEvent("model_delta", { text: "looking up" });
+    eventBus.emitEvent("model_delta", { text: "", reset: true });
     eventBus.emitEvent("model_delta", { text: "earlier prompt" });
+    expect(snapshot().text).toBe("earlier prompt");
+    expect(snapshot().tools).toHaveLength(64);
     eventBus.emitEvent("ui_turn_started", {
       source: "web",
       turnId: "queued-turn",

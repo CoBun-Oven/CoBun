@@ -57,7 +57,10 @@ export function sanitizeWebEventPayload(
       };
     case "model_delta":
     case "thinking_delta":
-      return { text: safeWebText(payload.text, 65_536) };
+      return {
+        text: safeWebText(payload.text, 65_536),
+        ...(type === "model_delta" && payload.reset === true ? { reset: true } : {}),
+      };
     case "tool_proposal":
       return {
         toolCallId: safeWebText(payload.toolCallId, 200),

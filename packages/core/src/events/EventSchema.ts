@@ -167,6 +167,7 @@ export const LoopStartEventSchema = z.object({
 export const ModelDeltaEventSchema = z.object({
   type: z.literal("model_delta"),
   payload: z.object({
+    reset: z.literal(true).optional(),
     text: z.string(),
   }),
 });

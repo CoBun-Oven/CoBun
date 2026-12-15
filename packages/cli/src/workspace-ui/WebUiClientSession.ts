@@ -1260,6 +1260,12 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
       completeStreamingTurnVisual();
       addActivity((language === 'en' ? 'Queued follow-up' : chinese('排队后续', '佇列後續')) + ' · ' + (payload.status === 'completed' ? copy.done : copy.error), payload.status === 'completed' ? 'success' : 'error', 'queued-turn');
     } else if (event.type === 'model_delta' && state.streaming) {
+      if (payload.reset === true) {
+        state.pendingDelta = state.streamText = '';
+        delete state.streaming.savedText;
+        state.streaming.textBody.replaceChildren();
+        state.streaming.textBody.hidden = true;
+      }
       state.pendingDelta += payload.text || '';
       scheduleStreamFlush();
     } else if (event.type === 'thinking_delta' && state.streaming) {

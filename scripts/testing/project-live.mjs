@@ -117,7 +117,7 @@ export function verifyMuseListing(listing) {
 
 export const museModel = "meta/muse-ember-1.1:free";
 
-async function museProvider() {
+export async function museProvider() {
   const { ProviderProfileStore } = await import("@cobun-oven/config");
   const { createProviderFromConfig } = await import(
     "../../packages/cli/src/runtime/ProviderFactory.ts"

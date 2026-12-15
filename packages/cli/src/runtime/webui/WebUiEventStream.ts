@@ -114,7 +114,8 @@ export class WebUiEventStream {
         && typeof payload.text === "string"
       ) {
         const key = event.type === "model_delta" ? "text" : "thinking";
-        const next = this.liveReply[key] + payload.text;
+        const next = (key === "text" && payload.reset === true ? "" : this.liveReply[key])
+          + payload.text;
         this.liveReply[key] = next.length <= 524288 ? next : "…" + next.slice(-524287);
       }
     }
