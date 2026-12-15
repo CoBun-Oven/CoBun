@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveNpmInvocation } from "./npm-runner.mjs";
 import deps from "./desktop-runtime-lock.json" with { type: "json" };
@@ -44,7 +44,7 @@ export function runtimeLock(bytes) {
   };
 }
 
-/** Install both desktop runtimes from the same exact packages and integrity hashes. */
+/** Install all desktop runtimes from the same exact packages and integrity hashes. */
 export function installDesktopRuntime(archive, directory) {
   const path = join(directory, "cli.tgz");
   copyFileSync(archive, path);
@@ -79,5 +79,20 @@ export function installDesktopRuntime(archive, directory) {
     "node_modules/@xterm/xterm/lib/xterm.mjs.map",
   ]) {
     rmSync(join(directory, name), { recursive: true, force: true });
+  }
+}
+
+/** Remove Mac-only bundles and reject development files in non-Mac installers. */
+export function preparePortableModules(bin) {
+  const modules = join(bin, "node_modules");
+  const cli = join(modules, "@cobun-oven/cobun");
+  for (const name of ["CoBun Browser.app", "safari-extension"]) {
+    rmSync(join(cli, "dist", name), { recursive: true, force: true });
+  }
+  for (const path of readdirSync(modules, { recursive: true })) {
+    if (
+      /(^|[\\/])(tests?|__tests__|fixtures|\.cobun|\.git|\.npmrc|\.env(?:\..*)?)$|\.(map|pem|key|pfx)$/i
+        .test(path)
+    ) throw new Error("Unexpected development or private file in desktop runtime: " + path);
   }
 }

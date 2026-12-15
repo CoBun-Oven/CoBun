@@ -1,17 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { installDesktopRuntime } from "./desktop-runtime.mjs";
+import { installDesktopRuntime, preparePortableModules } from "./desktop-runtime.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const [archive, destination = "output/windows", localNode, arch = process.arch] = process.argv
@@ -55,17 +47,7 @@ try {
   copyFileSync(join(work, runtime, "node.exe"), join(bin, "node.exe"));
   copyFileSync(join(work, runtime, "LICENSE"), join(bin, "Node-LICENSE.txt"));
   installDesktopRuntime(resolve(archive), bin);
-  const modules = join(bin, "node_modules");
-  const cli = join(modules, "@cobun-oven/cobun");
-  for (const name of ["CoBun Browser.app", "safari-extension"]) {
-    rmSync(join(cli, "dist", name), { recursive: true, force: true });
-  }
-  for (const path of readdirSync(modules, { recursive: true })) {
-    if (
-      /(^|[\\/])(tests?|__tests__|fixtures|\.cobun|\.git|\.npmrc|\.env(?:\..*)?)$|\.(map|pem|key|pfx)$/i
-        .test(path)
-    ) throw new Error("Unexpected development or private file in Windows runtime: " + path);
-  }
+  preparePortableModules(bin);
   for (const name of ["cobun.cmd", "Start-CoBun.cmd"]) {
     const body = readFileSync(join(root, "native/windows", name), "utf8");
     writeFileSync(join(app, name), body.replace(/\r?\n/g, "\r\n"));
