@@ -22,6 +22,9 @@ namespace CoBun
         private Process service;
         private int port;
         private bool closing;
+        private bool maximized;
+        private bool dark;
+        private bool loaded;
 
         internal Workspace(string runtime, EventWaitHandle activate)
         {
@@ -35,11 +38,14 @@ namespace CoBun
             Text = "CoBun";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             BackColor = Color.FromArgb(252, 250, 247);
-            MinimumSize = new Size(720, 510);
-            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-            Width = Math.Min(1200, area.Width);
-            Height = Math.Min(820, area.Height);
-            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+            var area = Screen.FromHandle(Handle).WorkingArea;
+            var placement = WindowPlacement.Load(area, DeviceDpi);
+            MinimumSize = WindowPlacement.Minimum(area, DeviceDpi);
+            Bounds = placement.Bounds;
+            if (placement.Maximized) WindowState = FormWindowState.Maximized;
+            maximized = placement.Maximized;
+            loaded = true;
+            WindowCaption.Apply(Handle, dark);
             view.Dock = DockStyle.Fill;
             view.DefaultBackgroundColor = BackColor;
             Controls.Add(view);
@@ -47,10 +53,30 @@ namespace CoBun
             activation.Tick += (sender, args) =>
             {
                 if (!activate.WaitOne(0)) return;
-                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                if (WindowState == FormWindowState.Minimized)
+                    WindowState = maximized ? FormWindowState.Maximized : FormWindowState.Normal;
                 Activate();
             };
             activation.Start();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (loaded && WindowState != FormWindowState.Minimized)
+                maximized = WindowState == FormWindowState.Maximized;
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            MinimumSize = WindowPlacement.Minimum(Screen.FromRectangle(e.SuggestedRectangle).WorkingArea, e.DeviceDpiNew);
+            base.OnDpiChanged(e);
+        }
+
+        protected override void OnSystemColorsChanged(EventArgs e)
+        {
+            base.OnSystemColorsChanged(e);
+            if (loaded && !closing) WindowCaption.Apply(Handle, dark);
         }
 
         protected override async void OnShown(EventArgs e)
@@ -72,7 +98,18 @@ namespace CoBun
                 var web = view.CoreWebView2;
                 web.Settings.AreDevToolsEnabled = false;
                 web.Settings.AreHostObjectsAllowed = false;
-                web.Settings.IsWebMessageEnabled = false;
+                web.Settings.UserAgent += " CoBunWindows/1";
+                web.WebMessageReceived += (sender, message) =>
+                {
+                    // The only supported messages are two fixed palette choices from our local page.
+                    if (closing || !Uri.TryCreate(message.Source, UriKind.Absolute, out var source) ||
+                        source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != port ||
+                        source.AbsolutePath != "/" || source.UserInfo.Length != 0 || source.Query.Length != 0) return;
+                    var value = message.WebMessageAsJson;
+                    if (value != "\"caption:dark\"" && value != "\"caption:light\"") return;
+                    dark = value == "\"caption:dark\"";
+                    WindowCaption.Apply(Handle, dark);
+                };
                 web.Settings.IsStatusBarEnabled = false;
                 web.Settings.AreDefaultContextMenusEnabled = false;
                 web.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -213,6 +250,9 @@ namespace CoBun
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            if (loaded && !closing)
+                WindowPlacement.Save(WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size,
+                    DeviceDpi, maximized);
             closing = true;
             activation.Dispose();
             service?.Dispose();

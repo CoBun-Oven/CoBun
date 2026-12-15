@@ -964,6 +964,9 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     });
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = isDark ? '#191715' : '#fcfaf7';
+    if (document.body.hasAttribute('data-windows-desktop')) {
+      window.chrome?.webview?.postMessage(isDark ? 'caption:dark' : 'caption:light');
+    }
   }
 
   function autoSizePrompt() {

@@ -39,6 +39,15 @@ if (baseline) {
 }
 install();
 assert.equal(readFileSync(sentinel, "utf8"), "keep");
+if (process.env.COBUN_WINDOW_REVIEW === "1") {
+  execFileSync("powershell.exe", [
+    "-NoProfile",
+    "-NonInteractive",
+    "-File",
+    resolve("scripts/test-windows-placement.ps1"),
+    app,
+  ], { stdio: "inherit" });
+}
 const exe = readFileSync(app);
 assert.equal(exe.readUInt16LE(exe.readUInt32LE(60) + 24 + 68), 2, "Expected Windows GUI subsystem");
 

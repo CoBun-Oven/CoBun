@@ -19,6 +19,7 @@ export interface WebUiPageOptions {
   generalChat?: boolean;
   chatPath?: string;
   windowsUpdate?: boolean;
+  windowsDesktop?: boolean;
   desktop?: boolean;
   standaloneChat?: boolean;
   providerPresets: readonly ProviderFormPreset[];
@@ -41,6 +42,7 @@ export function renderWebUiPage({
   generalChat = false,
   chatPath = "",
   windowsUpdate = false,
+  windowsDesktop = false,
   desktop = false,
   standaloneChat = false,
   providerPresets,
@@ -195,8 +197,10 @@ export function renderWebUiPage({
           }</button>
           <div class="workspace-heading">
             <span class="chat-brand chat-label">${
-              renderCoBunMark("workspace-mark")
-            }<strong>CoBun</strong></span>
+              windowsDesktop
+                ? "<strong>Chat</strong>"
+                : renderCoBunMark("workspace-mark") + "<strong>CoBun</strong>"
+            }</span>
             <details class="workspace-location" id="workspaceLocation">
               <summary aria-label="${copy.projectPath}"><span id="workspacePath">CoBun</span>${
                 renderUiIcon("down")
@@ -439,6 +443,7 @@ export function renderWebUiPage({
   </div>`;
 
   const layoutDataParts: string[] = [];
+  if (windowsDesktop) layoutDataParts.push('data-windows-desktop="true"');
   if (typeof savedLayout?.sidebarWidth === "number") {
     layoutDataParts.push(`data-saved-sidebar-width="${savedLayout.sidebarWidth}"`);
   }

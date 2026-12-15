@@ -36,6 +36,7 @@ export function serveWorkspaceShell(
         generalChat: options.workspaceMode === "chat" || options.cwd === chatPath,
         chatPath,
         windowsUpdate,
+        windowsDesktop: userAgent.includes("CoBunWindows/1"),
         desktop: userAgent.includes("CoBunDesktop/1"),
         standaloneChat: options.allowProjects === false,
         savedLayout: {

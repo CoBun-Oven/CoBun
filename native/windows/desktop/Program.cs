@@ -40,7 +40,11 @@ namespace CoBun
                         return 0;
                     }
                     using (var window = new Workspace(runtime.FullName, activate))
+                    {
+                        window.StartPosition = FormStartPosition.Manual;
+                        window.Location = Screen.FromPoint(Cursor.Position).WorkingArea.Location;
                         Application.Run(window);
+                    }
                 }
                 return Environment.ExitCode;
             }

@@ -7,6 +7,10 @@ on:
         description: Version tag for the release artifacts
         required: true
         type: string
+      windows_preview:
+        description: Exercise the Windows desktop from this branch without publishing
+        type: boolean
+        default: false
       windows_live:
         description: Verify published Windows downloads on a disposable machine
         type: boolean
@@ -32,6 +36,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  windows-preview:
+    if: inputs.windows_preview
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Build and launch the Windows desktop
+        env:
+          COBUN_WINDOW_REVIEW: "1"
+        shell: bash
+        run: |
+          mkdir -p output/windows
+          archive=$(npm pack ./packages/cli --ignore-scripts --pack-destination output/windows --silent)
+          node scripts/build-cobun-windows.mjs "output/windows/$archive"
+          node scripts/smoke-windows-desktop.mjs
+          node scripts/smoke-cobun-windows.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: windows-window-review
+          path: output/windows/*.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: windows-desktop-test
+          path: |
+            output/windows/*.zip*
+            output/windows/*-Setup.exe*
+          if-no-files-found: error
+
   windows-live:
     if: inputs.windows_live && inputs.tag == 'cobun-v1.1.1'
     runs-on: windows-latest
@@ -67,7 +112,7 @@ jobs:
           node scripts/smoke-windows-desktop.mjs output/windows/CoBun-1.0.0-Windows-x64-Setup.exe
 
   mac-safari:
-    if: ${{ !inputs.windows_from_release && !inputs.windows_live }}
+    if: ${{ !inputs.windows_from_release && !inputs.windows_live && !inputs.windows_preview }}
     uses: ./.github/workflows/safari.yml
     with:
       ref: ${{ inputs.source_ref || inputs.tag }}
@@ -209,7 +254,7 @@ jobs:
           bash scripts/testing/installed-mac.sh "${RELEASE_TAG#cobun-v}"
 
   native-windows-helper:
-    if: ${{ !inputs.skip_windows && !inputs.windows_live }}
+    if: ${{ !inputs.skip_windows && !inputs.windows_live && !inputs.windows_preview }}
     name: Compile Windows AppContainer helper
     runs-on: windows-latest
     timeout-minutes: 15
@@ -366,7 +411,7 @@ jobs:
           echo 'fd93319bd37db876ab7dea7da16479cf04c785c37b3cba35eb53f8cabb4aca50  CoBun-1.0.0-Windows-x64-preview.zip' | sha256sum -c -
           echo '9485dee004525981df44e07930422a4de7045ca68fdadc6ac081989c2fae4aae  CoBun-1.0.0-Windows-x64-Setup.exe' | sha256sum -c -
       - name: Download the verified CLI archive
-        if: ${{ !inputs.windows_from_release && !inputs.windows_live }}
+        if: ${{ !inputs.windows_from_release && !inputs.windows_live && !inputs.windows_preview }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -400,7 +445,7 @@ jobs:
 
   release-checks:
     name: Confirm every requested platform passed
-    if: ${{ !cancelled() && !inputs.windows_from_release && !inputs.windows_live }}
+    if: ${{ !cancelled() && !inputs.windows_from_release && !inputs.windows_live && !inputs.windows_preview }}
     needs: [mac-install, mac-upgrade, windows-portable]
     runs-on: ubuntu-latest
     timeout-minutes: 2

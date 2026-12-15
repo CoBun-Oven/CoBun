@@ -26,6 +26,26 @@ if (!$task -or !$prompt -or !$prompt.Current.IsEnabled) {
     throw 'Expected Chat controls in the installed window'
 }
 Write-Host 'Verified native Chat controls'
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:COBUN_WINDOW_REVIEW -eq '1') {
+    Add-Type -AssemblyName System.Drawing
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class WindowSnapshot {
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+}
+'@
+    Start-Sleep -Milliseconds 1600
+    $bounds = $root.Current.BoundingRectangle
+    Write-Host "Installed window $bounds"
+    $bitmap = [Drawing.Bitmap]::new([int]$bounds.Width, [int]$bounds.Height)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $dc = $graphics.GetHdc()
+    try { [void][WindowSnapshot]::PrintWindow($window.MainWindowHandle, $dc, 2) }
+    finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+    $bitmap.Save((Join-Path $PWD "output/windows/chat.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+}
 for ($i = 0; $i -lt 60; $i++) {
     if ($i % 12 -eq 0) {
         $task = Find-Control 'taskMode'
