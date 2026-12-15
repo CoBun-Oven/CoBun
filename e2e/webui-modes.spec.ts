@@ -229,7 +229,15 @@ for (const mode of ["chat", "task"] as const) {
       await page.locator('#sessionPopoverMenu [data-session-action="rename"]').click();
       await expect(input).toHaveValue("First title");
       await input.fill("Saved on blur");
+      await expect(input).toBeFocused();
+      // A host may suppress default focus transfer on mouse down.
+      if (mode === "task") {
+        await prompt.evaluate(el =>
+          el.addEventListener("mousedown", e => e.preventDefault(), { once: true })
+        );
+      }
       await prompt.click();
+      await expect(input).toHaveCount(0);
       await expect(page.locator(".session-row.is-active .recent-session-title-text")).toHaveText(
         "Saved on blur",
       );

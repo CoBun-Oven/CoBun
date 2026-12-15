@@ -83,10 +83,19 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     await page.goto(JSON.parse(ready));
     const prompt = page.locator("#prompt");
     const messages = page.locator("#messages");
+    const rejected: number[] = [];
+    page.on("response", response => {
+      if (new URL(response.url()).pathname === "/api/chat" && !response.ok()) {
+        rejected.push(response.status());
+      }
+    });
     const send = async (n: number) => {
       await prompt.fill("prompt-" + n);
       await page.locator("#sendButton").click({ timeout: 5000 });
-      await expect.poll(() => pending.length).toBe(n);
+      await expect.poll(() => ({ requests: pending.length, rejected })).toEqual({
+        requests: n,
+        rejected: [],
+      });
       if (n > 1) await expect(messages).toContainText("live-" + n);
     };
     const mode = async (m: string) => {

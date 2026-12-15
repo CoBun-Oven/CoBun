@@ -166,6 +166,14 @@ export function bindSessionRename(
   // Only mouse clicks on an inactive title need to wait for a possible second click.
   let touch = false;
   document.addEventListener("pointerdown", event => {
+    // Commit a mouse click outside the editor even when the target keeps focus
+    // on mousedown. Let blur own the save, including keyboard navigation.
+    const active = document.activeElement;
+    if (
+      event.pointerType === "mouse" && event.button === 0 && active instanceof HTMLInputElement
+      && active.classList.contains("session-rename-input") && sidebar.contains(active)
+      && event.target !== active
+    ) active.blur();
     touch = event.pointerType === "touch";
     cancelOpen();
   }, true);

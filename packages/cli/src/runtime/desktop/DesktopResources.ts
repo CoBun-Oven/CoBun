@@ -24,7 +24,8 @@ export function desktopBudget({ cores, memory, available }: MachineResources) {
   const reserve = Math.min(1024 * MiB, memory / 8);
   const pressure = available < reserve;
   // Task processes own an agent, providers and an index. Chats share these process costs.
-  const tasks = Math.max(1, Math.min(8, Math.floor(cores / 2), Math.floor(memory / (2048 * MiB))));
+  // A third core can host a second I/O-bound turn without consuming the UI core.
+  const tasks = Math.max(1, Math.min(8, Math.ceil(cores / 2), Math.floor(memory / (2048 * MiB))));
   const chats = Math.max(2, Math.min(24, cores * 2, Math.floor(memory / (768 * MiB))));
   return {
     tasks: pressure ? 1 : tasks,

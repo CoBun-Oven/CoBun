@@ -12,3 +12,11 @@ it("bounds worker and peer counts, reserving interactive capacity under memory p
   const large = desktopBudget({ memory: 256 * GB, cores: 64, available: 128 * GB });
   equal(large.tasks + large.chats, 32);
 });
+
+it("allows two live projects on a three-core Mac while respecting memory limits", () => {
+  const GiB = 1024 ** 3;
+  const mac = { cores: 3, memory: 7 * GiB, available: 2 * GiB };
+  equal(desktopBudget(mac).tasks, 2);
+  equal(desktopBudget({ ...mac, available: 512 * 1024 ** 2 }).tasks, 1);
+  equal(desktopBudget({ ...mac, memory: 3 * GiB }).tasks, 1);
+});
