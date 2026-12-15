@@ -49,8 +49,13 @@ import WebKit
             wait("JavaScript") { result != nil }
             return result!
         }
-        wait("load") { !view.isLoading && eval("document.body?.dataset.mode === 'task' && !!document.querySelector('#tasksButton')") }
-        eval("document.querySelector('#tasksButton').click(); document.querySelector('#terminalTab').click()")
+        // Wait for the initial desk restoration before choosing a different tab.
+        wait("workspace connection") {
+            !view.isLoading && eval("document.body?.dataset.mode === 'task' && !!document.querySelector('#connectionState.is-connected')")
+        }
+        eval("if (document.querySelector('#workbench').hidden) document.querySelector('#tasksButton').click()")
+        wait("terminal tab") { eval("!!document.querySelector('#terminalTab')?.getClientRects().length") }
+        eval("document.querySelector('#terminalTab').click()")
         wait("actions") { eval("!!document.querySelector('#shellActions button')") }
         // An unattached WKWebView has no display link. Drive animation frames with its timer.
         eval("window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = clearTimeout; true")
