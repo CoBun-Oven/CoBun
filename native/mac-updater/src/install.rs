@@ -11,7 +11,12 @@ use std::{
     ffi::CString,
     fs::{self, File},
     io::{self, Read, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt, io::OwnedFd, net::UnixStream},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, PermissionsExt},
+        io::OwnedFd,
+        net::UnixStream,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -57,6 +62,7 @@ fn prepare(cache: &Cache, package: &Package, parent: &Path) -> Result<TempDir> {
     // replacement during verification cannot change the bytes hdiutil sees.
     let scratch = Builder::new()
         .prefix(".CoBun-update-")
+        .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(parent.canonicalize()?)?;
     let image = scratch.path().join("CoBun.dmg");
     let mut source = cache.reader("CoBun.dmg")?.take(package.size + 1);
@@ -64,7 +70,9 @@ fn prepare(cache: &Cache, package: &Package, parent: &Path) -> Result<TempDir> {
     io::copy(&mut source, &mut copy)?;
     drop(copy);
     ensure!(transfer::verified(File::open(&image)?, package)?);
-    let mount = tempfile::tempdir()?;
+    let mount = Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()?;
     checked(
         Command::new("/usr/bin/hdiutil")
             .args([

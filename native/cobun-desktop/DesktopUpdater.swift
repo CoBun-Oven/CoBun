@@ -84,7 +84,9 @@ final class DesktopUpdater {
         scheduledCheck?.cancel()
         scheduledCheck = nil
         operation?.cancel()
-        terminateChild(waitSync: true)
+        // Let an in-progress mount finish and detach. Without the explicit
+        // confirmation byte the helper discards its staging directory on EOF.
+        if phase != .opening { terminateChild(waitSync: true) }
     }
 
     func setAutomatic(_ enabled: Bool) {

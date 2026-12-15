@@ -178,7 +178,9 @@ impl Origin for Cutover<'_> {
 fn live_cutover() -> Result<()> {
     let http = Http::new()?;
     let now = std::time::UNIX_EPOCH.elapsed()?.as_millis() as u64;
-    let (_, p, _) = http.latest(&"0.9.0".parse()?, "arm64", now)?;
+    // Exercise the currently published bytes even before the first DMG ships.
+    // This transport-only test never hands the legacy artifact to install.
+    let (_, p, _) = http.latest(&"1.1.1".parse()?, "arm64", now)?;
     for first in SITES {
         let d = tempdir()?;
         let cache = Cache::acquire(d.path().into())?;

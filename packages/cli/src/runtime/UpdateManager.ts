@@ -235,7 +235,9 @@ export class UpdateManager {
   /** Verify both archives before allowing any changes to the global install. */
   public async prepareInstall(check: UpdateCheck): Promise<PreparedCliUpdate> {
     if (this.desktopArch)
-      throw new Error("Update the desktop app and its CLI together using the macOS installer.");
+      throw new Error(
+        "Update the desktop app and its CLI together using Check for Updates in CoBun.",
+      );
     const installation = this.globalInstall();
     this.verifyEntry(installation.entry, this.entryFile);
     const [target, previous] = await Promise.all([

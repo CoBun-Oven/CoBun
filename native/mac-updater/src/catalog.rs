@@ -170,4 +170,32 @@ mod tests {
                 .is_err()
         );
     }
+
+    #[test]
+    fn legacy_pkg_is_never_an_upgrade() {
+        let legacy = |suffix: &str| Asset {
+            name: format!("CoBun-1.1.1-macOS-arm64.{suffix}"),
+            size: 42,
+            digest: format!("sha256:{}", "a".repeat(64)),
+        };
+        let mut feed = Catalog {
+            format: "CoBun/mac/v1".into(),
+            issued: 1000,
+            stable: "cobun-v1.1.1".into(),
+            releases: vec![Release {
+                tag_name: "cobun-v1.1.1".into(),
+                prerelease: false,
+                draft: false,
+                assets: vec![legacy("pkg")],
+            }],
+        };
+        let old = parse_version("1.0.0").unwrap();
+        assert!(feed.choose(&old, "arm64").is_err());
+        assert!(
+            feed.choose(&parse_version("1.1.1").unwrap(), "arm64")
+                .is_ok()
+        );
+        feed.releases[0].assets.push(legacy("dmg"));
+        assert!(feed.choose(&old, "arm64").unwrap().name.ends_with(".dmg"));
+    }
 }

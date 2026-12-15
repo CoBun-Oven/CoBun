@@ -181,13 +181,8 @@ function bindDesktopUpdate(
         "正在确认新版可以打开当前对话",
         "正在確認新版可以開啟目前對話",
       );
-      subMessages.failed = t(
-        "Check your connection and folder permissions, then retry",
-        "请检查网络和安装目录的写入权限后重试",
-        "請檢查網路和安裝目錄的寫入權限後重試",
-      );
-      toggle.disabled = phase === "opening";
     }
+    toggle.disabled = phase === "opening";
     status.textContent = messages[state.phase];
     if (sub) sub.textContent = subMessages[state.phase];
 

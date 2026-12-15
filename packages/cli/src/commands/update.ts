@@ -208,9 +208,8 @@ function availableMessage(check: UpdateCheck): string {
   const heading = picocolors.yellow("● Update available:")
     + ` ${check.currentVersion} → ${check.latestVersion}`;
   const next = check.installation === "desktop"
-    ? `Download ${
-      check.downloadUrl ?? check.releaseUrl
-    } and open the macOS installer. It updates both CoBun.app and cobun.`
+    ? `Choose CoBun → Check for Updates… in the Mac app. It updates both CoBun.app and cobun.
+  Manual download: ${check.downloadUrl ?? check.releaseUrl}`
     : `Run ${picocolors.cyan("cobun update")} in a terminal, then restart CoBun and reopen ${
       picocolors.cyan("/webui")
     }.`;

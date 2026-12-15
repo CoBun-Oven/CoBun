@@ -41,6 +41,7 @@ fn verified_image_and_rollback() -> Result<()> {
     assert!(prepare(&cache, &package, root.path()).is_err());
     cache.save("CoBun.dmg", &data)?;
     let staged = prepare(&cache, &package, root.path())?;
+    assert_eq!(fs::metadata(staged.path())?.mode() & 0o777, 0o700);
     let app = root.path().join("CoBun.app");
     fs::create_dir(&app)?;
     fs::write(app.join("old"), "previous")?;

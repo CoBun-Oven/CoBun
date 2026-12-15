@@ -13,7 +13,7 @@ permissions:
 jobs:
   browser:
     name: WebKit and system Safari
-    runs-on: macos-latest
+    runs-on: ${{ startsWith(github.ref, 'refs/heads/codex/') && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

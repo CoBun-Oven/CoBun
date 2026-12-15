@@ -131,7 +131,7 @@ describe("runUpdate", () => {
     expect(String(error)).toContain("***REDACTED***");
   });
 
-  it("directs the desktop CLI to the macOS installer even with --yes", async () => {
+  it("directs the desktop CLI to in-app updates even with --yes", async () => {
     const manager = createManager(true, "desktop");
     const output: string[] = [];
 
@@ -143,6 +143,7 @@ describe("runUpdate", () => {
 
     expect(result.installed).toBe(false);
     expect(manager.prepareInstall).not.toHaveBeenCalled();
+    expect(output.join("\n")).toContain("CoBun → Check for Updates");
     expect(output.join("\n")).toContain("updates both CoBun.app and cobun");
   });
 
