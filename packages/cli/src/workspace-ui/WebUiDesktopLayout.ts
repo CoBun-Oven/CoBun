@@ -15,6 +15,7 @@ interface DesktopLayoutSlots {
   detailsLabel: string;
   avatar: string;
   sidebar: string;
+  windowControls: string;
   titlebar: string;
   workspaceNotices: string;
   conversation: string;

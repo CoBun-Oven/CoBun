@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text.RegularExpressions;
@@ -25,6 +26,8 @@ namespace CoBun
         private bool maximized;
         private bool dark;
         private bool loaded;
+        private bool integratedCaption;
+        private bool supportsDrag;
 
         internal Workspace(string runtime, EventWaitHandle activate)
         {
@@ -60,11 +63,76 @@ namespace CoBun
             activation.Start();
         }
 
+        protected override void WndProc(ref Message message)
+        {
+            const int calculateSize = 0x83, hitTest = 0x84, topEdge = 12, topLeft = 13, topRight = 14;
+            if (integratedCaption && message.Msg == calculateSize && message.WParam != IntPtr.Zero)
+            {
+                int top = Marshal.ReadInt32(message.LParam, 4);
+                int bottom = Marshal.ReadInt32(message.LParam, 12);
+                base.WndProc(ref message);
+                WindowCaption.ExtendClientArea(ref message, top, bottom);
+                return;
+            }
+            base.WndProc(ref message);
+            if (integratedCaption && message.Msg == hitTest)
+            {
+                var point = PointToClient(new Point(unchecked((int)message.LParam.ToInt64())));
+                if (WindowCaption.IsResizeEdge(Handle, point.Y))
+                    message.Result = (IntPtr)(point.X < 0 ? topLeft : point.X >= ClientSize.Width ? topRight : topEdge);
+            }
+        }
+
+        private void SendCaptionState()
+        {
+            if (!integratedCaption || closing || view.IsDisposed) return;
+            view.CoreWebView2?.PostWebMessageAsString(maximized ? "window:maximized" : "window:normal");
+        }
+
+        private void ReceiveCaptionMessage(object sender, CoreWebView2WebMessageReceivedEventArgs message)
+        {
+            if (closing || !Uri.TryCreate(message.Source, UriKind.Absolute, out var source) ||
+                source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != port ||
+                source.AbsolutePath != "/" || source.UserInfo.Length != 0 || source.Query.Length != 0) return;
+
+            var value = message.WebMessageAsJson;
+            switch (value)
+            {
+                case "\"caption:dark\"":
+                case "\"caption:light\"":
+                    dark = value == "\"caption:dark\"";
+                    WindowCaption.Apply(Handle, dark);
+                    break;
+                case "\"window:ready\"" when supportsDrag:
+                    if (!integratedCaption)
+                    {
+                        integratedCaption = true;
+                        if (!WindowCaption.RefreshFrame(Handle)) integratedCaption = false;
+                    }
+                    SendCaptionState();
+                    break;
+                case "\"window:minimize\"" when integratedCaption:
+                    WindowState = FormWindowState.Minimized;
+                    break;
+                case "\"window:toggle\"" when integratedCaption:
+                    WindowState = maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+                    break;
+                case "\"window:close\"" when integratedCaption:
+                    BeginInvoke(new Action(Close));
+                    break;
+            }
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
             if (loaded && WindowState != FormWindowState.Minimized)
-                maximized = WindowState == FormWindowState.Maximized;
+            {
+                bool next = WindowState == FormWindowState.Maximized;
+                if (maximized == next) return;
+                maximized = next;
+                SendCaptionState();
+            }
         }
 
         protected override void OnDpiChanged(DpiChangedEventArgs e)
@@ -99,17 +167,13 @@ namespace CoBun
                 web.Settings.AreDevToolsEnabled = false;
                 web.Settings.AreHostObjectsAllowed = false;
                 web.Settings.UserAgent += " CoBunWindows/1";
-                web.WebMessageReceived += (sender, message) =>
+                try
                 {
-                    // The only supported messages are two fixed palette choices from our local page.
-                    if (closing || !Uri.TryCreate(message.Source, UriKind.Absolute, out var source) ||
-                        source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != port ||
-                        source.AbsolutePath != "/" || source.UserInfo.Length != 0 || source.Query.Length != 0) return;
-                    var value = message.WebMessageAsJson;
-                    if (value != "\"caption:dark\"" && value != "\"caption:light\"") return;
-                    dark = value == "\"caption:dark\"";
-                    WindowCaption.Apply(Handle, dark);
-                };
+                    web.Settings.IsNonClientRegionSupportEnabled = true;
+                    supportsDrag = true;
+                }
+                catch (NotImplementedException) { /* Older WebView2 retains the system caption. */ }
+                web.WebMessageReceived += ReceiveCaptionMessage;
                 web.Settings.IsStatusBarEnabled = false;
                 web.Settings.AreDefaultContextMenusEnabled = false;
                 web.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -214,7 +278,16 @@ namespace CoBun
         {
             if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var target) &&
                 target.Scheme == "http" && target.Host == "127.0.0.1" && target.Port == port &&
-                target.UserInfo.Length == 0 && target.AbsolutePath == "/" && target.Query.Length == 0) return;
+                target.UserInfo.Length == 0 && target.AbsolutePath == "/" && target.Query.Length == 0)
+            {
+                // A handoff can load an older shell without the caption handshake.
+                if (integratedCaption && !closing)
+                {
+                    integratedCaption = false;
+                    WindowCaption.RefreshFrame(Handle);
+                }
+                return;
+            }
             // A page-initiated port change is blocked. The authenticated response above
             // performs the handoff even if the originating gesture was a button click.
             args.Cancel = true;

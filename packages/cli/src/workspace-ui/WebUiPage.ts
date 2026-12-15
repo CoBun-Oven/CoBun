@@ -197,10 +197,8 @@ export function renderWebUiPage({
           }</button>
           <div class="workspace-heading">
             <span class="chat-brand chat-label">${
-              windowsDesktop
-                ? "<strong>Chat</strong>"
-                : renderCoBunMark("workspace-mark") + "<strong>CoBun</strong>"
-            }</span>
+              renderCoBunMark("workspace-mark")
+            }<strong>CoBun</strong></span>
             <details class="workspace-location" id="workspaceLocation">
               <summary aria-label="${copy.projectPath}"><span id="workspacePath">CoBun</span>${
                 renderUiIcon("down")
@@ -475,7 +473,7 @@ export function renderWebUiPage({
     version,
     mode: generalChat ? "chat" : "task",
     chatPath: encodeURIComponent(chatPath),
-    desktop: String(desktop),
+    desktop: String(desktop || windowsDesktop),
     standaloneChat: String(standaloneChat),
     layoutDataAttrs,
     shellClasses,
@@ -484,6 +482,21 @@ export function renderWebUiPage({
     detailsLabel: copy.details,
     avatar: renderCoBunMark("message-mark"),
     sidebar,
+    windowControls: windowsDesktop
+      ? `<div id="windowControls" hidden>
+      <button type="button" id="windowMinimize" aria-label="${t("Minimize", "最小化", "最小化")}">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6.5h10"/></svg>
+      </button>
+      <button type="button" id="windowMaximize" aria-label="${
+        t("Maximize", "最大化", "最大化")
+      }" data-restore="${t("Restore", "还原", "還原")}">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path class="maximize" d="M1.5 1.5h9v9h-9z"/><path class="restore" d="M1.5 3.5h7v7h-7zM3.5 3.5v-2h7v7h-2"/></svg>
+      </button>
+      <button type="button" id="windowClose" aria-label="${copy.close}">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m1 1 10 10M1 11 11 1"/></svg>
+      </button>
+    </div>`
+      : "",
     titlebar,
     workspaceNotices,
     conversation,
@@ -496,6 +509,7 @@ export function renderWebUiPage({
       t,
       providerPresets,
       windowsUpdate,
+      windowsDesktop,
     ),
     palette: renderCommandPaletteMarkup(copy),
     dialogs,

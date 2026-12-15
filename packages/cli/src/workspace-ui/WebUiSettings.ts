@@ -40,6 +40,7 @@ export function renderWebUiSettings(
   t: (en: string, zh: string, tw: string) => string,
   providerPresets: readonly ProviderFormPreset[],
   windowsUpdate = false,
+  windowsDesktop = false,
 ): string {
   const escapeMarkup = (value: string) =>
     value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll(
@@ -147,12 +148,18 @@ export function renderWebUiSettings(
           "由 macOS 提供原生红绿灯与标题栏",
           "由 macOS 提供原生紅綠燈與標題列",
         )
+        : windowsDesktop
+        ? t(
+          "Minimize, maximize or close the window from the top right",
+          "使用右上角的按钮最小化、最大化或关闭窗口",
+          "使用右上角的按鈕最小化、最大化或關閉視窗",
+        )
         : t(
           "Window controls are provided by the browser",
           "由当前浏览器提供窗口控件",
           "由目前的瀏覽器提供視窗控制項",
         ),
-      badge(desktop ? "macOS" : t("Browser", "浏览器", "瀏覽器")),
+      badge(desktop ? "macOS" : windowsDesktop ? "Windows" : t("Browser", "浏览器", "瀏覽器")),
     ),
   );
 
@@ -799,7 +806,7 @@ export function renderWebUiSettings(
     `<div class="settings-row">
       <div class="settings-about-brand">${renderCoBunMark("settings-mark")}
         <div class="settings-row-info"><h3 class="settings-row-title">${
-          desktop ? "CoBun Desktop" : "CoBun"
+          desktop || windowsDesktop ? "CoBun Desktop" : "CoBun"
         } · v${version}</h3>
         <p class="settings-row-desc">Apache-2.0 · ${
           t("Local loopback", "仅监听本地回环", "僅監聽本機迴路")

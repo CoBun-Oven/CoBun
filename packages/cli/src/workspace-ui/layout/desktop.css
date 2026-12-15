@@ -669,7 +669,7 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
 #openTaskFolder:hover { background: color-mix(in srgb, var(--accent-strong) 86%, var(--ink)); }
 [data-desktop="true"] .workspace-view { grid-template-rows: 52px auto minmax(0, 1fr); }
 [data-desktop="true"] .topbar { height: 52px; min-height: 52px; }
-[data-desktop="true"] .app-shell { --navigation-inset: 96px; }
+[data-desktop="true"]:not([data-windows-desktop]) .app-shell { --navigation-inset: 96px; }
 [data-desktop="true"] .brand-row { height: 52px; flex-basis: 52px; }
 [data-desktop="true"] .brand-row .brand-mark { display: none; }
 #sidebarCollapseButton, #menuButton {
@@ -1061,7 +1061,7 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
   .workspace-view.is-preview-focus > .workbench { grid-row: 1 / -1; }
   .workspace-view.is-preview-focus:not(:has(#jumpApproval:not([hidden]))) > .topbar { display: none; }
   .workspace-view.is-preview-focus:has(#jumpApproval:not([hidden])) > .workbench { grid-row: 2 / -1; }
-  [data-desktop="true"] :is(.sidebar-collapsed,.sidebar-workbench-collapsed) .workspace-view.is-preview-focus .workbench-header { padding-left: 84px; }
+  [data-desktop="true"]:not([data-windows-desktop]) :is(.sidebar-collapsed,.sidebar-workbench-collapsed) .workspace-view.is-preview-focus .workbench-header { padding-left: 84px; }
   .workspace-view.is-preview-open:not(.is-preview-focus):has(.workbench[data-tab]:not([data-tab="browser"])) .workspace-tools,
   [data-desktop="true"] .workspace-view.is-preview-open:not(.is-preview-focus):has(.workbench[data-tab="browser"]) .workspace-tools { display: flex; }
   .workspace-tools .workspace-tool[aria-expanded="true"] {
@@ -8187,42 +8187,46 @@ body.sidebar-sorting, body.sidebar-sorting * { cursor: grabbing !important; }
   vertical-align: 2px;
 }
 
-/* WebView2 keeps the native Windows caption and its system window controls. */
-body[data-windows-desktop] {
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", sans-serif;
-}
-body[data-windows-desktop] .workspace-heading .chat-brand strong {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-}
-body[data-windows-desktop] :is(#emptyState, #taskLanding) h1 {
-  font-family: "Segoe UI Variable Display", var(--font-sans);
-  font-weight: 550;
-  font-size: clamp(21px, min(2.4vw, 4.5svh), 28px);
-  line-height: 1.3;
-  letter-spacing: -0.02em;
-}
-body[data-windows-desktop]:lang(zh) :is(#emptyState, #taskLanding) h1 {
-  font-size: clamp(20px, min(2.2vw, 4.2svh), 25px);
-  letter-spacing: 0.02em;
-}
-body[data-windows-desktop][data-mode="chat"] #specimen-scene {
-  width: min(30%, 21svh, 156px);
-}
-body[data-windows-desktop] .empty-composer-slot .composer {
-  border: 1px solid var(--border);
-  box-shadow: 0 2px 4px rgba(28, 22, 16, 0.025), 0 8px 22px rgba(28, 22, 16, 0.045);
-}
-body[data-windows-desktop] .empty-composer-slot .composer:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: 0 2px 5px rgba(28, 22, 16, 0.035), 0 10px 26px rgba(28, 22, 16, 0.065);
-}
 @media (max-width: 900px) {
-  body[data-windows-desktop] .app-shell:not(.sidebar-open) .sidebar { box-shadow: none; }
+  [data-desktop="true"] .app-shell:not(.sidebar-open) .sidebar { box-shadow: none; }
 }
-@media (min-width: 1100px) {
-  body[data-windows-desktop][data-mode="chat"] .workspace-view:not(.is-preview-open) #emptyState {
-    width: min(680px, calc(100% - 64px));
+
+/* The active Windows caption shares the desktop header. Only the rightmost pane reserves space. */
+body[data-windows-desktop] { --caption-width: 120px; }
+#windowControls {
+  position: fixed;
+  inset: 0 0 auto auto;
+  width: var(--caption-width);
+  height: 51px;
+  z-index: 10000;
+  -webkit-app-region: no-drag;
+}
+#windowControls:not([hidden]) { display: flex; }
+#windowControls button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  padding: 0;
+  color: var(--ink);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#windowControls svg { width: 12px; height: 12px; stroke: currentColor; fill: none; }
+#windowControls button:hover { background: var(--surface-hover); }
+#windowControls #windowClose:hover { color: white; background: #c42b1c; }
+#windowMaximize.is-maximized .maximize,
+#windowMaximize:not(.is-maximized) .restore { display: none; }
+#windowControls:not([hidden]) ~ .app-window .topbar { padding-right: calc(var(--caption-width) + 12px); }
+@media (min-width: 901px) {
+  #windowControls:not([hidden]) ~ .app-window .workspace-view.is-preview-open:not(.is-preview-focus) > .topbar { padding-right: 20px; }
+  #windowControls:not([hidden]) ~ .app-window .workspace-view.is-preview-open:not(.is-preview-focus:has(#jumpApproval:not([hidden]))) #workbench .workbench-header {
+    padding-right: calc(var(--caption-width) + 8px);
+  }
+  #windowControls:not([hidden]) ~ .app-window #workbench .workbench-tabs {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 }

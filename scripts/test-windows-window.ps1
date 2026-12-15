@@ -35,16 +35,35 @@ public static class WindowSnapshot {
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
 }
 '@
-    Start-Sleep -Milliseconds 1600
-    $bounds = $root.Current.BoundingRectangle
-    Write-Host "Installed window $bounds"
-    $bitmap = [Drawing.Bitmap]::new([int]$bounds.Width, [int]$bounds.Height)
-    $graphics = [Drawing.Graphics]::FromImage($bitmap)
-    $dc = $graphics.GetHdc()
-    try { [void][WindowSnapshot]::PrintWindow($window.MainWindowHandle, $dc, 2) }
-    finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
-    $bitmap.Save((Join-Path $PWD "output/windows/chat.png"), [Drawing.Imaging.ImageFormat]::Png)
-    $bitmap.Dispose()
+    function Save-WorkspaceSnapshot([string]$Name) {
+        Start-Sleep -Milliseconds 1600
+        $bounds = $root.Current.BoundingRectangle
+        Write-Host "Installed window $bounds"
+        $bitmap = [Drawing.Bitmap]::new([int]$bounds.Width, [int]$bounds.Height)
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        $dc = $graphics.GetHdc()
+        try { [void][WindowSnapshot]::PrintWindow($window.MainWindowHandle, $dc, 2) }
+        finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+        $bitmap.Save((Join-Path $PWD "output/windows/$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $bitmap.Dispose()
+    }
+    Save-WorkspaceSnapshot 'chat'
+    $maximize = Find-Control 'windowMaximize'
+    if (!$maximize -or !(Find-Control 'windowClose') -or !(Find-Control 'windowMinimize')) {
+        throw 'Missing integrated caption'
+    }
+    $startState = $root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Current.WindowVisualState
+    foreach ($round in 1,2) {
+        (Find-Control 'windowMaximize').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            Start-Sleep -Milliseconds 100
+            $state = $root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Current.WindowVisualState
+            if (($state -eq $startState) -eq ($round -eq 2)) { break }
+        }
+        if ($attempt -eq 30) { throw 'Unable to toggle caption size' }
+        if ($round -eq 1) { Save-WorkspaceSnapshot 'restored' }
+    }
+    Write-Host 'Verified integrated caption and maximize/restore'
 }
 for ($i = 0; $i -lt 60; $i++) {
     if ($i % 12 -eq 0) {
@@ -59,6 +78,9 @@ for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Milliseconds 400
     # Wait for the Task-only controls, not the optimistic state of the mode button.
     if ((Find-Control 'commandsButton') -and (Find-Control 'prompt')) {
+        if ($env:GITHUB_ACTIONS -eq 'true' -and $env:COBUN_WINDOW_REVIEW -eq '1') {
+            Save-WorkspaceSnapshot 'task'
+        }
         Write-Host 'Verified native Task controls'
         exit 0
     }

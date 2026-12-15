@@ -951,6 +951,26 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
   }
 
 ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
+  // Only replace the system caption once both the local shell and WebView2 are ready.
+  const windowControls = document.getElementById('windowControls');
+  if (windowControls && window.chrome?.webview?.addEventListener &&
+      getComputedStyle(windowControls).position === 'fixed') {
+    const bridge = window.chrome.webview;
+    const maximize = document.getElementById('windowMaximize');
+    const maximizeLabel = maximize.getAttribute('aria-label');
+    bridge.addEventListener('message', ({ data }) => {
+      if (data !== 'window:normal' && data !== 'window:maximized') return;
+      const maximized = data === 'window:maximized';
+      maximize.setAttribute('aria-label', maximized ? maximize.dataset.restore : maximizeLabel);
+      maximize.classList.toggle('is-maximized', maximized);
+      windowControls.hidden = false;
+    });
+    document.getElementById('windowMinimize').addEventListener('click', () => bridge.postMessage('window:minimize'));
+    maximize.addEventListener('click', () => bridge.postMessage('window:toggle'));
+    document.getElementById('windowClose').addEventListener('click', () => bridge.postMessage('window:close'));
+    bridge.postMessage('window:ready');
+  }
+
   function applyTheme(theme) {
     if (theme !== 'dark' && theme !== 'light') theme = 'system';
     const isDark = theme === 'dark' || (theme === 'system' && systemThemeQuery.matches);

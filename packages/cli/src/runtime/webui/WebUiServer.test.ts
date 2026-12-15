@@ -349,7 +349,12 @@ describe("WebUiServer", () => {
     });
     expect(englishPage).not.toContain("data-windows-desktop");
     expect(windowsPage).toContain('data-windows-desktop="true"');
-    expect(windowsPage).toContain('class="chat-brand chat-label"><strong>Chat</strong>');
+    expect(windowsPage).toContain('data-desktop="true"');
+    expect(windowsPage).toContain('id="windowControls" hidden');
+    expect(englishPage).not.toContain('id="windowControls"');
+    expect(windowsPage).toContain("workspace-mark");
+    expect(windowsPage).toContain("<strong>CoBun</strong>");
+    expect(windowsPage).not.toContain("Uses the native macOS window controls");
     expect(englishPage).toContain(
       'role="alertdialog" aria-modal="true" aria-labelledby="fullAccessTitle"',
     );
