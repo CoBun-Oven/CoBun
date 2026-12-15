@@ -142,14 +142,11 @@ try {
     };
     const sentinel = join(chat, "retained.txt");
     writeFileSync(sentinel, "preserve");
-    const installUpdate = async () => {
-      await update("check");
-      const available = await waitFor("available");
-      if (available.version !== version) throw Error("Unexpected update version");
-      await update("download", available.revision);
-      return update("install", (await waitFor("ready")).revision);
-    };
-    const failure = await installUpdate();
+    await update("check");
+    const available = await waitFor("available");
+    if (available.version !== version) throw Error("Unexpected update version");
+    await update("download", available.revision);
+    const failure = await update("install", (await waitFor("ready")).revision);
     if (
       failure.phase !== "failed" || !existsSync(failedStart)
       || existsSync(join(cwd, ".cobun-updates/active"))
@@ -158,7 +155,11 @@ try {
     const prior = execFileSync(executable, cliArgs, { env, cwd, encoding: "utf8", timeout: 15000 });
     if (prior.trim() !== "0.0.1") throw Error("The original launcher did not recover.");
     console.log("Verified failed candidate startup leaves the original launcher active.");
-    const result = await installUpdate();
+    // A fresh check revalidates the cached installer and goes directly to ready.
+    await update("check");
+    const retry = await waitFor("ready");
+    if (retry.version !== version) throw Error("Unexpected cached update version");
+    const result = await update("install", retry.revision);
     if (!result.url) throw Error("Upgrade failed: " + result.phase);
     const next = new URL(result.url);
     const nextToken = new URLSearchParams(next.hash.slice(1)).get("token");
