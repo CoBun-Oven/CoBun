@@ -162,6 +162,7 @@ export class BM25Store {
     query: string,
     limit: number,
     signal?: AbortSignal,
+    ranking: "bm25" | "coverage" = "bm25",
   ): Promise<Array<{ id: string; score: number }>> {
     signal?.throwIfAborted();
     if (!Number.isInteger(limit) || limit <= 0) return [];
@@ -178,6 +179,12 @@ export class BM25Store {
     const scores: number[] = [];
     const matched: StoredDocument<IndexDoc>[] = [];
     const queryTerms = tokenize(query);
+    // A repeated identifier in a short chunk can crowd out a passage matching several
+    // independent clues. Apply coordination before truncating lexical candidates for fusion.
+    const coverage: number[] | undefined = ranking === "coverage" && queryTerms.length > 1
+      ? []
+      : undefined;
+    let availableTerms = 0;
     if (queryTerms.length === 0) return [];
     const postings = this.postings ?? await this.loadPostings(signal);
     check();
@@ -185,6 +192,7 @@ export class BM25Store {
     for (const term of queryTerms) {
       const posting = postings.get(term);
       if (!posting) continue;
+      availableTerms++;
       const df = postingSize(posting);
       const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
       for (const entry of posting instanceof Set ? posting : [posting]) {
@@ -196,6 +204,7 @@ export class BM25Store {
         const tf = terms[term];
         const weight = (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (docLen / averageLength)));
         const score = scores[entry.order];
+        if (coverage) coverage[entry.order] = (coverage[entry.order] ?? 0) + 1;
         if (score === undefined) matched.push(entry);
         scores[entry.order] = (score ?? 0) + idf * weight;
       }
@@ -209,7 +218,8 @@ export class BM25Store {
         check();
       }
       const { id } = entry.value;
-      best.add({ id, score, order: lexicalOrder(id, entry.order) });
+      const weight = coverage ? coverage[entry.order] / availableTerms : 1;
+      best.add({ id, score: score * weight, order: lexicalOrder(id, entry.order) });
     }
     return best.finish().map(({ id, score }) => ({ id, score }));
   }

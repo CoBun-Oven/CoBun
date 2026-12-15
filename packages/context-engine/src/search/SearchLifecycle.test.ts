@@ -83,3 +83,17 @@ it("shares a cold postings build while one of two readers cancels", async t => {
   await rejects(first, { name: "AbortError" });
   deepEqual(await other, await lexical.search("marker", 2));
 });
+
+it("prefers shared evidence over a single repeated term before truncating candidates", async t => {
+  const index = new HybridSearch(workspace(t));
+  await index.addDocuments([
+    { ...doc("repeat"), text: "receipt ".repeat(10) },
+    { ...doc("both"), text: "receipt warehouse " + "filler ".repeat(20) },
+    { ...doc("other"), text: "warehouse" },
+  ]);
+  const hits = await index.search("receipt warehouse unknown", async () => [], {
+    limit: 1,
+    candidateLimit: 1,
+  });
+  equal(hits[0]?.id, "both");
+});

@@ -161,7 +161,7 @@ export class HybridSearch {
         : [];
       const [vectors, lexical] = await Promise.all([
         semantic,
-        this.bm25Store.search(query, candidateLimit, work),
+        this.bm25Store.search(query, candidateLimit, work, "coverage"),
       ]);
       work.throwIfAborted();
       return this.fuse(vectors, lexical, limit);
