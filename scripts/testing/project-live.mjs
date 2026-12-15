@@ -1,3 +1,4 @@
+import { routeId, routeFiles, routeReads } from "./project-routes.mjs";
 import { catalogId, catalogReads } from "./project-catalog.mjs";
 import { inventoryId, inventoryFiles, inventoryReads } from "./project-inventory.mjs";
 import { shippingId, shippingFiles, shippingReads } from "./project-shipping.mjs";
@@ -20,6 +21,7 @@ const holdoutId = "reconcile-orders-holdout";
 const orderPolicy = { outputs: [output], reads: [], limit: maxRequests, tokens: 192 };
 
 const policies = new Map([
+  [routeId, { outputs: routeFiles, reads: routeReads, limit: 9, tokens: 512 }],
   [catalogId, { outputs: ["catalog.json"], reads: catalogReads, limit: 6, tokens: 256 }],
   [ledgerId, { outputs: ledgerFiles, reads: [], limit: 6, tokens: 320 }],
   [shippingId, { outputs: shippingFiles, reads: shippingReads, limit: 8, tokens: 192 }],

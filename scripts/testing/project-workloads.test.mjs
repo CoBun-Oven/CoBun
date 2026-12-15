@@ -269,3 +269,16 @@ test("Muse trials fail closed for missing, ambiguous and non-zero price listings
   }
   await assert.rejects(evaluateProjects(".", { muse: true, flash: true }), /one live evaluation/);
 });
+
+test("restart uses revised project memory and the queued region change together", {
+  timeout: 60000,
+}, async t => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-routes-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }));
+  const report = await evaluateProjects(cwd, { task: "resume-route-policy" });
+  const [result] = report.results;
+  assert.ok(report.passed, JSON.stringify(result.failureReasons));
+  assert.equal(result.reliability.resumedCount, 1);
+  assert.deepEqual(result.changedFiles, ["routes.json", "summary.json"]);
+  assert.equal(result.checks[0].exitCode, 0);
+});

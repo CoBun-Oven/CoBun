@@ -231,3 +231,12 @@ values from the redacted session trace; missing usage data fails a task that
 declares usage limits. Calibrate limits from repeated runs on one controlled
 runner and provider tier instead of copying arbitrary thresholds between
 machines or accounts.
+
+### Restart with changed requirements
+
+Run `pnpm eval:projects --task resume-route-policy` for a deterministic replay or add
+`--muse` for a live trial with the connected free model. The agent reads a manifest,
+stops, then resumes the saved instruction with both a revised timeout ceiling in project
+memory and a new production region in steering. A fixed verifier checks the enabled
+routes, exact identifiers, timeout caps and totals. Writes are restricted to two JSON
+outputs in the disposable live trial. Count repeats separately from first attempts.

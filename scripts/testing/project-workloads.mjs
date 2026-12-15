@@ -1,3 +1,4 @@
+import { routeId, routeSuite, replayRoutes, routeRevision } from "./project-routes.mjs";
 import {
   catalogId,
   catalogSuite,
@@ -86,7 +87,10 @@ function replay(task) {
         ],
       }),
     });
-  if (task.id === catalogId) {
+  if (task.id === routeId) {
+    replayRoutes(tool);
+    steps[1].expect.messageExcludes = [routeRevision.before];
+  } else if (task.id === catalogId) {
     replayCatalog(tool);
     steps[0].expect.messageExcludes = [catalogRule];
   } else if (task.id === inventoryId) replayInventory(tool, finish);
@@ -157,6 +161,12 @@ export const projectInteraction = Object.freeze({
 async function execute(cwd, task, live) {
   const interaction = projectInteraction;
   const ledger = task.id === ledgerId;
+  const revision = task.id === routeId
+    ? routeRevision
+    : task.id === resumeId && !live
+    ? { before: originalRule, after: revisedRule, corrections }
+    : undefined;
+  const pauseAfter = task.id === routeId ? 1 : ledger || revision ? 2 : 0;
   const provider = live
     ? await (await import("./project-live.mjs")).fixtureProvider(task.id, task.model)
     : ledger
@@ -170,7 +180,7 @@ async function execute(cwd, task, live) {
   config.context.autoCompact = false;
   config.context.autoRepair = true;
   config.security.trustProjectExecutables = true;
-  config.agent.maxIterations = ledger || task.id === resumeId ? 2 : task.limits.maxAttempts;
+  config.agent.maxIterations = pauseAfter || task.limits.maxAttempts;
   config.budgetLimit = task.limits.maxCostUsd ?? 1;
   config.managedPolicy = { ...config.managedPolicy, maxBudgetUsd: config.budgetLimit };
   if (live && provider.id === "oauth-openrouter") {
@@ -209,8 +219,8 @@ async function execute(cwd, task, live) {
   try {
     if (task.id === catalogId) seedCatalogPreferences(loop);
     let boundPlan;
-    if (task.id === resumeId || ledger) {
-      const rule = task.id === resumeId && !live ? loop.addProjectMemory(originalRule) : undefined;
+    if (pauseAfter) {
+      const rule = revision ? loop.addProjectMemory(revision.before) : undefined;
       const pause = await loop.run();
       if (pause.status === "failed") return pause;
       if (pause.reason !== "iteration_limit")
@@ -220,8 +230,8 @@ async function execute(cwd, task, live) {
           error: { code: "verification_failed", message: "Task did not pause for recovery." },
         };
       if (rule) {
-        assert.ok(loop.editProjectMemory(rule.id, revisedRule, originalRule));
-        for (const text of corrections)
+        assert.ok(loop.editProjectMemory(rule.id, revision.after, revision.before));
+        for (const text of revision.corrections)
           loop.enqueueUserInput(text, { mode: "steer", source: "terminal" });
       }
       if (ledger) {
@@ -255,9 +265,9 @@ async function execute(cwd, task, live) {
     if (!live) {
       if (outcome.status !== "completed")
         throw outcome.error ?? Error("Replay ended early: " + outcome.reason);
-      if (task.id === resumeId) {
+      if (revision) {
         const history = JSON.stringify(loop.getHistory());
-        for (const rule of [originalRule, revisedRule]) assert.ok(!history.includes(rule));
+        for (const rule of [revision.before, revision.after]) assert.ok(!history.includes(rule));
       }
       provider.assertExhausted();
     }
@@ -329,6 +339,8 @@ function offlineSuite(cwd) {
 async function projectSuite(cwd, id, live) {
   const write = (file, text) => materialize(cwd, file, text);
   switch (id) {
+    case routeId:
+      return routeSuite(write, live);
     case catalogId:
       return catalogSuite(write, live);
     case shippingId:
