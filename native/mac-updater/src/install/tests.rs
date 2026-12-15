@@ -55,3 +55,24 @@ fn verified_image_and_rollback() -> Result<()> {
     assert_eq!(fs::read_to_string(app.join("old"))?, "previous");
     Ok(())
 }
+
+#[test]
+fn rejects_wrong_architecture_and_non_executables() -> Result<()> {
+    let mut header = [0_u8; 32];
+    header[..4].copy_from_slice(&0xfeed_facf_u32.to_le_bytes());
+    header[4..8].copy_from_slice(&0x0100_000c_u32.to_le_bytes());
+    header[12] = 2;
+    assert_eq!(
+        native_executable(&header[..]).is_ok(),
+        cfg!(target_arch = "aarch64")
+    );
+    header[4] = 7;
+    assert_eq!(
+        native_executable(&header[..]).is_ok(),
+        cfg!(target_arch = "x86_64")
+    );
+    header[12] = 6;
+    assert!(native_executable(&header[..]).is_err());
+    assert!(native_executable(&header[..10]).is_err());
+    Ok(())
+}

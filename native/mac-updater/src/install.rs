@@ -36,6 +36,24 @@ fn checked(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
+// Our release builds ship one thin, little-endian Mach-O per CPU. Read the
+// fixed header here so ordinary Macs never require Xcode's lipo shim.
+fn native_executable(mut file: impl Read) -> Result<()> {
+    const MH_MAGIC_64: u32 = 0xfeed_facf;
+    const MH_EXECUTE: u32 = 2;
+    const CPU_TYPE: u32 = if cfg!(target_arch = "aarch64") {
+        0x0100_000c // CPU_TYPE_ARM64
+    } else {
+        0x0100_0007 // CPU_TYPE_X86_64
+    };
+    let mut header = [0; 32];
+    file.read_exact(&mut header)?;
+    ensure!(header[..4] == MH_MAGIC_64.to_le_bytes());
+    ensure!(header[4..8] == CPU_TYPE.to_le_bytes());
+    ensure!(header[12..16] == MH_EXECUTE.to_le_bytes());
+    Ok(())
+}
+
 fn identity(app: &Path, version: &str) -> Result<()> {
     ensure!(fs::symlink_metadata(app)?.is_dir());
     for (key, expected) in [
@@ -53,6 +71,7 @@ fn identity(app: &Path, version: &str) -> Result<()> {
         let path = app.join("Contents/MacOS").join(name);
         let meta = fs::symlink_metadata(&path)?;
         ensure!(meta.is_file() && meta.mode() & 0o111 != 0 && path.canonicalize()? == path);
+        native_executable(File::open(path)?)?;
     }
     Ok(())
 }
@@ -111,18 +130,6 @@ fn prepare(cache: &Cache, package: &Package, parent: &Path) -> Result<TempDir> {
             .args(["--verify", "--deep", "--strict"])
             .arg(&candidate),
     )?;
-    let cpu = if cfg!(target_arch = "aarch64") {
-        "arm64"
-    } else {
-        "x86_64"
-    };
-    for name in ["CoBun", "node", "cobun-updater"] {
-        checked(
-            Command::new("/usr/bin/lipo")
-                .arg(candidate.join("Contents/MacOS").join(name))
-                .args(["-verify_arch", cpu]),
-        )?;
-    }
     Ok(scratch)
 }
 
