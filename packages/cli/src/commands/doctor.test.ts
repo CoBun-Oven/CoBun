@@ -223,6 +223,25 @@ describe("doctor diagnostics", () => {
     );
   });
 
+  it("keeps inherited DeepSeek roles out of OAuth endpoint diagnostics", () => {
+    const config = ConfigSchema.parse({
+      provider: { default: "oauth-openrouter" },
+      providers: {
+        "oauth-openrouter": {
+          type: "openai-compatible",
+          oauth: "openrouter",
+          baseUrl: "https://openrouter.ai/api/v1",
+          models: ["meta/example:free"],
+        },
+      },
+    });
+    const snapshot = buildDoctorSnapshot(process.cwd(), config, { exec: () => "1.0", env: {} });
+    expect(snapshot.provider.deepSeekProfile).toBe(false);
+    expect(snapshot.issues.filter(issue => issue.code.startsWith("provider.deepseek."))).toEqual(
+      [],
+    );
+  });
+
   it("accepts an explicitly declared DeepSeek-compatible gateway", () => {
     const config = ConfigSchema.parse({
       provider: { default: "gateway" },

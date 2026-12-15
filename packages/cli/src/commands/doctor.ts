@@ -227,6 +227,8 @@ function boolText(value: boolean): string {
 
 function providerLooksLikeDeepSeek(providerId: string, config: CoBunConfig) {
   const provider = config.providers[providerId];
+  // OAuth profiles use their own adapter regardless of inherited role names.
+  if (provider?.oauth) return false;
   const haystack = [
     providerId,
     provider?.type,
@@ -392,7 +394,9 @@ export function buildDoctorSnapshot(
       remediation: "Run cobun login or set the configured credential environment variable.",
     });
   }
-  const deprecatedAliases = configuredModels.filter(isDeprecatedDeepSeekAlias);
+  const deprecatedAliases = isDeepSeekProfile
+    ? configuredModels.filter(isDeprecatedDeepSeekAlias)
+    : [];
   if (deprecatedAliases.length > 0) {
     issues.push({
       severity: "warning",

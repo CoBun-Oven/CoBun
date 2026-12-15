@@ -10,7 +10,9 @@ import { hasFullHostAccess, recoveryFilePath, resolveToolPath } from "./toolPath
 export const WriteFileInputSchema = z.object({
   path: z.string().trim().min(1).max(4096),
   content: z.string().max(5_000_000),
-  intent: z.enum(["create", "overwrite", "upsert"]).optional(),
+  intent: z.enum(["create", "overwrite", "upsert"]).optional().describe(
+    "create requires a missing file. overwrite requires an existing file. upsert allows either (default).",
+  ),
   expectedHash: z
     .string()
     .regex(/^[a-f0-9]{64}$/i)
@@ -22,7 +24,7 @@ export type WriteFileInput = z.infer<typeof WriteFileInputSchema>;
 export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
   name = "write_file";
   description =
-    "Atomically write complete content inside the project, or to any host path when unrestricted Full Access is active. Use intent=create or overwrite when existence matters, and expectedHash to reject concurrent changes.";
+    "Atomically write complete content inside the project, or to any host path when unrestricted Full Access is active. Use create for new files, overwrite only for existing files, and upsert (default) if either is intended. Supply expectedHash to guard against concurrent changes.";
   inputSchema = WriteFileInputSchema;
   risk = "write" as const;
 
@@ -54,10 +56,18 @@ export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
         ? current !== undefined
         : existsSync(safePath);
       if (input.intent === "create" && fileExists) {
-        return { ok: false, error: `File already exists: ${input.path}` };
+        return {
+          ok: false,
+          error:
+            `File already exists: ${input.path}. Read it before deciding whether to replace it.`,
+        };
       }
       if (input.intent === "overwrite" && !fileExists) {
-        return { ok: false, error: `File does not exist: ${input.path}` };
+        return {
+          ok: false,
+          error:
+            `File does not exist: ${input.path}. Check the path and use intent=create for a new file.`,
+        };
       }
       ctx.fileVersions?.assertCurrent(safePath, current, input.path, currentContentKnown);
       ctx.fileVersions?.assertComplete(safePath, input.path);

@@ -1,5 +1,13 @@
 import { createHash } from "crypto";
-import { mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -41,7 +49,9 @@ describe("WriteFileTool", () => {
         { path: "missing.txt", content: "missing", intent: "overwrite" },
         context,
       ),
-    ).toMatchObject({ ok: false });
+    ).toMatchObject({ ok: false, error: expect.stringContaining("intent=create") });
+    expect(readFileSync(join(cwd, "nested/file.txt"), "utf8")).toBe("created");
+    expect(existsSync(join(cwd, "missing.txt"))).toBe(false);
   });
 
   it("rejects a stale expected hash without changing the file", async () => {
