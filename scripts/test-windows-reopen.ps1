@@ -52,7 +52,14 @@ function Test-Restart([string]$Phase) {
         if ($Phase -eq 'maximized') {
             $condition = [Windows.Automation.PropertyCondition]::new(
                 [Windows.Automation.AutomationElement]::AutomationIdProperty, 'windowClose')
-            $close = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+            # The prompt is in the initial HTML. The custom caption appears after
+            # the WebView2 handshake and its accessibility tree update.
+            for ($attempt = 0; $attempt -lt 80; $attempt++) {
+                $close = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+                if ($close -and $close.Current.IsEnabled -and !$close.Current.IsOffscreen) { break }
+                Start-Sleep -Milliseconds 125
+            }
+            if ($attempt -eq 80) { throw 'Close button did not become available after maximizing' }
             $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         } elseif (!$child.CloseMainWindow()) {
             throw "Unable to send system close on $Phase"
