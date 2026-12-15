@@ -9,6 +9,8 @@ const { version } = JSON.parse(readFileSync(resolve(root, "packages/cli/package.
 
 /** Build the same native shell for development and for the relocatable installer. */
 export function buildDesktopApp(app, runtime) {
+  if (process.platform !== "darwin" || process.arch !== "arm64")
+    throw Error("Build on Apple silicon.");
   const info = resolve(app, "Contents/Info.plist");
   const resources = resolve(app, "Contents/Resources");
   const binaries = resolve(app, "Contents/MacOS");
@@ -41,10 +43,10 @@ export function buildDesktopApp(app, runtime) {
     resolve(root, "native/cobun-browser/Diagnostics.js"),
     resolve(resources, "Diagnostics.js"),
   );
-  const swiftArch = process.arch === "x64" ? "x86_64" : process.arch;
-  const target = (swiftArch === "arm64" ? "aarch64" : swiftArch) + "-apple-darwin";
+  const target = "aarch64-apple-darwin";
   const targetDir = resolve(root, "output/mac-updater");
   execFileSync("cargo", [
+    "+1.100.1",
     "build",
     "--locked",
     "--release",
@@ -54,16 +56,16 @@ export function buildDesktopApp(app, runtime) {
     resolve(root, "native/mac-updater/Cargo.toml"),
     "--target-dir",
     targetDir,
-  ], { stdio: "inherit", env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: "14.0" } });
+  ], { stdio: "inherit", env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: "26.0" } });
   const helper = resolve(binaries, "cobun-updater");
   copyFileSync(resolve(targetDir, target, "release/cobun-updater"), helper);
   execFileSync("codesign", ["--force", "--sign", "-", helper], { stdio: "inherit" });
-  const pty = resolve(targetDir, "TerminalPTY-" + swiftArch + ".o");
+  const pty = resolve(targetDir, "TerminalPTY-arm64.o");
   execFileSync("xcrun", [
     "clang",
     "-O2",
     "-target",
-    swiftArch + "-apple-macos14.0",
+    "arm64-apple-macos26.0",
     "-c",
     resolve(source, "TerminalPTY.c"),
     "-o",
@@ -78,8 +80,9 @@ export function buildDesktopApp(app, runtime) {
     "-parse-as-library",
     "-O",
     "-target",
-    `${swiftArch}-apple-macos14.0`,
+    "arm64-apple-macos26.0",
     resolve(source, "CoBun.swift"),
+    resolve(source, "ImageInstaller.swift"),
     resolve(source, "WorkspaceRecovery.swift"),
     resolve(source, "DesktopUpdater.swift"),
     resolve(source, "../browser-common/BrowserNavigationTracker.swift"),

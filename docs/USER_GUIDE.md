@@ -5,22 +5,21 @@ the section links as needed; exhaustive option lists stay in `cobun --help`.
 
 ## First five minutes
 
-On macOS, download the Apple silicon or Intel installer from [GitHub](https://github.com/CoBun-Oven/CoBun/releases) or the [CNB mirror](https://cnb.cool/CoBun-Oven/CoBun/-/releases). Both sites distribute the same files. The installer includes CoBun.app, `cobun` and Node.js. The current packages lack Apple notarization.
+On Apple silicon with macOS 26 or newer, open the [Mac disk image](MAC_INSTALL.md) and drag CoBun into Applications or choose **Install and Open**. These builds lack Apple notarization.
 
-On Windows 10 (2004 or later) and Windows 11 x64, use the **Windows-x64-Setup.exe** installer.
+On Windows 11 25H2 or newer, choose **Windows-x64-Setup.exe** for Intel or AMD and **Windows-arm64-Setup.exe** for Arm.
 Open CoBun from Start or the desktop shortcut. Setup includes Node.js and installs
 Microsoft WebView2 Runtime if needed (internet required when missing). The app runs
 in its own window. Sign-in and links you choose may open the system browser.
-For portable use, extract the whole ZIP and run `runtime\desktop\CoBun.exe`.
 
 To migrate from an earlier release series, back up your profile and projects,
 quit the old application and install the latest package for your platform once.
-Use 1.1.1 on Mac and 1.0.0 on Windows. The Windows application keeps using
+The Windows application keeps using
 `%USERPROFILE%\.cobun`.
 For a standalone npm installation, explicitly install `@cobun-oven/cobun@latest`.
 Older clients cannot follow the new `cobun-v` tags.
 
-For a CLI-only installation, use Node.js 24 or newer. The standard installers from
+For a CLI-only installation, use Node.js 24 or 26 LTS. Linux support starts at Ubuntu 24.04 LTS. The standard installers from
 [nodejs.org](https://nodejs.org/) include npm on Windows, macOS, and Linux. If
 neither command exists, install a current Node.js LTS release, open a new
 terminal, and verify the runtime before installing CoBun:
@@ -165,7 +164,7 @@ plan, metrics, and checkpoints.
 - Unsent text stays with its project and chat. Switch chats or reload the same
   workspace to pick up the draft. Staged images follow their chat while the
   page is open; after reloading, add the images again.
-- On macOS 14 or later, `cobun webui --browser` (or `/webui --browser` in a chat) opens the
+- On Apple silicon with macOS 26 or later, `cobun webui --browser` (or `/webui --browser` in a chat) opens the
   bundled **CoBun Browser**. You can also choose **Add context → Safari → Open CoBun Browser**.
   The native window places the workspace beside a full WebKit page. Use the address bar
   for HTTPS or localhost, including sites that disallow embedded previews. Drag the divider to resize
@@ -1044,34 +1043,18 @@ cobun update --channel beta --check
 In the macOS app, open **Settings → General & Appearance → Software Updates**.
 Turn on **Automatically check and download updates** to prepare the installer
 in the background when the app opens and every 24 hours while it runs.
-Choose **Install update** when ready to open the installer, quit CoBun before
-proceeding, and reopen it after installation. The app and its bundled terminal
-command update together. The same settings are available from **CoBun → 检查更新…**.
+Finish running tasks and choose **Restart and update**. This replaces the app and its bundled CLI together.
 
-On Mac builds with the native updater, CoBun checks GitHub and CNB in parallel
-and uses the newest valid signed list. Downloads compare small samples and
-recent throughput. If a connection fails, the other site can resume at the
-saved byte offset. CoBun checks the entire package against the signed SHA-256
-before making it available and again before opening it. Automatic checks retry
-after 5 and 30 minutes on failure. Stable builds stay on stable releases.
-Previews follow their own series until a newer stable release is available.
+CoBun checks signed catalogs from GitHub and CNB, compares download speeds and can resume on either site. It reuses matching parts of a cached disk image when possible and verifies the complete SHA-256 digest before installation. Stable installations skip previews. Previews follow their own series until a stable release catches up.
 
-Quit CoBun before continuing in macOS Installer. The package saves the previous
-app and terminal command and restores them if post-install verification fails.
-If installation is interrupted, run the new installer again to recover the
-snapshot and retry. This check covers installed files, not later startup errors.
-Your chats and settings are outside the installation.
-
-Mac 1.0.0 and 1.1.0 Preview 1 can update directly to 1.1.1 through GitHub.
-If GitHub is unreachable, download 1.1.1 for your chip from [CNB](https://cnb.cool/CoBun-Oven/CoBun/-/releases) and install it manually. Subsequent updates can use either site.
+Older installers require a one-time manual replacement. See [Mac installation and recovery](MAC_INSTALL.md) for the steps and startup rollback behavior.
 
 On Windows, open **Settings → Software Updates** to check and download updates. Automatic
 checks are off by default. Enabling them checks at startup and every 24 hours.
-The verified ZIP stays in memory until installation or exit. Finish running
+The verified installer for your architecture stays in memory until installation or exit. Finish running
 tasks before clicking **Install update**. CoBun opens your workspace in the
 new version and switches the launcher after successful startup. The desktop host updates on the next launch. Keep the
-original runtime and `.cobun-updates` together in a writable folder. For older
-builds without this setting, extract the new ZIP into a fresh folder once.
+original runtime and `.cobun-updates` together in a writable folder. If your current version expects ZIP updates, quit CoBun and run the matching Setup once.
 
 For a global standalone CLI, CoBun verifies the GitHub archive's SHA-256 digest
 before using npm to install the downloaded file into the same prefix. The

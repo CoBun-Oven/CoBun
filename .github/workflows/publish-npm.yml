@@ -54,7 +54,7 @@ jobs:
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version: 26.15.0
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
@@ -91,7 +91,7 @@ jobs:
           echo "dist_tag=${dist_tag}" >> "${GITHUB_OUTPUT}"
           echo "already_published=${already_published}" >> "${GITHUB_OUTPUT}"
 
-      - name: Verify the signed release and reuse its universal macOS binary
+      - name: Verify the signed release and reuse its Apple silicon binary
         if: steps.meta.outputs.already_published != 'true'
         env:
           GH_TOKEN: ${{ github.token }}

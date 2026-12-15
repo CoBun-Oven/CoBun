@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod delta;
+
 const SAMPLE: u64 = 64 * 1024;
 const BLOCK: u64 = 2 * 1024 * 1024;
 const HISTORY: &str = "performance.json";
@@ -104,7 +106,8 @@ fn cached(cache: &Cache, p: &Package) -> bool {
 // Only retire the exact package known to be installed, never another channel's staged update.
 pub fn retire(cache: &Cache, p: &Package) {
     if cached(cache, p) {
-        let _ = fs::remove_file(cache.root.join("CoBun.dmg"));
+        // Keep at most one installed image as the source for the next delta.
+        let _ = fs::rename(cache.root.join("CoBun.dmg"), cache.root.join("base.dmg"));
     }
 }
 
@@ -114,8 +117,8 @@ fn transfer(
     p: &Package,
     file: &mut File,
     offset: u64,
+    end: u64,
 ) -> Result<u64> {
-    let end = (offset + BLOCK).min(p.size) - 1;
     let response = origin.segment(site, p, offset, end, false)?;
     if response.full {
         // A server that ignores Range must never append an entire package to the saved prefix.
@@ -163,6 +166,7 @@ pub fn stage(cache: &Cache, origin: &impl Origin, p: &Package, now: u64) -> Resu
         .and_then(|data| serde_json::from_slice(&data).ok())
         .unwrap_or_default();
     let mut route = Route::probe(origin, p, history, now);
+    let mut reuse = delta::Reuse::plan(cache, p);
     let mut failures = 0;
     let mut repairs = 0;
     let started = Instant::now();
@@ -186,12 +190,22 @@ pub fn stage(cache: &Cache, origin: &impl Origin, p: &Package, now: u64) -> Resu
                 bail!("package failed SHA-256 verification")
             }
             repairs += 1;
+            reuse = None;
             route.switch();
             continue;
         }
+        let mut limit = (offset + BLOCK).min(p.size);
+        if let Some(plan) = &reuse {
+            if let Some(bytes) = plan.local(offset) {
+                file.seek(SeekFrom::Start(offset))?;
+                file.write_all(bytes)?;
+                continue;
+            }
+            limit = plan.next(offset).unwrap_or(limit).min(limit);
+        }
         let start = Instant::now();
         let site = route.site;
-        match transfer(origin, site, p, &mut file, offset) {
+        match transfer(origin, site, p, &mut file, offset, limit - 1) {
             Ok(n) => {
                 file.sync_data()?;
                 failures = 0;

@@ -548,10 +548,8 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
       chatCrashReloadCount = 0
     } else if webView === guest {
       if grantedSite != nil && site(guest.url) != grantedSite { revoke() }
-      if #available(macOS 13.3, *) {
-        let host = guest.url?.host?.lowercased() ?? ""
-        guest.isInspectable = host == "localhost" || host == "127.0.0.1" || host == "::1"
-      }
+      let host = guest.url?.host?.lowercased() ?? ""
+      guest.isInspectable = host == "localhost" || host == "127.0.0.1" || host == "::1"
       sync()
       agentNavigation.finish(navigation)
     }

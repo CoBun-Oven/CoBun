@@ -20,6 +20,13 @@ namespace CoBun
             Console.Error.WriteLine($"CoBun startup: {stage}{detail}");
         }
 
+        private static bool IsServer()
+        {
+            var type = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "InstallationType", "") as string;
+            return type != null && type.StartsWith("Server", StringComparison.OrdinalIgnoreCase);
+        }
+
         [STAThread]
         private static int Main()
         {
@@ -29,6 +36,13 @@ namespace CoBun
             Application.SetCompatibleTextRenderingDefault(false);
             try
             {
+                var build = Environment.OSVersion.Version.Build;
+                if (build < 26100 || (build < 26200 && !IsServer()))
+                {
+                    MessageBox.Show(Chinese ? "CoBun 需要 Windows 11 25H2 或更高版本" :
+                        "CoBun requires Windows 11 25H2 or newer", "CoBun", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return 1;
+                }
                 var runtime = Directory.GetParent(Application.StartupPath);
                 if (ForwardToUpdate(runtime)) return 0;
                 using (var activate = new EventWaitHandle(false, EventResetMode.AutoReset, Instance + ".Activate"))

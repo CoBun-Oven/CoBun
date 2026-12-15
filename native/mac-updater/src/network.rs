@@ -87,9 +87,8 @@ impl Http {
         &self,
         site: Site,
         current: &Version,
-        arch: &str,
         now: u64,
-    ) -> Result<(u64, Package, Vec<u8>)> {
+    ) -> Result<(u64, Option<Package>, Vec<u8>)> {
         let response = self
             .0
             .get(site.index())
@@ -99,17 +98,11 @@ impl Http {
         let mut bytes = Vec::new();
         response.take(MAX_FEED + 1).read_to_end(&mut bytes)?;
         let feed = Catalog::verify(&bytes, now)?;
-        Ok((feed.issued, feed.choose(current, arch)?, bytes))
+        Ok((feed.issued, feed.choose(current)?, bytes))
     }
-    pub fn latest(
-        &self,
-        current: &Version,
-        arch: &str,
-        now: u64,
-    ) -> Result<(u64, Package, Vec<u8>)> {
+    pub fn latest(&self, current: &Version, now: u64) -> Result<(u64, Option<Package>, Vec<u8>)> {
         thread::scope(|scope| {
-            let tasks =
-                SITES.map(|site| scope.spawn(move || self.fetch_feed(site, current, arch, now)));
+            let tasks = SITES.map(|site| scope.spawn(move || self.fetch_feed(site, current, now)));
             tasks
                 .into_iter()
                 .filter_map(|task| task.join().ok()?.ok())

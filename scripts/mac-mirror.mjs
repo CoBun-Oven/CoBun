@@ -1,3 +1,4 @@
+import { diskImageBlocks } from "./mac-block-map.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -39,18 +40,22 @@ export function selectReleases(latest, recent) {
       continue;
     if (item !== stable && !item.prerelease) continue;
     const version = tag.slice("cobun-v".length);
-    const names = ["arm64", "x64"].flatMap(arch => [
-      `CoBun-${version}-macOS-${arch}.dmg`,
-      `CoBun-${version}-macOS-${arch}.pkg`,
-      `CoBun-${version}-macOS-${arch}-preview.pkg`,
-    ]);
-    const assets = item.assets.filter(asset => names.includes(asset.name)).map(asset =>
+    const name = `CoBun-${version}-macOS-arm64.dmg`;
+    const assets = item.assets.filter(asset => asset.name === name).map(asset =>
       assetSchema.parse(asset)
     );
-    if (!assets.length) continue;
-    const checksums = item.assets.filter(asset =>
-      asset.name === "SHA256SUMS.txt" || assets.some(pkg => asset.name === pkg.name + ".sha256")
-    ).map(asset => assetSchema.parse(asset));
+    if (assets.length > 1) throw Error("Duplicate Mac disk image");
+    if (!assets.length) {
+      // A first DMG preview can precede a stable disk image. Keep the signed
+      // stable pointer without publishing or re-uploading any legacy assets.
+      if (item === stable && tag === "cobun-v1.1.1") {
+        releases.set(tag, { release: { ...item, assets: [] }, checksums: [] });
+      }
+      continue;
+    }
+    const checksums = item.assets.filter(asset => asset.name === name + ".sha256").map(asset =>
+      assetSchema.parse(asset)
+    );
     releases.set(tag, { release: { ...item, assets }, checksums });
   }
   if (stable.prerelease || !releases.has(stable.tag_name))
@@ -71,10 +76,12 @@ export function signedFeed(catalog, key, expected = publicKey) {
     stable: catalog.stable,
     releases: catalog.items.map(item => item.release),
   });
-  return JSON.stringify({
+  const envelope = JSON.stringify({
     payload,
     signature: sign(null, Buffer.from(payload), key).toString("base64"),
   }) + "\n";
+  if (Buffer.byteLength(envelope) > 256 * 1024) throw Error("Mac update index too large");
+  return envelope;
 }
 
 async function checked(url, options, label, missing = false) {
@@ -179,6 +186,7 @@ async function mirrorRelease({ release, checksums }) {
   if (target.tag_name !== tag || target.draft || target.prerelease !== release.prerelease) {
     throw new Error("Conflicting CNB release: " + tag);
   }
+  let blocks;
   for (const asset of [...release.assets, ...checksums]) {
     const path = "/releases/download/" + tag + "/" + asset.name;
     if (!target.assets?.some(item => item.name === asset.name)) {
@@ -187,7 +195,8 @@ async function mirrorRelease({ release, checksums }) {
     }
     for (let attempt = 0;; attempt++) {
       try {
-        await verifiedDownload(cnb + "/-" + path, asset);
+        const bytes = await verifiedDownload(cnb + "/-" + path, asset);
+        if (asset.name.endsWith(".dmg")) blocks = diskImageBlocks(bytes);
         break;
       } catch (error) {
         if (attempt >= 2) throw error;
@@ -196,6 +205,7 @@ async function mirrorRelease({ release, checksums }) {
     }
     console.log("Verified", asset.name, asset.digest);
   }
+  return blocks;
 }
 
 // Use Git's credential protocol. Never put a secret in a URL, argument or Git config.
@@ -266,13 +276,24 @@ async function main() {
   const catalog = selectReleases(
     ...await Promise.all([fromGitHub("/latest"), fromGitHub("?per_page=100")]),
   );
-  const feed = signedFeed(catalog, key);
+  // Validate the signing identity before any remote writes. Leave space for the envelope.
+  let remaining = 256 * 1024 - Buffer.byteLength(signedFeed(catalog, key));
+  const images = catalog.items.filter(item => item.release.assets.length > 0);
+  if (!images.length) {
+    console.log("Waiting for the first Mac disk image. Existing update indexes are unchanged.");
+    return;
+  }
   publishFeed(cnb, "main");
-  for (const item of catalog.items) {
+  for (const item of images) {
     const ref = "refs/tags/" + item.release.tag_name;
     git(["push", cnb + ".git", ref + ":" + ref], cnb);
-    await mirrorRelease(item);
+    const blocks = await mirrorRelease(item);
+    if (blocks && blocks.length + 32 <= remaining) {
+      item.release.assets[0].blocks = blocks;
+      remaining -= blocks.length + 32;
+    }
   }
+  const feed = signedFeed(catalog, key);
   publishFeed(cnb, "main", feed);
   publishFeed(github, "mac-updates", feed);
 }

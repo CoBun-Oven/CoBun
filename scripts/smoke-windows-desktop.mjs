@@ -15,7 +15,9 @@ const env = testEnvironment();
 const root = join(env.TMPDIR, "CoBun 测试");
 const app = join(root, "runtime", "desktop", "CoBun.exe");
 const { version } = JSON.parse(readFileSync("packages/cli/package.json", "utf8"));
-const setup = resolve("output/windows/CoBun-" + version + "-Windows-x64-Setup.exe");
+const setup = resolve(
+  "output/windows/CoBun-" + version + "-Windows-" + process.arch + "-Setup.exe",
+);
 assert.equal(
   createHash("sha256").update(readFileSync(setup)).digest("hex"),
   readFileSync(setup + ".sha256", "utf8").split(" ")[0],
@@ -47,6 +49,17 @@ if (process.env.COBUN_WINDOW_REVIEW === "1") {
     resolve("scripts/test-windows-placement.ps1"),
     app,
   ], { stdio: "inherit" });
+}
+for (const file of [
+  app,
+  join(root, "runtime/node.exe"),
+  join(root, "runtime/desktop/WebView2Loader.dll"),
+]) {
+  const image = readFileSync(file);
+  assert.equal(
+    image.readUInt16LE(image.readUInt32LE(60) + 4),
+    process.arch === "arm64" ? 0xaa64 : 0x8664,
+  );
 }
 const exe = readFileSync(app);
 assert.equal(exe.readUInt16LE(exe.readUInt32LE(60) + 24 + 68), 2, "Expected Windows GUI subsystem");

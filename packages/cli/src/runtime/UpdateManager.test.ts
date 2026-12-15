@@ -11,7 +11,7 @@ describe("UpdateManager", () => {
     const item = (v: string) => ({
       ...fixtureRelease(v),
       prerelease: v.includes("-"),
-      assets: [metadata("CoBun-" + v + "-macOS-arm64-preview.pkg", v)],
+      assets: [metadata("CoBun-" + v + "-macOS-arm64.dmg", v)],
     });
     const versions = [
       item("1.0.0"),
@@ -26,7 +26,7 @@ describe("UpdateManager", () => {
       request: async url => {
         const path = String(url);
         if (path.endsWith("/latest")) return Response.json(versions[0]);
-        if (path.endsWith(".pkg"))
+        if (path.endsWith(".dmg"))
           return new Response(path.split("/").at(-2)?.slice("cobun-v".length));
         return Response.json(versions);
       },
@@ -134,20 +134,20 @@ describe("UpdateManager", () => {
   it("uses the package matching the desktop runtime architecture", async () => {
     const release = fixtureRelease("4.0.2");
     const manager = new UpdateManager({
-      desktopArch: "x64",
+      desktopArch: "arm64",
       request: async () => Response.json({
         ...release,
         assets: [
           ...release.assets,
-          metadata("CoBun-4.0.2-macOS-arm64-preview.pkg"),
-          metadata("CoBun-4.0.2-macOS-x64-preview.pkg"),
+          metadata("CoBun-4.0.2-macOS-arm64.dmg"),
+          metadata("CoBun-4.0.2-macOS-x64.dmg"),
         ],
       }),
     });
     const check = await manager.check("4.0.1");
     expect(check).toMatchObject({
       installation: "desktop",
-      downloadUrl: releaseUrl + "/download/cobun-v4.0.2/CoBun-4.0.2-macOS-x64-preview.pkg",
+      downloadUrl: releaseUrl + "/download/cobun-v4.0.2/CoBun-4.0.2-macOS-arm64.dmg",
     });
     await expect(manager.prepareInstall(check)).rejects.toThrow("desktop app and its CLI together");
   });
@@ -193,16 +193,16 @@ describe("UpdateManager", () => {
 
       let currentLatest = "4.2.1";
       const request = vi.fn(async (url: URL | RequestInfo) => {
-        if (String(url).endsWith(".pkg")) return new Response(currentLatest);
+        if (String(url).endsWith(".dmg")) return new Response(currentLatest);
         return Response.json({
           ...fixtureRelease(currentLatest),
-          assets: [metadata(`CoBun-${currentLatest}-macOS-arm64.pkg`, currentLatest)],
+          assets: [metadata(`CoBun-${currentLatest}-macOS-arm64.dmg`, currentLatest)],
         });
       });
       const manager = new UpdateManager({ request, run: vi.fn(), desktopArch: "arm64" });
 
       const staged = await manager.stageDesktopInstaller("4.2.0", directory);
-      expect(staged.installerPath).toBe(join(directory, "CoBun.pkg"));
+      expect(staged.installerPath).toBe(join(directory, "CoBun.dmg"));
       expect(readFileSync(staged.installerPath!, "utf8")).toBe("4.2.1");
       expect(() => readFileSync(strayPkg)).toThrow();
       expect(() => readFileSync(join(staleDir, "partial.pkg"))).toThrow();
@@ -210,7 +210,7 @@ describe("UpdateManager", () => {
       currentLatest = "4.2.1";
       const upToDate = await manager.stageDesktopInstaller("4.2.1", directory);
       expect(upToDate.installerPath).toBeUndefined();
-      expect(() => readFileSync(join(directory, "CoBun.pkg"))).toThrow();
+      expect(() => readFileSync(join(directory, "CoBun.dmg"))).toThrow();
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

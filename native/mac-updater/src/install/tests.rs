@@ -35,6 +35,7 @@ fn verified_image_and_rollback() -> Result<()> {
         version: parse_version(&env::var("COBUN_TEST_VERSION")?)?,
         name: file.file_name().unwrap().to_string_lossy().into_owned(),
         size: data.len() as u64,
+        blocks: None,
         hash: format!("{:x}", Sha256::digest(&data)),
     };
     cache.save("CoBun.dmg", b"tampered")?;
@@ -62,15 +63,10 @@ fn rejects_wrong_architecture_and_non_executables() -> Result<()> {
     header[..4].copy_from_slice(&0xfeed_facf_u32.to_le_bytes());
     header[4..8].copy_from_slice(&0x0100_000c_u32.to_le_bytes());
     header[12] = 2;
-    assert_eq!(
-        native_executable(&header[..]).is_ok(),
-        cfg!(target_arch = "aarch64")
-    );
+    native_executable(&header[..])?;
     header[4] = 7;
-    assert_eq!(
-        native_executable(&header[..]).is_ok(),
-        cfg!(target_arch = "x86_64")
-    );
+    assert!(native_executable(&header[..]).is_err());
+    header[4] = 12;
     header[12] = 6;
     assert!(native_executable(&header[..]).is_err());
     assert!(native_executable(&header[..10]).is_err());

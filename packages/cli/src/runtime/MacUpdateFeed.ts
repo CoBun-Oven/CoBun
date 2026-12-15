@@ -77,7 +77,7 @@ export async function downloadMacInstaller(
   preferCNB: boolean,
   timeoutMs: number,
 ): Promise<Buffer> {
-  // A slow connection can take several minutes for a pkg even while making steady progress.
+  // A slow connection can take several minutes for a disk image even while making steady progress.
   const idleMs = Math.min(timeoutMs, 12_000);
   const transferMs = 10 * 60_000;
   const github = () => downloadReleaseAsset(request, asset, transferMs, "GitHub", idleMs);

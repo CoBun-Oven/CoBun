@@ -22,12 +22,13 @@ concurrency:
 jobs:
   quality:
     if: ${{ !inputs.windows_only }}
-    name: Node ${{ matrix.node }} · Linux
-    runs-on: ubuntu-latest
+    name: Node ${{ matrix.node }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
         node: [24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -43,7 +44,7 @@ jobs:
       - if: matrix.node == 24
         name: Check Rust context kernel against the packaged WebAssembly
         run: |
-          rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
           node scripts/build-context-kernel.mjs --check
       - run: pnpm verify:source
       # Coverage executes the complete test inventory in the same runner.
@@ -70,11 +71,11 @@ jobs:
     name: Node ${{ matrix.node }} · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     # Windows runs the test files serially before install and package checks.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 35 || 25 }}
+    timeout-minutes: ${{ startsWith(matrix.os, 'windows-') && 35 || 25 }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.windows_only && '["windows-latest"]' || '["windows-latest","macos-latest"]') }}
+        os: ${{ fromJSON(inputs.windows_only && '["windows-latest","windows-11-arm"]' || '["windows-latest","windows-11-arm","macos-26"]') }}
         node: [24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -90,7 +91,7 @@ jobs:
       - if: matrix.node == 24
         name: Inspect installed platform-specific tool bundles
         run: node scripts/audit-development-bundles.mjs
-      - if: matrix.os == 'macos-latest'
+      - if: matrix.os == 'macos-26'
         name: Run macOS process sandbox smoke
         run: >-
           pnpm test
@@ -98,8 +99,8 @@ jobs:
           packages/tools/src/shell/bash.test.ts
           packages/tools/src/runtime/BackgroundTaskRuntime.test.ts
       - run: pnpm verify:source
-      - if: matrix.os == 'windows-latest' && matrix.node == 24
-        name: Build and test the Windows desktop installer and ZIP
+      - if: startsWith(matrix.os, 'windows-') && matrix.node == 24
+        name: Build and test the Windows desktop installer
         shell: bash
         run: |
           mkdir -p output/windows
@@ -111,26 +112,30 @@ jobs:
       - run: pnpm smoke:cli
       - run: pnpm smoke:install
       - run: node scripts/verify-cli-package.mjs
-      - if: github.event_name == 'workflow_dispatch' && matrix.os == 'windows-latest' && matrix.node == 24
+      - if: github.event_name == 'workflow_dispatch' && startsWith(matrix.os, 'windows-') && matrix.node == 24
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: cobun-windows-x64-preview
-          path: |
-            output/windows/*.zip*
-            output/windows/*-Setup.exe*
+          name: cobun-${{ matrix.os }}-preview
+          path: output/windows/*-Setup.exe*
           if-no-files-found: error
           retention-days: 7
 
   native-windows-helper:
-    name: Windows AppContainer helper · source build
-    runs-on: windows-latest
+    name: Windows AppContainer helper (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: windows-latest }
+          - { arch: ARM64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Configure the native helper
         run: >-
           cmake -S native/windows-appcontainer-helper
-          -B build/windows-appcontainer-helper -A x64
+          -B build/windows-appcontainer-helper -A ${{ matrix.arch }}
       - name: Build the native helper with warnings as errors
         run: >-
           cmake --build build/windows-appcontainer-helper

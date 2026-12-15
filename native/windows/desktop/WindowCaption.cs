@@ -37,7 +37,6 @@ namespace CoBun
         internal static void Apply(IntPtr handle, bool dark)
         {
             // Match the system frame during startup and in fallback mode.
-            // Unsupported caption attributes leave the native Windows 10 defaults.
             var contrast = SystemInformation.HighContrast;
             int mode = dark && !contrast ? 1 : 0;
             int background = contrast ? SystemDefault : ColorTranslator.ToWin32(

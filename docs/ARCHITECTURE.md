@@ -46,9 +46,11 @@ The Mac shell reads the semantic version from its bundle. Swift and the packaged
 terminal command invoke the sibling Rust helper in `native/mac-updater` for
 stable and preview updates. Only the helper writes the desktop download cache.
 It accepts no remote URLs, compares signed catalogs, locks the cache, measures
-each mirror and resumes by signed content digest. The shell rechecks the digest
-before handing off to macOS Installer. Its package scripts snapshot the app and
-launcher under a root-only directory and validate both before committing.
+each mirror and resumes by signed content digest. A signed map of content-defined
+blocks allows the helper to reuse ranges from one previous image. It verifies
+the entire disk image before mounting it read-only. The helper stages a verified
+Apple silicon bundle on the destination volume, swaps directories and waits for
+the new workspace to connect. A failed health check triggers a reverse swap.
 No user data or update credentials enter that transaction. A preview follows newer
 previews of its own version and graduates to a stable release at or above that version.
 Stable installations skip previews. Checking and staging apply the same channel policy.
@@ -138,7 +140,7 @@ and the CLI, including both desktop distributions. Ordinary builds need only
 the packaged module. To rebuild from the Rust source and verify parity, run
 
 ```sh
-rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
+rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
 node scripts/build-context-kernel.mjs
 node scripts/build-context-kernel.mjs --check
 pnpm test textCost.test identifierWords.test tokens.test RequestProjection.test ChatRequestBudget.test ContextBudget.test

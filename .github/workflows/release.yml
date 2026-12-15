@@ -15,12 +15,8 @@ on:
         description: Verify published Windows downloads on a disposable machine
         type: boolean
         default: false
-      windows_from_release:
-        description: Build Windows x64 using the published 1.1.1 CLI and verify upgrades from 1.0.0
-        type: boolean
-        default: false
       skip_windows:
-        description: Build Mac installers and the signed npm archive without Windows
+        description: Build the Apple silicon disk image and signed npm archive without Windows
         type: boolean
         default: false
       source_ref:
@@ -38,7 +34,13 @@ concurrency:
 jobs:
   windows-preview:
     if: inputs.windows_preview
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: windows-latest }
+          - { arch: arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -49,7 +51,8 @@ jobs:
           version: 10.34.5
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version: 26.15.0
+          architecture: ${{ matrix.arch }}
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -61,20 +64,19 @@ jobs:
         run: |
           mkdir -p output/windows
           archive=$(npm pack ./packages/cli --ignore-scripts --pack-destination output/windows --silent)
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
           node scripts/build-cobun-windows.mjs "output/windows/$archive"
           node scripts/smoke-windows-desktop.mjs
           node scripts/smoke-cobun-windows.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: windows-window-review
+          name: windows-window-review-${{ matrix.arch }}
           path: output/windows/*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: windows-desktop-test
-          path: |
-            output/windows/*.zip*
-            output/windows/*-Setup.exe*
+          name: windows-desktop-test-${{ matrix.arch }}
+          path: output/windows/*-Setup.exe*
           if-no-files-found: error
 
   windows-live:
@@ -87,7 +89,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version: 26.15.0
           package-manager-cache: false
       - name: Verify public assets and upgrade the original Windows app
         shell: bash
@@ -96,53 +98,33 @@ jobs:
           mkdir -p output/windows
           cd output/windows
           base=https://github.com/CoBun-Oven/CoBun/releases/download
-          for file in CoBun-1.1.1-Windows-x64{.zip,-Setup.exe}; do
+          for file in CoBun-1.1.1-Windows-x64-Setup.exe; do
             curl -fsSL --retry 3 -O "$base/cobun-v1.1.1/$file"
             curl -fsSL --retry 3 -O "$base/cobun-v1.1.1/$file.sha256"
           done
           sha256sum -c *.sha256
           echo '3f07952af701b6cbb4e4aafb7de7a886a58d77aaa15ec3110ec2df90a8c243c0  CoBun-1.1.1-Windows-x64-Setup.exe' | sha256sum -c -
-          echo 'c5dbb370a3406f491ad9072fdbfad5539f5d049362f6f8b7187346c423f965fb  CoBun-1.1.1-Windows-x64.zip' | sha256sum -c -
-          curl -fsSL --retry 3 -O "$base/cobun-v1.0.0/CoBun-1.0.0-Windows-x64-preview.zip"
           curl -fsSL --retry 3 -O "$base/cobun-v1.0.0/CoBun-1.0.0-Windows-x64-Setup.exe"
-          echo 'fd93319bd37db876ab7dea7da16479cf04c785c37b3cba35eb53f8cabb4aca50  CoBun-1.0.0-Windows-x64-preview.zip' | sha256sum -c -
           echo '9485dee004525981df44e07930422a4de7045ca68fdadc6ac081989c2fae4aae  CoBun-1.0.0-Windows-x64-Setup.exe' | sha256sum -c -
           cd ../..
-          node scripts/smoke-cobun-windows.mjs output/windows output/windows/CoBun-1.0.0-Windows-x64-preview.zip --live
           node scripts/smoke-windows-desktop.mjs output/windows/CoBun-1.0.0-Windows-x64-Setup.exe
 
   mac-safari:
-    if: ${{ !inputs.windows_from_release && !inputs.windows_live && !inputs.windows_preview }}
+    if: ${{ !inputs.windows_live && !inputs.windows_preview }}
     uses: ./.github/workflows/safari.yml
     with:
       ref: ${{ inputs.source_ref || inputs.tag }}
-      intel_browser: ${{ inputs.skip_windows && startsWith(github.ref, 'refs/heads/codex/') }}
 
   mac-install:
     needs: cli-archive
     permissions:
       contents: read
       actions: read
-    name: Mac ${{ matrix.arch }} · clean install
-    strategy:
-      fail-fast: false
-      matrix: &mac_targets
-        include:
-          - {
-              arch: arm64,
-              runner: macos-latest,
-              cpu: arm64,
-              baseline: cfb078b65a6871c45f2659b800c459ce064a2b3652a47372a1cf3da43dc9613f,
-            }
-          - {
-              arch: x64,
-              runner: macos-15-intel,
-              cpu: x86_64,
-              baseline: 55934a7e88c93c30407e80c0c6f0605318c17cbc4c6ebbeccc21a7890009e14f,
-            }
-    runs-on: ${{ matrix.runner }}
+    name: Apple silicon · clean install and upgrade
+    runs-on: macos-26
     timeout-minutes: 25
     env:
+      MACOSX_DEPLOYMENT_TARGET: "26.0"
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -151,7 +133,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version: 26.15.0
           package-manager-cache: false
       - name: Restore the verified CLI archive
         env:
@@ -162,22 +144,22 @@ jobs:
       - name: Verify the Mac updater
         working-directory: native/mac-updater
         run: |
-          rustup toolchain install 1.91.1 --profile minimal --component rustfmt,clippy
-          cargo +1.91.1 fmt --check
-          cargo +1.91.1 clippy --locked --all-targets -- -D warnings
-          cargo +1.91.1 test --locked --release
-          echo "RUSTUP_TOOLCHAIN=1.91.1" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+          cargo +1.100.1 fmt --check
+          cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.100.1 test --locked --release
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
       - name: Build the candidate from this commit
         run: |
           version="$(node -p "require('./packages/cli/package.json').version")"
           test "$RELEASE_TAG" = "cobun-v$version"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?$ ]]
-          test "$(uname -m)" = "${{ matrix.cpu }}"
+          test "$(uname -m)" = "arm64"
           python3 -m venv "$RUNNER_TEMP/dmg"
           source "$RUNNER_TEMP/dmg/bin/activate"
           python -m pip install --require-hashes -r scripts/testing/dmg-requirements.txt
           node scripts/build-cobun-installer.mjs "output/cli-release/cobun-oven-cobun-$version.tgz"
-          image="output/desktop/CoBun-$version-macOS-${{ matrix.arch }}.dmg"
+          image="output/desktop/CoBun-$version-macOS-arm64.dmg"
           test "$(stat -f %z "$image")" -le 67108864
           (cd output/desktop && shasum -a 256 *.dmg > "${image##*/}.sha256")
           echo "COBUN_TEST_DMG=$PWD/$image" >> "$GITHUB_ENV"
@@ -188,6 +170,7 @@ jobs:
           test ! -e /Applications/CoBun.app
           test ! -e /usr/local/bin/cobun
           bash scripts/testing/install-mac-image.sh "$COBUN_TEST_DMG" /Applications
+          bash scripts/testing/mac-image-installer.sh /Applications/CoBun.app
           bash scripts/testing/installed-mac.sh "$COBUN_TEST_VERSION"
           test ! -e /usr/local/bin/cobun
       - name: Exercise restart and workspace health check with a disposable signing key
@@ -199,59 +182,21 @@ jobs:
           /Applications/CoBun.app/Contents/Resources/cobun update --check --channel stable --json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: cobun-macos-installer-${{ matrix.arch }}
+          name: cobun-macos-installer-arm64
           path: output/desktop/*.dmg*
           if-no-files-found: error
           retention-days: 7
 
-  mac-upgrade:
-    needs: mac-install
-    name: Mac ${{ matrix.arch }} · upgrade from 1.0.0
-    strategy:
-      fail-fast: false
-      matrix: *mac_targets
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 12
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.source_ref || inputs.tag }}
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Verify the published baseline and candidate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --name cobun-macos-installer-${{ matrix.arch }} --dir candidate
-          (cd candidate && shasum -a 256 -c *.dmg.sha256)
-          gh release download cobun-v1.0.0 --pattern 'CoBun-1.0.0-macOS-${{ matrix.arch }}-preview.pkg' -O baseline.pkg
-          echo "${{ matrix.baseline }}  baseline.pkg" | shasum -a 256 -c -
-      - name: Install 1.0.0 and upgrade in place
-        env:
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: |
-          sudo installer -pkg baseline.pkg -target /
-          test "$(/usr/local/bin/cobun --version)" = 1.0.0
-          mkdir -p "$HOME/.cobun/chats"
-          echo "preserve-$GITHUB_RUN_ID" > "$HOME/.cobun/chats/upgrade-marker"
-          sudo touch /Applications/CoBun.app/Contents/Resources/old-version-marker
-          sudo mv /Applications/CoBun.app "$RUNNER_TEMP/old.app"
-          bash scripts/testing/install-mac-image.sh candidate/*.dmg /Applications
-          test "$(/usr/local/bin/cobun --version)" = "${RELEASE_TAG#cobun-v}"
-          test ! -e /Applications/CoBun.app/Contents/Resources/old-version-marker
-          test "$(cat "$HOME/.cobun/chats/upgrade-marker")" = "preserve-$GITHUB_RUN_ID"
-          bash scripts/testing/installed-mac.sh "${RELEASE_TAG#cobun-v}"
-
   native-windows-helper:
     if: ${{ !inputs.skip_windows && !inputs.windows_live && !inputs.windows_preview }}
-    name: Compile Windows AppContainer helper
-    runs-on: windows-latest
+    name: Compile Windows AppContainer helper (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: windows-latest }
+          - { arch: ARM64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       RELEASE_TAG: ${{ inputs.tag }}
@@ -262,7 +207,7 @@ jobs:
       - name: Configure the native helper
         run: >-
           cmake -S native/windows-appcontainer-helper
-          -B build/windows-appcontainer-helper -A x64
+          -B build/windows-appcontainer-helper -A ${{ matrix.arch }}
       - name: Build the native helper with warnings as errors
         run: >-
           cmake --build build/windows-appcontainer-helper
@@ -301,7 +246,7 @@ jobs:
           version: 10.34.5
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version: 26.15.0
           package-manager-cache: false
       - name: Restore the macOS build from this run
         env:
@@ -374,86 +319,70 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  windows-portable:
+  windows-installers:
     if: >-
       !cancelled() && !inputs.skip_windows && needs.native-windows-helper.result == 'success' &&
-      (needs.cli-archive.result == 'success' || (inputs.windows_from_release && inputs.tag == 'cobun-v1.1.1'))
-    name: Build and test the Windows x64 desktop installer and ZIP
+      needs.cli-archive.result == 'success'
+    name: Build and test the Windows ${{ matrix.arch }} desktop installer
     needs: [cli-archive, native-windows-helper]
     permissions:
       contents: read
       actions: read
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: windows-latest }
+          - { arch: arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.windows_from_release && github.sha || inputs.source_ref || inputs.tag }}
+          ref: ${{ inputs.source_ref || inputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version: 26.15.0
+          architecture: ${{ matrix.arch }}
           package-manager-cache: false
-      - name: Download and verify the published CLI and original Windows installers
-        if: inputs.windows_from_release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p output/cli-release
-          cd output/cli-release
-          gh release download cobun-v1.1.1 --pattern 'cobun-oven-cobun-1.1.1.tgz'
-          gh release download cobun-v1.0.0 --pattern 'CoBun-1.0.0-Windows-x64-preview.zip' --pattern 'CoBun-1.0.0-Windows-x64-Setup.exe'
-          echo '326b88f340089e7e3bb55dc13c3f78b4b698e2a6b544e59d3ebf095815fc193f  cobun-oven-cobun-1.1.1.tgz' > cobun-oven-cobun-1.1.1.tgz.sha256
-          echo 'fd93319bd37db876ab7dea7da16479cf04c785c37b3cba35eb53f8cabb4aca50  CoBun-1.0.0-Windows-x64-preview.zip' | sha256sum -c -
-          echo '9485dee004525981df44e07930422a4de7045ca68fdadc6ac081989c2fae4aae  CoBun-1.0.0-Windows-x64-Setup.exe' | sha256sum -c -
       - name: Download the verified CLI archive
-        if: ${{ !inputs.windows_from_release && !inputs.windows_live && !inputs.windows_preview }}
+        if: ${{ !inputs.windows_live && !inputs.windows_preview }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name "cobun-cli-${RELEASE_TAG}" --dir output/cli-release
-      - name: Check the archive and exercise the extracted launchers
+      - name: Check the archive and test the installed desktop
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           archive="cobun-oven-cobun-${RELEASE_TAG#cobun-v}.tgz"
           (cd output/cli-release && sha256sum -c "${archive}.sha256")
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
           node scripts/build-cobun-windows.mjs "output/cli-release/${archive}"
           node scripts/smoke-cobun-windows.mjs
           node scripts/smoke-windows-desktop.mjs
-      - name: Upgrade the original 1.0.0 portable app and installed Windows GUI
-        if: inputs.windows_from_release
-        shell: bash
-        run: |
-          node scripts/smoke-cobun-windows.mjs output/windows output/cli-release/CoBun-1.0.0-Windows-x64-preview.zip
-          node scripts/smoke-windows-desktop.mjs output/cli-release/CoBun-1.0.0-Windows-x64-Setup.exe
-          test "$(wc -c < output/windows/CoBun-1.1.1-Windows-x64.zip)" -le 67108864
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: cobun-windows-x64
-          path: |
-            output/windows/*.zip*
-            output/windows/*-Setup.exe*
+          name: cobun-windows-${{ matrix.arch }}
+          path: output/windows/*-Setup.exe*
           if-no-files-found: error
 
   release-checks:
     name: Confirm every requested platform passed
-    if: ${{ !cancelled() && !inputs.windows_from_release && !inputs.windows_live && !inputs.windows_preview }}
-    needs: [mac-install, mac-upgrade, windows-portable]
+    if: ${{ !cancelled() && !inputs.windows_live && !inputs.windows_preview }}
+    needs: [mac-install, windows-installers]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Reject skipped or failed checks
         env:
           INSTALL: ${{ needs.mac-install.result }}
-          UPGRADE: ${{ needs.mac-upgrade.result }}
-          WINDOWS: ${{ needs.windows-portable.result }}
+          WINDOWS: ${{ needs.windows-installers.result }}
           EXPECTED_WINDOWS: ${{ inputs.skip_windows && 'skipped' || 'success' }}
         run: |
           test "$INSTALL" = success
-          test "$UPGRADE" = success
           test "$WINDOWS" = "$EXPECTED_WINDOWS"

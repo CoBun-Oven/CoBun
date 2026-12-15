@@ -21,13 +21,14 @@ export interface WebUiBrowserLauncherOptions {
   ) => Promise<void>;
 }
 
-/** A local Aqua session on macOS 14+ can run the packaged WebKit host. */
+/** A local Aqua session on Apple silicon with macOS 26+ can run the packaged WebKit host. */
 export function supportsCoBunBrowser(
   platform = process.platform,
   kernel = release(),
   env = process.env,
+  arch = process.arch,
 ): boolean {
-  return platform === "darwin" && Number.parseInt(kernel, 10) >= 23
+  return platform === "darwin" && arch === "arm64" && Number.parseInt(kernel, 10) >= 25
     && !(env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY);
 }
 

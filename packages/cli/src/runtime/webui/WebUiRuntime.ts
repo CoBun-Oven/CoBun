@@ -1,6 +1,6 @@
 import { WorkbenchRequest, workbenchRequest } from "./WorkbenchFiles.js";
 import { retryLocalStateWrite } from "@cobun-oven/shared";
-import { currentWindowsPortable } from "../WindowsPortable.js";
+import { currentWindowsInstallation } from "../WindowsInstallation.js";
 import { WindowsUpdate, WindowsUpdateRequest } from "../WindowsUpdate.js";
 import { takeMovedDraft } from "../ProjectConversation.js";
 import { readHearthBalance } from "../providers/HearthLogin.js";
@@ -358,9 +358,9 @@ export class CoBunWebUiRuntime {
     this.state = "running";
     this.events.start();
 
-    const portable = channel ? undefined : currentWindowsPortable();
-    if (portable && this.options.onProjectHandoff) {
-      this.windowsUpdate = new WindowsUpdate(portable);
+    const installation = channel ? undefined : currentWindowsInstallation();
+    if (installation && this.options.onProjectHandoff) {
+      this.windowsUpdate = new WindowsUpdate(installation);
       this.windowsUpdate.start();
     }
     this.scheduleRecovery();

@@ -11,9 +11,9 @@ export async function cleanupStaleDesktopUpdateCache(
   const stats = lstatSync(directory, { throwIfNoEntry: false });
   if (!stats?.isDirectory()) return;
   for (const entry of await readdir(directory)) {
-    if (entry.startsWith("download-") || (entry.endsWith(".pkg") && entry !== "CoBun.pkg")) {
+    if (entry.startsWith("download-") || /^CoBun(?:-[\w.-]+)?\.pkg$/.test(entry)) {
       await rm(join(directory, entry), { recursive: true, force: true });
-    } else if (options.removeInstaller && ["CoBun.pkg", "CoBun.dmg"].includes(entry)) {
+    } else if (options.removeInstaller && entry === "CoBun.dmg") {
       await rm(join(directory, entry), { force: true });
     }
   }
@@ -25,10 +25,12 @@ export async function stageDesktopArchive(
   asset: ReleaseAsset,
   download: () => Promise<Buffer>,
 ): Promise<string> {
+  if (!asset.name.endsWith("-macOS-arm64.dmg"))
+    throw Error("Expected an Apple silicon disk image.");
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if (!(await lstat(directory)).isDirectory()) throw new Error("Invalid CoBun update cache.");
   await cleanupStaleDesktopUpdateCache(directory);
-  const name = asset.name.endsWith(".dmg") ? "CoBun.dmg" : "CoBun.pkg";
+  const name = "CoBun.dmg";
   const destination = join(directory, name);
   const cached = lstatSync(destination, { throwIfNoEntry: false });
   if (
@@ -39,6 +41,7 @@ export async function stageDesktopArchive(
   }
 
   const bytes = await download();
+  if (!matchesReleaseAsset(bytes, asset)) throw Error("Invalid Mac disk image.");
   const temporary = await mkdtemp(join(directory, "download-"));
   try {
     const archive = join(temporary, name);

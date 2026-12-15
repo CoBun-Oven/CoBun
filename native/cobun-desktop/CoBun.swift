@@ -72,6 +72,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private var pendingAttentionCount = 0
     private var workspacePort: Int?
     private var allowedWorkspacePorts: Set<Int> = []
+    private var installingFromImage = false
     private lazy var browserHost = DesktopBrowserHost(
         container: rootView,
         windowProvider: { [weak self] in self?.window },
@@ -121,10 +122,10 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         let path = Bundle.main.bundleURL.path
         if path.contains("/AppTranslocation/") || path.hasPrefix("/Volumes/CoBun/") ||
             (try? Bundle.main.bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true {
-            let alert = NSAlert()
-            alert.messageText = isChineseLanguage ? "请先将 CoBun 拖到「应用程序」再打开" : "Drag CoBun to Applications before opening it"
-            alert.runModal()
-            NSApp.terminate(nil)
+            installingFromImage = true
+            Task { @MainActor in
+                await ImageInstaller.offer(source: Bundle.main.bundleURL, chinese: isChineseLanguage)
+            }
             return
         }
         web.customUserAgent = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 CoBunDesktop/1"
@@ -833,6 +834,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        guard !installingFromImage else { return }
         shuttingDown = true
         clearDockAttention()
         updater.stop()

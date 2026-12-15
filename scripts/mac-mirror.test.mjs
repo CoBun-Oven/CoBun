@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { selectReleases, signedFeed, uploadTargets } from "./mac-mirror.mjs";
 
 function item(version, prerelease = false) {
-  const name = "CoBun-" + version + "-macOS-arm64-preview.pkg";
+  const name = "CoBun-" + version + "-macOS-arm64.dmg";
   const asset = { name, size: 10, digest: "sha256:" + "f".repeat(64) };
   return {
     tag_name: "cobun-v" + version,
@@ -61,13 +61,39 @@ test("limits credentialed confirmation to the intended CNB release", () => {
   assert.throws(() => uploadTargets({ ...data, verify_url: "https://example.org/token" }, "42"));
 });
 
-test("mirrors signed Mac disk images and checksums for both architectures", () => {
+test("mirrors only the Apple silicon disk image and its checksum", () => {
   const release = item("1.2.0");
   release.assets = ["arm64", "x64"].flatMap(arch => {
     const name = `CoBun-1.2.0-macOS-${arch}.dmg`;
     return [name, name + ".sha256"].map(name => ({ ...release.assets[0], name }));
   });
+  release.assets.push({ ...release.assets[0], name: "CoBun-1.2.0-macOS-arm64.pkg" });
   const [entry] = selectReleases(release, []).items;
-  assert.deepEqual(entry.release.assets, [release.assets[0], release.assets[2]]);
-  assert.deepEqual(entry.checksums, [release.assets[1], release.assets[3]]);
+  assert.deepEqual(entry.release.assets, [release.assets[0]]);
+  assert.deepEqual(entry.checksums, [release.assets[1]]);
+});
+
+test("disk image boundaries match the native updater fixture", async () => {
+  const { diskImageBlocks } = await import("./mac-block-map.mjs");
+  const { readFileSync } = await import("node:fs");
+  const bytes = Buffer.alloc(1024 * 1024);
+  let seed = 1;
+  for (let i = 0; i < bytes.length; i++) {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    bytes[i] = seed >>> 24;
+  }
+  assert.equal(
+    diskImageBlocks(bytes),
+    readFileSync(new URL("./testing/mac-block-map.fixture", import.meta.url), "utf8").trim(),
+  );
+});
+
+test("the first disk image preview can follow the last legacy stable release", () => {
+  const stable = item("1.1.1");
+  stable.assets = [{ name: "CoBun-1.1.1-macOS-arm64.pkg" }];
+  const preview = item("1.2.0-preview.1", true);
+  const { items } = selectReleases(stable, [preview]);
+  assert.deepEqual(items[0].release.assets, []);
+  assert.equal(items[1].release.assets[0].name, preview.assets[0].name);
+  assert.throws(() => selectReleases({ ...stable, tag_name: "cobun-v1.2.0" }, []));
 });

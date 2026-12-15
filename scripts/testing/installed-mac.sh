@@ -9,6 +9,9 @@ test "$("$cli" --version)" = "$version"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CoBunSemanticVersion' "$app/Contents/Info.plist")" = "$version"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "${version%-preview.*}"
 test -x "$app/Contents/MacOS/cobun-updater"
-sudo test ! -e /private/var/db/com.cobun-oven.desktop.upgrade
+test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = 26.0
+for item in CoBun cobun-updater node; do
+  test "$(lipo -archs "$app/Contents/MacOS/$item")" = arm64
+done
 codesign --verify --deep --strict "$app"
 node scripts/smoke-cobun-desktop.mjs "$app" "$version"

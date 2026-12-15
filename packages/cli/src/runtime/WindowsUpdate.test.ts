@@ -6,12 +6,12 @@ import { setImmediate as tick } from "node:timers/promises";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { WindowsUpdate, WindowsUpdateRequest } from "./WindowsUpdate.js";
-import { WindowsPortable } from "./WindowsPortable.js";
+import { WindowsInstallation } from "./WindowsInstallation.js";
 import { findWindowsReleaseAsset } from "./GitHubReleases.js";
 
 const bytes = Buffer.from("test package");
 const digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
-const asset = { name: "CoBun-5.1.0-Windows-x64-preview.zip", digest, size: bytes.length };
+const asset = { name: "CoBun-5.1.0-Windows-x64-Setup.exe", digest, size: bytes.length };
 const release = { tag_name: "cobun-v5.1.0", draft: false, prerelease: false, assets: [asset] };
 const workspace = { cwd: tmpdir(), config: DEFAULT_CONFIG };
 const idle = () => true;
@@ -21,23 +21,28 @@ function fixture(current = "5.0.0", bad = false) {
   let installed = 0;
   let downloads = 0;
   let changed = false;
-  const service = new WindowsUpdate({
-    automatic: () => automatic,
-    setAutomatic: enabled => {
-      automatic = enabled;
+  const service = new WindowsUpdate(
+    {
+      automatic: () => automatic,
+      setAutomatic: enabled => {
+        automatic = enabled;
+      },
+      install: async data => {
+        expect(data).toEqual(bytes);
+        installed++;
+        return "new-workspace";
+      },
     },
-    install: async data => {
-      expect(data).toEqual(bytes);
-      installed++;
-      return "new-workspace";
+    async url => {
+      if (String(url).endsWith("-Setup.exe")) {
+        downloads++;
+        return new Response(bad ? "bad package!" : bytes.toString());
+      }
+      return Response.json(changed ? { ...release, assets: [] } : release);
     },
-  }, async url => {
-    if (String(url).endsWith(".zip")) {
-      downloads++;
-      return new Response(bad ? "bad package!" : bytes.toString());
-    }
-    return Response.json(changed ? { ...release, assets: [] } : release);
-  }, current);
+    current,
+    "x64",
+  );
   service.start();
   const send = (action: Parameters<WindowsUpdate["perform"]>[0], ready = true) =>
     service.perform(action, workspace, () => ready);
@@ -56,16 +61,26 @@ function fixture(current = "5.0.0", bad = false) {
   };
 }
 
-describe("Windows portable updates", () => {
+describe("Windows installation updates", () => {
+  it("only offers the matching Setup, including mixed releases", () => {
+    const arm = { ...asset, name: "CoBun-5.1.0-Windows-arm64-Setup.exe" };
+    const both = { ...release, assets: [arm, asset] };
+    expect(findWindowsReleaseAsset(both, "arm64")?.name).toBe(arm.name);
+    expect(findWindowsReleaseAsset(both, "x64")?.name).toBe(asset.name);
+    expect(findWindowsReleaseAsset(release, "arm64")).toBeUndefined();
+    expect(findWindowsReleaseAsset(both, "ia32")).toBeUndefined();
+    const zip = { ...asset, name: "CoBun-5.1.0-Windows-x64.zip" };
+    expect(findWindowsReleaseAsset({ ...release, assets: [zip] }, "x64")).toBeUndefined();
+  });
   it("rejects unrelated, unsigned, draft and pre-release files and client-supplied install paths", () => {
     for (const bad of [
       { draft: true },
       { tag_name: "v5.1.0" },
       { prerelease: true },
       { assets: [{ ...asset, digest: null }] },
-      { assets: [{ ...asset, name: "CoBun-5.1.0-macOS-x64.pkg" }] },
+      { assets: [{ ...asset, name: "CoBun-5.1.0-macOS-arm64.dmg" }] },
     ])
-      expect(findWindowsReleaseAsset({ ...release, ...bad })).toBeUndefined();
+      expect(findWindowsReleaseAsset({ ...release, ...bad }, "x64")).toBeUndefined();
     expect(
       WindowsUpdateRequest.safeParse({ action: "install", revision: 0, path: "other" }).success,
     ).toBe(false);
@@ -138,12 +153,12 @@ describe("Windows portable updates", () => {
     };
     const next = { path: workspace.cwd, url: "new-workspace" };
     try {
-      const base = new WindowsPortable(root, "", unpack, async (_, options) => {
+      const base = new WindowsInstallation(root, "", unpack, async (_, options) => {
         expect(existsSync(active)).toBe(false);
         options?.onReady?.();
         return next;
       });
-      const incomplete = new WindowsPortable(root, "", async (data, stage) => {
+      const incomplete = new WindowsInstallation(root, "", async (data, stage) => {
         await unpack(data, stage);
         rmSync(join(stage, "runtime/desktop/CoBun.exe"));
       });
@@ -151,7 +166,7 @@ describe("Windows portable updates", () => {
       expect(existsSync(active)).toBe(false);
       base.setAutomatic(true);
       await base.install(bytes, "5.1.0", workspace, idle);
-      const update = new WindowsPortable(root, "a", unpack, async () => {
+      const update = new WindowsInstallation(root, "a", unpack, async () => {
         throw Error("failed startup");
       });
       expect(update.automatic()).toBe(true);
@@ -161,7 +176,7 @@ describe("Windows portable updates", () => {
       );
       await expect(base.install(bytes, "5.1.0", workspace, idle)).rejects.toThrow("changed");
       let valid = true;
-      const interrupted = new WindowsPortable(root, "a", unpack, async (_, options) => {
+      const interrupted = new WindowsInstallation(root, "a", unpack, async (_, options) => {
         valid = false;
         options?.onReady?.();
         return next;
@@ -170,7 +185,7 @@ describe("Windows portable updates", () => {
         "changed",
       );
       expect(readFileSync(active, "utf8").trim()).toBe("a");
-      const ok = new WindowsPortable(root, "a", unpack, async (_, options) => {
+      const ok = new WindowsInstallation(root, "a", unpack, async (_, options) => {
         options?.onReady?.();
         return next;
       });

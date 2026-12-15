@@ -8,7 +8,7 @@ import {
   releaseVersion,
   type ReleaseAsset,
 } from "./GitHubReleases.js";
-import type { WindowsPortable } from "./WindowsPortable.js";
+import type { WindowsInstallation } from "./WindowsInstallation.js";
 import type { WebUiOptions } from "./webui/WebUiContracts.js";
 
 export const WindowsUpdateRequest = z.discriminatedUnion("action", [
@@ -47,14 +47,18 @@ export class WindowsUpdate {
   private stopped = false;
 
   public constructor(
-    private readonly portable: Pick<WindowsPortable, "automatic" | "setAutomatic" | "install">,
+    private readonly installation: Pick<
+      WindowsInstallation,
+      "automatic" | "setAutomatic" | "install"
+    >,
     private readonly request: typeof fetch = fetch,
     private readonly current = readCliVersion(),
+    private readonly arch: string = process.arch,
   ) {}
 
   public start(): void {
     try {
-      if (this.portable.automatic()) this.schedule(true);
+      if (this.installation.automatic()) this.schedule(true);
     } catch {
       this.change("failed");
     }
@@ -91,7 +95,7 @@ export class WindowsUpdate {
       return;
     }
     const check = () => {
-      if (!this.stopped && !this.pending && !this.installing && this.portable.automatic())
+      if (!this.stopped && !this.pending && !this.installing && this.installation.automatic())
         void this.prepare(true);
     };
     this.timer = setInterval(() => {
@@ -126,7 +130,7 @@ export class WindowsUpdate {
           this.change("current");
           return;
         }
-        const asset = findWindowsReleaseAsset(latest);
+        const asset = findWindowsReleaseAsset(latest, this.arch);
         if (!asset) throw Error("Windows build unavailable.");
         if (this.bytes && matchesReleaseAsset(this.bytes, asset)) {
           this.change("ready", version);
@@ -158,7 +162,7 @@ export class WindowsUpdate {
     if (this.stopped || this.installing || action.action === "read") return this.state;
     if ("revision" in action && action.revision !== this.state.revision) return this.state;
     if (action.action === "setAutomatic") {
-      this.portable.setAutomatic(action.enabled);
+      this.installation.setAutomatic(action.enabled);
       this.schedule(action.enabled);
     } else if (!this.pending) {
       if (action.action === "check") void this.prepare(this.state.automatic);
@@ -171,10 +175,10 @@ export class WindowsUpdate {
           const latest = await new GitHubReleases(this.request, 15000).forVersion(
             this.state.version,
           );
-          const asset = findWindowsReleaseAsset(latest);
+          const asset = findWindowsReleaseAsset(latest, this.arch);
           if (!asset || !matchesReleaseAsset(this.bytes, asset) || !canActivate() || this.stopped)
             throw Error("Update changed.");
-          const url = await this.portable.install(
+          const url = await this.installation.install(
             this.bytes,
             this.state.version,
             workspace,

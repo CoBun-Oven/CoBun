@@ -59,7 +59,7 @@ export interface UpdateManagerOptions {
   request?: typeof fetch;
   timeoutMs?: number;
   windowsCommandShell?: string;
-  desktopArch?: "arm64" | "x64";
+  desktopArch?: "arm64";
   entryFile?: string;
 }
 
@@ -79,7 +79,7 @@ export class UpdateManager {
   private readonly releases: GitHubReleases;
   private readonly timeoutMs: number;
   private readonly platform: NodeJS.Platform;
-  private readonly desktopArch: "arm64" | "x64" | undefined;
+  private readonly desktopArch: "arm64" | undefined;
   private readonly entryFile: string | undefined;
 
   constructor(options: UpdateManagerOptions = {}) {
@@ -133,8 +133,7 @@ export class UpdateManager {
       check: UpdateCheckSchema.extend({
         currentVersion: z.literal(current),
         installation: z.literal("desktop"),
-        downloadSha256: z.string().regex(/^[a-f0-9]{64}$/),
-      }),
+      }).refine(result => !result.updateAvailable || Boolean(result.downloadSha256)),
       installerPath: z.literal(join(directory, "CoBun.dmg")).nullable(),
     }).parse(JSON.parse(stdout));
     if (Boolean(installerPath) !== (action === "stage" && check.updateAvailable))
@@ -388,8 +387,8 @@ function packagedMac(platform: NodeJS.Platform): boolean {
     && basename(dirname(contents)) === "CoBun.app";
 }
 
-function desktopArchitecture(platform: NodeJS.Platform): "arm64" | "x64" | undefined {
-  if (platform !== "darwin" || (process.arch !== "arm64" && process.arch !== "x64")) return;
+function desktopArchitecture(platform: NodeJS.Platform): "arm64" | undefined {
+  if (platform !== "darwin" || process.arch !== "arm64") return;
   if (packagedMac(platform) || process.env.COBUN_DESKTOP_RUNTIME === "1") return process.arch;
 }
 

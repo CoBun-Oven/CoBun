@@ -224,7 +224,9 @@ type Pending = { action: Command["action"]; settle: (error?: Error, data?: unkno
 
 function launchNativeHost(): ChildProcessWithoutNullStreams {
   if (!supportsCoBunBrowser())
-    throw Error("CoBun Browser requires a local macOS 14 or later desktop session.");
+    throw Error(
+      "CoBun Browser requires Apple silicon and a local macOS 26 or later desktop session.",
+    );
   const relative = "CoBun Browser.app/Contents/MacOS/CoBunBrowser";
   const base = import.meta.url.endsWith(".ts") ? "../../../dist/" : "./";
   const executable = fileURLToPath(new URL(base + relative, import.meta.url));

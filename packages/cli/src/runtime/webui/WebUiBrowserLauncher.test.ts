@@ -5,9 +5,10 @@ const url = `http://127.0.0.1:6047/#token=${"a".repeat(43)}`;
 
 describe("openAuthenticatedWebUi", () => {
   it("exposes the native host only on a supported local Mac", () => {
-    expect(supportsCoBunBrowser("darwin", "23.0.0", {})).toBe(true);
-    expect(supportsCoBunBrowser("darwin", "22.1.0", {})).toBe(false);
-    expect(supportsCoBunBrowser("darwin", "26.0.0", { SSH_TTY: "remote" })).toBe(false);
+    expect(supportsCoBunBrowser("darwin", "25.0.0", {}, "arm64")).toBe(true);
+    expect(supportsCoBunBrowser("darwin", "24.1.0", {}, "arm64")).toBe(false);
+    expect(supportsCoBunBrowser("darwin", "25.0.0", {}, "x64")).toBe(false);
+    expect(supportsCoBunBrowser("darwin", "26.0.0", { SSH_TTY: "remote" }, "arm64")).toBe(false);
     expect(supportsCoBunBrowser("linux", "26.0.0", {})).toBe(false);
   });
 

@@ -1,24 +1,26 @@
 # CoBun for Mac
 
-The DMG is a test build until the next Mac release. The published 1.1.1 downloads still use PKG.
+This branch builds one Apple silicon disk image for macOS 26 or newer. It is a test build until the next release. Downloads are listed on [GitHub](https://github.com/CoBun-Oven/CoBun/releases) and [CNB](https://cnb.cool/CoBun-Oven/CoBun/-/releases). Check the SHA-256 checksum before opening the image. This build has no Apple notarization and macOS may block it.
 
 ## Install or migrate
 
-1. Finish running tasks and quit CoBun. Keep your profile, CLI, and project folders.
-2. Open the image for your chip and drag CoBun onto Applications. Choose Replace if prompted. For a per-user installation, use `~/Applications` and keep a single copy. The legacy system CLI expects `/Applications/CoBun.app`.
-3. Eject the image and open CoBun from Applications. Confirm your previous conversations and projects appear.
+1. Finish any running tasks and quit CoBun. Keep your profile, projects and command-line tools.
+2. Open the `macOS-arm64.dmg` and drag CoBun onto Applications. Choose **Replace** if prompted. Eject the disk and open the installed copy.
+3. Alternatively, open CoBun inside the image and confirm **Install and Open** or **Replace and Open**. Check the displayed destination. The installer prefers `/Applications`, uses an existing per-user installation or falls back to `~/Applications` for a new install without system write access. Leave **Eject disk when done** selected to request automatic ejection. If the Mac only offers drag installation, use step 2.
 
-The old PKG updater needs this one manual migration. A fresh installation leaves the system CLI directory unchanged. To opt in, choose **CoBun → Install Command Line Tool…** and run `~/.local/bin/cobun --version`. The menu does not edit your shell configuration or overwrite an existing command.
+Older clients require this manual migration once. Keep a single copy in `/Applications` if you already have a system CLI pointing there. On a fresh install choose **CoBun → Install Command Line Tool…** to add `~/.local/bin/cobun`. This leaves your shell configuration and existing commands alone.
 
 ## Later updates
 
-The app checks signed release metadata and can resume downloads across GitHub and CNB. Automatic downloads are optional. Restart after tasks have finished. The app checks the downloaded image, bundle identity, architecture and code signature before quitting. The updater swaps app directories on the same volume and waits for the new local workspace to connect. If startup fails, it attempts to restore and reopen the previous app.
+Choose **CoBun → Check for Updates…**. Automatic downloads are optional. The updater compares signed catalogs, measures GitHub and CNB and can resume across both. After a successful in-app update it retains one image in the user cache. When the next release includes a block map, it reuses matching bytes, downloads missing ranges and verifies the whole image. An absent cache triggers a full download. If reconstruction fails verification, the updater retries from scratch.
 
-If verification or write access fails, the running copy stays in place. Retry or download the appropriate image manually. After an interrupted switch, keep any hidden `.CoBun-update-*` folder next to the app until you verify that the new version works. A backup in this folder may be the previous application. User data lives outside the bundle. The disk image does not supply Apple notarization.
+Finish tasks before choosing **Restart and update**. CoBun checks image integrity, bundle identity, architecture and code signature before quitting. It switches bundles on the same volume. If the new workspace fails to connect, the updater attempts to restore and reopen the previous app. The manual **Replace and Open** flow restores the old copy if macOS rejects the launch request.
+
+On a permission or verification error, check write access and retry with a verified image. Keep any hidden `.CoBun-update-*` or `.CoBun-install-*` folder beside the app until you verify the new copy works. It may contain your previous app. Your chats and settings live outside the application.
 
 ## Build and verify
 
-Use a Mac with a standalone Node.js 24 distribution, Xcode command line tools, Rust 1.91.1, Python 3 and a verified CLI tarball built from the same revision.
+Use the official Node.js 26.15.0 macOS arm64 distribution, Rust 1.100.1 via rustup, Xcode tools with the macOS 26 SDK or newer, Python 3.14 or 3.15, and a verified CLI archive from the same revision.
 
 ```sh
 python3 -m venv output/dmg-tools
@@ -27,4 +29,4 @@ python -m pip install --require-hashes -r scripts/testing/dmg-requirements.txt
 node scripts/build-cobun-installer.mjs path/to/cobun.tgz
 ```
 
-The Mac workflow builds each architecture separately, mounts the image in a private directory and checks the CLI, workspace, legacy upgrade and failure recovery. Stable candidates additionally exercise an in-app restart using a disposable signing key in a test copy of the old app. This key is never added to the candidate.
+The Mac workflow mounts the image privately, checks the installed CLI and workspace, and exercises clean installation, replacement and recovery. Stable candidates also test an in-app restart with a disposable signing key in a separate test copy. That key never enters the candidate.

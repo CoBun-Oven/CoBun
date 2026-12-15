@@ -28,24 +28,23 @@ English &nbsp; · &nbsp; 简体中文 &nbsp; · &nbsp; 繁體中文
 
 ### Mac
 
-Both installers include CoBun.app, the command-line tools and Node.js. Open **About This Mac** to identify your chip.
+**Apple silicon · macOS 26 or later**
 
-| Mac                      | GitHub                                                                                                          | CNB 国内下载                                                                                               |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Apple silicon (M series) | [Download .pkg](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-arm64.pkg) | [苹果芯片](https://cnb.cool/CoBun-Oven/CoBun/-/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-arm64.pkg) |
-| Intel                    | [Download .pkg](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-x64.pkg)   | [英特尔芯片](https://cnb.cool/CoBun-Oven/CoBun/-/releases/download/cobun-v1.1.1/CoBun-1.1.1-macOS-x64.pkg) |
+[GitHub releases](https://github.com/CoBun-Oven/CoBun/releases) · [CNB 国内下载](https://cnb.cool/CoBun-Oven/CoBun/-/releases) · [Installation and recovery](docs/MAC_INSTALL.md)
 
-**Moving from PKG to DMG** · The links above are for the published 1.1.1 PKG. When the first DMG is released, quit CoBun, open the disk image, drag **CoBun** to **Applications**, and choose **Replace** once. Leave your profile, projects and existing CLI in place. Older clients cannot install the DMG automatically.
+This branch builds a single `macOS-arm64.dmg`. The disk image is a test build until the next Mac release. Verify its SHA-256 checksum before opening it. macOS may block this build because it lacks Apple notarization.
 
-**After migration** · Choose **CoBun → Check for Updates…** and **Restart and update** when your tasks have finished. For a fresh DMG installation, **CoBun → Install Command Line Tool…** optionally adds `~/.local/bin/cobun`. [Mac installation and recovery](docs/MAC_INSTALL.md)
+Open the disk image and drag **CoBun** into **Applications**. You can also open CoBun inside the image and choose **Install and Open**. When moving from an older installer, quit CoBun and replace it manually once. Your chats and projects stay in place.
 
-These installers lack Apple notarization. macOS may block installation. Check the download against the SHA-256 hashes on the [release page](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v1.1.1).
+### Windows
 
-The [Windows desktop installer](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v1.0.0) remains at 1.0.0.
+**Windows 11 25H2 or later · x64 and ARM64**
+
+Choose **Windows-x64-Setup.exe** for Intel or AMD, or **Windows-arm64-Setup.exe** for Windows on Arm from [GitHub releases](https://github.com/CoBun-Oven/CoBun/releases). Both desktop platforms include Node.js.
 
 ### Command line
 
-Install the [npm package](https://www.npmjs.com/package/@cobun-oven/cobun) with Node.js 24 or later on macOS, Linux or Windows. Skip this step if you installed the Mac package.
+Use the [npm package](https://www.npmjs.com/package/@cobun-oven/cobun) with Node.js 24 or 26 LTS on the systems above or Ubuntu 24.04 LTS and newer. On Mac, **CoBun → Install Command Line Tool…** also provides the CLI without a separate Node.js installation.
 
 ```sh
 npm install --global @cobun-oven/cobun@latest

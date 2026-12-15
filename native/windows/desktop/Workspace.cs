@@ -232,7 +232,7 @@ namespace CoBun
             start.EnvironmentVariables.Remove("NODE_OPTIONS");
             start.EnvironmentVariables.Remove("NODE_PATH");
             start.EnvironmentVariables["PATH"] = runtime + ";" + start.EnvironmentVariables["PATH"];
-            start.EnvironmentVariables["COBUN_WINDOWS_PORTABLE"] = "1";
+            start.EnvironmentVariables["COBUN_WINDOWS_DESKTOP"] = "1";
             start.EnvironmentVariables["COBUN_DESKTOP_HOST_PID"] = Process.GetCurrentProcess().Id.ToString();
             service = Process.Start(start);
             // A GUI process may have no standard error handle for the Node IPC child.

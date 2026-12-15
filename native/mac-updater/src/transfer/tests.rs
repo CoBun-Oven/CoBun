@@ -8,6 +8,7 @@ fn package(data: &[u8]) -> Package {
         version: "1.0.0".parse().unwrap(),
         name: "test.dmg".into(),
         size: data.len() as u64,
+        blocks: None,
         hash: format!("{:x}", Sha256::digest(data)),
     }
 }
@@ -178,9 +179,8 @@ impl Origin for Cutover<'_> {
 fn live_cutover() -> Result<()> {
     let http = Http::new()?;
     let now = std::time::UNIX_EPOCH.elapsed()?.as_millis() as u64;
-    // Exercise the currently published bytes even before the first DMG ships.
-    // This transport-only test never hands the legacy artifact to install.
-    let (_, p, _) = http.latest(&"1.1.1".parse()?, "arm64", now)?;
+    let (_, p, _) = http.latest(&"1.1.1".parse()?, now)?;
+    let p = p.expect("published disk image");
     for first in SITES {
         let d = tempdir()?;
         let cache = Cache::acquire(d.path().into())?;
@@ -255,5 +255,73 @@ fn retires_only_matching_packages() -> Result<()> {
     assert_eq!(cache.read("CoBun.dmg", 10)?, b"new");
     retire(&cache, &package(b"new"));
     assert!(!d.path().join("CoBun.dmg").exists());
+    assert_eq!(cache.read("base.dmg", 10)?, b"new");
+    Ok(())
+}
+
+struct Counted {
+    data: Vec<u8>,
+    downloaded: std::sync::atomic::AtomicU64,
+}
+impl Origin for Counted {
+    fn segment(&self, _: Site, _: &Package, start: u64, end: u64, _: bool) -> Result<Segment> {
+        self.downloaded
+            .fetch_add(end - start + 1, std::sync::atomic::Ordering::Relaxed);
+        Ok(Segment {
+            full: false,
+            body: Box::new(Cursor::new(
+                self.data[start as usize..=end as usize].to_vec(),
+            )),
+            latency: Duration::ZERO,
+        })
+    }
+}
+
+fn exercise_delta(previous: &[u8], target: Vec<u8>, map: String) -> Result<u64> {
+    let d = tempdir()?;
+    let cache = Cache::acquire(d.path().into())?;
+    cache.save("base.dmg", previous)?;
+    let mut p = package(&target);
+    p.blocks = Some(map);
+    let mirror = Counted {
+        data: target,
+        downloaded: 0.into(),
+    };
+    let result = stage(&cache, &mirror, &p, 1)?;
+    assert!(verified(File::open(result)?, &p)?);
+    Ok(mirror.downloaded.into_inner())
+}
+
+#[test]
+fn block_map_matches_js_and_recovers_from_invalid_hints() -> Result<()> {
+    let mut seed = 1u32;
+    let bytes: Vec<u8> = (0..1024 * 1024)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 24) as u8
+        })
+        .collect();
+    let map = include_str!("../../../../scripts/testing/mac-block-map.fixture").trim();
+    let mut previous = bytes.clone();
+    previous[0] ^= 1;
+    let size = bytes.len() as u64;
+    assert!(exercise_delta(&previous, bytes.clone(), map.into())? < size / 2);
+    assert!(exercise_delta(&previous, bytes.clone(), "bad!".into())? >= size);
+    let mut modified = bytes.clone();
+    modified[bytes.len() / 2] ^= 1;
+    // Even if a valid map is bound to the wrong bytes, retry without local reuse.
+    assert!(exercise_delta(&bytes, modified, map.into())? >= size);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires two real packaged disk images and the JS block map"]
+fn packaged_delta() -> Result<()> {
+    let old = fs::read(std::env::var("COBUN_PREVIOUS_DMG")?)?;
+    let target = fs::read(std::env::var("COBUN_TEST_DMG")?)?;
+    let map = fs::read_to_string(std::env::var("COBUN_TEST_MAP")?)?;
+    let size = target.len();
+    let transferred = exercise_delta(&old, target, map.trim().into())?;
+    println!("Transferred {transferred} of {size} bytes including probes");
     Ok(())
 }

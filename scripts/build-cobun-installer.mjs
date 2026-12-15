@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildDesktopApp } from "./build-cobun-desktop.mjs";
-import { resolveNpmInvocation } from "./npm-runner.mjs";
+import { installDesktopRuntime } from "./desktop-runtime.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
@@ -16,6 +17,9 @@ if (process.platform !== "darwin" || !archive) {
 }
 
 const node = resolve(process.env.COBUN_INSTALLER_NODE || process.execPath);
+const nodeHash = "01664f317e265db40aafb46abcc7c3800fda6f315a07349219d9041da0722e8b";
+if (createHash("sha256").update(readFileSync(node)).digest("hex") !== nodeHash)
+  throw Error("Use official Node.js v26.15.0 for the Mac runtime.");
 const nodeDependencies = execFileSync("otool", ["-L", node], { encoding: "utf8" })
   .trimEnd().split("\n").slice(1).map(line => line.trim().split(" ")[0]);
 if (
@@ -27,8 +31,8 @@ if (
 }
 
 const nodeArch = execFileSync(node, ["-p", "process.arch"], { encoding: "utf8" }).trim();
-if (!["arm64", "x64"].includes(nodeArch) || nodeArch !== process.arch)
-  throw new Error("Use the same native architecture for Node and Swift.");
+if (nodeArch !== "arm64" || nodeArch !== process.arch)
+  throw new Error("Use native Apple silicon Node and Swift on macOS 26 or newer.");
 const packagePath = resolve(destination, `CoBun-${version}-macOS-${nodeArch}.dmg`);
 const work = mkdtempSync(join(tmpdir(), "cobun-install-"));
 try {
@@ -38,27 +42,7 @@ try {
   const runtime = join(resources, "runtime");
   mkdirSync(runtime, { recursive: true });
 
-  const npm = resolveNpmInvocation([
-    "install",
-    "--prefix",
-    runtime,
-    "--omit=dev",
-    "--ignore-scripts",
-    "--no-fund",
-    "--no-audit",
-    resolve(archive),
-  ]);
-  execFileSync(npm.command, npm.args, { stdio: "inherit" });
-  // npm's bookkeeping includes the temporary tarball path. The installed CLI
-  // and its production dependencies are all that the application needs.
-  for (const name of [
-    "package.json",
-    "package-lock.json",
-    "node_modules/.package-lock.json",
-    "node_modules/.bin",
-  ]) {
-    rmSync(join(runtime, name), { force: true, recursive: true });
-  }
+  installDesktopRuntime(resolve(archive), runtime);
   buildDesktopApp(app, {
     node: "../MacOS/node",
     cli: "runtime/node_modules/@cobun-oven/cobun/dist/index.js",
@@ -83,6 +67,10 @@ try {
     join(root, "native/cobun-desktop/dmg-settings.py"),
     "-D",
     "app=" + app,
+    "-D",
+    "renderer=" + join(root, "native/cobun-desktop/InstallerArtwork.swift"),
+    "-D",
+    "work=" + work,
     "CoBun",
     packagePath,
   ], { stdio: "inherit" });

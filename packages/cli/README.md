@@ -19,7 +19,7 @@ On macOS, run `cobun webui --safari-extension-path` to locate the bundled extens
 
 ## Install
 
-Requires Node.js 24 or newer on Windows, macOS, or Linux.
+Supported on Node.js 24 and 26 LTS with macOS 26+ (Apple silicon), Windows 11 25H2+ (x64 or ARM64), or Ubuntu 24.04+.
 Git is recommended for richer rollback and isolated agent work, but CoBun keeps
 a filesystem-checkpoint fallback when Git is unavailable.
 
@@ -88,7 +88,7 @@ For automation, `cobun exec - --max-turns 8 --jsonl < task.md` reads a multiline
 
 ### Built-in AI browser & Safari workspace
 
-On macOS 14+, run `cobun webui --browser` (or open the embedded split view in `CoBun.app`) to pair chat with the bundled native WebKit **CoBun Browser**. Choose **Allow agent** on the desired site for the current chat to run 10 automation tools across Shadow DOM and same-origin iframes (including Set-of-Mark annotations, visual element picking with React/Vue/Svelte source attribution, and an inline Console & Network diagnostics drawer with 1-click **Fix with CoBun**), or choose **Take over** at any time to return to manual control.
+On macOS 26+ with Apple silicon, run `cobun webui --browser` (or open the embedded split view in `CoBun.app`) to pair chat with the bundled native WebKit **CoBun Browser**. Choose **Allow agent** on the desired site for the current chat to run 10 automation tools across Shadow DOM and same-origin iframes (including Set-of-Mark annotations, visual element picking with React/Vue/Svelte source attribution, and an inline Console & Network diagnostics drawer with 1-click **Fix with CoBun**), or choose **Take over** at any time to return to manual control.
 
 In the workspace, open **Add context → Safari** to browse an HTTPS site or a localhost preview beside your chat. For sharing selected text or reviewing form drafts on the original site, connect the workspace from the Safari extension. On a website, use the toolbar to bring its title, address and selected text into an editable CoBun draft. The address omits its query and fragment. You decide when to send. For a form, select the relevant field, request a draft, review the proposed values and submit on the website. Use `cobun webui --safari-extension-path` to locate the extension.
 

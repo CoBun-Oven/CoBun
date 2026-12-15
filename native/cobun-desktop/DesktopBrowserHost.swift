@@ -52,11 +52,6 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     private var pendingEmitWorkItem: DispatchWorkItem?
     private var downloadNames: [ObjectIdentifier: String] = [:]
 
-    private static var supportsPersistentProfile: Bool {
-        if #available(macOS 14.0, *) { return true }
-        return false
-    }
-
     private var activeTab: BrowserTab {
         tabs[selectedIndex]
     }
@@ -91,8 +86,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         } else {
             self.diagnosticsScript = nil
         }
-        self.persistentProfile = Self.supportsPersistentProfile
-            && UserDefaults.standard.bool(forKey: Self.profileDefaultsKey)
+        self.persistentProfile = UserDefaults.standard.bool(forKey: Self.profileDefaultsKey)
 
         super.init()
         let initial = createTab()
@@ -102,7 +96,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
 
     private func makeWebView(persistent: Bool) -> WKWebView {
         let config = WKWebViewConfiguration()
-        if persistent, #available(macOS 14.0, *) {
+        if persistent {
             config.websiteDataStore = WKWebsiteDataStore(forIdentifier: Self.isolatedProfileUUID)
         } else {
             config.websiteDataStore = .nonPersistent()
@@ -130,18 +124,15 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             )
         }
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.wantsLayer = true
         webView.layer?.masksToBounds = true
-        if #available(macOS 12.0, *) {
-            webView.underPageBackgroundColor = NSColor(name: nil) { appearance in
-                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                return isDark
-                    ? NSColor(calibratedRed: 28.0 / 255.0, green: 25.0 / 255.0, blue: 22.0 / 255.0, alpha: 1.0)
-                    : NSColor(calibratedRed: 251.0 / 255.0, green: 250.0 / 255.0, blue: 247.0 / 255.0, alpha: 1.0)
-            }
+        webView.underPageBackgroundColor = NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark
+                ? NSColor(calibratedRed: 28.0 / 255.0, green: 25.0 / 255.0, blue: 22.0 / 255.0, alpha: 1.0)
+                : NSColor(calibratedRed: 251.0 / 255.0, green: 250.0 / 255.0, blue: 247.0 / 255.0, alpha: 1.0)
         }
         webView.isHidden = true
         return webView
@@ -358,7 +349,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             "agentActivity": agentActive ? tab.lastAgentAction : "",
             "observedCount": agentActive ? (tab.observedCount as Any? ?? NSNull()) : NSNull(),
             "persistentProfile": persistentProfile,
-            "supportsPersistentProfile": Self.supportsPersistentProfile,
+            "supportsPersistentProfile": true,
             "activeTabId": tab.id,
             "tabs": tabSnapshots,
             "errorCount": errorCount(for: tab),
@@ -516,24 +507,16 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 replyHandler(["found": false], nil)
                 return
             }
-            if #available(macOS 11.0, *) {
-                let config = WKFindConfiguration()
-                config.backwards = backwards
-                config.caseSensitive = false
-                config.wraps = true
-                activeTab.webView.find(query, configuration: config) { result in
-                    replyHandler(["found": result.matchFound], nil)
-                }
-            } else {
-                replyHandler(["found": false], nil)
+            let config = WKFindConfiguration()
+            config.backwards = backwards
+            config.caseSensitive = false
+            config.wraps = true
+            activeTab.webView.find(query, configuration: config) { result in
+                replyHandler(["found": result.matchFound], nil)
             }
 
         case "clearFind":
-            if #available(macOS 11.0, *) {
-                activeTab.webView.find("", configuration: WKFindConfiguration()) { _ in
-                    replyHandler(["ok": true], nil)
-                }
-            } else {
+            activeTab.webView.find("", configuration: WKFindConfiguration()) { _ in
                 replyHandler(["ok": true], nil)
             }
 
@@ -577,9 +560,8 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             replyHandler(state, nil)
 
         case "setProfile":
-            guard Self.supportsPersistentProfile,
-                  let persistent = body["persistent"] as? Bool else {
-                replyHandler(nil, "Isolated persistent browser profiles require macOS 14 or later.")
+            guard let persistent = body["persistent"] as? Bool else {
+                replyHandler(nil, "Invalid browser profile.")
                 return
             }
             if persistent != persistentProfile {
@@ -613,13 +595,11 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                     group.leave()
                 }
             }
-            if #available(macOS 14.0, *) {
-                group.enter()
-                WKWebsiteDataStore(forIdentifier: Self.isolatedProfileUUID)
-                    .removeData(ofTypes: types, modifiedSince: .distantPast) {
-                        group.leave()
-                    }
-            }
+            group.enter()
+            WKWebsiteDataStore(forIdentifier: Self.isolatedProfileUUID)
+                .removeData(ofTypes: types, modifiedSince: .distantPast) {
+                    group.leave()
+                }
             group.notify(queue: .main) { [weak self] in
                 guard let self else {
                     replyHandler(["ok": true], nil)
@@ -918,11 +898,9 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     }
 
     private func syncInspectable(for tab: BrowserTab) {
-        if #available(macOS 13.3, *) {
-            let allowDevTools = tab.active && (tab.webView.url.map(isLoopbackHost) ?? false)
-            if tab.webView.isInspectable != allowDevTools {
-                tab.webView.isInspectable = allowDevTools
-            }
+        let allowDevTools = tab.active && (tab.webView.url.map(isLoopbackHost) ?? false)
+        if tab.webView.isInspectable != allowDevTools {
+            tab.webView.isInspectable = allowDevTools
         }
     }
 
@@ -1456,11 +1434,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
         if !navigationResponse.canShowMIMEType {
-            if #available(macOS 11.3, *) {
-                decisionHandler(.download)
-            } else {
-                decisionHandler(.cancel)
-            }
+            decisionHandler(.download)
             return
         }
         decisionHandler(.allow)
@@ -1531,7 +1505,6 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         emitState()
     }
 
-    @available(macOS 12.0, *)
     func webView(
         _ webView: WKWebView,
         requestMediaCapturePermissionFor origin: WKSecurityOrigin,
@@ -1655,7 +1628,6 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     }
 }
 
-@available(macOS 11.3, *)
 extension DesktopBrowserHost: WKDownloadDelegate {
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         download.delegate = self

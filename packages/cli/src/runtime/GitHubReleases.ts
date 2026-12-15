@@ -50,22 +50,19 @@ export function releasePage(version: string): string {
 export function findReleaseAsset(release: Release, desktopArch?: string): ReleaseAsset | undefined {
   const version = releaseVersion(release);
   if (!version) return;
+  if (desktopArch !== undefined && desktopArch !== "arm64") return;
   const names = desktopArch
-    ? [
-      `CoBun-${version}-macOS-${desktopArch}.dmg`,
-      `CoBun-${version}-macOS-${desktopArch}.pkg`,
-      `CoBun-${version}-macOS-${desktopArch}-preview.pkg`,
-    ]
+    ? [`CoBun-${version}-macOS-arm64.dmg`]
     : [`cobun-oven-cobun-${version}.tgz`, `cobun-${version}.tgz`];
   return findAsset(release, names);
 }
 
-/** Only accept stable Windows x64 portable bundles from this release. */
-export function findWindowsReleaseAsset(release: Release): ReleaseAsset | undefined {
+/** Only accept a stable installer matching the running Windows runtime. */
+export function findWindowsReleaseAsset(release: Release, arch: string): ReleaseAsset | undefined {
   const version = releaseVersion(release);
   if (!version || release.prerelease || !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(version)) return;
-  const prefix = "CoBun-" + version + "-Windows-x64";
-  return findAsset(release, [prefix + ".zip", prefix + "-preview.zip"]);
+  if (arch !== "x64" && arch !== "arm64") return;
+  return findAsset(release, ["CoBun-" + version + "-Windows-" + arch + "-Setup.exe"]);
 }
 
 function findAsset(release: Release, names: string[]): ReleaseAsset | undefined {

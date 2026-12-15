@@ -1,5 +1,5 @@
 import { readLocalRuntimeState } from "../LocalRuntimeState.js";
-import { currentWindowsPortable } from "../WindowsPortable.js";
+import { currentWindowsInstallation } from "../WindowsInstallation.js";
 import { WindowsUpdate, WindowsUpdateRequest } from "../WindowsUpdate.js";
 import { initializeHttpTransport } from "@cobun-oven/core";
 import { randomBytes } from "node:crypto";
@@ -83,8 +83,8 @@ export class DesktopService {
         if (!preferred || error.code !== "EADDRINUSE") throw error;
         return listenOnLoopback(server, 0);
       });
-      const portable = currentWindowsPortable(desktopEntry);
-      if (portable) this.updates = new WindowsUpdate(portable);
+      const installation = currentWindowsInstallation(desktopEntry);
+      if (installation) this.updates = new WindowsUpdate(installation);
       this.directory = new ConversationDirectory(callbacks.cwd, {
         updates: !!this.updates,
         lastSession: path => readLocalRuntimeState(path).lastSessionId,

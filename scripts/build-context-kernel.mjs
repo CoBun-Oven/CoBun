@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const version = "1.91.1";
+const version = "1.100.1";
 const directory = mkdtempSync(join(tmpdir(), "cobun-budget-"));
 try {
   const output = join(directory, "context.wasm");

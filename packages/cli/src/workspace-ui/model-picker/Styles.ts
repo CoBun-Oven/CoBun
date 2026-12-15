@@ -131,6 +131,8 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  pointer-events:auto;position:relative;margin:0 -19px;height:var(--visible);padding:22px 19px 42px;
  overflow:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none;outline:none;
  scroll-padding-block:26px 44px;overflow-anchor:none;
+}
+#mp-stream,#mp-brands {
  --fadein:0px;--fadeout:0px;
  -webkit-mask-image:linear-gradient(transparent,black var(--fadein),black calc(100% - var(--fadeout)),transparent);
  mask-image:linear-gradient(transparent,black var(--fadein),black calc(100% - var(--fadeout)),transparent)
@@ -138,8 +140,8 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker .departing {position:absolute;inset:0 -19px;overflow:hidden;pointer-events:none;z-index:1;mask-image:linear-gradient(transparent,#000 24px,#000 calc(100% - 38px),transparent)}
 #modelPicker .departing .tile {position:absolute;pointer-events:none;transition:none}
 @media(max-width:705px){#modelPicker .departing {inset:0 -14px}}
-#mp-stream.more {--fadeout:46px}
-#mp-stream.scrolled {--fadein:34px}
+#mp-stream.more,#mp-brands.more {--fadeout:46px}
+#mp-stream.scrolled,#mp-brands.scrolled {--fadein:34px}
 #mp-stream::-webkit-scrollbar,#modelPicker::-webkit-scrollbar {display:none;width:0;height:0}
 #mp-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap) 21px;align-content:start}
 #mp-cards.few {align-content:center;min-height:100%}
@@ -275,7 +277,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  #modelPicker .brand::before {display:none}
  #modelPicker .brand[aria-pressed=true] small::before {content:'';position:absolute;left:0;top:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:var(--tone);box-shadow:0 1px 4px color-mix(in srgb,var(--tone),transparent 48%)}
 }
-#mp-brands {max-height:min(435px,calc(100dvh - 94px));overflow:auto;scrollbar-width:none;padding:16px 21px;margin-inline:-21px;pointer-events:auto}
+#mp-brands {max-height:min(435px,calc(100dvh - 94px));overflow:auto;overscroll-behavior:contain;scroll-padding-block:36px 48px;scrollbar-width:none;padding:16px 21px;margin-inline:-21px;pointer-events:auto}
 #mp-brands::-webkit-scrollbar {display:none}
 #modelPicker .brand {width:100%;min-width:0}
 #modelPicker .brand .mark-fallback,#modelSelectTrigger .mark-fallback {flex:none;display:grid;place-items:center;border-radius:6px;width:19px;height:19px;background:var(--surface-subtle);font-size:11px;font-weight:650}

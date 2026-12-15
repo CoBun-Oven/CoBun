@@ -11,7 +11,7 @@ const release = {
   draft: false,
   prerelease: false,
   assets: [{
-    name: "CoBun-1.0.0-macOS-arm64.pkg",
+    name: "CoBun-1.0.0-macOS-arm64.dmg",
     size: pkg.length,
     digest: "sha256:" + createHash("sha256").update(pkg).digest("hex"),
   }],

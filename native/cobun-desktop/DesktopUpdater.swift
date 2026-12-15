@@ -207,7 +207,8 @@ final class DesktopUpdater {
         }
         let result = try JSONDecoder().decode(DesktopUpdateResult.self, from: data)
         guard result.schemaVersion == 1, result.check.currentVersion == version,
-              result.check.installation == "desktop", result.check.downloadSha256?.count == 64 else {
+              result.check.installation == "desktop",
+              !result.check.updateAvailable || result.check.downloadSha256?.count == 64 else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return result

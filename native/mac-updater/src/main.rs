@@ -1,4 +1,6 @@
 //! macOS desktop helper. No installation privileges, account credentials or remote executable URLs.
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+compile_error!("CoBun requires Apple silicon");
 mod cache;
 mod catalog;
 #[cfg(target_os = "macos")]
@@ -39,11 +41,6 @@ fn run() -> Result<()> {
     if stable_only {
         channel.pre = semver::Prerelease::EMPTY;
     }
-    let arch = match env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86_64" => "x64",
-        _ => anyhow::bail!("unsupported architecture"),
-    };
     let cache = Cache::acquire(PathBuf::from(folder))?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
     let http = Http::new()?;
@@ -51,40 +48,45 @@ fn run() -> Result<()> {
         .read("index.json", MAX_FEED)
         .ok()
         .and_then(|data| Catalog::verify(&data, now).ok());
-    let package = match http.latest(&channel, arch, now) {
+    let package = match http.latest(&channel, now) {
         Ok((issued, selected, bytes)) => {
             if let Some(prev) = previous
                 && prev.issued > issued
             {
-                prev.choose(&channel, arch)?
+                prev.choose(&channel)?
             } else {
                 cache.save("index.json", &bytes)?;
                 selected
             }
         }
-        Err(_) if action == "stage" => previous
-            .context("no signed index")?
-            .choose(&channel, arch)?,
+        Err(_) if action == "stage" => previous.context("no signed index")?.choose(&channel)?,
         Err(e) => return Err(e),
     };
-    if package.version == current {
-        transfer::retire(&cache, &package);
-    }
-    let available = package.version > current;
-    let path = if action == "stage" && available {
-        Some(transfer::stage(&cache, &http, &package, now)?)
-    } else {
-        None
-    };
-    let check = json!({
-        "latestVersion": package.version.to_string(),
+    let mut check = json!({
         "currentVersion": version,
+        "latestVersion": version,
         "installation": "desktop",
-        "updateAvailable": available,
-        "downloadSha256": package.hash,
-        "downloadUrl": Site::Github.url(&package),
-        "releaseUrl": format!("https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v{}",package.version)
+        "updateAvailable": false,
+        "releaseUrl": "https://github.com/CoBun-Oven/CoBun/releases"
     });
+    let mut path = None;
+    if let Some(package) = package {
+        if package.version == current {
+            transfer::retire(&cache, &package);
+        }
+        let available = package.version > current;
+        if action == "stage" && available {
+            path = Some(transfer::stage(&cache, &http, &package, now)?);
+        }
+        check["latestVersion"] = json!(package.version.to_string());
+        check["updateAvailable"] = json!(available);
+        check["downloadSha256"] = json!(package.hash);
+        check["downloadUrl"] = json!(Site::Github.url(&package));
+        check["releaseUrl"] = json!(format!(
+            "https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v{}",
+            package.version
+        ));
+    }
     println!(
         "{}",
         json!({"schemaVersion":1,"check":check,"installerPath":path})

@@ -204,6 +204,7 @@ function bindPicker(
         brands.children[vendor].setAttribute("aria-pressed", "true");
         showCards("search");
         stream.scrollTop = previous;
+        updateEdges(brands);
         renderRange();
         updateEdges();
         if (focusedModel) focusModel(results.indexOf(focusedModel));
@@ -402,13 +403,16 @@ function bindPicker(
       next = mounted.get(i)!;
     }
   }
-  function updateEdges() {
-    stream.classList.toggle("scrolled", stream.scrollTop > 3);
-    stream.classList.toggle(
-      "more",
-      stream.scrollTop + stream.clientHeight < stream.scrollHeight - 3,
-    );
+  function updateEdges(list: HTMLElement = stream) {
+    list.classList.toggle("scrolled", list.scrollTop > 3);
+    list.classList.toggle("more", list.scrollTop + list.clientHeight < list.scrollHeight - 3);
   }
+  brands.addEventListener("scroll", () => updateEdges(brands), { passive: true });
+  new ResizeObserver(() => updateEdges(brands)).observe(brands);
+  brands.addEventListener("focusin", event => {
+    if (event.target instanceof HTMLElement && event.target.matches(":focus-visible"))
+      event.target.scrollIntoView({ block: "nearest" });
+  });
   stream.addEventListener("scroll", () => {
     if (stream.scrollTop > 1) modal.querySelector(".departing")?.remove();
     renderRange();
@@ -568,6 +572,7 @@ function bindPicker(
     choose.setAttribute("aria-expanded", "true");
     switchTo(vendor, "open");
     brands.children[vendor].scrollIntoView({ block: "nearest" });
+    updateEdges(brands);
     modal.focus({ preventScroll: true });
     move($("veil"), [{ opacity: 0 }, { opacity: 1 }], 230);
     [...brands.children].forEach((el, i) => settle(el, start, "brand", Math.max(0, 5 - i) * 12));

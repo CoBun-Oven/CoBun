@@ -9,63 +9,44 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { testEnvironment } from "./testing/environment.mjs";
 
-const [folder = "output/windows", baseline] = process.argv.slice(2);
-const live = process.argv[4] === "--live";
-if (live && (!baseline || process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true"))
-  throw Error("Live updates require the original ZIP on a hosted Windows runner.");
-const { version } = JSON.parse(
-  readFileSync(new URL("../packages/cli/package.json", import.meta.url)),
+if (process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true")
+  throw Error("Run this test on a hosted Windows runner.");
+const { version } = JSON.parse(readFileSync("packages/cli/package.json", "utf8"));
+const setup = resolve(
+  "output/windows/CoBun-" + version + "-Windows-" + process.arch + "-Setup.exe",
 );
-const zip = resolve(
-  folder,
-  "CoBun-" + version + "-Windows-x64" + (version.includes("-") ? "-preview" : "") + ".zip",
-);
-const digest = createHash("sha256").update(readFileSync(zip)).digest("hex");
-if (digest !== readFileSync(zip + ".sha256", "utf8").split(" ")[0]) throw Error("Bad ZIP digest.");
+const digest = createHash("sha256").update(readFileSync(setup)).digest("hex");
+if (digest !== readFileSync(setup + ".sha256", "utf8").split(" ")[0])
+  throw Error("Bad installer digest.");
 const env = testEnvironment();
-const native = process.platform === "win32";
 const directory = join(env.TMPDIR, "CoBun 测试");
 mkdirSync(directory);
-if (native) {
-  execFileSync("pwsh.exe", [
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    "[IO.Compression.ZipFile]::ExtractToDirectory($env:COBUN_ZIP, $env:COBUN_DEST)",
-  ], {
-    env: { ...process.env, COBUN_ZIP: baseline ? resolve(baseline) : zip, COBUN_DEST: directory },
-  });
-} else {
-  execFileSync("tar", ["-xf", zip], { cwd: directory });
-}
 const cwd = join(directory, "CoBun");
+execFileSync(setup, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=" + cwd], {
+  timeout: 180000,
+});
 const cli = join(cwd, "runtime/node_modules/@cobun-oven/cobun/dist");
 if (existsSync(join(cli, "CoBun Browser.app")) || existsSync(join(cli, "safari-extension")))
   throw Error("Unexpected macOS assets.");
-const entry = join(cli, "index.js");
-const executable = native ? join(process.env.SystemRoot, "System32/cmd.exe") : process.execPath;
-const cliArgs = native ? ["/d", "/c", "cobun.cmd", "--version"] : [entry, "--version"];
+const executable = join(process.env.SystemRoot, "System32/cmd.exe");
+const cliArgs = ["/d", "/c", "cobun.cmd", "--version"];
 const reported = execFileSync(executable, cliArgs, { env, cwd, encoding: "utf8", timeout: 15000 });
-if (reported.trim() !== (baseline ? "1.0.0" : version)) throw Error("Unexpected CLI version.");
+if (reported.trim() !== version) throw Error("Unexpected CLI version.");
 const chat = join(env.HOME, ".cobun", "chats");
-if (!native) env.COBUN_DESKTOP_CHAT_DIRECTORY = chat;
-const start = native
-  ? ["/d", "/c", "Start-CoBun.cmd", "--no-open"]
-  : [entry, "webui", "--chat", "--no-open"];
-// Exercise the original portable installation when supplied, or simulate an older version.
-// In live mode only record the candidate process for cleanup. Leave fetch untouched.
+const start = ["/d", "/c", "Start-CoBun.cmd", "--no-open"];
+// Simulate an older installation, serving the actual Setup through the fixture.
 const pidFile = join(directory, "candidate.pid");
 const fixture = join(directory, "release.mjs");
-if (native) {
+{
   const pkg = join(cli, "../package.json");
   const manifest = JSON.parse(readFileSync(pkg, "utf8"));
-  if (!baseline) writeFileSync(pkg, JSON.stringify({ ...manifest, version: "0.0.1" }));
-  const name = basename(zip);
+  writeFileSync(pkg, JSON.stringify({ ...manifest, version: "0.0.1" }));
+  const name = basename(setup);
   const release = {
     tag_name: "cobun-v" + version,
     draft: false,
     prerelease: false,
-    assets: [{ name, digest: "sha256:" + digest, size: readFileSync(zip).length }],
+    assets: [{ name, digest: "sha256:" + digest, size: readFileSync(setup).length }],
   };
   const tracker = `
     import {readFileSync,writeFileSync} from 'node:fs';
@@ -75,7 +56,7 @@ if (native) {
   `;
   writeFileSync(
     fixture,
-    live ? tracker : tracker + `
+    tracker + `
     const release = ${JSON.stringify(release)};
     const request = globalThis.fetch;
     globalThis.fetch = async (input,init) => {
@@ -83,7 +64,7 @@ if (native) {
       const api = 'https://api.github.com/repos/CoBun-Oven/CoBun/releases';
       if (url === api+'/latest' || url === api+'/tags/'+release.tag_name) return Response.json(release);
       if (url === 'https://github.com/CoBun-Oven/CoBun/releases/download/'+release.tag_name+'/'+release.assets[0].name)
-        return new Response(readFileSync(${JSON.stringify(zip)}));
+        return new Response(readFileSync(${JSON.stringify(setup)}));
       return request(input,init);
     };
   `,
@@ -125,7 +106,7 @@ try {
     || realpathSync(before.workspace) !== realpathSync(chat)
   )
     throw Error("Expected an authenticated private Chat workspace.");
-  if (native) {
+  {
     const endpoint = new URL("/api/windows-update", address);
     const update = async (action, revision) => {
       const res = await fetch(endpoint, {
@@ -145,7 +126,7 @@ try {
     if (anonymousUpdate.status !== 401 || (await update("read")).automatic)
       throw Error("Unexpected update defaults.");
     const waitFor = async phase => {
-      for (let n = 0; n < (live ? 1300 : 100); n++) {
+      for (let n = 0; n < 300; n++) {
         const state = await update("read");
         if (state.phase === phase) return state;
         if (state.phase === "failed") break;
@@ -187,16 +168,15 @@ try {
       timeout: 15000,
     });
     if (active.trim() !== version) throw Error("Launcher did not select the updated version.");
-    if (live) console.log("Verified public Windows update from 1.0.0 to " + version);
-    console.log("Verified Windows in-app update, workspace handoff and launcher restart.");
+    if (existsSync(join(cwd, ".cobun-updates/a/unins000.exe")))
+      throw Error("Registered a second installation.");
+    console.log(
+      "Verified Windows installer, authenticated Chat, workspace handoff and launcher restart.",
+    );
   }
-  console.log(
-    "Verified Windows ZIP, CLI and authenticated Chat via "
-      + (native ? "Windows launchers" : "host Node only") + ".",
-  );
 } finally {
   lines.close();
-  if (native && existsSync(pidFile)) {
+  if (existsSync(pidFile)) {
     const pid = Number(readFileSync(pidFile, "utf8"));
     if (Number.isSafeInteger(pid) && pid > 0) {
       try {
@@ -207,14 +187,14 @@ try {
   }
   if (child.pid && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, "exit");
-    if (native)
-      execFileSync(join(process.env.SystemRoot, "System32/taskkill.exe"), [
-        "/PID",
-        String(child.pid),
-        "/T",
-        "/F",
-      ], { stdio: "ignore" });
-    else child.kill("SIGTERM");
+    execFileSync(join(process.env.SystemRoot, "System32/taskkill.exe"), [
+      "/PID",
+      String(child.pid),
+      "/T",
+      "/F",
+    ], { stdio: "ignore" });
+
     await exited;
   }
+  execFileSync(join(cwd, "unins000.exe"), ["/VERYSILENT", "/NORESTART"], { timeout: 60000 });
 }

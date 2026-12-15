@@ -41,11 +41,7 @@ fn checked(command: &mut Command) -> Result<()> {
 fn native_executable(mut file: impl Read) -> Result<()> {
     const MH_MAGIC_64: u32 = 0xfeed_facf;
     const MH_EXECUTE: u32 = 2;
-    const CPU_TYPE: u32 = if cfg!(target_arch = "aarch64") {
-        0x0100_000c // CPU_TYPE_ARM64
-    } else {
-        0x0100_0007 // CPU_TYPE_X86_64
-    };
+    const CPU_TYPE: u32 = 0x0100_000c; // CPU_TYPE_ARM64
     let mut header = [0; 32];
     file.read_exact(&mut header)?;
     ensure!(header[..4] == MH_MAGIC_64.to_le_bytes());
@@ -195,14 +191,7 @@ pub fn apply(version: &str, folder: &str, target: &str, hash: &str) -> Result<()
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
     let catalog = Catalog::verify(&cache.read("index.json", MAX_FEED)?, now)?;
     let current = parse_version(version)?;
-    let package = catalog.choose(
-        &current,
-        if cfg!(target_arch = "aarch64") {
-            "arm64"
-        } else {
-            "x64"
-        },
-    )?;
+    let package = catalog.choose(&current)?.context("missing update image")?;
     ensure!(
         package.version > current && package.version.to_string() == target && package.hash == hash
     );

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { checkHost } from "./runtime/SupportedPlatform.js";
 import { fileURLToPath } from "node:url";
 import { initializeHttpTransport } from "@cobun-oven/core";
 import { Command, Option } from "commander";
@@ -1504,6 +1505,7 @@ program
   });
 
 try {
+  checkHost();
   await program.parseAsync(process.argv);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);

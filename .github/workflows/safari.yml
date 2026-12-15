@@ -6,9 +6,6 @@ on:
       ref:
         required: true
         type: string
-      intel_browser:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -16,9 +13,9 @@ permissions:
 jobs:
   browser:
     name: WebKit and system Safari
-    # The browser bundle is universal. Use the Intel pool for Mac rehearsals
-    # so both installer builds need not wait for an extra arm64 runner.
-    runs-on: ${{ inputs.intel_browser && 'macos-15-intel' || 'macos-latest' }}
+    runs-on: macos-26
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "26.0"
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -29,7 +26,7 @@ jobs:
           version: 10.34.5
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version: 26.15.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -53,14 +50,12 @@ jobs:
           swiftc native/browser-common/*.swift native/cobun-browser/{CoBunBrowser,BrowserCommands,BrowserChrome}.swift \
             native/cobun-browser/tests/BrowserLayout.swift -o "$RUNNER_TEMP/cobun-browser-layout"
           "$RUNNER_TEMP/cobun-browser-layout"
-      - name: Archive the verified universal browser with file modes and signature
+      - name: Archive the verified Apple silicon browser with file modes and signature
         run: |
           codesign --verify --strict "packages/cli/dist/CoBun Browser.app"
-          for arch in arm64 x86_64; do
-            lipo "packages/cli/dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser" -verify_arch "$arch"
-          done
+          test "$(lipo -archs 'packages/cli/dist/CoBun Browser.app/Contents/MacOS/CoBunBrowser')" = arm64
           tar -czf cobun-mac-browser.tar.gz -C packages/cli/dist "CoBun Browser.app"
-      - name: Export the universal CoBun Browser
+      - name: Export the Apple silicon CoBun Browser
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cobun-mac-browser

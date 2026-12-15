@@ -34,6 +34,7 @@ struct Asset {
     name: String,
     size: u64,
     digest: String,
+    blocks: Option<String>,
 }
 #[derive(Clone, Debug)]
 pub struct Package {
@@ -41,6 +42,7 @@ pub struct Package {
     pub name: String,
     pub size: u64,
     pub hash: String,
+    pub blocks: Option<String>,
 }
 
 fn preview(v: &Version) -> bool {
@@ -79,7 +81,7 @@ impl Catalog {
         Ok(feed)
     }
 
-    pub fn choose(&self, current: &Version, arch: &str) -> Result<Package> {
+    pub fn choose(&self, current: &Version) -> Result<Option<Package>> {
         let mut best: Option<Package> = None;
         let mut stable = false;
         for release in &self.releases {
@@ -104,18 +106,10 @@ impl Catalog {
                 );
                 stable = true;
             }
-            let base = format!("CoBun-{version}-macOS-{arch}");
-            // A legacy feed may still describe the installed release. Never
-            // stage a PKG as a disk image, even when both formats are listed.
-            let name = format!("{base}.dmg");
-            let Some(a) = release.assets.iter().find(|a| a.name == name).or_else(|| {
-                if version > *current {
-                    return None;
-                }
-                release.assets.iter().find(|a| {
-                    a.name == format!("{base}.pkg") || a.name == format!("{base}-preview.pkg")
-                })
-            }) else {
+            let name = format!("CoBun-{version}-macOS-arm64.dmg");
+            let Some(a) = release.assets.iter().find(|a| a.name == name) else {
+                // Earlier releases have no disk image. An eligible newer release must have one.
+                ensure!(version <= *current, "missing Apple silicon disk image");
                 continue;
             };
             let hash = a.digest.strip_prefix("sha256:").context("digest format")?;
@@ -132,11 +126,12 @@ impl Catalog {
                     name: a.name.clone(),
                     size: a.size,
                     hash: hash.to_owned(),
+                    blocks: a.blocks.clone(),
                 });
             }
         }
         ensure!(stable, "stable release missing");
-        best.context("no Mac package for this architecture")
+        Ok(best)
     }
 }
 
@@ -157,7 +152,8 @@ mod tests {
         assert!(read(&data, 31 * 86_400_000).is_err());
         assert!(Catalog::verify(data.as_bytes(), 1100).is_err());
         let choose = |s| {
-            feed.choose(&parse_version(s).unwrap(), "arm64")
+            feed.choose(&parse_version(s).unwrap())
+                .unwrap()
                 .unwrap()
                 .version
                 .to_string()
@@ -165,17 +161,14 @@ mod tests {
         assert_eq!(choose("0.9.0"), "1.0.0");
         assert_eq!(choose("1.1.0-preview.1"), "1.1.0-preview.10");
         assert_eq!(choose("1.0.0-preview.5"), "1.0.0");
-        assert!(
-            feed.choose(&parse_version("1.0.0").unwrap(), "x64")
-                .is_err()
-        );
     }
 
     #[test]
-    fn legacy_pkg_is_never_an_upgrade() {
+    fn only_apple_silicon_disk_images_are_selected() {
         let legacy = |suffix: &str| Asset {
             name: format!("CoBun-1.1.1-macOS-arm64.{suffix}"),
             size: 42,
+            blocks: None,
             digest: format!("sha256:{}", "a".repeat(64)),
         };
         let mut feed = Catalog {
@@ -186,16 +179,23 @@ mod tests {
                 tag_name: "cobun-v1.1.1".into(),
                 prerelease: false,
                 draft: false,
-                assets: vec![legacy("pkg")],
+                assets: vec![
+                    legacy("pkg"),
+                    Asset {
+                        name: "CoBun-1.1.1-macOS-x64.dmg".into(),
+                        ..legacy("dmg")
+                    },
+                ],
             }],
         };
         let old = parse_version("1.0.0").unwrap();
-        assert!(feed.choose(&old, "arm64").is_err());
+        assert!(feed.choose(&old).is_err());
         assert!(
-            feed.choose(&parse_version("1.1.1").unwrap(), "arm64")
-                .is_ok()
+            feed.choose(&parse_version("1.1.1").unwrap())
+                .unwrap()
+                .is_none()
         );
         feed.releases[0].assets.push(legacy("dmg"));
-        assert!(feed.choose(&old, "arm64").unwrap().name.ends_with(".dmg"));
+        assert!(feed.choose(&old).unwrap().unwrap().name.ends_with(".dmg"));
     }
 }

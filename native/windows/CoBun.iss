@@ -7,19 +7,25 @@ AppName=CoBun
 AppVersion={#Version}
 AppPublisher=CoBun Oven
 AppPublisherURL=https://github.com/CoBun-Oven/CoBun
-AppMutex=Local\CoBun.Desktop
+Uninstallable=not StagingUpdate
+CreateUninstallRegKey=not StagingUpdate
 DefaultDirName={localappdata}\Programs\CoBun
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.19041
+#if Architecture == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
+#endif
+MinVersion=10.0.26100
 WizardStyle=modern
 SetupIconFile=..\cobun-desktop\CoBun.ico
 UninstallDisplayIcon={app}\{#Desktop}
 OutputDir={#Destination}
-OutputBaseFilename=CoBun-{#Version}-Windows-x64-Setup
+OutputBaseFilename=CoBun-{#Version}-Windows-{#Architecture}-Setup
 Compression=lzma2/normal
 SolidCompression=yes
 VersionInfoVersion={#Version}
@@ -33,8 +39,8 @@ Source: "{#SourceRoot}\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
 Source: "{#SourceRoot}\CoBun\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\CoBun"; Filename: "{app}\{#Desktop}"; WorkingDir: "{app}"
-Name: "{autodesktop}\CoBun"; Filename: "{app}\{#Desktop}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\CoBun"; Filename: "{app}\{#Desktop}"; WorkingDir: "{app}"; Check: not StagingUpdate
+Name: "{autodesktop}\CoBun"; Filename: "{app}\{#Desktop}"; WorkingDir: "{app}"; Check: not StagingUpdate; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#Desktop}"; Description: "{cm:LaunchProgram,CoBun}"; Flags: nowait postinstall skipifsilent
@@ -48,6 +54,22 @@ Type: files; Name: "{app}\.cobun-updates\install.sqlite"
 Type: dirifempty; Name: "{app}\.cobun-updates"
 
 [Code]
+function StagingUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:COBUNSTAGE|0}') = '1';
+end;
+
+function InitializeSetup(): Boolean;
+var
+  OS: TWindowsVersion;
+begin
+  GetWindowsVersionEx(OS);
+  { Server 2025 is the native CI host. Workstations require 25H2. }
+  Result := (OS.ProductType <> VER_NT_WORKSTATION) or (OS.Build >= 26200);
+  if not Result then
+    SuppressibleMsgBox('CoBun requires Windows 11 25H2 or newer.', mbError, MB_OK, IDOK);
+end;
+
 function ManagedSlot(Slot: String): Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\.cobun-updates\') + Slot + '\.managed');
@@ -66,6 +88,18 @@ var
   ExitCode: Integer;
 begin
   Result := '';
+  if StagingUpdate then begin
+    if (not WizardSilent) or
+       (CompareText(ExtractFileName(ExtractFileDir(WizardDirValue)), '.cobun-updates') <> 0) or
+       (Pos('stage-', ExtractFileName(WizardDirValue)) <> 1) or
+       DirExists(AddBackslash(WizardDirValue) + 'runtime') then
+      Result := 'Invalid CoBun update destination.';
+    exit;
+  end;
+  if CheckForMutexes('Local\CoBun.Desktop') then begin
+    Result := 'Quit CoBun before installing.';
+    exit;
+  end;
   if HasRuntime(HKLM32) or HasRuntime(HKCU32) then exit;
   ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
   if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install',
@@ -77,5 +111,5 @@ end;
 procedure CurStepChanged(Step: TSetupStep);
 begin
   // Only a completed reinstall supersedes the previous in-app update.
-  if Step = ssPostInstall then DeleteFile(ExpandConstant('{app}\.cobun-updates\active'));
+  if (Step = ssPostInstall) and not StagingUpdate then DeleteFile(ExpandConstant('{app}\.cobun-updates\active'));
 end;
