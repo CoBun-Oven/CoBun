@@ -57,17 +57,28 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Build and launch the Windows desktop
-        env:
-          COBUN_WINDOW_REVIEW: "1"
+      - name: Build the matching Windows installer
         shell: bash
         run: |
           mkdir -p output/windows
           archive=$(npm pack ./packages/cli --ignore-scripts --pack-destination output/windows --silent)
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
           node scripts/build-cobun-windows.mjs "output/windows/$archive"
-          node scripts/smoke-windows-desktop.mjs
-          node scripts/smoke-cobun-windows.mjs
+      - name: Test desktop launch, window placement, reinstall and uninstall
+        env:
+          COBUN_WINDOW_REVIEW: "1"
+        run: node scripts/smoke-windows-desktop.mjs
+      - name: Verify recovery after a failed startup and retry the in-app upgrade
+        run: node scripts/smoke-cobun-windows.mjs
+      - name: Upgrade the original x64 installation and check user data
+        if: matrix.arch == 'x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=CoBun-1.0.0-Windows-x64-Setup.exe
+          curl -fsSL --retry 3 -o "output/$baseline" "https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.0.0/$baseline"
+          echo "9485dee004525981df44e07930422a4de7045ca68fdadc6ac081989c2fae4aae  output/$baseline" | sha256sum -c -
+          node scripts/smoke-windows-desktop.mjs "output/$baseline"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: windows-window-review-${{ matrix.arch }}
@@ -98,10 +109,9 @@ jobs:
           mkdir -p output/windows
           cd output/windows
           base=https://github.com/CoBun-Oven/CoBun/releases/download
-          for file in CoBun-1.1.1-Windows-x64-Setup.exe; do
-            curl -fsSL --retry 3 -O "$base/cobun-v1.1.1/$file"
-            curl -fsSL --retry 3 -O "$base/cobun-v1.1.1/$file.sha256"
-          done
+          file=CoBun-1.1.1-Windows-x64-Setup.exe
+          curl -fsSL --retry 3 -O "$base/cobun-v1.1.1/$file"
+          curl -fsSL --retry 3 -O "$base/cobun-v1.1.1/$file.sha256"
           sha256sum -c *.sha256
           echo '3f07952af701b6cbb4e4aafb7de7a886a58d77aaa15ec3110ec2df90a8c243c0  CoBun-1.1.1-Windows-x64-Setup.exe' | sha256sum -c -
           curl -fsSL --retry 3 -O "$base/cobun-v1.0.0/CoBun-1.0.0-Windows-x64-Setup.exe"

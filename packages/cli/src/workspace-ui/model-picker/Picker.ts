@@ -638,7 +638,9 @@ function bindPicker(
       name.textContent = v.label;
       b.append(brandIcon(v), name, total);
       b.onclick = () => {
-        if (!closing) switchTo(i);
+        if (closing) return;
+        b.scrollIntoView({ block: "nearest", behavior: reduce.matches ? "instant" : "smooth" });
+        switchTo(i);
       };
       brands.append(b);
     });

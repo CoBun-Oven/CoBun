@@ -1222,6 +1222,64 @@ test("locks composer selects immediately when a run starts and restores them on 
   expect(errors).toEqual([]);
 });
 
+test(
+  "model picker fades only overflowing provider edges and reveals the last provider",
+  async ({ page }, testInfo) => {
+    await stopCoBunWebUi();
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1180, height: 780 });
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.provider.default = "vendor-0";
+    config.providers = {};
+    for (let i = 0; i < 7; i++) {
+      config.providers["vendor-" + i] = {
+        type: "openai-compatible",
+        baseUrl: "https://example.invalid/v1",
+        apiKey: "fixture",
+        models: Array.from({ length: 16 }, (_, n) => "org/model-" + n),
+      };
+    }
+    config.models.default = "org/model-0";
+    handle = await startCoBunWebUi({
+      cwd: process.cwd(),
+      config,
+      port: 0,
+      open: false,
+      workspaceMode: "task",
+      loop: { getModelOverride: () => config.models.default },
+    });
+    await page.goto(handle.url);
+    const trigger = page.locator("#modelSelectTrigger");
+    await expect(trigger).toHaveAttribute("data-provider", "vendor-0");
+    await trigger.click();
+    const list = page.locator("#mp-brands");
+    const buttons = list.locator(".brand");
+    await expect(buttons).toHaveCount(7);
+    await expect(list).toHaveClass(/more/);
+    await expect(list).not.toHaveClass(/scrolled/);
+    const mask = await page.locator("#mp-stream").evaluate(el => getComputedStyle(el).maskImage);
+    expect(mask).toContain("linear-gradient");
+    await expect(list).toHaveCSS("mask-image", mask);
+    await page.screenshot({ path: testInfo.outputPath("providers-top.png") });
+    await list.evaluate(el => el.scrollTop = (el.scrollHeight - el.clientHeight) / 2);
+    await expect(list).toHaveClass(/scrolled/);
+    await expect(list).toHaveClass(/more/);
+    await buttons.last().click();
+    await expect(buttons.last()).toHaveAttribute("aria-pressed", "true");
+    await expect(list).not.toHaveClass(/more/);
+    await expect(buttons.last()).toBeInViewport({ ratio: 0.999 });
+    await page.screenshot({ path: testInfo.outputPath("providers-bottom.png") });
+    await page.setViewportSize({ width: 920, height: 400 });
+    await buttons.first().click();
+    await expect(list).not.toHaveClass(/scrolled/);
+    await buttons.first().focus();
+    for (let i = 1; i < 7; i++) await page.keyboard.press("ArrowDown");
+    await expect(buttons.last()).toBeFocused();
+    await expect(list).not.toHaveClass(/more/);
+    await expect(buttons.last()).toBeInViewport({ ratio: 0.999 });
+  },
+);
+
 test("model picker refreshes a large catalog, keeps effort separate from permissions and sends the exact ID", async ({ page }) => {
   await stopCoBunWebUi();
   const config = structuredClone(DEFAULT_CONFIG);

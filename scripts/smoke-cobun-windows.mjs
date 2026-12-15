@@ -35,6 +35,7 @@ if (reported.trim() !== version) throw Error("Unexpected CLI version.");
 const chat = join(env.HOME, ".cobun", "chats");
 const start = ["/d", "/c", "Start-CoBun.cmd", "--no-open"];
 // Simulate an older installation, serving the actual Setup through the fixture.
+const failedStart = join(directory, "failed-start");
 const pidFile = join(directory, "candidate.pid");
 const fixture = join(directory, "release.mjs");
 {
@@ -49,10 +50,15 @@ const fixture = join(directory, "release.mjs");
     assets: [{ name, digest: "sha256:" + digest, size: readFileSync(setup).length }],
   };
   const tracker = `
-    import {readFileSync,writeFileSync} from 'node:fs';
-    if (process.execPath.includes(".cobun-updates")) writeFileSync(${
-      JSON.stringify(pidFile)
-    },String(process.pid));
+    import {existsSync,readFileSync,writeFileSync} from 'node:fs';
+    if (process.execPath.includes(".cobun-updates")) {
+      const failedStart = ${JSON.stringify(failedStart)};
+      if (!existsSync(failedStart)) {
+        writeFileSync(failedStart, "simulated startup failure");
+        process.exit(47);
+      }
+      writeFileSync(${JSON.stringify(pidFile)},String(process.pid));
+    }
   `;
   writeFileSync(
     fixture,
@@ -136,11 +142,23 @@ try {
     };
     const sentinel = join(chat, "retained.txt");
     writeFileSync(sentinel, "preserve");
-    await update("check");
-    const available = await waitFor("available");
-    if (available.version !== version) throw Error("Unexpected update version");
-    await update("download", available.revision);
-    const result = await update("install", (await waitFor("ready")).revision);
+    const installUpdate = async () => {
+      await update("check");
+      const available = await waitFor("available");
+      if (available.version !== version) throw Error("Unexpected update version");
+      await update("download", available.revision);
+      return update("install", (await waitFor("ready")).revision);
+    };
+    const failure = await installUpdate();
+    if (
+      failure.phase !== "failed" || !existsSync(failedStart)
+      || existsSync(join(cwd, ".cobun-updates/active"))
+    )
+      throw Error("Candidate startup failure did not preserve the original installation.");
+    const prior = execFileSync(executable, cliArgs, { env, cwd, encoding: "utf8", timeout: 15000 });
+    if (prior.trim() !== "0.0.1") throw Error("The original launcher did not recover.");
+    console.log("Verified failed candidate startup leaves the original launcher active.");
+    const result = await installUpdate();
     if (!result.url) throw Error("Upgrade failed: " + result.phase);
     const next = new URL(result.url);
     const nextToken = new URLSearchParams(next.hash.slice(1)).get("token");
