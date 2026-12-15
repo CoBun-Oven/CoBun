@@ -97,3 +97,40 @@ test("the first disk image preview can follow the last legacy stable release", (
   assert.equal(items[1].release.assets[0].name, preview.assets[0].name);
   assert.throws(() => selectReleases({ ...stable, tag_name: "cobun-v1.2.0" }, []));
 });
+
+test("keeps verified Windows and Linux pairs separate from the signed Mac catalog", () => {
+  const stable = item("1.2.0");
+  const pairs = [
+    "Windows-x64-Setup.exe",
+    "Windows-arm64-Setup.exe",
+    "Linux-amd64.deb",
+    "Linux-arm64.deb",
+  ]
+    .flatMap(suffix => ["", ".sha256"].map(extension => ({
+      ...stable.assets[0],
+      name: "CoBun-1.2.0-" + suffix + extension,
+      size: extension ? 100 : 80_000_000,
+    })));
+  stable.assets.push(
+    ...pairs,
+    { name: "CoBun-1.1.1-Linux-arm64.deb" },
+    { name: "CoBun-1.2.0-Windows-x64.zip" },
+  );
+  const catalog = selectReleases(stable, []);
+  assert.deepEqual(catalog.items[0].otherAssets, pairs);
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const feed = JSON.parse(
+    signedFeed(
+      catalog,
+      privateKey,
+      publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+    ),
+  );
+  assert.doesNotMatch(feed.payload, /Windows|Linux|otherAssets/);
+  for (const assets of [
+    [...stable.assets, pairs[0]],
+    stable.assets.filter(asset => asset !== pairs[1]),
+    stable.assets.map(asset => asset === pairs[0] ? { ...asset, digest: null } : asset),
+    stable.assets.map(asset => asset === pairs[0] ? { ...asset, size: 300_000_000 } : asset),
+  ]) assert.throws(() => selectReleases({ ...stable, assets }, []));
+});

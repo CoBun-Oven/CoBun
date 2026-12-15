@@ -15,6 +15,26 @@ const assetSchema = z.object({
   size: z.int().positive().max(64 * 1024 * 1024),
   digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
 });
+const installerSchema = assetSchema.extend({ size: z.int().positive().max(256 * 1024 * 1024) });
+const checksumSchema = assetSchema.extend({ size: z.int().positive().max(4096) });
+
+// These pairs travel to the mirror but must never enter the Mac updater's signed catalog.
+function desktopPairs(version, assets) {
+  return [
+    "Windows-x64-Setup.exe",
+    "Windows-arm64-Setup.exe",
+    "Linux-amd64.deb",
+    "Linux-arm64.deb",
+  ].flatMap(suffix => {
+    const name = "CoBun-" + version + "-" + suffix;
+    const binary = assets.filter(asset => asset.name === name);
+    const checksum = assets.filter(asset => asset.name === name + ".sha256");
+    if (!binary.length && !checksum.length) return [];
+    if (binary.length !== 1 || checksum.length !== 1)
+      throw Error("Incomplete or ambiguous pair: " + name);
+    return [installerSchema.parse(binary[0]), checksumSchema.parse(checksum[0])];
+  });
+}
 const releaseSchema = z.object({
   tag_name: z.string(),
   draft: z.boolean(),
@@ -56,7 +76,11 @@ export function selectReleases(latest, recent) {
     const checksums = item.assets.filter(asset => asset.name === name + ".sha256").map(asset =>
       assetSchema.parse(asset)
     );
-    releases.set(tag, { release: { ...item, assets }, checksums });
+    releases.set(tag, {
+      release: { ...item, assets },
+      checksums,
+      otherAssets: desktopPairs(version, item.assets),
+    });
   }
   if (stable.prerelease || !releases.has(stable.tag_name))
     throw new Error("Missing stable Mac release");
@@ -167,7 +191,7 @@ async function verifiedDownload(url, asset) {
   return bytes;
 }
 
-async function mirrorRelease({ release, checksums }) {
+async function mirrorRelease({ release, checksums, otherAssets = [] }) {
   const tag = release.tag_name;
   const version = tag.slice("cobun-v".length);
   const current = await requestCNB("/tags/" + tag, "Look up CNB release", undefined, true);
@@ -175,8 +199,8 @@ async function mirrorRelease({ release, checksums }) {
     current ?? await requestCNB("", "Create CNB release", {
       tag_name: tag,
       target_commitish: git(["rev-parse", "refs/tags/" + tag + "^{commit}"]),
-      name: "CoBun " + version + " · macOS",
-      body: "macOS 安装包镜像，文件与 [GitHub 原版](" + github + "/releases/tag/" + tag
+      name: "CoBun " + version + " · Desktop",
+      body: "桌面安装包镜像，文件与 [GitHub 原版](" + github + "/releases/tag/" + tag
         + ") 一致。",
       draft: false,
       prerelease: release.prerelease,
@@ -187,7 +211,7 @@ async function mirrorRelease({ release, checksums }) {
     throw new Error("Conflicting CNB release: " + tag);
   }
   let blocks;
-  for (const asset of [...release.assets, ...checksums]) {
+  for (const asset of [...release.assets, ...checksums, ...otherAssets]) {
     const path = "/releases/download/" + tag + "/" + asset.name;
     if (!target.assets?.some(item => item.name === asset.name)) {
       console.log("Copying", asset.name);
@@ -253,7 +277,7 @@ function publishFeed(remote, branch, feed) {
       throw new Error("Unexpected data branch contents");
   }
   const files = {
-    "README.md": "# CoBun · macOS\n\n[国内下载](" + cnb + "/-/releases) · [GitHub](" + github
+    "README.md": "# CoBun · Desktop\n\n[国内下载](" + cnb + "/-/releases) · [GitHub](" + github
       + "/releases)\n",
     ...(feed ? { "mac.json": feed } : {}),
   };
