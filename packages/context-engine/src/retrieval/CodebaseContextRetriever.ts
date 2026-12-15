@@ -1,7 +1,13 @@
+import { evidenceWindow } from "./EvidenceWindow.js";
 import { queryIdentifiers, querySourcePaths } from "../indexing/ChangeImpact.js";
 import type { CoBunConfig } from "@cobun-oven/config";
 import type { SearchResult } from "../search/HybridSearch.js";
-import { estimateTokenCount, redactSecrets, truncateTextToTokenBudget } from "@cobun-oven/shared";
+import {
+  contextTerms,
+  estimateTokenCount,
+  redactSecrets,
+  truncateTextToTokenBudget,
+} from "@cobun-oven/shared";
 import { contextPathFilter } from "../ContextAccess.js";
 import { ReferencesRetriever } from "./ReferencesRetriever.js";
 import { indexPolicy } from "../indexing/IndexPolicy.js";
@@ -113,15 +119,14 @@ function selectEvidence(
 }
 
 /** Divide the remaining budget among remaining matches so one long function cannot bury all callers. */
-function renderEvidence(results: SearchResult[], tokens: number) {
+function renderEvidence(results: SearchResult[], tokens: number, query: string) {
+  const terms = contextTerms(query);
   let remaining = tokens;
   return results.map((result, index) => {
     const share = Math.max(0, Math.floor(remaining / (results.length - index)));
-    const text = truncateTextToTokenBudget(
-      `--- Search Match #${index + 1} (Score: ${result.hybridScore.toFixed(4)}) ---\n`
-        + redactSecrets(result.text) + "\n",
-      share,
-    );
+    const header = `--- Search Match #${index + 1} (Score: ${result.hybridScore.toFixed(4)}) ---\n`;
+    const text = header + evidenceWindow(result, terms, share - estimateTokenCount(header) - 2)
+      + "\n";
     remaining -= estimateTokenCount(text) + 1;
     return text;
   }).join("\n");
@@ -180,7 +185,7 @@ export class CodebaseContextRetriever {
         mode === "automatic" ? 384 : 768,
       );
       if (results.length > 0) {
-        chunksText = renderEvidence(results, budget.searchTokens);
+        chunksText = renderEvidence(results, budget.searchTokens, searchQuery);
         const referencedSymbols = Array.from(
           new Set(
             results
