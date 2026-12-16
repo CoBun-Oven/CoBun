@@ -36,6 +36,12 @@ export async function officePreview(data: Buffer, path: string) {
   } finally {
     zip.close();
   }
+  let date1904 = false;
+  const workbook = files.get("xl/workbook.xml");
+  if (workbook)
+    readTags(workbook, (key, a) => {
+      if (key === "workbookPr") date1904 = a.date1904 === "1" || a.date1904 === "true";
+    });
   const styles = sheetStyles(files.get("xl/styles.xml"));
   files.delete("xl/styles.xml");
   const size = files.get("ppt/presentation.xml")?.match(
@@ -55,8 +61,8 @@ export async function officePreview(data: Buffer, path: string) {
   for (const name of names) {
     const strings = name === "xl/sharedStrings.xml";
     const parser = new SaxesParser();
-    const format = officeLayout(kind, styles, size);
-    let page = "", value = "", type = "", column = 0, depth = 0, capture = 0;
+    const format = officeLayout(kind, styles, size, date1904);
+    let page = "", value = "", type = "", column = 0, depth = 0, capture = 0, row = 0;
     const write = (s: string) => {
       if ((budget -= Buffer.byteLength(s)) < 0) throw Error("Text too large");
       format.text(page.length, page.length + s.length);
@@ -69,7 +75,13 @@ export async function officePreview(data: Buffer, path: string) {
       if (++depth > 80) throw Error("Document too deep");
       const key = tag.name.split(":").pop();
       if (kind === "sheet") {
-        if (key === "row") column = 0;
+        if (key === "row") {
+          column = 0;
+          const next = Number(tag.attributes.r) || row + 1;
+          if (!Number.isInteger(next) || next <= row || next > 1048576) throw Error("Invalid row");
+          if (next <= 501 && next > row + 1) write("\n".repeat(next - row - 1));
+          row = next;
+        }
         if (key === "c") {
           type = tag.attributes.t || "";
           value = "";
@@ -77,10 +89,10 @@ export async function officePreview(data: Buffer, path: string) {
           if (letters) {
             const next = [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
             if (next > 255 || next < column) throw Error("Invalid column");
-            write("\t".repeat(next - column));
+            write("\t".repeat(next - column + (column ? 1 : 0)));
             column = next;
-          }
-          if (column++) write("\t");
+          } else if (column) write("\t");
+          column++;
         }
         if (key === "si") value = "";
         if (key === "v" || key === "t") capture++;
@@ -98,7 +110,7 @@ export async function officePreview(data: Buffer, path: string) {
     });
     parser.on("closetag", tag => {
       depth--;
-      format.close(tag.name.split(":").pop()!);
+      format.close(tag.name.split(":").pop()!, value);
       const key = tag.name.split(":").pop();
       if (kind === "sheet") {
         if (key === "v" || key === "t") capture--;
@@ -133,27 +145,28 @@ function pageOrder(files: Map<string, string>, sheet: boolean) {
   if (xml === undefined || rel === undefined) return;
   const targets = new Map<string, string>();
   const order = new Map<string, string>();
-  const parse = (
-    text: string,
-    visit: (tag: string, attributes: Record<string, string>) => void,
-  ) => {
-    const parser = new SaxesParser();
-    parser.on("doctype", () => {
-      throw Error("Unsupported document");
-    });
-    parser.on("opentag", tag => visit(tag.name.split(":").pop()!, tag.attributes));
-    parser.write(text).close();
-  };
-  parse(rel, (tag, a) => {
+  readTags(rel, (tag, a) => {
     if (tag !== "Relationship" || !a.Target || !a.Id || a.TargetMode === "External") return;
     const key = a.Target.startsWith("/") ? a.Target.slice(1) : folder + "/" + a.Target;
     if (files.has(key) && /\/(?:worksheets\/sheet|slides\/slide)\d+\.xml$/.test(key))
       targets.set(a.Id, key);
   });
-  parse(xml, (tag, a) => {
+  readTags(xml, (tag, a) => {
     if (tag !== (sheet ? "sheet" : "sldId") || (sheet && a.state && a.state !== "visible")) return;
     const key = targets.get(a["r:id"]);
     if (key) order.set(key, sheet ? (a.name || "").slice(0, 100) : "");
   });
   return order;
+}
+
+function readTags(
+  text: string,
+  visit: (tag: string, attributes: Record<string, string>) => void,
+) {
+  const parser = new SaxesParser();
+  parser.on("doctype", () => {
+    throw Error("Unsupported document");
+  });
+  parser.on("opentag", tag => visit(tag.name.split(":").pop()!, tag.attributes));
+  parser.write(text).close();
 }

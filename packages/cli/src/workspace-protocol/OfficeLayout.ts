@@ -30,5 +30,6 @@ export interface OfficeLayout {
   width?: number;
   height?: number;
   columns?: number[];
-  cells?: Array<[number, number, OfficeStyle]>;
+  cells?: Array<[number, number, OfficeStyle & { display?: string }]>;
+  merges?: Array<[number, number, number, number]>;
 }

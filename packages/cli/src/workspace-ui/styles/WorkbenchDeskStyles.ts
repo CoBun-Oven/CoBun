@@ -198,6 +198,8 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-table table{border-collapse:separate;border-spacing:0;min-width:100%;text-align:left;font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums}
 .desk-table :is(th,td){min-width:6em;max-width:23em;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--border);vertical-align:top}
 .desk-table th{position:sticky;top:0;background:var(--sidebar);font-weight:600}
+.desk-table .desk-sheet-ink{color:var(--sheet-ink)}
+:root[data-theme="dark"] .desk-table .desk-sheet-ink{color:color-mix(in srgb,var(--sheet-ink) 48%,var(--ink-strong))}
 .desk-table tr:last-child td{border:0}
 .desk-table tr:hover td{background:var(--surface-hover)}
 .desk-browser-document .desk-visual{grid-template:100%/100%}

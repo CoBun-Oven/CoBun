@@ -147,6 +147,35 @@ describe("Desktop workbench", () => {
     writeFileSync(join(options.cwd, path), Buffer.alloc(8 * 1024 * 1024 + 1));
     await rejects(execute({ action: "preview", path }, [path]));
   });
+  it("keeps sparse coordinates, merges and numeric display separate from the raw sheet", async () => {
+    const path = "format.xlsx";
+    const parts = {
+      "xl/styles.xml":
+        '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts><cellXfs><xf numFmtId="164"/><xf numFmtId="10"/><xf numFmtId="4"/><xf numFmtId="21"/></cellXfs></styleSheet>',
+      "xl/worksheets/sheet1.xml":
+        '<worksheet><row r="1"><c r="B1" t="inlineStr"><is><t>Report</t></is></c></row><row r="3"><c r="B3" s="0"><v>61</v></c><c r="C3" s="1"><v>0.125</v></c><c r="D3" s="2"><v>12345.6</v></c><c r="E3" s="3"><v>0.5</v></c><c r="F3" t="inlineStr" s="0"><is><t>61</t></is></c></row><mergeCells><mergeCell ref="B1:D1"/><mergeCell ref="B1:XFD999999"/></mergeCells></worksheet>',
+    };
+    writeFileSync(join(options.cwd, path), officeZip(parts));
+    const preview = await execute({ action: "preview", path }, [path]);
+    expect(preview.pages).toEqual(["\tReport\n\n\t61\t0.125\t12345.6\t0.5\t61\n"]);
+    const layout = preview.layouts?.[0];
+    expect(layout?.merges).toEqual([[0, 1, 1, 3]]);
+    expect(layout?.cells?.map(([r, c, s]) => [r, c, s.display])).toEqual([
+      [2, 1, "1900-03-01"],
+      [2, 2, "12.50%"],
+      [2, 3, "12,345.60"],
+      [2, 4, "12:00:00"],
+      [2, 5, undefined],
+    ]);
+    const exported = await execute({ action: "export", path }, [path]);
+    expect(exported.text).toBe(preview.pages?.[0]);
+    writeFileSync(
+      join(options.cwd, path),
+      officeZip({ ...parts, "xl/workbook.xml": '<workbook><workbookPr date1904="1"/></workbook>' }),
+    );
+    const mac = await execute({ action: "preview", path }, [path]);
+    expect(mac.layouts?.[0]?.cells?.[0][2].display).toBe("1904-03-02");
+  });
   it("reads only Office text, shared strings and cached values with bounded output", async () => {
     const preview = (path: string, parts: Record<string, string>) => {
       writeFileSync(join(options.cwd, path), officeZip(parts));

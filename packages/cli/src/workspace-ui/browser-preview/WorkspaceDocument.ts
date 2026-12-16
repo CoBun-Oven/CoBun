@@ -234,6 +234,59 @@ export function createWorkspacePreview(
     }
     body.append(article);
   }
+  function styleSheet(table: HTMLTableElement, layout: OfficeLayout) {
+    for (const [r, c, style] of layout.cells || []) {
+      const cell = table.rows[r]?.cells[c];
+      if (!cell) continue;
+      applyStyle(cell, style);
+      // A workbook may specify ink alone and rely on the paper underneath it.
+      if (style.color && !style.fill) {
+        cell.classList.add("desk-sheet-ink");
+        cell.style.setProperty("--sheet-ink", style.color);
+        cell.style.removeProperty("color");
+      }
+      if (style.fill && !style.color) {
+        const hex = parseInt(style.fill.slice(1), 16);
+        const brightness = (hex >> 16) * 299 + ((hex >> 8) & 255) * 587 + (hex & 255) * 114;
+        cell.style.color = brightness < 128000 ? "#fff" : "#222";
+      }
+      if (style.display !== undefined) {
+        cell.textContent = style.display;
+        if (!style.align) cell.style.textAlign = "right";
+      }
+    }
+    if (layout.columns) {
+      const group = node("colgroup");
+      const width = Array.from(table.rows).reduce((n, row) => Math.max(n, row.cells.length), 0);
+      for (let i = 0; i < Math.min(layout.columns.length, width); i++) {
+        const col = node("col");
+        if (layout.columns[i]) col.style.width = layout.columns[i] + "ch";
+        group.append(col);
+      }
+      table.prepend(group);
+    }
+    for (const [r, c, height, width] of layout.merges || []) {
+      const anchor = table.rows[r]?.cells[c];
+      if (!anchor || anchor.hidden || r + height > table.rows.length) continue;
+      const covered: HTMLTableCellElement[] = [];
+      for (let i = r; i < r + height; i++) {
+        for (let j = c; j < c + width; j++) {
+          const cell = table.rows[i].cells[j];
+          if (cell && cell !== anchor) covered.push(cell);
+        }
+      }
+      // Malformed merges must not obscure values or overlap existing spans.
+      if (
+        anchor.rowSpan > 1 || anchor.colSpan > 1
+        || covered.some(cell =>
+          cell.hidden || cell.textContent || cell.rowSpan > 1 || cell.colSpan > 1
+        )
+      ) continue;
+      anchor.rowSpan = height;
+      anchor.colSpan = width;
+      for (const cell of covered) cell.hidden = true;
+    }
+  }
   function drawDocument(
     holder: HTMLElement,
     path: string,
@@ -296,16 +349,9 @@ export function createWorkspacePreview(
         body.scrollTop = 0;
         const layout = result.layouts?.[index];
         if (sheet) {
-          drawDocument(body, "table.tsv", { text: pages[index] });
-          const table = body.querySelector("table");
-          if (!table) return;
-          for (const [r, c, style] of layout?.cells || []) {
-            const cell = table.rows[r]?.cells[c];
-            if (cell) applyStyle(cell, style);
-          }
-          layout?.columns?.forEach((width, i) => {
-            const cell = table.rows[0]?.cells[i];
-            if (cell && width) cell.style.minWidth = width + "ch";
+          drawDocument(body, "table.tsv", {
+            text: pages[index],
+            layouts: result.layouts?.slice(index, index + 1),
           });
         } else if (layout?.shapes.some(shape => shape.blocks.some(block => block.runs.length))) {
           typeset(body, pages[index], layout, result.kind === "slide");
@@ -370,6 +416,7 @@ export function createWorkspacePreview(
           for (const cell of row) tr.append(node(i ? "td" : "th", cell));
           table.append(tr);
         });
+        if (result.layouts?.[0]) styleSheet(table, result.layouts[0]);
         wrap.append(table);
         stage.append(wrap);
         if (dataView.limited)

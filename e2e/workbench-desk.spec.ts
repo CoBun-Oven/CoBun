@@ -419,7 +419,7 @@ test("renders local data, sheets, media and source in the same browser", async (
     writeFileSync(
       join(cwd, "matrix.xlsx"),
       Buffer.from(
-        "UEsDBBQAAAAIABKPkF3bFZPiTgAAAGcAAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1ssynPL8ouzkhNLbGzAVMuiSWJdjZF+eV2NskKJbZKmXk5mXmpwSVFSnY2mcV2NiV2z9esebKj4enaxTb6QE36IEH9ZCAG69FHMkQfYTYAUEsDBBQAAAAIABKPkF0csE8aTgAAAGcAAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDIueG1ssynPL8ouzkhNLbGzAVMuiSWJdjZF+eV2NskKJbZKmXk5mXmpwSVFSnY2mcV2NiV2z9esebKr5+naxTb6QE36IEH9ZCAG69FHMkQfYTYAUEsBAhQDFAAAAAgAEo+QXdsVk+JOAAAAZwAAABgAAAAAAAAAAAAAAIABAAAAAHhsL3dvcmtzaGVldHMvc2hlZXQxLnhtbFBLAQIUAxQAAAAIABKPkF0csE8aTgAAAGcAAAAYAAAAAAAAAAAAAACAAYQAAAB4bC93b3Jrc2hlZXRzL3NoZWV0Mi54bWxQSwUGAAAAAAIAAgCMAAAACAEAAAAA",
+        "UEsDBBQAAAAIAAAAIQA87m0LqgAAACsBAAANAAAAeGwvc3R5bGVzLnhtbGVQyw6DIBD8FcLdbLW1J+TQJk167qVXFVATHgnSRv368qimDw47k2F2doGMbpb81nPuKNEPdVFuXAlKcGUVzo8HjISxqnZnw3iFZ38ypTLGMFACW6cwegVIQEnj2bigZy190D74WyONRbZrKlwU5anMY0hywzui5VLehSeTgFBQ0OMumJJaDp1WXDvUGzss/iaEt17gNmZNIvZ8vwB+td2fFE2wzYaP73kBUEsDBBQAAAAIAAAAIQBivlwd4AAAAM8BAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1ssynPL8ouzkhNLbGzAVMuiSWJdjZF+eUKRbZKhkp2NskghqOhkkIxiK9QYquUmZeTmZcaXFIElM0strMpsXu+Zs2THQ1P1y620Qeaow8S1E8GYqAxdlwKMNOM4KYZ4TDn2fSlz+bMRzUErMMJl46XUxqeTln3ctFcLJqccWl6umjey6n7n/e143WuMdy5xmDPg5xfZmdiZmBkbKNfhuw4iLwJWN7QyNjEVM8MVYUzRIUxWIWBnqGRKVwebKmNPlLY56YWpac6p+bkFCOxFYpS00DRYOVsqKQPVI+sSB8RhwBQSwMEFAAAAAgAAAAhAOHb2PJZAAAAdAAAABgAAAB4bC93b3Jrc2hlZXRzL3NoZWV0Mi54bWyzKc8vyi7OSE0tsbMBUy6JJYl2NkX55QpFtkqGSnY2ySCGo6GSQomtUmZeTmZeanBJEVA8s9jOpsTu+Zo1T3b1PF272EYfaII+SFA/GYiBBgBJJBP1ERYBAFBLAQIUAxQAAAAIAAAAIQA87m0LqgAAACsBAAANAAAAAAAAAAAAAACAAQAAAAB4bC9zdHlsZXMueG1sUEsBAhQDFAAAAAgAAAAhAGK+XB3gAAAAzwEAABgAAAAAAAAAAAAAAIAB1QAAAHhsL3dvcmtzaGVldHMvc2hlZXQxLnhtbFBLAQIUAxQAAAAIAAAAIQDh29jyWQAAAHQAAAAYAAAAAAAAAAAAAACAAesBAAB4bC93b3Jrc2hlZXRzL3NoZWV0Mi54bWxQSwUGAAAAAAMAAwDHAAAAegIAAAAA",
         "base64",
       ),
     );
@@ -529,7 +529,22 @@ test("renders local data, sheets, media and source in the same browser", async (
     await sheet.getByText("源码").click();
     await expect(sheet.locator(".code-block")).toContainText("地点,到达时间");
     await open("matrix.xlsx");
-    await expect(sheet.getByText("第一季")).toBeVisible();
+    const title = sheet.getByText("第一季", { exact: true });
+    await expect(title).toHaveAttribute("colspan", "3");
+    await expect(sheet.getByText("2026-01-01")).toBeVisible();
+    await expect(sheet.getByText("12,345.60")).toBeVisible();
+    await expect(sheet.getByText("12.50%")).toBeVisible();
+    await sheet.getByText("源码").click();
+    await expect(sheet.locator(".code-block")).toContainText("0.125");
+    await sheet.getByRole("button", { name: "预览", exact: true }).click();
+    await expect(title).toHaveAttribute("colspan", "3");
+    await expect(sheet.getByText("12.50%")).toBeVisible();
+    await sheet.screenshot({ path: info.outputPath("workbook.png") });
+    const originalInk = await title.evaluate(el => getComputedStyle(el).color);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect.poll(() => title.evaluate(el => getComputedStyle(el).color)).not.toBe(originalInk);
+    await sheet.screenshot({ path: info.outputPath("workbook-dark.png") });
+    await page.emulateMedia({ colorScheme: "light" });
     await sheet.getByRole("combobox").selectOption("1");
     await expect(sheet.getByText("第二季")).toBeVisible();
     await expect(sheet.getByText("导出文本")).toBeVisible();
