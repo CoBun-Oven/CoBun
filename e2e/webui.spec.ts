@@ -3706,12 +3706,17 @@ test(
     await expect(editor).toHaveAccessibleName("OpenAI");
     await expect(page.locator("#providerAuthModel")).toBeHidden();
     await back.click();
-    for (const width of [390, 1280]) {
+    const fixedUrl = page.locator("#providerAuthFixedUrl");
+    for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: width === 390 ? 650 : 844 });
       await picker.getByRole("button", { name: "Google AI Studio" }).click();
       await expect(editor).toHaveAccessibleName("Google AI Studio");
       await expect(key).toBeFocused();
-      await expect(url).toBeHidden();
+      await expect(fixedUrl).toBeVisible();
+      await expect(fixedUrl).toHaveText("https://generativelanguage.googleapis.com/v1beta/openai");
+      await expect(fixedUrl).toHaveCSS("text-align", "center");
+      expect(await fixedUrl.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await expect(url).not.toBeEditable();
       await expect(url).toHaveValue("https://generativelanguage.googleapis.com/v1beta/openai");
       await expect(nameField).toBeHidden();
       await expect(page.locator("#providerProtocol")).toBeHidden();
@@ -3734,6 +3739,7 @@ test(
     }
     const openai = picker.locator('[data-preset="openai"]');
     await openai.click();
+    await expect(fixedUrl).toHaveText(DEFAULT_CONFIG.providers.openai.baseUrl!);
     await expect(picker).toBeHidden();
     await expect(editor).toHaveAccessibleName("OpenAI");
     await expect(page.locator("#providerAuthModel")).toBeHidden();
@@ -3756,6 +3762,7 @@ test(
     await expect(page.locator("#providerAuthBaseUrl")).toHaveValue(
       DEFAULT_CONFIG.providers.ollama.baseUrl!,
     );
+    await expect(fixedUrl).toBeHidden();
     await expect(url).toBeFocused();
     await expect(url).toBeEditable();
     await expect(page.locator("#providerAuthKeyField")).toBeHidden();

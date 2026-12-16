@@ -7570,14 +7570,20 @@ body > #taskWorkspaceMenu.is-new-task {
   border-bottom: none;
   margin-top: -8px;
 }
-.auth-field:has(#providerAuthBaseUrl[readonly]) label { display: none; }
-#providerAuthBaseUrl[readonly] {
-  height: 20px;
-  padding: 0;
+.auth-field:has(#providerAuthBaseUrl[readonly]) label,
+#providerAuthBaseUrl[readonly],
+#providerAuthFixedUrl:empty { display: none; }
+#providerAuthFixedUrl {
+  grid-column: 1 / -1;
   color: var(--muted);
   font-size: 12px;
+  line-height: 20px;
   text-align: center;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
 }
+#providerAuthFixedUrl.long-url { font-size: 11px; letter-spacing: -0.15px; }
 
 .auth-field {
   display: grid;

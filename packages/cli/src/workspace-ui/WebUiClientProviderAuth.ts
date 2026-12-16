@@ -336,9 +336,19 @@ export function createProviderAuthController(deps: {
     baseUrlInput.type = preset === "google-cloud" ? "text" : "url";
     baseUrlInput.value = endpoint(spec, existing);
     baseUrlInput.readOnly = spec.dataset.fixedUrl === "true";
-    baseUrlInput.tabIndex = baseUrlInput.readOnly ? -1 : 0;
-    const urlField = baseUrlInput.closest<HTMLElement>(".auth-field");
-    if (urlField) urlField.hidden = preset === "google-ai-studio";
+    const fixedUrl = document.getElementById("providerAuthFixedUrl");
+    if (fixedUrl) {
+      const url = baseUrlInput.readOnly ? baseUrlInput.value : "";
+      const path = url.indexOf("/", url.indexOf("://") + 3);
+      fixedUrl.classList.toggle("long-url", url.length > 44);
+      if (path > 0) {
+        fixedUrl.replaceChildren(
+          url.slice(0, path),
+          document.createElement("wbr"),
+          url.slice(path),
+        );
+      } else fixedUrl.textContent = url;
+    }
     keyField.hidden = !needsKey;
     keyInput.value = "";
     syncSave();

@@ -452,6 +452,7 @@ export function renderWebUiSettings(
               <label id="providerAuthBaseUrlLabel" for="providerAuthBaseUrl">${
                 t("Base URL", "接口地址", "介面位址")
               }</label>
+              <span id="providerAuthFixedUrl" dir="ltr"></span>
               <input id="providerAuthBaseUrl" aria-labelledby="providerAuthBaseUrlLabel" type="url" maxlength="4096" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=" " required />
             </div>
             <div class="auth-field" id="providerAuthKeyField">
