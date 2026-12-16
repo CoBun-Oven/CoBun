@@ -53,6 +53,7 @@ export async function fetchWithRetry(
   url: string,
   init: RequestInit & { timeout?: number },
   maxRetries = 3,
+  inspectRateLimit?: (response: Response, signal: AbortSignal) => Promise<void>,
 ): Promise<Response> {
   const timeoutMs = init.timeout ?? 60000;
   maxRetries = retryLimit(maxRetries);
@@ -91,6 +92,9 @@ export async function fetchWithRetry(
       ) {
         return response;
       }
+      // Only consume a rejection we were about to discard. A hard quota must
+      // terminate here, before retrying the same request at the transport layer.
+      if (status === 429 && inspectRateLimit) await inspectRateLimit(response, signal);
       retryResponse = response;
       void response.body?.cancel()?.catch(() => undefined);
     } catch (error: unknown) {

@@ -240,7 +240,9 @@ export function providerHttpError(
   const normalized = detail.toLowerCase();
   const code: ProviderFailureCode = status === 401 || status === 403
     ? "AUTH"
-    : status === 402
+    : status === 402 || (status === 429
+        && /\b(?:free-models-per-day|insufficient_quota|billing_hard_limit_reached|exceeded your current quota)\b/
+          .test(normalized))
     ? "QUOTA"
     : status === 429
     ? "RATE_LIMIT"
@@ -262,7 +264,9 @@ export function providerHttpError(
     : "INVALID_REQUEST";
   return new ProviderError(
     code,
-    `${provider} request failed (HTTP ${status})${detail ? `: ${detail}` : "."}`,
+    status === 429 && code === "QUOTA"
+      ? provider + " usage limit reached (HTTP 429). Check the quota or select another provider."
+      : `${provider} request failed (HTTP ${status})${detail ? `: ${detail}` : "."}`,
     {
       status,
       retryAfterMs: parseRetryAfterMs(metadata.retryAfter),

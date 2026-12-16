@@ -1,9 +1,10 @@
 import { it } from "node:test";
-import { deepStrictEqual, equal, ok } from "node:assert/strict";
+import { deepStrictEqual, equal, ok, rejects } from "node:assert/strict";
 import { createServer, type RequestListener } from "node:http";
 import { once } from "node:events";
 import { DeepSeekProvider } from "../deepseek/DeepSeekProvider.js";
 import { OpenAICompatibleProvider } from "../openai-compatible/OpenAICompatibleProvider.js";
+import { postProviderJson } from "./ProviderHttp.js";
 import type { ModelEvent } from "../types.js";
 
 /** Exercise Node's actual HTTP parser, backpressure and socket disposal without a remote API. */
@@ -20,6 +21,37 @@ async function gateway(handle: RequestListener, run: (url: string) => Promise<vo
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 }
+
+it("retries transient throttling but stops at the first exhausted quota", async () => {
+  let requests = 0;
+  await gateway((req, res) => {
+    req.resume();
+    requests++;
+    if (requests === 3) return void res.writeHead(200).end("{}");
+    const code = requests === 1 ? "insufficient_quota" : "rate_limit";
+    res.writeHead(429, { "retry-after": "0" }).end(JSON.stringify({
+      error: { code, message: "private upstream detail" },
+    }));
+  }, async url => {
+    const send = () => postProviderJson({
+      url,
+      label: "fixture",
+      headers: {},
+      body: "{}",
+      runtime: {},
+      retries: 2,
+    });
+    await rejects(send, {
+      code: "QUOTA",
+      retryable: false,
+      status: 429,
+      message: /^(?!.*private).*quota/i,
+    });
+    equal(requests, 1);
+    equal(await (await send()).text(), "{}");
+    equal(requests, 3);
+  });
+});
 
 async function collect(stream: AsyncIterable<ModelEvent>) {
   const events: ModelEvent[] = [];

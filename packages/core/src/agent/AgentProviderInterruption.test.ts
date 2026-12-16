@@ -26,6 +26,8 @@ for (const cut of [
   "no receipt",
   "zero receipt",
   "rate limit",
+  "daily quota",
+  "long cooldown",
 ]) {
   it("preserves task history and charges at the HTTP boundary: " + cut, async () => {
     const cwd = mkdtempSync(join(tmpdir(), "cobun-model-cut-"));
@@ -44,6 +46,18 @@ for (const cut of [
       requests++;
       if (cut === "before headers") {
         response.destroy();
+        return;
+      }
+      if (cut === "daily quota" || cut === "long cooldown") {
+        response.writeHead(429, { "Retry-After": cut === "daily quota" ? "0" : "61" }).end(
+          JSON.stringify({
+            error: {
+              message: cut === "daily quota"
+                ? "Rate limit exceeded: free-models-per-day"
+                : "busy",
+            },
+          }),
+        );
         return;
       }
       if (cut === "rate limit" && requests === 1) {
@@ -142,6 +156,8 @@ for (const cut of [
       ].includes(cut);
       expect(result.status).toBe(success ? "completed" : "failed");
       expect(requests).toBe(cut === "rate limit" ? 2 : 1);
+      if (cut === "daily quota")
+        expect(result).toMatchObject({ error: { code: "provider_error" } });
       expect(existsSync(join(cwd, "observed.txt"))).toBe(false);
       const store = new SessionStore(cwd);
       const session = store.getSession(loop.getSessionId())!;

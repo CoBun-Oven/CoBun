@@ -127,7 +127,9 @@ export class AgentModelPolicy {
       : undefined;
     const unsafeReplay = responseObserved
       || providerFailure?.partialOutput || providerFailure?.delivery === "uncertain";
-    const safeToRepeat = !unsafeReplay && wasModelRequestRejected(providerFailure);
+    // A long server cooldown must not be shortened by the outer loop or silently switch models.
+    const safeToRepeat = !unsafeReplay && (providerFailure?.retryAfterMs ?? 0) <= 10_000
+      && wasModelRequestRejected(providerFailure);
     if (
       providerFailure?.retryable
       && safeToRepeat

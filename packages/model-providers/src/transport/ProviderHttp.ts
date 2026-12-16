@@ -96,14 +96,25 @@ export async function postProviderJson(request: {
   let response: Response;
   let detail: string;
   try {
-    response = await fetchWithRetry(request.url, {
-      method: "POST",
-      headers: request.headers,
-      body: request.body,
-      signal,
-      timeout: runtime.requestTimeoutMs,
-      redirect: "error",
-    }, request.retries);
+    response = await fetchWithRetry(
+      request.url,
+      {
+        method: "POST",
+        headers: request.headers,
+        body: request.body,
+        signal,
+        timeout: runtime.requestTimeoutMs,
+        redirect: "error",
+      },
+      request.retries,
+      async (refusal, attempt) => {
+        const body = await readProviderErrorText(refusal, runtime.streamTimeoutMs, attempt);
+        const error = providerHttpError(request.label, 429, body, secrets, {
+          requestId: refusal.headers.get("x-request-id") ?? undefined,
+        });
+        if (!error.retryable) throw error;
+      },
+    );
     if (response.ok) return response;
     detail = await readProviderErrorText(response, runtime.streamTimeoutMs, signal);
   } catch (error) {

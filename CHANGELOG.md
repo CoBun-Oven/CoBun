@@ -7,6 +7,7 @@
 - Resume interrupted work against its saved revision and inspect the delivered files from the CLI.
 - Return to standalone Task after archiving the last desktop project. Recover unsent text and pasted snippets after a failed save on the same browser origin.
 - Keep the chat readable as the desktop workbench opens and restore the original layout when it closes.
+- Stop retrying when the provider reports exhausted quota or a long cooldown. Keep short transient retries.
 
 ## 2.0.0 - 2026-12-16
 
