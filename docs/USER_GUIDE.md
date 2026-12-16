@@ -288,7 +288,8 @@ complex follow-ups, use a model with tool calling. When one Chat job is pending,
 say “check progress” or “继续查询” to retrieve it without a new submission.
 
 In the composer’s model picker, use the image or video button beside the cards
-to choose a generation model for this conversation. Tap the same button to
+to choose a generation model for this conversation. The picker stays open so
+you can set both models in one visit. Tap the same button to
 return to chat models. Select a checked card again to return that category to
 automatic selection. Each change applies to future turns in this conversation
 and leaves the defaults in Settings unchanged.

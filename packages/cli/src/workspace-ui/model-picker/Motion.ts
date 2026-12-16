@@ -78,7 +78,20 @@ export function createMotion({ modal, choose, reduce, brands, deck, stream, inVi
     release = undefined;
     modal.querySelector(".departing")?.remove();
   }
-  function fadePrevious() {
+  // Keep the controls stationary. Move just the content a short distance along the mode axis.
+  function enterMode(el: Element, direction: number, delay = 0) {
+    move(
+      el,
+      [
+        { opacity: 0, translate: "0 " + direction * 14 + "px" },
+        { opacity: 1, translate: "0 0" },
+      ],
+      220,
+      delay,
+      "cubic-bezier(.18,.72,.22,1)",
+    );
+  }
+  function fadePrevious(direction = 0) {
     const rect = stream.getBoundingClientRect();
     const layer = document.createElement("div");
     layer.style.top = stream.offsetTop + "px";
@@ -88,20 +101,28 @@ export function createMotion({ modal, choose, reduce, brands, deck, stream, inVi
     for (const { tile, r } of inView()) {
       if (!tile.classList.contains("tile")) continue;
       const outgoing = tile.cloneNode(true) as HTMLElement, [x, y] = center(r);
+      outgoing.removeAttribute("data-id");
+      const style = getComputedStyle(tile);
       Object.assign(outgoing.style, {
         left: (x - rect.left - tile.offsetWidth / 2) + "px",
         top: (y - rect.top - tile.offsetHeight / 2) + "px",
         width: tile.offsetWidth + "px",
         height: tile.offsetHeight + "px",
-        transform: "rotate(" + getComputedStyle(tile).getPropertyValue("--tilt") + ")",
+        opacity: style.opacity,
+        transform: "rotate(" + style.getPropertyValue("--tilt") + ")",
       });
       layer.append(outgoing);
     }
     deck.append(layer);
     const a = layer.animate([
       { opacity: 1 },
-      { opacity: 0, transform: "translateX(10px) scale(.97)" },
-    ], { duration: 145, fill: "forwards", easing: "ease-out" });
+      {
+        opacity: 0,
+        transform: direction
+          ? "translateY(" + (-direction * 12) + "px)"
+          : "translateX(10px) scale(.97)",
+      },
+    ], { duration: direction ? 115 : 145, fill: "forwards", easing: "ease-out" });
     a.onfinish = () => layer.remove();
   }
   // Move only on-screen cards. Keep their native scroll container and the lens still.
@@ -147,5 +168,14 @@ export function createMotion({ modal, choose, reduce, brands, deck, stream, inVi
     }
   }
   reduce.addEventListener("change", stopPulse);
-  return { move, settle, returnToComposer, stopFlights, fadePrevious, stopPulse, pulseCards };
+  return {
+    move,
+    settle,
+    enterMode,
+    returnToComposer,
+    stopFlights,
+    fadePrevious,
+    stopPulse,
+    pulseCards,
+  };
 }

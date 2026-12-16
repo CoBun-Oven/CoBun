@@ -201,10 +201,18 @@ function bindPicker(
       },
     }, true).catch(() => effortOptions(state.status));
   });
+  // Settings writes are serialized. Keep only the latest intent per output while status catches up.
+  const pending = new Map<MediaKind, { session: string; choice: Choice | null }>();
+  function mediaChoice(data: Catalog, kind: MediaKind) {
+    const update = pending.get(kind);
+    return update && update.session === data.session?.activeId
+      ? update.choice
+      : data.sessionModels?.[kind];
+  }
   function selection(data: Catalog, kind?: MediaKind) {
     const next = listVendors(data, kind);
     const choice = kind
-      ? data.sessionModels?.[kind]
+      ? mediaChoice(data, kind)
       : { provider: data.provider?.id, model: data.modelSelection || data.activeModel };
     const index = next.findIndex(v => v.id === choice?.provider);
     const id = choice
@@ -215,7 +223,7 @@ function bindPicker(
   }
   function updateMediaButtons(data: Catalog) {
     for (const kind of kinds) {
-      const button = $(kind), choice = data.sessionModels?.[kind];
+      const button = $(kind), choice = mediaChoice(data, kind);
       button.classList.toggle("pinned", !!choice);
       button.setAttribute("aria-pressed", String(mode === kind));
       const back = mode === kind ? tr("Back to chat", "再点返回对话", "再點返回對話") : "";
@@ -235,11 +243,13 @@ function bindPicker(
     const { next, index, id } = mode ? selection(data, mode) : chat;
     if (modal.open && !closing) {
       const browsing = next.findIndex(v => v.id === vendors[vendor]?.id);
-      if (
-        browsing >= 0 && index === current.vendor && next[index]?.id === vendors[current.vendor]?.id
-      ) {
-        if (current.id === id && JSON.stringify(next) === JSON.stringify(vendors)) return;
+      if (browsing >= 0) {
+        const unchanged = current.id === id && current.vendor === index;
         current = { vendor: index, id };
+        if (JSON.stringify(next) === JSON.stringify(vendors)) {
+          if (!unchanged) { for (const tile of mounted.values()) markSelection(tile); }
+          return;
+        }
         const focus = document.activeElement;
         const focusedModel = focus instanceof HTMLElement && cards.contains(focus)
           ? focus.dataset.id
@@ -261,7 +271,15 @@ function bindPicker(
         if (focusedBrand) (brands.children[vendor] as HTMLElement).focus({ preventScroll: true });
         return;
       }
-      finish();
+      if (mode && next.length) {
+        vendors = next;
+        vendor = Math.max(0, index);
+        current = { vendor: index, id };
+        buildBrands();
+        switchTo(vendor, "switch");
+        return;
+      }
+      void finish();
     }
     vendors = next;
     current = { vendor: index, id };
@@ -302,17 +320,25 @@ function bindPicker(
   let current = { vendor: -1, id: "" }, vendor = 0, closing = false;
   const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
   const ease = "cubic-bezier(.18,.8,.18,1)";
-  const { move, settle, returnToComposer, stopFlights, fadePrevious, stopPulse, pulseCards } =
-    motion({
-      modal,
-      choose,
-      reduce,
-      brands,
-      deck: $("deck"),
-      stream: $("stream"),
-      inView,
-      getVendor: () => vendor,
-    });
+  const {
+    move,
+    settle,
+    enterMode,
+    returnToComposer,
+    stopFlights,
+    fadePrevious,
+    stopPulse,
+    pulseCards,
+  } = motion({
+    modal,
+    choose,
+    reduce,
+    brands,
+    deck: $("deck"),
+    stream: $("stream"),
+    inView,
+    getVendor: () => vendor,
+  });
   function drawTrigger({ next, index, id }: ReturnType<typeof selection>) {
     const v = next[index];
     const name = v && id
@@ -394,7 +420,8 @@ function bindPicker(
       }
     }
     tile.append(meta, model);
-    tile.onclick = () => finish(tile);
+    tile.insertAdjacentHTML("afterbegin", tick);
+    tile.onclick = () => mode ? selectMedia(mode, tile) : void finish(tile);
     tile.onpointermove = e => {
       if (reduce.matches || e.pointerType === "touch") return;
       const r = tile.getBoundingClientRect();
@@ -413,17 +440,22 @@ function bindPicker(
     const step = parseFloat(style.getPropertyValue("--row")) + parseFloat(style.rowGap);
     return { step, rows: Math.ceil(results.length / 2) };
   }
-  function tileFor(i: number) {
-    const id = results[i], tile = makeTile(id);
-    tile.classList.toggle("last-single", results.length % 2 === 1 && i === results.length - 1);
-    if (current.vendor === vendor && current.id === id) {
+  function markSelection(tile: HTMLButtonElement) {
+    if (current.vendor === vendor && current.id === tile.dataset.id) {
       tile.setAttribute(
         "aria-description",
         tr("Select again for Auto", "再点一次恢复自动", "再點一次恢復自動"),
       );
       tile.setAttribute("aria-current", "true");
-      tile.insertAdjacentHTML("afterbegin", tick);
+    } else {
+      tile.removeAttribute("aria-current");
+      tile.removeAttribute("aria-description");
     }
+  }
+  function tileFor(i: number) {
+    const id = results[i], tile = makeTile(id);
+    tile.classList.toggle("last-single", results.length % 2 === 1 && i === results.length - 1);
+    markSelection(tile);
     tile.dataset.index = String(i);
     tile.dataset.pose = String((i + 1) % 6);
     tile.classList.add("lit");
@@ -493,10 +525,10 @@ function bindPicker(
     return list;
   }
   let ordered: string[] = [];
-  function showCards(reason: string) {
+  function showCards(reason: string, direction = 0) {
     stopPulse();
     stopFlights();
-    if (reason === "switch" && !reduce.matches) fadePrevious();
+    if ((reason === "switch" || direction) && !reduce.matches) fadePrevious(direction);
     const query = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const list = query.length
       ? ordered.filter(id => {
@@ -542,7 +574,8 @@ function bindPicker(
     const bottom = stream.getBoundingClientRect().bottom;
     inView().forEach(({ tile, r }, i) => {
       tile.getAnimations().forEach(a => a.cancel());
-      if (reason === "search") {
+      if (direction) enterMode(tile, direction, Math.min(3, Math.floor(i / 2)) * 16 + 18);
+      else if (reason === "search") {
         if (old.has(tile.dataset.id)) settle(tile, old.get(tile.dataset.id)!, "search");
         else
           move(
@@ -597,7 +630,7 @@ function bindPicker(
   usage.addEventListener("toggle", () => {
     if (usage.open && state.status) refreshModels(state.status.provider.id);
   });
-  function switchTo(i: number, reason = "switch") {
+  function switchTo(i: number, reason = "switch", direction = 0) {
     if (i === vendor && reason === "switch") {
       pulseCards();
       return;
@@ -609,7 +642,7 @@ function bindPicker(
     setSearch(false);
     updatePlaceholder();
     [...brands.children].forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
-    showCards(reason);
+    showCards(reason, direction);
   }
   function changeMode(kind: MediaKind) {
     if (closing || state.busy || !modal.open) return;
@@ -620,14 +653,27 @@ function bindPicker(
       void finish().then(() => openModelSettings(choose));
       return;
     }
+    const direction = target && (!mode || target === "video") ? 1 : -1;
+    const sameProviders = next.length === vendors.length
+      && next.every((v, i) => v.id === vendors[i].id);
+    const hadFinder = !finder.hidden;
     mode = target;
     vendors = next;
     current = { vendor: index, id };
     const previous = vendors.findIndex(item => item.id === browsing[mode ?? "chat"]);
     vendor = Math.max(0, previous >= 0 ? previous : index);
     updateMediaButtons(state.status);
-    buildBrands();
-    switchTo(vendor, "switchMode");
+    if (sameProviders) {
+      vendors.forEach((v, i) => {
+        const button = brands.children[i];
+        button.querySelector("small")!.textContent = String(v.count);
+        button.setAttribute("aria-label", brandLabel(v));
+      });
+    } else buildBrands();
+    switchTo(vendor, "switchMode", direction);
+    brands.getAnimations().forEach(animation => animation.cancel());
+    if (!sameProviders) enterMode(brands, direction);
+    if (!hadFinder && !finder.hidden) enterMode(finder, direction);
     brands.children[vendor].scrollIntoView({ block: "nearest" });
     updateEdges(brands);
   }
@@ -668,6 +714,31 @@ function bindPicker(
         95,
       );
   }
+  async function selectMedia(kind: MediaKind, tile: HTMLButtonElement) {
+    const session = pickerSession;
+    if (!session || session !== state.status.session?.activeId || closing || state.busy) return;
+    const provider = vendors[vendor].id, model = tile.dataset.id!;
+    const choice = tile.hasAttribute("aria-current") ? null : { provider, model };
+    const update = { session, choice };
+    pending.set(kind, update);
+    sync(state.status);
+    try {
+      await applySettings(
+        kind === "image"
+          ? { sessionId: session, imageModel: choice }
+          : { sessionId: session, videoModel: choice },
+        true,
+      );
+      if (choice) remember(provider, model);
+    } catch {
+      // applySettings already refreshed the authoritative status and reported the failure.
+    } finally {
+      if (pending.get(kind) === update) {
+        pending.delete(kind);
+        if (modal.open && pickerSession === session) sync(state.status);
+      }
+    }
+  }
   async function finish(selected: HTMLButtonElement | null = null) {
     if (closing || !modal.open) return;
     closing = true;
@@ -675,17 +746,16 @@ function bindPicker(
     stopFlights();
     modal.classList.add("leaving");
     if (
-      selected && !state.busy && (!mode || pickerSession)
+      selected && !state.busy && !mode
       && pickerSession === state.status.session?.activeId
     ) {
       const provider = vendors[vendor].id, model = selected.dataset.id!;
       const clear = vendor === current.vendor && model === current.id;
-      const choice = clear ? null : { provider, model };
-      const patch = mode === "image"
-        ? { sessionId: pickerSession, imageModel: choice }
-        : mode === "video"
-        ? { sessionId: pickerSession, videoModel: choice }
-        : { sessionId: pickerSession || undefined, provider, model: clear ? "__auto__" : model };
+      const patch = {
+        sessionId: pickerSession || undefined,
+        provider,
+        model: clear ? "__auto__" : model,
+      };
       applySettings(patch, true).then(() => {
         if (!clear) remember(provider, model);
       }).catch(() => {});
@@ -716,13 +786,15 @@ function bindPicker(
         { backgroundColor: getComputedStyle(choose).backgroundColor },
       ], 230);
   }
+  const brandLabel = (v: typeof vendors[number]) =>
+    v.label + "，" + v.count + tr(" models", " 个模型", " 個模型");
   function buildBrands() {
     brands.replaceChildren();
     vendors.forEach((v, i) => {
       const b = document.createElement("button");
       b.className = "paper brand";
       b.dataset.brand = v.logo;
-      b.setAttribute("aria-label", v.label + "，" + v.count + tr(" models", " 个模型", " 個模型"));
+      b.setAttribute("aria-label", brandLabel(v));
       b.style.setProperty("--bend", [8, -2, -7, -7, -2, 8][i % 6] + "px");
       const total = document.createElement("small");
       total.textContent = String(v.count);

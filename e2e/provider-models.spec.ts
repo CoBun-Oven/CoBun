@@ -110,6 +110,15 @@ test(
     config.providers.studio = { ...studio, apiKey: "fixture-only" };
     store.upsert({ id, name: "Google Cloud", config: profile });
     store.upsert({ id: "studio", name: "Studio", config: studio });
+    // Reproduce a tall chat list beside short generation lists.
+    for (let i = 0; i < 7; i++)
+      config.providers["chat-" + i] = {
+        type: "openai-compatible",
+        baseUrl: "https://chat.invalid/v1",
+        apiKey: "fixture-only",
+        models: ["text-only"],
+      };
+    let writes = 0;
     const saved = new Map<string, SessionModels>();
     const first = "sess_demo-blue-001";
     let activeId = first;
@@ -129,6 +138,7 @@ test(
         getSessionModels: () => saved.get(activeId) ?? {},
         setSessionMedia(session, key, value) {
           if (session !== activeId) return false;
+          writes++;
           saved.set(session, { ...saved.get(session), [key]: value });
           return true;
         },
@@ -193,9 +203,20 @@ test(
       };
       const imageButton = picker.locator("#mp-image");
       const videoButton = picker.locator("#mp-video");
-      const studioCard = picker.locator('[data-id="studio-chat"]');
+      const studioCard = picker.locator('#mp-cards [data-id="studio-chat"]');
+      const centers = () =>
+        picker.locator("#mp-media button").evaluateAll(buttons => buttons.map(b => {
+          const r = b.getBoundingClientRect();
+          return [r.x + r.width / 2, r.y + r.height / 2];
+        }));
+      await page.setViewportSize({ width: 1092, height: 710 });
       await open();
+      await expect.poll(() => picker.locator("#mp-brands .brand").count()).toBeGreaterThan(6);
+      const desktop = await centers();
+      expect((desktop[0][1] + desktop[1][1]) / 2).toBeCloseTo(355, 0);
+      expect(desktop[1][1] - desktop[0][1]).toBe(58);
       await imageButton.click();
+      expect(await centers()).toEqual(desktop);
       await expect(imageButton).toHaveAttribute("aria-pressed", "true");
       await picker.locator("#mp-brands .brand").filter({ hasText: "Studio" }).click();
       await expect(studioCard).toBeVisible();
@@ -207,12 +228,20 @@ test(
       });
       await studioCard.click();
       await expect.poll(() => saved.get(first)?.imageModel?.model).toBe("studio-chat");
-      await open();
+      await expect(studioCard).toHaveAttribute("aria-current", "true");
+      await expect(picker).toBeVisible();
+      expect(await centers()).toEqual(desktop);
       await videoButton.click();
       const videoCard = picker.locator("#mp-cards .tile").first();
       const picked = await videoCard.getAttribute("data-id");
       await videoCard.click();
       await expect.poll(() => saved.get(first)?.videoModel?.model).toBe(picked);
+      await expect(videoCard).toHaveAttribute("aria-current", "true");
+      expect(await centers()).toEqual(desktop);
+      await imageButton.click();
+      await expect(studioCard).toHaveAttribute("aria-current", "true");
+      await page.keyboard.press("Escape");
+      await expect(picker).toBeHidden();
       activeId = "sess_demo-red-002";
       await page.reload();
       await open();
@@ -224,6 +253,15 @@ test(
       await page.setViewportSize({ width: 360, height: 568 });
       await expect(imageButton).toBeInViewport({ ratio: 1 });
       await expect(videoButton).toBeInViewport({ ratio: 1 });
+      const compact = await centers();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await imageButton.click();
+      expect(await centers()).toEqual(compact);
+      await videoButton.click();
+      expect(await centers()).toEqual(compact);
+      await videoButton.click();
+      expect(await centers()).toEqual(compact);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.screenshot({
         path: testInfo.outputPath("picker-compact.png"),
         animations: "disabled",
@@ -236,6 +274,19 @@ test(
       await expect(studioCard).toHaveAttribute("aria-current", "true");
       await studioCard.click();
       await expect.poll(() => saved.get(first)?.imageModel).toBeUndefined();
+      await expect(studioCard).not.toHaveAttribute("aria-current", "true");
+      await expect(picker).toBeVisible();
+      // A second tap must clear immediately even if the first response hasn't arrived.
+      await studioCard.evaluate(el => {
+        const tile = el as HTMLButtonElement;
+        tile.click();
+        tile.click();
+      });
+      await expect(studioCard).not.toHaveAttribute("aria-current", "true");
+      await expect.poll(() => writes).toBe(5);
+      expect(saved.get(first)?.imageModel).toBeUndefined();
+      await expect(imageButton).not.toHaveClass(/pinned/);
+      await expect(picker.locator(".flight")).toHaveCount(0);
       expect(saved.get(first)?.videoModel?.model).toBe(picked);
       expect(store.read().imageModel?.model).toBe("gemini-3.1-flash-image");
       expect(store.read().videoModel?.model).toBe("veo-3.1-fast-generate-001");
