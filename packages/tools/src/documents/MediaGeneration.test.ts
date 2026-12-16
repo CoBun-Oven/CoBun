@@ -1,0 +1,217 @@
+import { createHmac } from "node:crypto";
+import { realpathSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  afterEach,
+  describe,
+  it,
+  expect,
+  mockTools as vi,
+} from "../../../../scripts/testing/support.mjs";
+import { ImageGenerationTool } from "./ImageGeneration.js";
+import { VideoGenerationTool } from "./VideoGeneration.js";
+import { mediaService } from "./MediaGeneration.js";
+import { MediaHttpError, type Transport } from "./MediaTransport.js";
+
+const base = "https://example.test/v1";
+const source = "https://cdn.example.test/out?secret=signed";
+const png =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+const video = Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomavc1", "latin1");
+const key = () => "test-secret";
+const prompt = "A quiet lake";
+const path = "lake.mp4";
+const roots: string[] = [];
+function setup(...responses: (Response | Error)[]) {
+  const requests: { url: string; init: RequestInit }[] = [];
+  const send: Transport = async (url, init, consume) => {
+    requests.push({ url, init });
+    const next = responses.shift();
+    if (!next || next instanceof Error) throw next || Error("unexpected request");
+    return consume(next);
+  };
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cb-gen-")));
+  roots.push(cwd);
+  return { ctx: { cwd, sessionId: "a" }, send, requests };
+}
+
+describe("Shared media flow", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+  it("isolates explicit overrides from shared credentials and rejects ambiguous gateways", () => {
+    for (const kind of ["IMAGE", "VIDEO"])
+      for (const field of ["BASE_URL", "PROVIDER", "API_KEY", "MODEL"])
+        vi.stubEnv("COBUN_" + kind + "_" + field, undefined);
+    vi.stubEnv("COBUN_MEDIA_PROVIDER", "xai");
+    vi.stubEnv("COBUN_MEDIA_BASE_URL", base + "/");
+    vi.stubEnv("COBUN_MEDIA_API_KEY", "shared");
+    for (const kind of ["image", "video"] as const) {
+      expect(mediaService(kind)?.config).toEqual({ base, provider: "xai" });
+      expect(mediaService(kind)?.key()).toBe("shared");
+    }
+    vi.stubEnv("COBUN_IMAGE_BASE_URL", "https://images.example.test");
+    vi.stubEnv("COBUN_IMAGE_API_KEY", "dedicated");
+    expect(mediaService("image")?.config.provider).toBe("openai");
+    expect(mediaService("image")?.key()).toBe("dedicated");
+    vi.stubEnv("COBUN_IMAGE_BASE_URL", "http://example.test");
+    expect(mediaService("image")).toBeUndefined();
+    vi.stubEnv("COBUN_MEDIA_PROVIDER", "openai-compatible");
+    expect(mediaService("video")).toBeUndefined();
+    vi.stubEnv("COBUN_VIDEO_MODEL", "relay-movie");
+    expect(mediaService("video")?.config.model).toBe("relay-movie");
+    vi.stubEnv("COBUN_MEDIA_BASE_URL", "https://api.openai.com/v1");
+    expect(mediaService("video")).toBeUndefined();
+  });
+
+  it("uses a single Gemini interaction and extracts only the MP4 model output", async () => {
+    const { ctx, send, requests } = setup(Response.json({
+      steps: [
+        { type: "thought", content: [{ type: "video", data: "ignored" }] },
+        {
+          type: "model_output",
+          content: [{ type: "video", mime_type: "video/mp4", data: video.toString("base64") }],
+        },
+      ],
+    }));
+    const tool = new VideoGenerationTool(base, key, send, "gemini");
+    expect((await tool.execute({ path, prompt, duration: 2 }, ctx)).ok).toBe(false);
+    const saved = await tool.execute({
+      path,
+      prompt,
+      duration: 6,
+      resolution: "1080P",
+      ratio: "9:16",
+    }, ctx);
+    expect(saved.data).toEqual({ status: "saved", path, bytes: video.length });
+    expect(requests.length).toBe(1);
+    expect(requests[0].url).toBe(base + "/interactions");
+    expect(new Headers(requests[0].init.headers).get("x-goog-api-key")).toBe(key());
+    expect(JSON.parse(String(requests[0].init.body)).response_format)
+      .toEqual({ type: "video", aspect_ratio: "9:16", duration: "6s", resolution: "1080p" });
+    expect(readFileSync(join(ctx.cwd, path))).toEqual(video);
+  });
+
+  it("resumes a Grok video by GET without forwarding bearer authorization to storage", async () => {
+    const { ctx, send, requests } = setup(
+      Response.json({ request_id: "grok-1" }),
+      new MediaHttpError(503),
+      Response.json({ status: "done", video: { url: source, respect_moderation: true } }),
+      new Response(video),
+    );
+    const tool = new VideoGenerationTool(base, key, send, "xai");
+    const { job } = (await tool.execute({ path, prompt }, ctx)).data as { job: string };
+    expect((await tool.execute({ path: "elsewhere.mp4", job }, ctx)).ok).toBe(false);
+    const changed = new VideoGenerationTool(base, key, send, "xai", "different");
+    expect((await changed.execute({ path, job }, ctx)).ok).toBe(false);
+    const interrupted = await tool.execute({ path, job }, ctx);
+    expect(interrupted.error).toContain("503");
+    expect(interrupted.metadata?.resume).toBe(true);
+    const saved = await tool.execute({ path, job }, ctx);
+    expect(saved.ok).toBe(true);
+    expect(requests.map(r => r.url)).toEqual([
+      base + "/videos/generations",
+      base + "/videos/grok-1",
+      base + "/videos/grok-1",
+      source,
+    ]);
+    expect(requests[3].init.headers).toBeUndefined();
+    expect(JSON.stringify(saved)).not.toContain("signed");
+  });
+
+  it("does not download an expired or moderated video", async () => {
+    for (const reply of [
+      { status: "expired" },
+      { status: "done", video: { url: source, respect_moderation: false } },
+    ]) {
+      const { ctx, send, requests } = setup(
+        Response.json({ request_id: "a" }),
+        Response.json(reply),
+      );
+      const tool = new VideoGenerationTool(base, key, send, "xai");
+      const { job } = (await tool.execute({ path, prompt }, ctx)).data as { job: string };
+      const result = await tool.execute({ path, job }, ctx);
+      expect(result.ok).toBe(false);
+      expect(requests.length).toBe(2);
+      expect(readdirSync(ctx.cwd)).toEqual([]);
+    }
+  });
+
+  it("keeps gateway video content requests on the configured origin", async () => {
+    const { ctx, send, requests } = setup(
+      Response.json({ id: "v1", status: "queued" }),
+      Response.json({ id: "v1", status: "completed", url: source }),
+      new Response(video),
+    );
+    const tool = new VideoGenerationTool(base, key, send, "openai-compatible", "relay-movie");
+    const { job } = (await tool.execute({ path, prompt, ratio: "9:16", duration: 8 }, ctx))
+      .data as { job: string };
+    expect((await tool.execute({ path, job }, ctx)).ok).toBe(true);
+    expect(requests.map(r => r.url)).toEqual([
+      base + "/videos",
+      base + "/videos/v1",
+      base + "/videos/v1/content",
+    ]);
+    expect(Object.fromEntries((requests[0].init.body as FormData).entries())).toEqual({
+      model: "relay-movie",
+      prompt,
+      seconds: "8",
+      size: "720x1280",
+    });
+    expect(new Headers(requests[2].init.headers).get("authorization")).toBe("Bearer " + key());
+  });
+
+  it("accepts previous Wan and Runway receipts only for video in the original conversation", async () => {
+    for (const provider of ["wan", "runway"] as const) {
+      const { ctx, send, requests } = setup(
+        Response.json(
+          provider === "wan"
+            ? { output: { task_id: "id", task_status: "SUCCEEDED", video_url: source } }
+            : { id: "id", status: "SUCCEEDED", output: [source] },
+        ),
+        new Response(video),
+      );
+      const scope = [base, ctx.cwd, ctx.sessionId, "id"];
+      if (provider === "runway") scope.push(provider);
+      const job = "id."
+        + createHmac("sha256", key()).update(JSON.stringify(scope)).digest("hex").slice(0, 24);
+      const tool = new VideoGenerationTool(base, key, send, provider);
+      expect((await tool.execute({ path, job }, { ...ctx, sessionId: "other" })).ok).toBe(false);
+      expect((await tool.execute({ path, job }, ctx)).ok).toBe(true);
+      expect(requests.length).toBe(2);
+    }
+  });
+  it("uses a signed Runway image job that cannot be replayed for a video", async () => {
+    const { ctx, send, requests } = setup(
+      Response.json({ id: "i1" }),
+      Response.json({ id: "i1", status: "SUCCEEDED", output: [source] }),
+      new Response(Buffer.from(png, "base64")),
+    );
+    const tool = new ImageGenerationTool({ base, provider: "runway" }, key, send);
+    const { job } = (await tool.execute({ path: "a.png", prompt }, ctx)).data as { job: string };
+    expect(
+      (await new VideoGenerationTool(base, key, send, "runway").execute({ path, job }, ctx)).ok,
+    ).toBe(false);
+    expect((await tool.execute({ path: "a.png", job }, ctx)).ok).toBe(true);
+    expect(requests.map(r => r.url)).toEqual([base + "/text_to_image", base + "/tasks/i1", source]);
+    expect(requests[2].init.headers).toBeUndefined();
+  });
+  it("recognizes Wan image output and Grok base64 without sending a second prompt", async () => {
+    const jpeg = Buffer.from("ffd8ff" + "ab".repeat(20) + "ffd9", "hex");
+    const { ctx, send, requests } = setup(
+      Response.json({ output: { choices: [{ message: { content: [{ image: source }] } }] } }),
+      new Response(Buffer.from(png, "base64")),
+      Response.json({ data: [{ b64_json: jpeg.toString("base64") }] }),
+    );
+    const wan = new ImageGenerationTool({ base, provider: "wan" }, key, send);
+    const grok = new ImageGenerationTool({ base, provider: "xai" }, key, send);
+    expect((await wan.execute({ path: "a.png", prompt }, ctx)).ok).toBe(true);
+    expect((await grok.execute({ path: "a.jpg", prompt }, ctx)).ok).toBe(true);
+    expect(requests[0].url).toBe(base + "/services/aigc/multimodal-generation/generation");
+    expect(requests[1].init.headers).toBeUndefined();
+    expect(JSON.parse(String(requests[2].init.body)).response_format).toBe("b64_json");
+    expect(requests.length).toBe(3);
+  });
+});

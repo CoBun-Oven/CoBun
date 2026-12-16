@@ -76,3 +76,108 @@ it("requires an approval and ties generated media to its original reply and sess
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+it("uses just one approval and one paid request per asynchronous Chat output", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-chat-poll-"));
+  const previous = process.env;
+  try {
+    process.env = {
+      ...previous,
+      COBUN_MEDIA_PROVIDER: "runway",
+      COBUN_MEDIA_BASE_URL: "https://example.test/v1",
+    };
+    for (const kind of ["IMAGE", "VIDEO"])
+      for (const field of ["BASE_URL", "PROVIDER", "MODEL"])
+        delete process.env["COBUN_" + kind + "_" + field];
+    const store = new SessionStore(cwd);
+    const sessionId = store.createSession("local", "example").id;
+    const approval = new WebUiApprovalBroker();
+    const context = { cwd, sessionId, config: DEFAULT_CONFIG };
+    const job = "id." + "a".repeat(32);
+    for (const [kind, path] of [["image", "lake.png"], ["video", "lake.mp4"]]) {
+      const messageId = "reply-" + kind;
+      const calls: unknown[] = [];
+      const tools = chatMediaTools(context, store, messageId, {
+        run: async (_tool, value) => {
+          calls.push(value);
+          return {
+            ok: true,
+            data: calls.length === 1 ? { status: "pending", job, path } : { status: "saved", path },
+          };
+        },
+      }, approval);
+      const tool = tools.find(tool => tool.definition.name === "generate_" + kind)!;
+      const input = { path, prompt: "A lake" };
+      const result = tool.execute(input, new AbortController().signal);
+      approval.respond({ id: approval.getPending()!.id, approved: true });
+      expect(JSON.parse(await result)).toEqual({ status: "saved", path });
+      expect(calls).toEqual([input, { path, job }]);
+      const records = store.getToolCalls(sessionId).filter(item =>
+        item.toolName === tool.definition.name
+      );
+      expect(records).toHaveLength(1);
+      expect(generatedMedia(records[0])).toEqual({ media: path, messageId });
+    }
+  } finally {
+    process.env = previous;
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it("recovers an interrupted paid job by path across Chat turns without a second submission", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-chat-resume-"));
+  const previous = process.env;
+  try {
+    process.env = {
+      ...previous,
+      COBUN_VIDEO_PROVIDER: "xai",
+      COBUN_VIDEO_BASE_URL: "https://example.test/v1",
+    };
+    const store = new SessionStore(cwd);
+    const sessionId = store.createSession("local", "example").id;
+    const approval = new WebUiApprovalBroker();
+    const job = "video-42." + "b".repeat(32);
+    const path = "clip.mp4";
+    const input = { path, prompt: "A flying bird" };
+    const calls: unknown[] = [];
+    const turn = (id: string, session = sessionId) =>
+      chatMediaTools(
+        { cwd, sessionId: session, config: DEFAULT_CONFIG },
+        new SessionStore(cwd),
+        id,
+        {
+          run: async (_tool, value) => {
+            calls.push(value);
+            if (calls.length === 1) return { ok: true, data: { status: "pending", path, job } };
+            if (calls.length === 2) return { ok: false, metadata: { resume: true } };
+            return { ok: true, data: { status: "saved", path } };
+          },
+        },
+        approval,
+      ).find(tool => tool.definition.name === "generate_video")!;
+    const signal = new AbortController().signal;
+    const first = turn("one").execute(input, signal);
+    approval.respond({ id: approval.getPending()!.id, approved: true });
+    const response = await first;
+    expect(JSON.parse(response).status).toBe("pending");
+    expect(response).not.toContain(job);
+    expect(store.getToolCalls(sessionId)).toHaveLength(0);
+    expect(JSON.stringify(store.getEvents(sessionId))).not.toContain(input.prompt);
+    expect(turn("other", store.createSession("local", "example").id).definition.description).not
+      .toContain(path);
+    const next = turn("two");
+    expect(next.definition.description).toContain(path);
+    expect(next.definition.description).not.toContain(job);
+    await expect(next.execute(input, signal)).rejects.toThrow("Already submitted");
+    expect(JSON.parse(await next.execute({ path }, signal)).status).toBe("saved");
+    expect(calls).toEqual([input, { path, job }, { path, job }]);
+    expect(turn("three").definition.description).not.toContain(path);
+    expect(generatedMedia(store.getToolCalls(sessionId)[0])).toEqual({
+      media: path,
+      messageId: "two",
+    });
+  } finally {
+    process.env = previous;
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

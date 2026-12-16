@@ -272,28 +272,39 @@ whole file. Playback depends on the codecs available on your device. On macOS,
 the module icons move beside the window when there is room. Expand and close
 stay in the header.
 
-Chat and Task can display a saved image or video below the reply that generated
-it. This requires a model with tool calling and an explicitly configured media
-endpoint. Set the following variables for the CoBun process before launching it.
-Keep keys in the host credential store or environment, outside the workspace.
+### Generate an image or video
 
-| Tool             | Provider variable    | HTTPS base variable  | Key                 |
-| ---------------- | -------------------- | -------------------- | ------------------- |
-| `generate_image` | COBUN_IMAGE_PROVIDER | COBUN_IMAGE_BASE_URL | COBUN_IMAGE_API_KEY |
-| `generate_video` | COBUN_VIDEO_PROVIDER | COBUN_VIDEO_BASE_URL | COBUN_VIDEO_API_KEY |
+Chat and Task show a saved image or MP4 below the reply that generated it.
+Use a chat model that can call tools. Configure the media service for the CoBun
+process before launch. For example, to use one xAI account for both tools, set
+`COBUN_MEDIA_PROVIDER=xai` and `COBUN_MEDIA_BASE_URL=https://api.x.ai/v1`.
+Supply `COBUN_MEDIA_API_KEY` through the host credential store or environment.
+Keep keys outside your workspace. CoBun does not reuse chat credentials.
 
-- For images choose `openai` (default) with https://api.openai.com/v1 or
-  `gemini` with https://generativelanguage.googleapis.com/v1beta. Override
-  the model with COBUN_IMAGE_MODEL if needed. PNG and JPG work with both,
-  and the OpenAI adapter also supports WebP. Images are limited to 16 MiB.
-- For video choose `wan` (default) with your DashScope API base ending in
-  /api/v1 or `runway` with https://api.dev.runwayml.com/v1. Downloaded MP4
-  files are limited to 1 GiB. A pending job can be checked again using the
-  same job receipt and destination in that conversation.
-- A relay must implement the chosen media API, including job status for video.
-  A chat-only relay cannot process these requests. Review the prompt before
-  approving a paid submission. If submission is uncertain, check the provider
-  dashboard before trying again to avoid duplicate billing.
+| Provider            | HTTPS base                                       | Image          | Video                            |
+| ------------------- | ------------------------------------------------ | -------------- | -------------------------------- |
+| `gemini`            | https://generativelanguage.googleapis.com/v1beta | PNG, JPG       | Gemini Omni                      |
+| `wan`               | Regional DashScope base ending in /api/v1        | PNG            | Wan                              |
+| `runway`            | https://api.dev.runwayml.com/v1                  | Gen-4 Image    | Gen-4.5                          |
+| `xai`               | https://api.x.ai/v1                              | JPG            | Grok Imagine                     |
+| `openai`            | https://api.openai.com/v1                        | PNG, JPG, WebP | Disabled                         |
+| `openai-compatible` | Your gateway base                                | Images API     | Requires an explicit video model |
+
+- To use different services, set `COBUN_IMAGE_BASE_URL`, `COBUN_IMAGE_PROVIDER`
+  and `COBUN_IMAGE_API_KEY` or the equivalent `COBUN_VIDEO_*` values. A dedicated
+  base always uses its own key and defaults to OpenAI for images or Wan for video.
+  Use `COBUN_IMAGE_MODEL` or `COBUN_VIDEO_MODEL` to select a compatible model.
+- A chat-only relay cannot generate media. A compatible gateway needs
+  `/images/generations` for images. To enable video, configure `COBUN_VIDEO_MODEL`
+  and provide creation, status and content at `/videos`, `/videos/{id}` and
+  `/videos/{id}/content`.
+- Review each paid submission. Chat checks an asynchronous job after submission.
+  In the same Chat, ask to continue by filename. Chat saves the signed receipt
+  locally before polling. In Task, reuse the original receipt and filename. If
+  submission was uncertain, check the provider dashboard before trying again
+  to avoid duplicate billing.
+- Save to a new filename. Images are limited to 16 MiB. MP4 downloads stream up
+  to 1 GiB. Video embedded directly in JSON is limited to 48 MiB after decoding.
 
 ## Providers and models
 
