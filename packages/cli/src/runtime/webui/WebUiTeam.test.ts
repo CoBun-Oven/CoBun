@@ -134,6 +134,28 @@ it("pins resumed requests to a turn and session and persists exactly one reply",
     { task: "substitute" },
   ])
     assert.equal(TaskActionSchema.safeParse({ ...action, ...patch }).success, false);
+  const revision = "a".repeat(64);
+  const selection = { files: ["src/view.ts"], apply: false };
+  const check = { ...action, revision, selection };
+  assert.ok(TaskActionSchema.safeParse(check).success);
+  for (const change of [
+    { revision: undefined },
+    { selection: { ...selection, files: ["../x"] } },
+    { selection: { ...selection, files: ["a", "a"] } },
+    { selection: { ...selection, files: [] } },
+  ])
+    assert.equal(TaskActionSchema.safeParse({ ...check, ...change }).success, false);
+  const data = {
+    taskAction: "resume-run",
+    runId: action.runId,
+    revision,
+    selection: JSON.stringify(selection.files),
+  };
+  const verify = taskFromDataset(data);
+  const apply = taskFromDataset({ ...data, apply: "true" });
+  assert.ok(verify && apply);
+  assert.notDeepEqual(taskIdentity(verify), taskIdentity(apply));
+  assert.equal(taskFromDataset({ ...data, selection: "{" }), undefined);
   const history = MessageBuilder.teamReply([], action.turnId, "result");
   assert.equal(MessageBuilder.teamReply(history, action.turnId, "duplicate"), history);
   assert.equal(history.length, 1);

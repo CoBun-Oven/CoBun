@@ -229,7 +229,7 @@ export class AgentRunTracker {
       this.run = this.store.finishRun(
         this.run.id,
         status,
-        evidence ? { delivery: evidence } : undefined,
+        { delivery: evidence, checkedFiles: outcome.checkedFiles },
       );
       if (
         this.run.mission && status === "completed" && delivery?.integrationChecks

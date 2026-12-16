@@ -44,6 +44,7 @@ export type AgentLoopRunOutcome =
   & {
     /** Durable parent identifier for orchestrated child sessions. */
     agentRunId?: string;
+    checkedFiles?: readonly string[];
     /** Only published after the reviewed result has been accepted. */
     teamDelivery?: { digest?: string; files?: readonly string[]; integrationChecks: boolean };
   }

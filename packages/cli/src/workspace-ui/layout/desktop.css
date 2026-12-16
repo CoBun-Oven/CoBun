@@ -833,6 +833,47 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
   font-weight: 600;
   box-shadow: 0 1px 2.5px rgba(28, 22, 16, 0.08), 0 0 0 0.5px var(--border);
 }
+#appShell:has(#candidateReview:not([hidden])) .session-row.is-active .recent-session-title::before,
+#appShell:has(#candidateReview:not([hidden])) #tasksButton[aria-expanded="false"]:has(#workbenchToggleBadge[hidden])::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--brand-crust);
+}
+#tasksButton[aria-expanded="false"]::after { position: absolute; right: 3px; top: 3px; }
+#candidateReview:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  margin-block: 10px;
+  font-size: 12px;
+}
+#candidateReview:not([hidden]) + .task-actions {
+  display: none;
+}
+#candidateReview > div {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 4px;
+}
+#candidateReview input {
+  accent-color: var(--brand-crust);
+}
+#candidateReview summary {
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+#candidateReview pre {
+  max-height: 32vh;
+  overflow: auto;
+  padding: 8px;
+  background: var(--surface-subtle);
+  border-radius: 8px;
+  font-size: 11px;
+}
 .workbench .task-overview-card { padding: 10px 12px; gap: 8px; }
 .workbench .task-overview-stats { gap: 6px; }
 .workbench .task-overview-stat { padding: 7px 9px; }

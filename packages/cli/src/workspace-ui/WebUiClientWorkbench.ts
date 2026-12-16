@@ -62,19 +62,25 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     return active === "browser" ? 740 : 320;
   }
 
+  function split(width: number, percent: number) {
+    const task = document.body?.dataset?.desktop === "true" && active !== "browser";
+    return runtime.geometry.dock(width, percent, minimumWorkbenchWidth(), task ? 480 : 420);
+  }
+
   function resize(): void {
     const sidebarWidth = parseFloat(getComputedStyle(shell).getPropertyValue("--sidebar-width"));
     const widthWithSidebar = window.innerWidth - sidebarWidth;
-    const minimumWidth = minimumWorkbenchWidth();
     const autoCollapse = !workbench.hidden && window.innerWidth > 900
-      && runtime.geometry.dock(widthWithSidebar, preferred, minimumWidth).narrow;
+      && split(widthWithSidebar, preferred).narrow;
     shell.classList.toggle("sidebar-workbench-collapsed", autoCollapse);
     runtime.syncSidebarInteractivity();
     const isDesktop = document.body?.dataset?.desktop === "true";
-    layout = runtime.geometry.dock(
+    layout = split(
       workspace.clientWidth,
       Number.isFinite(preferred)
         ? preferred
+        : isDesktop && active !== "browser" && workspace.clientWidth > 0
+        ? Math.min(42, (414 / workspace.clientWidth) * 100)
         : isDesktop
         ? 42
         : active === "browser"
@@ -82,7 +88,6 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
         : workspace.clientWidth > 0
         ? (344 / workspace.clientWidth) * 100
         : 42,
-      minimumWidth,
     );
     const solo = !workbench.hidden && (focused || layout.narrow);
     workspace.style.setProperty("--preview-width", layout.percent + "%");
@@ -165,11 +170,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   }
 
   function resizeTo(percent: number): void {
-    preferred = runtime.geometry.dock(
-      workspace.clientWidth,
-      percent,
-      minimumWorkbenchWidth(),
-    ).percent;
+    preferred = split(workspace.clientWidth, percent).percent;
     resize();
     runtime.saveWidth(preferred);
     workbench.dispatchEvent(new CustomEvent("cobun:desk-resize", { detail: { width: preferred } }));
@@ -253,7 +254,12 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     },
     toggleTaskDetails() {
       const open = Boolean(workbench.hidden);
-      setWorkbench(open ? active : null);
+      const review = document.getElementById("candidateReview");
+      if (open && review?.dataset.key && !review.hidden) {
+        setWorkbench("run");
+        get("tasksTab").click();
+        review.querySelector("button")?.focus();
+      } else setWorkbench(open ? active : null);
     },
     showConversation() {
       focused = false;

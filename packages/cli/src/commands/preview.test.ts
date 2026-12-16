@@ -44,6 +44,23 @@ it("uses a pinned net diff, disables scripts, rejects drift and keeps handoff sc
       completedStages: 1,
     };
     const result = manager.previewIntegration(handoff, "page.html");
+    const fork = manager.forkSelection(handoff, ["page.html"]);
+    try {
+      assert.deepEqual(manager.listChangedFiles(fork), ["page.html"]);
+      assert.equal(readFileSync(join(fork.path, "page.html"), "utf8"), content);
+      assert.equal(readFileSync(join(root, "page.html"), "utf8"), "<p>Original</p>");
+      assert.deepEqual(manager.previewIntegration(handoff).changes, result.changes);
+    } finally {
+      manager.discardWorktree(fork);
+    }
+    for (const invalid of [
+      [],
+      ["../page.html"],
+      ["binary.dat"],
+      ["page.html", "page.html"],
+      ["page.html", "other.txt"],
+    ])
+      assert.throws(() => manager.forkSelection(handoff, invalid), /readable files/);
     assert.equal(result.html, content);
     assert.equal(result.changes.length, 3);
     assert.equal(result.changes.find(change => change.file === "binary.dat")?.patch, null);

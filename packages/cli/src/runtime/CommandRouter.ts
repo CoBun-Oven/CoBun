@@ -57,6 +57,7 @@ import {
   parseMission,
   teamObjective,
   resumeTeamObjective,
+  teamActionLabel,
   teamReply,
   type WebTeamTurn,
 } from "./webui/WebUiTeam.js";
@@ -1684,15 +1685,7 @@ export class CommandRouter {
       }
       const routedPrompt = routeResult.input ?? trimmed;
 
-      const label = turn.recipe
-        ? (this.config.language === "en"
-          ? turn.resumeRunId ? "Resume team" : "Parallel improve"
-          : turn.resumeRunId
-          ? this.config.language === "zh-TW" ? "繼續團隊任務" : "继续团队任务"
-          : this.config.language === "zh-TW"
-          ? "平行改進"
-          : "并行改进")
-        : routedPrompt;
+      const label = turn.recipe ? teamActionLabel(turn, this.config.language) : routedPrompt;
       if (this.tui.isActive) {
         this.tui.addUserMessage(turn.recipe ? label : trimmed);
       } else {
@@ -1795,6 +1788,8 @@ export class CommandRouter {
             resumeRevision: turn.resumeRevision,
             pauseAfterStage: turn.pauseAfterStage,
             preview: turn.preview,
+            selection: turn.selection,
+            checkpoint: (candidate, files) => this.loop.prepareTeamPatch(candidate, files),
           })
           : await runnable.run();
         if (!outcome) throw new Error("CoBun did not produce a run outcome.");
@@ -1974,6 +1969,7 @@ export class CommandRouter {
       title,
       resumeRunId,
       resumeRevision,
+      selection: action.action === "resume-run" ? action.selection : undefined,
       pauseAfterStage: action.action === "parallel-staged" ? 1 : undefined,
     });
   }

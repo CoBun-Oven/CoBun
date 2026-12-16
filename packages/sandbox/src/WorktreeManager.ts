@@ -229,12 +229,18 @@ export class WorktreeManager {
       Boolean,
     );
     if (!paths.length || paths.length > 80) throw Error("Preview needs 1 to 80 changed files.");
+    // Treat both halves of a rename as one unsupported operation.
+    const renamed = new Set(
+      read([...diff, "--find-renames", "--diff-filter=R", "--name-status", "-z", base, head, "--"])
+        .split("\0").filter((file, i) => file && i % 3 !== 0),
+    );
     let size = 0;
     const changes = paths.map(file => {
       if (
         isSensitiveSnapshotPath(file) || file.includes("\\") || /[\p{Cc}\p{Cf}]/u.test(file)
         || redactSecrets(file) !== file
       ) throw Error("Unsafe or sensitive preview path.");
+      if (renamed.has(file)) return { file, patch: null };
       const patch = read([...diff, "--full-index", base, head, "--", file]);
       size += Buffer.byteLength(patch);
       if (size > 4 * 1024 * 1024) throw Error("Preview exceeds 4 MiB.");
@@ -256,6 +262,35 @@ export class WorktreeManager {
       if (redactSecrets(html) !== html) throw Error("Sensitive page omitted.");
     }
     return { base, head, changes, html };
+  }
+
+  /** Rebuild the requested files from sealed objects, without editing the paused branch. */
+  public forkSelection(
+    saved: Parameters<WorktreeManager["reopenIntegration"]>[0],
+    files: readonly string[],
+  ) {
+    const { base, changes } = this.previewIntegration(saved);
+    const selected = changes.filter(change => files.includes(change.file));
+    if (
+      !selected.length || selected.length !== files.length
+      || selected.some((change, i) => change.file !== files[i] || !change.patch)
+    ) throw Error("Choose complete, readable files from the current preview.");
+    const delta = Buffer.from(selected.map(change => change.patch).join(""));
+    const fork = this.createWorktree(generateId("selection").slice(0, 24), { baseCommit: base });
+    try {
+      this.applyPatch(fork.path, delta);
+      fork.baseCommit = saved.baseCommit;
+      fork.baselineCommit = base;
+      fork.destinationRef = saved.destinationRef;
+      this.assertDestination(fork);
+      const changed = this.listChangedFiles(fork);
+      if (changed.length !== files.length || changed.some(file => !files.includes(file)))
+        throw Error("The selected changes could not be reproduced.");
+      return fork;
+    } catch (error) {
+      this.discardWorktree(fork);
+      throw error;
+    }
   }
 
   /** Check an exact, ordered selection from the paused stage without writing the worktree or index. */

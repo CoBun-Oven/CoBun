@@ -1,3 +1,5 @@
+import { AgentRunStore, agentRunRevision } from "@cobun-oven/session";
+import { WorktreeManager } from "@cobun-oven/sandbox";
 import { constants } from "node:fs";
 import { lstat, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
@@ -15,18 +17,11 @@ import {
   retryLocalStateWrite,
   withLocalStateWrite,
 } from "@cobun-oven/shared";
+import { workbenchPathSchema as pathSchema } from "./WebUiRequestSchemas.js";
 import type { WebUiOptions } from "./WebUiContracts.js";
 
 const ignore = ignoreModule.default;
 const run = promisify(execFile);
-const pathSchema = z.string().min(1).max(1024).refine(path =>
-  path === path.trim() && !/[\\:\x00-\x1f\x7f]/.test(path)
-  && path.split("/").every(part =>
-    part && !part.startsWith(".")
-    && !/^(?:node_modules|credentials?|secrets?|id_(?:rsa|ed25519|ecdsa)|private[-_]?key)(?:\.|$)|\.(?:key|pem|p12|pfx|keystore|jks|kdbx|mobileprovision)$/i
-      .test(part)
-  )
-);
 const layout = z.object({
   tab: z.enum(["run", "files", "context", "changes", "terminal", "artifacts", "browser"]),
   open: z.boolean(),
@@ -36,6 +31,11 @@ const layout = z.object({
 export const WorkbenchRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("layout"), layout }).strict(),
   z.object({ action: z.literal("pin"), path: pathSchema, pinned: z.boolean() }).strict(),
+  z.strictObject({
+    action: z.literal("candidate"),
+    runId: z.string().regex(/^run_[a-z0-9-]{1,124}$/),
+    revision: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.enum(["preview", "reveal", "export"]), path: pathSchema }).strict(),
 ]);
@@ -169,6 +169,20 @@ export async function workbenchRequest(
   const root = await realpath(options.cwd);
   if (root === dirname(root) || root === resolve(home) || root === await realpath(homedir()))
     throw Error("Select a project");
+  if (input.action === "candidate") {
+    const run = new AgentRunStore(root).getRun(input.runId);
+    const owner = options.loop?.getSessionId?.();
+    if (
+      !current() || !owner || !run?.handoff?.preview || run.source?.sessionId !== owner
+      || !["failed", "aborted"].includes(run.status) || agentRunRevision(run) !== input.revision
+    )
+      throw Error("Stale review");
+    const blocked = compileProtectedPaths(options.config.permissions.protectedPaths);
+    const { changes } = new WorktreeManager(root).previewIntegration(run.handoff);
+    if (changes.some(c => !pathSchema.safeParse(c.file).success || blocked(c.file)))
+      throw Error("Unavailable review");
+    return { changes, checkedFiles: run.checkedFiles };
+  }
   const files = await candidates();
   if (!files || !current()) throw Error("Workspace changed");
   const blocked = compileProtectedPaths(options.config.permissions.protectedPaths);

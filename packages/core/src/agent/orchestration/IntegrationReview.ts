@@ -1,6 +1,6 @@
 import { agentOwnershipScopeContains } from "./AgentOwnership.js";
 import { PermissionEngine } from "@cobun-oven/permissions";
-import { WorkspaceCommandFence } from "@cobun-oven/shared";
+import { compileProtectedPaths, WorkspaceCommandFence } from "@cobun-oven/shared";
 import { BackgroundTaskRuntime, isToolEnabled } from "@cobun-oven/tools";
 import type { CoBunConfig } from "@cobun-oven/config";
 import type { UserInteraction } from "../AgentLoop.js";
@@ -49,6 +49,11 @@ export class IntegrationReview {
       changes,
       this.config.context.autoRepair ? this.config.context.testCommands : [],
     );
+  }
+
+  assertSelectable(files: readonly string[]): void {
+    const blocked = compileProtectedPaths(this.config.permissions.protectedPaths);
+    if (files.some(file => blocked(file))) throw Error("The selection contains a protected file.");
   }
 
   /** Recheck project-level requirements against the combined result before requesting reviews. */

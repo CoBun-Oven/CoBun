@@ -34,6 +34,7 @@ export interface WebUiAgentRunSnapshot {
   projectOnly?: boolean;
   completedStages?: number;
   canResumeStage?: boolean;
+  preview?: boolean;
   recoveryVersion?: string;
   reviewPending?: boolean;
   costKnown?: boolean;

@@ -22,6 +22,8 @@ export interface StageOptions {
   resumeRevision?: string;
   pauseAfterStage?: number;
   preview?: boolean;
+  checkpoint?: (candidate: string, files: readonly string[]) => Promise<() => void>;
+  selection?: { files: string[]; apply: boolean };
 }
 
 type Boundary = Omit<AgentStageHandoff, "digest">;
@@ -45,6 +47,12 @@ export class StageContinuation {
 
   /** Resolve a name to exactly one durable run. An unfinished action is never replayed. */
   static resolve(root: string, options: StageOptions): StageOptions {
+    if (
+      options.selection
+      && (!options.resumeRevision || !options.resumeRunId || options.preview
+        || options.pauseAfterStage !== undefined)
+    )
+      throw Error("File selection needs an exact paused revision.");
     if (options.preview && (!options.mission || options.pauseAfterStage !== undefined))
       throw Error("Use --preview with a named mission and no explicit pause stage.");
     if (options.resumeRunId !== undefined && !/^run_[a-z0-9-]+$/.test(options.resumeRunId))
@@ -113,6 +121,7 @@ export class StageContinuation {
       baseCommit,
       baselineCommit,
       destinationRef,
+      ...(boundary.preview ? ["preview"] : []),
       usage?.totalCostEstimate,
       usage?.totalInputTokens,
       usage?.totalOutputTokens,
@@ -186,11 +195,81 @@ export class StageContinuation {
     )
       throw Error("Saved changes no longer match completed assignments.");
     this.signal.throwIfAborted();
+    const selection = this.options.selection;
+    if (
+      selection && (!snapshot.mission || !handoff.preview || this.completed !== stages.length
+        || (selection.apply
+          && JSON.stringify(snapshot.checkedFiles) !== JSON.stringify(selection.files)))
+    )
+      throw Error("Verify the current file selection before applying it.");
     this.tracker.initialize(snapshot);
     this.sealed = true;
     this.integration = integration;
+    if (selection) this.boundary = handoff;
     this.pinnedHead = handoff.workspace.head;
     return plan;
+  }
+
+  private boundary?: AgentStageHandoff;
+
+  /** A selected combination must pass the same project checks as a full delivery. */
+  async checkSelection(gate: import("./IntegrationReview.js").IntegrationReview) {
+    const selection = this.options.selection;
+    if (!selection || !this.boundary) return;
+    gate.assertSelectable(selection.files);
+    const fork = this.worktrees.forkSelection(this.boundary, selection.files);
+    let keep = false;
+    try {
+      // Delivery repeats the gate in Orchestrator immediately before final review.
+      if (!selection.apply) {
+        const check = await gate.begin(fork.path, selection.files);
+        if ("error" in check) throw Error(String(check.error));
+        const stale = await check.confirm();
+        if (stale) throw Error(stale);
+        await this.assertDestinationUnchanged();
+        this.tracker.assertOwner();
+        return selection.files;
+      }
+      this.original = this.integration;
+      this.integration = fork;
+      keep = true;
+    } finally {
+      if (!keep) this.worktrees.discardWorktree(fork);
+    }
+  }
+
+  private original?: WorktreeSession;
+  async assertDestinationUnchanged() {
+    this.signal.throwIfAborted();
+    this.checkPolicy();
+    if (this.source && await this.fingerprint() !== this.source)
+      throw Error(
+        "Project files changed. Your edits have been kept. Review the new changes first.",
+      );
+  }
+
+  /** Persist a guarded undo group before publishing a validated selection. */
+  async merge(worktree: WorktreeSession) {
+    const { selection, checkpoint } = this.options;
+    await this.assertDestinationUnchanged();
+    this.tracker.assertOwner();
+    if (!selection) return this.worktrees.mergeAndCleanup(worktree);
+    if (!checkpoint) throw Error("A session checkpoint is required for selected files.");
+    const discard = await checkpoint(worktree.path, selection.files);
+    try {
+      await this.assertDestinationUnchanged();
+      this.tracker.assertOwner();
+    } catch (error) {
+      discard();
+      throw error;
+    }
+    const merged = this.worktrees.mergeAndCleanup(worktree);
+    if (!merged.success && await this.fingerprint() === this.source) discard();
+    return merged;
+  }
+
+  releaseOriginal() {
+    if (this.original) this.worktrees.discardWorktree(this.original);
   }
 
   /** Clear the durable resume point before dispatching potentially irreversible work. */
@@ -220,6 +299,7 @@ export class StageContinuation {
     const workspace = this.worktrees.identifyWorkspace(integration.path);
     if (workspace === "main") throw Error("Cannot checkpoint the main workspace.");
     const boundary = {
+      ...(required && this.options.preview ? { preview: true as const } : {}),
       completedStages,
       plan: JSON.stringify(plan),
       workspace,

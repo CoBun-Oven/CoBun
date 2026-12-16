@@ -87,6 +87,7 @@ export function renderWorkbench(
       <div class="inspector-content" id="runContent">
         <section class="tab-panel" id="tasksPanel" role="tabpanel" aria-labelledby="tasksTab">
           <section class="task-overview" id="taskOverview"></section>
+          <section id="candidateReview" aria-live="polite" hidden></section>
           <section class="task-actions" aria-labelledby="taskActionsTitle">
             <div class="section-heading"><h3 id="taskActionsTitle">${copy.taskActions}</h3></div>
             <div class="task-action-grid">

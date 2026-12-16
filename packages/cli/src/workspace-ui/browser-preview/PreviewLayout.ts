@@ -1,8 +1,8 @@
 /** Pure geometry shared by the browser controller and its regression tests. */
 export function createPreviewGeometry() {
-  function dock(width: number, preferred: number, surfaceWidth = 740) {
+  function dock(width: number, preferred: number, surfaceWidth = 740, chatWidth = 420) {
     const minPercent = Math.ceil(((surfaceWidth + 8) / width) * 100);
-    const maxPercent = Math.floor(((width - 420) / width) * 100);
+    const maxPercent = Math.floor(((width - chatWidth) / width) * 100);
     const narrow = minPercent > maxPercent;
     const min = narrow ? 100 : minPercent;
     const max = narrow ? 100 : maxPercent;

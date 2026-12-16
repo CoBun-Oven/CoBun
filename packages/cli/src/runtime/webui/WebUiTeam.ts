@@ -14,8 +14,19 @@ export interface WebTeamTurn {
   resumeRevision?: string;
   pauseAfterStage?: number;
   preview?: boolean;
+  selection?: { files: string[]; apply: boolean };
   recipe?: boolean;
   title?: string;
+}
+
+export function teamActionLabel(turn: WebTeamTurn, language: CoBunLanguage) {
+  if (turn.selection)
+    return turn.selection.apply
+      ? local(language, "Review and apply", "审查并应用", "審查並套用")
+      : local(language, "Check selection", "验证所选文件", "驗證所選檔案");
+  return turn.resumeRunId
+    ? local(language, "Resume team", "继续团队任务", "繼續團隊任務")
+    : local(language, "Parallel improve", "并行改进", "平行改進");
 }
 
 /** Only a top-level user command can request staged desktop execution. */
@@ -139,21 +150,27 @@ export function teamReply(
     }
   }
   const stage = run?.handoff?.completedStages;
-  const title = stage && preview && run && outcome.status === "aborted"
+  if (outcome.checkedFiles)
+    return local(
+      language,
+      "Selected files passed project checks. Review and apply them in Tasks",
+      "所选文件已通过项目检查，可在任务栏审查并应用",
+      "所選檔案已通過專案檢查，可在任務欄審查並套用",
+    );
+  const title = stage && (preview || run?.handoff?.preview) && outcome.status === "aborted"
     ? local(
       language,
-      "Candidate ready before final review",
-      "候选改动可预览，等待最终审查",
-      "候選變更可預覽，等待最終審查",
+      "Candidate ready before final review · Open Tasks to review the changes",
+      "改动已保存在独立副本中，请在任务栏查看并选择文件",
+      "變更已儲存在獨立副本中，請在任務欄檢視並選擇檔案",
     )
-      + "\n\n"
-      + local(
-        language,
-        "Review in the project terminal",
-        "在项目终端查看差异和导出补丁",
-        "在專案終端查看差異和匯出修補檔",
-      )
-      + "\n\n`cobun runs preview " + run.id + "`"
+    : stage && run?.handoff?.preview && outcome.status === "failed"
+    ? local(
+      language,
+      "Checks failed · Review the selection in Tasks",
+      "验证未通过，请在任务栏检查所选文件",
+      "驗證未通過，請在任務欄檢查所選檔案",
+    )
     : stage
     ? local(
       language,
@@ -190,7 +207,7 @@ export function teamReply(
     && local(language, "Integration checks passed.", "集成验收通过。", "整合驗收通過。"),
     changes,
     reason && redactSecrets(reason).slice(0, 1000),
-    outcome.agentRunId
+    !run && outcome.agentRunId
     && local(language, "Team cost", "团队费用", "團隊費用") + " " + amount + " · "
       + redactSecrets(outcome.agentRunId).slice(0, 128),
   ].filter(Boolean).join("\n\n");

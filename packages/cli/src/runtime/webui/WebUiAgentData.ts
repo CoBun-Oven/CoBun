@@ -41,6 +41,7 @@ export function summarizeWebUiAgentRuns(
           })
           : undefined,
         completedStages,
+        preview: ownsSession && isRecord(candidate.handoff) && candidate.handoff.preview === true,
         recoveryVersion,
         reviewPending: candidate.reviewPending === true && candidate.status === "failed",
         pendingCostUsd,

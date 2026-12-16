@@ -86,7 +86,7 @@ export async function prepareParallelWorkspace(
         }
       }
     }
-    continuation?.consume();
+    if (!continuation?.options.selection) continuation?.consume();
     cleanup = false;
     options.report(
       "  ✔ Integrated " + plan.tasks.length + " writer deltas into one review worktree.",

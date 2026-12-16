@@ -370,6 +370,14 @@ export const AgentActionSchema = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
+export const workbenchPathSchema = z.string().min(1).max(1024).refine(path =>
+  path === path.trim() && !/[\\:\x00-\x1f\x7f]/.test(path)
+  && path.split("/").every(part =>
+    part && !part.startsWith(".")
+    && !/^(?:node_modules|credentials?|secrets?|id_(?:rsa|ed25519|ecdsa)|private[-_]?key)(?:\.|$)|\.(?:key|pem|p12|pfx|keystore|jks|kdbx|mobileprovision)$/i
+      .test(part)
+  )
+);
 const recoveryVersion = z.string().regex(/^[0-9a-f]{64}$/);
 const taskSession = z.string().min(1).max(1000);
 export const TaskActionSchema = z.discriminatedUnion("action", [
@@ -389,9 +397,15 @@ export const TaskActionSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("resume-run"),
     revision: recoveryVersion.optional(),
+    selection: z.strictObject({
+      files: z.array(workbenchPathSchema).min(1).max(80).refine(files =>
+        new Set(files).size === files.length
+      ),
+      apply: z.boolean(),
+    }).optional(),
     sessionId: taskSession,
     turnId: WebTurnIdSchema,
     runId: WebAgentRunIdSchema,
-  }),
+  }).refine(request => !request.selection || !!request.revision),
 ]);
 export const CompletionQuerySchema = z.string().trim().max(200);

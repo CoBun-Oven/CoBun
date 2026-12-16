@@ -17,6 +17,11 @@ describe("desktop browser preview", () => {
       }
     }
   });
+  it("keeps the composer usable beside task review and restores a preferred split", () => {
+    expect(geometry.dock(820, 44, 360, 480).narrow).toBe(true);
+    expect(geometry.dock(960, 70, 360, 480).percent).toBe(50);
+    expect(geometry.dock(1280, 48, 360, 480).percent).toBe(48);
+  });
   it("uses a focused preview when the workbench cannot fit two useful panes", () => {
     for (const width of [760, 1080]) {
       expect(geometry.dock(width, 54)).toEqual({

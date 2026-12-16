@@ -174,6 +174,22 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     render(elements.memoryReview, memoryItems, language !== 'en' ? chinese('暂无显式项目记忆。', '尚無明確的專案記憶。') : 'No explicit project memory.', 'memory');
   }
 
+  function renderDiff(text) {
+    const diff = document.createElement('pre');
+    diff.className = 'change-diff';
+    let added = 0, removed = 0;
+    for (const line of text.split('\n')) {
+      const row = document.createElement('span');
+      row.className = 'change-diff-line';
+      if (line.startsWith('+') && !line.startsWith('+++')) { row.classList.add('is-added'); added++; }
+      else if (line.startsWith('-') && !line.startsWith('---')) { row.classList.add('is-deleted'); removed++; }
+      else if (line.startsWith('@@')) row.classList.add('is-hunk');
+      row.textContent = line || ' ';
+      diff.append(row);
+    }
+    return { diff, added, removed };
+  }
+
   function renderChangeReview(review) {
     state.changeReview = review;
     const signature = JSON.stringify([state.status?.session?.activeId, state.changeQuery, review.fileChanges, review.checkpoints, review.verification]);
@@ -219,18 +235,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         const summary = document.createElement('summary');
         const path = document.createElement('strong');
         path.textContent = change.path;
-        const diff = document.createElement('pre');
-        diff.className = 'change-diff';
-        let added = 0, removed = 0;
-        for (const line of String(change.diff || '').split('\n')) {
-          const row = document.createElement('span');
-          row.className = 'change-diff-line';
-          if (line.startsWith('+') && !line.startsWith('+++')) { row.classList.add('is-added'); added++; }
-          else if (line.startsWith('-') && !line.startsWith('---')) { row.classList.add('is-deleted'); removed++; }
-          else if (line.startsWith('@@')) row.classList.add('is-hunk');
-          row.textContent = line || ' ';
-          diff.append(row);
-        }
+        const { diff, added, removed } = renderDiff(String(change.diff || ''));
         const meta = document.createElement('span');
         meta.className = 'change-summary-meta';
         if (added || removed) {

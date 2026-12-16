@@ -172,6 +172,8 @@ export class Orchestrator {
     gate.initialize(continuation.options.mission);
     continuation.checkPolicy();
     if (!restored) this.agentRunTracker.initialize(undefined, options.source, options.mission);
+    const checkedFiles = await continuation.checkSelection(gate);
+    if (checkedFiles) return { ...this.abortedOutcome(0, "Selection verified"), checkedFiles };
     const planner = restored
       ? {
         plan: "",
@@ -190,7 +192,9 @@ export class Orchestrator {
     const savedPlan = plan ? JSON.stringify(plan, null, 2) : planText;
     if (this.agentRunTracker.savePlan(savedPlan, plan?.tasks))
       this.interaction.showText("  ✔ Plan saved to .cobun/task.md");
-    const assignments = plan?.tasks.map(task => task.scopes);
+    const assignments = options.selection
+      ? [options.selection.files]
+      : plan?.tasks.map(task => task.scopes);
 
     if (this.aborted) return this.abortedOutcome(0, "Orchestration was interrupted.");
     const setup = await prepareTeamWorkspace(
@@ -221,7 +225,7 @@ export class Orchestrator {
     let teamDelivery: AgentLoopRunOutcome["teamDelivery"];
 
     let feedback = "";
-    const maxAttempts = resolveAgentTeam(this.config).maxAttempts;
+    const maxAttempts = options.selection ? 1 : resolveAgentTeam(this.config).maxAttempts;
     try {
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         if (this.aborted) break;
@@ -258,6 +262,7 @@ export class Orchestrator {
           this.interaction.showText("  ● Repairing the combined result before review.");
           continue;
         }
+        if (options.selection) continuation.consume();
         const review = await this.runReviewer(agentCwd, attempt, maxAttempts, changed);
         if (review.outcome.status !== "completed") {
           return review.outcome;
@@ -279,9 +284,7 @@ export class Orchestrator {
             "  ● Review approved. Merging verified changes into the main workspace...",
           );
           if (this.aborted) break;
-          continuation.checkPolicy();
-          this.agentRunTracker.assertOwner();
-          const mergeResult = worktrees.mergeAndCleanup(worktree);
+          const mergeResult = await continuation.merge(worktree);
           if (!mergeResult.success) {
             mergeFailed = true;
             mergeFailureMessage = mergeResult.error
@@ -295,6 +298,11 @@ export class Orchestrator {
             break;
           }
           worktree = undefined;
+          try {
+            continuation.releaseOriginal();
+          } catch {
+            this.interaction.showText("  ⚠ Original review copy retained.");
+          }
         }
 
         const digest = await candidate.deliveryDigest?.();

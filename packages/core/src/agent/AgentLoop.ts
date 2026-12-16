@@ -99,6 +99,8 @@ import { eventBus } from "../events/EventBus.js";
 import picocolors from "picocolors";
 import path from "path";
 import { randomUUID } from "crypto";
+import { lstatSync } from "node:fs";
+import { readBoundedRegularFileBuffer, resolveSafePath } from "@cobun-oven/shared";
 import {
   runCleanupSteps,
   TaskInstructionIdSchema,
@@ -2093,6 +2095,46 @@ export class AgentLoop {
       this.provider.id,
       this.config.models.default,
     );
+  }
+
+  /** Use the session's guarded patch journal for a single, reviewed team delivery. */
+  public async prepareTeamPatch(candidate: string, files: readonly string[]) {
+    this.stepRunner.assertIdle();
+    const owner = this.checkpointManager;
+    const group = randomUUID();
+    const snapshot = (root: string, file: string) => {
+      const path = resolveSafePath(root, file);
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (!stat) return null;
+      if (!stat.isFile()) throw Error("Only regular files can be checkpointed.");
+      const bytes = readBoundedRegularFileBuffer(path, 16 * 1024 * 1024);
+      if (!bytes) throw Error("File disappeared before delivery.");
+      return {
+        text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+        mode: stat.mode & 0o777,
+      };
+    };
+    const journal: { confirm(): void; discard(): void }[] = [];
+    const discard = () => journal.forEach(entry => entry.discard());
+    try {
+      for (const file of files)
+        journal.push(
+          await owner.preparePatchFile(
+            "team_" + group,
+            group,
+            file,
+            snapshot(this.cwd, file),
+            snapshot(candidate, file),
+          ),
+        );
+      if (owner !== this.checkpointManager) throw Error("The active session changed.");
+      this.sessionReviewCache = undefined;
+      for (const entry of journal) entry.confirm();
+      return discard;
+    } catch (error) {
+      discard();
+      throw error;
+    }
   }
 
   public async rollbackLastCheckpoint(previousIds?: ReadonlySet<string>): Promise<boolean> {

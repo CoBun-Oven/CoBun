@@ -29,6 +29,12 @@ interface MissionControlState {
 }
 
 interface MissionControlRuntime {
+  candidate: (request: { action: "candidate"; runId: string; revision: string }) => Promise<{
+    changes: Array<{ file: string; patch: string | null }>;
+    checkedFiles?: string[];
+  }>;
+  diff: (text: string) => { diff: HTMLElement };
+  submit: (button: HTMLButtonElement) => void;
   inspect: (
     request: { taskId: string; sessionId: string; action: "inspect" | "stop" },
   ) => Promise<
@@ -107,11 +113,120 @@ function createMissionControl(runtime: MissionControlRuntime) {
     }
   }
 
+  let openedRun = "";
+  let inspecting = "";
+  let draft: string[] | undefined;
+  function candidateReview(run?: WebUiMissionControlSnapshot["agentRuns"][number]) {
+    const box = document.getElementById("candidateReview");
+    if (!box) return;
+    const revision = run?.recoveryVersion;
+    const key = run && revision ? run.id + ":" + revision : "";
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.hidden = !key;
+    box.replaceChildren();
+    const toggle = document.getElementById("tasksButton");
+    if (!run || !revision) {
+      toggle?.removeAttribute("aria-description");
+      return;
+    }
+    const runId = run.id;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "agent-resume";
+    button.textContent = language === "en" ? "Review changes" : chinese("查看改动", "查看改動");
+    toggle?.setAttribute("aria-description", button.textContent);
+    box.append(button);
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const { changes, checkedFiles } = await runtime.candidate({
+          action: "candidate",
+          runId,
+          revision,
+        });
+        if (button.parentNode !== box) return;
+        const selected = checkedFiles ?? (openedRun === runId ? draft : undefined);
+        openedRun = runId;
+        const choices: HTMLInputElement[] = [];
+        if (!run?.current) {
+          const context = document.createElement("small");
+          context.textContent = run?.task ?? "";
+          box.prepend(context);
+        }
+        for (const { file, patch } of changes) {
+          const row = document.createElement("div");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = file;
+          input.setAttribute("aria-label", file);
+          input.disabled = !patch;
+          input.checked = !!patch && (!selected || selected.includes(file));
+          choices.push(input);
+          const details = document.createElement("details");
+          const summary = document.createElement("summary");
+          summary.textContent = file;
+          details.append(summary);
+          details.ontoggle = () => {
+            if (!details.open || details.childElementCount > 1) return;
+            const text = patch?.replace(/^diff --git .*\n/, "").replace(
+              /^index [a-f0-9]+\.\.[a-f0-9]+.*$/m,
+              "",
+            ).trimStart()
+              || (language === "en" ? "Preview unavailable" : chinese("无法预览", "無法預覽"));
+            if (text.length <= 64000 && text.split("\n", 501).length <= 500)
+              details.append(runtime.diff(text).diff);
+            else {
+              const pre = document.createElement("pre");
+              pre.textContent = text;
+              details.append(pre);
+            }
+          };
+          row.append(input, details);
+          box.append(row);
+        }
+        function update() {
+          const files = choices.filter(input => input.checked).map(input => input.value);
+          draft = files;
+          const apply = !!files.length && JSON.stringify(files) === JSON.stringify(checkedFiles);
+          button.disabled = !files.length;
+          button.textContent = (apply
+            ? language === "en" ? "Review and apply" : chinese("审查并应用", "審查並套用")
+            : language === "en"
+            ? "Check selection"
+            : chinese("验证所选文件", "驗證所選檔案")) + " · " + files.length;
+          Object.assign(button.dataset, {
+            taskAction: "resume-run",
+            taskLabel: button.textContent,
+            runId,
+            revision,
+            selection: JSON.stringify(files),
+            apply: String(apply),
+          });
+        }
+        for (const input of choices) input.onchange = update;
+        update();
+        button.onclick = () => runtime.submit(button);
+      } catch {
+        button.disabled = false;
+        button.textContent = language === "en"
+          ? "Retry loading changes"
+          : chinese("重新读取改动", "重新讀取改動");
+      }
+    };
+    if (openedRun === runId) button.click();
+  }
+
   function renderTaskOverview(data: WebUiMissionControlSnapshot): void {
     const session = data.session;
     const plan = data.plan;
     const runs = data.agentRuns.filter(run => run.current !== false);
-    const team = runs.find(run => run.current);
+    const current = runs.find(run => run.current);
+    const reviews = data.agentRuns.filter(run =>
+      run.preview && run.canResumeStage && run.recoveryVersion
+    );
+    const team = reviews.find(run => run.id === inspecting) ?? current ?? reviews[0];
+    if (!reviews.some(run => run.id === inspecting)) inspecting = "";
     const pausedProject = !team
       && data.agentRuns.some(run => run.projectOnly && run.completedStages);
     const agents = runs.flatMap((run) => run.agents);
@@ -148,12 +263,22 @@ function createMissionControl(runtime: MissionControlRuntime) {
     const pending = missing > 0 || (plan.purpose === "execution" && plan.completed < plan.count);
     const outcome = data.task.outcome;
     const paused = outcome === "paused" || outcome === "interrupted" || (!outcome && pausedProject);
+    const preview = !workActive && team?.preview && team.canResumeStage && !!team.recoveryVersion;
+    candidateReview(preview ? team : undefined);
     const statusLabel = data.task.status === "waiting_approval"
       ? copy.waitingApproval
       : data.task.status === "cancelling"
       ? copy.cancelling
       : workActive
       ? copy.running
+      : preview
+      ? team.status === "failed"
+        ? language === "en" ? "Check failed" : chinese("验证未通过", "驗證未通過")
+        : language === "en"
+        ? "Awaiting review"
+        : chinese("待验收", "待驗收")
+      : outcome === "interrupted"
+      ? language === "en" ? "Interrupted" : chinese("已中断", "已中斷")
       : outcome === "review_pending"
       ? reviewPending
       : outcome === "failed"
@@ -257,6 +382,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
       ],
     ];
     for (const [label, value, detail] of rows) {
+      if (preview) break;
       if (value === "0 / 0" || (label === copy.cost && !team && !session.cost)) continue;
       const item = document.createElement("div");
       const term = document.createElement("dt");
@@ -309,7 +435,11 @@ function createMissionControl(runtime: MissionControlRuntime) {
     const meta = document.createElement("div");
     meta.className = "agent-meta";
     const stage = run.completedStages;
-    const stateLabel = run.reviewPending ? reviewPending : stage && run.status !== "running"
+    const stateLabel = run.preview
+      ? (language === "en" ? "Saved stage " : chinese("已保存阶段 ", "已儲存階段 ")) + stage
+      : run.reviewPending
+      ? reviewPending
+      : stage && run.status !== "running"
       ? (language === "en" ? "Paused after stage " : chinese("暂停于阶段 ", "暫停於階段 ")) + stage
       : run.status;
     meta.textContent = stateLabel + " · " + teamCost(run);
@@ -319,7 +449,21 @@ function createMissionControl(runtime: MissionControlRuntime) {
       summary.textContent = run.task;
       card.append(summary);
     }
-    if (run.canResumeStage) {
+    const panel = document.getElementById("candidateReview");
+    if (run.canResumeStage && run.preview && panel) {
+      if (run.recoveryVersion && panel.dataset.key !== run.id + ":" + run.recoveryVersion) {
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "agent-resume";
+        open.textContent = language === "en" ? "Review changes" : chinese("查看改动", "查看改動");
+        open.onclick = () => {
+          inspecting = run.id;
+          candidateReview(run);
+          panel.querySelector("button")?.focus();
+        };
+        card.append(open);
+      }
+    } else if (run.canResumeStage) {
       const actions = document.createElement("div");
       actions.className = "agent-actions";
       const resume = document.createElement("button");
@@ -558,4 +702,4 @@ function createMissionControl(runtime: MissionControlRuntime) {
 /** Mission Control task summary and durable child-agent controls. */
 export const WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT =
   `  const { renderTaskOverview, renderAgentRuns, backgroundControls } = `
-  + `(${createMissionControl.toString()})({ copy, elements, state, language, chinese, inspect: json => api("backgroundTask",{json}), refresh: () => loadStatus() });\n\n`;
+  + `(${createMissionControl.toString()})({ copy, elements, state, language, chinese, diff: text => renderDiff(text), candidate: json => api("workbench",{json}), submit: button => startTaskAction(button), inspect: json => api("backgroundTask",{json}), refresh: () => loadStatus() });\n\n`;

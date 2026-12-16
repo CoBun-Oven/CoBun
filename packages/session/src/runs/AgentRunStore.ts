@@ -58,6 +58,7 @@ const ManagedWorkspace = z.strictObject({
 
 /** Durable boundary between completed writer stages and undispatched work. */
 const HandoffSchema = z.strictObject({
+  preview: z.literal(true).optional(),
   completedStages: z.number().int().min(1).max(4),
   plan: z.string().min(1).max(320_000),
   workspace: ManagedWorkspace,
@@ -124,6 +125,7 @@ export const AgentRunSchema = z.object({
   }).optional(),
   mission: MissionName.optional(),
   handoff: HandoffSchema.optional(),
+  checkedFiles: z.array(z.string().min(1).max(1024)).min(1).max(80).optional(),
   reviewPending: z.literal(true).optional(),
   source: z.strictObject({
     sessionId: SessionIdSchema,
@@ -403,7 +405,11 @@ export class AgentRunStore {
   public finishRun(
     runId: string,
     status: Exclude<AgentRunStatus, "running">,
-    options?: { reviewPending?: boolean; delivery?: AgentRun["delivery"] },
+    options?: {
+      reviewPending?: boolean;
+      checkedFiles?: readonly string[];
+      delivery?: AgentRun["delivery"];
+    },
   ): AgentRun {
     return this.withRunLock(runId, () => {
       const run = this.requireRun(runId);
@@ -433,6 +439,9 @@ export class AgentRunStore {
         ...run,
         status,
         agents,
+        checkedFiles: status === "aborted" && run.handoff?.preview
+          ? options?.checkedFiles
+          : undefined,
         ...(options?.delivery && status === "completed" && run.mission
           ? { delivery: options.delivery }
           : {}),
@@ -525,6 +534,7 @@ export class AgentRunStore {
       this.write({
         ...run,
         handoff,
+        checkedFiles: undefined,
         owner: this.createOwnerLease(),
         updatedAt: this.now().toISOString(),
       });
