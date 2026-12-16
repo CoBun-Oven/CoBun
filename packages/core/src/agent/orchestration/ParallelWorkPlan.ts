@@ -6,7 +6,7 @@ export const writerPlanPrompt = `You are the CoBun Planner Agent.
 Analyze the codebase and produce a bounded implementation plan. Do not modify files.
 Return ONLY one JSON object with this shape:
 {"summary":"shared architecture and acceptance criteria","tasks":[{"id":"short-id","task":"self-contained writer assignment","scopes":["workspace-relative/path"]}]}
-Use 2-4 tasks only for disjoint write scopes. Independent tasks share a baseline. If a writer needs another writer's verified output, add "dependsOn":["upstream-id"] to the consuming task. Use acyclic dependencies only. Keep inseparable changes in one "workspace" task. Never invent absolute paths or parent traversal.`;
+Use unique lowercase ASCII IDs of 1-64 letters, digits, hyphens or underscores, starting with a letter or digit. List only writable paths in scopes. Reading another task’s output does not require owning it. Use 2-4 tasks only for disjoint write scopes. Independent tasks share a baseline. If a writer needs another writer's verified output, add "dependsOn":["upstream-id"] to the consuming task. Use acyclic dependencies only. Keep inseparable changes in one "workspace" task. Never invent absolute paths or parent traversal.`;
 
 // Unknown fields can carry dependencies. Never silently strip them and run concurrently.
 const writerId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);

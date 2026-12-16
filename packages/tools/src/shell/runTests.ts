@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
@@ -32,6 +33,24 @@ export type TerminalSuccessKind = "cumcm-finalizer";
 
 const COBUN_TERMINAL_SUCCESS_MARKER = "[COBUN_TERMINAL_SUCCESS]";
 
+// Count only the test runner, with optional project-local test files. Reject
+// CLI options that can short-circuit execution or redirect the report.
+function isNodeTest(command: string): boolean {
+  const [executable, flag, ...files] = command.trim().split(/\s+/);
+  return (executable === "node" || executable === "node.exe") && flag === "--test"
+    && files.every(file =>
+      /^[\w.][\w./-]*\.[cm]?[jt]s$/.test(file) && !file.split("/").includes("..")
+      && /(?:^|[./_-])(?:test|spec|tests)(?:[./_-])/.test(file)
+    );
+}
+
+// Node emits spec or TAP depending on the runtime. An empty discovery or
+// skipped-only suite exits successfully but cannot certify a change.
+function nodeTestsPassed(output: string): boolean {
+  const report = stripVTControlCharacters(output);
+  return /^(?:ℹ|#) pass [1-9]\d*\s*$/m.test(report);
+}
+
 /**
  * Classify only standalone, conventional verification commands. Arbitrary
  * successful shell commands remain useful output, but cannot satisfy CoBun's
@@ -53,6 +72,7 @@ export function classifyVerificationCommand(
     return undefined;
   }
 
+  if (isNodeTest(normalized)) return "test";
   const packageScript = normalized.match(
     /^(?:corepack )?(?:pnpm|npm|yarn|bun)(?: run)? (test|build|lint|typecheck|check|verify)(?::[\w.-]+)?(?:\s|$)/i,
   );
@@ -235,7 +255,8 @@ export class RunTestsTool implements
           stdoutChars: stdout.length,
           stderrChars: stderr.length,
           outputLimitExceeded,
-          verificationEvidence: verificationKind !== undefined,
+          verificationEvidence: verificationKind !== undefined
+            && (!isNodeTest(testCommand) || nodeTestsPassed(stdout)),
           ...(verificationKind ? { verificationKind } : {}),
           sandboxBackend: sandboxed.backend,
           sandboxDegraded: sandboxed.degraded,

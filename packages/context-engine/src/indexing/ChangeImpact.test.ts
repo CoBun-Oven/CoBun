@@ -72,3 +72,22 @@ it("keeps a production caller even when several tests import a common helper", (
   equal(result.match(/test: /g)?.length, 3);
   ok(result.includes("invoice.ts"));
 });
+
+it("distinguishes convention-based test hints from imports and respects visibility", () => {
+  const impact = fixture({
+    "packages/a/src/cart.ts": [],
+    "packages/b/tests/cart.ts": [],
+    "packages/a/tests/cart.spec.ts": [],
+    "packages/a/src/cart.test.ts": ["./cart"],
+    "packages/a/src/cart.test.py": [],
+  });
+  const answer = impact("packages/a/src/cart.ts", [], file => !file.includes("hidden"));
+  ok(answer.includes('test: "packages/a/src/cart.ts" <- "packages/a/src/cart.test.ts"'));
+  ok(
+    answer.includes(
+      'test candidate (name only): "packages/a/src/cart.ts" ~ "packages/a/tests/cart.spec.ts"',
+    ),
+  );
+  ok(!answer.includes("packages/b/") && !answer.includes(".py"));
+  ok(!impact("packages/a/src/cart.ts", [], file => !file.includes("spec")).includes("candidate"));
+});

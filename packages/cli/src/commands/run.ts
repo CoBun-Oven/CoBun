@@ -75,6 +75,7 @@ export interface RunAgentOptions {
   worktree?: boolean | string;
   /** Optional callback receiving redacted final assistant text. */
   onResultText?: (text: string) => void;
+  mission?: string;
   resumeRunId?: string;
   pauseAfterStage?: number;
   resumeSessionId?: string;
@@ -138,7 +139,10 @@ export async function runAgent(
   multi?: boolean,
   options?: RunAgentOptions,
 ): Promise<AgentLoopRunOutcome | undefined> {
-  if (options?.resumeRunId !== undefined || options?.pauseAfterStage !== undefined) {
+  if (
+    options?.mission !== undefined || options?.resumeRunId !== undefined
+    || options?.pauseAfterStage !== undefined
+  ) {
     if (
       !multi || !task?.trim() || options.worktree || options.resumeSessionId
       || options.continueLastSession
@@ -494,6 +498,7 @@ export async function runAgent(
         },
       );
       finalOutcome = await orchestrator.run({
+        mission: options?.mission,
         resumeRunId: options?.resumeRunId,
         pauseAfterStage: options?.pauseAfterStage,
       });

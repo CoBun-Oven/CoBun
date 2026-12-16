@@ -1,3 +1,4 @@
+import { ProjectMemoryStore } from "../../memory/ProjectMemoryStore.js";
 import { SessionUsageLedger, type SharedUsageBudget } from "../SessionUsageLedger.js";
 import { WorktreeManager } from "@cobun-oven/sandbox";
 import { dataPath, redactSecrets, replacePrivateFileAtomically } from "@cobun-oven/shared";
@@ -57,7 +58,7 @@ export class AgentRunTracker {
     this.store.renewLease(this.run.id);
   }
 
-  public initialize(resume?: AgentRun, source?: AgentRun["source"]): void {
+  public initialize(resume?: AgentRun, source?: AgentRun["source"], mission?: string): void {
     try {
       const store = new AgentRunStore(this.cwd);
       store.initialize();
@@ -65,6 +66,7 @@ export class AgentRunTracker {
       this.run = resume ? store.claimHandoff(resume) : store.createRun({
         task: this.task,
         source,
+        mission,
         budgetUsd: this.budgetUsd,
       });
       if (resume) this.ledger.restore(this.run.usage);
@@ -79,7 +81,7 @@ export class AgentRunTracker {
         },
       });
     } catch (error: unknown) {
-      if (resume || source) throw error;
+      if (resume || source || mission !== undefined) throw error;
       this.warn(`Agent run state will be memory-only: ${errorMessage(error)}`);
     }
   }
@@ -118,7 +120,7 @@ export class AgentRunTracker {
   /** Keep the last plan inspectable without retaining credentials. */
   public savePlan(plan: string, tasks?: readonly { id: string; task: string }[]): boolean {
     try {
-      if (this.run?.source && tasks && !this.run.assignments)
+      if ((this.run?.source || this.run?.mission) && tasks && !this.run.assignments)
         this.store?.recordAssignments(
           this.run.id,
           tasks.map(({ id, task }) => ({ id, text: task })),
@@ -198,6 +200,16 @@ export class AgentRunTracker {
     }
   }
 
+  /** Ignore unavailable optional history without lowering the configured review floor. */
+  public requiresRegressionReview(changed?: string[]): boolean {
+    if (!changed?.length || !this.run?.mission) return false;
+    try {
+      return new ProjectMemoryStore(this.cwd).needsRegressionReview(changed);
+    } catch {
+      return false;
+    }
+  }
+
   public finish(outcome: AgentLoopRunOutcome): string | undefined {
     if (!this.store || !this.run) return;
     const status = outcome.status === "completed"
@@ -206,7 +218,29 @@ export class AgentRunTracker {
       ? "aborted"
       : "failed";
     try {
-      this.run = this.store.finishRun(this.run.id, status);
+      const delivery = outcome.teamDelivery;
+      const evidence = delivery?.integrationChecks && delivery.digest && delivery.files?.length
+        ? {
+          digest: delivery.digest,
+          attempts: outcome.attempts,
+          changedFiles: delivery.files.length,
+        }
+        : undefined;
+      this.run = this.store.finishRun(
+        this.run.id,
+        status,
+        evidence ? { delivery: evidence } : undefined,
+      );
+      if (
+        this.run.mission && status === "completed" && delivery?.integrationChecks
+        && delivery.files?.length
+      ) {
+        try {
+          new ProjectMemoryStore(this.cwd).recordVerification(delivery.files, outcome.attempts > 1);
+        } catch {
+          this.warn("Could not save local verification history.");
+        }
+      }
       return this.run.id;
     } catch (error) {
       this.warn("Agent run final state could not be saved: " + errorMessage(error));

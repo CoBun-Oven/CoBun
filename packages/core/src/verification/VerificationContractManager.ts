@@ -93,6 +93,12 @@ export class VerificationContractManager {
     }
   }
 
+  /** File-only constraints cannot independently validate a mission's behavior. */
+  public hasVerificationSuite(): boolean {
+    return !this.loadError && !!this.contract
+      && Object.values(this.contract.suites).some(command => !!command.trim());
+  }
+
   public hasContract(): boolean {
     const contract = this.contract;
     return this.loadError !== undefined || Boolean(

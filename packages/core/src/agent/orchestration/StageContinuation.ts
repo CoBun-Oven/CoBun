@@ -7,6 +7,7 @@ import {
 } from "@cobun-oven/session";
 import { readBoundedRegularFile, resolveSafePath } from "@cobun-oven/shared";
 import type { WorktreeManager, WorktreeSession } from "@cobun-oven/sandbox";
+import { ProjectMemoryStore } from "../../memory/ProjectMemoryStore.js";
 import { VerificationWorkspace } from "../../verification/VerificationWorkspace.js";
 import { dependencyStages } from "./AgentTaskGraph.js";
 import { agentOwnershipScopeContains } from "./AgentOwnership.js";
@@ -14,6 +15,7 @@ import { ParallelWorkPlanSchema, type ParallelWorkPlan } from "./ParallelWorkPla
 import type { AgentRunTracker } from "./AgentRunTracker.js";
 
 export interface StageOptions {
+  mission?: string;
   source?: AgentRun["source"];
   sessionGoal?: string;
   resumeRunId?: string;
@@ -37,8 +39,34 @@ export class StageContinuation {
     private readonly worktrees: WorktreeManager,
     private readonly signal: AbortSignal,
     private readonly identity: unknown,
-    readonly options: StageOptions,
+    public options: StageOptions,
   ) {}
+
+  /** Resolve a name to exactly one durable run. An unfinished action is never replayed. */
+  static resolve(root: string, options: StageOptions): StageOptions {
+    if (options.resumeRunId !== undefined && !/^run_[a-z0-9-]+$/.test(options.resumeRunId))
+      throw Error("Invalid staged run id.");
+    if (
+      options.pauseAfterStage !== undefined && (!Number.isInteger(options.pauseAfterStage)
+        || options.pauseAfterStage < 1 || options.pauseAfterStage > 4)
+    )
+      throw Error("Choose a stage from 1 to 4.");
+    if (options.mission === undefined) return options;
+    if (options.resumeRunId || options.resumeRevision)
+      throw Error("Use either a mission name or a run ID.");
+    const id = AgentRunStore.missionId(options.mission, options.source?.sessionId);
+    const store = new AgentRunStore(root);
+    store.initialize();
+    store.recoverInterruptedRuns(id);
+    const run = store.getRun(id);
+    if (!run) return options;
+    if (run.status === "running" || !run.handoff)
+      throw Error(
+        "Mission " + run.status + " (" + id
+          + "). No safe stage to resume. Inspect the run before starting new work.",
+      );
+    return { ...options, resumeRunId: id, resumeRevision: agentRunRevision(run) };
+  }
 
   private async fingerprint(): Promise<string> {
     const state = await new VerificationWorkspace().capture(this.root, [], this.signal);
@@ -51,6 +79,17 @@ export class StageContinuation {
       resolveSafePath(this.root, ".cobun/verification.json"),
       1024 * 1024,
     );
+    if (this.options.mission) {
+      const memory = new ProjectMemoryStore(this.root).read();
+      return hash([
+        this.identity,
+        rules,
+        this.options.source?.sessionId,
+        this.options.sessionGoal,
+        this.options.mission.normalize("NFC"),
+        memory.enabled ? memory.entries : null,
+      ]);
+    }
     return this.options.source
       ? hash([this.identity, rules, this.options.source.sessionId, this.options.sessionGoal])
       : hash([this.identity, rules]);
@@ -78,6 +117,15 @@ export class StageContinuation {
     ]);
   }
 
+  /** A changing project decision invalidates pending acceptance even in one process. */
+  checkPolicy(): void {
+    if (!this.options.mission) return;
+    const current = this.policyDigest();
+    if (this.policy && current !== this.policy)
+      throw Error("Mission policy or project memory changed during execution.");
+    this.policy = current;
+  }
+
   /** Bind the destination before any writer starts. */
   async start(stages: number): Promise<void> {
     const pause = this.options.pauseAfterStage;
@@ -85,9 +133,21 @@ export class StageContinuation {
       pause !== undefined && (!Number.isInteger(pause) || pause <= this.completed || pause > stages)
     )
       throw Error("The pause point must be a remaining writer stage.");
-    if (this.source || (stages === 1 && !pause)) return;
-    this.policy = this.policyDigest();
+    if (this.source || (stages === 1 && !pause && !this.options.mission)) return;
+    this.checkPolicy();
+    this.policy ??= this.policyDigest();
     this.source = await this.fingerprint();
+  }
+
+  /** Check isolation before claiming a stage or starting paid work. */
+  async prepare(isolated: boolean) {
+    const { mission, resumeRunId, pauseAfterStage } = this.options;
+    if (
+      (isolated || mission || resumeRunId || pauseAfterStage !== undefined)
+      && !this.worktrees.isGitRepo()
+    )
+      throw Error("This task requires an isolated Git worktree.");
+    return resumeRunId ? this.resume(resumeRunId) : undefined;
   }
 
   async resume(id: string): Promise<ParallelWorkPlan> {
@@ -101,6 +161,8 @@ export class StageContinuation {
       throw Error("The saved stage changed. Refresh the task list.");
     if (this.options.source && snapshot.source?.sessionId !== this.options.source.sessionId)
       throw Error("This stage belongs to another session.");
+    if (snapshot.mission && !this.options.mission)
+      this.options = { ...this.options, mission: snapshot.mission };
     const plan = ParallelWorkPlanSchema.parse(JSON.parse(handoff.plan));
     const { stages } = dependencyStages(plan.tasks);
     this.completed = handoff.completedStages;
@@ -130,6 +192,7 @@ export class StageContinuation {
   /** Clear the durable resume point before dispatching potentially irreversible work. */
   consume(): void {
     this.signal.throwIfAborted();
+    this.checkPolicy();
     if (this.sealed) this.tracker.checkpoint();
     this.sealed = false;
   }

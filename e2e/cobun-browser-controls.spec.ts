@@ -739,3 +739,24 @@ test("filters and pages dense control lists before assigning one-use IDs", async
   expect(data.more.controls.map(c => c.label)).toEqual(["Item 63", "Item 64", "Item 65"]);
   expect(data.clicked).toBe("Item 63");
 });
+
+test("layout audit detects a mobile-only overflow and overlay without exporting page data", async ({ page }) => {
+  await page.setContent(`<style>body{margin:0}button{width:200px;height:40px}
+ @media(max-width:500px){button{width:580px}aside{position:fixed;inset:0;background:white}}</style>
+ <button>private</button><aside></aside><input type="password" value="secret">`);
+  await page.addScriptTag({ content: source });
+  for (const width of [1080, 768, 390, 1080]) {
+    await page.setViewportSize({ width, height: 720 });
+    const result = await page.evaluate(() =>
+      (window as unknown as { cobunLayout: () => Record<string, number> }).cobunLayout()
+    );
+    expect(result).toMatchObject({
+      width,
+      sampled: 1,
+      clipped: width === 390 ? 1 : 0,
+      covered: width === 390 ? 1 : 0,
+      overflowX: width === 390 ? 190 : 0,
+    });
+    expect(JSON.stringify(result)).not.toMatch(/private|secret/);
+  }
+});

@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { applyPermissionModePreset, DEFAULT_CONFIG } from "@cobun-oven/config";
 import { IntegrationReview } from "./IntegrationReview.js";
 
-function fixture(t: TestContext, contract: object, commands = true) {
+function fixture(t: TestContext, contract: object, commands = true, mission?: string) {
   const root = mkdtempSync(join(tmpdir(), "cobun-review-"));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   const cwd = join(root, "candidate");
@@ -27,10 +27,19 @@ function fixture(t: TestContext, contract: object, commands = true) {
     controller.signal,
     commands,
   );
-  gate.initialize();
+  gate.initialize(mission);
   writeFileSync(rules, "{}");
   return { cwd, gate, controller };
 }
+
+test("named missions require executable checks before dispatch", t => {
+  assert.throws(() => fixture(t, { requiredFiles: ["x"] }, true, "demo"), /trusted executable/);
+  assert.throws(
+    () => fixture(t, { suites: { test: "node check.mjs" } }, false, "demo"),
+    /trusted executable/,
+  );
+  assert.doesNotThrow(() => fixture(t, { suites: { test: "node check.mjs" } }, true, "demo"));
+});
 
 test("combined verification pins the caller's rules and sees files from earlier stages", async t => {
   const { cwd, gate } = fixture(t, {

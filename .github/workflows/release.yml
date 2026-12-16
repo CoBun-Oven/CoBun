@@ -180,7 +180,11 @@ jobs:
           test ! -e /Applications/CoBun.app
           test ! -e /usr/local/bin/cobun
           bash scripts/testing/install-mac-image.sh "$COBUN_TEST_DMG" /Applications
-          bash scripts/testing/mac-image-installer.sh /Applications/CoBun.app
+          node scripts/testing/upgrade-baseline.mjs
+          baseline=$(mktemp -d)
+          bash scripts/testing/install-mac-image.sh output/baseline.dmg "$baseline"
+          test "$("$baseline/CoBun.app/Contents/Resources/cobun" --version)" = 1.2.0
+          bash scripts/testing/mac-image-installer.sh /Applications/CoBun.app "$baseline/CoBun.app"
           bash scripts/testing/installed-mac.sh "$COBUN_TEST_VERSION"
           test ! -e /usr/local/bin/cobun
       - name: Exercise restart and workspace health check with a disposable signing key
@@ -375,6 +379,13 @@ jobs:
           node scripts/build-cobun-windows.mjs "output/cli-release/${archive}"
           node scripts/smoke-cobun-windows.mjs
           node scripts/smoke-windows-desktop.mjs
+      - name: Upgrade the published 1.2.0 desktop and check window placement
+        env:
+          COBUN_WINDOW_REVIEW: "1"
+        run: |
+          node scripts/testing/upgrade-baseline.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/smoke-windows-desktop.mjs output/baseline.exe 1.2.0
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cobun-windows-${{ matrix.arch }}

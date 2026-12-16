@@ -46,7 +46,7 @@ export interface WebUiLoopSnapshot {
   getGoal?: () => string | undefined;
   getProjectMemory?: () => {
     enabled: boolean;
-    entries: Array<{ id: string; text: string }>;
+    entries: Array<{ id: string; text: string; kind?: string; key?: string; expiresAt?: string }>;
   };
   getTaskOutcome?: () => WebUiMissionControlSnapshot["task"]["outcome"];
   getTaskDelivery?: () => { confirmed: string[]; outstanding: string[] } | undefined;

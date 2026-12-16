@@ -24,7 +24,7 @@ import { runLogin } from "./commands/login.js";
 import { runMcpLogin } from "./commands/mcp.js";
 import { runSkillsCommand, explainSkills } from "./commands/skills.js";
 import { runAgentsCommand } from "./commands/agents.js";
-import { runRunsCommand } from "./commands/runs.js";
+import { runRunsCommand, verifyRun } from "./commands/runs.js";
 import {
   runAcpCommand,
   runAcpRegistryCommand,
@@ -97,6 +97,7 @@ program
     "--yes",
     "enable unrestricted Full Access and approve every enabled tool action",
   )
+  .option("--mission <name>", "start or continue an isolated, verified task by name")
   .option("--multi", "run in multi-agent planning/coding/review mode")
   .option(
     "--pause-after-stage <n>",
@@ -152,21 +153,28 @@ program
         true,
       )
       : task;
-    const outcome = await runAgent(cwd, effectiveTask, overrides, !!options.multi, {
-      agentProfile: options.agentProfile,
-      resumeRunId: options.resumeRun,
-      pauseAfterStage: options.pauseAfterStage,
-      continueLastSession: !!options.continue,
-      resumeSessionId: typeof options.resume === "string" ? options.resume : undefined,
-      nonInteractive,
-      outputFormat,
-      outputLastMessagePath: options.outputLastMessage,
-      maxTurns: options.maxTurns,
-      allowedTools: parseToolList(options.allowedTools),
-      disallowedTools: parseToolList(options.disallowedTools),
-      extraRules: options.rules,
-      worktree: options.worktree,
-    });
+    const outcome = await runAgent(
+      cwd,
+      effectiveTask,
+      overrides,
+      !!options.multi || options.mission !== undefined,
+      {
+        mission: options.mission,
+        agentProfile: options.agentProfile,
+        resumeRunId: options.resumeRun,
+        pauseAfterStage: options.pauseAfterStage,
+        continueLastSession: !!options.continue,
+        resumeSessionId: typeof options.resume === "string" ? options.resume : undefined,
+        nonInteractive,
+        outputFormat,
+        outputLastMessagePath: options.outputLastMessage,
+        maxTurns: options.maxTurns,
+        allowedTools: parseToolList(options.allowedTools),
+        disallowedTools: parseToolList(options.disallowedTools),
+        extraRules: options.rules,
+        worktree: options.worktree,
+      },
+    );
     applyOutcomeExitCode(outcome);
   });
 
@@ -470,6 +478,13 @@ runsCommand
     process.exitCode = runRunsCommand("inspect", run, {
       json: !!options.json,
     });
+  });
+runsCommand
+  .command("verify <run>")
+  .description("compare current files with a reviewed mission by run ID or @name")
+  .option("--json", "print both workspace digests")
+  .action(async (run: string, options: { json?: boolean }) => {
+    process.exitCode = await verifyRun(run, options);
   });
 runsCommand
   .command("recover")

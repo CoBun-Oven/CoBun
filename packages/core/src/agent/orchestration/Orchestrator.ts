@@ -1,3 +1,4 @@
+import { planTeamWork } from "./TeamPlanner.js";
 import { IntegrationReview } from "./IntegrationReview.js";
 import { StageContinuation, type StageOptions } from "./StageContinuation.js";
 import { AgentChildRunner } from "./AgentChildRunner.js";
@@ -17,10 +18,8 @@ import type { WriterRepair } from "./WriterStage.js";
 import { AgentBatch } from "./AgentBatch.js";
 import { prepareTeamWorkspace } from "./TeamWorkspace.js";
 import {
-  writerPlanPrompt,
   coderAssignment,
   writerAssignment,
-  parseParallelWorkPlan,
   type ParallelWorkPlan,
   type ParallelWriterTask,
 } from "./ParallelWorkPlan.js";
@@ -126,14 +125,7 @@ export class Orchestrator {
     if (this.started) throw Error("An orchestration can only run once.");
     this.started = true;
     try {
-      if (options.resumeRunId !== undefined && !/^run_[a-z0-9-]+$/.test(options.resumeRunId))
-        throw Error("Invalid staged run id.");
-      if (
-        options.pauseAfterStage !== undefined && (!Number.isInteger(options.pauseAfterStage)
-          || options.pauseAfterStage < 1 || options.pauseAfterStage > 4)
-      )
-        throw Error("Choose a stage from 1 to 4.");
-      const result = await this.runOrchestration(options);
+      const result = await this.runOrchestration(StageContinuation.resolve(this.cwd, options));
       return this.finalizeOutcome(result);
     } catch (error) {
       return this.finalizeOutcome(
@@ -159,11 +151,6 @@ export class Orchestrator {
       task: this.task,
     });
     const worktrees = new WorktreeManager(this.cwd);
-    if (
-      (this.profile?.isolation === "worktree" || options.resumeRunId
-        || options.pauseAfterStage !== undefined) && !worktrees.isGitRepo()
-    )
-      throw Error("This task requires an isolated Git worktree.");
     const continuation = new StageContinuation(
       this.cwd,
       this.agentRunTracker,
@@ -172,10 +159,7 @@ export class Orchestrator {
       [this.task, this.provider.id, this.config, this.profile, this.invocation],
       options,
     );
-    const restored = options.resumeRunId
-      ? await continuation.resume(options.resumeRunId)
-      : undefined;
-    if (!restored) this.agentRunTracker.initialize(undefined, options.source);
+    const restored = await continuation.prepare(this.profile?.isolation === "worktree");
     this.interaction.showText("\n● Starting Multi-Agent Orchestration Flow...");
 
     const gate = new IntegrationReview(
@@ -185,14 +169,16 @@ export class Orchestrator {
       this.cancellation.signal,
       this.tools(["bash", "run_tests"]).length === 2,
     );
-    gate.initialize();
+    gate.initialize(continuation.options.mission);
+    continuation.checkPolicy();
+    if (!restored) this.agentRunTracker.initialize(undefined, options.source, options.mission);
     const planner = restored
       ? {
         plan: "",
         workPlan: restored,
         outcome: { status: "completed" as const, attempts: 0, sessionId: "multi-agent-session" },
       }
-      : await this.runPlanner();
+      : await this.runPlanner(continuation);
     if (planner.outcome.status !== "completed") {
       return planner.outcome;
     }
@@ -293,6 +279,7 @@ export class Orchestrator {
             "  ● Review approved. Merging verified changes into the main workspace...",
           );
           if (this.aborted) break;
+          continuation.checkPolicy();
           this.agentRunTracker.assertOwner();
           const mergeResult = worktrees.mergeAndCleanup(worktree);
           if (!mergeResult.success) {
@@ -312,7 +299,11 @@ export class Orchestrator {
 
         completed = true;
         completedAttempts = attempt;
-        teamDelivery = { files: changed, integrationChecks: candidate.integrationChecks };
+        teamDelivery = {
+          files: changed,
+          integrationChecks: candidate.integrationChecks,
+          ...(candidate.digest ? { digest: candidate.digest } : {}),
+        };
         this.interaction.showText(
           "\n✔ Review and merge gates passed. Multi-agent task completed successfully.",
         );
@@ -361,43 +352,34 @@ export class Orchestrator {
     );
   }
 
-  private async runPlanner(): Promise<{
-    plan: string;
-    workPlan?: ParallelWorkPlan;
-    outcome: AgentLoopRunOutcome;
-  }> {
-    this.interaction.showText(
-      "\n[Phase 1: Planning] Initializing Planner Agent...",
-    );
-    const { outcome, text } = await this.children.run({
-      role: "planner",
+  private runPlanner(continuation: StageContinuation) {
+    this.interaction.showText("\n[Phase 1: Planning] Initializing Planner Agent...");
+    return planTeamWork({
       cwd: this.cwd,
-      task: `Plan: ${this.task}`,
-      prompt: `Create a detailed implementation plan for: ${this.task}`,
+      task: this.task,
       model: this.invocation.modelOverride || this.profile?.model || this.config.models.planner,
-      budgetFraction: 0.15,
-      mode: "read",
-      scopes: ["workspace"],
       signal: this.cancellation.signal,
       options: {
         thinkingEffort: this.profile?.effort,
-        systemPromptOverride: writerPlanPrompt,
-        allowedTools: this.tools([
-          ...inspectionTools,
-          "detect_project",
-          "inspect_project",
-        ]),
+        allowedTools: this.tools([...inspectionTools, "detect_project", "inspect_project"]),
         disallowedTools: this.profile?.disallowedTools,
         forcedSkills: this.profile?.skills,
         memoryMode: this.profile?.memory,
         profileHooks: this.profile?.hooks,
       },
-    });
-    const plan = text ?? "";
-    const workPlan = outcome.status === "completed"
-      ? parseParallelWorkPlan(plan, "dispatch")
-      : undefined;
-    return { plan, workPlan, outcome };
+    }, {
+      mission: continuation.options.mission,
+      budgetLimit: this.config.budgetLimit,
+      canRetry: () =>
+        this.config.context.autoRepair && this.config.context.maxRepairAttempts > 0
+        && this.children.canRepair && !this.aborted,
+      spent: () => this.agentRunTracker.ledger.costUsd,
+      beforeRetry: () => {
+        continuation.checkPolicy();
+        this.agentRunTracker.assertOwner();
+        this.interaction.showText("  ⚠ Invalid mission plan. Replanning once before any writes.");
+      },
+    }, this.children);
   }
 
   private async runCoder(
@@ -505,7 +487,11 @@ Work only in your assigned isolated worktree and only inside the declared write 
     maxAttempts: number,
     changed?: string[],
   ): Promise<ReviewVerdict & { outcome: AgentLoopRunOutcome }> {
-    const team = resolveAgentTeam(this.config);
+    const team = resolveAgentTeam(
+      this.config,
+      changed,
+      this.agentRunTracker.requiresRegressionReview(changed),
+    );
     const reviewerNames = team.reviewers
       .map(({ perspective }) => perspective)
       .join(", ");

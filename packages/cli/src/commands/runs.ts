@@ -1,3 +1,4 @@
+import { VerificationWorkspace } from "@cobun-oven/core";
 import picocolors from "picocolors";
 import { AgentRunStore, type AgentRun } from "@cobun-oven/session";
 import { redactSecrets } from "@cobun-oven/shared";
@@ -6,6 +7,40 @@ export interface RunsCommandOptions {
   cwd?: string;
   json?: boolean;
   limit?: number;
+}
+
+function resolveRun(store: AgentRunStore, ref: string) {
+  return store.getRun(ref.startsWith("@") ? AgentRunStore.missionId(ref.slice(1)) : ref);
+}
+
+/** Compare Git-visible workspace content with the reviewed candidate without running any commands from the project. */
+export async function verifyRun(ref: string, options: RunsCommandOptions = {}): Promise<number> {
+  const cwd = options.cwd ?? process.cwd();
+  try {
+    const run = resolveRun(new AgentRunStore(cwd), ref);
+    if (!run?.delivery || run.status !== "completed")
+      return emitError("No completed mission receipt for this run.", options);
+    const current = await new VerificationWorkspace().capture(cwd, []);
+    if ("error" in current) return emitError(current.error, options);
+    const matches = current.digest === run.delivery.digest;
+    if (options.json)
+      console.log(
+        JSON.stringify({
+          id: run.id,
+          matches,
+          reviewed: run.delivery.digest,
+          current: current.digest,
+        }),
+      );
+    else console.log(
+        matches
+          ? picocolors.green("✔ Workspace matches the reviewed snapshot.")
+          : picocolors.yellow("⚠ Workspace differs from the reviewed snapshot."),
+      );
+    return matches ? 0 : 1;
+  } catch (error) {
+    return emitError(errorMessage(error), options);
+  }
 }
 
 type RunAction = "list" | "inspect" | "recover";
@@ -34,7 +69,7 @@ export function runRunsCommand(
 
     if (action === "inspect") {
       if (!runId) return emitError("runs inspect requires a run id.", options);
-      const run = store.getRun(runId);
+      const run = resolveRun(store, runId);
       if (!run) return emitError(`Agent run not found: ${runId}.`, options);
       emitInspection(run, options.json === true);
       return 0;
@@ -69,7 +104,7 @@ function emitRunList(runs: AgentRun[], json: boolean, limit: number): void {
           formatCost(summary.budgetUsd)
         }`,
     );
-    console.log(`  ${summary.task}`);
+    console.log(`  ${summary.mission ? "[" + summary.mission + "] " : ""}${summary.task}`);
     console.log(picocolors.gray(`  updated ${summary.updatedAt}`));
   }
 }
@@ -78,6 +113,8 @@ function emitInspection(run: AgentRun, json: boolean): void {
   const view = {
     schemaVersion: 1,
     id: run.id,
+    mission: run.mission && redactSecrets(run.mission),
+    delivery: run.delivery,
     status: run.status,
     task: redactSecrets(run.task),
     budgetUsd: run.budgetUsd,
@@ -118,6 +155,12 @@ function emitInspection(run: AgentRun, json: boolean): void {
   console.log(picocolors.bold(`\n${view.id}\n`));
   console.log(`  Status: ${statusColor(view.status)(view.status)}`);
   console.log(`  Task: ${view.task}`);
+  if (view.mission) console.log("  Mission: " + view.mission);
+  if (view.delivery)
+    console.log(
+      "  Reviewed workspace: " + view.delivery.digest + " · " + view.delivery.changedFiles
+        + " files · " + view.delivery.attempts + " attempts",
+    );
   console.log(
     `  Cost: ${formatCost(view.costUsd)} / ${formatCost(view.budgetUsd)}`,
   );
@@ -195,6 +238,7 @@ function toRunSummary(run: AgentRun) {
   );
   return {
     id: run.id,
+    mission: run.mission && redactSecrets(run.mission),
     status: run.status,
     task: redactSecrets(run.task),
     budgetUsd: run.budgetUsd,

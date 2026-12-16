@@ -5,8 +5,19 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { MessageBuilder } from "@cobun-oven/core";
 import { taskFromDataset, taskIdentity } from "../../workspace-protocol/TaskActions.js";
-import { teamObjective, teamReply } from "./WebUiTeam.js";
+import { parseMission, teamObjective, teamReply } from "./WebUiTeam.js";
 import { TaskActionSchema } from "./WebUiRequestSchemas.js";
+
+it("keeps mission controls distinct from goal text and rejects malformed pause flags", () => {
+  assert.deepEqual(parseMission("/mission 账本 --pause-after-stage 1 保留界面\n更新测试"), {
+    mission: "账本",
+    prompt: "保留界面\n更新测试",
+    pauseAfterStage: 1,
+  });
+  assert.equal(parseMission("tell me about /mission"), undefined);
+  assert.ok("error" in parseMission("/mission ../escape test")!);
+  assert.ok("error" in parseMission("/mission demo --pause-after-stage 5 task")!);
+});
 
 it("pins the child retry key to the observed revision and validates the request", () => {
   const revision = "a".repeat(64);

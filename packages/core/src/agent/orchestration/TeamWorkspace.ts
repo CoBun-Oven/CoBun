@@ -19,11 +19,14 @@ export async function prepareTeamWorkspace(
 ): Promise<
   { worktree?: WorktreeSession; parallelPrepared: boolean } | { outcome: AgentLoopRunOutcome }
 > {
-  const staged = !!continuation.integration || continuation.options.pauseAfterStage !== undefined;
-  const multiWriter = plan && plan.tasks.length > 1;
+  const staged = !!continuation.options.mission || !!continuation.integration
+    || continuation.options.pauseAfterStage !== undefined;
+  const multiWriter = plan && (plan.tasks.length > 1 || !!continuation.options.mission);
   const required = staged || multiWriter || profile?.isolation === "worktree";
   if (staged && !multiWriter)
-    throw Error("Stage control requires a multi-writer plan.");
+    throw Error(
+      "Stage control requires a multi-writer plan. A mission also accepts one structured assignment.",
+    );
   let worktree: WorktreeSession | undefined;
   let parallelPrepared = false;
   try {

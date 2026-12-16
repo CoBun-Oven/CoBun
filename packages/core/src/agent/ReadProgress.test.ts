@@ -50,17 +50,16 @@ describe("read evidence", () => {
     const pages = [...exchange("1", clipped), ...exchange("2", clipped)];
     expect(projectAgentHistory(pages)).toEqual(pages);
   });
-  it("only shows the remaining budget on the latest successful file read", () => {
+  it("only shows the remaining budget on the latest file operation", () => {
     const history = [...exchange("1", "unchanged"), ...exchange("2", "unchanged")];
     expect(JSON.stringify(projectAgentHistory(history, undefined, 2)[3])).toContain(
       "3 model replies left",
     );
-    expect(
-      JSON.stringify(
-        projectAgentHistory([...history, ...exchange("3", "new", "write_file")], undefined, 1),
-      ),
-    )
-      .not.toContain("Run budget");
+    const edited = [...history, ...exchange("3", "new", "write_file")];
+    const request = projectAgentHistory(edited, undefined, 1);
+    expect(JSON.stringify(request.at(-1))).toContain("2 model replies left");
+    expect(JSON.stringify(request.slice(0, -1))).not.toContain("Run budget");
+    expect(JSON.stringify(edited)).not.toContain("Run budget");
     expect(JSON.stringify(history)).not.toContain("Run budget");
     expect(JSON.stringify(projectAgentHistory(exchange("fresh", "new"), undefined, 0))).toContain(
       "Last reply before pause",
@@ -69,6 +68,20 @@ describe("read evidence", () => {
     expect(JSON.stringify(projectAgentHistory(history, undefined, 1).slice(0, 3))).not.toContain(
       "Run budget",
     );
+  });
+  it("preserves conflicts and never turns an uncertain execution into advice to retry", () => {
+    const history = exchange("edit", "File changed on disk", "edit_file");
+    const tail = history[1].content[0];
+    if (tail.type !== "tool_result") throw Error("missing edit");
+    tail.toolResult.isError = true;
+    const projected = projectAgentHistory(history, undefined, 2);
+    expect(JSON.stringify(projected)).toContain("On conflict");
+    expect(JSON.stringify(projected)).toContain("File changed on disk");
+    expect(tail.toolResult.content).toBe("File changed on disk");
+    tail.toolResult.recovery = "execution_unknown";
+    expect(projectAgentHistory(history, undefined, 2)).toEqual(history);
+    expect(JSON.stringify(projectAgentHistory(exchange("other", "ok", "bash"), undefined, 2))).not
+      .toContain("Run budget");
   });
   it("keeps small exact content in view and only nudges after an unchanged fresh read", () => {
     const history = [

@@ -15,6 +15,26 @@ describe("resolveAgentTeam", () => {
     });
   });
 
+  it("adds specialist reviews once, preserving the budget, concurrency and explicit presets", () => {
+    const files = ["native/CacheWorker.swift", "src/auth/session.ts"];
+    const team = resolveAgentTeam(DEFAULT_CONFIG, files, true);
+    expect(team.reviewers.map(r => r.perspective)).toEqual([
+      "correctness",
+      "security",
+      "testing",
+      "performance",
+    ]);
+    expect(team.maxReviewConcurrency).toBe(2);
+    expect(resolveAgentTeam(DEFAULT_CONFIG, ["src/cost.ts"], true).reviewers).toHaveLength(3);
+    expect(
+      resolveAgentTeam(
+        { ...DEFAULT_CONFIG, agent: { ...DEFAULT_CONFIG.agent, teamPreset: "fast" } },
+        files,
+        true,
+      ).reviewers,
+    ).toHaveLength(1);
+  });
+
   it("bounds concurrency by the selected reusable preset", () => {
     const fast = resolveAgentTeam({
       ...DEFAULT_CONFIG,

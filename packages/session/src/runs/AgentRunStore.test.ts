@@ -28,6 +28,25 @@ describe("AgentRunStore", () => {
     }
   });
 
+  it("claims each mission name once, scopes names by session and never overwrites corrupt state", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-mission-"));
+    roots.push(cwd);
+    const a = new AgentRunStore(cwd), b = new AgentRunStore(cwd);
+    a.initialize();
+    b.initialize();
+    const input = { mission: "café", task: "first", budgetUsd: 1 };
+    const run = a.createRun(input);
+    expect(() => b.createRun({ ...input, mission: "cafe\u0301" })).toThrow();
+    expect(b.getRun(run.id)).toEqual(run);
+    expect(AgentRunStore.missionId(input.mission, "other")).not.toBe(run.id);
+    expect(() => a.createRun({ ...input, mission: "../abc" })).toThrow();
+    expect(() => a.createRun({ ...input, mission: "sk-never-save" })).toThrow();
+    const file = join(cwd, ".cobun", "agent-runs", run.id + ".json");
+    writeFileSync(file, "bad");
+    expect(() => b.createRun(input)).toThrow();
+    expect(readFileSync(file, "utf8")).toBe("bad");
+  });
+
   it("claims only the inspected handoff and leaves unrelated interrupted runs untouched", () => {
     const cwd = mkdtempSync(join(tmpdir(), "cobun-staged-runs-"));
     roots.push(cwd);

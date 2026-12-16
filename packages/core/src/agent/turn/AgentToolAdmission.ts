@@ -15,7 +15,7 @@ import {
 import { requestAgentToolApproval } from "../AgentToolApproval.js";
 import { eventBus } from "../../events/EventBus.js";
 import path from "path";
-import { ownsEditTargets } from "../orchestration/AgentOwnership.js";
+import { editScopeDenial } from "../orchestration/AgentOwnership.js";
 import { editTargetPaths, isFileMutationTool, toolTargetPath } from "../AgentAudit.js";
 import type { AgentLoopOptions } from "../AgentSessionBootstrap.js";
 import { hasApplicableToolHook, selectLifecycleHooks } from "../LifecycleHooks.js";
@@ -25,7 +25,7 @@ import type { AgentTurnContext, VerificationPorts } from "./AgentRunPorts.js";
 export interface AdmissionContext
   extends AgentTurnContext, Pick<VerificationPorts, "runLifecycleHooks">
 {
-  options: Pick<AgentLoopOptions, "agent" | "nonInteractive">;
+  options: Pick<AgentLoopOptions, "stageOutputs" | "agent" | "nonInteractive">;
   permissionEngine: Pick<PermissionEngine, "evaluate">;
   approvedToolScopes: Map<string, ToolBinding>;
   hooks: CoBunConfig["hooks"];
@@ -98,13 +98,13 @@ export async function authorizeSerialTool(
 
       if (isFileMutationTool(tc.name)) {
         const candidatePaths = editTargetPaths(tc.name, evalArgsRecord);
-        const scopes = host.options.agent?.writeScopes;
-        if (scopes && !ownsEditTargets(host.cwd, scopes, candidatePaths))
-          return {
-            action: "deny",
-            reason: "This edit is outside the delegated write scopes.",
-            risk: "write",
-          };
+        const reason = editScopeDenial(
+          host.cwd,
+          candidatePaths,
+          host.options.stageOutputs,
+          host.options.agent?.writeScopes,
+        );
+        if (reason) return { action: "deny", risk: "write", reason };
         if (candidatePaths.length > 0 && !isFullAccessEnabled(host.config)) {
           const blockedReadOnly = candidatePaths
             .map((p) => path.relative(host.cwd, path.resolve(host.cwd, p)).replace(/\\/g, "/"))

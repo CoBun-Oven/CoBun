@@ -31,6 +31,20 @@ interface Location {
   file: string;
   line: number;
 }
+// Separate naming conventions from graph evidence. Never cross a sibling package
+// boundary to resolve a shared basename such as index.ts.
+function testStem(file: string) {
+  const base = posix.parse(file).name;
+  return base.replace(/^test_/i, "").replace(/[._-](?:test|spec)$/i, "").toLowerCase();
+}
+function nearTest(root: string, file: string) {
+  const normalize = (x: string) =>
+    posix.dirname(x).split("/").filter(part =>
+      part !== "." && !/^(?:src|lib|tests?|specs?|__tests__)$/i.test(part)
+    ).join("/");
+  return normalize(root) === normalize(file) && /\.pyw?$/i.test(root) === /\.pyw?$/i.test(file);
+}
+
 const maxNames = 100_000;
 
 export type ChangeImpact = (
@@ -42,6 +56,7 @@ export type ChangeImpact = (
 /** Keep only links and names, not source or symbol bodies. Resolve links once per requested generation. */
 export function changeImpactFor(index: SymbolIndex): ChangeImpact {
   const files: Record<string, { imports?: string[] }> = Object.create(null);
+  const byStem = new Map<string, string[]>();
   const unique = new Map<string, string | undefined>();
   // If a snapshot exceeds the name budget, fall back to ranked search rather than
   // mistaking an incomplete symbol table for a unique definition.
@@ -60,6 +75,12 @@ export function changeImpactFor(index: SymbolIndex): ChangeImpact {
           break;
         }
       }
+    }
+    if (isTest(file)) {
+      const key = testStem(file);
+      const candidates = byStem.get(key) ?? [];
+      if (candidates.length < 32) candidates.push(file);
+      byStem.set(key, candidates);
     }
     const base = posix.basename(file);
     unique.set(base, unique.has(base) ? undefined : file);
@@ -146,6 +167,16 @@ export function changeImpactFor(index: SymbolIndex): ChangeImpact {
         }
       }
       evidence.push(...tests, ...callers);
+      if (!isTest(root) && tests.length < 3) {
+        let count = tests.length;
+        for (const file of byStem.get(testStem(root)) ?? []) {
+          if (seen.has(file) || !nearTest(root, file) || !canUse(file)) continue;
+          evidence.push(
+            "test candidate (name only): " + JSON.stringify(root) + " ~ " + JSON.stringify(file),
+          );
+          if (++count >= 3) break;
+        }
+      }
       let scanned = 0, shown = 0;
       for (const dependency of outgoing.get(root) ?? []) {
         if (++scanned > 24 || shown === 3) break;

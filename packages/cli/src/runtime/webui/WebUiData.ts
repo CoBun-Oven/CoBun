@@ -632,7 +632,12 @@ export function collectWebUiStatus(
       count: projectMemory?.entries?.length || 0,
       entries: (projectMemory?.entries || []).slice(0, 20).map((entry) => ({
         id: entry.id,
-        text: redactSecrets(entry.text).slice(0, 2000),
+        text: redactSecrets(
+          (entry.key
+            ? entry.key + " · "
+              + (entry.expiresAt ? entry.expiresAt.slice(0, 16).replace("T", " ") + " UTC · " : "")
+            : "") + entry.text,
+        ).slice(0, 2100),
       })),
     },
     plan: {

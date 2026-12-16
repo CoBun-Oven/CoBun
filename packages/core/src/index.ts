@@ -37,6 +37,7 @@ export * from "./evaluation/ScriptedModelProvider.js";
 export * from "./evaluation/OfflineAgentFixture.js";
 export * from "./autocomplete/Autocomplete.js";
 export * from "./verification/VerificationContractManager.js";
+export { VerificationWorkspace } from "./verification/VerificationWorkspace.js";
 export * from "./memory/ProjectMemoryStore.js";
 export {
   createPinnedLookup,

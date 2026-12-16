@@ -1,6 +1,6 @@
 # CoBun for Mac
 
-CoBun 1.2.0 ships as one Apple silicon disk image for macOS 26 or newer. Downloads are listed on [GitHub](https://github.com/CoBun-Oven/CoBun/releases) and [CNB](https://cnb.cool/CoBun-Oven/CoBun/-/releases). Check the SHA-256 checksum before opening the image. This build has no Apple notarization and macOS may block it.
+CoBun 2.0.0 ships as one Apple silicon disk image for macOS 26 or newer. Downloads are listed on [GitHub](https://github.com/CoBun-Oven/CoBun/releases) and [CNB](https://cnb.cool/CoBun-Oven/CoBun/-/releases). Check the SHA-256 checksum before opening the image. This build has no Apple notarization and macOS may block it.
 
 ## Install or migrate
 

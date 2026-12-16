@@ -1442,6 +1442,15 @@ export class AgentLoop {
     return this.projectMemoryStore.add(text);
   }
 
+  public setProjectMemory(
+    kind: string,
+    key: string,
+    text: string,
+    ttl?: string,
+  ): ProjectMemoryEntry {
+    return this.projectMemoryStore.set(kind, key, text, ttl);
+  }
+
   public editProjectMemory(id: string, text: string, expectedText?: string): boolean {
     return this.projectMemoryStore.edit(id, text, expectedText);
   }

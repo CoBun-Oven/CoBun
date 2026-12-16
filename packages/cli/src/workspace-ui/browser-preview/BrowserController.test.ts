@@ -584,6 +584,39 @@ describe("embedded native desktop browser bridge", () => {
     expect(ui.attachImage).not.toHaveBeenCalled();
   });
 
+  it("measures three layouts on the same document and restores the starting preset on interruption", async () => {
+    const ui = browserHarness();
+    const state = {
+      active: true,
+      url: "http://localhost:3000/",
+      activeTabId: "a",
+      documentRevision: 4,
+    };
+    ui.emitNativeState(state);
+    const audit = () =>
+      ui.triggerDesktopRequest({
+        requestId: "layout",
+        action: "agentObserve",
+        payload: { audit: true },
+      });
+    audit();
+    await new Promise<void>(done => setImmediate(done));
+    const calls = ui.messages.filter(m => m.action === "agentObserve");
+    expect(calls.map(m => m.layoutOnly)).toEqual([true, true, true, false]);
+    expect(calls[3].expectedPage).toEqual({ tabId: "a", revision: 4 });
+    expect(ui.get("browserViewport").dataset.viewportMode).toBe("responsive");
+    audit();
+    await Promise.resolve();
+    ui.emitNativeState({ ...state, documentRevision: 5 });
+    await new Promise<void>(done => setImmediate(done));
+    expect(ui.get("browserViewport").dataset.viewportMode).toBe("responsive");
+    expect(ui.replyBridge).toHaveBeenCalledWith({
+      requestId: "layout",
+      ok: false,
+      error: "The preview changed or could not be measured. Observe again.",
+    });
+  });
+
   it("captures the requested viewport and page together, without applying a competing preset", async () => {
     const ui = browserHarness();
     ui.emitNativeState({

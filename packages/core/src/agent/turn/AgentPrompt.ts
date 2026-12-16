@@ -43,6 +43,7 @@ interface PromptContext extends Omit<AgentTurnContext, "interaction"> {
     | "modelOverride"
     | "forcedSkills"
     | "extraRules"
+    | "stageOutputs"
     | "allowedTools"
     | "disallowedTools"
     | "memoryMode"
@@ -134,6 +135,7 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
     host.config,
     {
       planningOnly: root?.metadata?.planningOnly === true,
+      stageOutputs: host.options.stageOutputs,
       allowedTools: host.options.allowedTools,
       disallowedTools: host.options.disallowedTools,
       finalResponseOnly: Boolean(host.finalResponseOnlyReason),

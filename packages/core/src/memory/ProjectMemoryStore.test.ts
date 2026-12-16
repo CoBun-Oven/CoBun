@@ -19,6 +19,46 @@ describe("ProjectMemoryStore", () => {
   });
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
+  it("corrects by key without resurrecting old or expired instructions", () => {
+    const store = new ProjectMemoryStore(cwd);
+    const first = store.set("decision", "平台", "Use old-target");
+    const next = store.set("temporary", "平台", "Use new-target", "1h");
+    expect(next.id).toBe(first.id);
+    expect(store.read().entries).toEqual([next]);
+    const file = join(cwd, ".cobun/memory.json");
+    expect(readFileSync(file + ".bak", "utf8")).not.toContain("old-target");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...store.read(),
+        entries: [{ ...next, expiresAt: new Date(0).toISOString() }],
+      }),
+    );
+    expect(store.read().entries).toEqual([]);
+    expect(() => store.set("temporary", "platform", "x", "31d")).toThrow();
+    expect(() => store.set("decision", "platform", "x", "1m")).toThrow();
+    expect(() => store.set("fact", "../x", "x")).toThrow();
+    expect(store.set("preference", "cli", "secret=abcdef").text).not.toContain("abcdef");
+  });
+
+  it("remembers only bounded verified outcomes, retiring after a clean delivery", () => {
+    const store = new ProjectMemoryStore(cwd);
+    const files = ["private/name.ts"];
+    store.recordVerification(files, true);
+    expect(store.needsRegressionReview(files)).toBe(true);
+    expect(store.needsRegressionReview(["unrelated.ts"])).toBe(false);
+    expect(JSON.stringify(store.read())).not.toContain(files[0]);
+    store.setEnabled(false);
+    expect(store.needsRegressionReview(files)).toBe(false);
+    store.recordVerification(files, false);
+    store.setEnabled(true);
+    expect(store.needsRegressionReview(files)).toBe(true);
+    store.recordVerification(files, false);
+    expect(store.needsRegressionReview(files)).toBe(false);
+    store.clear();
+    expect(store.read().history).toBeUndefined();
+  });
+
   it("does not write during construction and persists explicit memories", () => {
     const store = new ProjectMemoryStore(cwd);
     expect(existsSync(join(cwd, ".cobun"))).toBe(false);

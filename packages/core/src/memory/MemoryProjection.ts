@@ -16,8 +16,17 @@ export function projectMemoryText(
 ): string | undefined {
   if (!memory?.enabled || !memory.entries.length) return;
   const seen = new Set<string>();
-  const candidates = memory.entries.map((entry, index) => ({
-    text: redactSecrets(entry.text).replace(/\s+/g, " ").trim(),
+  const now = Date.now();
+  const candidates = memory.entries.filter(e => !e.expiresAt || Date.parse(e.expiresAt) > now).map((
+    entry,
+    index,
+  ) => ({
+    text: redactSecrets(
+      (entry.kind
+        ? "[" + entry.kind + " " + entry.key + (entry.expiresAt ? " until " + entry.expiresAt : "")
+          + "] "
+        : "") + entry.text,
+    ).replace(/\s+/g, " ").trim(),
     index,
     updated: Date.parse(entry.updatedAt),
   }));

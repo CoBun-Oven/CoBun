@@ -32,6 +32,10 @@ const AGENT_RUN_LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
 const AgentIdSchema = z
   .string()
   .regex(/^agent_[a-z0-9-]+$/, "Invalid agent id.");
+const MissionName = z.string().regex(
+  /^[\p{L}\p{N}][\p{L}\p{N}_-]{0,63}$/u,
+  "Use 1–64 letters, numbers, underscores or hyphens for the mission name.",
+);
 const AgentRunIdSchema = z
   .string()
   .regex(/^run_[a-z0-9-]+$/, "Invalid agent run id.");
@@ -113,6 +117,12 @@ export const AgentRunSchema = z.object({
       text: z.string().max(600),
     }),
   ).max(4).optional(),
+  delivery: z.strictObject({
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    attempts: z.number().int().positive(),
+    changedFiles: z.number().int().positive(),
+  }).optional(),
+  mission: MissionName.optional(),
   handoff: HandoffSchema.optional(),
   reviewPending: z.literal(true).optional(),
   source: z.strictObject({
@@ -150,6 +160,7 @@ export function agentRecoveryBlocker(
 }
 
 export interface CreateAgentRunInput {
+  mission?: string;
   source?: AgentRun["source"];
   task: string;
   budgetUsd: number;
@@ -214,12 +225,24 @@ export class AgentRunStore {
     this.initialized = true;
   }
 
+  /** Stable within this workspace and originating conversation. No raw name enters a path. */
+  static missionId(name: string, sessionId?: string): string {
+    const key = MissionName.parse(name.normalize("NFC"));
+    if (redactSecrets(key) !== key || /^(?:sk|ghp|github_pat|gho)[_-]/i.test(key))
+      throw Error("Choose a non-secret mission name.");
+    return "run_m-"
+      + createHash("sha256").update(JSON.stringify([sessionId ?? null, key])).digest("hex");
+  }
+
   public createRun(input: CreateAgentRunInput): AgentRun {
     this.assertInitialized();
     const now = this.now().toISOString();
     const run = AgentRunSchema.parse({
       schemaVersion: 1,
-      id: generateId("run"),
+      id: input.mission === undefined
+        ? generateId("run")
+        : AgentRunStore.missionId(input.mission, input.source?.sessionId),
+      mission: input.mission?.normalize("NFC"),
       task: redactSecrets(input.task),
       source: input.source,
       status: "running",
@@ -231,6 +254,13 @@ export class AgentRunStore {
       ownerPid: this.ownerPid,
       agents: [],
     });
+    if (run.mission)
+      return this.withRunLock(run.id, () => {
+        if (lstatSync(this.resolveRunFile(run.id), { throwIfNoEntry: false }))
+          throw Error("Mission already exists. Refresh the run before continuing.");
+        this.write(run);
+        return run;
+      });
     this.write(run);
     return run;
   }
@@ -373,7 +403,7 @@ export class AgentRunStore {
   public finishRun(
     runId: string,
     status: Exclude<AgentRunStatus, "running">,
-    options?: { reviewPending: boolean },
+    options?: { reviewPending?: boolean; delivery?: AgentRun["delivery"] },
   ): AgentRun {
     return this.withRunLock(runId, () => {
       const run = this.requireRun(runId);
@@ -403,6 +433,9 @@ export class AgentRunStore {
         ...run,
         status,
         agents,
+        ...(options?.delivery && status === "completed" && run.mission
+          ? { delivery: options.delivery }
+          : {}),
         ...(options?.reviewPending && status === "failed" ? { reviewPending: true } : {}),
         costUsd: run.usage?.totalCostEstimate
           ?? run.agents.reduce((sum, agent) => sum + agent.costUsd, 0),

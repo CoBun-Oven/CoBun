@@ -51,9 +51,34 @@ const PRESETS: Record<
 };
 
 /** Resolve one provider-neutral, bounded team recipe from validated config. */
-export function resolveAgentTeam(config: CoBunConfig): ResolvedAgentTeam {
+export function resolveAgentTeam(
+  config: CoBunConfig,
+  changed: readonly string[] = [],
+  regression = false,
+): ResolvedAgentTeam {
   const preset = config.agent.teamPreset;
-  const reviewers = PRESETS[preset].map((perspective) => ({
+  const selected = new Set(PRESETS[preset]);
+  // Respect an explicit fast preset. Balanced teams may expand within the original budget.
+  if (preset === "balanced") {
+    const paths = changed.map(file =>
+      file.replaceAll("\\", "/").replace(/([a-z])([A-Z])/g, "$1-$2")
+    );
+    const touches = (pattern: RegExp) => paths.some(file => pattern.test(file));
+    if (
+      regression || paths.length >= 8
+      || touches(
+        /(?:^|[./_-])(?:migrations?|schemas?|permissions?|auth|oauth|updates?|updater|install|ipc|native|workflows|rollback)(?:[./_-]|$)/i,
+      )
+    )
+      selected.add("testing");
+    if (
+      touches(
+        /(?:^|[./_-])(?:cache|queues?|workers?|stream|streaming|scheduler|indexing|indexer|concurrency|pool|renderer)(?:[./_-]|$)/i,
+      )
+    )
+      selected.add("performance");
+  }
+  const reviewers = [...selected].map((perspective) => ({
     ...REVIEWERS[perspective],
   }));
   return {

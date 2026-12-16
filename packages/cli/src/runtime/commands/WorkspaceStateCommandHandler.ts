@@ -6,6 +6,9 @@ const TextSchema = z.string().trim().min(1).max(2000);
 const ItemReferenceSchema = z.string().trim().min(1).max(100);
 
 interface MemoryEntry {
+  kind?: string;
+  key?: string;
+  expiresAt?: string;
   id: string;
   text: string;
 }
@@ -18,6 +21,7 @@ interface TaskPlanItemView {
 
 interface WorkspaceStateLoop {
   getProjectMemory(): { enabled: boolean; entries: MemoryEntry[] };
+  setProjectMemory?(kind: string, key: string, text: string, ttl?: string): MemoryEntry;
   addProjectMemory(text: string): MemoryEntry;
   editProjectMemory(id: string, text: string, expectedText?: string): boolean;
   removeProjectMemory(id: string): boolean;
@@ -78,10 +82,30 @@ function handleMemory(
 ): void {
   const [action = "list", ...rest] = argument.trim().split(/\s+/);
   const value = rest.join(" ").trim();
+  if (action === "set") {
+    const [kind, key, ...args] = rest;
+    const ttl = kind === "temporary" ? args.shift() : undefined;
+    try {
+      if (!loop.setProjectMemory || !kind || !key || !args.length) throw Error();
+      loop.setProjectMemory(kind, key, args.join(" "), ttl);
+      printOutput(picocolors.green(isZh ? "✔ 已更新项目记忆" : "✔ Project memory updated"));
+    } catch {
+      printOutput(
+        picocolors.red("✖ /memory set <decision|fact|preference|temporary> <key> [2h] <text>"),
+      );
+    }
+    return;
+  }
   if (!action || ["list", "ls"].includes(action.toLowerCase())) {
     const memory = loop.getProjectMemory();
     const rows = memory.entries.map(
-      (entry, index) => `  ${index + 1}. ${entry.text}`,
+      (entry, index) =>
+        `  ${index + 1}. ${
+          entry.kind
+            ? "[" + entry.kind + " " + entry.key + (entry.expiresAt ? " · " + entry.expiresAt : "")
+              + "] "
+            : ""
+        }${entry.text}`,
     );
     printOutput(
       [
@@ -178,8 +202,8 @@ function handleMemory(
   printOutput(
     picocolors.red(
       isZh
-        ? "✖ 用法：/memory [list|add|edit|remove|clear|on|off]"
-        : "✖ Usage: /memory [list|add|edit|remove|clear|on|off]",
+        ? "✖ 用法：/memory [list|add|set|edit|remove|clear|on|off]"
+        : "✖ Usage: /memory [list|add|set|edit|remove|clear|on|off]",
     ),
   );
 }

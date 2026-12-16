@@ -700,13 +700,16 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             return
         }
 
-        if action == "agentScreenshot" {
+        let measuring = action == "agentObserve" && body["layoutOnly"] as? Bool == true
+        if action == "agentScreenshot" || measuring || (action == "agentObserve" && body["restoreLayout"] as? Bool == true) {
             if let expected = body["expectedPage"] as? [String: Any],
                (expected["tabId"] as? String != tab.id || expected["revision"] as? Int != tab.revision) {
                 replyHandler(nil, "The page or control permission changed. Try again.")
                 return
             }
             if let frame = body["frame"] as? [String: Any] { applyFrame(from: frame) }
+        }
+        if action == "agentScreenshot" {
             let annotate = (body["annotate"] as? Bool) ?? false
             captureSnapshot(for: tab, grant: grant, annotate: annotate, replyHandler: replyHandler)
             return
@@ -763,6 +766,8 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             case .success(let output):
                 if action == "agentClick" || action == "agentType" {
                     replyHandler(nil, "Control changed. Observe again.")
+                } else if measuring {
+                    replyHandler(output, nil)
                 } else if action == "agentObserve" {
                     tab.observedRevision = currentRevision
                     let count = ((output as? [String: Any])?["controls"] as? [Any])?.count
@@ -796,8 +801,13 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         switch action {
         case "agentObserve":
             tab.observedRevision = nil
+            let afterResize = measuring || body["restoreLayout"] as? Bool == true
+            let settle = afterResize
+                ? "await new Promise(r => {setTimeout(r, 200); requestAnimationFrame(() => requestAnimationFrame(() => r()))}); "
+                : ""
+            let inspect = measuring ? "return globalThis.cobunLayout()" : "return globalThis.cobunObserve(options)"
             tab.webView.callAsyncJavaScript(
-                "return globalThis.cobunObserve(options)",
+                settle + inspect,
                 arguments: ["options": body.filter { ["offset", "limit", "query"].contains($0.key) }],
                 in: nil,
                 in: controlWorld,

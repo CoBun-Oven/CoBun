@@ -11,22 +11,42 @@ struct ImageInstallerTests {
         defer { try? fm.removeItem(at: dir) }
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
         let target = dir.appendingPathComponent("CoBun.app")
-        let marker = target.appendingPathComponent("Contents/Resources/previous")
-        try await ImageInstaller.install(source: source, directory: dir, replacing: false) { installed in
+        let previous = CommandLine.arguments.count > 2 ? URL(fileURLWithPath: CommandLine.arguments[2]) : source
+        func info(_ bundle: URL) throws -> Data {
+            try Data(contentsOf: bundle.appendingPathComponent("Contents/Info.plist"))
+        }
+        let original = try info(previous)
+        let replacement = try info(source)
+        if previous != source { precondition(original != replacement) }
+        try await ImageInstaller.install(source: previous, directory: dir, replacing: false) { installed in
             precondition(fm.fileExists(atPath: installed.appendingPathComponent("Contents/MacOS/CoBun").path))
         }
-        try Data("previous".utf8).write(to: marker)
+        func inode() throws -> UInt64 {
+            let attrs = try fm.attributesOfItem(atPath: target.path)
+            return (attrs[.systemFileNumber] as! NSNumber).uint64Value
+        }
+        let before = try inode()
+        let initial = try info(target)
+        precondition(initial == original)
         do {
             try await ImageInstaller.install(source: source, directory: dir, replacing: true) { _ in
-                precondition(!fm.fileExists(atPath: marker.path))
+                let during = try inode()
+                precondition(during != before)
+                let current = try info(target)
+                precondition(current == replacement)
                 throw Failure.simulated
             }
             fatalError("Expected launch failure")
         } catch Failure.simulated {}
-        let restored = try Data(contentsOf: marker)
-        precondition(restored == Data("previous".utf8))
+        let afterRollback = try inode()
+        precondition(afterRollback == before)
+        let restored = try info(target)
+        precondition(restored == original)
         try await ImageInstaller.install(source: source, directory: dir, replacing: true) { _ in }
-        precondition(!fm.fileExists(atPath: marker.path))
+        let afterUpgrade = try inode()
+        precondition(afterUpgrade != before)
+        let upgraded = try info(target)
+        precondition(upgraded == replacement)
         try fm.removeItem(at: target)
         try fm.createSymbolicLink(at: target, withDestinationURL: source)
         do {

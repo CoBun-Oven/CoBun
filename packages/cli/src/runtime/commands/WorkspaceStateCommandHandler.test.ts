@@ -11,6 +11,10 @@ function createLoop() {
   };
   return {
     getProjectMemory: vi.fn(() => memory),
+    setProjectMemory: vi.fn((_kind: string, _key: string, text: string, _ttl?: string) => ({
+      id: "mem_two",
+      text,
+    })),
     addProjectMemory: vi.fn((text: string) => ({ id: "mem_two", text })),
     editProjectMemory: vi.fn(() => true),
     removeProjectMemory: vi.fn(() => true),
@@ -38,6 +42,25 @@ function createLoop() {
 }
 
 describe("handleWorkspaceStateCommand", () => {
+  it("preserves a typed memory key when correcting a temporary decision", () => {
+    const loop = createLoop();
+    const deps = { loop, printOutput: vi.fn(), isZh: true };
+    handleWorkspaceStateCommand("/memory", "set temporary build 2h Only run tests", deps);
+    expect(loop.setProjectMemory).toHaveBeenCalledWith(
+      "temporary",
+      "build",
+      "Only run tests",
+      "2h",
+    );
+    handleWorkspaceStateCommand("/memory", "set decision build Keep the UI", deps);
+    expect(loop.setProjectMemory).toHaveBeenCalledWith(
+      "decision",
+      "build",
+      "Keep the UI",
+      undefined,
+    );
+  });
+
   it("manages project memory by stable list index", () => {
     const loop = createLoop();
     const printOutput = vi.fn();

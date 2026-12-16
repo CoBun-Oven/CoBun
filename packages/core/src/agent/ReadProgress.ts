@@ -201,13 +201,13 @@ export function projectAgentHistory(
     }
     // Only the current request sees this reminder. Never mutate the saved receipt or prompt prefix.
     const last = message.content.length - 1;
-    let tail = (content ?? message.content)[last];
+    const tail = (content ?? message.content)[last];
     if (
       index === messages.length - 1 && reused === calls.length && tail.type === "tool_result"
       && (calls.length > 1 || tail.toolResult.name !== "read_file")
     ) {
       content ??= message.content.slice();
-      tail = content[last] = {
+      content[last] = {
         ...tail,
         toolResult: {
           ...tail.toolResult,
@@ -216,29 +216,43 @@ export function projectAgentHistory(
         },
       };
     }
-    if (
-      index === messages.length - 1 && attemptsLeft !== undefined && attemptsLeft >= 0
-      && attemptsLeft <= 7
-      && tail.type === "tool_result" && tail.toolResult.name === "read_file"
-      && !incomplete(tail.toolResult.content)
-    ) {
-      const guidance = attemptsLeft === 0
-        ? "Last reply before pause. Report actual progress and anything still unverified."
-        : (attemptsLeft + 1)
-          + " model replies left including this one. If ready, proceed directly to the requested action. Read only missing or changed evidence. Respect stop points and reserve one reply to report the outcome.";
-      content ??= message.content.slice();
-      content[last] = {
-        ...tail,
-        toolResult: {
-          ...tail.toolResult,
-          content: tail.toolResult.content + "\n\n[Run budget: " + guidance + "]",
-        },
-      };
-    }
     if (content) {
       projected ??= messages.slice();
       projected[index] = { ...message, content };
     }
   }
-  return projected ?? messages;
+  return projectTurnBudget(projected ?? messages, attemptsLeft);
+}
+
+// Keep the reminder ephemeral and outside read de-duplication. Edits break the
+// read cache, but a successful edit or a conflict still consumes a model turn.
+function projectTurnBudget(messages: CoBunMessage[], attemptsLeft?: number): CoBunMessage[] {
+  if (attemptsLeft === undefined || attemptsLeft < 0 || attemptsLeft > 7) return messages;
+  const message = messages.at(-1);
+  const previous = messages.at(-2);
+  if (message?.role !== "tool" || previous?.role !== "assistant") return messages;
+  const tail = message.content.at(-1);
+  if (tail?.type !== "tool_result") return messages;
+  const result = tail.toolResult;
+  if (
+    result.recovery || incomplete(result.content)
+    || !["read_file", "write_file", "edit_file", "apply_patch"].includes(result.name)
+    || !previous.content.some(block =>
+      block.type === "tool_call" && block.toolCall.id === result.toolCallId
+      && block.toolCall.name === result.name
+    )
+  ) return messages;
+  const guidance = attemptsLeft === 0
+    ? "Last reply before pause. Report actual progress and anything still unverified."
+    : (attemptsLeft + 1) + " model replies left including this one. "
+      + "Reuse successful reads and edits. On conflict, reread only the changed input before merging. "
+      + "Batch independent actions when safe. Respect stop points and reserve one reply to report the outcome.";
+  const content = message.content.slice();
+  content[content.length - 1] = {
+    ...tail,
+    toolResult: { ...result, content: result.content + "\n\n[Run budget: " + guidance + "]" },
+  };
+  const updated = messages.slice();
+  updated[updated.length - 1] = { ...message, content };
+  return updated;
 }

@@ -65,6 +65,8 @@ export interface AgentLoopOptions {
   taskEffort?: ReasoningEffort;
   systemPromptOverride?: string;
   allowedTools?: string[];
+  /** Bound embedded data-production stages to named output files and inspection tools. */
+  stageOutputs?: readonly string[];
   /** Explicit deny-list applied after global tool and allowed-tool policy. */
   disallowedTools?: string[];
   /** Skill names explicitly activated by a selected Agent Profile. */

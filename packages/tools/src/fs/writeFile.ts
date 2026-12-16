@@ -16,7 +16,10 @@ export const WriteFileInputSchema = z.object({
   expectedHash: z
     .string()
     .regex(/^[a-f0-9]{64}$/i)
-    .optional(),
+    .optional()
+    .describe(
+      "Only supply a known SHA-256 of the exact current file bytes. Omit if unknown. Never guess or use a placeholder.",
+    ),
 });
 
 export type WriteFileInput = z.infer<typeof WriteFileInputSchema>;
@@ -24,7 +27,7 @@ export type WriteFileInput = z.infer<typeof WriteFileInputSchema>;
 export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
   name = "write_file";
   description =
-    "Atomically write complete content inside the project, or to any host path when unrestricted Full Access is active. Use create for new files, overwrite only for existing files, and upsert (default) if either is intended. Supply expectedHash to guard against concurrent changes.";
+    "Atomically write complete content inside the project, or to any host path when unrestricted Full Access is active. Use create for new files, overwrite only for existing files, and upsert (default) if either is intended. Only pass expectedHash when the exact current digest is known. On conflict, reread and merge changes.";
   inputSchema = WriteFileInputSchema;
   risk = "write" as const;
 

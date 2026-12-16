@@ -143,7 +143,8 @@ function replay(task) {
   }
   finish();
   if (task.mode === "multi") {
-    for (let i = 0; i < 2; i++)
+    // API migrations add a regression reviewer to the balanced team.
+    for (let i = 0; i < 3; i++)
       step({ type: "text_delta", text: '{"verdict":"approved","feedback":""}' });
   }
   return new ScriptedModelProvider({ schemaVersion: 1, id: task.id, steps });
@@ -215,7 +216,14 @@ async function execute(cwd, task, live) {
     modelOverride: task.model,
   };
   const runtime = task.id === shippingId ? withShippingChange(cwd, provider) : provider;
-  let loop = AgentLoop.initialize(cwd, config, runtime, task.prompt, interaction, options);
+  let loop = AgentLoop.initialize(
+    cwd,
+    config,
+    runtime,
+    task.prompt,
+    interaction,
+    ledger ? { ...options, stageOutputs: ["ledger.json"] } : options,
+  );
   try {
     if (task.id === catalogId) seedCatalogPreferences(loop);
     let boundPlan;
@@ -250,6 +258,7 @@ async function execute(cwd, task, live) {
       config.agent.maxIterations = task.limits.maxAttempts - pause.attempts;
       loop = AgentLoop.initialize(cwd, config, provider, "", interaction, {
         ...options,
+        ...(ledger ? { stageOutputs: ["totals.json"] } : {}),
         sessionId,
         resumeInstructionId,
         continueSavedTask: true,

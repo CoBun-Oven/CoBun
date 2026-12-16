@@ -54,6 +54,7 @@ import type { SettledWebTurn } from "./webui/WebUiContracts.js";
 import { recoverWebAgent } from "./webui/WebUiAgentRecovery.js";
 import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import {
+  parseMission,
   teamObjective,
   resumeTeamObjective,
   teamReply,
@@ -1599,7 +1600,19 @@ export class CommandRouter {
     executionMode: "default" | "single" | "multi" = "default",
     turn: WebTeamTurn = { turnId: randomUUID() },
   ): Promise<WebUiTurnResult> {
-    const trimmed = prompt.trim();
+    let trimmed = prompt.trim();
+    const command = executionMode === "default" ? parseMission(trimmed) : undefined;
+    if (command) {
+      if ("error" in command) return { ok: false, message: command.error };
+      executionMode = "multi";
+      turn = {
+        ...turn,
+        mission: command.mission,
+        title: command.mission,
+        pauseAfterStage: command.pauseAfterStage,
+      };
+      trimmed = command.prompt;
+    }
     const { useMulti, error: modeError } = resolveWebUiPromptMode(
       executionMode,
       Boolean(this.multi),
@@ -1775,6 +1788,7 @@ export class CommandRouter {
               turnId: turn.turnId,
               ...(turn.title ? { title: turn.title } : {}),
             },
+            mission: turn.mission,
             sessionGoal: this.loop.getGoal(),
             resumeRunId: turn.resumeRunId,
             resumeRevision: turn.resumeRevision,

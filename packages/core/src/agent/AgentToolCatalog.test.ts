@@ -24,6 +24,21 @@ describe("request tool admission", () => {
       });
     return registry;
   }
+  it("excludes shell and unrelated tools during a bounded output stage", () => {
+    const catalog = new AgentToolCatalog(fixture(), DEFAULT_CONFIG, {
+      stageOutputs: ["ledger.json"],
+      finalResponseOnly: false,
+    });
+    expect(catalog.definitions.map(t => t.name)).toEqual(["read_file", "write_file"]);
+    expect(catalog.definitions[1].description).toContain("ledger.json");
+    expect(catalog.rejection("bash")).toBeDefined();
+    expect(
+      new AgentToolCatalog(fixture(), DEFAULT_CONFIG, {
+        stageOutputs: [],
+        finalResponseOnly: false,
+      }).rejection("write_file"),
+    ).toBeDefined();
+  });
   it("applies feature switches and allow/deny policy to execution as well as advertising", () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.tools.bash.enabled = false;

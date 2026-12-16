@@ -4,6 +4,7 @@ set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "$(id -u)" != 0
 arch=$(dpkg --print-architecture)
+node scripts/testing/upgrade-baseline.mjs
 cd output/linux
 images=(CoBun-*-Linux-"$arch".deb)
 test "${#images[@]}" = 1
@@ -25,12 +26,10 @@ launch() {
     exit 1
   fi
 }
-# First Linux release. Exercise a lower packaging revision of the same app.
-dpkg-deb -R "$image" "$profile/baseline"
-sed -i 's/^Version: \(.*\)-1$/Version: \1-0/' "$profile/baseline/DEBIAN/control"
-dpkg-deb --root-owner-group -Zgzip -z1 --build "$profile/baseline" baseline.deb
-dpkg --compare-versions "$(dpkg-deb -f baseline.deb Version)" lt "$version"
-sudo apt-get install -y ./baseline.deb
+test "$(dpkg-deb -f ../baseline.deb Architecture)" = "$arch"
+test "$(dpkg-deb -f ../baseline.deb Package)" = cobun-desktop
+dpkg --compare-versions "$(dpkg-deb -f ../baseline.deb Version)" lt "$version"
+sudo apt-get install -y ../baseline.deb
 launch
 sentinel="$XDG_DATA_HOME/cobun/chats/user-data"
 printf '%s' 'keep-me' > "$sentinel"

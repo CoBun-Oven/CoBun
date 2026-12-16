@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { VerificationWorkspace } from "@cobun-oven/core";
+import { writeFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "path";
 import {
@@ -9,7 +10,7 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 import { AgentRunStore } from "@cobun-oven/session";
-import { runRunsCommand } from "./runs.js";
+import { runRunsCommand, verifyRun } from "./runs.js";
 
 const workspaces = new Set<string>();
 
@@ -20,6 +21,27 @@ afterEach(() => {
 });
 
 describe("runs command", () => {
+  it("checks a named receipt against current files without running the project", async () => {
+    const cwd = createWorkspace();
+    const store = new AgentRunStore(cwd);
+    store.initialize();
+    const run = store.createRun({ mission: "receipt", task: "receipt", budgetUsd: 1 });
+    const options = { cwd, json: true };
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    expect(await verifyRun("@receipt", options)).toBe(1);
+    writeFileSync(join(cwd, "result.txt"), "first");
+    const state = await new VerificationWorkspace().capture(cwd, []);
+    if ("error" in state) throw Error(state.error);
+    store.finishRun(run.id, "completed", {
+      delivery: { digest: state.digest, attempts: 1, changedFiles: 1 },
+    });
+    expect(runRunsCommand("inspect", "@receipt", options)).toBe(0);
+    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0])).mission).toBe("receipt");
+    expect(await verifyRun("@receipt", options)).toBe(0);
+    writeFileSync(join(cwd, "result.txt"), "other");
+    expect(await verifyRun(run.id, options)).toBe(1);
+    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0])).matches).toBe(false);
+  });
   it("lists and redacts durable run summaries as JSON", () => {
     const cwd = createWorkspace();
     const store = new AgentRunStore(cwd, {

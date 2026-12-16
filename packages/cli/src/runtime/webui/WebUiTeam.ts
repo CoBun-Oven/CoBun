@@ -8,12 +8,34 @@ import { agentRunRevision, AgentRunStore } from "@cobun-oven/session";
 import { redactSecrets } from "@cobun-oven/shared";
 
 export interface WebTeamTurn {
+  mission?: string;
   turnId: string;
   resumeRunId?: string;
   resumeRevision?: string;
   pauseAfterStage?: number;
   recipe?: boolean;
   title?: string;
+}
+
+/** Only a top-level user command can request staged desktop execution. */
+export function parseMission(text: string) {
+  if (!/^\/mission(?:\s|$)/.test(text)) return;
+  const match = /^\/mission\s+(\S+)\s+([\s\S]+)$/.exec(text);
+  const usage = { error: "/mission <name> [--pause-after-stage 1..4] <task>" } as const;
+  if (!match) return usage;
+  const [, mission, body] = match;
+  try {
+    AgentRunStore.missionId(mission);
+  } catch {
+    return usage;
+  }
+  const pause = /^--pause-after-stage\s+([1-4])\s+([\s\S]+)$/.exec(body);
+  if (!pause && body.startsWith("--pause-after-stage")) return usage;
+  return {
+    mission,
+    prompt: pause ? pause[2] : body,
+    pauseAfterStage: pause ? Number(pause[1]) : undefined,
+  };
 }
 
 function local(language: CoBunLanguage, en: string, zh: string, tw: string) {

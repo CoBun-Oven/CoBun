@@ -3,6 +3,8 @@
 This guide is organized around tasks. Start with the first workflow, then use
 the section links as needed; exhaustive option lists stay in `cobun --help`.
 
+For 2.0, see [Named missions, typed project memory and layout checks](UPGRADING_2.0.md).
+
 ## First five minutes
 
 On Apple silicon with macOS 26 or newer, open the [Mac disk image](MAC_INSTALL.md) and drag CoBun into Applications or choose **Install and Open**. These builds lack Apple notarization.
@@ -43,7 +45,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-1.2.0.tgz
+npm install --global ./cobun-oven-cobun-2.0.0.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:

@@ -133,3 +133,19 @@ export function ownsEditTargets(
     return false;
   }
 }
+
+/** Stages can narrow delegated scopes. Validate edited approvals against both policies. */
+export function editScopeDenial(
+  cwd: string,
+  paths: string[],
+  outputs?: readonly string[],
+  scopes?: readonly string[],
+) {
+  if (
+    outputs
+    && (!paths.every(file => outputs.includes(file)) || !ownsEditTargets(cwd, outputs, paths))
+  )
+    return "Output is not authorized for the current stage.";
+  if (scopes && !ownsEditTargets(cwd, scopes, paths))
+    return "This edit is outside the delegated write scopes.";
+}

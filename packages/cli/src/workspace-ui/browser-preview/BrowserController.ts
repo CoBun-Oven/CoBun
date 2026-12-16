@@ -570,6 +570,70 @@ export function bindBrowserPreview(
       const payload = req.payload && typeof req.payload === "object"
         ? { ...(req.payload as Record<string, unknown>) }
         : {};
+      if (action === "agentObserve" && payload.audit === true) {
+        if (capturePending || !sharedPage) {
+          void replyBridge({
+            requestId,
+            ok: false,
+            error: "Share a stable page and wait for any capture to finish.",
+          }).catch(() => {});
+          return;
+        }
+        capturePending = true;
+        const original = viewportMode, identity = pageIdentity, expectedPage = sharedPage;
+        const measure = async () => {
+          const layouts = [];
+          let requested = original;
+          const check = () => {
+            if (identity !== pageIdentity || viewportMode !== requested)
+              throw Error("The preview changed during the audit.");
+          };
+          try {
+            for (const mode of ["responsive", "tablet", "mobile"] as const) {
+              check();
+              requested = mode;
+              applyViewportMode(mode);
+              const frame = computeNativeRect();
+              if (!frame.visible) throw Error("The preview must remain visible.");
+              const sample = await nativeHost.postMessage({
+                action,
+                expectedPage,
+                frame,
+                layoutOnly: true,
+              });
+              check();
+              if (!sample) throw Error("No layout measurements available.");
+              layouts.push({ ...sample, mode });
+            }
+          } finally {
+            if (viewportMode === requested) applyViewportMode(original);
+          }
+          delete payload.audit;
+          const observation = await nativeHost.postMessage({
+            ...payload,
+            action,
+            expectedPage,
+            frame: computeNativeRect(),
+            layoutOnly: false,
+            restoreLayout: true,
+          });
+          if (identity !== pageIdentity || viewportMode !== original || !observation)
+            throw Error("The preview changed during the audit.");
+          return { ...observation, layouts };
+        };
+        void measure().finally(() => {
+          capturePending = false;
+        }).then(
+          data => replyBridge({ requestId, ok: true, data }),
+          () =>
+            replyBridge({
+              requestId,
+              ok: false,
+              error: "The preview changed or could not be measured. Observe again.",
+            }),
+        ).catch(() => {});
+        return;
+      }
       const requestedViewport = action === "agentScreenshot"
           && (payload.viewport === "responsive"
             || payload.viewport === "tablet"
@@ -1023,7 +1087,7 @@ export function bindBrowserPreview(
       });
     }
     void nativeHost.postMessage({ action: "state" }).then(result => {
-      if (result && typeof result === "object") applyNativeState(result);
+      if (!pageIdentity && result && typeof result === "object") applyNativeState(result);
     }).catch(() => {});
   }
 

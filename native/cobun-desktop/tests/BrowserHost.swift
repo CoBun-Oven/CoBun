@@ -153,6 +153,15 @@ struct BrowserHostTests {
 
         let currentPage: [String: Any] = ["tabId": host.state["activeTabId"]!, "revision": host.state["documentRevision"]!]
         let mobile: [String: Any] = ["visible": true, "x": 0, "y": 0, "width": 390, "height": 580]
+        for width in [800, 768, 390] {
+            var frame = mobile
+            frame["width"] = width
+            let sample = command("agentObserve", ["expectedPage": currentPage, "frame": frame, "layoutOnly": true])
+            precondition(sample["width"] as? Int == width && sample["sampled"] as? Int == 1)
+            precondition(sample["controls"] == nil && sample["overflowX"] as? Int == 0)
+        }
+        let restored = command("agentObserve", ["expectedPage": currentPage, "frame": mobile, "restoreLayout": true])
+        precondition((restored["controls"] as? [[String: Any]])?.first?["label"] as? String == "Completed")
         let resized = command("agentScreenshot", ["expectedPage": currentPage, "frame": mobile])
         precondition(resized["width"] as? Int == 390 && resized["height"] as? Int == 580)
         host.handle(["action": "agentScreenshot", "expectedPage": ["tabId": "retired", "revision": 0]]) { data, error in

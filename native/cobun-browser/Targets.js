@@ -699,6 +699,30 @@
     return controls;
   }
 
+  // Return only measurements. No page text, field values, screenshots or action IDs.
+  globalThis.cobunLayout = () => {
+    targets.clear();
+    annotatedFrame = null;
+    const cache = new WeakMap();
+    const width = innerWidth, height = innerHeight;
+    let sampled = 0, scanned = 0, clipped = 0, covered = 0, truncated = false;
+    for (const el of candidates(document)) {
+      if (++scanned > 512 || sampled >= 96) { truncated = true; break; }
+      if (!visible(el, cache) || el.matches(":disabled,[aria-disabled=true]") || isSensitiveField(el)) continue;
+      const r = topRect(el);
+      if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= height || r.left >= width || r.right <= 0) continue;
+      sampled++;
+      if (r.left < -1 || r.right > width + 1) clipped++;
+      const x = (Math.max(0, r.left) + Math.min(width, r.right)) / 2;
+      const y = (Math.max(0, r.top) + Math.min(height, r.bottom)) / 2;
+      let hit = elementAtPointDeep(x, y);
+      while (hit && hit !== el) hit = hit.assignedSlot || parentNodeAcrossShadow(hit);
+      if (!hit) covered++;
+    }
+    const root = document.scrollingElement || document.documentElement;
+    return { width, height, overflowX: Math.max(0, root.scrollWidth - root.clientWidth), sampled, clipped, covered, truncated };
+  };
+
   globalThis.cobunObserve = (options = {}) => {
     const offset = Math.max(0, Math.floor(Number(options.offset) || 0));
     const limit = Math.max(1, Math.min(48, Math.floor(Number(options.limit) || 48)));

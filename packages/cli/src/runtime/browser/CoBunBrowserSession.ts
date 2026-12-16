@@ -19,11 +19,25 @@ export const ScrollMetrics = z.object({
   atBottom: z.boolean(),
 }).strict();
 
+const LayoutSample = z.strictObject({
+  mode: z.enum(["responsive", "tablet", "mobile"]),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  overflowX: z.number().int().nonnegative(),
+  sampled: z.number().int().min(0).max(96),
+  clipped: z.number().int().min(0).max(96),
+  covered: z.number().int().min(0).max(96),
+  truncated: z.boolean(),
+}).refine(s => s.clipped <= s.sampled && s.covered <= s.sampled);
+
 export const PageObservation = z.object({
   site: z.string().max(2048),
   url: z.string().max(2048).optional(),
   title: z.string().max(160),
   scroll: ScrollMetrics.optional(),
+  layouts: z.array(LayoutSample).length(3).refine(samples =>
+    samples.map(s => s.mode).join(",") === "responsive,tablet,mobile"
+  ).optional(),
   truncated: z.number().int().min(0).optional(),
   offset: z.number().int().min(0).optional(),
   nextOffset: z.number().int().positive().optional(),
@@ -139,7 +153,7 @@ export type BrowserCommand =
   | { action: "start"; workspace: string; language: string; address?: string }
   | { action: "focus"; address?: string }
   | { action: "revoke" }
-  | { action: "observe"; offset?: number; limit?: number; query?: string }
+  | { action: "observe"; audit?: boolean; offset?: number; limit?: number; query?: string }
   | {
     action: "screenshot";
     annotate?: boolean;

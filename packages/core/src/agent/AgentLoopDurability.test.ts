@@ -38,6 +38,7 @@ function fixture(
   calls: CoBunToolCall[],
   registry: ToolRegistry,
   budgetLimit = 10,
+  stageOutputs?: readonly string[],
 ) {
   const cwd = mkdtempSync(join(tmpdir(), "cobun-durability-"));
   workspaces.push(cwd);
@@ -82,12 +83,49 @@ function fixture(
     provider,
     "inspect the project",
     interaction,
-    { toolRegistry: registry, disableMcp: true },
+    { toolRegistry: registry, disableMcp: true, stageOutputs },
   );
   return { cwd, config, loop, chat, interaction };
 }
 
 describe("agent durable tool boundary", () => {
+  it("keeps a model's same-turn extra writes behind the stage boundary", async () => {
+    const registry = new ToolRegistry();
+    const written: string[] = [];
+    const schema = z.object({ path: z.string(), content: z.string() });
+    registry.register({
+      name: "write_file",
+      risk: "write",
+      description: "write",
+      inputSchema: schema,
+      execute: async args => {
+        written.push(schema.parse(args).path);
+        return { ok: true };
+      },
+    });
+    const { loop, interaction } = fixture(
+      ["ledger.json", "totals.json"].map((path, i) => ({
+        id: "w" + i,
+        name: "write_file",
+        arguments: JSON.stringify({ path, content: "[]" }),
+      })),
+      registry,
+      10,
+      ["ledger.json"],
+    );
+    loop.setUserInteraction({
+      ...interaction,
+      reviewFileChange: async () => true,
+      askToolApproval: async () => true,
+    });
+    try {
+      await loop.run();
+      expect(written).toEqual(["ledger.json"]);
+    } finally {
+      await loop.dispose();
+    }
+  });
+
   it("carries revocation through the AgentLoop parallel dispatch adapter", async () => {
     const registry = new ToolRegistry();
     const execute = vi.fn(async () => ({ ok: true, data: "ok" }));

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0 - 2026-12-16
+
+- Start an isolated mission in Task or with `cobun --mission`. Resume a verified stage by name and check the delivered files with `cobun runs verify`.
+- Correct project decisions by key and give temporary instructions an expiration time.
+- Add regression and performance reviewers when changes warrant them. Reuse bounded evidence from verified missions while memory is enabled.
+- Distinguish tests linked by imports from nearby test candidates found by naming convention.
+- Inspect three viewport presets in the embedded Mac browser and return to the original layout.
+
+See the [2.0 upgrade guide](docs/UPGRADING_2.0.md) for setup, verification and recovery limits.
+
 ## 1.2.0 - 2026-12-16
 
 - Resume work with current project rules and user corrections. Verification belongs to the latest edits. CoBun can request a fresh check after further changes and stops if the same revision remains unverified.

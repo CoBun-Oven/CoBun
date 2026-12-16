@@ -8,6 +8,7 @@ import type { CoBunConfig } from "@cobun-oven/config";
 import { isToolEnabled, type ToolRegistry, type CoBunTool } from "@cobun-oven/tools";
 
 interface ToolPolicy {
+  stageOutputs?: readonly string[];
   allowedTools?: readonly string[];
   disallowedTools?: readonly string[];
   finalResponseOnly: boolean;
@@ -45,6 +46,8 @@ export class AgentToolCatalog {
         .filter(
           (tool) =>
             !policy.finalResponseOnly
+            && (!policy.stageOutputs || planningTools.has(tool.name)
+              || (tool.name === "write_file" && policy.stageOutputs.length > 0))
             && (!policy.planningOnly || planningTools.has(tool.name))
             && !denied.has(tool.name) && isToolEnabled(tool.name, config)
             && (policy.allowedTools === undefined
@@ -55,7 +58,10 @@ export class AgentToolCatalog {
     this.definitions = [...this.admitted.values()]
       .map(({ tool }) => ({
         name: tool.name,
-        description: tool.description,
+        description: policy.stageOutputs && tool.name === "write_file"
+          ? tool.description + " Only these outputs are authorized in this stage: "
+            + JSON.stringify(policy.stageOutputs)
+          : tool.description,
         inputSchema: tool.inputSchema,
         inputJsonSchema: tool.inputJsonSchema,
       }))

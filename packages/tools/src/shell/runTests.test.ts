@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import {
   classifyVerificationCommand,
@@ -34,6 +37,34 @@ describe("RunTestsTool", () => {
     ).toBe("build");
   });
 
+  it("requires a passing Node test and rejects shell or runner shortcuts", async () => {
+    expect(classifyVerificationCommand("node --test")).toBe("test");
+    expect(classifyVerificationCommand("node --test src/a.test.ts test/b.mjs")).toBe("test");
+    for (const tail of ["--help", "--version", "script.js", "../x.test.js", "test.js | cat"]) {
+      expect(classifyVerificationCommand("node --test " + tail)).toBeUndefined();
+    }
+    const cwd = mkdtempSync(join(tmpdir(), "cobun-test-command-"));
+    const check = (command: string) =>
+      new RunTestsTool().execute({ command }, { cwd, sessionId: "node-tests" });
+    // A nested Node test runner otherwise exits without discovering any files.
+    const parent = process.env.NODE_TEST_CONTEXT;
+    try {
+      delete process.env.NODE_TEST_CONTEXT;
+      expect((await check("node --test")).metadata?.verificationEvidence).toBe(false);
+      const file = join(cwd, "schema.test.mjs");
+      writeFileSync(file, 'import test from "node:test"; test.skip("skipped", () => {});');
+      expect((await check("node --test schema.test.mjs")).metadata?.verificationEvidence).toBe(
+        false,
+      );
+      writeFileSync(file, 'import test from "node:test"; test("ok", () => {});');
+      expect((await check("node --test schema.test.mjs")).metadata?.verificationEvidence).toBe(
+        true,
+      );
+    } finally {
+      if (parent !== undefined) process.env.NODE_TEST_CONTEXT = parent;
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
   it("does not treat arbitrary or compound shell commands as verification", () => {
     expect(classifyVerificationCommand("echo ok")).toBeUndefined();
     expect(

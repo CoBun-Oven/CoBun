@@ -33,7 +33,7 @@ test("project replays repair a failed check, migrate both callers and reopen a d
     repairTasks: 1,
     firstRepairTasks: 1,
     firstRepairRate: 1,
-    totalModelTurns: 22,
+    totalModelTurns: 23,
     totalToolRuns: 13,
     toolRunsPerSuccess: 3.25,
     tasksWithKnownCost: 0,
@@ -51,8 +51,8 @@ test("project replays repair a failed check, migrate both callers and reopen a d
     const trace = JSON.parse(readFileSync(join(cwd, result.traceFile), "utf8"));
     if (result.agentRunId) {
       assert.equal(trace.agentRunId, result.agentRunId);
-      assert.equal(trace.children.length, 5);
-      assert.equal(result.reliability.modelTurns, 9);
+      assert.equal(trace.children.length, 6);
+      assert.equal(result.reliability.modelTurns, 10);
       assert.equal(result.reliability.verificationHistory, undefined);
       assert.deepEqual(result.changedFiles, migrate.changedFiles);
       continue;
