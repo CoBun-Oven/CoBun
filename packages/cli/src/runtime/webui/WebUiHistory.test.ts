@@ -158,3 +158,19 @@ it("limits failure shortcuts to built-in providers and known recovery actions", 
     "private-canary",
   );
 });
+
+it("keeps verification instructions internal without hiding user text or changing source indices", () => {
+  const control = "CoBun completion gate: the latest edits have not been verified.";
+  const history = [
+    { role: "user", content: control },
+    { role: "assistant", content: "Created" },
+    { role: "user", content: control, metadata: { kind: "completion_verification" } },
+    { role: "assistant", content: "Checked" },
+  ];
+  const loop = { getHistory: () => history };
+  expect(countWebUiMessages(loop)).toBe(2);
+  expect(collectWebUiMessagePage(loop).messages.map(m => [m.text, m.historyIndex])).toEqual([
+    [control, 0],
+    ["Created\n\nChecked", 3],
+  ]);
+});

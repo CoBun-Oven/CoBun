@@ -120,10 +120,13 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       stateMark.textContent = tool.status === 'success' ? '✓' : tool.status === 'denied' ? '−' : tool.status === 'pending' ? '●' : '×';
       const content = document.createElement('span');
       const title = document.createElement('strong');
-      title.textContent = tool.name || 'tool';
+      title.textContent = displayToolName(tool.name);
+      title.title = [tool.name, tool.risk, tool.decision].filter(Boolean).join(' · ');
       const meta = document.createElement('small');
       const timing = Number.isFinite(tool.durationMs) ? (tool.durationMs < 1000 ? tool.durationMs + ' ms' : (tool.durationMs / 1000).toFixed(1) + ' s') : '—';
-      meta.textContent = [tool.status, tool.risk, tool.decision, timing].filter(Boolean).join(' · ');
+      const result = tool.status === 'success' ? copy.done : tool.status === 'pending' ? copy.running
+        : tool.status === 'denied' ? stageCopy('Denied', '已拒绝', '已拒絕') : copy.error;
+      meta.textContent = result + ' · ' + timing;
       content.append(title, meta);
       const time = document.createElement('time');
       time.textContent = relativeSessionTime(tool.startedAt);
@@ -211,6 +214,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     elements.changeCount.textContent = query
       ? String(changes.length) + '/' + String(allChanges.length)
       : String(allChanges.length);
+    if (elements.changeFilter) elements.changeFilter.hidden = allChanges.length < 2 && !query;
     const openPaths = new Set(Array.from(elements.changesList.querySelectorAll('details[open]'), card => card.dataset.path));
     const toggleAllBtn = document.getElementById('toggleAllChanges');
     if (toggleAllBtn) {
@@ -245,7 +249,11 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           meta.append(stat);
         }
         meta.append(document.createTextNode(relativeSessionTime(change.createdAt)));
-        summary.append(path, meta);
+        const open = desk.browserButton(change.path);
+        if (open) {
+          open.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); });
+          summary.append(path, open);
+        } else summary.append(path, meta);
         const actions = document.createElement('div');
         actions.className = 'change-actions';
         const restore = document.createElement('button');
@@ -263,6 +271,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           try { await navigator.clipboard.writeText(change.diff || ''); showToast(copy.diffCopied, 'success'); }
           catch { showToast(copy.error, 'error'); }
         });
+        if (open) actions.append(meta);
         actions.append(copyDiff, restore);
         card.append(summary, diff, actions);
         elements.changesList.append(card);
@@ -1326,11 +1335,17 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
       void reconcileStatus();
     } else if (['agent_start', 'agent_spawn', 'agent_status', 'agent_completed'].includes(event.type)) {
       const agentId = payload.childId || payload.taskId || payload.role || 'agent';
-      const role = payload.role || payload.task || agentId;
+      if (!payload.childId && payload.taskId && payload.taskId === state.status?.session?.activeId) {
+        void reconcileStatus();
+        return;
+      }
+      const role = payload.role || payload.task || stageCopy('Agent', '智能体', '智慧體');
       const paused = event.type === 'agent_completed' && payload.status === 'aborted';
       const status = paused ? 'paused' : (payload.status || (event.type === 'agent_completed' ? (payload.success ? copy.done : copy.error) : copy.running));
       const kind = event.type === 'agent_completed' ? (paused ? 'warning' : (payload.success ? 'success' : 'error')) : '';
-      addActivity(role + ' · ' + status, kind, 'agent-' + agentId);
+      const label = status === 'failed' ? copy.error : status === 'completed' ? copy.done
+        : paused ? copy.stopped : status;
+      addActivity(role + ' · ' + label, kind, 'agent-' + agentId);
       void reconcileStatus();
     } else if (['agent_input_queued', 'agent_input_consumed', 'agent_input_removed', 'agent_input_updated', 'agent_input_moved', 'agent_input_queue_cleared'].includes(event.type)) {
       void loadStatus();
@@ -1376,12 +1391,14 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
     } else if (state.externalTurn) {
       addActivity(copy.terminalTurn + ' · ' + resultLabel, resultKind, 'external');
     } else {
-      addActivity(activeModel + ' · ' + resultLabel, resultKind, 'model');
+      const model = state.toolRows.get('model');
+      if (model?.dataset.activityKind === 'running') {
+        addActivity(activeModel + ' · ' + resultLabel, resultKind, 'model');
+      }
     }
-    addActivity(
-      aborted ? copy.stopped : failed ? copy.failed : copy.completed,
-      aborted ? 'warning' : failed ? 'error' : 'success',
-    );
+    if (!failed || state.toolRows.get('model')?.dataset.activityKind !== 'error') {
+      addActivity(aborted ? copy.stopped : failed ? copy.failed : copy.completed, resultKind);
+    }
     setBusy(false, '');
     state.activeTurnId = null;
     state.controlTurnId = null;

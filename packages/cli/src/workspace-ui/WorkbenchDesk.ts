@@ -1,3 +1,4 @@
+import { workspaceDocument } from "./browser-preview/WorkspaceDocument.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import { createDeskTerminal } from "./WorkbenchTerminal.js";
 import type { WebUiMissionControlSnapshot } from "../workspace-protocol/Snapshots.js";
@@ -42,7 +43,7 @@ interface DeskRuntime {
     attachmentShelf: HTMLElement;
   };
   showToast: (message: string, kind: string) => void;
-  setWorkbench: (tab: DeskTab, focus?: boolean) => void;
+  setWorkbench: (tab: DeskTab | null, focus?: boolean) => void;
   loadStatus: () => Promise<void>;
   restoreDesk: (tab: DeskTab, open: boolean, width?: number) => void;
   isActiveContextFile: (path: string) => boolean;
@@ -75,7 +76,11 @@ export interface DeskControls
   liveTools: Map<string, Tool>;
 }
 /** Stable project surfaces. Only attach a file following an explicit user action. */
-function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTerminal) {
+function createDesk(
+  runtime: DeskRuntime,
+  createTerminal: typeof createDeskTerminal,
+  renderDocument: typeof workspaceDocument,
+) {
   const {
     stageCopy: t,
     byId,
@@ -272,6 +277,101 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
       holder.append(source);
     }
   }
+  const visual = (path: string) => /\.(?:html?|svg)$/i.test(path);
+  const browserLabel = t("Open in browser", "在浏览器中打开", "在瀏覽器中開啟");
+  const previewLabel = t("Preview", "预览", "預覽");
+  const sourceLabel = t("Source", "源码", "原始碼");
+  let documentId = 0;
+  function closeDocument() {
+    ++documentId;
+    byId("browserPreviewPanel").querySelector(".desk-browser-document")?.remove();
+  }
+  function drawDocument(holder: HTMLElement, path: string, text: string) {
+    const stage = node("div", null, "desk-visual");
+    const view = button(previewLabel, () => draw(true));
+    const source = button(sourceLabel, () => draw(false));
+    const modes = line(view, source);
+    modes.classList.add("desk-view-mode");
+    function draw(render: boolean) {
+      view.setAttribute("aria-pressed", String(render));
+      source.setAttribute("aria-pressed", String(!render));
+      stage.replaceChildren();
+      stage.classList.toggle("is-source", !render);
+      if (!render) return renderText(stage, path, text);
+      const doc = renderDocument(path, text, () => {
+        if (stage.contains(doc))
+          stage.replaceChildren(
+            hint(t("Preview unavailable", "无法预览，请查看源码", "無法預覽，請查看原始碼")),
+          );
+      });
+      stage.append(doc);
+    }
+    holder.append(modes, stage);
+    draw(true);
+  }
+  function restoreOutputFocus(previous: HTMLElement) {
+    // A reconnect can replace the message before the debounced link pass.
+    const messageId = previous.closest<HTMLElement>("[data-message-id]")?.dataset.messageId;
+    if (!messageId || !previous.dataset.output) return;
+    linkOutputs();
+    Array.from(elements.messages.querySelectorAll<HTMLElement>("code[data-output]")).find(el =>
+      el.dataset.output === previous.dataset.output
+      && el.closest<HTMLElement>("[data-message-id]")?.dataset.messageId === messageId
+    )?.focus({ preventScroll: true });
+  }
+  function openDocument(path: string, previous = document.activeElement) {
+    const origin = wb.hidden ? null : wb.dataset.tab as DeskTab;
+    closeDocument();
+    const id = documentId;
+    const sheet = node("section", null, "desk-browser-document");
+    const back = button(t("Back", "返回", "返回"), () => {
+      closeDocument();
+      setWorkbench(origin);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      else if (previous instanceof HTMLElement && previous.dataset.output === path) {
+        restoreOutputFocus(previous);
+      } else if (origin === "files" || origin === "artifacts") {
+        byId(origin + "Panel").querySelector<HTMLButtonElement>(".desk-open-document")?.focus();
+      }
+    }, "back");
+    const holder = node("div", null, "desk-document");
+    holder.append(hint(t("Loading…", "读取中…", "讀取中…")));
+    sheet.append(
+      line(
+        back,
+        heading(path),
+        button(t("Export", "导出", "匯出"), () => exportFile(path), "external"),
+      ),
+      holder,
+    );
+    byId("browserPreviewPanel").append(sheet);
+    setWorkbench("browser", false);
+    back.focus();
+    void request({ action: "preview", path }).then(result => {
+      if (documentId !== id || !sheet.isConnected) return;
+      if (typeof result.text !== "string") throw Error("No text");
+      holder.replaceChildren();
+      if (result.redacted)
+        holder.append(hint(t("Sensitive values masked", "敏感内容已隐藏", "敏感內容已隱藏")));
+      drawDocument(holder, path, result.text);
+      sheet.append(
+        hint(
+          t(
+            "Local preview · Scripts and network disabled",
+            "本地预览 · 脚本和网络已停用",
+            "本機預覽 · 指令碼和網路已停用",
+          ),
+        ),
+      );
+    }).catch(() => {
+      if (documentId === id)
+        holder.replaceChildren(hint(t("File unavailable", "文件不可用", "檔案無法使用")));
+    });
+  }
+  function browserButton(path: string) {
+    if (!visual(path)) return;
+    return button(browserLabel, () => openDocument(path), "compass", "desk-open-document");
+  }
   function preview(path: string, artifact = false) {
     const panel = byId(artifact ? "artifactsPanel" : "filesPanel");
     if (artifact) selectedOutput = path;
@@ -297,6 +397,8 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
     );
 
     if (!artifact) tools.append(contextAction(path));
+    const open = browserButton(path);
+    if (open) tools.insertBefore(open, tools.children[1]);
     const holder = node("div", null, "desk-document");
     holder.append(hint(t("Loading…", "读取中…", "讀取中…")));
     panel.replaceChildren(tools, heading(path), holder);
@@ -327,7 +429,8 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
       } else {
         if (result.redacted)
           holder.append(hint(t("Sensitive values masked", "敏感内容已隐藏", "敏感內容已隱藏")));
-        renderText(holder, path, result.text);
+        if (visual(path)) drawDocument(holder, path, result.text);
+        else renderText(holder, path, result.text);
       }
     }).catch(() => {
       if (id === previewId)
@@ -642,6 +745,7 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
   }
   wb.addEventListener("cobun:workbench", event => {
     const tab = (event as CustomEvent<{ tab: DeskTab | null }>).detail.tab;
+    if (tab !== "browser") closeDocument();
     if (!restoring && scope && document.body.dataset.mode === data?.workspaceMode) {
       prefs.open = !!tab;
       if (tab) prefs.tab = tab;
@@ -681,6 +785,36 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
       byId(item.dataset.deskAction!).click();
     };
   }
+  // Only make exact, current workspace outputs actionable. Never infer paths from arbitrary text.
+  function linkOutputs() {
+    const known = new Set(outputs().map(change => change.path).filter(visual));
+    for (const code of elements.messages.querySelectorAll<HTMLElement>(
+      ".message.assistant .rich-text code",
+    )) {
+      if (code.closest(".code-block, button, a, pre")) continue;
+      const path = code.textContent || "";
+      if (!known.has(path)) {
+        if (code.dataset.output === undefined) continue;
+        delete code.dataset.output;
+        for (const attr of ["role", "aria-label", "tabindex"]) code.removeAttribute(attr);
+        code.onclick = code.onkeydown = null;
+        continue;
+      }
+      if (code.dataset.output === path) continue;
+      code.dataset.output = path;
+      code.tabIndex = 0;
+      code.setAttribute("role", "button");
+      code.setAttribute("aria-label", browserLabel + " · " + path);
+      code.onclick = () => {
+        if (outputs().some(change => change.path === path)) openDocument(path, code);
+      };
+      code.onkeydown = event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        code.click();
+      };
+    }
+  }
   function syncOutputs() {
     const hidden = !outputs().length && !blocks().length;
     byId("artifactsTab").hidden = hidden;
@@ -691,6 +825,7 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
     clearTimeout(outputTimer);
     outputTimer = window.setTimeout(() => {
       syncOutputs();
+      linkOutputs();
       if (active("artifacts") && !selectedOutput) renderOutputs();
     }, 140);
   }).observe(elements.messages, { childList: true, subtree: true });
@@ -717,6 +852,7 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
     const version = changes[0]?.id || "";
     const contextChanged =
       JSON.stringify(data?.context?.files) !== JSON.stringify(next.context?.files);
+    if (changed || switched || data?.session?.activeId !== next.session?.activeId) closeDocument();
     data = next;
     chat = next.workspaceMode === "chat";
     if (switched || changed) {
@@ -760,6 +896,7 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
         || active("files") && !byId("filesPanel").contains(document.activeElement)
       ) paint();
     }
+    if (changed || switched || revision !== version) linkOutputs();
     revision = version;
     if (active("files")) refreshFileContext(contextChanged);
     syncOutputs();
@@ -783,13 +920,14 @@ function createDesk(runtime: DeskRuntime, createTerminal: typeof createDeskTermi
     if (active("files") && !prefs.file && files)
       byId("filesPanel").querySelector("input")?.dispatchEvent(new Event("input"));
   }
-  return { sync, tool };
+  return { sync, tool, browserButton, restoreOutputFocus };
 }
 export const WORKBENCH_DESK_SCRIPT =
   `const desk=(${createDesk.toString()})({stageCopy,byId,state,api,copy,elements,showToast,setWorkbench,restoreDesk,loadStatus,isActiveContextFile,removeContextFile,submitTurn,openContextPicker,closeContextPicker,removeAttachment,relativeSessionTime,renderRichText,createCodeBlock,backgroundControls,icons:${
     JSON.stringify(
       Object.fromEntries(
         ([
+          "compass",
           "folder",
           "folderOpen",
           "context",
@@ -804,4 +942,4 @@ export const WORKBENCH_DESK_SCRIPT =
         ] as const).map(name => [name, renderUiIcon(name)]),
       ),
     )
-  }},${createDeskTerminal.toString()});`;
+  }},${createDeskTerminal.toString()},${workspaceDocument.toString()});`;

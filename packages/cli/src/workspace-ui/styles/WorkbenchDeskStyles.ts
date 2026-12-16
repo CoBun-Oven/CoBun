@@ -105,6 +105,42 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #shellPorts>.desk-line .desk-hint{margin-left:auto;text-align:right}
 #shellPorts .desk-icon{margin-right:-6px}
 #shellPorts>.desk-line{min-height:28px}
+.message.assistant .rich-text code[role=button]{color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.message.assistant .rich-text code[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#workbench .tool-history-row strong{font-family:inherit;font-size:12px;font-weight:550}
+#workbench .tool-history-row small{font-size:11px}
+@container (min-width:390px) {
+  #workbench .workbench-tabs .inspector-tab.is-active{flex:0 0 auto;padding-inline:8px;gap:5px}
+  #workbench .workbench-tabs .is-active::after{display:block;position:static;height:auto;background:none;content:attr(data-hint);font-size:11.5px;font-weight:550;white-space:nowrap}
+  #workbench .workbench-tabs .is-active:hover::before{display:none}
+}
+#workbench .desk-open-document{margin-inline:auto;flex:none;font:500 11.5px var(--font-sans,system-ui);color:var(--accent);gap:5px}
+#workbench .desk-open-document :is(span,.ui-icon){color:inherit;font:inherit}
+#workbench .desk-open-document:hover{background:var(--surface-hover)}
+#workbench summary .desk-open-document{margin:0 0 0 auto}
+#workbench .change-actions{align-items:center;flex-wrap:wrap}
+#workbench .change-actions .change-summary-meta{margin-right:auto;display:flex;gap:6px;font-size:11px;color:var(--muted)}
+#browserPreviewPanel:has(>.desk-browser-document)>:not(.desk-browser-document){display:none!important}
+.desk-browser-document{display:flex;flex:1;flex-direction:column;gap:12px;min-height:0;min-width:0;padding:12px 16px 14px;overflow:auto;background:var(--sidebar);font-size:12px}
+.desk-browser-document .desk-heading{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;color:var(--ink)}
+.desk-browser-document .desk-line>.desk-button{flex:none}
+.desk-browser-document .desk-document{display:flex;flex:1;flex-direction:column;min-height:180px}
+.desk-browser-document>.desk-hint{margin:0;text-align:center}
+.desk-view-mode{width:max-content;padding:3px;background:var(--surface-hover);border-radius:10px;gap:1px;margin-bottom:10px}
+.desk-view-mode .desk-button{font-size:11.5px;padding:4px 12px;min-height:24px;color:var(--muted)}
+.desk-view-mode .desk-button[aria-pressed=true]{background:var(--surface-raised);box-shadow:0 1px 3px var(--border);color:var(--ink-strong)}
+.desk-visual{min-width:0;min-height:0;overflow:auto;flex:1}
+.desk-visual:not(.is-source){display:grid;place-items:center;overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--surface-raised)}
+.desk-visual iframe{width:100%;height:clamp(230px,45vh,550px);border:0;background:white}
+.desk-visual img{width:100%;height:auto}
+.desk-browser-document .desk-visual{grid-template:100%/100%}
+.desk-browser-document .desk-visual iframe{height:100%;max-height:none}
+.desk-browser-document .desk-visual:has(>img){background:none;border:0}
+.desk-browser-document .desk-visual img{max-height:100%;border-radius:12px;object-fit:contain}
+@container (max-width:340px){
+  #workbench .desk-line .desk-open-document{margin:0}
+  #workbench .desk-line:has(.desk-open-document){flex-wrap:wrap}
+}
 @keyframes desk-hint{from{opacity:0}to{opacity:1}}
 @container (max-width:360px){
   #workbench .workbench-header{padding-inline:8px;gap:2px}

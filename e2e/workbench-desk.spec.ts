@@ -290,3 +290,108 @@ test("keeps Chat focused on context, answer outputs and browser", async ({ page 
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test(
+  "opens local SVG and HTML in an isolated browser view and preserves source access",
+  async ({ page }, info) => {
+    const cwd = mkdtempSync(join(tmpdir(), "cb-visual-"));
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const requests: string[] = [];
+    await page.route("https://blocked.invalid/**", route => {
+      requests.push(route.request().url());
+      return route.abort();
+    });
+    const path = "暮色山湖.svg";
+    writeFileSync(
+      join(cwd, path),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#eead76"/><circle cx="384" cy="174" r="66" fill="#ffedb1"/><path d="M0 250L138 112L320 250L480 160L640 250V400H0Z" fill="#305b56"/><path d="M0 255H640V400H0Z" fill="#73a09a"/><script>throw Error("SVG")</script></svg>',
+    );
+    writeFileSync(
+      join(cwd, "index.html"),
+      '<meta http-equiv="refresh" content="0;url=https://blocked.invalid/nav"><style>h1{color:rgb(42, 98, 76)}</style><h1>Local preview</h1><a href="https://blocked.invalid/link">link</a><script>document.body.textContent="bad"</script><img src="https://blocked.invalid/image"><iframe src="https://blocked.invalid/frame"></iframe>',
+    );
+    try {
+      const { url } = await startCoBunWebUi({
+        cwd,
+        workspaceMode: "task",
+        open: false,
+        port: 0,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: {
+          getSessionId: () => "local",
+          getHistory: () => [
+            { id: "user", role: "user", content: "帮我画一张风景图" },
+            {
+              id: "reply",
+              role: "assistant",
+              content: [{ type: "text", text: "已保存 `暮色山湖.svg`，可直接预览。" }],
+            },
+            {
+              id: "control",
+              role: "user",
+              metadata: { kind: "completion_verification" },
+              content: "CoBun completion gate",
+            },
+            { id: "checked", role: "assistant", content: "XML 验证通过" },
+          ],
+          getSessions: () => [],
+          getSessionReview: () => ({
+            fileChanges: [{ path, id: "one", diff: "+svg", createdAt: new Date().toISOString() }],
+            checkpoints: [],
+            verification: [],
+          }),
+        },
+      });
+      await page.setViewportSize({ width: 1320, height: 810 });
+      await page.goto(url);
+      await expect(page.getByText("CoBun completion gate")).toHaveCount(0);
+      const link = page.locator("code[data-output]");
+      await expect(link).toHaveText(path);
+      await link.press("Enter");
+      await expect(page.locator(".desk-browser-document img")).toBeVisible();
+      await page.locator(".desk-browser-document").getByText("返回").click();
+      await expect(link).toBeFocused();
+      await page.locator("#tasksButton").click();
+      await page.locator("#changesTab").click();
+      await expect(page.locator("#changeFilter")).toBeHidden();
+      await page.locator("#changesList .desk-open-document").click();
+      const sheet = page.locator("#browserPreviewPanel .desk-browser-document");
+      await expect.poll(() =>
+        sheet.locator("img").evaluate((el: HTMLImageElement) => el.naturalWidth)
+      ).toBe(640);
+      await sheet.getByText("返回").click();
+      await expect(page.locator("#changesTab")).toHaveAttribute("aria-selected", "true");
+      await page.locator("#artifactsTab").click();
+      const outputs = page.locator("#artifactsPanel");
+      await outputs.getByText(path).click();
+      await expect(outputs.locator("img")).toBeVisible();
+      await outputs.getByText("源码").click();
+      await expect(outputs.locator(".desk-visual")).toContainText("<svg");
+      await outputs.getByText("预览", { exact: true }).click();
+      await page.locator("#messageScroll").evaluate(el => el.scrollTop = 0);
+      await page.screenshot({ path: info.outputPath("output.png") });
+      await outputs.locator(".desk-open-document").click();
+      await expect(sheet.locator("img")).toBeVisible();
+      await page.screenshot({ path: info.outputPath("document.png") });
+      await page.locator("#filesTab").click();
+      await expect(sheet).toHaveCount(0);
+      await page.locator('#filesPanel [data-path="index.html"]').click();
+      await page.locator("#filesPanel .desk-open-document").click();
+      const frame = sheet.frameLocator("iframe");
+      await expect(frame.locator("h1")).toHaveText("Local preview");
+      await expect(frame.locator("h1")).toHaveCSS("color", "rgb(42, 98, 76)");
+      await expect(frame.locator("a[href],iframe,script")).toHaveCount(0);
+      await expect(sheet.locator("iframe")).toHaveAttribute("sandbox", "");
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.setViewportSize({ width: 390, height: 780 });
+      await page.screenshot({ path: info.outputPath("small.png") });
+      expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(requests).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+);

@@ -55,6 +55,7 @@ interface HistoryRuntime {
     message: BrowserHistoryMessage,
     animate: boolean,
   ) => { root: HTMLElement };
+  restoreOutputFocus: (previous: HTMLElement) => void;
   renderControlTurn: (entry: BrowserControlTurn) => HTMLElement;
   setEmptyState: () => void;
   updateMessageNavigation: () => void;
@@ -140,6 +141,9 @@ function createHistoryController(runtime: HistoryRuntime) {
     const failureId = target?.matches(".reply-failure button") && elements.messages.contains(target)
       ? target.closest<HTMLElement>("[data-message-id]")?.dataset.messageId
       : undefined;
+    const output = active?.matches("code[data-output]") && elements.messages.contains(active)
+      ? active as HTMLElement
+      : null;
     elements.messages.replaceChildren();
     const timeline: Array<{
       createdAt: string;
@@ -179,6 +183,7 @@ function createHistoryController(runtime: HistoryRuntime) {
         return left.position - right.position;
       })
       .forEach((item) => elements.messages.append(item.node));
+    if (output) runtime.restoreOutputFocus(output);
     if (failureId) {
       const row = timeline.find(item => item.node.dataset.messageId === failureId);
       const action = row?.node.querySelector<HTMLButtonElement>(".reply-failure button");
@@ -334,4 +339,4 @@ function createHistoryController(runtime: HistoryRuntime) {
 
 export const WEB_UI_CLIENT_HISTORY_SCRIPT =
   `  const { renderMessages, loadEarlierMessages, resetConversationHistory } = `
-  + `(${createHistoryController.toString()})({ elements, state, api, createMessage, renderControlTurn, setEmptyState, updateMessageNavigation, scrollToBottom });\n\n`;
+  + `(${createHistoryController.toString()})({ elements, state, api, createMessage, restoreOutputFocus: el => desk.restoreOutputFocus(el), renderControlTurn, setEmptyState, updateMessageNavigation, scrollToBottom });\n\n`;

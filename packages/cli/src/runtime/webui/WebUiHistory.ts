@@ -194,6 +194,7 @@ function isInternalWebMessage(message: unknown): boolean {
     isVolatileContextMessage({ id: message.id, metadata })
     || metadata.kind === "history_compaction_summary"
     || metadata.kind === "tool_visual_observation"
+    || metadata.kind === "completion_verification"
   );
 }
 
