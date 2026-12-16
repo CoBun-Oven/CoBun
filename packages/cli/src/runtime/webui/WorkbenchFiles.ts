@@ -1,3 +1,4 @@
+import { VerificationWorkspace } from "@cobun-oven/core";
 import { AgentRunStore, agentRunRevision } from "@cobun-oven/session";
 import { WorktreeManager } from "@cobun-oven/sandbox";
 import { constants } from "node:fs";
@@ -146,6 +147,36 @@ async function pdfPreview(data: Buffer) {
   }
 }
 
+// Compare only readable candidate files against their sealed Git blob. Never send
+// an unrelated path, ignored file, or the unfiltered workspace diff to the client.
+async function localChanges(root: string, changes: { file: string; patch: string | null }[]) {
+  const allowed = new Set(await allowedFiles(root, changes.map(change => change.file)));
+  const result: { file: string; text: string | null }[] = [];
+  let remaining = textLimit;
+  for (const { file, patch } of changes) {
+    if (!patch || !allowed.has(file)) continue;
+    const hash = /^index ([\da-f]{40}|[\da-f]{64})\.\./m.exec(patch)?.[1];
+    if (!hash) continue;
+    try {
+      const data = await readLocal(root, file, textLimit);
+      const matches = (bytes: Buffer) =>
+        createHash(hash.length === 40 ? "sha1" : "sha256")
+          .update("blob " + bytes.length + "\0").update(bytes).digest("hex") === hash;
+      if (matches(data)) continue;
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
+      if (text.includes("\r\n") && matches(Buffer.from(text.replaceAll("\r\n", "\n")))) continue;
+      if (data.length > remaining || text.includes("\0") || redactSecrets(text) !== text)
+        throw Error("Local content unavailable");
+      remaining -= data.length;
+      result.push({ file, text });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" && /^0+$/.test(hash)) continue;
+      result.push({ file, text: null });
+    }
+  }
+  return result;
+}
+
 /** File reads are restricted to the current Task checkout's completion candidates. */
 export async function workbenchRequest(
   options: WebUiOptions,
@@ -181,7 +212,13 @@ export async function workbenchRequest(
     const { changes } = new WorktreeManager(root).previewIntegration(run.handoff);
     if (changes.some(c => !pathSchema.safeParse(c.file).success || blocked(c.file)))
       throw Error("Unavailable review");
-    return { changes, checkedFiles: run.checkedFiles };
+    const expected = run.handoff.workspaceDigest;
+    const snapshot = expected ? await new VerificationWorkspace().capture(root, []) : undefined;
+    if (snapshot && "error" in snapshot) throw Error("Cannot check the current project");
+    const changed = snapshot && expected !== snapshot.digest;
+    const local = changed ? await localChanges(root, changes) : undefined;
+    if (!current() || options.loop?.getSessionId?.() !== owner) throw Error("Workspace changed");
+    return { changes, checkedFiles: run.checkedFiles, local };
   }
   const files = await candidates();
   if (!files || !current()) throw Error("Workspace changed");

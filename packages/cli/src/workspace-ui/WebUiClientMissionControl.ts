@@ -32,6 +32,7 @@ interface MissionControlRuntime {
   candidate: (request: { action: "candidate"; runId: string; revision: string }) => Promise<{
     changes: Array<{ file: string; patch: string | null }>;
     checkedFiles?: string[];
+    local?: { file: string; text: string | null }[];
   }>;
   diff: (text: string) => { diff: HTMLElement };
   submit: (button: HTMLButtonElement) => void;
@@ -137,16 +138,36 @@ function createMissionControl(runtime: MissionControlRuntime) {
     button.textContent = language === "en" ? "Review changes" : chinese("查看改动", "查看改動");
     toggle?.setAttribute("aria-description", button.textContent);
     box.append(button);
-    button.onclick = async () => {
+    const label = (en: string, zh: string, tw: string) => language === "en" ? en : chinese(zh, tw);
+    const load = async () => {
       button.disabled = true;
+      button.textContent = label("Reading changes…", "正在读取改动…", "正在讀取改動…");
       try {
-        const { changes, checkedFiles } = await runtime.candidate({
+        const { changes, checkedFiles, local } = await runtime.candidate({
           action: "candidate",
           runId,
           revision,
         });
         if (button.parentNode !== box) return;
-        const selected = checkedFiles ?? (openedRun === runId ? draft : undefined);
+        box.replaceChildren(button);
+        const selected = openedRun === runId && draft ? draft : checkedFiles;
+        const conflicts = new Map(local?.map(entry => [entry.file, entry.text]));
+        if (local) {
+          const notice = document.createElement("small");
+          notice.setAttribute("role", "status");
+          notice.textContent = conflicts.size
+            ? label(
+              "Local files changed. Compare them below before continuing",
+              "本地文件有改动，请先核对下方两个版本",
+              "本機檔案有變更，請先核對下方兩個版本",
+            )
+            : label(
+              "Project changed since review. No files written",
+              "项目已变更，本次未写入文件",
+              "專案已變更，本次未寫入檔案",
+            );
+          box.append(notice);
+        }
         openedRun = runId;
         const choices: HTMLInputElement[] = [];
         if (!run?.current) {
@@ -160,17 +181,38 @@ function createMissionControl(runtime: MissionControlRuntime) {
           input.type = "checkbox";
           input.value = file;
           input.setAttribute("aria-label", file);
-          input.disabled = !patch;
+          input.disabled = !patch || !!local;
           input.checked = !!patch && (!selected || selected.includes(file));
           choices.push(input);
           const details = document.createElement("details");
           const summary = document.createElement("summary");
+          const localText = conflicts.get(file);
           summary.textContent = file;
           details.append(summary);
+          if (localText !== undefined) {
+            row.className = "has-local-change";
+            summary.append(" · " + label("Local edit", "本地有改动", "本機有變更"));
+            details.open = true;
+          }
           details.ontoggle = () => {
             if (!details.open || details.childElementCount > 1) return;
+            if (localText !== undefined) {
+              const current = document.createElement("pre");
+              current.textContent = localText === null
+                ? label(
+                  "Missing or unavailable",
+                  "文件不存在或无法安全预览",
+                  "檔案不存在或無法安全預覽",
+                )
+                : localText || label("Empty file", "空文件", "空檔案");
+              const before = document.createElement("small");
+              before.textContent = label("Current file", "当前文件", "目前檔案");
+              const after = document.createElement("small");
+              after.textContent = label("Proposed changes", "建议改动", "建議變更");
+              details.append(before, current, after);
+            }
             const text = patch?.replace(/^diff --git .*\n/, "").replace(
-              /^index [a-f0-9]+\.\.[a-f0-9]+.*$/m,
+              /^index [a-f0-9]+\.\.[a-f0-9]+.*\n(?:--- [^\n]*\n\+\+\+ [^\n]*\n)?/m,
               "",
             ).trimStart()
               || (language === "en" ? "Preview unavailable" : chinese("无法预览", "無法預覽"));
@@ -184,6 +226,12 @@ function createMissionControl(runtime: MissionControlRuntime) {
           };
           row.append(input, details);
           box.append(row);
+        }
+        if (local) {
+          button.textContent = label("Compare again", "重新比对", "重新比對");
+          button.disabled = false;
+          button.onclick = load;
+          return;
         }
         function update() {
           const files = choices.filter(input => input.checked).map(input => input.value);
@@ -214,6 +262,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
           : chinese("重新读取改动", "重新讀取改動");
       }
     };
+    button.onclick = load;
     if (openedRun === runId) button.click();
   }
 

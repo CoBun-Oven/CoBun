@@ -234,16 +234,23 @@ export class WorktreeManager {
       read([...diff, "--find-renames", "--diff-filter=R", "--name-status", "-z", base, head, "--"])
         .split("\0").filter((file, i) => file && i % 3 !== 0),
     );
-    let size = 0;
-    const changes = paths.map(file => {
+    // A hunk line always starts with a marker. Check the header against the literal path
+    // before taking a batched delta, and fall back for quoted names or type changes.
+    const batch = this.gitBuffer([...diff, "--full-index", base, head, "--"], session.path);
+    if (batch.byteLength > 4 * 1024 * 1024) throw Error("Preview exceeds 4 MiB.");
+    const chunks = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(batch)
+      .split(/(?=^diff --git )/m);
+    const changes = paths.map((file, index) => {
       if (
         isSensitiveSnapshotPath(file) || file.includes("\\") || /[\p{Cc}\p{Cf}]/u.test(file)
         || redactSecrets(file) !== file
       ) throw Error("Unsafe or sensitive preview path.");
       if (renamed.has(file)) return { file, patch: null };
-      const patch = read([...diff, "--full-index", base, head, "--", file]);
-      size += Buffer.byteLength(patch);
-      if (size > 4 * 1024 * 1024) throw Error("Preview exceeds 4 MiB.");
+      const patch = chunks.length === paths.length
+          && chunks[index].startsWith("diff --git a/" + file + " b/" + file + "\n")
+        ? chunks[index]
+        : read([...diff, "--full-index", base, head, "--", file]);
+      if (Buffer.byteLength(patch) > 1024 * 1024) throw Error("Preview input exceeds 1 MiB.");
       if (
         !patch
         || /^Binary files |^(?:old mode |new mode |new file mode |deleted file mode |index .* )(?:120000|160000)$/m

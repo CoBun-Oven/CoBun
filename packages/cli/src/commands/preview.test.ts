@@ -8,9 +8,12 @@ import { WorktreeManager } from "@cobun-oven/sandbox";
 import { AgentRunStore, agentRunRevision } from "@cobun-oven/session";
 import { runProgress } from "./attach.js";
 import { reviewedMissionGoal } from "./runs.js";
+import { VerificationWorkspace } from "@cobun-oven/core";
+import { ConfigSchema } from "@cobun-oven/config";
+import { workbenchRequest } from "../runtime/webui/WorkbenchFiles.js";
 import { previewDocument } from "./preview.js";
 
-it("uses a pinned net diff, disables scripts, rejects drift and keeps handoff scoped", () => {
+it("uses a pinned net diff, disables scripts, rejects drift and keeps handoff scoped", async () => {
   const root = mkdtempSync(join(tmpdir(), "cobun-preview-"));
   try {
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
@@ -108,17 +111,76 @@ it("uses a pinned net diff, disables scripts, rejects drift and keeps handoff sc
         totalCostEstimate: 0.1,
         costEstimateKnown: true,
       });
-      store.setHandoff(run.id, handoff);
+      const snapshot = await new VerificationWorkspace().capture(root, []);
+      if ("error" in snapshot) assert.fail(snapshot.error);
+      store.setHandoff(
+        run.id,
+        source ? { ...handoff, preview: true, workspaceDigest: snapshot.digest } : handoff,
+      );
       const paused = store.finishRun(run.id, "aborted");
       assert.equal(runProgress({ ...paused, usage: undefined }, "closed").next, "check-cost");
       assert.equal(runProgress({ ...paused, costUsd: 5 }, "closed").next, "check-cost");
       const revision = agentRunRevision(paused);
       assert.throws(() => reviewedMissionGoal(root, run.id, "0".repeat(64)));
-      if (source) assert.throws(() => reviewedMissionGoal(root, run.id, revision));
-      else assert.equal(reviewedMissionGoal(root, run.id, revision), "original goal");
+      if (source) {
+        assert.throws(() => reviewedMissionGoal(root, run.id, revision));
+        const review = (owner = source.sessionId) =>
+          workbenchRequest(
+            {
+              cwd: root,
+              workspaceMode: "task",
+              config: ConfigSchema.parse({}),
+              loop: { getSessionId: () => owner },
+            },
+            { action: "candidate", runId: run.id, revision },
+            async () => [],
+            () => true,
+          );
+        await assert.rejects(review("another"), /Stale review/);
+        const unchanged = await review();
+        assert.ok("changes" in unchanged && !unchanged.local);
+        const target = join(root, "page.html");
+        writeFileSync(target, "My local revision");
+        const response = await review();
+        assert.ok("changes" in response);
+        assert.deepEqual(response.local, [{ file: "page.html", text: "My local revision" }]);
+        writeFileSync(target, Buffer.from([0, 1, 2]));
+        const hidden = await review();
+        assert.ok("changes" in hidden);
+        assert.deepEqual(hidden.local, [{ file: "page.html", text: null }]);
+        writeFileSync(target, "<p>Original</p>");
+        const restored = await review();
+        assert.ok("changes" in restored && !restored.local);
+      } else assert.equal(reviewedMissionGoal(root, run.id, revision), "original goal");
+    }
+    const tricky = ["中文.txt", "space name.txt", "[abc].md", "diff --git a.txt"];
+    for (const name of tricky)
+      writeFileSync(join(session.path, name), "diff --git a/b b/b\n" + name);
+    manager.checkpointIntegration(session);
+    const updated = manager.identifyWorkspace(session.path);
+    if (updated === "main") assert.fail();
+    const batch = manager.previewIntegration({ ...handoff, workspace: updated });
+    for (const name of tricky) {
+      const item = batch.changes.find(row => row.file === name);
+      assert.equal(
+        item?.patch,
+        git(
+          "--literal-pathspecs",
+          "diff",
+          "--no-color",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-renames",
+          "--full-index",
+          batch.base,
+          batch.head,
+          "--",
+          name,
+        ).toString(),
+      );
     }
     writeFileSync(page, "new work");
-    assert.throws(() => manager.previewIntegration(handoff), /changed/);
+    assert.throws(() => manager.previewIntegration({ ...handoff, workspace: updated }), /changed/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

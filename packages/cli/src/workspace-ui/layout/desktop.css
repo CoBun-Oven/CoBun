@@ -866,6 +866,16 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
   overflow-wrap: anywhere;
   cursor: pointer;
 }
+#candidateReview .has-local-change summary,
+#candidateReview > [role="status"] {
+  color: var(--brand-crust);
+  line-height: 1.6;
+}
+#candidateReview details > small {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+}
 #candidateReview pre {
   max-height: 32vh;
   overflow: auto;

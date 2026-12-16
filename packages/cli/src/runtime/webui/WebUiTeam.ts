@@ -149,6 +149,16 @@ export function teamReply(
       run = undefined;
     }
   }
+  if (
+    outcome.status === "failed"
+    && outcome.error.message === "Project files changed since the stage handoff. No files written."
+  )
+    return local(
+      language,
+      "Project files changed · Compare the current file and proposed changes in Tasks. No files written",
+      "项目已变更，本次未写入文件。请在任务栏核对当前文件和建议改动",
+      "專案已變更，本次未寫入檔案。請在任務欄核對目前檔案和建議變更",
+    );
   const stage = run?.handoff?.completedStages;
   if (outcome.checkedFiles)
     return local(

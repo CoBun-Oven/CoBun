@@ -122,6 +122,7 @@ export class StageContinuation {
       baselineCommit,
       destinationRef,
       ...(boundary.preview ? ["preview"] : []),
+      ...(boundary.workspaceDigest ? [boundary.workspaceDigest] : []),
       usage?.totalCostEstimate,
       usage?.totalInputTokens,
       usage?.totalOutputTokens,
@@ -182,6 +183,8 @@ export class StageContinuation {
     if (this.completed > stages.length) throw Error("Invalid saved stage count.");
     this.policy = this.policyDigest();
     this.source = await this.fingerprint();
+    if (handoff.workspaceDigest && this.source !== handoff.workspaceDigest)
+      throw Error("Project files changed since the stage handoff. No files written.");
     if (this.digest(handoff, snapshot.usage, id) !== handoff.digest)
       throw Error("Task, workspace, settings or budget changed since the stage handoff.");
     const integration = this.worktrees.reopenIntegration(handoff);
@@ -299,7 +302,9 @@ export class StageContinuation {
     const workspace = this.worktrees.identifyWorkspace(integration.path);
     if (workspace === "main") throw Error("Cannot checkpoint the main workspace.");
     const boundary = {
-      ...(required && this.options.preview ? { preview: true as const } : {}),
+      ...(required && this.options.preview
+        ? { preview: true as const, workspaceDigest: this.source }
+        : {}),
       completedStages,
       plan: JSON.stringify(plan),
       workspace,

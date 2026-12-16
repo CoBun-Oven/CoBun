@@ -59,6 +59,7 @@ const ManagedWorkspace = z.strictObject({
 /** Durable boundary between completed writer stages and undispatched work. */
 const HandoffSchema = z.strictObject({
   preview: z.literal(true).optional(),
+  workspaceDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   completedStages: z.number().int().min(1).max(4),
   plan: z.string().min(1).max(320_000),
   workspace: ManagedWorkspace,
