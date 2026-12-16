@@ -93,6 +93,104 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     }
   });
 
+  it("routes an explicit image request to the admitted Task tool before model narration", async () => {
+    const registry = createDefaultToolRegistry();
+    const sequence: string[] = [];
+    const text = "帮我生成一张风景图，夕阳下的帆船";
+    registry.register(
+      {
+        name: "generate_image",
+        description: "fixture",
+        risk: "network",
+        inputSchema: z.object({ path: z.string(), prompt: z.string() }),
+        async execute(input) {
+          const args = z.object({ path: z.string(), prompt: z.string() }).parse(input);
+          sequence.push(args.prompt);
+          return { ok: true, data: { status: "saved", path: args.path } };
+        },
+      },
+      { replace: true },
+    );
+    const provider: ModelProvider = {
+      id: "openai",
+      type: "openai",
+      capabilities: capableProviderDefaults(),
+      async *chat() {
+        sequence.push("model");
+        yield { type: "text_delta", text: "Done" };
+        yield { type: "done" };
+      },
+    };
+    const loop = agentLoops.initialize(
+      testDir,
+      dummyConfig,
+      provider,
+      text,
+      {
+        ...dummyInteraction,
+        async askToolApproval() {
+          sequence.push("approval");
+          return true;
+        },
+      },
+      { disableStatusBar: true, toolRegistry: registry },
+    );
+    await loop.run();
+    expect(sequence).toEqual(["approval", text, "model"]);
+  });
+
+  it("checks an asynchronous Task video once with only its receipt", async () => {
+    const registry = createDefaultToolRegistry();
+    const calls: unknown[] = [];
+    const text = "生成一段4秒视频，帆船驶过湖面";
+    const job = "test." + "a".repeat(32);
+    const schema = z.object({
+      path: z.string(),
+      prompt: z.string().optional(),
+      duration: z.number().optional(),
+      job: z.string().optional(),
+    });
+    registry.register(
+      {
+        name: "generate_video",
+        description: "fixture",
+        risk: "network",
+        inputSchema: schema,
+        async execute(input) {
+          const args = schema.parse(input);
+          calls.push(args);
+          return { ok: true, data: { status: "pending", path: args.path, job } };
+        },
+      },
+      { replace: true },
+    );
+    const provider: ModelProvider = {
+      id: "openai",
+      type: "openai",
+      capabilities: capableProviderDefaults(),
+      async *chat() {
+        yield { type: "text_delta", text: "Pending" };
+        yield { type: "done" };
+      },
+    };
+    const loop = agentLoops.initialize(
+      testDir,
+      dummyConfig,
+      provider,
+      text,
+      {
+        ...dummyInteraction,
+        async askToolApproval() {
+          return true;
+        },
+      },
+      { disableStatusBar: true, toolRegistry: registry },
+    );
+    await loop.run();
+    const path = schema.parse(calls[0]).path;
+    expect(calls).toEqual([{ path, prompt: text, duration: 4 }, { path, job }]);
+  });
+
   it("should route to default reasoning model and set high thinking budget on complex keywords", async () => {
     const chatMock = vi.fn().mockImplementation(async function*() {
       yield {

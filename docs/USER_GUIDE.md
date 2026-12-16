@@ -275,7 +275,14 @@ stay in the header.
 ### Generate an image or video
 
 Chat and Task show a saved image or MP4 below the reply that generated it.
-Use a chat model that can call tools. Configure the media service for the CoBun
+For a single output, try “Draw a sailboat at dusk” or “生成一段 4 秒 720p 竖屏视频，帆船驶过湖面”.
+CoBun can propose the matching tool directly from a standalone text request,
+even with a text-only chat model. Review the prompt and approve before submission.
+The selected provider determines supported durations and resolutions. For more
+complex follow-ups, use a model with tool calling. When one Chat job is pending,
+say “check progress” or “继续查询” to retrieve it without a new submission.
+
+Configure the media service for the CoBun
 process before launch. For example, to use one xAI account for both tools, set
 `COBUN_MEDIA_PROVIDER=xai` and `COBUN_MEDIA_BASE_URL=https://api.x.ai/v1`.
 Supply `COBUN_MEDIA_API_KEY` through the host credential store or environment.

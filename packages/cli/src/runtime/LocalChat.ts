@@ -1,4 +1,4 @@
-import { chatMediaTools } from "./GeneratedMedia.js";
+import { chatMediaTools, directChatMedia } from "./GeneratedMedia.js";
 import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import { ConversationSelection } from "./desktop/ConversationSelection.js";
 import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
@@ -17,7 +17,7 @@ import {
 } from "@cobun-oven/model-providers";
 import { ProjectRegistry, SessionStore, type SessionMetadataPatch } from "@cobun-oven/session";
 import { ensurePrivateDirectory, retryLocalStateWrite } from "@cobun-oven/shared";
-import { WebFetchTool, WebSearchTool } from "@cobun-oven/tools";
+import { mediaGuidance, WebFetchTool, WebSearchTool } from "@cobun-oven/tools";
 import { createLocalChatRequests } from "./LocalChatRequests.js";
 import { chatFailureCode } from "./ChatFailure.js";
 import { chatDirectory, isChatPromotion } from "./ChatWorkspace.js";
@@ -368,10 +368,21 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
               requests.webTool(new WebFetchTool(), context),
             ]
             : [];
-          if (supportsTools)
-            tools.push(
-              ...chatMediaTools(context, store, assistant.id, requests.toolRuntime, mediaApproval),
-            );
+          const media = chatMediaTools(
+            context,
+            store,
+            assistant.id,
+            requests.toolRuntime,
+            mediaApproval,
+          );
+          const directTool = attachments.length ? undefined : directChatMedia(
+            text,
+            media,
+            config.language,
+            store,
+            sessionId,
+          );
+          if (supportsTools || directTool) tools.push(...media);
           const limits = resolveContextWindowStatus({ model, config, provider, history: [] });
           await eventBus.runWithRunContext({ sessionId, runId: turnId }, () => runChatTurn({
             model,
@@ -383,7 +394,11 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
               preferredInputTokens: limits.compactAtTokens,
               outputTokens: limits.reservedOutputTokens,
             },
-            system: "You are CoBun, a helpful conversational assistant.",
+            system: "You are CoBun, a helpful conversational assistant. "
+              + (supportsTools && media.length
+                ? mediaGuidance
+                : "If asked to generate an image or video without the corresponding tool, explain the limitation. Ask before substituting code."),
+            directTool,
             tools,
             signal,
             userId: chatUserId,

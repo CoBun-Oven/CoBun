@@ -1,0 +1,51 @@
+import { expect, it } from "../../../../scripts/testing/support.mjs";
+import { mediaRequest } from "./MediaRequest.js";
+
+it("recognizes standalone requests and preserves the user's prompt and video settings", () => {
+  for (const prompt of [
+    "你帮我生成一张风景图吧，内容不限",
+    "畫一隻貓",
+    "生图：雪山日出",
+    "请帮我画一幅油画",
+    "Draw a sailboat at dusk",
+    "Please generate an image of two cats",
+  ]) expect(mediaRequest(prompt)).toMatchObject({ name: "generate_image", input: { prompt } });
+  for (const prompt of [
+    "生成一段四秒竖屏720p视频，夕阳下的帆船",
+    "請幫我製作一段 4 秒 720P 直式影片",
+    "Create a 4-second portrait video at 720p",
+  ])
+    expect(mediaRequest(prompt)).toMatchObject({
+      name: "generate_video",
+      input: { prompt, ratio: "9:16", resolution: "720P", duration: 4 },
+    });
+  expect(mediaRequest("生成一段8秒16:9的1080p短片")).toMatchObject({
+    input: { duration: 8, ratio: "16:9", resolution: "1080P" },
+  });
+});
+
+it("leaves questions, quoted instructions, code, multi-step or ambiguous requests to the model", () => {
+  for (const text of [
+    "你不能直接生图吗",
+    "生成图片需要多少钱",
+    "不要生成视频",
+    "生成一张图的提示词",
+    "画一个流程图",
+    "生成一张 SVG 图片",
+    "做一个视频生成器",
+    "生成一段视频的接口代码",
+    "生成一张图和一段视频",
+    "把上一张改成夜景",
+    "翻译：生成一张图片",
+    "生成两张海报",
+    "生成一个 4K 视频",
+    "生成一段 4:3 的视频",
+    "生成 3.5 秒的短片",
+    "生成一段视频，然后剪辑",
+    "Make a video game",
+    "Draw conclusions from this report",
+    "Create an image prompt",
+    "How can I generate a video?",
+    "Generate a video of the previous image",
+  ]) expect(mediaRequest(text)).toBeUndefined();
+});

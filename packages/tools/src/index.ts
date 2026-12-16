@@ -42,6 +42,7 @@ export { createPinnedLookup } from "./web/PinnedHttpDispatcher.js";
 export * from "./project/findReferences.js";
 export * from "./session/updatePlan.js";
 export * from "./documents/DocumentInspector.js";
+export { mediaGuidance, mediaRequest } from "./documents/MediaRequest.js";
 export * from "./documents/AudioTranscription.js";
 export * from "./screen/ScreenshotCapture.js";
 export * from "./screen/AudioCapture.js";

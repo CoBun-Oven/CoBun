@@ -31,6 +31,11 @@ export interface ChatTurn {
   history: readonly CoBunMessage[];
   system?: string;
   tools?: readonly ChatTool[];
+  /** A host-recognized user command uses the same scheduler and needs no model round trip. */
+  directTool?: {
+    call: CoBunToolCall;
+    reply(result: { ok: boolean; content: string }): string;
+  };
   signal: AbortSignal;
   userId?: string;
   promptCacheKey?: string;
@@ -86,6 +91,16 @@ export async function runChatTurn(turn: ChatTurn): Promise<void> {
   const tools = new Map(turn.tools?.map(tool => [tool.definition.name, tool]));
   const definitions = Array.from(tools.values(), tool => tool.definition);
   const scheduler = new ChatToolScheduler(tools, turn);
+  if (turn.directTool) {
+    const [block] = await scheduler.dispatch([turn.directTool.call]);
+    turn.signal.throwIfAborted();
+    if (block.type !== "tool_result") throw Error("Missing direct tool result.");
+    turn.onText(turn.directTool.reply({
+      ok: !block.toolResult.isError,
+      content: block.toolResult.content,
+    }));
+    return;
+  }
   const messages = [...turn.history];
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     turn.signal.throwIfAborted();

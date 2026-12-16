@@ -342,3 +342,107 @@ it("prepares a desktop chat without changing the foreground or replaying stale p
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("routes natural Chat prompts through approval, saving, video polling and history with no separate language model request", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cobun-natural-media-"));
+  const original = process.env, originalFetch = globalThis.fetch;
+  const routes: string[] = [];
+  const payloads: unknown[] = [];
+  const base = "http://127.0.0.1:31111/v1";
+  process.env = {
+    ...original,
+    COBUN_DESKTOP_CHAT_DIRECTORY: root,
+    COBUN_MEDIA_PROVIDER: "openai-compatible",
+    COBUN_MEDIA_BASE_URL: base,
+    COBUN_MEDIA_API_KEY: "trial",
+    COBUN_VIDEO_MODEL: "hearth-video",
+  };
+  for (const kind of ["IMAGE", "VIDEO"])
+    for (const key of ["PROVIDER", "BASE_URL"])
+      delete process.env["COBUN_" + kind + "_" + key];
+  delete process.env.COBUN_IMAGE_MODEL;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url).slice(base.length);
+    routes.push(path);
+    if (
+      !String(url).startsWith(base)
+      || new Headers(init?.headers).get("Authorization") !== "Bearer trial"
+    ) throw Error("Unexpected transport");
+    if (path === "/images/generations") {
+      payloads.push(JSON.parse(String(init?.body)));
+      return Response.json({
+        data: [{
+          b64_json:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+        }],
+      });
+    }
+    if (path === "/videos" && init?.body instanceof FormData) {
+      payloads.push(Object.fromEntries(init.body.entries()));
+      return Response.json({ status: "queued", id: "clip" });
+    }
+    if (path === "/videos/clip") {
+      if (routes.length === 3) return new Response(null, { status: 503 });
+      return Response.json({ status: "completed", id: "clip" });
+    }
+    if (path === "/videos/clip/content")
+      return new Response(Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isomavc1", "latin1"));
+    throw Error("Unexpected call");
+  };
+  try {
+    const options = {
+      allowProjects: false,
+      overrides: {
+        language: "zh",
+        tools: { webSearch: { enabled: false } },
+        providers: { deepseek: { apiKey: "fixture", disablePreheat: true } },
+      },
+    };
+    const chat = createLocalChatOptions(options);
+    const picture = "你帮我生成一张风景图吧，内容不限";
+    const movie = "请生成一段 4 秒 720p 的竖屏视频，帆船驶过湖面";
+    const submit = async (text: string, approved: boolean) => {
+      const pending = chat.submitPrompt!(text);
+      const approval = chat.getPendingApproval!();
+      if (!approval) {
+        await pending;
+        throw Error("Missing approval");
+      }
+      expect(approval.preview).toContain(text);
+      chat.respondToApproval!({ id: approval.id, approved });
+      await pending;
+    };
+    await submit(picture, false);
+    expect(routes).toEqual([]);
+    await submit(picture, true);
+    await submit(movie, true);
+    expect(payloads).toEqual([
+      { prompt: picture, model: "gpt-image-2", n: 1 },
+      { model: "hearth-video", seconds: "4", size: "720x1280", prompt: movie },
+    ]);
+    const resumed = createLocalChatOptions(options);
+    await resumed.submitPrompt!("继续查询");
+    expect(routes).toEqual([
+      "/images/generations",
+      "/videos",
+      "/videos/clip",
+      "/videos/clip",
+      "/videos/clip/content",
+    ]);
+    const store = new SessionStore(root, chat.config.session.path);
+    const id = chat.loop!.getSessionId!();
+    const history = store.getHistory(id);
+    expect(history).toHaveLength(8);
+    const records = store.getToolCalls(id);
+    expect(records.map(record => record.toolName)).toEqual(["generate_image", "generate_video"]);
+    expect(records.map(record => JSON.parse(record.outputJson!).messageId)).toEqual([
+      history[3].id,
+      history[7].id,
+    ]);
+    expect(JSON.stringify(history)).not.toContain("trial");
+  } finally {
+    globalThis.fetch = originalFetch;
+    process.env = original;
+    rmSync(root, { recursive: true, force: true });
+  }
+});

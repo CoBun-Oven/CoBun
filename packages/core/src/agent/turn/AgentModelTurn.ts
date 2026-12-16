@@ -145,13 +145,15 @@ export async function runAgentModelTurn(
   const { input, cacheSlab, capabilities, toolCatalog, testCommand } = prompt;
   const { model: activeModel, messages } = input;
   const { signal } = host;
-  eventBus.emitEvent("model_request", {
-    model: activeModel,
-    messages: messages.map((m) => ({
-      role: m.role,
-      content: omitRedactedThinking(m.content),
-    })),
-  });
+  const direct = prompt.directMedia;
+  if (!direct)
+    eventBus.emitEvent("model_request", {
+      model: activeModel,
+      messages: messages.map((m) => ({
+        role: m.role,
+        content: omitRedactedThinking(m.content),
+      })),
+    });
 
   const draft = AgentReplyDraft.begin(
     host.sessionManager,
@@ -165,7 +167,14 @@ export async function runAgentModelTurn(
   let metadata: Extract<ModelEvent, { type: "response_metadata" }> | undefined;
   const toolCallsToExecute: CoBunToolCall[] = [];
   try {
-    const stream = host.chatModel({ ...input, abortSignal: signal }, usage => {
+    if (direct) {
+      toolCallsToExecute.push({
+        id: "call_" + crypto.randomUUID().replaceAll("-", ""),
+        name: direct.name,
+        arguments: JSON.stringify(direct.input),
+      });
+    }
+    const stream = direct ? [] : host.chatModel({ ...input, abortSignal: signal }, usage => {
       finalUsage = usage;
     });
     for await (const event of stream) {
@@ -237,19 +246,20 @@ export async function runAgentModelTurn(
   const { text: responseText, thinking: thinkingText } = draft;
   host.routing.resetRetries();
   const toolCallProtocolErrors = normalizeCalls(host, prompt, responseText, toolCallsToExecute);
-  eventBus.emitEvent("model_response", {
-    model: activeModel,
-    requestedModel: activeModel,
-    resolvedModel,
-    providerRequestId,
-    apiFormat,
-    modelVersion,
-    apiFormatFallback,
-    text: responseText || undefined,
-    reasoning_content: thinkingText || undefined,
-    usage: finalUsage,
-    toolCalls: toolCallsToExecute.length > 0 ? toolCallsToExecute : undefined,
-  });
+  if (!direct)
+    eventBus.emitEvent("model_response", {
+      model: activeModel,
+      requestedModel: activeModel,
+      resolvedModel,
+      providerRequestId,
+      apiFormat,
+      modelVersion,
+      apiFormatFallback,
+      text: responseText || undefined,
+      reasoning_content: thinkingText || undefined,
+      usage: finalUsage,
+      toolCalls: toolCallsToExecute.length > 0 ? toolCallsToExecute : undefined,
+    });
 
   if (signal.aborted) {
     draft.interrupt(host.state.history, { aborted: true });
@@ -268,15 +278,19 @@ export async function runAgentModelTurn(
       attempt: host.state.attemptCount,
       toolDispatch: { messageId: draft.messageId },
     });
-  const assistantMsg = draft.commit(host.state.history, {
-    requestedModel: activeModel,
-    resolvedModel: resolvedModel || activeModel,
-    ...(providerRequestId ? { providerRequestId } : {}),
-    ...(apiFormat ? { apiFormat } : {}),
-    ...(modelVersion ? { modelVersion } : {}),
-    ...(apiFormatFallback ? { apiFormatFallback } : {}),
-    ...(anthropicPrefixRecovery ? { anthropicPrefixRecovery } : {}),
-  }, toolCallsToExecute);
+  const assistantMsg = draft.commit(
+    host.state.history,
+    direct ? { kind: "media_request" } : {
+      requestedModel: activeModel,
+      resolvedModel: resolvedModel || activeModel,
+      ...(providerRequestId ? { providerRequestId } : {}),
+      ...(apiFormat ? { apiFormat } : {}),
+      ...(modelVersion ? { modelVersion } : {}),
+      ...(apiFormatFallback ? { apiFormatFallback } : {}),
+      ...(anthropicPrefixRecovery ? { anthropicPrefixRecovery } : {}),
+    },
+    toolCallsToExecute,
+  );
 
   if (responseText) {
     if (toolCallsToExecute.length > 0) {

@@ -2,10 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import type { ChatTool } from "@cobun-oven/chat";
+import { localizeCoBun, type CoBunLanguage } from "@cobun-oven/config";
+import type { ChatTool, ChatTurn } from "@cobun-oven/chat";
 import type { ToolRuntime } from "@cobun-oven/core";
 import type { SessionStore } from "@cobun-oven/session";
-import { configuredMediaTools, type ToolContext } from "@cobun-oven/tools";
+import { configuredMediaTools, mediaRequest, type ToolContext } from "@cobun-oven/tools";
 import type { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 
 const mediaPath = z.string().regex(/^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.(?:png|jpg|webp|mp4)$/u);
@@ -165,4 +166,88 @@ export function chatMediaTools(
       },
     };
   });
+}
+
+const directResult = z.object({ status: z.enum(["saved", "pending"]), path: mediaPath });
+
+/** Only an explicit request or an unambiguous status check can skip model interpretation. */
+export function directChatMedia(
+  text: string,
+  tools: readonly ChatTool[],
+  language: CoBunLanguage,
+  store: SessionStore,
+  sessionId: string,
+): ChatTurn["directTool"] {
+  let proposal: { name: string; input: { path: string } } | undefined = mediaRequest(text);
+  if (
+    !proposal
+    && /^(?:继续查询|繼續查詢|查一下进度|生成好了吗|生成好了嗎|check progress|is it ready)[?？。!！]?$/i
+      .test(text.trim())
+  ) {
+    const jobs = pendingJobs(store, sessionId);
+    if (jobs.size !== 1) return;
+    const [path] = jobs.keys();
+    proposal = {
+      name: path.endsWith(".mp4") ? "generate_video" : "generate_image",
+      input: { path },
+    };
+  }
+  if (!proposal) return;
+  const { name, input } = proposal;
+  const tool = tools.find(item => item.definition.name === name);
+  const t = (en: string, zh: string, tw: string) => localizeCoBun(language, en, zh, tw);
+  const file = "`" + input.path + "`";
+  return {
+    call: { name, id: randomUUID(), arguments: JSON.stringify(input) },
+    reply({ ok, content }) {
+      if (!tool)
+        return t(
+          "This media tool is unavailable. Check your media provider and permission mode.",
+          "当前无法生成，请检查对应的媒体服务配置和权限模式。",
+          "目前無法生成，請檢查對應的媒體服務設定和權限模式。",
+        );
+      if (ok) {
+        const result = directResult.parse(JSON.parse(content));
+        if (result.path !== input.path) throw Error("Unexpected media destination.");
+        return result.status === "saved"
+          ? t("Saved " + file + ".", "已生成 " + file + "。", "已生成 " + file + "。")
+          : t(
+            file + " is still processing. Say “check progress” to resume.",
+            file + " 仍在生成，回复「继续查询」即可查看进度。",
+            file + " 仍在生成，回覆「繼續查詢」即可查看進度。",
+          );
+      }
+      if (content.includes("generation declined"))
+        return t(
+          "Cancelled. No request sent.",
+          "已取消，未提交生成请求。",
+          "已取消，未提交生成請求。",
+        );
+      if (!tool.definition.inputSchema.safeParse(input).success)
+        return t(
+          "Unsupported prompt or video settings. No request sent.",
+          "当前服务不支持这些参数，未提交生成请求。",
+          "目前服務不支援這些參數，未提交生成請求。",
+        );
+      if (content.includes("HTTP 402"))
+        return t("Insufficient media credits.", "生成服务余额不足。", "生成服務餘額不足。");
+      if (content.includes("service credential"))
+        return t(
+          "Configure the media credential first.",
+          "请先配置媒体服务凭据。",
+          "請先設定媒體服務憑證。",
+        );
+      if (content.includes("Resume the same job"))
+        return t(
+          "Check progress again later.",
+          "请稍后回复「继续查询」。",
+          "請稍後回覆「繼續查詢」。",
+        );
+      return t(
+        "No file confirmed. Check the provider before retrying.",
+        "未确认生成结果，请先核对服务端任务，避免重复计费。",
+        "未確認生成結果，請先核對服務端任務，避免重複計費。",
+      );
+    },
+  };
 }

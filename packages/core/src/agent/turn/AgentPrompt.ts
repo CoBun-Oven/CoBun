@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { projectMemoryText } from "../../memory/MemoryProjection.js";
 import { activePlan, planContext } from "../TaskProgress.js";
 import { projectAgentHistory, recentReadPaths } from "../ReadProgress.js";
@@ -10,7 +11,7 @@ import {
   type CoBunMessage,
 } from "@cobun-oven/model-providers";
 import type { ContextPackBuilder, ContextPack } from "@cobun-oven/context-engine";
-import type { ToolRegistry } from "@cobun-oven/tools";
+import { mediaGuidance, mediaRequest, type ToolRegistry } from "@cobun-oven/tools";
 import {
   latestTaskInstruction,
   latestTaskRoot,
@@ -72,6 +73,33 @@ interface PromptContext extends Omit<AgentTurnContext, "interaction"> {
     memory?: string,
   ): Promise<HistoryCompactionResult | null>;
   showAutomaticCompactionResult(result: HistoryCompactionResult): void;
+}
+
+const submittedMedia = z.object({
+  status: z.literal("pending"),
+  job: z.string().min(1).max(161),
+  path: z.string().max(128),
+});
+
+/** Follow a direct asynchronous submission once. Never infer a job from prose or send the prompt again. */
+function mediaPoll(history: readonly CoBunMessage[]) {
+  const owner = history.at(-2), result = history.at(-1);
+  const call = owner?.content[0], reply = result?.content[0];
+  if (
+    owner?.role !== "assistant" || owner.metadata?.kind !== "media_request"
+    || call?.type !== "tool_call" || result?.role !== "tool" || reply?.type !== "tool_result"
+    || reply.toolResult.isError || reply.toolResult.toolCallId !== call.toolCall.id
+    || reply.toolResult.name !== call.toolCall.name
+    || !["generate_image", "generate_video"].includes(call.toolCall.name)
+  ) return;
+  try {
+    const { path, job } = submittedMedia.parse(JSON.parse(reply.toolResult.content));
+    const original = z.object({ path: z.literal(path), prompt: z.string() });
+    if (original.safeParse(JSON.parse(call.toolCall.arguments)).success)
+      return { name: call.toolCall.name, input: { path, job } };
+  } catch {
+    return;
+  }
 }
 
 /** Build one provider request and freeze the admitted tools used to interpret its reply. */
@@ -169,13 +197,28 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
   const toolsPrompt = capabilities.toolCalls
     ? generateNativeToolsPrompt(toolDefs)
     : generateXMLToolsPrompt(toolDefs);
+  // Only a fresh, single user text can propose a local submission.
+  const block = instruction?.content[0];
+  const proposal = ["plan", "strict"].includes(host.config.permissions.mode)
+    ? undefined
+    : instruction && instruction === host.state.history.at(-1) && instruction === root
+        && !instruction.metadata?.kind && instruction.content.length === 1 && block?.type === "text"
+    ? mediaRequest(block.text)
+    : mediaPoll(host.state.history);
+  const directMedia =
+    proposal && toolCatalog.get(proposal.name)?.inputSchema.safeParse(proposal.input).success
+      ? proposal
+      : undefined;
   const contextPack = host.cache.context;
   const cacheSlab = PromptCacheSlabBuilder.build({
     cwd: host.cwd,
     provider: host.provider.id,
     model: activeModel,
     baseSystemPrompt,
-    toolsPrompt,
+    toolsPrompt:
+      toolDefs.some(tool => tool.name === "generate_image" || tool.name === "generate_video")
+        ? toolsPrompt + "\n" + mediaGuidance
+        : toolsPrompt,
     tools: toolDefs,
     contextPack,
   });
@@ -255,6 +298,7 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
   };
   return {
     input,
+    directMedia,
     cacheSlab,
     capabilities,
     toolCatalog,

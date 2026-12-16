@@ -913,11 +913,13 @@ export class AgentLoop {
       compactOversizedRequest: this.compactOversizedRequest.bind(this),
     }, runStartedAt);
     const activeModel = prompt.input.model;
-    if (!this.resolvePricing(activeModel)) {
+    if (!prompt.directMedia && !this.resolvePricing(activeModel)) {
       this.noteUnknownPricing(activeModel);
     }
     this.interaction.progress?.start(
-      `Calling ${activeModel}... | Cost: ${this.formatSessionCost()}`,
+      prompt.directMedia
+        ? prompt.directMedia.name
+        : `Calling ${activeModel}... | Cost: ${this.formatSessionCost()}`,
     );
 
     const signal = this.runLifecycle.beginStep();
