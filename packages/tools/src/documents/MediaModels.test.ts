@@ -82,6 +82,23 @@ it("isolates generation choices, model regions and credentials from the chat acc
       baseUrl: "https://aiplatform.googleapis.com/v1/projects/demo/locations/global",
     };
     add(provider, cloud);
+    const studio = "google-ai-studio";
+    add(studio, {
+      ...config.providers[studio],
+      models: ["gemini-chat", "gemini-flash-image", "gemini-omni-test"],
+    });
+    const studioOptions = mediaModelOptions(config, store.read());
+    expect(studioOptions.image.filter(item => item.provider === studio)).toEqual([
+      { provider: studio, model: "gemini-flash-image" },
+    ]);
+    expect(studioOptions.video.filter(item => item.provider === studio)).toEqual([
+      { provider: studio, model: "gemini-omni-test" },
+    ]);
+    store.setConversationModel("videoModel", { provider: studio, model: "gemini-omni-test" });
+    expect(mediaService("video", config)?.config.base).toBe(
+      "https://generativelanguage.googleapis.com/v1beta",
+    );
+    expect(mediaService("video", config)?.key()).toBe("google-ai-studio-fixture");
     add("gateway", {
       type: "openai-compatible",
       baseUrl: "https://gateway.invalid/v1",

@@ -2,6 +2,39 @@ import { describe, expect, it, mockTools as vi } from "../../../../scripts/testi
 import { discoverProviderModels } from "./ModelDiscovery.js";
 
 describe("discoverProviderModels", () => {
+  it("uses the Studio native catalog with header authentication and bare model IDs", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({
+      models: [
+        {
+          name: "models/gemini-flash",
+          inputTokenLimit: 32768,
+          supportedGenerationMethods: ["generateContent"],
+        },
+        { name: "models/gemini-flash-image" },
+        { name: "models/gemini-omni-1.2-flash", supportedGenerationMethods: ["interactions"] },
+        { name: "models/gemini-embedding-001", supportedGenerationMethods: ["embedContent"] },
+        { name: "models/gemini-audio-live" },
+        { name: "models/veo-test", supportedGenerationMethods: ["predictLongRunning"] },
+        { name: "models/../invalid" },
+      ],
+    }));
+    const catalog = await discoverProviderModels({
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+      providerType: "openai-compatible",
+      apiKey: "fixture-studio",
+      fetchImpl,
+    });
+    expect(catalog.modelsEndpoint).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+    );
+    const request = fetchImpl.mock.calls[0][1];
+    expect(request?.redirect).toBe("error");
+    const headers = new Headers(request?.headers);
+    expect(headers.get("x-goog-api-key")).toBe("fixture-studio");
+    expect(headers.has("authorization")).toBe(false);
+    expect(catalog.models).toEqual(["gemini-flash", "gemini-flash-image", "gemini-omni-1.2-flash"]);
+    expect(catalog.modelCapabilities["gemini-flash"]?.maxInputTokens).toBe(32768);
+  });
   it("uses the compatible chat version and only the protocol's own authentication", async () => {
     for (const providerType of ["openai-compatible", "anthropic-compatible"] as const) {
       for (const suffix of ["", "/v1/"]) {

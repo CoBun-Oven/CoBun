@@ -610,6 +610,17 @@ async function changeProvider(
     }
   }
   if (deps.signal?.aborted) return { ok: false, message: "Cancelled" };
+  if (builtIn?.id === "google-ai-studio" && !models?.length) {
+    return {
+      ok: false,
+      message: localizeCoBun(
+        config.language,
+        "Could not load Google AI Studio models. Check your API key and connection.",
+        "未能获取 Google AI Studio 模型，请检查 API 密钥和网络连接。",
+        "未能取得 Google AI Studio 模型，請檢查 API 金鑰和網路連線。",
+      ),
+    };
+  }
   const manualModels = autoDiscover && manual.length ? manual : undefined;
   const selection = {
     models,
@@ -664,7 +675,11 @@ async function changeProvider(
       type,
       baseUrl,
       apiKeyEnv: requiresApiKey ? credentialKey : undefined,
-      apiFormat: type === "deepseek" ? undefined : action.apiFormat ?? previousConfig?.apiFormat,
+      apiFormat: builtIn?.id === "google-ai-studio"
+        ? "chat-completions"
+        : type === "deepseek"
+        ? undefined
+        : action.apiFormat ?? previousConfig?.apiFormat,
       deepSeekApiFormat: (type === "deepseek" ? action.apiFormat : undefined)
         ?? previousConfig?.deepSeekApiFormat ?? builtIn?.deepSeekApiFormat,
       ...selection,

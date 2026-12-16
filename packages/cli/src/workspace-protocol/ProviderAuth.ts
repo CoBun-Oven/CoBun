@@ -3,6 +3,7 @@ import { z } from "zod";
 export const BUILTIN_PROVIDER_IDS = [
   "deepseek",
   "openai",
+  "google-ai-studio",
   "google-cloud",
   "anthropic",
   "tokendance",

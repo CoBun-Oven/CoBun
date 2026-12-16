@@ -1,4 +1,8 @@
-import { readResponseJsonWithinLimit, readResponseTextWithinLimit } from "@cobun-oven/shared";
+import {
+  AI_STUDIO_OPENAI_BASE,
+  readResponseJsonWithinLimit,
+  readResponseTextWithinLimit,
+} from "@cobun-oven/shared";
 import { type ProviderRuntimeOptions } from "../types.js";
 import { normalizeProviderFetchError, providerHttpError } from "./ProviderErrors.js";
 import { fetchWithRetry } from "./ProviderRetry.js";
@@ -64,7 +68,8 @@ export function mergeSafeProviderHeaders(
 /** Compose the configured endpoint without duplicating the API version segment. */
 export function providerEndpoint(baseUrl: string, path: string): string {
   const base = baseUrl.replace(/\/+$/, "");
-  return base.endsWith("/v1") && path.startsWith("/v1/") ? base + path.slice(3) : base + path;
+  const versioned = base.endsWith("/v1") || base === AI_STUDIO_OPENAI_BASE;
+  return versioned && path.startsWith("/v1/") ? base + path.slice(3) : base + path;
 }
 
 /** Keep the original signal live throughout body reads and route fallback. */

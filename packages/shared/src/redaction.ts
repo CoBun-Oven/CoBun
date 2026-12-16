@@ -54,7 +54,7 @@ const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
   },
   {
     // Google API keys.
-    pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g,
+    pattern: /\b(?:AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{30,})(?![0-9A-Za-z_-])/g,
     replacement: "***GOOGLE_KEY_REDACTED***",
   },
   {

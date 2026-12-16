@@ -3669,6 +3669,8 @@ test(
     await expect(editor).toBeHidden();
     await expect(picker.locator("[data-preset] span")).toHaveText([
       "OpenAI",
+      "Google AI Studio",
+      "Google Cloud",
       "Anthropic",
       "TokenDance",
       "Ollama (local)",
@@ -3704,6 +3706,26 @@ test(
     await expect(editor).toHaveAccessibleName("OpenAI");
     await expect(page.locator("#providerAuthModel")).toBeHidden();
     await back.click();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: width === 390 ? 650 : 844 });
+      await picker.getByRole("button", { name: "Google AI Studio" }).click();
+      await expect(editor).toHaveAccessibleName("Google AI Studio");
+      await expect(key).toBeFocused();
+      await expect(url).toBeHidden();
+      await expect(url).toHaveValue("https://generativelanguage.googleapis.com/v1beta/openai");
+      await expect(nameField).toBeHidden();
+      await expect(page.locator("#providerProtocol")).toBeHidden();
+      await expect(save).toBeDisabled();
+      await key.fill("fixture-studio");
+      await expect(save).toBeEnabled();
+      await expect(save).toBeInViewport();
+      await page.screenshot({
+        path: testInfo.outputPath("studio-" + width + ".png"),
+        animations: "disabled",
+      });
+      await back.click();
+      await expect(key).toHaveValue("");
+    }
     for (const id of ["anthropic", "tokendance"] as const) {
       await picker.locator(`[data-preset="${id}"]`).click();
       await expect(url).toHaveValue(DEFAULT_CONFIG.providers[id].baseUrl!);

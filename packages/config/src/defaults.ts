@@ -1,3 +1,4 @@
+import { AI_STUDIO_OPENAI_BASE } from "@cobun-oven/shared";
 import { DEFAULT_AGENT_MAX_ITERATIONS, type CoBunConfig } from "./schema.js";
 
 // 2026 State Council holiday notice: https://www.gov.cn/zhengce/content/202511/content_7047090.htm
@@ -56,6 +57,12 @@ export const DEFAULT_CONFIG: CoBunConfig = {
       totalTimeoutMs: 660_000,
       maxRetries: 0,
       models: ["deepseek-flash", "deepseek-v4-pro"],
+    },
+    "google-ai-studio": {
+      type: "openai-compatible",
+      baseUrl: AI_STUDIO_OPENAI_BASE,
+      apiKeyEnv: "GEMINI_API_KEY",
+      apiFormat: "chat-completions",
     },
     "google-cloud": {
       type: "openai-compatible",

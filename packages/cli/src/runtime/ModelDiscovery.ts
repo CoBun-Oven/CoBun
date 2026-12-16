@@ -3,11 +3,16 @@ import {
   normalizeModelEntries,
   type DiscoveredModelCapabilities,
 } from "./ModelCatalogEntries.js";
+import { mediaModelKind } from "@cobun-oven/tools";
 import { vertexOpenAIBase } from "@cobun-oven/model-providers";
 import { z } from "zod";
 import type { CoBunConfig } from "@cobun-oven/config";
 import { isChatModelKind } from "./ModelCatalog.js";
-import { readResponseTextWithinLimit } from "@cobun-oven/shared";
+import {
+  AI_STUDIO_BASE,
+  AI_STUDIO_OPENAI_BASE,
+  readResponseTextWithinLimit,
+} from "@cobun-oven/shared";
 
 const catalogRows = z.array(z.unknown()).max(10000);
 const ModelListSchema = z.union([
@@ -36,6 +41,36 @@ export interface ModelDiscoveryOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
+}
+
+const studioCatalog = z.object({
+  models: z.array(
+    z.object({
+      name: z.string(),
+      supportedGenerationMethods: z.array(z.string()).optional(),
+    }).passthrough(),
+  ).max(1000),
+});
+
+// Native discovery includes limits and model methods that the compatibility API omits.
+function studioEntries(json: unknown) {
+  return studioCatalog.parse(json).models.flatMap(
+    ({ name, supportedGenerationMethods, ...fields }) => {
+      const id = /^models\/([\w.-]+)$/.exec(name)?.[1];
+      if (
+        !id
+        || /(?:^|-)(?:embed\w*|tts|audio|live|robotics|computer-use|deep-research)(?:-|$)/i.test(id)
+      ) return [];
+      // The Gemini media adapters use Interactions, not Imagen/Veo prediction jobs.
+      if (/^(?:imagen|veo)-/i.test(id)) return [];
+      const media = mediaModelKind(id);
+      if (
+        !media && supportedGenerationMethods
+        && !supportedGenerationMethods.includes("generateContent")
+      ) return [];
+      return [{ ...fields, id }];
+    },
+  );
 }
 
 const MAX_MODEL_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -74,7 +109,10 @@ export async function discoverProviderModels(
   const fetchImpl = options.fetchImpl ?? fetch;
   const normalizedBaseUrl = base.toString().replace(/\/$/, "");
   const vertex = vertexOpenAIBase(normalizedBaseUrl);
-  const endpoint = vertex
+  const studio = normalizedBaseUrl === AI_STUDIO_OPENAI_BASE;
+  const endpoint = studio
+    ? new URL(AI_STUDIO_BASE + "/models?pageSize=1000")
+    : vertex
     ? new URL("/v1beta1/publishers/google/models", base)
     : buildModelEndpoint(base, options.providerType);
   const controller = new AbortController();
@@ -87,7 +125,7 @@ export async function discoverProviderModels(
   );
   try {
     const headers = new Headers({ Accept: "application/json" });
-    if (vertex && options.apiKey && /^(?:AQ\.|AIza)/.test(options.apiKey)) {
+    if (options.apiKey && (studio || vertex && /^(?:AQ\.|AIza)/.test(options.apiKey))) {
       headers.set("x-goog-api-key", options.apiKey);
     } else if (
       options.providerType === "anthropic-compatible" || options.providerType === "anthropic"
@@ -118,6 +156,7 @@ export async function discoverProviderModels(
     } catch {
       throw new Error("Model catalog did not return JSON.");
     }
+    if (studio) json = studioEntries(json);
     if (vertex) {
       const publisher = z.object({
         publisherModels: z.array(z.object({ name: z.string() }).passthrough()).max(1000),

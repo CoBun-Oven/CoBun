@@ -7,7 +7,12 @@ import {
   type ProviderProfilesSnapshot,
   type ProviderConfig,
 } from "@cobun-oven/config";
-import { redactSecrets, vertexOpenAIBase } from "@cobun-oven/shared";
+import {
+  AI_STUDIO_BASE,
+  AI_STUDIO_OPENAI_BASE,
+  redactSecrets,
+  vertexOpenAIBase,
+} from "@cobun-oven/shared";
 import { localMediaBase } from "./MediaTransport.js";
 import type { MediaService } from "./MediaGeneration.js";
 
@@ -59,10 +64,10 @@ function route(url: string, kind: Kind): Route | undefined {
       image: ["grok-imagine-image-2.0"],
       video: ["grok-imagine-video-1.5"],
     };
-  if (/^https:\/\/generativelanguage\.googleapis\.com\/v1beta(?:\/openai)?$/.test(base))
+  if (base === AI_STUDIO_BASE || base === AI_STUDIO_OPENAI_BASE)
     return {
       provider: "gemini",
-      base: base.replace(/\/openai$/, ""),
+      base: AI_STUDIO_BASE,
       image: ["gemini-nano-banana-3"],
       video: ["gemini-omni-1.2-flash"],
     };
@@ -78,7 +83,7 @@ function route(url: string, kind: Kind): Route | undefined {
 /** Identify explicit media outputs, keeping ordinary vision input models in Chat. */
 export function mediaModelKind(id: string): Kind | undefined {
   if (
-    /(?:^|\/)(?:gpt-image|hearth-image|grok-imagine-image|gemini-.*(?:-image|-banana)|imagen-|seedream|wan[\w.-]*-t2i)[\w.-]*$/i
+    /(?:^|\/)(?:nano-banana|gpt-image|hearth-image|grok-imagine-image|gemini-.*(?:-image|-banana)|imagen-|seedream|wan[\w.-]*-t2i)[\w.-]*$/i
       .test(id)
   ) return "image";
   if (
@@ -122,7 +127,10 @@ export function mediaModelOptions(config: CoBunConfig, snapshot: ProviderProfile
       const target = route(profile.baseUrl!, kind);
       if (!target) continue;
       if (target.provider === "openai" && kind === "video") continue;
-      const candidates = new Set(target[kind]);
+      // A discovered AI Studio catalog takes precedence over legacy manual defaults.
+      const candidates = new Set(
+        provider === "google-ai-studio" && target.provider === "gemini" ? [] : target[kind],
+      );
       for (const model of models) {
         if (target.provider === "vertex" && !/^[\w.-]+$/.test(model)) continue;
         if (supportsOutput(active, model, kind)) candidates.add(model);

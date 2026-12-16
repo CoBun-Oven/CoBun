@@ -18,6 +18,63 @@ import {
 } from "./ProviderAuthService.js";
 
 describe("ProviderAuthService", () => {
+  it("saves the fixed Studio profile separately and preserves the old key after a failed edit", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-studio-"));
+    try {
+      const config = structuredClone(DEFAULT_CONFIG);
+      const store = new ProviderProfileStore({ cobunDir: root });
+      const credentials = new CredentialsManager({
+        cobunDir: root,
+        keyStore: null,
+        fallbackKey: Buffer.alloc(32, 6),
+      });
+      const preset = "google-ai-studio";
+      const baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
+      const save = {
+        action: "save",
+        preset,
+        baseUrl,
+        apiKey: "fixture-studio",
+        activate: false,
+      } as const;
+      const deps = {
+        store,
+        credentials,
+        env: {},
+        discoverModels: async () => ({
+          baseUrl,
+          modelsEndpoint: baseUrl + "/models",
+          models: ["gemini-test", "gemini-test-image"],
+          modelCapabilities: {},
+        }),
+      };
+      const result = await applyWebUiProviderAuthAction(config, save, deps);
+      expect(result.ok).toBe(true);
+      expect(store.get(preset)?.config).toMatchObject({
+        baseUrl,
+        apiFormat: "chat-completions",
+        apiKeyEnv: "GEMINI_API_KEY",
+      });
+      expect(getProviderModelCandidates(config, preset)).toEqual(["gemini-test"]);
+      expect(config.provider.default).toBe(DEFAULT_CONFIG.provider.default);
+      expect(JSON.stringify(store.read())).not.toContain(save.apiKey);
+      const denied = await applyWebUiProviderAuthAction(
+        config,
+        { ...save, apiKey: "fixture-rejected" },
+        {
+          ...deps,
+          discoverModels: async () => {
+            throw Error("rejected");
+          },
+        },
+      );
+      expect(denied.ok).toBe(false);
+      expect(credentials.getSecret("GEMINI_API_KEY")).toBe(save.apiKey);
+      expect(credentials.hasSecret("GOOGLE_CLOUD_API_KEY")).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
   it("merges custom models with discovery across save, reload, refresh and manual-only mode", async () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-models-"));
     try {
@@ -226,7 +283,15 @@ describe("ProviderAuthService", () => {
         apiKey: "fixture-only",
         activate: false,
       };
-      for (const preset of ["deepseek", "openai", "anthropic", "tokendance"] as const) {
+      for (
+        const preset of [
+          "deepseek",
+          "openai",
+          "anthropic",
+          "tokendance",
+          "google-ai-studio",
+        ] as const
+      ) {
         const result = await applyWebUiProviderAuthAction(config, { ...save, preset }, deps);
         expect(result.ok).toBe(false);
         expect(result.message).toContain("fixed API URL");
@@ -371,7 +436,15 @@ describe("ProviderAuthService", () => {
         "deepseek",
       ]);
       expect(listWebUiProviderProfiles(config, { store, credentials, env }).map((p) => p.id))
-        .toEqual(["deepseek", "anthropic", "google-cloud", "ollama", "openai", "tokendance"]);
+        .toEqual([
+          "deepseek",
+          "anthropic",
+          "google-ai-studio",
+          "google-cloud",
+          "ollama",
+          "openai",
+          "tokendance",
+        ]);
       const discoverModels = async () => ({
         baseUrl: "https://api.example.com/v1",
         modelsEndpoint: "https://api.example.com/v1/models",
@@ -477,7 +550,15 @@ describe("ProviderAuthService", () => {
         "deepseek",
       ]);
       expect(listWebUiProviderProfiles(config, { store, credentials, env }).map((p) => p.id))
-        .toEqual(["deepseek", "anthropic", "google-cloud", "ollama", "openai", "tokendance"]);
+        .toEqual([
+          "deepseek",
+          "anthropic",
+          "google-ai-studio",
+          "google-cloud",
+          "ollama",
+          "openai",
+          "tokendance",
+        ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

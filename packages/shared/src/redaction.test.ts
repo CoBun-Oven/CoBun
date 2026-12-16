@@ -77,6 +77,8 @@ describe("API keys and secrets redaction", () => {
   });
 
   it("should redact Slack tokens", () => {
+    const studio = "AQ." + "test_key-".repeat(6);
+    expect(redactSecrets("key " + studio)).toBe("key ***GOOGLE_KEY_REDACTED***");
     // Assembled at runtime so push-protection scanners don't flag the fixture.
     const slackToken = ["xoxb", "1234567890", "abcdefghijklmnop"].join("-");
     expect(redactSecrets(`slack ${slackToken}`)).toBe(

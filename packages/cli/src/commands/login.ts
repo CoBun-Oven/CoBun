@@ -173,12 +173,15 @@ async function configureProvider(
     throw Error("Use cobun login --service chatgpt for OAuth.");
   if (existing?.config.apiKeyEnv === HEARTH_CREDENTIAL_SLOT)
     throw new Error("Use cobun login --service hearth to update this account.");
-  const requestedName = options.name
+  const studio = template.id === "google-ai-studio";
+  if (studio && options.baseUrl && options.baseUrl.replace(/\/+$/, "") !== template.baseUrl)
+    throw Error("Google AI Studio has a fixed API URL. Use a custom provider for other endpoints.");
+  const requestedName = studio ? template.name : options.name
     || (await askQuestion(
       `Profile name [${existing?.name || template.name}]: `,
       existing?.name || template.name,
     ));
-  const requestedBaseUrl = options.baseUrl
+  const requestedBaseUrl = studio ? template.baseUrl : options.baseUrl
     || (await askQuestion(
       `API Base URL (include /v1 when required) [${
         existing?.config.baseUrl || template.baseUrl
@@ -218,7 +221,7 @@ async function configureProvider(
         picocolors.green(`✔ Found ${models.length} models at ${discovered.modelsEndpoint}`),
       );
     } catch (error) {
-      if (!compatible) throw error;
+      if (!compatible || studio) throw error;
       console.log(
         picocolors.yellow("⚠ Cannot load chat models. Check the URL and key, or enter a model ID."),
       );
@@ -250,6 +253,7 @@ async function configureProvider(
     config: {
       ...previousConfig,
       type: template.type,
+      ...(studio ? { apiFormat: "chat-completions" } : {}),
       baseUrl,
       apiKeyEnv: requiresApiKey ? credentialKey : undefined,
       deepSeekApiFormat: template.deepSeekApiFormat ?? previousConfig?.deepSeekApiFormat,

@@ -337,6 +337,8 @@ export function createProviderAuthController(deps: {
     baseUrlInput.value = endpoint(spec, existing);
     baseUrlInput.readOnly = spec.dataset.fixedUrl === "true";
     baseUrlInput.tabIndex = baseUrlInput.readOnly ? -1 : 0;
+    const urlField = baseUrlInput.closest<HTMLElement>(".auth-field");
+    if (urlField) urlField.hidden = preset === "google-ai-studio";
     keyField.hidden = !needsKey;
     keyInput.value = "";
     syncSave();

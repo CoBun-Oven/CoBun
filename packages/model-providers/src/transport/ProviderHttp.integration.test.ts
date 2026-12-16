@@ -4,8 +4,15 @@ import { createServer, type RequestListener } from "node:http";
 import { once } from "node:events";
 import { DeepSeekProvider } from "../deepseek/DeepSeekProvider.js";
 import { OpenAICompatibleProvider } from "../openai-compatible/OpenAICompatibleProvider.js";
-import { postProviderJson } from "./ProviderHttp.js";
+import { postProviderJson, providerEndpoint } from "./ProviderHttp.js";
 import type { ModelEvent } from "../types.js";
+
+it("preserves the Google AI Studio API version only at the official endpoint", () => {
+  const base = "https://generativelanguage.googleapis.com/v1beta/openai";
+  equal(providerEndpoint(base + "/", "/v1/chat/completions"), base + "/chat/completions");
+  const proxy = "https://proxy.invalid/v1beta/openai";
+  equal(providerEndpoint(proxy, "/v1/chat/completions"), proxy + "/v1/chat/completions");
+});
 
 /** Exercise Node's actual HTTP parser, backpressure and socket disposal without a remote API. */
 async function gateway(handle: RequestListener, run: (url: string) => Promise<void>) {
