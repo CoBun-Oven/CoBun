@@ -9,10 +9,10 @@ on:
         description: Release tag to publish (for example cobun-v1.0.0)
         required: true
         type: string
-        verify_only:
-          description: Only verify the public archive after an accepted upload
-          type: boolean
-          default: false
+      verify_only:
+        description: Only verify the public archive after an accepted upload
+        type: boolean
+        default: false
       dist_tag:
         description: npm dist-tag (auto uses next for prereleases and latest for stable)
         required: false
