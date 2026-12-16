@@ -395,3 +395,129 @@ test(
     }
   },
 );
+
+test("renders local data, sheets, media and source in the same browser", async ({ page }, info) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cb-documents-"));
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  try {
+    writeFileSync(
+      join(cwd, "行程.csv"),
+      '地点,到达时间,活动,备注\n杭州,09:00,湖畔散步,"带好水, 防晒"\n苏州,13:30,参观园林,周一闭馆\n上海,18:00,滨江骑行,日落前到达',
+    );
+    writeFileSync(join(cwd, "code.ts"), "const count = 42;");
+    writeFileSync(join(cwd, "readme.md"), "# 里程碑\n\n阶段总结");
+    writeFileSync(join(cwd, "map.json"), '{"count":9007199254740993,"key":"<script>"}');
+    writeFileSync(
+      join(cwd, "matrix.xlsx"),
+      Buffer.from(
+        "UEsDBBQAAAAIABKPkF3bFZPiTgAAAGcAAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1ssynPL8ouzkhNLbGzAVMuiSWJdjZF+eV2NskKJbZKmXk5mXmpwSVFSnY2mcV2NiV2z9esebKj4enaxTb6QE36IEH9ZCAG69FHMkQfYTYAUEsDBBQAAAAIABKPkF0csE8aTgAAAGcAAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDIueG1ssynPL8ouzkhNLbGzAVMuiSWJdjZF+eV2NskKJbZKmXk5mXmpwSVFSnY2mcV2NiV2z9esebKr5+naxTb6QE36IEH9ZCAG69FHMkQfYTYAUEsBAhQDFAAAAAgAEo+QXdsVk+JOAAAAZwAAABgAAAAAAAAAAAAAAIABAAAAAHhsL3dvcmtzaGVldHMvc2hlZXQxLnhtbFBLAQIUAxQAAAAIABKPkF0csE8aTgAAAGcAAAAYAAAAAAAAAAAAAACAAYQAAAB4bC93b3Jrc2hlZXRzL3NoZWV0Mi54bWxQSwUGAAAAAAIAAgCMAAAACAEAAAAA",
+        "base64",
+      ),
+    );
+    writeFileSync(
+      join(cwd, "dot.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+    const wave = Buffer.alloc(8044, 128);
+    wave.write("RIFF");
+    wave.writeUInt32LE(8036, 4);
+    wave.write("WAVEfmt ", 8);
+    wave.writeUInt32LE(16, 16);
+    wave.writeUInt16LE(1, 20);
+    wave.writeUInt16LE(1, 22);
+    wave.writeUInt32LE(8000, 24);
+    wave.writeUInt32LE(8000, 28);
+    wave.writeUInt16LE(1, 32);
+    wave.writeUInt16LE(8, 34);
+    wave.write("data", 36);
+    wave.writeUInt32LE(8000, 40);
+    writeFileSync(join(cwd, "demo.wav"), wave);
+    const paths = [
+      "行程.csv",
+      "matrix.xlsx",
+      "dot.png",
+      "readme.md",
+      "map.json",
+      "code.ts",
+      "demo.wav",
+    ];
+    const { url } = await startCoBunWebUi({
+      cwd,
+      workspaceMode: "task",
+      open: false,
+      port: 0,
+      config: { ...DEFAULT_CONFIG, language: "zh" },
+      loop: {
+        getSessionId: () => "local",
+        getHistory: () => [
+          { id: "user", role: "user", content: "整理一下这次出行用到的文件。" },
+          {
+            id: "assistant",
+            role: "assistant",
+            content: "已整理 " + paths.map(path => "`" + path + "`").join("、") + "。",
+          },
+        ],
+        getSessions: () => [],
+        getSessionReview: () => ({
+          fileChanges: paths.map((path, i) => ({
+            path,
+            id: String(i + 1),
+            diff: "+data",
+            createdAt: new Date().toISOString(),
+          })),
+          checkpoints: [],
+          verification: [],
+        }),
+      },
+    });
+    await page.setViewportSize({ width: 1320, height: 810 });
+    await page.goto(url);
+    const sheet = page.locator(".desk-browser-document");
+    const open = async (path: string) => {
+      if (await sheet.count()) await sheet.getByText("返回").click();
+      await page.locator('code[data-output="' + path + '"]').click();
+      await expect(sheet.locator(".desk-heading")).toHaveText(path);
+    };
+    await open("行程.csv");
+    await expect(sheet.locator("tbody tr, table > tr")).toHaveCount(4);
+    await expect(sheet.getByText("带好水, 防晒")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("data.png") });
+    await sheet.getByText("源码").click();
+    await expect(sheet.locator(".code-block")).toContainText("地点,到达时间");
+    await open("matrix.xlsx");
+    await expect(sheet.getByText("第一季")).toBeVisible();
+    await sheet.getByRole("combobox").selectOption("1");
+    await expect(sheet.getByText("第二季")).toBeVisible();
+    await expect(sheet.getByText("导出文本")).toBeVisible();
+    await open("dot.png");
+    await expect.poll(() =>
+      sheet.locator("img").evaluate((el: HTMLImageElement) => el.naturalWidth)
+    ).toBe(1);
+    await open("readme.md");
+    await expect(sheet.locator("h1")).toHaveText("里程碑");
+    await sheet.getByText("源码").click();
+    await expect(sheet.locator(".code-block")).toContainText("# 里程碑");
+    await open("map.json");
+    await expect(sheet.locator(".code-block")).toContainText("9007199254740993");
+    await expect(sheet.locator("script")).toHaveCount(0);
+    await open("code.ts");
+    await expect(sheet.locator(".code-block")).toContainText("const count = 42;");
+    await open("demo.wav");
+    await expect(sheet.locator("audio[controls]")).toBeVisible();
+    await expect.poll(() => sheet.locator("audio").evaluate(el => el.duration)).toBe(1);
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await open("行程.csv");
+    await expect(sheet.locator("table")).toBeVisible();
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("narrow-data.png") });
+    expect(errors).toEqual([]);
+  } finally {
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

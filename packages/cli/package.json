@@ -54,10 +54,13 @@
     "picocolors": "^1.0.1",
     "jose": "6.3.1",
     "commander": "^15.0.0",
+    "saxes": "6.0.0",
+    "yauzl": "3.4.0",
     "yaml": "^2.4.5",
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@types/yauzl": "^3.4.0",
     "@cobun-oven/chat": "workspace:*",
     "@cobun-oven/shared": "workspace:*",
     "@cobun-oven/config": "workspace:*",

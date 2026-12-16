@@ -33,6 +33,7 @@ published runtime bundle. It is generated from the lockfile with
 
 - `isexe` 2.0.0 — https://github.com/isaacs/isexe#readme
 - `picocolors` 1.1.1 — https://github.com/alexeyraspopov/picocolors#readme
+- `saxes` 6.0.0 — https://github.com/lddubeau/saxes#readme
 - `signal-exit` 4.1.0 — https://github.com/tapjs/signal-exit#readme
 - `which` 2.0.2 — https://github.com/isaacs/node-which#readme
 - `yaml` 2.9.0 — https://eemeli.org/yaml/
@@ -65,10 +66,13 @@ published runtime bundle. It is generated from the lockfile with
 - `npm-run-path` 5.3.0 — https://github.com/sindresorhus/npm-run-path#readme
 - `onetime` 6.0.0 — https://github.com/sindresorhus/onetime#readme
 - `path-key` 3.1.1, 4.0.0 — https://github.com/sindresorhus/path-key#readme
+- `pend` 1.2.0 — https://github.com/andrewrk/node-pend#readme
 - `require-from-string` 2.0.2 — https://github.com/floatdrop/require-from-string#readme
 - `shebang-command` 2.0.0 — https://github.com/kevva/shebang-command#readme
 - `shebang-regex` 3.0.0 — https://github.com/sindresorhus/shebang-regex#readme
 - `sisteransi` 1.0.5 — https://github.com/terkelg/sisteransi#readme
 - `strip-final-newline` 3.0.0 — https://github.com/sindresorhus/strip-final-newline#readme
 - `undici` 8.12.4 — https://undici.nodejs.org
+- `xmlchars` 2.2.0 — https://github.com/lddubeau/xmlchars#readme
+- `yauzl` 3.4.0 — https://github.com/thejoshwolfe/yauzl
 - `zod` 4.6.7 — https://zod.dev

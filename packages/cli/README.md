@@ -92,6 +92,16 @@ On macOS 26+ with Apple silicon, run `cobun webui --browser` (or open the embedd
 
 In the workspace, open **Add context → Safari** to browse an HTTPS site or a localhost preview beside your chat. For sharing selected text or reviewing form drafts on the original site, connect the workspace from the Safari extension. On a website, use the toolbar to bring its title, address and selected text into an editable CoBun draft. The address omits its query and fragment. You decide when to send. For a form, select the relevant field, request a draft, review the proposed values and submit on the website. Use `cobun webui --safari-extension-path` to locate the extension.
 
+### Preview files in Task
+
+Open a file in **Files**, **Changes**, or **Outputs** and choose **Open in browser**. In a reply, a linked filename opens the same view when it matches a current workspace output. **Back** returns to the previous view.
+
+- HTML and SVG render locally with scripts and remote resources disabled. Markdown, CSV, TSV and JSON support a source view. Large or malformed data can fall back to text.
+- DOCX and OpenDocument files show extracted text. PPTX lets you switch slides and XLSX lets you switch sheets. These previews omit the original layout and embedded objects. They use stored values without evaluating formulas or macros. **Export text** saves the extracted content as a text file.
+- Images, audio and video use local codecs. On macOS, PDF preview shows the first page. Other platforms can export the PDF.
+
+Task previews require a readable, permitted project file. The input limits are 512 KiB for text and 8 MiB for supported binary formats. Office previews also limit decompressed data and extracted text.
+
 ## Reusable prompt workflows
 
 Store local slash commands in `.cobun/commands/<name>.md`. A workflow can

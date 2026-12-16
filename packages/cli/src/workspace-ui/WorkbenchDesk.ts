@@ -1,4 +1,9 @@
-import { workspaceDocument } from "./browser-preview/WorkspaceDocument.js";
+import { workspaceData } from "./browser-preview/WorkspaceData.js";
+import {
+  createWorkspacePreview,
+  workspaceDocument,
+  type FilePreview,
+} from "./browser-preview/WorkspaceDocument.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import { createDeskTerminal } from "./WorkbenchTerminal.js";
 import type { WebUiMissionControlSnapshot } from "../workspace-protocol/Snapshots.js";
@@ -80,6 +85,8 @@ function createDesk(
   runtime: DeskRuntime,
   createTerminal: typeof createDeskTerminal,
   renderDocument: typeof workspaceDocument,
+  parseData: typeof workspaceData,
+  createPreview: typeof createWorkspacePreview,
 ) {
   const {
     stageCopy: t,
@@ -127,16 +134,7 @@ function createDesk(
     return row;
   };
   const request = (json: object) =>
-    api("workbench", { json }) as Promise<
-      {
-        files: string[];
-        mime?: string;
-        text: string;
-        base64?: string;
-        firstPage?: boolean;
-        redacted?: boolean;
-      }
-    >;
+    api("workbench", { json }) as Promise<FilePreview & { files: string[] }>;
   const error = () =>
     showToast(
       t(
@@ -251,6 +249,9 @@ function createDesk(
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
+  const office = (path: string) => /\.(?:docx|pptx|xlsx|odt|odp|ods)$/i.test(path);
+  const exportLabel = (path: string) =>
+    office(path) ? t("Export text", "导出文本", "匯出文字") : t("Export", "导出", "匯出");
   async function exportFile(path: string) {
     const token = epoch;
     try {
@@ -259,55 +260,29 @@ function createDesk(
       const bytes = result.base64
         ? Uint8Array.from(atob(result.base64), c => c.charCodeAt(0))
         : result.text;
-      download(path, new Blob([bytes], { type: result.mime || "text/plain" }));
+      if (bytes === undefined) throw Error("No export");
+      download(
+        office(path) ? path + ".txt" : path,
+        new Blob([bytes], { type: result.mime || "text/plain" }),
+      );
     } catch {
       error();
     }
   }
-  function renderText(holder: HTMLElement, path: string, text: string) {
-    if (text.length > 80000 || text.split("\n").length > 1500)
-      holder.append(node("pre", text, "desk-source"));
-    else if (/\.md(?:own|x|arkdown)?$/i.test(path)) {
-      const article = node("article", null, "desk-markdown");
-      renderRichText(article, text, false);
-      holder.append(article);
-    } else {
-      const source = createCodeBlock(path.split(".").pop() || "text", text, false);
-      source.querySelector<HTMLButtonElement>(".expand-code")?.click();
-      holder.append(source);
-    }
-  }
-  const visual = (path: string) => /\.(?:html?|svg)$/i.test(path);
+  const drawDocument = createPreview(
+    { t, node, button, hint, line, createCodeBlock, renderRichText },
+    renderDocument,
+    parseData,
+  );
+  // Every authorized UTF-8 file has a readable source view as a fallback.
+  const previewable = (path: string) =>
+    !/\.(?:exe|dll|dylib|so|bin|class|o|a|wasm|dmg|pkg|msi|zip|jar|rar|7z|gz|xz|bz2|tar|sqlite|db|woff2?|ttf|otf)$/i
+      .test(path);
   const browserLabel = t("Open in browser", "在浏览器中打开", "在瀏覽器中開啟");
-  const previewLabel = t("Preview", "预览", "預覽");
-  const sourceLabel = t("Source", "源码", "原始碼");
   let documentId = 0;
   function closeDocument() {
     ++documentId;
     byId("browserPreviewPanel").querySelector(".desk-browser-document")?.remove();
-  }
-  function drawDocument(holder: HTMLElement, path: string, text: string) {
-    const stage = node("div", null, "desk-visual");
-    const view = button(previewLabel, () => draw(true));
-    const source = button(sourceLabel, () => draw(false));
-    const modes = line(view, source);
-    modes.classList.add("desk-view-mode");
-    function draw(render: boolean) {
-      view.setAttribute("aria-pressed", String(render));
-      source.setAttribute("aria-pressed", String(!render));
-      stage.replaceChildren();
-      stage.classList.toggle("is-source", !render);
-      if (!render) return renderText(stage, path, text);
-      const doc = renderDocument(path, text, () => {
-        if (stage.contains(doc))
-          stage.replaceChildren(
-            hint(t("Preview unavailable", "无法预览，请查看源码", "無法預覽，請查看原始碼")),
-          );
-      });
-      stage.append(doc);
-    }
-    holder.append(modes, stage);
-    draw(true);
   }
   function restoreOutputFocus(previous: HTMLElement) {
     // A reconnect can replace the message before the debounced link pass.
@@ -340,7 +315,7 @@ function createDesk(
       line(
         back,
         heading(path),
-        button(t("Export", "导出", "匯出"), () => exportFile(path), "external"),
+        button(exportLabel(path), () => exportFile(path), "external"),
       ),
       holder,
     );
@@ -349,11 +324,7 @@ function createDesk(
     back.focus();
     void request({ action: "preview", path }).then(result => {
       if (documentId !== id || !sheet.isConnected) return;
-      if (typeof result.text !== "string") throw Error("No text");
-      holder.replaceChildren();
-      if (result.redacted)
-        holder.append(hint(t("Sensitive values masked", "敏感内容已隐藏", "敏感內容已隱藏")));
-      drawDocument(holder, path, result.text);
+      drawDocument(holder, path, result);
       sheet.append(
         hint(
           t(
@@ -369,7 +340,7 @@ function createDesk(
     });
   }
   function browserButton(path: string) {
-    if (!visual(path)) return;
+    if (!previewable(path)) return;
     return button(browserLabel, () => openDocument(path), "compass", "desk-open-document");
   }
   function preview(path: string, artifact = false) {
@@ -393,7 +364,7 @@ function createDesk(
     };
     const tools = line(
       button(t("Back", "返回", "返回"), goBack, "back"),
-      button(t("Export", "导出", "匯出"), () => exportFile(path), "external"),
+      button(exportLabel(path), () => exportFile(path), "external"),
     );
 
     if (!artifact) tools.append(contextAction(path));
@@ -418,20 +389,7 @@ function createDesk(
     }
     void request({ action: "preview", path }).then(result => {
       if (id !== previewId || !holder.isConnected) return;
-      holder.replaceChildren();
-      if (result.base64) {
-        const image = node("img");
-        image.alt = path;
-        image.src = "data:" + result.mime + ";base64," + result.base64;
-        holder.append(image);
-        if (result.firstPage)
-          holder.append(hint(t("PDF · First page", "PDF · 首页预览", "PDF · 首頁預覽")));
-      } else {
-        if (result.redacted)
-          holder.append(hint(t("Sensitive values masked", "敏感内容已隐藏", "敏感內容已隱藏")));
-        if (visual(path)) drawDocument(holder, path, result.text);
-        else renderText(holder, path, result.text);
-      }
+      drawDocument(holder, path, result);
     }).catch(() => {
       if (id === previewId)
         holder.replaceChildren(
@@ -687,7 +645,7 @@ function createDesk(
             "external",
           ),
         );
-        renderText(item, "snippet." + block.dataset.language, text);
+        drawDocument(item, "snippet." + block.dataset.language, { text });
       };
       panel.append(item);
     });
@@ -745,6 +703,11 @@ function createDesk(
   }
   wb.addEventListener("cobun:workbench", event => {
     const tab = (event as CustomEvent<{ tab: DeskTab | null }>).detail.tab;
+    for (const media of wb.querySelectorAll<HTMLMediaElement>(
+      ".desk-document audio,.desk-document video",
+    )) {
+      if (media.closest("[hidden]")) media.pause();
+    }
     if (tab !== "browser") closeDocument();
     if (!restoring && scope && document.body.dataset.mode === data?.workspaceMode) {
       prefs.open = !!tab;
@@ -787,7 +750,7 @@ function createDesk(
   }
   // Only make exact, current workspace outputs actionable. Never infer paths from arbitrary text.
   function linkOutputs() {
-    const known = new Set(outputs().map(change => change.path).filter(visual));
+    const known = new Set(outputs().map(change => change.path).filter(previewable));
     for (const code of elements.messages.querySelectorAll<HTMLElement>(
       ".message.assistant .rich-text code",
     )) {
@@ -942,4 +905,4 @@ export const WORKBENCH_DESK_SCRIPT =
         ] as const).map(name => [name, renderUiIcon(name)]),
       ),
     )
-  }},${createDeskTerminal.toString()},${workspaceDocument.toString()});`;
+  }},${createDeskTerminal.toString()},${workspaceDocument.toString()},${workspaceData.toString()},${createWorkspacePreview.toString()});`;

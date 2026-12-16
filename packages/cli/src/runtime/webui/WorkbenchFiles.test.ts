@@ -1,3 +1,4 @@
+import { crc32, deflateRawSync } from "node:zlib";
 import { rejects } from "node:assert/strict";
 import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -110,4 +111,116 @@ describe("Desktop workbench", () => {
     await rejects(execute({ action: "pin", path: "other", pinned: true }));
     expect(WorkbenchRequest.safeParse({ action: "open", cwd: options.cwd }).success).toBe(false);
   });
+  it("identifies local media by content and preserves the bounded export", async () => {
+    const examples = [
+      ["track.mp3", "ID3\x04\0\0\0\0\0\0", "audio/mpeg"],
+      ["track.wav", "RIFF\0\0\0\0WAVE", "audio/wav"],
+      ["clip.webm", "\x1a\x45\xdf\xa3webm", "video/webm"],
+      ["clip.mp4", "\0\0\0\x0cftypisom", "video/mp4"],
+      ["clip.ogv", "OggS\0", "video/ogg"],
+      ["cover.avif", "\0\0\0\x0cftypavif", "image/avif"],
+      ["track.flac", "fLaC\0", "audio/flac"],
+      ["track.m4a", "\0\0\0\x0cftypM4A ", "audio/mp4"],
+    ];
+    for (const [path, input, mime] of examples) {
+      const data = Buffer.from(input, "latin1");
+      writeFileSync(join(options.cwd, path), data);
+      for (const action of ["preview", "export"] as const)
+        expect(await execute({ action, path }, [path])).toEqual({
+          mime,
+          base64: data.toString("base64"),
+        });
+    }
+    const path = "fake.mp4";
+    writeFileSync(join(options.cwd, path), "secret=abcdefghijk");
+    const got = await execute({ action: "preview", path }, [path]);
+    expect(got.redacted).toBe(true);
+    expect(got.base64).toBeUndefined();
+    writeFileSync(join(options.cwd, path), Buffer.alloc(8 * 1024 * 1024 + 1));
+    await rejects(execute({ action: "preview", path }, [path]));
+  });
+  it("reads only Office text, shared strings and cached values with bounded output", async () => {
+    const preview = (path: string, parts: Record<string, string>) => {
+      writeFileSync(join(options.cwd, path), officeZip(parts));
+      return execute({ action: "preview", path }, [path]);
+    };
+    const word = await preview("notes.docx", {
+      "word/document.xml": "<w:p><w:t>token=</w:t><w:t>hidden-123456789</w:t></w:p>",
+      "word/settings.xml": "<w:t>skip</w:t>",
+    });
+    expect(word.redacted).toBe(true);
+    expect(JSON.stringify(word)).not.toContain("hidden-");
+    expect(JSON.stringify(word)).not.toContain("skip");
+    const book = await preview("table.xlsx", {
+      "xl/worksheets/sheet1.xml":
+        '<row><c r="A1" t="s"><v>0</v></c><c r="C1"><f>2+2</f><v>4</v></c></row>',
+      "xl/sharedStrings.xml": "<sst><si><t>数量</t></si></sst>",
+    });
+    expect(book.pages).toEqual(["数量\t\t4\n"]);
+    const slides = await preview("view.pptx", {
+      "ppt/slides/slide10.xml": "<a:t>last</a:t>",
+      "ppt/slides/slide2.xml": "<a:t>first</a:t>",
+    });
+    expect(slides.pages).toEqual(["first", "last"]);
+    const ordered = await preview("order.xlsx", {
+      "xl/workbook.xml":
+        '<sheets><sheet name="南区" r:id="idB"/><sheet name="北区" r:id="idA"/></sheets>',
+      "xl/_rels/workbook.xml.rels":
+        '<Relationships><Relationship Id="idA" Target="/xl/worksheets/sheet1.xml"/><Relationship Id="idB" Target="worksheets/sheet2.xml"/></Relationships>',
+      "xl/worksheets/sheet1.xml": "<row><c><v>1</v></c></row>",
+      "xl/worksheets/sheet2.xml": "<row><c><v>2</v></c></row>",
+    });
+    expect(ordered.labels).toEqual(["南区", "北区"]);
+    expect(ordered.pages).toEqual(["2\n", "1\n"]);
+    const reordered = await preview("ordered.pptx", {
+      "ppt/presentation.xml": '<p:sldIdLst><p:sldId r:id="s2"/><p:sldId r:id="s1"/></p:sldIdLst>',
+      "ppt/_rels/presentation.xml.rels":
+        '<Relationships><Relationship Id="s1" Target="slides/slide1.xml"/><Relationship Id="s2" Target="slides/slide2.xml"/></Relationships>',
+      "ppt/slides/slide1.xml": "<a:t>one</a:t>",
+      "ppt/slides/slide2.xml": "<a:t>two</a:t>",
+    });
+    expect(reordered.pages).toEqual(["two", "one"]);
+    const odt = await preview("text.odt", { "content.xml": "<text:p>a &amp; b</text:p>" });
+    expect(odt.pages).toEqual(["a & b\n"]);
+    await rejects(preview("body.docx", { "word/document.xml": "<!DOCTYPE doc><w:t>bad</w:t>" }));
+    await rejects(
+      preview("body.docx", { "word/document.xml": "<w:t>" + "x".repeat(524289) + "</w:t>" }),
+    );
+    await rejects(preview("body.docx", { "word/document.xml": "x".repeat(4194305) }));
+  });
 });
+
+// Minimal ZIP fixtures keep tests independent of external office applications.
+function officeZip(parts: Record<string, string>) {
+  const records: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const [path, text] of Object.entries(parts)) {
+    const name = Buffer.from(path);
+    const bytes = Buffer.from(text);
+    const compressed = deflateRawSync(bytes);
+    const record = Buffer.alloc(30);
+    record.writeUInt32LE(0x04034b50);
+    record.writeUInt16LE(20, 4);
+    record.writeUInt16LE(8, 8);
+    record.writeUInt32LE(crc32(bytes), 14);
+    record.writeUInt32LE(compressed.length, 18);
+    record.writeUInt32LE(bytes.length, 22);
+    record.writeUInt16LE(name.length, 26);
+    const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50);
+    record.copy(header, 6, 4);
+    header.writeUInt32LE(offset, 42);
+    directory.push(header, name);
+    records.push(record, name, compressed);
+    offset += record.length + name.length + compressed.length;
+  }
+  const index = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(directory.length / 2, 8);
+  end.writeUInt16LE(directory.length / 2, 10);
+  end.writeUInt32LE(index.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...records, index, end]);
+}

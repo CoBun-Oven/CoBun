@@ -27,10 +27,11 @@ export function runtimeLock(bytes) {
       dependencies: cli.dependencies,
     },
   };
-  for (const [name, { version, integrity }] of Object.entries(deps)) {
+  for (const [name, { version, integrity, dependencies }] of Object.entries(deps)) {
     packages["node_modules/" + name] = {
       version,
       integrity,
+      ...(dependencies ? { dependencies } : {}),
       resolved: "https://registry.npmjs.org/" + name + "/-/" + name.split("/").at(-1) + "-"
         + version + ".tgz",
     };
@@ -74,6 +75,12 @@ export function installDesktopRuntime(archive, directory) {
     "node_modules/.package-lock.json",
     "node_modules/.bin",
     "node_modules/zod/src",
+    "node_modules/saxes/saxes.js.map",
+    "node_modules/xmlchars/xmlchars.js.map",
+    "node_modules/xmlchars/xml/1.0/ed4.js.map",
+    "node_modules/xmlchars/xml/1.0/ed5.js.map",
+    "node_modules/xmlchars/xml/1.1/ed2.js.map",
+    "node_modules/xmlchars/xmlns/1.0/ed3.js.map",
     "node_modules/@xterm/xterm/src",
     "node_modules/@xterm/xterm/lib/xterm.js.map",
     "node_modules/@xterm/xterm/lib/xterm.mjs.map",

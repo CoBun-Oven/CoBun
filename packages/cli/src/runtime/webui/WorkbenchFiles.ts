@@ -1,3 +1,5 @@
+import { officePreview } from "./WorkbenchOffice.js";
+import { workbenchMediaType } from "./WorkbenchMedia.js";
 import { VerificationWorkspace } from "@cobun-oven/core";
 import { AgentRunStore, agentRunRevision } from "@cobun-oven/session";
 import { WorktreeManager } from "@cobun-oven/sandbox";
@@ -131,10 +133,10 @@ async function allowedFiles(root: string, paths: string[]) {
   }
   return result;
 }
-async function pdfPreview(data: Buffer) {
+async function rasterPreview(data: Buffer, extension: string) {
   const dir = await mkdtemp(join(tmpdir(), "cobun-preview-"));
   try {
-    const source = join(dir, "source.pdf");
+    const source = join(dir, "source." + extension);
     const output = join(dir, "page.png");
     await writeFile(source, data, { mode: 0o600 });
     await run("/usr/bin/sips", ["-s", "format", "png", "-Z", "1400", source, "--out", output], {
@@ -231,7 +233,10 @@ export async function workbenchRequest(
   const data = await readLocal(
     root,
     path,
-    /\.(?:png|gif|jpe?g|webp|pdf)$/i.test(path) ? 8 * 1024 * 1024 : textLimit,
+    /\.(?:docx|xlsx|pptx|odt|odp|ods|png|apng|gif|jpe?g|webp|bmp|ico|avif|heic|heif|tiff?|pdf|wav|mp3|m4a|aac|flac|ogg|oga|ogv|opus|web[ma]|mp4|m4v|mov)$/i
+        .test(path)
+      ? 8 * 1024 * 1024
+      : textLimit,
   );
   if (!current()) throw Error("Workspace changed");
   if (input.action === "reveal") {
@@ -239,29 +244,42 @@ export async function workbenchRequest(
     await run("/usr/bin/open", ["-R", join(root, path)], { timeout: 5000, windowsHide: true });
     return { ok: true };
   }
-  const mime = data.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))
-    ? "image/png"
-    : data.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
-    ? "image/jpeg"
-    : /^GIF8[79]a/.test(data.subarray(0, 6).toString())
-    ? "image/gif"
-    : data.subarray(0, 4).toString() === "RIFF" && data.subarray(8, 12).toString() === "WEBP"
-    ? "image/webp"
-    : data.subarray(0, 5).toString() === "%PDF-"
-    ? "application/pdf"
-    : "";
-  if (mime === "application/pdf" && input.action === "preview") {
-    if (process.platform !== "darwin") throw Error("Preview unavailable");
-    return { mime: "image/png", base64: await pdfPreview(data), firstPage: true };
+  if (/\.(?:docx|pptx|xlsx|odt|odp|ods)$/i.test(path)) {
+    const { kind, pages, labels } = await officePreview(data, path);
+    if (!current()) throw Error("Workspace changed");
+    const safe = pages.map(maskText);
+    const maskedLabels = labels.map(maskText);
+    const redacted = safe.some((text, i) => text !== pages[i])
+      || maskedLabels.some((text, i) => text !== labels[i]);
+    return input.action === "export"
+      ? { text: safe.join("\n\n"), redacted }
+      : { kind, pages: safe, labels: maskedLabels, redacted };
   }
+  const mime = workbenchMediaType(data, path);
+  if (input.action === "preview" && process.platform === "darwin") {
+    const pdf = mime === "application/pdf";
+    if (pdf || mime === "image/heif" || mime === "image/tiff") {
+      const base64 = await rasterPreview(
+        data,
+        pdf ? "pdf" : mime === "image/tiff" ? "tiff" : "heic",
+      );
+      if (!current()) throw Error("Workspace changed");
+      return { mime: "image/png", base64, firstPage: pdf };
+    }
+  }
+  if (mime === "application/pdf" && input.action === "preview") return { mime, unavailable: true };
   if (mime) return { mime, base64: data.toString("base64") };
   if (data.length > textLimit) throw Error("Invalid file");
   if (data.includes(0)) throw Error("Binary file");
   const text = new TextDecoder("utf-8", { fatal: true }).decode(data);
+  const safe = maskText(text);
+  return { text: safe, redacted: safe !== text };
+}
+
+function maskText(text: string) {
   // Configuration files can also use lowercase, quoted keys.
-  const safe = redactSecrets(text).replace(
+  return redactSecrets(text).replace(
     /(^|[\s{,])(["']?(?:api[_-]?key|access[_-]?token|token|password|secret)["']?[ \t]*[:=][ \t]*)(["']?)[\w.~+/-]{8,}={0,2}\3(?=[,}\s]|$)/gim,
     "$1$2$3***REDACTED***$3",
   );
-  return { text: safe, redacted: safe !== text };
 }
