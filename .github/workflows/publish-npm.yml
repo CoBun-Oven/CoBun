@@ -9,6 +9,10 @@ on:
         description: Release tag to publish (for example cobun-v1.0.0)
         required: true
         type: string
+        verify_only:
+          description: Only verify the public archive after an accepted upload
+          type: boolean
+          default: false
       dist_tag:
         description: npm dist-tag (auto uses next for prereleases and latest for stable)
         required: false
@@ -38,7 +42,7 @@ jobs:
       actions: read
       id-token: write
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       COBUN_MAC_BROWSER_BUNDLE: ${{ github.workspace }}/output/mac-browser/CoBun Browser.app
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -81,18 +85,23 @@ jobs:
           else
             dist_tag="${REQUESTED_DIST_TAG}"
           fi
-          if npm view "@cobun-oven/cobun@${version}" version >/dev/null 2>&1; then
-            already_published="true"
-            echo "@cobun-oven/cobun@${version} is already published on npm."
+          if [[ "${{ inputs.verify_only }}" == "true" ]]; then
+            publish=false
           else
-            already_published="false"
+            # A registry outage must never turn a retry into a new upload.
+            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              --max-time 30 --retry 2 "https://registry.npmjs.org/@cobun-oven%2fcobun/${version}")
+            case "$status" in
+              200) publish=false ;;
+              404) publish=true ;;
+              *) echo "::error::Unexpected npm registry status $status"; exit 1 ;;
+            esac
           fi
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "dist_tag=${dist_tag}" >> "${GITHUB_OUTPUT}"
-          echo "already_published=${already_published}" >> "${GITHUB_OUTPUT}"
+          echo "publish=${publish}" >> "${GITHUB_OUTPUT}"
 
       - name: Verify the signed release and reuse its Apple silicon binary
-        if: steps.meta.outputs.already_published != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.meta.outputs.version }}
@@ -127,11 +136,11 @@ jobs:
           test -x "$COBUN_MAC_BROWSER_BUNDLE/Contents/MacOS/CoBunBrowser"
 
       - name: Run release verification suite
-        if: steps.meta.outputs.already_published != 'true'
+        if: steps.meta.outputs.publish == 'true'
         run: pnpm verify:release:core
 
       - name: Pack verified CLI tarball
-        if: steps.meta.outputs.already_published != 'true'
+        if: steps.meta.outputs.publish == 'true'
         shell: bash
         run: |
           version="${{ steps.meta.outputs.version }}"
@@ -142,7 +151,7 @@ jobs:
           sha256sum "output/${filename}"
 
       - name: Publish verified CLI tarball to npm
-        if: steps.meta.outputs.already_published != 'true'
+        if: steps.meta.outputs.publish == 'true'
         shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -152,12 +161,26 @@ jobs:
           npm publish "./output/cobun-oven-cobun-${version}.tgz" --access public --provenance --tag "${dist_tag}"
 
       - name: Verify published package on npm
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          version="${{ steps.meta.outputs.version }}"
-          for delay in 1 2 4 8 16 32; do
-            sleep "$delay"
-            if npm view "@cobun-oven/cobun@${version}" version dist.integrity dist-tags --json; then
+          # npm can accept the upload several minutes before the registry serves it.
+          # Poll the exact version without repeating publication, including on reruns.
+          expected="sha512-$(openssl dgst -sha512 -binary "output/cobun-oven-cobun-${VERSION}.tgz" | openssl base64 -A)"
+          deadline=$((SECONDS + 900))
+          delay=2
+          while (( SECONDS < deadline )); do
+            if actual=$(npm view "@cobun-oven/cobun@${VERSION}" dist.integrity --prefer-online --fetch-retries=0 --fetch-timeout=15000 --loglevel=error) && [[ -n "$actual" ]]; then
+              if [[ "$actual" != "$expected" ]]; then
+                echo "::error::The npm archive differs from the signed GitHub release"
+                exit 1
+              fi
+              echo "Verified npm ${VERSION} against the signed archive ($expected)"
               exit 0
             fi
+            sleep "$delay"
+            delay=$((delay < 16 ? delay * 2 : 30))
           done
+          echo "::error::npm has not exposed ${VERSION} yet. Check the registry before retrying."
           exit 1

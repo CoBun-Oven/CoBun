@@ -143,11 +143,20 @@ function signCatalog(format, catalog, key, expected) {
   return envelope;
 }
 
+/** Allow slow cross-region transfers without extending API request timeouts. */
+export function transferTimeout(size) {
+  return Math.min(900_000, 180_000 + Math.ceil(size / (96 * 1024)) * 1000);
+}
+
 async function checked(url, options, label, missing = false) {
   const response = await fetch(url, {
     redirect: "error",
     signal: AbortSignal.timeout(180_000),
     ...options,
+  }).catch(error => {
+    throw new Error(label + (error.name === "TimeoutError" ? " timed out" : " failed"), {
+      cause: error,
+    });
   });
   if (missing && response.status === 404) return null;
   if (!response.ok) throw new Error(label + " HTTP " + response.status);
@@ -202,20 +211,36 @@ export function uploadTargets(data, id) {
   return { upload, path: confirmation.href.slice(api.length) };
 }
 
-async function uploadAsset(id, asset, bytes) {
-  const data = await requestCNB("/" + id + "/asset-upload-url", "Request upload", {
-    asset_name: asset.name,
-    size: asset.size,
-    overwrite: false,
-    ttl: 0,
-  });
-  const { upload, path } = uploadTargets(data, id);
-  await checked(upload, { method: "PUT", body: bytes }, "Upload attachment");
-  await requestCNB(path, "Confirm attachment", {});
+/** Retry only staging. Never repeat a confirmation whose outcome is unknown. */
+export async function uploadAsset(id, asset, bytes, request = requestCNB, put = checked) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const data = await request("/" + id + "/asset-upload-url", "Request upload", {
+      asset_name: asset.name,
+      size: asset.size,
+      overwrite: false,
+      ttl: 0,
+    });
+    const { upload, path } = uploadTargets(data, id);
+    try {
+      await put(upload, {
+        method: "PUT",
+        body: bytes,
+        signal: AbortSignal.timeout(transferTimeout(asset.size)),
+      }, "Upload " + asset.name);
+    } catch (error) {
+      if (attempt === 2 || !["TimeoutError", "TypeError"].includes(error.cause?.name)) throw error;
+      console.warn("Retrying interrupted transfer of", asset.name);
+      continue;
+    }
+    return request(path, "Confirm attachment", {});
+  }
 }
 
 async function verifiedDownload(url, asset) {
-  const response = await checked(url, { redirect: "follow" }, "Download " + asset.name);
+  const response = await checked(url, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(transferTimeout(asset.size)),
+  }, "Download " + asset.name);
   const bytes = Buffer.from(await response.arrayBuffer());
   if (
     bytes.length !== asset.size

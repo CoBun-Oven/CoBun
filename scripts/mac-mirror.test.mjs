@@ -6,6 +6,8 @@ import {
   signedFeed,
   signedStableFeed,
   stableCatalog,
+  transferTimeout,
+  uploadAsset,
   uploadTargets,
 } from "./mac-mirror.mjs";
 
@@ -65,6 +67,58 @@ test("limits credentialed confirmation to the intended CNB release", () => {
   assert.throws(() => uploadTargets(data, "43"));
   assert.throws(() => uploadTargets({ ...data, upload_url: "https://notcnb.cool/file" }, "42"));
   assert.throws(() => uploadTargets({ ...data, verify_url: "https://example.org/token" }, "42"));
+});
+
+test("budgets transfer time by size with a fixed upper limit", () => {
+  assert.ok(transferTimeout(1024) < transferTimeout(59_175_050));
+  assert.ok(transferTimeout(59_175_050) > 600_000);
+  assert.equal(transferTimeout(256 * 1024 * 1024), 900_000);
+});
+
+test("renews interrupted uploads once and never replays ambiguous confirmations", async () => {
+  const asset = { name: "example.dmg", size: 5 };
+  const bytes = Buffer.from("hello");
+  const confirmations = [];
+  let requests = 0;
+  const request = (path, label, options) => {
+    if (label === "Confirm attachment") {
+      confirmations.push(path);
+      throw new Error("Confirmation interrupted");
+    }
+    assert.equal(options.overwrite, false);
+    requests++;
+    return {
+      upload_url: "https://bucket.myqcloud.com/object/" + requests,
+      verify_url: "/CoBun-Oven/CoBun/-/releases/42/asset-upload-confirmation/" + requests,
+    };
+  };
+  const interrupted = new Error("Interrupted", { cause: new TypeError("network") });
+  await assert.rejects(
+    uploadAsset("42", asset, bytes, request, (url, options) => {
+      assert.equal(options.body, bytes);
+      assert.equal(options.method, "PUT");
+      assert.equal(options.headers, undefined);
+      if (url.pathname === "/object/1") throw interrupted;
+    }),
+    /Confirmation interrupted/,
+  );
+  assert.equal(requests, 2);
+  assert.deepEqual(confirmations, ["/42/asset-upload-confirmation/2?ttl=0"]);
+  await assert.rejects(
+    uploadAsset("42", asset, bytes, request, () => {
+      throw interrupted;
+    }),
+    /Interrupted/,
+  );
+  assert.equal(requests, 4);
+  await assert.rejects(
+    uploadAsset("42", asset, bytes, request, () => {
+      throw new Error("HTTP 403");
+    }),
+    /HTTP 403/,
+  );
+  assert.equal(requests, 5);
+  assert.equal(confirmations.length, 1);
 });
 
 test("mirrors only the Apple silicon disk image and its checksum", () => {
