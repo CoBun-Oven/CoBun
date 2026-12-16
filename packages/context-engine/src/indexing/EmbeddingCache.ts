@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "fs";
 import { dirname } from "path";
 import { z } from "zod";
 import { readBoundedRegularFile } from "@cobun-oven/shared";
-import { getCoBunCachePath } from "../cachePaths.js";
+import { assertWritableIndexFile, getCoBunCachePath } from "../cachePaths.js";
 
 const EMBEDDING_CACHE_MAX_BYTES = 256 * 1024 * 1024;
 const EMBEDDING_CACHE_MAX_ENTRIES = 50_000;
@@ -25,41 +25,43 @@ export const EmbeddingCacheFileSchema = z.object({
  * Bounded on-disk LRU cache mapping SHA-256 content hashes to embedding vectors.
  */
 export class EmbeddingCache {
-  private cache = new Map<string, number[]>();
+  private readonly cache = new Map<string, { vector: number[]; bytes: number }>();
+  private readonly maxBytes: number;
+  private readonly entryBudget: number;
+  private usedBytes = 0;
   private cachePath: string | undefined;
 
   constructor(
     private cwd: string,
     private modelName: string,
     private space?: string,
-  ) {}
+    maxBytes = EMBEDDING_CACHE_MAX_BYTES,
+  ) {
+    this.maxBytes = Number.isSafeInteger(maxBytes) && maxBytes > 0
+      ? Math.min(maxBytes, EMBEDDING_CACHE_MAX_BYTES)
+      : EMBEDDING_CACHE_MAX_BYTES;
+    const header = JSON.stringify({ model: modelName, space, cache: {} });
+    // Charge each entry for a comma, except that the first one needs no separator.
+    this.entryBudget = this.maxBytes - Buffer.byteLength(header) + 1;
+  }
 
   /** Resolve cache location and hydrate persisted vectors for the active model. */
   public initialize(): void {
     this.cachePath = getCoBunCachePath(this.cwd, "embedding_cache.json");
-    this.load();
-  }
-
-  private load(): void {
-    if (this.cachePath && existsSync(this.cachePath)) {
-      try {
-        const raw = readBoundedRegularFile(
-          this.cachePath,
-          EMBEDDING_CACHE_MAX_BYTES,
-        );
-        if (raw === undefined) return;
-        const parsed = EmbeddingCacheFileSchema.safeParse(JSON.parse(raw));
-        if (
-          parsed.success && parsed.data.model === this.modelName && parsed.data.space === this.space
-        ) {
-          this.cache = new Map(Object.entries(parsed.data.cache));
-          this.trim();
-        } else {
-          this.cache = new Map();
-        }
-      } catch {
-        this.cache = new Map();
-      }
+    this.cache.clear();
+    this.usedBytes = 0;
+    try {
+      const raw = readBoundedRegularFile(this.cachePath, this.maxBytes);
+      if (raw === undefined) return;
+      const parsed = EmbeddingCacheFileSchema.safeParse(JSON.parse(raw));
+      if (
+        !parsed.success || parsed.data.model !== this.modelName || parsed.data.space !== this.space
+      ) return;
+      for (const [hash, vector] of Object.entries(parsed.data.cache)) this.put(hash, vector);
+    } catch {
+      // Missing or unreadable caches must never block indexing.
+      this.cache.clear();
+      this.usedBytes = 0;
     }
   }
 
@@ -68,6 +70,7 @@ export class EmbeddingCache {
     if (!this.cachePath) return;
     let tmpPath: string | undefined;
     try {
+      assertWritableIndexFile(this.cwd, this.cachePath);
       const parentDir = dirname(this.cachePath);
       if (!existsSync(parentDir)) {
         mkdirSync(parentDir, { recursive: true });
@@ -75,10 +78,12 @@ export class EmbeddingCache {
       const data = {
         model: this.modelName,
         space: this.space,
-        cache: Object.fromEntries(this.cache),
+        cache: Object.fromEntries(Array.from(this.cache, ([hash, entry]) => [hash, entry.vector])),
       };
+      const raw = JSON.stringify(data);
+      if (Buffer.byteLength(raw) > this.maxBytes) return;
       tmpPath = `${this.cachePath}.${process.pid}.${randomUUID()}.tmp`;
-      writeFileSync(tmpPath, JSON.stringify(data), "utf8");
+      writeFileSync(tmpPath, raw, "utf8");
       renameSync(tmpPath, this.cachePath);
     } catch {
       // Ignore
@@ -96,34 +101,36 @@ export class EmbeddingCache {
   /** Retrieve a cached embedding vector and bump its recency. */
   public get(text: string): number[] | undefined {
     const hash = createHash("sha256").update(text).digest("hex");
-    const vector = this.cache.get(hash);
-    if (vector) {
-      this.cache.delete(hash);
-      this.cache.set(hash, vector);
-    }
-    return vector;
+    const entry = this.cache.get(hash);
+    if (!entry) return undefined;
+    this.cache.delete(hash);
+    this.cache.set(hash, entry);
+    return entry.vector.slice();
   }
 
   /** Store a validated finite embedding vector under its SHA-256 text hash. */
   public set(text: string, vector: number[]): void {
-    if (
-      vector.length === 0
-      || vector.length > 32768
-      || vector.some((value) => !Number.isFinite(value))
-    ) {
-      return;
-    }
-    const hash = createHash("sha256").update(text).digest("hex");
-    this.cache.delete(hash);
-    this.cache.set(hash, vector);
-    this.trim();
+    if (!vector.length || vector.length > 32768) return;
+    for (const value of vector) if (!Number.isFinite(value)) return;
+    this.put(createHash("sha256").update(text).digest("hex"), vector.slice());
   }
 
-  private trim(): void {
-    while (this.cache.size > EMBEDDING_CACHE_MAX_ENTRIES) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest === undefined) break;
-      this.cache.delete(oldest);
+  private put(hash: string, vector: number[]): void {
+    // SHA-256 hex keys and JSON numbers are ASCII. Include quotes, colon and comma.
+    const bytes = hash.length + 4 + JSON.stringify(vector).length;
+    if (bytes > this.entryBudget) return;
+    const previous = this.cache.get(hash);
+    if (previous) {
+      this.usedBytes -= previous.bytes;
+      this.cache.delete(hash);
+    }
+    this.cache.set(hash, { vector, bytes });
+    this.usedBytes += bytes;
+    while (this.cache.size > EMBEDDING_CACHE_MAX_ENTRIES || this.usedBytes > this.entryBudget) {
+      const oldest = this.cache.entries().next().value;
+      if (!oldest) break;
+      this.usedBytes -= oldest[1].bytes;
+      this.cache.delete(oldest[0]);
     }
   }
 }
