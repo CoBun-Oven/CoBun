@@ -10,7 +10,8 @@ import {
   redactSecrets,
 } from "@cobun-oven/shared";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
-import {request,type Transport} from "./MediaTransport.js";
+import { request, type Transport } from "./MediaTransport.js";
+const videoProvider = z.enum(["wan", "runway"]);
 const taskId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const inputSchema = z.strictObject({
   path: z.string().regex(/^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.mp4$/u),
@@ -21,7 +22,18 @@ const inputSchema = z.strictObject({
   job: z.string().regex(/^[a-zA-Z0-9_-]{1,128}\.[a-f0-9]{24}$/).optional(),
 });
 type VideoInput = z.infer<typeof inputSchema>;
-const task = z.object({
+const runwayInput = inputSchema.extend({
+  prompt: z.string().trim().min(1).max(1000).optional(),
+  duration: z.number().int().min(2).max(10).optional(),
+  ratio: z.enum(["16:9", "9:16"]).optional(),
+  resolution: z.literal("720P").optional(),
+});
+const runwaySubmission = z.object({ id: taskId });
+const runwayTask = runwaySubmission.extend({
+  status: z.enum(["PENDING", "THROTTLED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"]),
+  output: z.array(z.string().max(8192)).optional(),
+});
+const wanTask = z.object({
   output: z.object({
     task_id: taskId,
     task_status: z.enum(["PENDING", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN", "CANCELED"]),
@@ -69,13 +81,12 @@ async function saveVideo(response: Response, root: string, path: string, signal:
   }
 }
 
-/** An explicitly configured DashScope-compatible provider. A poll can never create a paid job. */
+/** An explicitly configured text-to-video provider. A poll can never create a paid job. */
 export class VideoGenerationTool implements CoBunTool<VideoInput> {
   name = "generate_video";
   risk = "network" as const;
-  description =
-    "Generate a real MP4 with Wan 2.7 only on explicit request. Paid service. First send prompt and a new root-level path (e.g. lake.mp4). Then call with only the same path and returned job until saved. Never resubmit a prompt on failure. Mention the saved filename in inline code.";
-  inputSchema = inputSchema;
+  readonly description: string;
+  readonly inputSchema: typeof inputSchema | typeof runwayInput;
   execution = {
     version: 2,
     readOnly: false,
@@ -87,10 +98,16 @@ export class VideoGenerationTool implements CoBunTool<VideoInput> {
     private readonly base: string,
     private readonly key: () => string | undefined,
     private readonly send: Transport = request,
-  ) {}
+    private readonly provider: z.infer<typeof videoProvider> = "wan",
+  ) {
+    this.inputSchema = provider === "runway" ? runwayInput : inputSchema;
+    const model = provider === "runway" ? "Runway Gen-4.5 (2–10s, 720P, 16:9 or 9:16)" : "Wan 2.7";
+    this.description =
+      `Generate a real MP4 with ${model} only on explicit request. Paid service. First send prompt and a new root-level path (e.g. lake.mp4). Then call with only the same path and returned job until saved. Never resubmit a prompt on failure. Mention the saved filename in inline code.`;
+  }
 
   async execute(value: VideoInput, ctx: ToolContext): Promise<ToolResult> {
-    const valid = inputSchema.safeParse(value);
+    const valid = this.inputSchema.safeParse(value);
     if (!valid.success) return { ok: false, error: "Invalid video parameters." };
     const { path, prompt, job, duration, ratio, resolution } = valid.data;
     if (
@@ -113,33 +130,62 @@ export class VideoGenerationTool implements CoBunTool<VideoInput> {
       const key = this.key();
       if (!key)
         return { ok: false, error: "Configure a video service credential before generating." };
-      const receipt = (id: string) =>
-        id + "." + createHmac("sha256", key)
-          .update(JSON.stringify([this.base, root, ctx.sessionId, id])).digest("hex").slice(0, 24);
-      const headers = { Authorization: "Bearer " + key };
-      const read = async (response: Response) =>
-        task.parse(await readResponseJsonWithinLimit(response, 65536, "Video task", 15000, signal))
-          .output;
+      const runway = this.provider === "runway";
+      // Keep existing Wan receipts valid while isolating providers behind the same gateway.
+      const receipt = (id: string) => {
+        const scope = [this.base, root, ctx.sessionId, id];
+        if (runway) scope.push(this.provider);
+        return id + "." + createHmac("sha256", key)
+          .update(JSON.stringify(scope)).digest("hex").slice(0, 24);
+      };
+      const headers: Record<string, string> = { Authorization: "Bearer " + key };
+      if (runway) headers["X-Runway-Version"] = "2024-11-06";
+      const read = async (response: Response) => {
+        const json = await readResponseJsonWithinLimit(
+          response,
+          65536,
+          "Video task",
+          15000,
+          signal,
+        );
+        if (!runway) return wanTask.parse(json).output;
+        if (prompt)
+          return { task_id: runwaySubmission.parse(json).id, task_status: "PENDING" as const };
+        const { id, status, output } = runwayTask.parse(json);
+        return {
+          task_id: id,
+          task_status: status === "THROTTLED" ? "PENDING" as const : status,
+          video_url: output?.[0],
+        };
+      };
       signal.throwIfAborted();
       if (prompt) {
+        const endpoint = runway
+          ? "/text_to_video"
+          : "/services/aigc/video-generation/video-synthesis";
+        if (!runway) headers["X-DashScope-Async"] = "enable";
+        const body = runway
+          ? {
+            model: "gen4.5",
+            promptText: prompt,
+            ratio: ratio === "9:16" ? "720:1280" : "1280:720",
+            duration: duration ?? 5,
+          }
+          : {
+            model: "wan2.7-t2v",
+            input: { prompt },
+            parameters: {
+              duration: duration ?? 5,
+              ratio: ratio ?? "16:9",
+              resolution: resolution ?? "720P",
+            },
+          };
         const output = await this.send(
-          this.base + "/services/aigc/video-generation/video-synthesis",
+          this.base + endpoint,
           {
             method: "POST",
-            headers: {
-              ...headers,
-              "Content-Type": "application/json",
-              "X-DashScope-Async": "enable",
-            },
-            body: JSON.stringify({
-              model: "wan2.7-t2v",
-              input: { prompt },
-              parameters: {
-                duration: duration ?? 5,
-                ratio: ratio ?? "16:9",
-                resolution: resolution ?? "720P",
-              },
-            }),
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify(body),
             signal,
           },
           read,
@@ -193,6 +239,8 @@ export class VideoGenerationTool implements CoBunTool<VideoInput> {
 
 /** A chat API key is never implicitly forwarded to the video endpoint. */
 export function configuredVideoTool() {
+  const provider = videoProvider.safeParse(process.env.COBUN_VIDEO_PROVIDER ?? "wan");
+  if (!provider.success) return;
   const base = process.env.COBUN_VIDEO_BASE_URL?.replace(/\/+$/, "");
   if (!base || !z.url({ protocol: /^https$/ }).safeParse(base).success) return;
   const url = new URL(base);
@@ -202,5 +250,7 @@ export function configuredVideoTool() {
     () =>
       process.env.COBUN_VIDEO_API_KEY || new CredentialsManager().getSecret("COBUN_VIDEO_API_KEY")
       || undefined,
+    request,
+    provider.data,
   );
 }
