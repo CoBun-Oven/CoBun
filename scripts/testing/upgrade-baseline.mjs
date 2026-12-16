@@ -7,30 +7,30 @@ import { readFileSync } from "node:fs";
 const packages = new Map([
   ["linux-x64", [
     "Linux-amd64.deb",
-    "3a8979f3a59cf12396d500831cdf0b3d1cf56d2176d30194ac2cdac139b892a9",
+    "12afbc84f16b5e141783d7c1941b85d4474109248958d60bc14b545137e26c37",
   ]],
   ["linux-arm64", [
     "Linux-arm64.deb",
-    "f01c3f8e6dfaa5734754e8af1e669d52cb6ebdfd94260d5b59ff7cd569ea34db",
+    "8fdf7f1e21c9db99ace50f17011b7f3197e72ab50a9e298c2a363355c4177de2",
   ]],
   ["win32-x64", [
     "Windows-x64-Setup.exe",
-    "2b7c020c82bfa75b616aaa544977bfb727ef6ee5c2ee978db0e6298a32ce5bb1",
+    "5e4a3630f14493186f35ae82123a8e757782d3bcaff2b70d3f61dd9765736c7c",
   ]],
   ["win32-arm64", [
     "Windows-arm64-Setup.exe",
-    "f03cc82cd0221257c8bf792141bd066b1451d449ab917c0584683b46b9459d63",
+    "10f21fbb59a70ab6745ac83f4d1b30c388f833ba90675477ccd6bb0a0af77284",
   ]],
   ["darwin-arm64", [
     "macOS-arm64.dmg",
-    "5007b2b8ce016cc1f293704f550cf8ee580f32a984d597f26dbd040d865faa41",
+    "26b12e6ec367f7fd91091615387b5f58332285bc40f15f93d231c6edc54584e5",
   ]],
 ]);
 const artifact = packages.get(process.platform + "-" + process.arch);
 assert.ok(artifact, "No previous installer for this platform");
 const [name, digest] = artifact;
 const file = "output/baseline." + name.split(".").at(-1);
-const url = "https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v1.2.0/CoBun-1.2.0-"
+const url = "https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.0.0/CoBun-2.0.0-"
   + name;
 execFileSync("curl", ["-fsSL", "--retry", "3", "--max-time", "180", "-o", file, url], {
   stdio: "inherit",

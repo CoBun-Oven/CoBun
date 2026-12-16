@@ -24,7 +24,7 @@ English &nbsp; · &nbsp; 简体中文 &nbsp; · &nbsp; 繁體中文
 
 </div>
 
-**New in 2.0** · [Run a named mission, correct project memory and check a delivery](docs/UPGRADING_2.0.md).
+**New in 2.4.3** · [Review a mission before applying changes](docs/USER_GUIDE.md#review-a-mission). Choose whole files, test them together and compare local edits before writing.
 
 ## Get started
 
@@ -34,7 +34,7 @@ English &nbsp; · &nbsp; 简体中文 &nbsp; · &nbsp; 繁體中文
 
 [GitHub releases](https://github.com/CoBun-Oven/CoBun/releases) · [CNB 国内下载](https://cnb.cool/CoBun-Oven/CoBun/-/releases) · [Installation and recovery](docs/MAC_INSTALL.md)
 
-Download [CoBun 2.0.0 for Apple silicon](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.0.0/CoBun-2.0.0-macOS-arm64.dmg). Verify its SHA-256 checksum before opening it. macOS may block this build because it lacks Apple notarization.
+Download [CoBun 2.4.3 for Apple silicon](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.4.3/CoBun-2.4.3-macOS-arm64.dmg). Verify its SHA-256 checksum before opening it. macOS may block this build because it lacks Apple notarization.
 
 Open the disk image and drag **CoBun** into **Applications**. You can also open CoBun inside the image and choose **Install and Open**. When moving from an older installer, quit CoBun and replace it manually once. Your chats and projects stay in place.
 
@@ -42,16 +42,16 @@ Open the disk image and drag **CoBun** into **Applications**. You can also open 
 
 **Windows 11 25H2 or later · x64 and ARM64**
 
-Choose [Setup for Intel or AMD](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.0.0/CoBun-2.0.0-Windows-x64-Setup.exe) or [Setup for Windows on Arm](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.0.0/CoBun-2.0.0-Windows-arm64-Setup.exe). Quit CoBun before running Setup over an existing installation.
+Choose [Setup for Intel or AMD](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.4.3/CoBun-2.4.3-Windows-x64-Setup.exe) or [Setup for Windows on Arm](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.4.3/CoBun-2.4.3-Windows-arm64-Setup.exe). Quit CoBun before running Setup over an existing installation.
 
 ### Linux
 
 **Ubuntu 24.04 LTS or later · amd64 and arm64**
 
-Run `dpkg --print-architecture` and download the matching [amd64](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.0.0/CoBun-2.0.0-Linux-amd64.deb) or [arm64](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.0.0/CoBun-2.0.0-Linux-arm64.deb) package and its [checksum](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v2.0.0). In the download folder, run the following commands.
+Run `dpkg --print-architecture` and download the matching [amd64](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.4.3/CoBun-2.4.3-Linux-amd64.deb) or [arm64](https://github.com/CoBun-Oven/CoBun/releases/download/cobun-v2.4.3/CoBun-2.4.3-Linux-arm64.deb) package and its [checksum](https://github.com/CoBun-Oven/CoBun/releases/tag/cobun-v2.4.3). In the download folder, run the following commands.
 
 ```sh
-pkg="CoBun-2.0.0-Linux-$(dpkg --print-architecture).deb"
+pkg="CoBun-2.4.3-Linux-$(dpkg --print-architecture).deb"
 sha256sum -c "$pkg.sha256" && sudo apt install "./$pkg"
 ```
 

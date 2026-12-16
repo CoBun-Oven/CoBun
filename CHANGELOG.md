@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.3 - 2026-12-16
+
+- Review mission changes in Task, check selected files in isolation and apply the reviewed result with a guarded undo point.
+- Compare local edits with proposed changes. Read multi-file Git previews in batches while checking each path.
+- Resume interrupted work against its saved revision and inspect the delivered files from the CLI.
+- Return to standalone Task after archiving the last desktop project. Recover unsent text and pasted snippets after a failed save on the same browser origin.
+- Keep the chat readable as the desktop workbench opens and restore the original layout when it closes.
+
 ## 2.0.0 - 2026-12-16
 
 - Start an isolated mission in Task or with `cobun --mission`. Resume a verified stage by name and check the delivered files with `cobun runs verify`.

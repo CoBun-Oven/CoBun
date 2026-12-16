@@ -45,7 +45,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-2.0.0.tgz
+npm install --global ./cobun-oven-cobun-2.4.3.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:
@@ -112,6 +112,23 @@ Run `cobun doctor` if setup does not work. `cobun doctor --probe --deepseek`
 adds a live provider probe, and `cobun doctor --json --strict` produces a
 versioned, secret-safe support snapshot with a non-zero status for warnings or
 errors.
+
+## Review a mission
+
+In Task, open a Git project with an approved verification suite. Try
+`/mission invoice --preview Fix invoice rounding and add a regression test`.
+Open **Tasks → Review changes** to see the net changes from all stages.
+Select whole files and choose **Check selection**. CoBun tests that combination in
+an isolated copy. Include the corresponding implementation if a test fails on its own.
+
+Choose **Review and apply** for the checked selection. CoBun checks it again
+before final review. If the project changed, compare your current file with the
+proposed patch. Keep your edits and start a fresh mission against them if needed.
+**Compare again** checks whether the original project state has been restored.
+Binary files, renames and links are excluded from selective delivery.
+
+Use **Changes** to undo a delivery while the written files still match.
+Undo does not reverse external effects such as messages or database changes.
 
 ## Projects, chats, and the Web UI
 
