@@ -2,6 +2,48 @@ import AppKit
 
 @main
 struct DeskRailTests {
+    @MainActor static func checkFeedback(_ button: NSButton, dark: Bool, select: (Bool) -> Void) {
+        let frame = button.frame
+        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        func event(_ kind: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
+                               windowNumber: button.window!.windowNumber, context: nil,
+                               eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        func tint() -> NSColor {
+            var color: NSColor!
+            button.effectiveAppearance.performAsCurrentDrawingAppearance {
+                color = button.contentTintColor!.usingColorSpace(.sRGB)!
+            }
+            return color
+        }
+        // Sample just outside the symbol, but inside the old hover disc.
+        func fill() -> NSColor {
+            let rep = button.bitmapImageRepForCachingDisplay(in: button.bounds)!
+            button.cacheDisplay(in: button.bounds, to: rep)
+            return rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 5)!
+        }
+        let down = event(.leftMouseDown)
+        button.mouseExited(with: down)
+        let idle = tint(), base = fill()
+        precondition(dark ? idle.greenComponent > 0.7 : idle.greenComponent < 0.3)
+        button.mouseEntered(with: down)
+        let hover = tint()
+        precondition(hover.greenComponent > hover.redComponent && fill() == base)
+        button.mouseDown(with: down)
+        precondition(tint().greenComponent < hover.greenComponent && button.frame == frame)
+        button.mouseUp(with: event(.leftMouseUp))
+        precondition(tint() == hover)
+        button.mouseExited(with: down)
+        precondition(tint() == idle && fill() == base)
+        select(true)
+        let selected = tint()
+        precondition(button.state == .on && selected.greenComponent > selected.redComponent)
+        precondition(selected != hover && fill() == base && button.frame == frame)
+        select(false)
+        precondition(button.state == .off && tint() == idle)
+    }
+
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let ids = ["files", "run", "changes", "terminal", "context", "artifacts", "browser"]
@@ -85,6 +127,12 @@ struct DeskRailTests {
         precondition(buttons[1].toolTip == "工具 run •" && buttons[2].toolTip == "工具 changes 123")
         precondition(buttons[3].toolTip == "工具 terminal")
         precondition(buttons.filter { $0.state == .on } == [buttons[3]])
+        func selectFiles(_ selected: Bool) {
+            var next = body
+            if selected { next["open"] = true; next["active"] = "files" }
+            panel.configure(DeskRail.parse(next)!, target: controller)
+        }
+        checkFeedback(buttons[0], dark: true, select: selectFiles)
         body["active"] = "browser"
         body["dark"] = false
         panel.configure(DeskRail.parse(body)!, target: controller)
@@ -103,9 +151,12 @@ struct DeskRailTests {
             precondition(button.frame.midX == 23 && button.frame.midY == migrated.center(ids[index]))
         }
         let grabbed = buttons[0]
+        checkFeedback(grabbed, dark: false, select: selectFiles)
         let start = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - migrated.center("files"))
-        panel.follow("files", center: start)
+        panel.follow("files", center: start, destination: migrated)
         let ball = panel.childWindows!.first!
+        let guide = panel.contentView!.subviews.last!
+        precondition(guide.frame.midY == migrated.center("files") && guide.hitTest(.zero) == nil)
         precondition(ball.ignoresMouseEvents && !ball.hasShadow && !ball.canBecomeKey)
         precondition(ball.frame.size == grabbed.frame.size && grabbed.alphaValue == 0)
         let carried = ball.contentView!.subviews.compactMap { $0 as? NSButton }
@@ -113,28 +164,33 @@ struct DeskRailTests {
         panel.arrange(swapped, lifted: "files")
         for (dx, dy) in [(-120, 50), (89, -77), (0, 12), (-6, 490)] {
             let pointer = NSPoint(x: start.x + CGFloat(dx), y: start.y + CGFloat(dy))
-            panel.follow("files", center: pointer)
+            panel.follow("files", center: pointer, destination: swapped)
+            precondition(guide.superview == nil)
             precondition(panel.childWindows?.first === ball && ball.frame.midX == pointer.x && ball.frame.midY == pointer.y)
             precondition(grabbed.alphaValue == 0 && grabbed.layer?.shadowOpacity == 0)
         }
+        let near = NSPoint(x: panel.frame.midX - 12, y: panel.frame.maxY - swapped.center("files"))
+        panel.follow("files", center: near, destination: swapped)
+        precondition(guide.superview === panel.contentView && guide.frame.midY == swapped.center("files"))
         panel.arrange(swapped)
+        precondition(guide.superview == nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         precondition(ball.parent == nil && grabbed.alphaValue == 1)
         precondition(grabbed.frame.midX == 23 && grabbed.frame.midY == swapped.center("files"))
-        panel.follow("files", center: start)
+        panel.follow("files", center: start, destination: swapped)
         panel.dismiss()
         precondition(panel.childWindows?.isEmpty != false && grabbed.alphaValue == 1)
         panel.arrange(initial)
         precondition(grabbed.frame.midY == 23 && grabbed.frame.width == 36)
         let single = DeskRail.Stack(main: ["files"], separate: Array(ids.dropFirst()))
         panel.place(frame, stack: single)
-        panel.follow("files", center: start)
+        panel.follow("files", center: start, destination: single)
         panel.arrange(single, lifted: "files")
         precondition(shapes[0].isHidden && grabbed.alphaValue == 0)
         panel.dismiss()
         precondition(!shapes[0].isHidden && grabbed.alphaValue == 1)
         precondition(!controller.update(body))
         controller.stop()
-        print("Desk rail pointer tracking, cleanup, alignment, migration, detach, reorder, restoration, themes and shadow checks passed")
+        print("Desk rail hover, press, selection, docking, pointer tracking, cleanup, alignment, migration, detach, reorder, restoration, themes and shadow checks passed")
     }
 }
