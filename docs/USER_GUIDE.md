@@ -294,6 +294,12 @@ Keep keys outside your workspace. CoBun does not reuse chat credentials.
   and `COBUN_IMAGE_API_KEY` or the equivalent `COBUN_VIDEO_*` values. A dedicated
   base always uses its own key and defaults to OpenAI for images or Wan for video.
   Use `COBUN_IMAGE_MODEL` or `COBUN_VIDEO_MODEL` to select a compatible model.
+- For a local Hearth server, use `COBUN_MEDIA_PROVIDER=openai-compatible`,
+  `COBUN_MEDIA_BASE_URL=http://127.0.0.1:3000/v1` (use your actual port), a separate
+  `COBUN_MEDIA_API_KEY` matching the server bearer, and `COBUN_VIDEO_MODEL=hearth-video`.
+  Select PNG for Hearth images. Only the explicit numeric loopback base with
+  a port and the /v1 or /api/v1 path accepts HTTP. Download links still require
+  public HTTPS. The server must enable each capability separately.
 - A chat-only relay cannot generate media. A compatible gateway needs
   `/images/generations` for images. To enable video, configure `COBUN_VIDEO_MODEL`
   and provide creation, status and content at `/videos`, `/videos/{id}` and

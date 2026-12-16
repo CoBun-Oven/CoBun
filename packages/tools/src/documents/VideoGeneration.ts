@@ -1,7 +1,7 @@
 import type { FileHandle } from "node:fs/promises";
 import { z } from "zod";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
-import { request, type Transport } from "./MediaTransport.js";
+import { mediaTransport, request, type Transport } from "./MediaTransport.js";
 import {
   geminiOutput,
   generateMedia,
@@ -196,7 +196,7 @@ export function configuredVideoTool() {
     return new VideoGenerationTool(
       service.config.base,
       service.key,
-      request,
+      mediaTransport(service.config.base),
       service.config.provider,
       service.config.model,
     );

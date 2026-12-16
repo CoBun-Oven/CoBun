@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { createHmac } from "node:crypto";
 import { realpathSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +12,7 @@ import {
   mockTools as vi,
 } from "../../../../scripts/testing/support.mjs";
 import { ImageGenerationTool } from "./ImageGeneration.js";
-import { VideoGenerationTool } from "./VideoGeneration.js";
+import { configuredVideoTool, VideoGenerationTool } from "./VideoGeneration.js";
 import { mediaService } from "./MediaGeneration.js";
 import { MediaHttpError, type Transport } from "./MediaTransport.js";
 
@@ -64,6 +66,48 @@ describe("Shared media flow", () => {
     expect(mediaService("video")?.config.model).toBe("relay-movie");
     vi.stubEnv("COBUN_MEDIA_BASE_URL", "https://api.openai.com/v1");
     expect(mediaService("video")).toBeUndefined();
+  });
+
+  it("allows direct loopback only for an explicitly configured gateway and never follows redirects", async () => {
+    const routes: string[] = [];
+    const server = createServer((req, res) => {
+      routes.push(req.url!);
+      if (req.headers.authorization !== "Bearer trial") return res.writeHead(401).end();
+      if (routes.length === 1) return res.writeHead(402).end("private upstream details");
+      return res.writeHead(307, { location: "/wrong" }).end();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const addr = server.address();
+      if (!addr || typeof addr === "string") throw Error("No test port");
+      const url = "http://127.0.0.1:" + addr.port + "/v1";
+      vi.stubEnv("COBUN_VIDEO_API_KEY", "trial");
+      vi.stubEnv("COBUN_VIDEO_MODEL", "hearth-video");
+      vi.stubEnv("COBUN_VIDEO_PROVIDER", "openai-compatible");
+      for (const bad of [
+        "http://localhost:3000/v1",
+        "http://10.0.0.2:3000/v1",
+        url + "?key=secret",
+        url + "/other",
+      ]) {
+        vi.stubEnv("COBUN_VIDEO_BASE_URL", bad);
+        expect(configuredVideoTool()).toBeUndefined();
+      }
+      vi.stubEnv("COBUN_VIDEO_BASE_URL", url);
+      const tool = configuredVideoTool()!;
+      vi.stubEnv("COBUN_VIDEO_PROVIDER", "wan");
+      expect(configuredVideoTool()).toBeUndefined();
+      const { ctx } = setup();
+      const failed = await tool.execute({ path, prompt }, ctx);
+      expect(failed.error).toContain("Insufficient media credits");
+      expect(failed.error).not.toContain("private");
+      expect((await tool.execute({ path, prompt }, ctx)).ok).toBe(false);
+      expect(routes).toEqual(["/v1/videos", "/v1/videos"]);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
   });
 
   it("uses a single Gemini interaction and extracts only the MP4 model output", async () => {

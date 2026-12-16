@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
-import { request, type Transport } from "./MediaTransport.js";
+import { mediaTransport, request, type Transport } from "./MediaTransport.js";
 import {
   geminiOutput,
   generateMedia,
@@ -176,5 +176,10 @@ export class ImageGenerationTool implements CoBunTool<ImageInput> {
 /** Enable generation only with explicit media configuration. */
 export function configuredImageTool() {
   const service = mediaService("image");
-  if (service) return new ImageGenerationTool(service.config, service.key);
+  if (service)
+    return new ImageGenerationTool(
+      service.config,
+      service.key,
+      mediaTransport(service.config.base),
+    );
 }

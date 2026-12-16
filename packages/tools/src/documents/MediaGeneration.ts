@@ -10,14 +10,14 @@ import {
   redactSecrets,
 } from "@cobun-oven/shared";
 import type { ToolContext, ToolResult } from "../types.js";
-import { MediaHttpError, type Transport } from "./MediaTransport.js";
+import { localMediaBase, MediaHttpError, type Transport } from "./MediaTransport.js";
 
 const httpsUrl = z.url({ protocol: /^https$/ }).max(8192).refine(value => {
   const url = URL.parse(value);
   return !!url && !url.username && !url.password && !url.hash;
 });
 const service = z.object({
-  base: httpsUrl.refine(value => !/[?#]/.test(value)),
+  base: z.union([httpsUrl.refine(value => !/[?#]/.test(value)), z.url().regex(localMediaBase)]),
   provider: z.enum(["openai", "openai-compatible", "gemini", "wan", "runway", "xai"]),
   model: z.string().regex(/^[\w-][\w./:-]{0,127}$/).optional(),
 });
@@ -39,6 +39,7 @@ export function mediaService(kind: Kind) {
   });
   if (!result.success) return;
   const config = result.data;
+  if (localMediaBase.test(config.base) && provider !== "openai-compatible") return;
   // Only third-party gateways may explicitly opt in to the legacy Videos contract.
   if (
     kind === "video" && (provider === "openai"
@@ -313,6 +314,11 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
       display: "Still generating. Continue polling the same job.",
     };
   } catch (error) {
+    if (error instanceof MediaHttpError && error.status === 402)
+      return {
+        ok: false,
+        error: "HTTP 402. Insufficient media credits. Do not resubmit automatically.",
+      };
     const http = error instanceof MediaHttpError ? "HTTP " + error.status + ". " : "";
     return {
       ok: false,
