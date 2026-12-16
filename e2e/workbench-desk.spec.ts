@@ -688,7 +688,21 @@ test(
       await page.reload();
       await expect(image).toBeVisible();
       await expect(page.locator(".reply-media")).toHaveCount(paths.length);
-      await page.screenshot({ path: info.outputPath("generated.png") });
+      await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(480);
+      await image.evaluate(async (el: HTMLImageElement) => el.decode());
+      await image.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath("generated.png"), animations: "disabled" });
+      if (files.mp4) {
+        const video = page.locator('[data-message-id="result-1"] .reply-media video');
+        await video.scrollIntoViewIfNeeded();
+        await video.evaluate(async (el: HTMLVideoElement) => {
+          el.muted = true;
+          await el.play();
+          el.pause();
+        });
+        await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth)).toBe(480);
+        await page.screenshot({ path: info.outputPath("playback.png"), animations: "disabled" });
+      }
       await stopCoBunWebUi();
       const task = await startCoBunWebUi({
         cwd: dir,
