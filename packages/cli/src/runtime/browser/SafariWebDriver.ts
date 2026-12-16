@@ -116,6 +116,24 @@ function send(
  */
 export async function startSafariWebDriver(): Promise<SafariWebDriver> {
   if (process.platform !== "darwin") throw new Error("System Safari requires macOS.");
+  return withDriverStartupRecovery(openDriver);
+}
+
+/** Only a process that exited before a session request may be replaced. */
+export class SafariDriverEarlyExit extends Error {}
+
+/** Give a fresh driver one new port, never replay a session or a user interaction. */
+export async function withDriverStartupRecovery<T>(open: () => Promise<T>): Promise<T> {
+  try {
+    return await open();
+  } catch (error) {
+    if (!(error instanceof SafariDriverEarlyExit)) throw error;
+    await delay(350);
+    return open();
+  }
+}
+
+async function openDriver(): Promise<SafariWebDriver> {
   const port = await reservePort();
   const child = spawn("/usr/bin/safaridriver", ["--port", String(port)], {
     ...HIDDEN_CHILD_PROCESS_OPTIONS,
@@ -150,7 +168,7 @@ export async function startSafariWebDriver(): Promise<SafariWebDriver> {
     while (!ready && Date.now() < deadline) {
       if (processError) throw new Error("Could not launch SafariDriver.", { cause: processError });
       if (child.exitCode !== null || child.signalCode !== null)
-        throw new Error("SafariDriver exited before opening a session.");
+        throw new SafariDriverEarlyExit("SafariDriver exited before opening a session.");
       const status = await send(port, "GET", "/status", undefined, 250).catch(() => undefined);
       ready = z.object({ ready: z.literal(true) }).safeParse(status).success;
       if (!ready) await delay(100);

@@ -1,3 +1,4 @@
+import type { createSessionSync } from "../WebUiClientConnection.js";
 import type {
   ProviderAuthPreset,
   resolveProviderName,
@@ -22,7 +23,7 @@ interface PanelHost {
   api: WorkspaceApi;
   loadStatus(): Promise<unknown>;
   loadSettingsCatalog(force: boolean): Promise<unknown>;
-  updateSendButtonState(): void;
+  sessionSync: ReturnType<typeof createSessionSync>;
   updateSession(
     input: {
       action: "delete" | "restore" | "resume" | "fork";
@@ -52,9 +53,16 @@ export function bindWorkspacePanels(
   const ready = () =>
     host.state.ready && !host.state.busy && !host.state.sessionChanging
     && !host.state.projectLaunchPending;
-  const pending = (value: boolean) => {
-    host.state.projectLaunchPending = value;
-    host.updateSendButtonState();
+  const projectChange = {
+    begin() {
+      host.state.projectLaunchPending = true;
+      host.sessionSync.begin();
+    },
+    async finish() {
+      host.state.projectLaunchPending = false;
+      await host.sessionSync.finish();
+    },
+    reload: () => host.sessionSync.refresh(),
   };
   const error = (message: string) => host.showToast(message, "error");
   const persist = async (
@@ -68,8 +76,7 @@ export function bindWorkspacePanels(
   };
   const projectArchive = factories.archive(persist, {
     ready,
-    pending,
-    reload: host.loadStatus,
+    ...projectChange,
     switchProject: async (path: string) => {
       const response = await host.api("changeProject", { json: { action: "open", path } });
       const rawUrl = typeof response.url === "string" ? response.url.trim() : "";
@@ -85,8 +92,7 @@ export function bindWorkspacePanels(
   const pinnedSidebar = factories.sidebar({
     pinKey: factories.pinKey,
     ready,
-    pending,
-    reload: host.loadStatus,
+    ...projectChange,
     error,
     persist,
     saveExpansion: projectExpansion =>

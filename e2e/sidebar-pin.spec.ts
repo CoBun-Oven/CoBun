@@ -113,6 +113,28 @@ for (const mode of ["task", "chat"] as const) {
         }
         if (mode === "task") {
           await page.addInitScript(() => {
+            // Delay one real notification until its matching status response is in flight.
+            window.EventSource = class extends EventSource {
+              constructor(url: string | URL, options?: EventSourceInit) {
+                super(url, options);
+                this.addEventListener("message", event => {
+                  if (
+                    !document.documentElement.hasAttribute("data-hold-pin")
+                    || JSON.parse(event.data).kind !== "sessions_changed"
+                  ) return;
+                  event.stopImmediatePropagation();
+                  document.documentElement.removeAttribute("data-hold-pin");
+                  window.addEventListener("release-pin", () => {
+                    this.dispatchEvent(
+                      new MessageEvent("message", {
+                        data: event.data,
+                        lastEventId: event.lastEventId,
+                      }),
+                    );
+                  }, { once: true });
+                });
+              }
+            };
             const handler = {
               async postMessage(
                 body: { action: string; width?: number; top?: number; color?: number[] },
@@ -208,6 +230,13 @@ for (const mode of ["task", "chat"] as const) {
           await expect(page.locator("#projectList .sidebar-all-pinned")).toHaveText("聊天均已置顶");
           await toggle.click();
           await expect(mixed.first()).toBeHidden();
+          await page.evaluate(() => document.documentElement.setAttribute("data-hold-pin", ""));
+          await page.route("**/api/status", async route => {
+            const response = await route.fetch();
+            await expect(page.locator("html")).not.toHaveAttribute("data-hold-pin", "");
+            await page.evaluate(() => window.dispatchEvent(new Event("release-pin")));
+            await route.fulfill({ response });
+          }, { times: 1 });
           await dragToPin(page, "#projectList .project-disclosure");
           await expect(mixed).toHaveCount(4);
           const folder = pins.locator(".project-disclosure");

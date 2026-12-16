@@ -47,6 +47,7 @@ import { WEB_UI_CLIENT_MESSAGES_SCRIPT } from "./WebUiClientMessages.js";
 import { WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT } from "./WebUiClientMissionControl.js";
 import { WEB_UI_CLIENT_PALETTE_SCRIPT } from "./WebUiClientPalette.js";
 import { WEB_UI_CLIENT_SELECT_SCRIPT } from "./WebUiClientSelect.js";
+import { createSessionSync } from "./WebUiClientConnection.js";
 import { WEB_UI_CLIENT_SESSION_SCRIPT } from "./WebUiClientSession.js";
 import { WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT } from "./WebUiClientSlashCommands.js";
 import { WEB_UI_CLIENT_AUTHENTICATION_SCRIPT } from "./WebUiClientAuthentication.js";
@@ -97,8 +98,12 @@ export const WEB_UI_CLIENT_SCRIPT = [
   `const projectFolderHints = ${projectFolderHints.toString()};`,
   `const projectPathKey = ${projectPathKey.toString()};`,
   `const reconcileNavigation = (${createNavigationRows.toString()})();`,
+  `const sessionSync = (${createSessionSync.toString()})({
+    state, loadStatus, loadSlashCommands, updateSendButtonState,
+    report: error => showToast(error.message || String(error), 'error'),
+  });`,
   `const { projectArchive, pinnedSidebar, providerAuth, forkUi } = (${bindWorkspacePanels.toString()})(
-    { state, getLanguage: () => language, api, loadStatus, loadSettingsCatalog, updateSendButtonState, updateSession, showToast, projectPathKey, workspaceName },
+    { state, getLanguage: () => language, api, loadStatus, loadSettingsCatalog, sessionSync, updateSession, showToast, projectPathKey, workspaceName },
     { archive: ${bindProjectArchive.toString()}, sidebar: ${createPinnedSidebar.toString()}, pinKey: ${sidebarPinKey.toString()}, provider: ${createProviderAuthController.toString()}, modelEditor: ${bindProviderModels.toString()}, resolveProviderName: ${resolveProviderName.toString()}, fork: ${createForkUi.toString()} },
     ${JSON.stringify(PROVIDER_AUTH_PRESETS)}
   );`,

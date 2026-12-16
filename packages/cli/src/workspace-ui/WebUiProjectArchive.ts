@@ -146,7 +146,8 @@ export function bindProjectArchive(
   persist: (action: ArchiveAction, id: string, sessionId?: string) => Promise<void>,
   ui: {
     ready: () => boolean;
-    pending: (value: boolean) => void;
+    begin: () => void;
+    finish: () => Promise<void>;
     reload: () => Promise<unknown>;
     switchProject?: (path: string) => Promise<boolean>;
     restoreSession?: (sessionId: string) => Promise<unknown> | void;
@@ -225,7 +226,7 @@ export function bindProjectArchive(
           && p.path !== chatPath,
       )
       : undefined;
-    ui.pending(true);
+    ui.begin();
     try {
       await persist(action, id, sessionId);
       if (nextProject && ui.switchProject) {
@@ -240,7 +241,7 @@ export function bindProjectArchive(
       ui.error(error instanceof Error ? error.message : String(error));
       return;
     } finally {
-      ui.pending(false);
+      await ui.finish();
     }
     ui.success(action);
     if (action === "archive") {

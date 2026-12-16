@@ -23,7 +23,8 @@ export function createPinnedSidebar(deps: {
   saveExpansion: (projectExpansion: Array<[string, boolean]>) => Promise<unknown>;
   archiveProject: (projectId: string) => void;
   ready: () => boolean;
-  pending: (busy: boolean) => void;
+  begin: () => void;
+  finish: () => Promise<void>;
   reload: () => Promise<unknown>;
   error: (message: string) => void;
   projectPathKey: (path: string) => string;
@@ -65,14 +66,14 @@ export function createPinnedSidebar(deps: {
     sessionId?: string,
   ) {
     if (!deps.ready() || !projectId) return;
-    deps.pending(true);
+    deps.begin();
     try {
       await deps.persist(action, projectId, sessionId);
       await deps.reload();
     } catch (err) {
       deps.error(err instanceof Error ? err.message : String(err));
     } finally {
-      deps.pending(false);
+      await deps.finish();
     }
   }
 

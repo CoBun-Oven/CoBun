@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseSafariFrame } from "./SafariWebDriver.js";
+import {
+  parseSafariFrame,
+  SafariDriverEarlyExit,
+  withDriverStartupRecovery,
+} from "./SafariWebDriver.js";
 
 function pngHeader(width: number, height: number): string {
   const header = Buffer.alloc(33);
@@ -22,4 +26,25 @@ test("rejects truncated, invalid, or excessively large Safari frames", () => {
     assert.throws(() => parseSafariFrame(value), /screenshot/);
   }
   assert.throws(() => parseSafariFrame("A".repeat(6_000_001)), /oversized/);
+});
+
+test("replaces a dead driver once but never repeats an attempted Safari session", async () => {
+  let attempts = 0;
+  const recovered = await withDriverStartupRecovery(async () => {
+    if (++attempts === 1) throw new SafariDriverEarlyExit();
+    return "connected";
+  });
+  assert.equal(recovered, "connected");
+  assert.equal(attempts, 2);
+  for (const failure of [new SafariDriverEarlyExit(), new Error("session request failed")]) {
+    attempts = 0;
+    await assert.rejects(
+      withDriverStartupRecovery(async () => {
+        attempts++;
+        throw failure;
+      }),
+      error => error === failure,
+    );
+    assert.equal(attempts, failure instanceof SafariDriverEarlyExit ? 2 : 1);
+  }
 });

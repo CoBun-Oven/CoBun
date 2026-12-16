@@ -1,5 +1,5 @@
 import { WEB_UI_CLIENT_NAVIGATION_SCRIPT } from "./WebUiClientNavigation.js";
-import { createSessionSync, WEB_UI_CLIENT_CONNECTION_SCRIPT } from "./WebUiClientConnection.js";
+import { WEB_UI_CLIENT_CONNECTION_SCRIPT } from "./WebUiClientConnection.js";
 import { WEB_UI_CLIENT_SUBMISSION_SCRIPT } from "./WebUiClientSubmission.js";
 import { createMaintenanceClient } from "./WebUiClientMaintenance.js";
 import { renderRuntimeStatus } from "./WebUiClientRuntimeStatus.js";
@@ -444,11 +444,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   }
 
 ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
-
-  const sessionSync = (${createSessionSync.toString()})({
-    state, loadStatus, loadSlashCommands, updateSendButtonState,
-    report: error => showToast(error.message || String(error), 'error'),
-  });
 
   async function updateSession(action) {
     if (action.action === 'new' && state.status?.session?.draft && !state.busy) {
