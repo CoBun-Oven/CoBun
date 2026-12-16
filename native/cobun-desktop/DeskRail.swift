@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 /// The workspace owns selection. AppKit owns positioning and local order. Native controls can only request an existing tab.
 @MainActor
@@ -28,66 +29,103 @@ final class DeskRail: NSObject {
         "terminal": "terminal", "context": "square.stack.3d.up", "artifacts": "shippingbox",
         "browser": "globe"
     ]
-    private static let width: CGFloat = 46
-    private static let stride: CGFloat = 38
+    nonisolated private static let width: CGFloat = 46
+    nonisolated private static let stride: CGFloat = 38
 
-    /// Offsets are measured from the host's top right, in screen points.
+    /// Keep the relative order of unavailable modules when moving a visible one.
     struct Layout: Codable, Equatable {
         var order: [String] = []
-        var floating: [String: NSPoint] = [:]
+        var detached: [String] = []
 
-        func sorted(_ ids: [String]) -> [String] {
-            order.filter(ids.contains) + ids.filter { !order.contains($0) }
+        func stack(_ ids: [String]) -> Stack {
+            let sorted = order.filter(ids.contains) + ids.filter { !order.contains($0) }
+            var main = sorted.filter { !detached.contains($0) }
+            var separate = detached.filter(ids.contains)
+            if main.isEmpty && !separate.isEmpty { main.append(separate.removeFirst()) }
+            return Stack(main: main, separate: separate)
         }
 
-        mutating func drop(_ id: String, ids: [String], before: String?, offset: NSPoint? = nil) {
-            guard ids.contains(id) else { return }
-            floating[id] = offset
-            guard offset == nil, before != id else { return }
-            // Keep temporarily unavailable modules, e.g. Outputs in an empty project.
+        mutating func commit(_ id: String, in stack: Stack, ids: [String]) {
+            guard stack.ids.contains(id) else { return }
             order += ids.filter { !order.contains($0) }
-            order.removeAll { $0 == id }
-            order.insert(id, at: before.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
+            detached.removeAll { $0 == id }
+            if let index = stack.separate.firstIndex(of: id) {
+                let next = stack.separate.dropFirst(index + 1).first
+                detached.insert(id, at: next.flatMap { detached.firstIndex(of: $0) } ?? detached.endIndex)
+            } else if let index = stack.main.firstIndex(of: id) {
+                let next = stack.main.dropFirst(index + 1).first
+                order.removeAll { $0 == id }
+                order.insert(id, at: next.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
+            }
         }
 
         static func load(_ data: Data?) -> Self {
-            guard let data, let value = try? JSONDecoder().decode(Self.self, from: data),
-                  Set(value.order).count == value.order.count,
-                  (value.order + value.floating.keys).allSatisfy({ DeskRail.symbols[$0] != nil }),
-                  value.floating.values.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return Self() }
+            // Migrate the freeform preview by reading only its top-to-bottom order.
+            struct Legacy: Decodable { let order: [String]; let floating: [String: NSPoint] }
+            guard let data else { return Self() }
+            let decoder = JSONDecoder()
+            let value: Self
+            if let saved = try? decoder.decode(Self.self, from: data) {
+                value = saved
+            } else if let old = try? decoder.decode(Legacy.self, from: data) {
+                let ids = old.floating.sorted { a, b in
+                    a.value.y == b.value.y ? a.key < b.key : a.value.y > b.value.y
+                }.map(\.key)
+                value = Self(order: old.order, detached: ids)
+            } else { return Self() }
+            guard [value.order, value.detached].allSatisfy({ ids in
+                Set(ids).count == ids.count && ids.allSatisfy { DeskRail.symbols[$0] != nil }
+            }) else { return Self() }
             return value
+        }
+    }
+
+    /// All positions are measured down from the same top edge. A drag edits a copy.
+    struct Stack: Equatable {
+        var main: [String] = []
+        var separate: [String] = []
+        var ids: [String] { main + separate }
+        var bodyHeight: CGFloat { 8 + CGFloat(main.count) * stride }
+        var height: CGFloat { bodyHeight + CGFloat(separate.count) * Self.pitch }
+        static let pitch: CGFloat = 54
+
+        func center(_ id: String) -> CGFloat {
+            if let index = main.firstIndex(of: id) { return 23 + CGFloat(index) * stride }
+            return bodyHeight + 31 + CGFloat(separate.firstIndex(of: id) ?? 0) * Self.pitch
+        }
+
+        func moving(_ id: String, dx: CGFloat, dy: CGFloat, wasSeparate: Bool) -> Self {
+            guard ids.contains(id) else { return self }
+            var result = self
+            result.main.removeAll { $0 == id }
+            result.separate.removeAll { $0 == id }
+            let y = center(id) + dy
+            // A small dead band keeps the stack steady when the pointer grazes the seam.
+            let joinThreshold: CGFloat = separate.contains(id) ? 8 : 32
+            let splitThreshold: CGFloat = separate.contains(id) ? 20 : 55
+            let split = abs(dx) > (wasSeparate ? 29 : 43)
+                || y > result.bodyHeight + (wasSeparate ? joinThreshold : splitThreshold)
+            if split && !result.main.isEmpty {
+                let slot = Int(((y - result.bodyHeight - 31) / Self.pitch).rounded())
+                result.separate.insert(id, at: max(0, min(slot, result.separate.count)))
+            } else {
+                let slot = Int(((y - 23) / stride).rounded())
+                result.main.insert(id, at: max(0, min(slot, result.main.count)))
+            }
+            return result
         }
     }
 
     private var layout = Layout()
     private let layoutKey = "CoBunTaskRailLayout"
-    private var singles: [String: RailPanel] = [:]
-    private var ghost: RailPanel?
+    private var stack = Stack()
+    private var preview: Stack?
     private var dragging: String?
-    private var docked: [String] = []
     private var inset = false
-    private var dropFrame = NSRect.zero
+    private var escapeMonitor: Any?
     var pageZoom: () -> CGFloat = { 1 }
     var detail: [String: Any] {
-        ["external": external, "inset": inset ? 58 / max(0.25, pageZoom()) : 0,
-         "order": docked + layout.sorted(state?.tabs.map(\.id) ?? []).filter { !docked.contains($0) }]
-    }
-
-    static func floatingFrame(_ center: NSPoint, visible: NSRect, occupied: [NSRect]) -> NSRect? {
-        let area = visible.insetBy(dx: 4, dy: 4)
-        let x = max(area.minX, min(center.x - width / 2, area.maxX - width))
-        let y = max(area.minY, min(center.y - width / 2, area.maxY - width))
-        let start = NSRect(x: x, y: y, width: width, height: width)
-        let choices = [start] + occupied.flatMap { rect in
-            [NSRect(x: x, y: rect.maxY + 6, width: width, height: width),
-             NSRect(x: x, y: rect.minY - 6 - width, width: width, height: width),
-             NSRect(x: rect.minX - 6 - width, y: y, width: width, height: width),
-             NSRect(x: rect.maxX + 6, y: y, width: width, height: width)]
-        }
-        func distance(_ r: NSRect) -> CGFloat { hypot(r.midX - center.x, r.midY - center.y) }
-        return choices.filter { candidate in
-            area.contains(candidate) && !occupied.contains { $0.insetBy(dx: -4, dy: -4).intersects(candidate) }
-        }.min { distance($0) < distance($1) }
+        ["external": external, "inset": inset ? 58 / max(0.25, pageZoom()) : 0, "order": stack.ids]
     }
 
     private weak var host: NSWindow?
@@ -112,9 +150,9 @@ final class DeskRail: NSObject {
         return state
     }
 
-    static func placement(host: NSRect, visible: NSRect, count: Int, focused: Bool, fullScreen: Bool) -> NSRect? {
-        guard focused, !fullScreen, (1...symbols.count).contains(count) else { return nil }
-        let height = CGFloat(count) * stride + 8
+    static func placement(host: NSRect, visible: NSRect, count: Int, focused: Bool, fullScreen: Bool, detached: Int = 0) -> NSRect? {
+        guard focused, !fullScreen, (1...symbols.count).contains(count), (0..<count).contains(detached) else { return nil }
+        let height = CGFloat(count - detached) * stride + 8 + CGFloat(detached) * Stack.pitch
         let frame = NSRect(x: host.maxX + 8, y: host.maxY - min(58, host.height - height - 8) - height, width: width, height: height)
         guard host.height >= height + 16, visible.insetBy(dx: 4, dy: 0).contains(frame) else { return nil }
         return frame
@@ -166,109 +204,86 @@ final class DeskRail: NSObject {
         return external
     }
 
-    private func show(_ child: RailPanel, frame: NSRect, in host: NSWindow) {
-        if child.frame != frame { child.setFrame(frame, display: true) }
-        if child.parent !== host { host.addChildWindow(child, ordered: .above) }
-    }
-
-    private func refresh() {
+    private func refresh(animated: Bool = false) {
         guard let host, let state, let screen = host.screen, NSApp.isActive, host.isKeyWindow,
               host.isVisible, !host.isMiniaturized, !transitioning else { hide(); return }
+        let current = layout.stack(state.tabs.map(\.id))
+        if stack != current { cancelDrag() }
         let visible = screen.visibleFrame
-        let ids = layout.sorted(state.tabs.map(\.id))
-        let attached = ids.filter { layout.floating[$0] == nil }
-        let count = max(1, attached.count)
-        let outside = Self.placement(host: host.frame, visible: visible, count: count, focused: true,
-                                     fullScreen: host.styleMask.contains(.fullScreen))
+        let outside = Self.placement(host: host.frame, visible: visible, count: current.ids.count, focused: true,
+                                     fullScreen: host.styleMask.contains(.fullScreen), detached: current.separate.count)
         let inner = Self.placement(host: host.frame.offsetBy(dx: -60, dy: 0), visible: visible,
-                                   count: count, focused: true, fullScreen: false)
+                                   count: current.ids.count, focused: true, fullScreen: false, detached: current.separate.count)
         guard let frame = outside ?? inner else { hide(); return }
-        let changed = !external || inset != (outside == nil) || docked != attached
+        let changed = !external || inset != (outside == nil) || stack != current
         inset = outside == nil
-        docked = attached
-        dropFrame = frame
+        stack = current
         let rail = panel ?? RailPanel()
         panel = rail
-        if attached.isEmpty { rail.dismiss() }
-        else {
-            rail.configure(state, target: self, ids: attached)
-            show(rail, frame: frame, in: host)
-        }
-        var occupied = [frame]
-        var kept: [String: RailPanel] = [:]
-        for id in ids {
-            guard let offset = layout.floating[id] else { continue }
-            let center = NSPoint(x: host.frame.maxX + offset.x, y: host.frame.maxY + offset.y)
-            guard let position = Self.floatingFrame(center, visible: visible, occupied: occupied) else {
-                hide()
-                return
-            }
-            occupied.append(position)
-            let child = singles[id] ?? RailPanel()
-            kept[id] = child
-            singles[id] = child
-            child.configure(state, target: self, ids: [id])
-            show(child, frame: position, in: host)
-        }
-        for (id, child) in singles where kept[id] == nil { child.dismiss() }
-        singles = kept
-        guard (attached.isEmpty || rail.isVisible) && singles.values.allSatisfy(\.isVisible) else {
-            hide()
-            return
-        }
+        rail.configure(state, target: self)
+        rail.place(frame, stack: preview ?? stack, lifted: dragging, animated: animated)
+        if rail.parent !== host { host.addChildWindow(rail, ordered: .above) }
+        guard rail.isVisible else { hide(); return }
         external = true
         if changed { onChange?(true, nil) }
     }
 
     private func saveLayout() {
         if let data = try? JSONEncoder().encode(layout) { UserDefaults.standard.set(data, forKey: layoutKey) }
-        refresh()
+        refresh(animated: true)
+    }
+
+    private func clearDrag() {
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
+        dragging = nil
+        preview = nil
     }
 
     private func cancelDrag() {
-        ghost?.dismiss()
-        ghost = nil
-        dragging = nil
-        panel?.mark(nil)
+        guard dragging != nil else { return }
+        clearDrag()
+        panel?.arrange(stack, animated: true)
     }
 
-    static func dropIndex(_ point: NSPoint, frame: NSRect, count: Int) -> Int? {
-        guard frame.insetBy(dx: -17, dy: -22).contains(point) else { return nil }
-        return max(0, min(count, Int(((frame.maxY - point.y - 4) / stride).rounded())))
-    }
-
-    private func drag(_ id: String, to point: NSPoint, done: Bool) {
-        guard let host, let state, external, host.isKeyWindow, state.tabs.contains(where: { $0.id == id }) else {
+    private func drag(_ id: String, dx: CGFloat, dy: CGFloat, done: Bool) {
+        guard let panel, external, host?.isKeyWindow == true, stack.ids.contains(id) else {
             cancelDrag()
             return
         }
-        let slot = Self.dropIndex(point, frame: dropFrame, count: docked.count)
-        let dock = slot != nil
-        if done {
-            guard dragging == id else { return }
-            cancelDrag()
-            let offset = NSPoint(x: point.x - host.frame.maxX, y: point.y - host.frame.maxY)
-            layout.drop(id, ids: state.tabs.map(\.id), before: slot.flatMap { $0 < docked.count ? docked[$0] : nil },
-                        offset: dock ? nil : offset)
-            saveLayout()
-            return
-        }
-        if ghost == nil {
-            let child = RailPanel()
-            child.configure(state, target: self, ids: [id])
-            child.ignoresMouseEvents = true
-            child.alphaValue = 0.83
-            ghost = child
+        if dragging == nil {
+            guard !done else { return }
             dragging = id
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard event.keyCode == 53 else { return event }
+                self?.cancelDrag()
+                return nil
+            }
         }
-        panel?.mark(slot)
-        let frame = NSRect(x: point.x - Self.width / 2, y: point.y - Self.width / 2,
-                           width: Self.width, height: Self.width)
-        if let ghost { show(ghost, frame: frame, in: host) }
+        guard dragging == id else { return }
+        let previous = preview ?? stack
+        let next = stack.moving(id, dx: dx, dy: dy, wasSeparate: previous.separate.contains(id))
+        if done {
+            clearDrag()
+            if next != stack {
+                layout.commit(id, in: next, ids: stack.ids)
+                saveLayout()
+            } else { panel.arrange(stack, animated: true) }
+            return
+        }
+        // Vertical sorting follows the pointer. Pulling away snaps straight to the new group.
+        let tracking = next.separate.contains(id) == stack.separate.contains(id)
+        if preview != next {
+            preview = next
+            panel.arrange(next, lifted: id, animated: true, tracking: tracking)
+        }
+        if tracking {
+            panel.follow(id, y: stack.center(id) + dy, stack: next)
+        }
     }
 
     @objc private func restore(_ item: NSMenuItem) {
-        if let id = item.representedObject as? String { layout.floating[id] = nil }
+        if let id = item.representedObject as? String { layout.detached.removeAll { $0 == id } }
         else { layout = Layout() }
         saveLayout()
     }
@@ -283,7 +298,6 @@ final class DeskRail: NSObject {
     private func hide() {
         cancelDrag()
         panel?.dismiss()
-        for child in singles.values { child.dismiss() }
         inset = false
         if external {
             external = false
@@ -295,7 +309,6 @@ final class DeskRail: NSObject {
         state = nil
         hide()
         panel = nil
-        singles.removeAll()
     }
 
     func stop() {
@@ -315,28 +328,31 @@ final class DeskRail: NSObject {
     private final class ModuleButton: NSButton {
         override var mouseDownCanMoveWindow: Bool { false }
 
+        private var start: NSPoint?
+        private var moved = false
+
         override func mouseDown(with event: NSEvent) {
-            guard let controller = target as? DeskRail, let window, let id = identifier?.rawValue else { return }
-            let start = window.convertPoint(toScreen: event.locationInWindow)
+            start = window?.convertPoint(toScreen: event.locationInWindow)
+            moved = false
             highlight(true)
-            defer { highlight(false); controller.cancelDrag() }
-            var moved = false
-            while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
-                if next.type == .keyDown {
-                    if next.keyCode == 53 { return }
-                    continue
-                }
-                guard controller.external, controller.host?.isKeyWindow == true else { return }
-                let point = window.convertPoint(toScreen: next.locationInWindow)
-                if next.type == .leftMouseUp {
-                    if moved { controller.drag(id, to: point, done: true) }
-                    else if bounds.contains(convert(next.locationInWindow, from: nil)) { controller.select(self) }
-                    return
-                }
-                if !moved && hypot(point.x - start.x, point.y - start.y) < 5 { continue }
-                moved = true
-                controller.drag(id, to: point, done: false)
-            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start, let point = window?.convertPoint(toScreen: event.locationInWindow),
+                  let controller = target as? DeskRail, let id = identifier?.rawValue else { return }
+            let dx = point.x - start.x, dy = start.y - point.y
+            if moved && controller.dragging != id { return }
+            guard moved || hypot(dx, dy) >= 5 else { return }
+            moved = true
+            controller.drag(id, dx: dx, dy: dy, done: false)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            defer { start = nil; moved = false; highlight(false) }
+            guard let start, let point = window?.convertPoint(toScreen: event.locationInWindow),
+                  let controller = target as? DeskRail, let id = identifier?.rawValue else { return }
+            if moved { controller.drag(id, dx: point.x - start.x, dy: start.y - point.y, done: true) }
+            else if bounds.contains(convert(event.locationInWindow, from: nil)) { controller.select(self) }
         }
 
         override func menu(for event: NSEvent) -> NSMenu? {
@@ -351,9 +367,17 @@ final class DeskRail: NSObject {
                 item.representedObject = value
                 item.target = controller
             }
-            if controller.layout.floating[id] != nil { add(label("Return to toolbar", "放回工具栏", "放回工具列"), id) }
+            if controller.layout.detached.contains(id) { add(label("Return to toolbar", "放回工具栏", "放回工具列"), id) }
             add(label("Reset toolbar", "恢复默认排列", "恢復預設排列"), nil)
             return menu
+        }
+
+        var lifted = false {
+            didSet {
+                guard lifted != oldValue else { return }
+                layer?.zPosition = lifted ? 2 : 0
+                needsDisplay = true
+            }
         }
 
         var marker: String? { didSet { needsDisplay = true } }
@@ -375,10 +399,16 @@ final class DeskRail: NSObject {
         override func mouseExited(with event: NSEvent) { hovering = false }
 
         override func draw(_ dirtyRect: NSRect) {
-            if state == .on || hovering || isHighlighted {
+            if lifted {
+                let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
+                NSColor.controlBackgroundColor.setFill()
+                circle.fill()
+                DeskRail.accent.withAlphaComponent(0.32).setStroke()
+                circle.stroke()
+            } else if state == .on || hovering || isHighlighted {
                 let fill: NSColor = state == .on ? DeskRail.accent : .labelColor
                 fill.withAlphaComponent(isHighlighted ? 0.24 : state == .on ? 0.15 : 0.055).setFill()
-                NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12).fill()
+                NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).fill()
             }
             super.draw(dirtyRect)
             guard let marker else { return }
@@ -398,86 +428,144 @@ final class DeskRail: NSObject {
         }
     }
 
-    /// A non-activating child leaves editing focus in the workspace, including its embedded browser.
+    /// One child panel keeps the capsules on one axis, with a single coordinate space for tracking.
     final class RailPanel: NSPanel {
+        private final class Canvas: NSView {
+            override var isFlipped: Bool { true }
+        }
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
-        private let buttons = NSView()
+        private let canvas = Canvas()
+        private var capsules: [NSView] = []
+        private var buttons: [String: ModuleButton] = [:]
+        private var snapshot: State?
+        private var revision = 0
 
         init() {
             super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                        backing: .buffered, defer: false)
             isOpaque = false
+            hasShadow = false
             backgroundColor = .clear
             isExcludedFromWindowsMenu = true
             isMovable = false
             collectionBehavior = [.transient, .ignoresCycle]
-            if #available(macOS 26, *) {
-                let glass = NSGlassEffectView()
-                glass.cornerRadius = DeskRail.width / 2
-                glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.55)
-                glass.contentView = buttons
-                contentView = glass
-            } else {
-                let backdrop = NSVisualEffectView()
-                backdrop.material = .popover
-                backdrop.state = .active
-                backdrop.wantsLayer = true
-                backdrop.layer?.cornerRadius = DeskRail.width / 2
-                backdrop.layer?.masksToBounds = true
-                backdrop.addSubview(buttons)
-                contentView = backdrop
+            canvas.wantsLayer = true
+            contentView = canvas
+        }
+
+        /// The same radius makes a single tool a disc and the main group a capsule.
+        private final class Backdrop: NSView {
+            override func viewDidChangeEffectiveAppearance() {
+                super.viewDidChangeEffectiveAppearance()
+                updateLayer()
+            }
+            override var wantsUpdateLayer: Bool { true }
+            override func updateLayer() {
+                let base = NSColor.windowBackgroundColor
+                let fill = base.blended(withFraction: 0.4, of: .controlBackgroundColor) ?? base
+                layer?.backgroundColor = fill.withAlphaComponent(0.97).cgColor
+                layer?.cornerRadius = DeskRail.width / 2
+                layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+                layer?.borderWidth = 0.5
             }
         }
 
-        private let indicator = NSView()
-        private var snapshot: State?
-
         func dismiss() {
+            revision += 1
             orderOut(nil)
             parent?.removeChildWindow(self)
         }
 
-        func mark(_ slot: Int?) {
-            guard let slot else { indicator.removeFromSuperview(); return }
-            indicator.wantsLayer = true
-            indicator.layer?.backgroundColor = DeskRail.accent.cgColor
-            indicator.layer?.cornerRadius = 1
-            indicator.frame = NSRect(x: 11, y: buttons.bounds.height - CGFloat(slot) * DeskRail.stride - 5,
-                                     width: 24, height: 2)
-            if indicator.superview == nil { buttons.addSubview(indicator) }
+        func place(_ rect: NSRect, stack: Stack, lifted: String? = nil, animated: Bool = false) {
+            let height = animated ? max(frame.height, stack.height) : stack.height
+            let target = NSRect(x: rect.minX, y: rect.maxY - height, width: DeskRail.width, height: height)
+            if frame != target { setFrame(target, display: true) }
+            arrange(stack, lifted: lifted, animated: animated)
         }
 
-        func configure(_ source: State, target: DeskRail, ids: [String]? = nil) {
-            let tabs = ids?.compactMap { id in source.tabs.first { $0.id == id } } ?? source.tabs
-            let state = State(visible: true, active: source.active, open: source.open, tabs: tabs, dark: source.dark, language: source.language)
+        func follow(_ id: String, y: CGFloat, stack: Stack) {
+            guard let button = buttons[id] else { return }
+            let lower = stack.separate.contains(id) ? stack.bodyHeight + 31 : 23
+            let upper = stack.separate.contains(id) ? stack.height - 23 : stack.bodyHeight - 23
+            button.setFrameOrigin(NSPoint(x: 5, y: max(lower, min(y, upper)) - 18))
+        }
+
+        func arrange(_ stack: Stack, lifted: String? = nil, animated: Bool = false, tracking: Bool = false) {
+            revision += 1
+            let token = revision
+            let motion = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if stack.height > frame.height {
+                setFrame(NSRect(x: frame.minX, y: frame.maxY - stack.height, width: DeskRail.width,
+                                height: stack.height), display: true)
+            }
+            let count = stack.separate.count + 1
+            while capsules.count < count {
+                let shape = Backdrop()
+                shape.wantsLayer = true
+                shape.frame = NSRect(x: 0, y: max(0, stack.height - 62), width: 46, height: 46)
+                if motion { shape.alphaValue = 0 }
+                capsules.append(shape)
+                canvas.addSubview(shape, positioned: .below, relativeTo: canvas.subviews.first { $0 is ModuleButton })
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = motion ? 0.19 : 0
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
+                for (index, capsule) in capsules.enumerated() {
+                    let view = motion ? capsule.animator() : capsule
+                    view.alphaValue = index < count ? 1 : 0
+                    guard index < count else { continue }
+                    let y = index == 0 ? 0 : stack.center(stack.separate[index - 1]) - 23
+                    view.frame = NSRect(x: 0, y: y, width: 46, height: index == 0 ? stack.bodyHeight : 46)
+                }
+                for id in stack.ids {
+                    guard let button = buttons[id] else { continue }
+                    let moving = lifted == id
+                    button.lifted = moving
+                    if moving && tracking { continue }
+                    let view = motion && !button.frame.isEmpty ? button.animator() : button
+                    view.frame = NSRect(x: 5, y: stack.center(id) - 18, width: 36, height: 36)
+                }
+            } completionHandler: { [weak self] in
+                guard let self, revision == token else { return }
+                while capsules.count > count { capsules.removeLast().removeFromSuperview() }
+                if frame.height > stack.height {
+                    setFrame(NSRect(x: frame.minX, y: frame.maxY - stack.height, width: DeskRail.width,
+                                    height: stack.height), display: true)
+                }
+            }
+        }
+
+        func configure(_ state: State, target: DeskRail) {
             guard snapshot != state else { return }
             snapshot = state
             appearance = state.dark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
-            let height = CGFloat(state.tabs.count) * DeskRail.stride + 8
-            setContentSize(NSSize(width: DeskRail.width, height: height))
-            buttons.frame = NSRect(x: 0, y: 0, width: DeskRail.width, height: height)
-            let previous = buttons.subviews.compactMap { $0 as? ModuleButton }
-            for button in previous { button.removeFromSuperview() }
-            for (index, tab) in state.tabs.enumerated() {
-                let button = previous.first { $0.identifier?.rawValue == tab.id } ?? ModuleButton()
-                button.identifier = NSUserInterfaceItemIdentifier(tab.id)
-                button.frame = NSRect(x: 5, y: height - 41 - CGFloat(index) * DeskRail.stride, width: 36, height: 36)
-                button.title = ""
-                button.imagePosition = .imageOnly
+            for (id, button) in buttons where !state.tabs.contains(where: { $0.id == id }) {
+                button.removeFromSuperview()
+                buttons[id] = nil
+            }
+            for tab in state.tabs {
+                let button = buttons[tab.id] ?? ModuleButton()
+                if buttons[tab.id] == nil {
+                    buttons[tab.id] = button
+                    canvas.addSubview(button)
+                    button.wantsLayer = true
+                    button.identifier = NSUserInterfaceItemIdentifier(tab.id)
+                    button.title = ""
+                    button.imagePosition = .imageOnly
+                    button.isBordered = false
+                    button.setButtonType(.pushOnPushOff)
+                    button.target = target
+                    button.action = #selector(DeskRail.select(_:))
+                }
                 button.image = NSImage(systemSymbolName: DeskRail.symbols[tab.id]!, accessibilityDescription: tab.label)
                 button.symbolConfiguration = .init(pointSize: 14, weight: .medium)
-                button.isBordered = false
-                button.setButtonType(.pushOnPushOff)
                 button.state = state.open != false && tab.id == state.active ? .on : .off
-                button.contentTintColor = state.open != false && tab.id == state.active ? DeskRail.accent : .labelColor
+                button.contentTintColor = button.state == .on ? DeskRail.accent : .labelColor
                 button.marker = tab.marker
                 let label = tab.label + (tab.marker.map { " " + $0 } ?? "")
                 button.toolTip = label
                 button.setAccessibilityLabel(label)
-                button.target = target
-                button.action = #selector(DeskRail.select(_:))
-                buttons.addSubview(button)
             }
         }
     }

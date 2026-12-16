@@ -39,32 +39,49 @@ struct DeskRailTests {
         precondition(rect(host, focus: false) == nil && rect(host, full: true) == nil)
 
         var layout = DeskRail.Layout()
-        let above = NSPoint(x: frame.midX, y: frame.maxY + 5)
-        precondition(DeskRail.dropIndex(above, frame: frame, count: 7) == 0)
-        precondition(DeskRail.dropIndex(frame.origin, frame: frame, count: 7) == 7)
-        let away = NSPoint(x: frame.maxX - 130, y: frame.midY)
-        precondition(DeskRail.dropIndex(away, frame: frame, count: 7) == nil)
-        layout.drop("terminal", ids: ids, before: "files")
-        precondition(layout.sorted(ids).first == "terminal")
-        layout.drop("files", ids: ids, before: nil, offset: away)
+        let initial = layout.stack(ids)
+        let moved = initial.moving("terminal", dx: 6, dy: -105, wasSeparate: false)
+        precondition(moved.ids.first == "terminal" && moved.separate.isEmpty)
+        layout.commit("terminal", in: moved, ids: ids)
+        precondition(layout.stack(ids) == moved)
+        let withoutArtifacts = ids.filter { $0 != "artifacts" }
+        let reordered = layout.stack(withoutArtifacts).moving("browser", dx: 0, dy: -600, wasSeparate: false)
+        var partial = layout
+        partial.commit("browser", in: reordered, ids: withoutArtifacts)
+        precondition(partial.stack(ids).main.first == "browser" && partial.stack(ids).ids.contains("artifacts"))
+        let split = moved.moving("files", dx: -90, dy: 0, wasSeparate: false)
+        precondition(split.separate == ["files"] && split.height == frame.height + 16)
+        precondition(moved.moving("files", dx: 900, dy: -700, wasSeparate: false) == split)
+        layout.commit("files", in: split, ids: moved.ids)
         precondition(DeskRail.Layout.load(try! JSONEncoder().encode(layout)) == layout)
         precondition(DeskRail.Layout.load(Data(#"{"order":["invalid"],"floating":{}}"#.utf8)) == DeskRail.Layout())
-        let floating = DeskRail.floatingFrame(above, visible: screen, occupied: [frame])!
-        let second = DeskRail.floatingFrame(above, visible: screen, occupied: [frame, floating])!
-        precondition(!floating.intersects(frame) && !second.intersects(floating) && screen.contains(second))
-        layout.drop("files", ids: ids.filter { $0 != "artifacts" }, before: "browser")
-        precondition(layout.floating.isEmpty && layout.sorted(ids).suffix(2) == ["files","browser"])
-        precondition(layout.sorted(ids).count == ids.count)
+        let legacy = Data(#"{"order":["terminal"],"floating":{"files":[-280,-130],"context":[30,-70]}}"#.utf8)
+        let migrated = DeskRail.Layout.load(legacy).stack(ids)
+        precondition(migrated.separate == ["context","files"])
+        let swapped = migrated.moving("files", dx: 0, dy: -54, wasSeparate: true)
+        precondition(swapped.separate == ["files","context"])
+        let returned = swapped.moving("files", dx: 0, dy: 0, wasSeparate: false)
+        precondition(returned == swapped)
+        let joined = swapped.moving("files", dx: 0, dy: -300, wasSeparate: true)
+        precondition(joined.main.first == "files" && joined.separate == ["context"])
+        precondition(DeskRail.Layout(order: ids, detached: ids).stack(ids).main == ["files"])
+        for n in 0..<ids.count {
+            let stack = DeskRail.Layout(order: ids, detached: Array(ids.suffix(n))).stack(ids)
+            let bounds = DeskRail.placement(host: host, visible: screen, count: ids.count,
+                                            focused: true, fullScreen: false, detached: n)!
+            precondition(bounds.maxY == frame.maxY && bounds.midX == frame.midX && bounds.height == stack.height)
+            precondition(stack.center(stack.ids.last!) == stack.height - 23)
+        }
 
         let controller = DeskRail()
         let panel = DeskRail.RailPanel()
         panel.configure(state, target: controller)
-        precondition(!panel.isVisible && !panel.canBecomeKey && !panel.canBecomeMain)
+        panel.place(frame, stack: initial)
+        precondition(!panel.isVisible && !panel.hasShadow && !panel.canBecomeKey && !panel.canBecomeMain)
         precondition(panel.appearance?.name == .darkAqua && panel.frame.size == frame.size)
-        let glass = panel.contentView as! NSGlassEffectView
-        let buttons = glass.contentView!.subviews.compactMap { $0 as? NSButton }
+        let buttons = panel.contentView!.subviews.compactMap { $0 as? NSButton }
         precondition(buttons.compactMap { $0.identifier?.rawValue } == ids)
-        precondition(buttons.allSatisfy { $0.image != nil && glass.contentView!.bounds.contains($0.frame) })
+        precondition(buttons.allSatisfy { $0.image != nil && panel.contentView!.bounds.contains($0.frame) })
         precondition(buttons[1].toolTip == "工具 run •" && buttons[2].toolTip == "工具 changes 123")
         precondition(buttons[3].toolTip == "工具 terminal")
         precondition(buttons.filter { $0.state == .on } == [buttons[3]])
@@ -75,12 +92,26 @@ struct DeskRailTests {
         body["open"] = false
         panel.configure(DeskRail.parse(body)!, target: controller)
         precondition(buttons.allSatisfy { $0.state == .off })
-        panel.configure(state, target: controller, ids: ["terminal"])
-        precondition(panel.frame.height == 46 && buttons[3].state == .on)
-        panel.mark(0)
-        panel.mark(nil)
+        panel.place(frame, stack: migrated)
+        precondition(panel.frame.height == migrated.height && panel.frame.maxY == frame.maxY)
+        let shapes = panel.contentView!.subviews.filter { !($0 is NSButton) }
+        precondition(shapes.count == 3)
+        precondition(shapes[0].frame.height == migrated.bodyHeight)
+        for (index, disc) in shapes.dropFirst().enumerated() {
+            precondition(disc.frame.size == NSSize(width: 46, height: 46))
+            precondition(disc.frame.minY == shapes[index].frame.maxY + 8)
+        }
+        for (index, button) in buttons.enumerated() {
+            precondition(button.frame.midX == 23 && button.frame.midY == migrated.center(ids[index]))
+        }
+        panel.arrange(swapped, lifted: "files")
+        panel.follow("files", y: 900, stack: swapped)
+        precondition(buttons[0].frame.midY == swapped.height - 23 && buttons[0].layer?.zPosition == 2)
+        precondition(buttons[0].layer?.shadowOpacity == 0)
+        panel.arrange(initial)
+        precondition(buttons[0].frame.midY == 23 && buttons[0].layer?.zPosition == 0)
         precondition(!controller.update(body))
         controller.stop()
-        print("Desk rail validation, positioning, fallback, focus, themes and seven module buttons passed")
+        print("Desk rail alignment, migration, detach, reorder, restoration, themes and shadow checks passed")
     }
 }
