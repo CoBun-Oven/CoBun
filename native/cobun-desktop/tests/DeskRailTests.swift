@@ -70,6 +70,19 @@ struct DeskRailTests {
             precondition(DeskRail.parse(copy) == nil)
         }
 
+        for id in ids {
+            var clicks = DeskRail.Clicks()
+            precondition(clicks.action(id, count: 1, selected: false) == .select(id))
+            precondition(clicks.action(id, count: 2, selected: true) == .toggleFocus(id))
+            precondition(clicks.action(id, count: 1, selected: true) == nil)
+            precondition(clicks.action(id, count: 2, selected: true) == .toggleFocus(id))
+            precondition(clicks.action(id, count: 3, selected: true) == nil)
+            precondition(clicks.action(id, count: 4, selected: true) == .toggleFocus(id))
+            precondition(clicks.action(id, count: 1, selected: true) == nil)
+            let other = id == "files" ? "browser" : "files"
+            precondition(clicks.action(other, count: 2, selected: false) == .select(other))
+        }
+
         let screen = NSRect(x: -1440, y: 45, width: 1440, height: 810)
         let host = NSRect(x: -1258, y: 100, width: 1200, height: 740)
         func rect(_ window: NSRect, count: Int = 7, focus: Bool = true, full: Bool = false) -> NSRect? {
@@ -127,8 +140,8 @@ struct DeskRailTests {
         let buttons = panel.contentView!.subviews.compactMap { $0 as? NSButton }
         precondition(buttons.compactMap { $0.identifier?.rawValue } == ids)
         precondition(buttons.allSatisfy { $0.image != nil && panel.contentView!.bounds.contains($0.frame) })
-        precondition(buttons[1].toolTip == "工具 run •" && buttons[2].toolTip == "工具 changes 123")
-        precondition(buttons[3].toolTip == "工具 terminal")
+        precondition(buttons[1].toolTip == "工具 run • · Double-click to expand or restore" && buttons[2].toolTip == "工具 changes 123 · Double-click to expand or restore")
+        precondition(buttons[3].toolTip == "工具 terminal · Double-click to expand or restore")
         precondition(buttons.filter { $0.state == .on } == [buttons[3]])
         func selectFiles(_ selected: Bool) {
             var next = body

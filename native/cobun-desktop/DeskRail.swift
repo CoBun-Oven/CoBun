@@ -133,7 +133,31 @@ final class DeskRail: NSObject {
     private var panel: RailPanel?
     private var transitioning = false
     private var external = false
-    var onChange: ((Bool, String?) -> Void)?
+    enum Action: Equatable {
+        case layout, select(String), toggleFocus(String)
+    }
+    var onChange: ((Action) -> Void)?
+
+    // Only a possible close must wait. Opening and switching respond to the first click.
+    struct Clicks {
+        private var last: String?
+        mutating func action(_ id: String, count: Int, selected: Bool) -> Action? {
+            if count.isMultiple(of: 2), last == id {
+                last = nil
+                return .toggleFocus(id)
+            }
+            last = count.isMultiple(of: 2) ? nil : id
+            return selected ? nil : .select(id)
+        }
+    }
+    private var clicks = Clicks()
+    private var pendingClose: DispatchWorkItem?
+
+    private func cancelClick() {
+        pendingClose?.cancel()
+        pendingClose = nil
+        clicks = Clicks()
+    }
 
     static func parse(_ body: [String: Any]) -> State? {
         guard let raw = body["tabs"] as? [Any], (1...symbols.count).contains(raw.count),
@@ -159,7 +183,7 @@ final class DeskRail: NSObject {
     }
 
     func zoomChanged() {
-        if inset { onChange?(external, nil) }
+        if inset { onChange?(.layout) }
     }
 
     func observe(_ window: NSWindow) {
@@ -197,6 +221,10 @@ final class DeskRail: NSObject {
     func update(_ body: [String: Any]) -> Bool {
         let next = Self.parse(body)
         if next != state {
+            if state?.active != next?.active || state?.open != next?.open {
+                pendingClose?.cancel()
+                pendingClose = nil
+            }
             state = next
             if let dragging, next?.tabs.contains(where: { $0.id == dragging }) != true { cancelDrag() }
         }
@@ -225,7 +253,7 @@ final class DeskRail: NSObject {
         if rail.parent !== host { host.addChildWindow(rail, ordered: .above) }
         guard rail.isVisible else { hide(); return }
         external = true
-        if changed { onChange?(true, nil) }
+        if changed { onChange?(.layout) }
     }
 
     private func saveLayout() {
@@ -253,6 +281,7 @@ final class DeskRail: NSObject {
         }
         if dragging == nil {
             guard !done else { return }
+            cancelClick()
             dragging = id
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard event.keyCode == 53 else { return event }
@@ -291,16 +320,36 @@ final class DeskRail: NSObject {
         guard external, host?.isKeyWindow == true, let id = sender.identifier?.rawValue,
               let state, state.tabs.contains(where: { $0.id == id }) else { return }
         sender.state = state.open != false && state.active == id ? .on : .off
-        onChange?(true, id)
+        cancelClick()
+        onChange?(.select(id))
+    }
+
+    private func click(_ id: String, count: Int) {
+        guard external, host?.isKeyWindow == true, let state,
+              state.tabs.contains(where: { $0.id == id }) else { return }
+        pendingClose?.cancel()
+        pendingClose = nil
+        if let action = clicks.action(id, count: count, selected: state.open != false && state.active == id) {
+            onChange?(action)
+            return
+        }
+        let close = DispatchWorkItem { [weak self] in
+            guard let self, external, self.state?.active == id, self.state?.open != false else { return }
+            cancelClick()
+            onChange?(.select(id))
+        }
+        pendingClose = close
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: close)
     }
 
     private func hide() {
+        cancelClick()
         cancelDrag()
         panel?.dismiss()
         inset = false
         if external {
             external = false
-            onChange?(false, nil)
+            onChange?(.layout)
         }
     }
 
@@ -347,6 +396,10 @@ final class DeskRail: NSObject {
         private var moved = false
 
         override func mouseDown(with event: NSEvent) {
+            if event.clickCount.isMultiple(of: 2), let controller = target as? DeskRail {
+                controller.pendingClose?.cancel()
+                controller.pendingClose = nil
+            }
             start = window?.convertPoint(toScreen: event.locationInWindow)
             moved = false
             updateSymbol()
@@ -367,7 +420,7 @@ final class DeskRail: NSObject {
             guard let start, let point = window?.convertPoint(toScreen: event.locationInWindow),
                   let controller = target as? DeskRail, let id = identifier?.rawValue else { return }
             if moved { controller.drag(id, dx: point.x - start.x, dy: start.y - point.y, done: true) }
-            else if bounds.contains(convert(event.locationInWindow, from: nil)) { controller.select(self) }
+            else if bounds.contains(convert(event.locationInWindow, from: nil)) { controller.click(id, count: event.clickCount) }
         }
 
         override func menu(for event: NSEvent) -> NSMenu? {
@@ -627,7 +680,9 @@ final class DeskRail: NSObject {
                 button.updateSymbol()
                 button.marker = tab.marker
                 let label = tab.label + (tab.marker.map { " " + $0 } ?? "")
-                button.toolTip = label
+                let hint = state.language == "zh-CN" ? "双击放大或还原" :
+                    state.language == "zh-TW" ? "按兩下放大或還原" : "Double-click to expand or restore"
+                button.toolTip = label + " · " + hint
                 button.setAccessibilityLabel(label)
             }
         }

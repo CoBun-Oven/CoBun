@@ -1388,6 +1388,15 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     document.dispatchEvent(new Event('cobun:specimen-motion'));
   });
 
+  // xterm consumes Escape before document shortcuts. Only intercept the expanded view.
+  byId('terminalPanel').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229
+      || !byId('conversation').inert || byId('browserPreviewFocus').disabled
+      || !event.target.closest('.xterm')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    showConversation();
+  }, true);
   onShortcutKeydown(document, (event) => {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       if (!elements.fullAccessDialog.hidden) {
@@ -1415,7 +1424,9 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       else if (elements.appShell.classList.contains('sidebar-open')) closeSidebar();
       else if (!byId('workbench').hidden) {
         event.preventDefault();
-        setWorkbench(null, byId('workbench').contains(document.activeElement));
+        if (event.repeat) return;
+        if (byId('conversation').inert && !byId('browserPreviewFocus').disabled) showConversation();
+        else setWorkbench(null, byId('workbench').contains(document.activeElement));
       }
     }
     if ((event.ctrlKey || event.metaKey && event.key.toLowerCase() === 'k') && ['k', 'p'].includes(event.key.toLowerCase())) {

@@ -143,6 +143,37 @@ describe("nonmodal workbench", () => {
     expect(ui.get("changesTab").tabIndex).toBe(-1);
   });
 
+  it("toggles every module in place without changing the saved split", () => {
+    const ui = harness(1320, { desktop: "true", mode: "task" });
+    for (const tab of ["files", "run", "changes", "terminal", "context", "artifacts", "browser"]) {
+      const button = ui.get(tab + "Tab");
+      const clickTwice = () => {
+        button.events.get("click")!({ detail: 1 });
+        button.events.get("click")!({ detail: 2 });
+        button.events.get("dblclick")!({});
+      };
+      clickTwice();
+      expect(ui.get("conversation").inert).toBe(true);
+      expect(ui.get("workbench").dataset.tab).toBe(tab);
+      expect(ui.get("browserPreviewDivider").hidden).toBe(true);
+      clickTwice();
+      expect(ui.get("conversation").inert).toBe(false);
+      expect(ui.get("workbench").hidden).toBe(false);
+      expect(ui.get("browserPreviewDivider").attributes.get("aria-valuenow")).toBe("54");
+    }
+    expect(ui.runtime.saveWidth).not.toHaveBeenCalled();
+  });
+
+  it("never latches expansion when only one pane fits", () => {
+    const ui = harness(720, { desktop: "true", mode: "task" });
+    ui.controller.setWorkbench("browser");
+    ui.get("browserTab").events.get("dblclick")!({});
+    expect(ui.get("conversation").inert).toBe(true);
+    ui.get("workspace").clientWidth = 1400;
+    ui.dispatchWindow("resize");
+    expect(ui.get("conversation").inert).toBe(false);
+  });
+
   it("uses roving keyboard tabs and restores the original launcher on hide", () => {
     const ui = harness();
     ui.controller.setWorkbench("browser");

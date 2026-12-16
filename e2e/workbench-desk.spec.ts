@@ -91,6 +91,22 @@ test(
       await expect(page.locator("#contextPercent")).toHaveText("25%");
       await page.mouse.move(400, 300);
       await page.screenshot({ path: info.outputPath("run.png") });
+      // Start on another tab with no saved split. A size change could move the second click off the icon.
+      const split = await page.locator("#workbench").boundingBox();
+      for (
+        const name of ["browser", "terminal", "context", "changes", "artifacts", "files", "run"]
+      ) {
+        const tab = page.locator("#" + name + "Tab");
+        await tab.dblclick();
+        await expect(page.locator("#conversation")).toBeHidden();
+        await expect(page.locator("#workbench")).toHaveAttribute("data-tab", name);
+        await tab.dblclick();
+        await expect(page.locator("#conversation")).toBeVisible();
+        expect((await page.locator("#workbench").boundingBox())!.width).toBeCloseTo(
+          split!.width,
+          0,
+        );
+      }
       await page.locator("#filesTab").click();
       const panel = page.locator("#filesPanel");
       await expect(panel).toContainText("README.md");
@@ -234,6 +250,12 @@ test(
       await expect(page.getByText("无法连接终端", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "新建终端" }).click();
       const rows = page.locator("#shellView>div:visible .xterm-rows");
+      await expect(rows).toContainText("session-1");
+      await page.locator("#terminalTab").dblclick();
+      await expect(page.locator("#conversation")).toBeHidden();
+      await page.locator("#shellView .xterm-helper-textarea").focus();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#conversation")).toBeVisible();
       await expect(rows).toContainText("session-1");
       await page.keyboard.type("pwd");
       await expect(rows).toContainText("pwd");
@@ -875,10 +897,16 @@ test(
       });
       await page.setViewportSize({ width: 1320, height: 810 });
       await page.goto(url);
-      const placement = (external: boolean, select?: string, inset = 0) =>
+      const placement = (external: boolean, select?: string, inset = 0, toggleFocus = false) =>
         page.evaluate(detail => {
           window.dispatchEvent(new CustomEvent("cobun:rail", { detail }));
-        }, { external, select, inset, order: ["context", "files", "terminal", "run"] });
+        }, {
+          external,
+          select,
+          inset,
+          toggleFocus,
+          order: ["context", "files", "terminal", "run"],
+        });
       const rail = page.locator("html");
       const panel = page.locator("#workbench");
       await expect(rail).toHaveAttribute("data-rail", /"open":false/);
@@ -896,6 +924,24 @@ test(
       await expect(rail).toHaveAttribute("data-rail", /"visible":true.*"open":false/);
       await placement(true, "files");
       await expect(search).toHaveValue("abc");
+      const chat = page.locator("#conversation");
+      const divider = page.locator("#browserPreviewDivider");
+      await divider.press("ArrowLeft");
+      const width = await divider.getAttribute("aria-valuenow");
+      await placement(true, "files", 0, true);
+      await expect(chat).toBeHidden();
+      await expect(divider).toBeHidden();
+      await page.screenshot({ path: info.outputPath("rail-expanded.png") });
+      await placement(true, "files", 0, true);
+      await expect(chat).toBeVisible();
+      await expect(divider).toHaveAttribute("aria-valuenow", width!);
+      await expect(search).toHaveValue("abc");
+      await placement(true, "browser");
+      await placement(true, "browser", 0, true);
+      await expect(chat).toBeHidden();
+      await page.evaluate(() => window.dispatchEvent(new Event("cobun:browser-escape")));
+      await expect(chat).toBeVisible();
+      await expect(page.locator("#browserPreviewPanel")).toBeVisible();
       await placement(true, "context");
       await expect(page.locator("#contextPanel")).toBeVisible();
       await expect(rail).toHaveAttribute("data-rail", /"active":"context"/);
@@ -907,6 +953,16 @@ test(
       await placement(false);
       await expect(page.locator("#runTab")).toBeVisible();
       await expect(page.locator("#browserPreviewHide")).toBeVisible();
+      await page.locator("#filesTab").dblclick();
+      await expect(chat).toBeHidden();
+      await page.keyboard.press("Escape");
+      await expect(chat).toBeVisible();
+      await expect(search).toHaveValue("abc");
+      await page.setViewportSize({ width: 700, height: 780 });
+      await expect(chat).toBeHidden();
+      await page.locator("#filesTab").dblclick();
+      await page.setViewportSize({ width: 1320, height: 810 });
+      await expect(chat).toBeVisible();
       await page.locator("#browserPreviewHide").click();
       await expect(panel).toBeHidden();
       await page.evaluate(() => document.querySelector("#appShell")!.setAttribute("inert", ""));

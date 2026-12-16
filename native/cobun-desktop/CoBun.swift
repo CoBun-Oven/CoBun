@@ -58,6 +58,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private let web = WKWebView()
     private let sidebarDrag = SidebarDragOverlay()
     private let deskRail = DeskRail()
+    private var browserEscapeMonitor: Any?
     private let terminal = DesktopTerminal()
     private let dragOverlay = DesktopTitlebarDragView(frame: .zero)
     private var service: Process?
@@ -163,16 +164,32 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         rootView.addSubview(dragOverlay, positioned: .above, relativeTo: nil)
         window.contentView = rootView
         deskRail.pageZoom = dragOverlay.pageZoom
-        deskRail.onChange = { [weak self] _, selection in
+        deskRail.onChange = { [weak self] action in
             guard let self, !shuttingDown, isWorkspaceURL(web.url), web.url?.port == workspacePort else { return }
             var detail = deskRail.detail
-            if let selection { detail["select"] = selection }
+            switch action {
+            case .layout: break
+            case .select(let id): detail["select"] = id
+            case .toggleFocus(let id):
+                detail["select"] = id
+                detail["toggleFocus"] = true
+            }
             web.callAsyncJavaScript(
                 "window.dispatchEvent(new CustomEvent('cobun:rail', { detail }));",
                 arguments: ["detail": detail], in: nil, in: .page, completionHandler: nil
             )
         }
         deskRail.observe(window)
+        // Native web content has its own responder chain outside the workspace document.
+        browserEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53, !event.isARepeat, let self, event.window === window,
+                  let responder = window.firstResponder as? NSView,
+                  responder.isDescendant(of: browserHost.browserWebView),
+                  (responder as? NSTextInputClient)?.hasMarkedText() != true,
+                  !shuttingDown, isWorkspaceURL(web.url) else { return event }
+            web.evaluateJavaScript("window.dispatchEvent(new Event('cobun:browser-escape'))")
+            return event
+        }
         if !window.setFrameAutosaveName("CoBunDesktopMainWindow") {
             window.center()
         }
@@ -868,6 +885,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         updater.stop()
         terminal.stop()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopTerminal", contentWorld: .page)
+        if let browserEscapeMonitor { NSEvent.removeMonitor(browserEscapeMonitor) }
         browserHost.stop()
         deskRail.stop()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDeskRail", contentWorld: .page)

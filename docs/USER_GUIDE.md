@@ -260,6 +260,11 @@ changing conversation history.
 
 ### Previewing work and generating media
 
+On the Mac Task toolbar, click a module to open it or click the active one
+to hide it. Double-click any module icon to expand its panel across the
+workspace. Double-click again or press Esc to restore the previous split.
+Drag the divider to adjust the split. Narrow windows show one pane at a time.
+
 Open **Outputs** to browse visual results, switch to source, or open a file in
 the built-in browser. SVG and HTML stay in the workspace preview. PDF controls
 let you turn pages or enter a page number. DOCX, PPTX and XLSX previews preserve

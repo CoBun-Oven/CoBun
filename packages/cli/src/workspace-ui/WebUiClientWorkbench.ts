@@ -51,6 +51,8 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   ];
   let active: WorkbenchTab = "run";
   let preferred = runtime.readWidth();
+  // Keep inline tabs under the pointer between clicks, including switches to the browser.
+  let openedOnBrowser = false;
   let focused = false;
   let railInset = 0;
   let railOrder: number[] = [];
@@ -81,7 +83,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       workspace.clientWidth,
       Number.isFinite(preferred)
         ? preferred
-        : isDesktop && active !== "browser" && workspace.clientWidth > 0
+        : isDesktop && !openedOnBrowser && workspace.clientWidth > 0
         ? Math.min(42, (414 / workspace.clientWidth) * 100)
         : isDesktop
         ? 42
@@ -137,6 +139,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     if (verification) tab = "changes";
     if (tab && buttons[tabs.indexOf(tab)]?.hidden)
       tab = document.body.dataset.mode === "chat" ? "context" : "run";
+    if (wasHidden && tab) openedOnBrowser = tab === "browser";
     if (tab) active = tab;
     else focused = false;
     workbench.dataset.tab = active;
@@ -175,6 +178,17 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       target.focus();
       returnFocus = null;
     }
+  }
+
+  function toggleFocus(tab: WorkbenchTab) {
+    if (workbench.hidden || active !== tab) {
+      focused = false;
+      setWorkbench(tab, false);
+    }
+    if (layout.narrow) return;
+    document.dispatchEvent(new Event("cobun:surface-change"));
+    focused = !focused;
+    resize();
   }
 
   function resizeTo(percent: number): void {
@@ -274,13 +288,20 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       });
     window.addEventListener("cobun:rail", event => {
       const detail = (event as CustomEvent<
-        { external: boolean; select?: string; inset?: number; order?: string[] }
+        {
+          external: boolean;
+          select?: string;
+          toggleFocus?: boolean;
+          inset?: number;
+          order?: string[];
+        }
       >).detail;
       if (typeof detail?.external !== "boolean") return;
       ++revision;
       placement(detail.external, detail.inset, detail.order);
       const i = tabs.findIndex(tab => tab === detail.select);
       if (detail.external && available() && i >= 0 && !buttons[i].hidden) {
+        if (detail.toggleFocus === true) return toggleFocus(tabs[i]);
         const close = !workbench.hidden && tabs[i] === active;
         const restore = close && (conversation.inert || workbench.contains(document.activeElement));
         setWorkbench(close ? null : tabs[i], false);
@@ -299,7 +320,10 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   }
 
   buttons.forEach((button, index) => {
-    button.addEventListener("click", () => setWorkbench(tabs[index], false));
+    button.addEventListener("click", event => {
+      if (event.detail !== 2) setWorkbench(tabs[index], false);
+    });
+    button.addEventListener("dblclick", () => toggleFocus(tabs[index]));
     button.addEventListener("keydown", (event) => {
       const vertical = rail && workbench.classList.contains("has-desk-rail");
       const prev = vertical ? "ArrowUp" : "ArrowLeft";
@@ -330,10 +354,9 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     setWorkbench(null, !returnToDraft);
     if (returnToDraft) get("prompt").focus();
   });
-  focus.addEventListener("click", () => {
-    document.dispatchEvent(new Event("cobun:surface-change"));
-    focused = !focused;
-    resize();
+  focus.addEventListener("click", () => toggleFocus(active));
+  window.addEventListener("cobun:browser-escape", () => {
+    if (active === "browser" && focused && !layout.narrow) toggleFocus(active);
   });
   divider.addEventListener("keydown", (event) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
