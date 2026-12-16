@@ -9,13 +9,7 @@ export default defineConfig({
   workers: 1,
   reporter: process.env.CI ? "github" : "list",
   projects: [
-    ...(process.platform === "darwin"
-      ? [{
-        name: "system-safari",
-        testMatch: "**/*.native-safari.spec.ts",
-        timeout: 60_000,
-      }]
-      : []),
+    // Native Safari is opt-in via playwright.safari.config.ts, including on macOS.
     {
       name: "webkit",
       testIgnore: "**/*.native-safari.spec.ts",

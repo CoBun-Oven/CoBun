@@ -176,9 +176,10 @@ async function openDriver(): Promise<SafariWebDriver> {
     if (!ready) throw new Error("SafariDriver did not become ready.");
 
     const session = SessionSchema.parse(
+      // Give a cold Safari launch extra time without replaying the session request.
       await send(port, "POST", "/session", {
         capabilities: { alwaysMatch: { browserName: "safari", platformName: "macOS" } },
-      }).catch((error) => {
+      }, 45_000).catch((error) => {
         throw new Error(
           "Could not start a system Safari test session. Check Allow Remote Automation in Safari’s Developer settings. If Safari is already open, save your work, quit Safari, then retry.",
           { cause: error },

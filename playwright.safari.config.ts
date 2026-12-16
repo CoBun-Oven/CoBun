@@ -6,5 +6,5 @@ export default defineConfig({
   testMatch: "**/*.native-safari.spec.ts",
   outputDir: "native-safari-results",
   workers: 1,
-  timeout: 60_000,
+  timeout: 90_000,
 });
