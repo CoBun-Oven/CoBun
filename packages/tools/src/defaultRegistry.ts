@@ -15,6 +15,8 @@ import { InspectProjectTool } from "./project/inspectProject.js";
 import { SearchSymbolsTool } from "./project/searchSymbols.js";
 import { UpdatePlanTool } from "./session/updatePlan.js";
 import { DocumentInspectorTool } from "./documents/DocumentInspector.js";
+import type { CoBunTool } from "./types.js";
+import { configuredImageTool } from "./documents/ImageGeneration.js";
 import { configuredVideoTool } from "./documents/VideoGeneration.js";
 import { AudioTranscriptionTool } from "./documents/AudioTranscription.js";
 import { ScreenshotCaptureTool } from "./screen/ScreenshotCapture.js";
@@ -46,11 +48,20 @@ export function registerInstalledExtensionTools(
   return registry;
 }
 
+/** Expose only the generation providers explicitly configured by the operator. */
+export function configuredMediaTools(): CoBunTool[] {
+  const tools: CoBunTool[] = [];
+  const video = configuredVideoTool();
+  const image = configuredImageTool();
+  if (image) tools.push(image);
+  if (video) tools.push(video);
+  return tools;
+}
+
 /** Register the built-in tools into an explicitly chosen registry. */
 export function registerDefaultTools(registry: ToolRegistry): ToolRegistry {
-  const video = configuredVideoTool();
   registry.registerAll([
-    ...(video ? [video] : []),
+    ...configuredMediaTools(),
     new ReadFileTool(),
     new WriteFileTool(),
     new EditFileTool(),

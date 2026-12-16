@@ -258,6 +258,43 @@ and `/queue steer 2` during a running single-agent task to apply it at the next
 safe boundary. `/queue remove 2` and `/queue clear` discard queued work without
 changing conversation history.
 
+### Previewing work and generating media
+
+Open **Outputs** to browse visual results, switch to source, or open a file in
+the built-in browser. SVG and HTML stay in the workspace preview. PDF controls
+let you turn pages or enter a page number. DOCX, PPTX and XLSX previews preserve
+supported formatting and layout. Check the original file in Office for exact
+fonts, embedded images, master slides and pagination. Office export from this
+preview saves the extracted text.
+
+Local audio and video use byte ranges so seeking does not require loading the
+whole file. Playback depends on the codecs available on your device. On macOS,
+the module icons move beside the window when there is room. Expand and close
+stay in the header.
+
+Chat and Task can display a saved image or video below the reply that generated
+it. This requires a model with tool calling and an explicitly configured media
+endpoint. Set the following variables for the CoBun process before launching it.
+Keep keys in the host credential store or environment, outside the workspace.
+
+| Tool             | Provider variable    | HTTPS base variable  | Key                 |
+| ---------------- | -------------------- | -------------------- | ------------------- |
+| `generate_image` | COBUN_IMAGE_PROVIDER | COBUN_IMAGE_BASE_URL | COBUN_IMAGE_API_KEY |
+| `generate_video` | COBUN_VIDEO_PROVIDER | COBUN_VIDEO_BASE_URL | COBUN_VIDEO_API_KEY |
+
+- For images choose `openai` (default) with https://api.openai.com/v1 or
+  `gemini` with https://generativelanguage.googleapis.com/v1beta. Override
+  the model with COBUN_IMAGE_MODEL if needed. PNG and JPG work with both,
+  and the OpenAI adapter also supports WebP. Images are limited to 16 MiB.
+- For video choose `wan` (default) with your DashScope API base ending in
+  /api/v1 or `runway` with https://api.dev.runwayml.com/v1. Downloaded MP4
+  files are limited to 1 GiB. A pending job can be checked again using the
+  same job receipt and destination in that conversation.
+- A relay must implement the chosen media API, including job status for video.
+  A chat-only relay cannot process these requests. Review the prompt before
+  approving a paid submission. If submission is uncertain, check the provider
+  dashboard before trying again to avoid duplicate billing.
+
 ## Providers and models
 
 Run `cobun login` to add a profile, `cobun login --list` to inspect saved

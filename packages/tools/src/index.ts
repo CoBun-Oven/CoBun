@@ -2,6 +2,7 @@ export * from "./types.js";
 export * from "./ToolContract.js";
 export * from "./registry.js";
 export {
+  configuredMediaTools,
   createDefaultToolRegistry,
   defaultToolRegistry,
   registerDefaultTools,

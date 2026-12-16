@@ -23,4 +23,3 @@ export const request: Transport = async (url, init, consume) => {
     await lease.close();
   }
 };
-

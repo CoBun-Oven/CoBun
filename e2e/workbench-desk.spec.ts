@@ -354,6 +354,7 @@ test(
       await expect(page.getByText("CoBun completion gate")).toHaveCount(0);
       const link = page.locator("code[data-output]");
       await expect(link).toHaveText(path);
+      await expect(page.locator(".reply-media")).toHaveCount(0);
       await link.press("Enter");
       await expect(page.locator(".desk-browser-document img")).toBeVisible();
       await page.locator(".desk-browser-document").getByText("返回").click();
@@ -507,6 +508,20 @@ test("renders local data, sheets, media and source in the same browser", async (
       await page.locator('code[data-output="' + path + '"]').click();
       await expect(sheet.locator(".desk-heading")).toHaveText(path);
     };
+    await page.locator("#tasksButton").click();
+    await page.locator("#artifactsTab").click();
+    const gallery = page.locator("#artifactsPanel");
+    await expect(gallery.locator(".desk-strip button")).toHaveCount(paths.length);
+    await gallery.locator(".desk-strip button").first().focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(gallery.locator(".desk-strip button").nth(1)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await gallery.locator(".desk-strip button").filter({ hasText: "行程.csv" }).click();
+    await expect(gallery.locator("table")).toBeVisible();
+    await page.locator("#workbench").screenshot({ path: info.outputPath("gallery.png") });
+    await page.locator("#tasksButton").click();
     await open("行程.csv");
     await expect(sheet.locator("tbody tr, table > tr")).toHaveCount(4);
     await expect(sheet.getByText("带好水, 防晒")).toBeVisible();
@@ -536,7 +551,7 @@ test("renders local data, sheets, media and source in the same browser", async (
     await expect.poll(() => sheet.locator("audio").evaluate(el => el.duration)).toBe(
       samples / 8000,
     );
-    const src = await sheet.locator("audio").evaluate(el=>el.src);
+    const src = await sheet.locator("audio").evaluate(el => el.src);
     expect(src).toContain("/api/workbench/media");
     const range = await page.request.get(src!, { headers: { Range: "bytes=-16" } });
     expect(range.status()).toBe(206);
@@ -563,3 +578,266 @@ test("renders local data, sheets, media and source in the same browser", async (
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test(
+  "shows only completed generator results in their own Chat replies after reload",
+  async ({ page }, info) => {
+    const root = mkdtempSync(join(tmpdir(), "cb-gallery-"));
+    const { chatMediaRoot } = await import("../packages/cli/src/runtime/GeneratedMedia.js");
+    const session = "media-session";
+    const dir = await chatMediaRoot(root, session, true);
+    const timestamp = new Date().toISOString();
+    const paths = ["lake.png", "clip.mp4"];
+    const errors: string[] = [];
+    page.on("pageerror", err => errors.push(err.message));
+    try {
+      const files = await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 480;
+        canvas.height = 280;
+        const context = canvas.getContext("2d")!;
+        function draw(frame: number) {
+          context.fillStyle = "#f2b181";
+          context.fillRect(0, 0, 480, 280);
+          context.fillStyle = "#ffedb1";
+          context.beginPath();
+          context.arc(298, 113 + frame, 44, 0, Math.PI * 2);
+          context.fill();
+          context.fillStyle = "#305b56";
+          context.beginPath();
+          context.moveTo(0, 175);
+          context.lineTo(128, 80);
+          context.lineTo(330, 212);
+          context.lineTo(480, 103);
+          context.lineTo(480, 280);
+          context.lineTo(0, 280);
+          context.fill();
+          context.fillStyle = "#73a09a";
+          context.fillRect(0, 192, 480, 88);
+        }
+        draw(0);
+        const png = canvas.toDataURL().split(",")[1];
+        if (!MediaRecorder.isTypeSupported("video/mp4")) return { png };
+        const stream = canvas.captureStream(20);
+        const recorder = new MediaRecorder(stream, { mimeType: "video/mp4" });
+        const chunks: Blob[] = [];
+        recorder.ondataavailable = e => chunks.push(e.data);
+        const finished = new Promise<void>(done => recorder.onstop = () => done());
+        recorder.start();
+        for (let i = 0; i < 16; i++) {
+          draw(i);
+          await new Promise(r => setTimeout(r, 60));
+        }
+        recorder.stop();
+        await finished;
+        stream.getTracks().forEach(track => track.stop());
+        return { png, mp4: Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer())) };
+      });
+      writeFileSync(join(dir, paths[0]), Buffer.from(files.png, "base64"));
+      if (files.mp4) writeFileSync(join(dir, paths[1]), Buffer.from(files.mp4));
+      else paths.pop();
+      const { url } = await startCoBunWebUi({
+        cwd: root,
+        workspaceMode: "chat",
+        open: false,
+        port: 0,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: {
+          getSessionId: () => session,
+          getSessions: () => [],
+          getHistory: () => [
+            { id: "question", role: "user", content: "画一张暮色山湖" },
+            { id: "result-0", role: "assistant", content: "暮色山湖" },
+            { id: "request", role: "user", content: "让太阳慢慢落山" },
+            { id: "result-1", role: "assistant", content: "夕阳落下的短片" },
+          ],
+          getSessionReview: () => ({
+            fileChanges: [],
+            verification: [],
+            checkpoints: [],
+            toolCalls: paths.map((path, i) => ({
+              id: "call-" + i,
+              toolName: i ? "generate_video" : "generate_image",
+              status: "success" as const,
+              startedAt: timestamp,
+              risk: "network",
+              permissionDecision: "approved",
+              outputJson: JSON.stringify({
+                messageId: "result-" + i,
+                ok: true,
+                data: { status: "saved", path },
+              }),
+            })),
+          }),
+        },
+        submitPrompt: async () => ({ ok: true }),
+      });
+      await page.goto(url);
+      const image = page.locator('[data-message-id="result-0"] .reply-media img');
+      await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(480);
+      if (files.mp4) {
+        const video = page.locator('[data-message-id="result-1"] .reply-media video[controls]');
+        await expect(video).toBeVisible();
+        await video.evaluate(async (el: HTMLVideoElement) => {
+          el.muted = true;
+          await el.play();
+        });
+        await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
+          .toBeGreaterThan(0);
+      }
+      await page.reload();
+      await expect(image).toBeVisible();
+      await expect(page.locator(".reply-media")).toHaveCount(paths.length);
+      await page.screenshot({ path: info.outputPath("generated.png") });
+      await stopCoBunWebUi();
+      const task = await startCoBunWebUi({
+        cwd: dir,
+        workspaceMode: "task",
+        open: false,
+        port: 0,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: {
+          getSessionId: () => session,
+          getSessions: () => [],
+          getHistory: () => [
+            { id: "q", role: "user", content: "生成一张湖景" },
+            {
+              id: "a",
+              role: "assistant",
+              content: [{
+                type: "tool_call",
+                toolCall: {
+                  id: "native-image",
+                  name: "generate_image",
+                  arguments: JSON.stringify({ path: paths[0], prompt: "lake" }),
+                },
+              }],
+            },
+            {
+              id: "t",
+              role: "tool",
+              content: [{
+                type: "tool_result",
+                toolResult: {
+                  toolCallId: "native-image",
+                  name: "generate_image",
+                  content: "saved",
+                  isError: false,
+                },
+              }],
+            },
+            { id: "done", role: "assistant", content: "已保存图片。" },
+          ],
+          getSessionReview: () => ({
+            fileChanges: [],
+            checkpoints: [],
+            verification: [],
+            toolCalls: [{
+              id: "native-image",
+              toolName: "generate_image",
+              status: "success",
+              startedAt: timestamp,
+              risk: "network",
+              permissionDecision: "approved",
+              outputJson: JSON.stringify({ ok: true, data: { status: "saved", path: paths[0] } }),
+            }],
+          }),
+        },
+        submitPrompt: async () => ({ ok: true }),
+      });
+      await page.goto(task.url);
+      await expect(page.locator(".reply-media img")).toBeVisible();
+      await expect.poll(() =>
+        page.locator(".reply-media img").evaluate((el: HTMLImageElement) => el.naturalWidth)
+      ).toBe(480);
+      const taskImage = page.locator(".reply-media img");
+      await taskImage.evaluate(async (el: HTMLImageElement) => el.decode());
+      await expect(taskImage).toBeInViewport();
+      await expect.poll(async () => (await taskImage.boundingBox())?.height ?? 0).toBeGreaterThan(
+        200,
+      );
+      await page.screenshot({
+        path: info.outputPath("generated-task.png"),
+        animations: "disabled",
+      });
+      await expect(taskImage).toBeInViewport();
+      expect(errors).toEqual([]);
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "moves only the module tabs on host confirmation and restores them on docking",
+  async ({ page }, info) => {
+    const root = mkdtempSync(join(tmpdir(), "cb-rail-"));
+    try {
+      await page.addInitScript(() => {
+        const bridge = {
+          postMessage: async (
+            state: { visible: boolean; active: string; tabs?: { id: string }[] },
+          ) => {
+            document.documentElement.dataset.rail = JSON.stringify(state);
+            return {
+              external:
+                document.querySelector("#workbench")?.classList.contains("has-desk-rail") === true,
+            };
+          },
+        };
+        Object.defineProperty(window, "webkit", {
+          value: { messageHandlers: { cobunDeskRail: bridge } },
+          configurable: true,
+        });
+      });
+      const { url } = await startCoBunWebUi({
+        cwd: root,
+        workspaceMode: "task",
+        open: false,
+        port: 0,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: { getSessionId: () => "rail", getHistory: () => [], getSessions: () => [] },
+        submitPrompt: async () => ({ ok: true }),
+      });
+      await page.setViewportSize({ width: 1320, height: 810 });
+      await page.goto(url);
+      await page.locator("#tasksButton").click();
+      const placement = (external: boolean, select?: string) =>
+        page.evaluate(detail => {
+          window.dispatchEvent(new CustomEvent("cobun:rail", { detail }));
+        }, { external, select });
+      const focus = page.locator("#browserPreviewFocus");
+      const hide = page.locator("#browserPreviewHide");
+      const positions = () => Promise.all([focus.boundingBox(), hide.boundingBox()]);
+      const files = page.locator("#filesTab");
+      await expect(files).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-rail", /"active":"run"/);
+      const before = await positions();
+      await placement(true);
+      await expect(files).toBeHidden();
+      expect(await positions()).toEqual(before);
+      await placement(true, "context");
+      await expect(page.locator("#contextPanel")).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-rail", /"active":"context"/);
+      await placement(true, "unknown");
+      await expect(page.locator("#contextPanel")).toBeVisible();
+      await page.screenshot({ path: info.outputPath("rail-content.png") });
+      await page.locator("#contextTab").press("Home");
+      await expect(page.locator("#filesPanel")).toBeVisible();
+      await placement(false);
+      await expect(page.locator("#runTab")).toBeVisible();
+      expect(await positions()).toEqual(before);
+      await placement(true);
+      await focus.click();
+      await expect(focus).toHaveAttribute("aria-pressed", "true");
+      await hide.click();
+      await expect(page.locator("html")).toHaveAttribute("data-rail", '{"visible":false}');
+      await placement(true, "changes");
+      await expect(page.locator("#workbench")).toBeHidden();
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

@@ -21,7 +21,7 @@ export interface DeskStatus extends WebUiMissionControlSnapshot {
   session: WebUiMissionControlSnapshot["session"] & { metrics?: { compactions: number } };
   review?: {
     fileChanges?: Array<{ path: string; id: string; diff: string; createdAt: string }>;
-    toolCalls?: { name: string; status: string; video?: string; id?: string }[];
+    toolCalls?: { name: string; status: string; media?: string; messageId?: string; id?: string }[];
   };
   memory?: { entries: { text: string }[]; count: number };
   context: {
@@ -158,9 +158,9 @@ function createDesk(
   const layouts = new Map<string, Layout>();
   const liveTools = new Map<string, Tool>();
   const outputs = () => chat ? [] : data?.review?.fileChanges || [];
-  const videos = (snapshot?: DeskStatus) =>
-    snapshot?.review?.toolCalls?.flatMap(tool => tool.video ? [tool.video] : []) || [];
-  const outputPaths = () => new Set(chat ? [] : [...videos(data), ...outputs().map(o => o.path)]);
+  const generated = (snapshot?: DeskStatus) =>
+    snapshot?.review?.toolCalls?.flatMap(tool => tool.media ? [tool.media] : []) || [];
+  const outputPaths = () => new Set([...generated(data), ...outputs().map(o => o.path)]);
   const blocks = () =>
     Array.from(
       elements.messages.querySelectorAll<HTMLElement>(
@@ -807,8 +807,63 @@ function createDesk(
       byId(item.dataset.deskAction!).click();
     };
   }
+  // Render a generated file only in the reply that owns its successful tool receipt.
+  function mountMedia() {
+    const calls = data?.review?.toolCalls?.filter(call => call.media && call.id) || [];
+    const live = new Set<HTMLElement>();
+    const replies = Array.from(
+      elements.messages.querySelectorAll<HTMLElement>(".message.assistant"),
+    );
+    for (const call of calls) {
+      const path = call.media!;
+      const reply = replies.find(el =>
+        call.messageId
+          ? el.dataset.messageId === call.messageId
+          : !!el.querySelector('[data-tool-id="' + CSS.escape(call.id!) + '"]')
+      );
+      const content = reply?.querySelector<HTMLElement>(".message-content");
+      if (!content) continue;
+      const prior = content.querySelector<HTMLElement>(
+        '[data-media-id="' + CSS.escape(call.id!) + '"]',
+      );
+      if (prior && prior.dataset.scope === epoch && prior.dataset.path === path) {
+        live.add(prior);
+        continue;
+      }
+      const figure = node("figure", null, "reply-media");
+      figure.dataset.mediaId = call.id;
+      figure.dataset.scope = epoch;
+      figure.dataset.path = path;
+      const view = node("div", null, "desk-document");
+      const caption = line(
+        button(path, () => openDocument(path), "compass"),
+        button(exportLabel(path), () => exportFile(path), "external"),
+      );
+      figure.append(view, caption);
+      content.insertBefore(figure, content.querySelector(".message-actions"));
+      live.add(figure);
+      const observer = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        observer.disconnect();
+        if (!figure.isConnected || figure.dataset.scope !== epoch) return;
+        void request({ action: "preview", path }).then(result => {
+          if (!figure.isConnected || figure.dataset.scope !== epoch) return;
+          if (!result.mime || !/^(image\/(png|jpeg|webp)|video\/mp4)$/.test(result.mime))
+            throw Error("Invalid media");
+          drawDocument(view, path, result);
+        }).catch(() =>
+          view.replaceChildren(hint(t("Media unavailable", "媒体不可用", "媒體無法使用")))
+        );
+      }, { rootMargin: "400px" });
+      observer.observe(figure);
+    }
+    for (const el of elements.messages.querySelectorAll<HTMLElement>(".reply-media")) {
+      if (!live.has(el)) el.remove();
+    }
+  }
   // Only make exact, current workspace outputs actionable. Never infer paths from arbitrary text.
   function linkOutputs() {
+    mountMedia();
     const known = new Set([...outputPaths()].filter(previewable));
     for (const code of elements.messages.querySelectorAll<HTMLElement>(
       ".message.assistant .rich-text code",
@@ -871,7 +926,7 @@ function createDesk(
     const changed = scope !== key;
     const switched = epoch !== next.workspaceScope;
     const changes = next.review?.fileChanges || [];
-    const version = (changes[0]?.id || "") + videos(next).join("/");
+    const version = (changes[0]?.id || "") + generated(next).join("/");
     const contextChanged =
       JSON.stringify(data?.context?.files) !== JSON.stringify(next.context?.files);
     if (changed || switched || data?.session?.activeId !== next.session?.activeId) closeDocument();

@@ -10,6 +10,11 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench .workbench-tabs button:hover{background:var(--surface-hover)}
 #workbench .workbench-tabs .is-active{background:var(--sidebar-active);color:var(--ink-strong);box-shadow:0 1px 3px var(--border)}
 #workbench .workbench-tabs button:hover::before{position:absolute;content:attr(data-hint);animation:desk-hint .15s .42s backwards;z-index:8;inset:auto auto -31px 0;font-size:11px;background:var(--ink-strong);color:var(--canvas);padding:4px 8px;white-space:nowrap;border-radius:6px;pointer-events:none}
+#workbench.has-desk-rail .workbench-tabs .inspector-tab:not(.is-active){display:none}
+#workbench.has-desk-rail .workbench-tabs .is-active{flex:0 1 auto;min-width:0;max-width:100%;background:none;box-shadow:none;padding-inline:7px;cursor:default}
+#workbench.has-desk-rail .workbench-tabs .is-active>*,
+#workbench.has-desk-rail .workbench-tabs .is-active:hover::before{display:none!important}
+#workbench.has-desk-rail .workbench-tabs .is-active::after{content:attr(data-hint);display:block;position:static;background:none;height:auto;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #workbench .workbench-tab-dot{position:absolute;right:3px;top:3px;width:5px;height:5px}
 #workbench #changesTabCount{display:none}
 #workbench #changesTabCount.is-nonzero{display:block;position:absolute;bottom:0;right:-3px;min-width:13px;height:13px;padding:0 2px;font-size:9px;line-height:13px;border-radius:6px}
@@ -165,6 +170,11 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
   .desk-thumb:hover{transform:translateY(-3px)}
 }
 @keyframes desk-reveal{from{opacity:.45;transform:translateY(4px) scale(.99)}}
+.message-content .reply-media{width:min(100%,540px);margin:12px 0;min-width:0}
+.reply-media .desk-document{overflow:hidden;border-radius:14px}
+.reply-media .desk-document img,.reply-media .desk-document video{margin:0;object-fit:contain}
+.reply-media .desk-line{padding-top:5px;font-size:12px}
+.reply-media .desk-button:first-child span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .desk-pdf{min-height:0;overflow:auto;flex:1;margin-top:10px}
 .desk-pdf canvas{display:block;width:100%;height:auto;border-radius:5px}
 .desk-pager{justify-content:center;flex-wrap:wrap;gap:8px}

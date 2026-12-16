@@ -1,3 +1,4 @@
+import { generatedMedia, chatMediaRoot } from "../GeneratedMedia.js";
 import type { WorkbenchStreams } from "./WorkbenchStreams.js";
 import { officePreview } from "./WorkbenchOffice.js";
 import { workbenchMediaType } from "./WorkbenchMedia.js";
@@ -204,13 +205,20 @@ export async function workbenchRequest(
     await storeLayout(options, input.layout, home);
     return { ok: true };
   }
-  if (options.workspaceMode !== "task") throw Error("Task only");
+  const chat = options.workspaceMode === "chat";
+  const sessionId = options.loop?.getSessionId?.();
+  if (chat) {
+    if (!sessionId || (input.action !== "preview" && input.action !== "export"))
+      throw Error("Task only");
+  } else if (options.workspaceMode !== "task") throw Error("Task only");
+  const active = current;
+  current = () => active() && options.loop?.getSessionId?.() === sessionId;
   if (input.action === "pin") {
     if (!options.loop?.setContextFilePinned?.(input.path, input.pinned))
       throw Error("File not attached");
     return { ok: true };
   }
-  const root = await realpath(options.cwd);
+  const root = chat ? await chatMediaRoot(options.cwd, sessionId!) : await realpath(options.cwd);
   if (root === dirname(root) || root === resolve(home) || root === await realpath(homedir()))
     throw Error("Select a project");
   if (input.action === "candidate") {
@@ -233,7 +241,12 @@ export async function workbenchRequest(
     if (!current() || options.loop?.getSessionId?.() !== owner) throw Error("Workspace changed");
     return { changes, checkedFiles: run.checkedFiles, local };
   }
-  const files = await candidates();
+  const files = chat
+    ? options.loop?.getSessionReview?.().toolCalls?.flatMap(tool => {
+      const result = generatedMedia(tool);
+      return result ? [result.media] : [];
+    })
+    : await candidates();
   if (!files || !current()) throw Error("Workspace changed");
   const blocked = compileProtectedPaths(options.config.permissions.protectedPaths);
   if (input.action === "list")
@@ -249,7 +262,10 @@ export async function workbenchRequest(
     return { ok: true };
   }
   if (
-    streams && /\.(?:pdf|wav|mp3|m4a|aac|flac|ogg|oga|ogv|opus|web[ma]|mp4|m4v|mov)$/i.test(path)
+    streams
+    && /\.(?:png|jpe?g|webp|pdf|wav|mp3|m4a|aac|flac|ogg|oga|ogv|opus|web[ma]|mp4|m4v|mov)$/i.test(
+      path,
+    )
   ) {
     const { file, stat } = await openLocal(root, path);
     try {
@@ -258,7 +274,9 @@ export async function workbenchRequest(
       const mime = workbenchMediaType(header.subarray(0, bytesRead), path);
       if (!current()) throw Error("Workspace changed");
       if (
-        mime.startsWith("audio/") || mime.startsWith("video/")
+        (["image/png", "image/jpeg", "image/webp"].includes(mime)
+          && /\.(?:png|jpe?g|webp)$/i.test(path))
+        || mime.startsWith("audio/") || mime.startsWith("video/")
         || (mime === "application/pdf" && /\.pdf$/i.test(path))
       ) {
         const streamUrl = streams.grant({
@@ -280,6 +298,7 @@ export async function workbenchRequest(
       await file.close();
     }
   }
+  if (chat) throw Error("Invalid generated media");
   const data = await readLocal(
     root,
     path,

@@ -155,15 +155,36 @@ final class DeskRail: NSObject {
     private final class ModuleButton: NSButton {
         var marker: String? { didSet { needsDisplay = true } }
 
+        private var hovering = false { didSet { needsDisplay = true } }
+        private var hoverArea: NSTrackingArea?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let hoverArea { removeTrackingArea(hoverArea) }
+            let area = NSTrackingArea(rect: .zero, options: [.activeInActiveApp, .mouseEnteredAndExited, .inVisibleRect],
+                                      owner: self, userInfo: nil)
+            addTrackingArea(area)
+            hoverArea = area
+            hovering = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false
+        }
+
+        override func mouseEntered(with event: NSEvent) { hovering = true }
+        override func mouseExited(with event: NSEvent) { hovering = false }
+
         override func draw(_ dirtyRect: NSRect) {
+            if state == .on || hovering || isHighlighted {
+                let fill: NSColor = state == .on ? .controlAccentColor : .labelColor
+                fill.withAlphaComponent(isHighlighted ? 0.20 : state == .on ? 0.14 : 0.07).setFill()
+                NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).fill()
+            }
             super.draw(dirtyRect)
             guard let marker else { return }
             let dot = marker == "•"
-            let width = dot ? 7 : CGFloat(marker.count * 6 + 6)
-            let height: CGFloat = dot ? 7 : 12
-            let rect = NSRect(x: bounds.maxX - width - 1, y: isFlipped ? 1 : bounds.maxY - height - 1,
+            let width = dot ? 6 : CGFloat(marker.count * 6 + 5)
+            let height: CGFloat = dot ? 6 : 11
+            let rect = NSRect(x: bounds.maxX - width, y: isFlipped ? 0 : bounds.maxY - height,
                               width: width, height: height)
-            (dot ? NSColor.systemGreen : NSColor.systemBlue).setFill()
+            (dot ? NSColor.systemOrange : NSColor.controlAccentColor).setFill()
             NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
             guard !dot else { return }
             let text = NSAttributedString(string: marker, attributes: [
@@ -219,8 +240,8 @@ final class DeskRail: NSObject {
                 button.title = ""
                 button.imagePosition = .imageOnly
                 button.image = NSImage(systemSymbolName: DeskRail.symbols[tab.id]!, accessibilityDescription: tab.label)
-                button.symbolConfiguration = .init(pointSize: 16, weight: .medium)
-                button.bezelStyle = .accessoryBarAction
+                button.symbolConfiguration = .init(pointSize: 14, weight: .medium)
+                button.isBordered = false
                 button.setButtonType(.pushOnPushOff)
                 button.state = tab.id == state.active ? .on : .off
                 button.contentTintColor = tab.id == state.active ? .controlAccentColor : .labelColor

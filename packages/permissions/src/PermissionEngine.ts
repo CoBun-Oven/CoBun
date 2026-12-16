@@ -33,9 +33,10 @@ export class PermissionEngine {
         risk: "write",
         reason: "Updating the current chat plan does not modify project files.",
       };
-    const submitVideo = name === "generate_video" && typeof args === "object" && args !== null
+    const submitMedia = (name === "generate_video" || name === "generate_image")
+      && typeof args === "object" && args !== null
       && "prompt" in args;
-    if (isFullAccessEnabled(this.config) && !submitVideo)
+    if (isFullAccessEnabled(this.config) && !submitMedia)
       return { action: "allow", risk, reason: "Allowed by Full Access." };
     if (op.read && !permissions.allowRead)
       return deny("Read operations are disabled by configuration.");
@@ -48,9 +49,9 @@ export class PermissionEngine {
 
     const pathDecision = this.paths.evaluate(op, permissions);
     if (pathDecision) return pathDecision;
-    if (submitVideo)
+    if (submitMedia)
       return ask(
-        "Generate a video using the configured paid service? Video charges are billed separately.",
+        "Send this prompt to the configured media service? Additional charges may apply.",
       );
     if (op.write && permissions.requireApprovalForWrite)
       return ask("Write approval is required by configuration.");

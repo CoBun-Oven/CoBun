@@ -175,17 +175,99 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     runtime.saveWidth(preferred);
     workbench.dispatchEvent(new CustomEvent("cobun:desk-resize", { detail: { width: preferred } }));
   }
+  // The host owns screen geometry. Keep in-window controls available until it confirms placement.
+  const rail = (window as Window & {
+    webkit?: {
+      messageHandlers?: {
+        cobunDeskRail?: {
+          postMessage: (payload: unknown) => Promise<{ external: boolean }>;
+        };
+      };
+    };
+  }).webkit?.messageHandlers?.cobunDeskRail;
+  if (rail) {
+    const group = workbench.querySelector<HTMLElement>(".workbench-tabs")!;
+    let last = "";
+    let revision = 0;
+    let suspended = false;
+    const available = () => !suspended && !workbench.hidden && !workbench.closest("[inert]");
+    function placement(external: boolean) {
+      const outside = external && available();
+      workbench.classList.toggle("has-desk-rail", outside);
+      group.setAttribute("aria-orientation", outside ? "vertical" : "horizontal");
+    }
+    function syncRail() {
+      const items = tabs.flatMap((id, i) => {
+        const button = buttons[i];
+        if (button.hidden) return [];
+        const count = Number(button.querySelector(".is-nonzero")?.textContent);
+        const badge = count > 0 && count < 1000
+          ? String(count)
+          : count || button.querySelector(".is-error,.is-pending,.is-running,.is-done")
+          ? "•"
+          : undefined;
+        return [{ id, label: button.dataset.hint || id, ...(badge ? { badge } : {}) }];
+      });
+      const visible = available() && items.some(item => item.id === active);
+      const request = visible
+        ? { visible, active, tabs: items, dark: document.documentElement.dataset.theme === "dark" }
+        : { visible };
+      const key = JSON.stringify(request);
+      if (last === key) return;
+      last = key;
+      const token = ++revision;
+      if (!visible) placement(false);
+      void Promise.resolve().then(() => rail!.postMessage(request)).then(reply => {
+        if (token === revision) placement(reply?.external === true);
+      }).catch(() => {
+        if (token === revision) {
+          last = "";
+          placement(false);
+        }
+      });
+    }
+    const watch = new MutationObserver(syncRail);
+    watch.observe(group, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["hidden", "class", "data-hint"],
+    });
+    watch.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    for (let node: HTMLElement | null = workbench; node; node = node.parentElement)
+      watch.observe(node, { attributeFilter: ["inert", "hidden", "data-tab", "data-theme"] });
+    window.addEventListener("cobun:rail", event => {
+      const detail = (event as CustomEvent<{ external: boolean; select?: string }>).detail;
+      if (typeof detail?.external !== "boolean") return;
+      ++revision;
+      placement(detail.external);
+      const i = tabs.findIndex(tab => tab === detail.select);
+      if (detail.external && available() && i >= 0 && !buttons[i].hidden && tabs[i] !== active)
+        setWorkbench(tabs[i], false);
+    });
+    window.addEventListener("pagehide", () => {
+      suspended = true;
+      syncRail();
+    });
+    window.addEventListener("pageshow", () => {
+      suspended = false;
+      syncRail();
+    });
+    syncRail();
+  }
+
   buttons.forEach((button, index) => {
     button.addEventListener("click", () => setWorkbench(tabs[index], false));
     button.addEventListener("keydown", (event) => {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+      const vertical = rail && workbench.classList.contains("has-desk-rail");
+      const prev = vertical ? "ArrowUp" : "ArrowLeft";
+      if (![prev, vertical ? "ArrowDown" : "ArrowRight", "Home", "End"].includes(event.key))
         return;
       event.preventDefault();
       const visible = tabs.map((_, i) => i).filter(i => !buttons[i].hidden);
       const next = visible[
         event.key === "Home" ? 0 : event.key === "End"
           ? visible.length - 1
-          : (visible.indexOf(index) + (event.key === "ArrowLeft" ? -1 : 1) + visible.length)
+          : (visible.indexOf(index) + (event.key === prev ? -1 : 1) + visible.length)
             % visible.length
       ];
       setWorkbench(tabs[next], false);

@@ -1,3 +1,5 @@
+import { chatMediaTools } from "./GeneratedMedia.js";
+import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import { ConversationSelection } from "./desktop/ConversationSelection.js";
 import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
 import { refreshCatalog } from "./RefreshCatalog.js";
@@ -87,6 +89,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     Object.assign(config.tools.webSearch, state.chatSearch);
   }
 
+  const mediaApproval = new WebUiApprovalBroker();
   const store = new SessionStore(cwd, config.session.path);
   store.ownership.reclaimDeletedSessions();
   let draft = false;
@@ -227,6 +230,8 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     cwd,
     config,
     workspaceMode: "chat",
+    getPendingApproval: () => mediaApproval.getPending(),
+    respondToApproval: decision => mediaApproval.respond(decision),
     conversationSelection,
     refreshCatalog: id => refreshCatalog(config, id),
     allowProjects: options.allowProjects,
@@ -236,6 +241,12 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       : undefined),
     loop: {
       ...sessions,
+      getSessionReview: () => ({
+        fileChanges: [],
+        checkpoints: [],
+        verification: [],
+        toolCalls: draft ? [] : store.getToolCalls(session.id),
+      }),
       getHistoryRevision: () => store.getHistoryRevision(session.id),
       getContextWindowStatus: () => {
         const model = config.models.default;
@@ -357,6 +368,10 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
               requests.webTool(new WebFetchTool(), context),
             ]
             : [];
+          if (supportsTools)
+            tools.push(
+              ...chatMediaTools(context, store, assistant.id, requests.toolRuntime, mediaApproval),
+            );
           const limits = resolveContextWindowStatus({ model, config, provider, history: [] });
           await eventBus.runWithRunContext({ sessionId, runId: turnId }, () => runChatTurn({
             model,
@@ -411,7 +426,11 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
                 toolCallId: call.id,
                 toolName: call.name,
                 ...(result.ok
-                  ? { display: result.content.slice(0, 240) }
+                  ? {
+                    display: call.name.startsWith("generate_")
+                      ? call.name
+                      : result.content.slice(0, 240),
+                  }
                   : { error: result.content.slice(0, 400) }),
               });
             },
