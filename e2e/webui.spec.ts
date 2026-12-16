@@ -1,3 +1,4 @@
+import { defaultTaskDirectory } from "../packages/cli/src/runtime/ChatWorkspace.js";
 import { renderWebUiPage } from "../packages/cli/src/workspace-ui/WebUiPage.js";
 import type { Page } from "@playwright/test";
 import { once } from "node:events";
@@ -760,6 +761,8 @@ for (const width of [1280, 390]) {
       await page.screenshot({ path: info.outputPath("project-archived-instant.png") });
       await page.reload();
       await expect(page.locator("#archivedWorkspace")).toBeVisible();
+      await expect(page.locator("#workspaceName")).toBeEmpty();
+      await expect(page.locator("#archiveOpenFolder")).toBeVisible();
       await expect(page.locator("#recentSessions .session-row")).toHaveCount(0);
       await expect(page.locator("#archiveToggle, #archivedSessions")).toHaveCount(0);
       await expect(page.locator("#projectArchiveRows [data-archive-action='restore-chat']"))
@@ -2647,6 +2650,25 @@ test.describe("Windows desktop window", () => {
 
 test.describe("desktop window", () => {
   test.use({ userAgent: "Mozilla/5.0 AppleWebKit/605.1.15 CoBunDesktop/1" });
+
+  test("returns to standalone Task when the last desktop project is archived", async ({ page }) => {
+    projectFixtures = [{
+      id: "proj_0000000000000001",
+      name: "Last project",
+      path: process.cwd(),
+      available: true,
+      lastOpenedAt: new Date().toISOString(),
+    }];
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.locator("#archiveCurrentProject").press("Enter");
+    await expect.poll(() => projectActions).toEqual([
+      { action: "archive" },
+      { action: "create", path: defaultTaskDirectory() },
+    ]);
+    expect(projectFixtures.find(project => project.path === process.cwd())?.archivedAt)
+      .toBeTruthy();
+  });
 
   test("keeps the sidebar toggle under the pointer at desktop and compact widths", async ({ page }) => {
     await page.goto(handle.url);

@@ -23,8 +23,8 @@ export const WEB_UI_CLIENT_NAVIGATION_SCRIPT = String
       ? sessionData.archived
       : [];
     const active = sessions.find((session) => session.active);
-    const activeTitle = state.status?.projectArchivedAt ? byId('archivedWorkspace').querySelector('h2').textContent : active && active.title || copy.untitledTask;
-    byId('workspaceName').textContent = sessionData?.draft && !state.status?.projectArchivedAt ? '' : activeTitle;
+    byId('workspaceName').textContent = sessionData?.draft || state.status?.projectArchivedAt
+      ? '' : active && active.title || copy.untitledTask;
     const query = state.sessionQuery.trim().toLocaleLowerCase();
     const matchingSessions = query
       ? sessions.filter((session) => [session.title, session.model]

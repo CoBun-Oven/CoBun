@@ -13,12 +13,14 @@ import type { WorkspaceApi } from "../WebUiClientTransport.js";
 
 interface PanelHost {
   state: {
-    status?: { provider?: { id?: string } };
+    status?: { provider?: { id?: string }; defaultTaskPath?: string };
     ready: boolean;
     busy: boolean;
     sessionChanging: boolean;
     projectLaunchPending: boolean;
   };
+  reconnect(): void;
+  flushDraft(): Promise<unknown>;
   getLanguage(): string;
   api: WorkspaceApi;
   loadStatus(): Promise<unknown>;
@@ -70,6 +72,7 @@ export function bindWorkspacePanels(
     projectId: string,
     sessionId?: string,
   ) => {
+    if (action === "archive") await host.flushDraft();
     await host.api("changeProject", {
       json: { action, projectId, ...(sessionId ? { sessionId } : {}) },
     });
@@ -77,8 +80,16 @@ export function bindWorkspacePanels(
   const projectArchive = factories.archive(persist, {
     ready,
     ...projectChange,
-    switchProject: async (path: string) => {
-      const response = await host.api("changeProject", { json: { action: "open", path } });
+    switchProject: async path => {
+      const target = path ?? host.state.status?.defaultTaskPath;
+      if (!target) return false;
+      const response = await host.api("changeProject", {
+        json: { action: path ? "open" : "create", path: target },
+      });
+      if (response.inPlace) {
+        host.reconnect();
+        return true;
+      }
       const rawUrl = typeof response.url === "string" ? response.url.trim() : "";
       if (!/^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\//.test(rawUrl)) return false;
       window.location.replace(rawUrl);

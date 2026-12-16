@@ -103,7 +103,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
     report: error => showToast(error.message || String(error), 'error'),
   });`,
   `const { projectArchive, pinnedSidebar, providerAuth, forkUi } = (${bindWorkspacePanels.toString()})(
-    { state, getLanguage: () => language, api, loadStatus, loadSettingsCatalog, sessionSync, updateSession, showToast, projectPathKey, workspaceName },
+    { state, getLanguage: () => language, api, loadStatus, loadSettingsCatalog, sessionSync, updateSession, showToast, projectPathKey, workspaceName, flushDraft: () => flushComposerDraft(), reconnect: () => { connectEvents(true); void loadSlashCommands(); } },
     { archive: ${bindProjectArchive.toString()}, sidebar: ${createPinnedSidebar.toString()}, pinKey: ${sidebarPinKey.toString()}, provider: ${createProviderAuthController.toString()}, modelEditor: ${bindProviderModels.toString()}, resolveProviderName: ${resolveProviderName.toString()}, fork: ${createForkUi.toString()} },
     ${JSON.stringify(PROVIDER_AUTH_PRESETS)}
   );`,

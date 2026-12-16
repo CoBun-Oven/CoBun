@@ -11,8 +11,16 @@ describe("workspace panel bindings", () => {
     const archive = vi.fn<Factories["archive"]>();
     const provider = vi.fn<Factories["provider"]>();
     const fork = vi.fn<Factories["fork"]>();
-    const api = vi.fn(async () => ({}));
-    const state = { ready: true, busy: false, sessionChanging: false, projectLaunchPending: false };
+    const api = vi.fn(async () => ({ inPlace: true }));
+    const reconnect = vi.fn();
+    const flushDraft = vi.fn(async () => {});
+    const state = {
+      status: { defaultTaskPath: "/tasks" },
+      ready: true,
+      busy: false,
+      sessionChanging: false,
+      projectLaunchPending: false,
+    };
     const updateSendButtonState = vi.fn();
     const loadStatus = vi.fn(async () => {});
     const sessionSync = createSessionSync({
@@ -26,6 +34,8 @@ describe("workspace panel bindings", () => {
       {
         state,
         api,
+        reconnect,
+        flushDraft,
         sessionSync,
         loadStatus,
         loadSettingsCatalog: async () => {},
@@ -63,5 +73,13 @@ describe("workspace panel bindings", () => {
     expect(api).toHaveBeenCalledWith("changeProject", {
       json: { action: "unpin-chat", projectId: "project", sessionId: "session" },
     });
+    const [persist, controls] = archive.mock.calls[0];
+    await persist("archive", "project");
+    expect(flushDraft).toHaveBeenCalledOnce();
+    expect(await controls.switchProject?.()).toBe(true);
+    expect(api).toHaveBeenCalledWith("changeProject", {
+      json: { action: "create", path: "/tasks" },
+    });
+    expect(reconnect).toHaveBeenCalledOnce();
   });
 });

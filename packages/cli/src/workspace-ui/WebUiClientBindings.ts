@@ -576,6 +576,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   byId('composerCommands').addEventListener('click', () => elements.commandsButton.click());
   chatMode.addEventListener('click', () => selectDesktopMode('chat'));
   taskMode.addEventListener('click', () => selectDesktopMode('task'));
+  byId('archiveOpenFolder').addEventListener('click', openProjectDialog);
   byId('openTaskFolder').addEventListener('click', openProjectDialog);
   elements.newProjectButton.addEventListener('click', openProjectDialog);
   elements.projectDialogBackdrop.addEventListener('click', () => closeProjectDialog());

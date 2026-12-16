@@ -135,8 +135,14 @@ export function projectArchiveMarkup(language: WebUiLanguage) {
     landing: `<section class="archived-workspace" id="archivedWorkspace" hidden>${
       renderUiIcon("archive")
     }<h2>${t("This project is archived", "这个项目已归档", "這個專案已封存")}</h2><p>${
-      t("Restore it to continue its chats.", "恢复此项目即可继续聊天。", "還原此專案即可繼續對話。")
-    }</p><button type="button" class="secondary-button" id="restoreCurrentProject">${restore}</button></section>`,
+      t(
+        "Chats are saved in Settings → Archived",
+        "对话已保留，可在「设置 → 已归档」中查看",
+        "對話已保留，可在「設定 → 已封存」中查看",
+      )
+    }</p><button type="button" class="secondary-button" id="archiveOpenFolder">${
+      t("Open another folder", "打开其他文件夹", "開啟其他資料夾")
+    }</button> <button type="button" class="secondary-button" id="restoreCurrentProject">${restore}</button></section>`,
     dialog: "",
   };
 }
@@ -149,7 +155,7 @@ export function bindProjectArchive(
     begin: () => void;
     finish: () => Promise<void>;
     reload: () => Promise<unknown>;
-    switchProject?: (path: string) => Promise<boolean>;
+    switchProject?: (path?: string) => Promise<boolean>;
     restoreSession?: (sessionId: string) => Promise<unknown> | void;
     deleteSession?: (sessionId: string) => Promise<unknown> | void;
     success: (action: ArchiveAction) => void;
@@ -216,7 +222,8 @@ export function bindProjectArchive(
   async function mutate(action: ArchiveAction, id: string, sessionId?: string) {
     disarmDelete();
     const chatPath = decodeURIComponent(document.body?.dataset?.chatPath || "");
-    const nextProject = (action === "archive" || action === "delete") && id === currentId
+    const leaving = (action === "archive" || action === "delete") && id === currentId;
+    const nextProject = leaving
       ? entries.find(
         p =>
           p.id !== id
@@ -229,9 +236,12 @@ export function bindProjectArchive(
     ui.begin();
     try {
       await persist(action, id, sessionId);
-      if (nextProject && ui.switchProject) {
+      // A project-scoped browser tab remains a read-only view after archival.
+      if (
+        leaving && ui.switchProject && (nextProject || document.body.dataset.desktop === "true")
+      ) {
         try {
-          if (await ui.switchProject(nextProject.path)) return;
+          if (await ui.switchProject(nextProject?.path)) return;
         } catch {
           // Fall back to reloading the current workspace if switching fails.
         }

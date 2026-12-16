@@ -1521,10 +1521,13 @@ select.settings-select, .settings-capabilities select.field-control {
 :root[data-theme="dark"] .archive-restore-row > span:last-child {
   background: rgba(255, 248, 238, 0.065);
 }
-#restoreCurrentProject {
+#archiveOpenFolder, #restoreCurrentProject {
   border-radius: 999px;
   min-height: 36px;
-  padding: 0 18px;
+  padding: 0 16px;
+  margin: 3px;
+}
+#restoreCurrentProject {
   background: var(--primary-bg);
   border: 1px solid var(--primary-border);
   color: var(--primary-ink);
