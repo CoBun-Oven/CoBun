@@ -219,12 +219,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     setInspector(!elements.inspector.classList.contains('is-open'), 'settings');
   });
   elements.tasksButton.addEventListener('click', toggleTaskDetails);
-  elements.changesButton.addEventListener('click', () => {
-    setWorkbench('changes', false);
-    const first = elements.changesList.querySelector('summary');
-    if (first) { first.parentElement.open = true; first.focus(); }
-    else elements.changeFilter.focus();
-  });
   byId('verificationResultButton').addEventListener('click', () => {
     setWorkbench('verification', false);
     const result = elements.verificationList.querySelector('.is-error') || elements.verificationList.firstElementChild;

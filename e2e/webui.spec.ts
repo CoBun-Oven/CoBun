@@ -2204,9 +2204,17 @@ test("keeps primary sidebar actions fixed while a long chat list scrolls", async
 
 test("reviews changes and stages image attachments without layout regressions", async ({ page }) => {
   await page.goto(handle.url);
-  await page.getByTestId("changes").click();
-  await expect(page.getByTestId("changes-list")).toContainText("src/index.ts");
-  await expect(page.getByTestId("changes-list")).toContainText("+new");
+  await expect(page.locator("#changesTabCount")).toHaveText("1");
+  await expect(page.locator("#reviewResults")).toBeHidden();
+  await expect(page.locator("#changesButton, #resultFileCount")).toHaveCount(0);
+  await page.getByTestId("tasks").click();
+  await page.locator("#changesTab").click();
+  const change = page.getByTestId("changes-list").locator('[data-path="src/index.ts"]');
+  await expect(change.locator("summary strong")).toHaveText("index.ts");
+  await expect(change.locator(".desk-path")).toHaveText("src");
+  await change.locator("summary").click();
+  await expect(change.locator(".change-diff")).toBeVisible();
+  await expect(change.locator(".change-diff")).toContainText("+new");
   await page.locator("#browserPreviewHide").click();
 
   await page.getByTestId("attachment-input").setInputFiles({

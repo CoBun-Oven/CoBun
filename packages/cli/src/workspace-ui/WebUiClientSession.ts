@@ -345,7 +345,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     }
 
     byId('verificationGroup').hidden = !review.verification?.length;
-    renderReviewResults(allChanges.length, review.verification || [], (en, zh, tw) => language === 'en' ? en : chinese(zh, tw), relativeSessionTime, verificationSummary);
+    renderReviewResults(review.verification || [], (en, zh, tw) => language === 'en' ? en : chinese(zh, tw), relativeSessionTime, verificationSummary);
   }
 
   async function applyReviewAction(action, button) {

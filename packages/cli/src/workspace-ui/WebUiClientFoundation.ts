@@ -578,7 +578,6 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     inspectorContent: byId('inspectorContent'),
     runContent: byId('runContent'),
     tasksButton: byId('tasksButton'),
-    changesButton: byId('changesButton'),
     tasksTab: byId('tasksTab'),
     activityTab: byId('activityTab'),
     changesTab: byId('changesTab'),

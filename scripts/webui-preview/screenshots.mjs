@@ -25,7 +25,8 @@ async function preparePreview({ theme, panel }) {
   );
   document.querySelector('[data-theme-value="' + theme + '"]').click();
   if (panel === "changes") {
-    document.querySelector("#changesButton").click();
+    if (document.querySelector("#workbench").hidden) document.querySelector("#tasksButton").click();
+    document.querySelector("#changesTab").click();
     await waitUntil(() => !document.querySelector("#changesPanel").hidden, "the changes panel");
     const card = document.querySelector("#changesList .change-card");
     if (card && !card.open) card.querySelector("summary").click();

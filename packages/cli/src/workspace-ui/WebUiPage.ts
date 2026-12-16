@@ -323,7 +323,6 @@ export function renderWebUiPage({
       </div>
     </section>
           <div class="review-results" id="reviewResults" hidden>
-            <button class="text-button" id="changesButton" data-testid="changes" aria-controls="changesPanel" aria-expanded="false" type="button">${copy.changedFiles} · <span id="resultFileCount"></span></button>
             <button class="text-button" id="verificationResultButton" aria-controls="verificationPanel" aria-expanded="false" type="button">${copy.verification} · <span id="resultVerification"></span></button>
           </div>
           <section class="empty-state" id="emptyState">

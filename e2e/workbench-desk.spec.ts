@@ -90,6 +90,8 @@ test(
       await page.locator("#tasksButton").click();
       await expect(page.locator("#runPanel")).toBeVisible();
       await expect(page.locator("#contextPercent")).toHaveText("25%");
+      await expect(page.locator("#reviewResults button")).toHaveCount(1);
+      await expect(page.locator("#verificationResultButton")).toContainText("1 项通过");
       await page.mouse.move(400, 300);
       await page.screenshot({ path: info.outputPath("run.png") });
       // Start on another tab with no saved split. A size change could move the second click off the icon.
@@ -963,6 +965,8 @@ test(
       const rail = page.locator("html");
       const panel = page.locator("#workbench");
       await expect(rail).toHaveAttribute("data-rail", /"open":false/);
+      await expect(rail).toHaveAttribute("data-rail", /"id":"changes"[^}]*"badge":"1"/);
+      await expect(page.locator("#reviewResults")).toBeHidden();
       const headers = {
         run: "#runPanel>.inspector-tabs",
         terminal: "#shellActions",
@@ -1063,6 +1067,8 @@ test(
       eventBus.emitEvent("file_diff", { filePath: "src/abc.ts", diff: writes[0].diff });
       const added = page.locator('.desk-file[data-path="src/abc.ts"]');
       await expect(added).toHaveClass(/desk-written/);
+      await expect(rail).toHaveAttribute("data-rail", /"id":"changes"[^}]*"badge":"2"/);
+      await expect(page.locator("#reviewResults")).toBeHidden();
       await expect(search).toBeFocused();
       await expect(search).toHaveValue("abc");
       await search.fill("");

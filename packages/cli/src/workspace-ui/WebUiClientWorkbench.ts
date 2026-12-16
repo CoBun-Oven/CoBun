@@ -43,7 +43,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   const launchers = [
     null,
     get("tasksButton"),
-    get("changesButton"),
+    null,
     null,
     get("openContextDesk"),
     null,

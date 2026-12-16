@@ -12,17 +12,13 @@ export function verificationSummary(checks: readonly WebUiVerificationCheck[], t
 
 /** Render task evidence with the same outcome semantics in the chat and details. */
 export function renderReviewResults(
-  fileCount: number,
   verification: readonly WebUiVerificationCheck[],
   t: Label,
   relativeSessionTime: (value: string) => string,
   summarize: typeof verificationSummary,
 ): void {
   const get = (id: string) => document.getElementById(id)!;
-  get("reviewResults").hidden = !fileCount && !verification.length;
-  get("changesButton").hidden = !fileCount;
-  get("resultFileCount").textContent = String(fileCount);
-  get("verificationResultButton").hidden = !verification.length;
+  get("reviewResults").hidden = !verification.length;
   get("resultVerification").textContent = summarize(verification, t);
   get("verificationCount").textContent = String(verification.length);
   const verificationTabDot = document.getElementById("verificationTabDot");
