@@ -546,23 +546,40 @@ export function renderWebUiSettings(
     </dialog>
   </section>`;
 
+  const settingsSelect = (
+    id: string,
+    label: string,
+    options = "",
+  ) => `<div class="select-control field-select-control settings-select-control" data-select-control>
+      <select class="native-select-proxy" id="${id}" tabindex="-1" aria-hidden="true" hidden${
+        options ? "" : " disabled"
+      }>${options}</select>
+      <button class="select-trigger field-select-trigger settings-select" id="${id}Trigger" type="button" aria-label="${label}" aria-haspopup="listbox" aria-controls="${id}Menu" aria-expanded="false">
+        <span class="select-value"></span>${renderUiIcon("down")}
+      </button>
+      <div class="select-menu field-select-menu settings-menu" id="${id}Menu" role="listbox" aria-label="${label}" hidden></div>
+    </div>`;
   const mediaModel = (id: string, label: string) =>
     row(
       label,
       t("Connect a compatible API above", "在上方添加支持生成的 API", "在上方新增支援生成的 API"),
-      `<select class="field-control settings-select" id="${id}" aria-label="${label}" disabled></select>`,
+      settingsSelect(id, label),
     );
   const models = apiKeysCard + card(
     modeText(
       t("Generation models", "生成模型", "生成模型"),
       t("Generation models and agents", "生成模型与智能体", "生成模型與智慧體"),
     ),
-    mediaModel("imageModel", t("Image model", "图片模型", "圖片模型"))
-      + mediaModel("videoModel", t("Video model", "视频模型", "影片模型"))
+    mediaModel("imageModel", t("Fallback image model", "备用图片模型", "備用圖片模型"))
+      + mediaModel("videoModel", t("Fallback video model", "备用视频模型", "備用影片模型"))
       + row(
         copy.agentProfile,
         copy.agentProfileDescription,
-        `<select class="field-control settings-select" id="settingsAgentProfileSelect" aria-label="${copy.agentProfile}"><option value="">${copy.agentProfileAutomatic}</option></select>`,
+        settingsSelect(
+          "settingsAgentProfileSelect",
+          copy.agentProfile,
+          `<option value="">${copy.agentProfileAutomatic}</option>`,
+        ),
         true,
       ),
   ) + card(
@@ -590,16 +607,13 @@ export function renderWebUiSettings(
               "與 CLI 共用搜尋引擎設定",
             ),
           ),
-          `<div class="select-control field-select-control settings-select-control" data-select-control>
-        <select class="native-select-proxy" id="searchProvider" aria-labelledby="searchProviderLabel" tabindex="-1" aria-hidden="true" hidden>
-          <option value="auto">Auto</option><option value="searxng">SearXNG</option><option value="tavily">Tavily</option>
+          settingsSelect(
+            "searchProvider",
+            copy.searchProvider,
+            `          <option value="auto">Auto</option><option value="searxng">SearXNG</option><option value="tavily">Tavily</option>
           <option value="deepseek">DeepSeek ($0.00075/search)</option><option value="bing">Bing</option><option value="duckduckgo">DuckDuckGo</option>
-        </select>
-        <button class="select-trigger field-select-trigger settings-select" id="searchProviderTrigger" type="button" aria-labelledby="searchProviderLabel" aria-haspopup="listbox" aria-controls="searchProviderMenu" aria-expanded="false">
-          <span class="select-value">Auto</span>${renderUiIcon("down")}
-        </button>
-        <div class="select-menu field-select-menu" id="searchProviderMenu" role="listbox" aria-labelledby="searchProviderLabel" hidden></div>
-      </div>`,
+        `,
+          ),
         )
       }${
         row(
@@ -717,19 +731,31 @@ export function renderWebUiSettings(
                   <button type="button" data-capability-kind="skill" aria-pressed="true">${copy.addSkill}</button>
                   <button type="button" data-capability-kind="workflow" aria-pressed="false">${copy.addWorkflow}</button>
                 </div>
-                <label class="field-label" for="capabilityTemplate">${copy.capabilityTemplate}</label>
-                <select class="field-control capability-template" id="capabilityTemplate">
+                <label class="field-label" for="capabilityTemplateTrigger">${copy.capabilityTemplate}</label>
+                ${
+                  settingsSelect(
+                    "capabilityTemplate",
+                    copy.capabilityTemplate,
+                    `
                   <option value="blank">${copy.templateBlank}</option>
                   <option value="review">${copy.templateReview}</option>
                   <option value="research">${copy.templateResearch}</option>
                   <option value="mcm">${copy.templateMcm}</option>
-                </select>
+                `,
+                  )
+                }
                 <div class="capability-skill-fields" id="capabilitySkillFields">
-                  <label class="field-label" for="capabilityScope">${copy.capabilityScope}</label>
-                  <select class="field-control" id="capabilityScope">
+                  <label class="field-label" for="capabilityScopeTrigger">${copy.capabilityScope}</label>
+                  ${
+                    settingsSelect(
+                      "capabilityScope",
+                      copy.capabilityScope,
+                      `
                     <option value="local">${copy.scopeLocal}</option>
                     <option value="versioned">${copy.scopeVersioned}</option>
-                  </select>
+                  `,
+                    )
+                  }
                 </div>
                 <label class="field-label" for="capabilityName">${copy.capabilityName}</label>
                 <input class="field-control" id="capabilityName" type="text" maxlength="48" pattern="[a-z0-9][a-z0-9-]*" placeholder="data-review" autocomplete="off" required />

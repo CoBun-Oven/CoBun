@@ -65,7 +65,6 @@ import {
   type BackgroundTaskRuntime,
   BackgroundTaskTerminationError,
   isReadOnlyTool,
-  refreshMediaTools,
   type CoBunTool,
   type ToolResult,
   type ToolRuntimeServices,
@@ -557,7 +556,7 @@ export class AgentLoop {
 
   public async run(): Promise<AgentLoopRunOutcome> {
     this.stepRunner.assertIdle();
-    refreshMediaTools(this.toolRegistry, this.config);
+    delete this.promptCache.mediaConfig;
     return this.runLifecycle.run(
       this.state.sessionId,
       () => this.runScoped(),

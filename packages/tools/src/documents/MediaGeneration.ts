@@ -24,7 +24,16 @@ const httpsUrl = z.url({ protocol: /^https$/ }).max(8192).refine(value => {
 });
 const service = z.object({
   base: z.union([httpsUrl.refine(value => !/[?#]/.test(value)), z.url().regex(localMediaBase)]),
-  provider: z.enum(["openai", "openai-compatible", "gemini", "wan", "runway", "xai", "vertex"]),
+  provider: z.enum([
+    "openai",
+    "openai-compatible",
+    "openrouter",
+    "gemini",
+    "wan",
+    "runway",
+    "xai",
+    "vertex",
+  ]),
   model: z.string().regex(/^[\w-][\w./:-]{0,127}$/).optional(),
 });
 export type MediaService = z.infer<typeof service>;
@@ -38,8 +47,8 @@ export function mediaService(
 ) {
   if (runtime) {
     const profiles = snapshot ?? new ProviderProfileStore().read();
-    if (profiles[kind === "image" ? "imageModel" : "videoModel"])
-      return selectedMediaService(kind, runtime, profiles);
+    const selected = selectedMediaService(kind, runtime, profiles);
+    if (selected || profiles[kind === "image" ? "imageModel" : "videoModel"]) return selected;
   }
   const prefix = "COBUN_" + kind.toUpperCase();
   const dedicated = process.env[prefix + "_BASE_URL"];
@@ -53,6 +62,10 @@ export function mediaService(
     model: process.env[prefix + "_MODEL"],
   });
   if (!result.success || provider === "vertex") return;
+  if (
+    provider === "openrouter"
+    && (result.data.base !== "https://openrouter.ai/api/v1" || !result.data.model)
+  ) return;
   const config = result.data;
   if (localMediaBase.test(config.base) && provider !== "openai-compatible") return;
   // Only third-party gateways may explicitly opt in to the legacy Videos contract.
@@ -87,6 +100,10 @@ const grokTask = z.object({
   status: z.enum(["pending", "done", "failed", "expired"]),
   video: z.object({ url: z.string().max(8192), respect_moderation: z.boolean().optional() })
     .nullish(),
+});
+const routerTask = z.object({
+  id: taskId,
+  status: z.enum(["pending", "in_progress", "completed", "failed", "cancelled", "expired"]),
 });
 const relayTask = z.object({
   id: taskId,
@@ -144,13 +161,14 @@ function task(provider: MediaService["provider"], json: unknown, pollId?: string
         reason: video?.respect_moderation === false ? "moderated" : status,
       };
     }
+    case "openrouter":
     case "openai-compatible": {
-      const { id, status } = relayTask.parse(json);
+      const { id, status } = (provider === "openrouter" ? routerTask : relayTask).parse(json);
       return {
         id,
         state: status === "completed"
           ? "completed"
-          : status === "queued" || status === "in_progress"
+          : status === "queued" || status === "in_progress" || status === "pending"
           ? "pending"
           : "failed",
         reason: status,
@@ -329,9 +347,13 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
     if (!legacy && receipt(id) !== job)
       return { ok: false, error: "Use the original job, destination and conversation." };
     const url = base
-      + (provider === "xai" || provider === "openai-compatible" ? "/videos/" : "/tasks/") + id;
-    for (let i = 0; i < 7; i++) {
-      if (i) await wait(10000, undefined, { signal });
+      + (provider === "xai" || provider === "openai-compatible" || provider === "openrouter"
+        ? "/videos/"
+        : "/tasks/")
+      + id;
+    const interval = provider === "openrouter" ? 30000 : 10000;
+    for (let i = 0; i * interval <= 60000; i++) {
+      if (i) await wait(interval, undefined, { signal });
       if (provider === "vertex") {
         const operationName = operationPrefix + id;
         const result = vertexOperation.parse(
@@ -363,8 +385,11 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
           metadata: { terminal: true },
           error: "Media task ended (" + result.reason + "). Do not resubmit.",
         };
-      if (provider === "openai-compatible")
-        return saved(await send(url + "/content", { headers, signal }, save));
+      if (provider === "openai-compatible" || provider === "openrouter") {
+        // Construct the authenticated URL locally, ignoring links in the poll response.
+        const content = provider === "openrouter" ? "/content?index=0" : "/content";
+        return saved(await send(url + content, { headers, signal }, save));
+      }
       if (!result.url) throw Error("Missing media");
       return await download(result.url);
     }

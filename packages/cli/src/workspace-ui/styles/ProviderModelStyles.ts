@@ -168,4 +168,59 @@ export const WEB_UI_PROVIDER_MODEL_STYLES = String.raw`
   #providerAuthAdvanced { --id-row:44px; }
   #providerAuthAdvanced .model-id-remove, #providerAuthAdvanced .model-id-entry button { width:40px; height:40px; }
 }
+/* Compact settings lists share the account picker palette, including on dark surfaces. */
+.settings-select-control .settings-select.select-trigger {
+  background:color-mix(in srgb,var(--surface-subtle) 52%,transparent);
+  border-color:color-mix(in srgb,var(--border) 72%,transparent);
+  border-radius:9px;
+}
+.settings-select-control.is-open .settings-select,
+.settings-select-control .settings-select:enabled:hover {
+  background:var(--surface-subtle);
+  border-color:var(--border-strong);
+}
+.settings-capabilities .settings-select-control {width:100%;flex:auto}
+.select-menu.settings-menu {
+  min-width:0; max-width:calc(100vw - 20px); gap:0; padding:4px;
+  grid-template-columns:minmax(0,1fr); grid-auto-rows:max-content;
+  overscroll-behavior:contain; animation:none;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:var(--surface-raised);
+  box-shadow:0 6px 22px rgb(0 0 0 / 10%),0 1px 3px rgb(0 0 0 / 6%);
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  :root .select-menu.settings-menu {
+    background:linear-gradient(150deg,
+      color-mix(in srgb,var(--surface-raised) 97%,transparent),
+      color-mix(in srgb,var(--surface-raised) 94%,transparent));
+    box-shadow:0 7px 22px rgb(0 0 0 / 12%),inset 0 1px rgb(255 255 255 / 12%);
+    -webkit-backdrop-filter:blur(22px) saturate(135%);
+    backdrop-filter:blur(22px) saturate(135%);
+  }
+}
+@media (prefers-reduced-transparency:reduce) {
+  :root .select-menu.settings-menu { background:var(--surface-raised); backdrop-filter:none; -webkit-backdrop-filter:none; }
+}
+.settings-menu .select-group {
+  margin:2px 3px 0; border-top:1px solid var(--border); padding-top:1px;
+}
+.settings-menu .select-heading {
+  color:var(--muted); font-size:10.5px; font-weight:550; line-height:1.25;
+  padding:3px 6px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+.settings-menu .select-option {
+  min-height:22px; padding:2px 24px 2px 9px; font-size:12px; border-radius:6px;
+}
+.settings-menu .select-group .select-option {padding-left:6px}
+.settings-menu .select-option[aria-selected="true"] {
+  background:transparent; color:var(--accent-strong); font-weight:600;
+}
+.settings-menu .select-option:enabled:is(:hover,:focus-visible) {
+  background:color-mix(in srgb,var(--accent) 11%,transparent);
+}
+.settings-menu .select-option[aria-selected="true"]::after {color:var(--accent)}
+@media (pointer:coarse) {
+  .settings-menu .select-option { min-height:40px; }
+}
 `;

@@ -43,6 +43,40 @@ describe("Shared media flow", () => {
     vi.unstubAllEnvs();
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
+  it("uses OpenRouter media contracts without forwarding credentials to returned links", async () => {
+    const base = "https://openrouter.ai/api/v1";
+    const model = "studio/mixed";
+    const { ctx, send, requests } = setup(
+      Response.json({ data: [{ b64_json: png }] }),
+      Response.json({ id: "clip", status: "pending" }),
+      Response.json({
+        id: "clip",
+        status: "completed",
+        unsigned_urls: ["https://other.invalid/file"],
+      }),
+      new Response(video),
+    );
+    const picture = new ImageGenerationTool({ provider: "openrouter", base, model }, key, send);
+    expect((await picture.execute({ path: "lake.png", prompt }, ctx)).ok).toBe(true);
+    const movie = new VideoGenerationTool(base, key, send, "openrouter", model);
+    const { job } =
+      (await movie.execute({ prompt, path, duration: 6, ratio: "9:16", resolution: "720P" }, ctx))
+        .data as { job: string };
+    expect((await movie.execute({ job, path }, ctx)).ok).toBe(true);
+    expect(requests.map(r => r.url.slice(base.length))).toEqual([
+      "/images",
+      "/videos",
+      "/videos/clip",
+      "/videos/clip/content?index=0",
+    ]);
+    expect(JSON.parse(String(requests[1].init.body))).toEqual({
+      model,
+      prompt,
+      duration: 6,
+      aspect_ratio: "9:16",
+      resolution: "720p",
+    });
+  });
   it("uses the Vertex project for image generation and excludes intermediate thoughts", async () => {
     const base =
       "https://us-central1-aiplatform.googleapis.com/v1/projects/example/locations/us-central1";

@@ -15,11 +15,12 @@ import { createDefaultToolRegistry } from "@cobun-oven/tools";
 import { Prompt } from "@cobun-oven/tui";
 import { z } from "zod";
 import fs from "fs";
+import { tmpdir } from "node:os";
 import path from "path";
 
 describe("AgentLoop Fin Heuristic Routing", () => {
   const agentLoops = createAgentLoopFixture();
-  const testDir = path.resolve(process.cwd(), "routing-test-temp");
+  let testDir: string;
 
   const dummyConfig: CoBunConfig = {
     ...DEFAULT_CONFIG,
@@ -75,9 +76,7 @@ describe("AgentLoop Fin Heuristic Routing", () => {
   };
 
   beforeEach(() => {
-    if (!fs.existsSync(testDir)) {
-      fs.mkdirSync(testDir, { recursive: true });
-    }
+    testDir = fs.mkdtempSync(path.join(tmpdir(), "cobun-routing-"));
   });
 
   afterEach(async () => {
@@ -91,6 +90,39 @@ describe("AgentLoop Fin Heuristic Routing", () => {
         retryDelay: 100,
       });
     }
+  });
+
+  it("binds generation to the routed Task override and refreshes it on the next run", async () => {
+    const registry = createDefaultToolRegistry();
+    const config = structuredClone(dummyConfig);
+    const model = "creative-chat";
+    config.providers.studio = {
+      type: "openai-compatible",
+      baseUrl: "https://studio.invalid/v1",
+      apiKey: "fixture",
+      modelCapabilities: { [model]: { kind: "chat", outputModalities: ["text", "video"] } },
+    };
+    const provider: ModelProvider = {
+      id: "studio",
+      type: "openai-compatible",
+      capabilities: capableProviderDefaults(),
+      async *chat() {
+        yield { type: "text_delta", text: "Done" };
+        yield { type: "done" };
+      },
+    };
+    const loop = agentLoops.initialize(testDir, config, provider, "Hello", dummyInteraction, {
+      disableStatusBar: true,
+      toolRegistry: registry,
+      modelOverride: model,
+    });
+    await loop.run();
+    expect(registry.get("generate_video")?.description).toContain(model);
+    loop.setModelOverride("text-only");
+    loop.prepareUserTurn("Hello again");
+    await loop.run();
+    expect(registry.get("generate_video")?.description ?? "").not.toContain(model);
+    expect(config.models.default).toBe(dummyConfig.models.default);
   });
 
   it("routes an explicit image request to the admitted Task tool before model narration", async () => {

@@ -305,7 +305,7 @@ test("keeps Chat settings and search free of task commands on desktop and mobile
       ]);
       await page.locator("#settingsModelsTab").click();
       await expect(page.locator("#searchEnabled")).toBeAttached();
-      await expect(page.locator("#settingsAgentProfileSelect")).toBeHidden();
+      await expect(page.locator("#settingsAgentProfileSelectTrigger")).toBeHidden();
       await page.locator("#settingsModelsTab").press("ArrowDown");
       await expect(page.locator("#settingsArchivedTab")).toBeFocused();
       await page.locator("#settingsAboutTab").click();
@@ -722,7 +722,7 @@ test.describe("desktop task workbench layout", () => {
       await expect(page.locator(".settings-index button:visible")).toHaveCount(5);
       await page.locator("#settingsModelsTab").click();
       await expect(page.locator("#settingsTitle")).toHaveText("Models & Search");
-      await expect(page.locator("#settingsAgentProfileSelect")).toBeHidden();
+      await expect(page.locator("#settingsAgentProfileSelectTrigger")).toBeHidden();
       await page.keyboard.press("Escape");
 
       await page.locator("#taskMode").click();
@@ -737,7 +737,7 @@ test.describe("desktop task workbench layout", () => {
       await page.locator("#inspectorButton").click();
       await expect(page.locator(".settings-index button:visible")).toHaveCount(7);
       await expect(page.locator("#settingsTitle")).toHaveText("Models & Reasoning");
-      await expect(page.locator("#settingsAgentProfileSelect")).toBeVisible();
+      await expect(page.locator("#settingsAgentProfileSelectTrigger")).toBeVisible();
       await page.locator("#settingsCapabilitiesTab").click();
       await expect(page.locator("#settingsCapabilities")).toBeVisible();
       await page.keyboard.press("Escape");

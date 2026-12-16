@@ -2865,8 +2865,8 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
     await expect(page.locator("#languageOptions")).toBeVisible();
     await page.locator("#settingsModelsTab").click();
     await expect(page.locator("#settingsModelSelect,#customModel")).toHaveCount(0);
-    await expect(page.locator("#imageModel")).toBeVisible();
-    await expect(page.locator("#videoModel")).toBeVisible();
+    await expect(page.locator("#imageModelTrigger")).toBeVisible();
+    await expect(page.locator("#videoModelTrigger")).toBeVisible();
     const add = page.locator("#providerAuthAddBtn");
     await add.focus();
     await navigateTab(page);
@@ -3479,7 +3479,7 @@ test("switches accounts with shared model names only in the composer", async ({ 
   await page.keyboard.press("Control+,");
   await page.locator("#settingsModelsTab").click();
   await expect(page.locator("#settingsModelSelect,#customModel")).toHaveCount(0);
-  await expect(page.locator("#imageModel")).toBeVisible();
+  await expect(page.locator("#imageModelTrigger")).toBeVisible();
   expect(changes).toEqual([]);
   await page.locator('#providerAuthList [data-provider-id="deepseek"][data-provider-action="edit"]')
     .click();
@@ -4145,8 +4145,9 @@ test("creates a workflow from settings and exposes it as a slash command", async
     await page.keyboard.press("Control+,");
     await page.locator("#settingsCapabilitiesTab").click();
     await page.locator("#addCapabilityButton").click();
-    await page.locator("#capabilityTemplate").selectOption("mcm");
-    await expect(page.locator("#capabilityScope")).toBeHidden();
+    await page.locator("#capabilityTemplateTrigger").click();
+    await page.locator('#capabilityTemplateMenu [data-value="mcm"]').click();
+    await expect(page.locator("#capabilityScopeTrigger")).toBeHidden();
     await expect(page.locator("#capabilityDescription")).toHaveAttribute(
       "maxlength",
       "240",
@@ -4296,7 +4297,8 @@ for (const language of ["zh", "zh-TW"] as const) {
       await page.keyboard.press("Control+,");
       await page.locator("#settingsCapabilitiesTab").click();
       await page.locator("#addCapabilityButton").click();
-      await page.locator("#capabilityTemplate").selectOption("mcm");
+      await page.locator("#capabilityTemplateTrigger").click();
+      await page.locator('#capabilityTemplateMenu [data-value="mcm"]').click();
       await page.locator("#capabilityStagesDetails summary").click();
       await expect(
         page.locator("#capabilityStagesDetails summary"),
@@ -4329,7 +4331,8 @@ for (const language of ["zh", "zh-TW"] as const) {
       });
       await page.locator("#cancelCapabilityButton").click();
       await page.locator("#addCapabilityButton").click();
-      await page.locator("#capabilityTemplate").selectOption("mcm");
+      await page.locator("#capabilityTemplateTrigger").click();
+      await page.locator('#capabilityTemplateMenu [data-value="mcm"]').click();
       await expect(page.locator("#capabilityStages")).toBeHidden();
       await page.locator("#capabilityStagesDetails summary").click();
       await expect(page.locator("#capabilityStages")).toHaveValue("");
@@ -4516,8 +4519,9 @@ test("creates a complete versioned Skill from settings", async ({
     await page.keyboard.press("Control+,");
     await page.locator("#settingsCapabilitiesTab").click();
     await page.locator("#addCapabilityButton").click();
-    await expect(page.locator("#capabilityScope")).toBeVisible();
-    await page.locator("#capabilityScope").selectOption("versioned");
+    await expect(page.locator("#capabilityScopeTrigger")).toBeVisible();
+    await page.locator("#capabilityScopeTrigger").click();
+    await page.locator('#capabilityScopeMenu [data-value="versioned"]').click();
     await page.locator("#capabilityName").fill("data-review");
     await page
       .locator("#capabilityDescription")
@@ -4531,7 +4535,7 @@ test("creates a complete versioned Skill from settings", async ({
       path: testInfo.outputPath("versioned-skill-form.png"),
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator("#capabilityScope")).toBeVisible();
+    await expect(page.locator("#capabilityScopeTrigger")).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -4595,8 +4599,8 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
     await page.keyboard.press("Control+,");
     await page.locator("#settingsModelsTab").click();
     await expect(page.locator("#customModel,#settingsModelSelect")).toHaveCount(0);
-    await expect(page.locator("#imageModel")).toBeVisible();
-    await expect(page.locator("#videoModel")).toBeVisible();
+    await expect(page.locator("#imageModelTrigger")).toBeVisible();
+    await expect(page.locator("#videoModelTrigger")).toBeVisible();
     await page.locator('[data-settings-target="settingsCapabilities"]').click();
     await expect(page.locator("#settingsCapabilities")).toBeInViewport();
     await page.locator('[data-settings-target="settingsAppearance"]').click();

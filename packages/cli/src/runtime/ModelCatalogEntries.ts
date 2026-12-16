@@ -61,7 +61,12 @@ export function normalizeModelEntries(
 
 const media = new Set(["text", "image", "audio", "video", "file", "pdf", "document", "embedding"]);
 function modalities(...values: unknown[]) {
-  return new Set([...collectStrings(...values)].filter(item => media.has(item)));
+  const names = values.flatMap(value =>
+    Array.isArray(value)
+      ? value.map(item => typeof item === "string" ? item : readRecord(item).type)
+      : [value]
+  );
+  return new Set([...collectStrings(names)].filter(item => media.has(item)));
 }
 
 /** Keep only validated capability fields, using the same vocabulary for API and OAuth. */

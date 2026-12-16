@@ -98,7 +98,7 @@ function imageRequest(
       };
     default:
       return {
-        endpoint: "/images/generations",
+        endpoint: provider === "openrouter" ? "/images" : "/images/generations",
         body: provider === "xai"
           ? { model: model ?? "grok-imagine-image-2.0", prompt, n: 1, response_format: "b64_json" }
           : {
@@ -164,7 +164,7 @@ export class ImageGenerationTool implements CoBunTool<ImageInput> {
   ) {
     const { provider } = config;
     this.inputSchema = provider === "runway" ? runwayInput : inputSchema;
-    this.description = "Generate one image with " + provider
+    this.description = "Generate one image with " + (config.model ?? provider)
       + " only on explicit request. Paid service. Send a prompt and a new root-level path ("
       + (provider === "xai" ? "lake.jpg" : "lake.png") + "). "
       + (provider === "runway" ? "Then use only the same path and job until saved. " : "")

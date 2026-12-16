@@ -11,7 +11,12 @@ import {
   type CoBunMessage,
 } from "@cobun-oven/model-providers";
 import type { ContextPackBuilder, ContextPack } from "@cobun-oven/context-engine";
-import { mediaGuidance, mediaRequest, type ToolRegistry } from "@cobun-oven/tools";
+import {
+  mediaGuidance,
+  mediaRequest,
+  refreshMediaTools,
+  type ToolRegistry,
+} from "@cobun-oven/tools";
 import {
   latestTaskInstruction,
   latestTaskRoot,
@@ -36,6 +41,7 @@ export interface AgentPromptCache {
   context: ContextPack | null;
   instructionId?: string;
   earlierEdits?: readonly string[];
+  mediaConfig?: AgentTurnContext["config"];
 }
 
 interface PromptContext extends Omit<AgentTurnContext, "interaction"> {
@@ -158,6 +164,15 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
     host.cache.instructionId = instruction?.id;
     host.reportSkillContext(pack);
   }
+  // Pin the first routed model for this run, including any immediate follow-up polls.
+  if (!host.cache.mediaConfig) {
+    host.cache.mediaConfig = {
+      ...host.config,
+      provider: { ...host.config.provider, default: host.provider.id },
+      models: { ...host.config.models, default: activeModel },
+    };
+    refreshMediaTools(host.toolRegistry, host.cache.mediaConfig);
+  }
   const toolCatalog = new AgentToolCatalog(
     host.toolRegistry,
     host.config,
@@ -203,7 +218,7 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
     ? undefined
     : instruction && instruction === host.state.history.at(-1) && instruction === root
         && !instruction.metadata?.kind && instruction.content.length === 1 && block?.type === "text"
-    ? mediaRequest(block.text, host.config)
+    ? mediaRequest(block.text, host.cache.mediaConfig)
     : mediaPoll(host.state.history);
   const directMedia =
     proposal && toolCatalog.get(proposal.name)?.inputSchema.safeParse(proposal.input).success

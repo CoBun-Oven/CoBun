@@ -24,6 +24,7 @@ type VideoInput = z.infer<typeof inputSchema>;
 const wideOrTall = z.enum(["16:9", "9:16"]).optional();
 const schemas = {
   wan: inputSchema,
+  openrouter: inputSchema,
   vertex: inputSchema.extend({
     duration: z.union([z.literal(4), z.literal(6), z.literal(8)]).optional(),
     ratio: wideOrTall,
@@ -49,6 +50,7 @@ const schemas = {
 type Provider = keyof typeof schemas;
 const labels = {
   wan: "Wan 2.7",
+  openrouter: "OpenRouter",
   vertex: "Google Cloud Veo",
   runway: "Runway Gen-4.5",
   xai: "Grok Imagine",
@@ -112,6 +114,17 @@ function videoRequest(
           promptText: prompt,
           ratio: ratio === "9:16" ? "720:1280" : "1280:720",
           duration,
+        },
+      };
+    case "openrouter":
+      return {
+        endpoint: "/videos",
+        body: {
+          model,
+          prompt,
+          duration: input.duration,
+          aspect_ratio: input.ratio,
+          resolution: input.resolution?.toLowerCase(),
         },
       };
     case "openai-compatible": {

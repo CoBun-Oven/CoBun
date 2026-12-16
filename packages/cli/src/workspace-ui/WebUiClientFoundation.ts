@@ -1150,6 +1150,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
       const select=byId(key);
       select.disabled = busy || select.options.length < 2;
     }
+    elements.settingsPanel.querySelectorAll('.native-select-proxy').forEach(syncSelectControl);
     syncSearchSettings(Boolean(state.status && state.status.tools && state.status.tools.webSearch && state.status.tools.webSearch.enabled));
     syncSkillControls(Boolean(
       state.skills

@@ -1209,6 +1209,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       elements.capabilitySkills.value = '';
       elements.capabilityArgumentHint.value = '';
       elements.capabilityScope.value = 'local';
+      syncSelectControl(elements.capabilityScope);
       setCapabilityKind('skill');
       return;
     }
@@ -1224,6 +1225,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     elements.capabilityCreator.hidden = true;
     elements.addCapabilityButton.setAttribute('aria-expanded', 'false');
     elements.capabilityCreator.reset();
+    [elements.capabilityScope,elements.capabilityTemplate].forEach(syncSelectControl);
     elements.capabilityStagesDetails.open = false;
     clearCapabilityError();
     setCapabilityKind('skill');

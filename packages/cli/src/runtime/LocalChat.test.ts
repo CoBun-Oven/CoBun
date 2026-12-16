@@ -412,12 +412,22 @@ it("routes natural Chat prompts through approval, saving, video polling and hist
       chat.respondToApproval!({ id: approval.id, approved });
       await pending;
     };
+    const activeModel = "studio-vision";
+    chat.config.providers.studio = {
+      type: "openai-compatible",
+      baseUrl: base,
+      apiKey: "trial",
+      models: [activeModel],
+      modelCapabilities: { [activeModel]: { kind: "chat", outputModalities: ["text", "image"] } },
+    };
+    chat.config.provider.default = "studio";
+    chat.config.models.default = activeModel;
     await submit(picture, false);
     expect(routes).toEqual([]);
     await submit(picture, true);
     await submit(movie, true);
     expect(payloads).toEqual([
-      { prompt: picture, model: "gpt-image-2", n: 1 },
+      { prompt: picture, model: activeModel, n: 1 },
       { model: "hearth-video", seconds: "4", size: "720x1280", prompt: movie },
     ]);
     const resumed = createLocalChatOptions(options);

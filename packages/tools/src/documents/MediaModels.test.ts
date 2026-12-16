@@ -7,6 +7,58 @@ import { mediaModelOptions } from "./MediaModels.js";
 import { mediaService } from "./MediaGeneration.js";
 import { createDefaultToolRegistry, refreshMediaTools } from "../defaultRegistry.js";
 
+it("prefers the current account only for declared outputs, retaining the other defaults", () => {
+  const config = structuredClone(DEFAULT_CONFIG);
+  const model = "studio-chat";
+  const settings = {
+    type: "openai-compatible" as const,
+    apiKeyEnv: "SAVED_KEY",
+    baseUrl: "https://saved.invalid/v1",
+    models: ["hearth-image", "hearth-video", model],
+    modelCapabilities: { [model]: { kind: "chat" as const, outputModalities: ["text", "video"] } },
+  };
+  config.providers.saved = { ...settings, apiKey: "saved-key" };
+  const snapshot = {
+    version: 1 as const,
+    profiles: [{ id: "saved", name: "Saved", config: settings, createdAt: "", updatedAt: "" }],
+    imageModel: { provider: "saved", model: "hearth-image" },
+    videoModel: { provider: "saved", model: "hearth-video" },
+  };
+  const outputs = ["text", "image"];
+  config.provider.default = "current";
+  config.models.default = model;
+  config.providers.current = {
+    ...settings,
+    apiKeyEnv: "ACTIVE_KEY",
+    apiKey: "current-key",
+    baseUrl: "https://current.invalid/v1",
+    modelCapabilities: {
+      [model]: { kind: "chat", inputModalities: ["image", "video"], outputModalities: outputs },
+    },
+  };
+  const image = () => mediaService("image", config, snapshot);
+  const video = () => mediaService("video", config, snapshot);
+  expect(image()?.config).toMatchObject({ model, base: "https://current.invalid/v1" });
+  expect(image()?.key()).toBe("current-key");
+  expect(video()?.config.model).toBe("hearth-video");
+  expect(video()?.key()).toBe("saved-key");
+  outputs.push("video");
+  expect(video()?.config.model).toBe(model);
+  outputs.splice(1);
+  expect(image()?.config.model).toBe("hearth-image");
+  expect(video()?.config.model).toBe("hearth-video");
+  config.provider.default = "saved";
+  expect(video()?.config.model).toBe(model);
+  expect(image()?.config.model).toBe("hearth-image");
+  expect(mediaModelOptions(config, snapshot).video.map(option => option.model)).toEqual([
+    "hearth-video",
+    model,
+  ]);
+  config.providers.saved.baseUrl = "https://changed.invalid/v1";
+  expect(video()).toBeUndefined();
+  expect(snapshot.videoModel.model).toBe("hearth-video");
+});
+
 it("isolates generation choices, model regions and credentials from the chat account", () => {
   const root = mkdtempSync(join(tmpdir(), "media-models-"));
   try {

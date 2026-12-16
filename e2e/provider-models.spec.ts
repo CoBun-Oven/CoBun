@@ -1,3 +1,4 @@
+import { navigateTab } from "./safari-keyboard.js";
 import { expect, test } from "@playwright/test";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
 import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
@@ -94,8 +95,20 @@ test(
         "https://us-central1-aiplatform.googleapis.com/v1/projects/test-project/locations/us-central1",
       apiKeyEnv: "FIXTURE_CLOUD_KEY",
     };
+    const studio = {
+      type: "openai-compatible" as const,
+      baseUrl: "https://studio.invalid/v1",
+      apiKeyEnv: "FIXTURE_STUDIO_KEY",
+      models: ["studio-chat", "studio-vision"],
+      modelCapabilities: {
+        "studio-chat": { kind: "chat" as const, outputModalities: ["text", "image"] },
+        "studio-vision": { kind: "chat" as const, inputModalities: ["text", "image", "video"] },
+      },
+    };
     config.providers[id] = { ...profile, apiKey: "fixture-only" };
+    config.providers.studio = { ...studio, apiKey: "fixture-only" };
     store.upsert({ id, name: "Google Cloud", config: profile });
+    store.upsert({ id: "studio", name: "Studio", config: studio });
     const handle = await startCoBunWebUi({
       cwd: process.cwd(),
       config,
@@ -105,35 +118,79 @@ test(
       updateSettings: async () => ({ ok: true }),
     });
     try {
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
       await page.goto(handle.url);
       await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
       await page.keyboard.press("Control+,");
       await page.locator("#settingsModelsTab").click();
-      const image = page.locator("#imageModel");
-      const video = page.locator("#videoModel");
+      const image = page.locator("#imageModelTrigger");
+      const video = page.locator("#videoModelTrigger");
+      const menu = page.locator("#imageModelMenu");
+      await expect(page.locator("#settingsModels select:visible")).toHaveCount(0);
       await expect(image).toBeEnabled();
       const chat = await page.locator("#modelSelect").inputValue();
       await image.focus();
-      await page.keyboard.press("Tab");
+      await navigateTab(page);
       await expect(video).toBeFocused();
-      await image.selectOption({ index: 1 });
+      await image.click();
+      await expect(menu.getByRole("group", { name: "Google Cloud · global" })).toBeVisible();
+      await expect(menu.getByRole("group", { name: "Studio" })).toHaveText(/studio-chat/);
+      await expect(menu.getByRole("option", { name: "studio-vision" })).toHaveCount(0);
+      await expect(menu.getByRole("option").first()).toBeFocused();
+      await page.keyboard.press("End");
+      await expect(menu.getByRole("option").last()).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(image).toBeFocused();
+      await image.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.getByRole("option", { name: "studio-chat" })).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.getByRole("option", { name: "gemini-3.1-flash-image", exact: true }))
+        .toBeFocused();
+      await page.keyboard.press("Enter");
       await expect.poll(() => store.read().imageModel?.model).toBe("gemini-3.1-flash-image");
-      await video.selectOption({ index: 1 });
+      await video.click();
+      await expect(page.locator("#videoModelMenu").getByRole("group", { name: "Studio" }))
+        .toHaveCount(0);
+      await page.locator("#videoModelMenu").getByRole("option", {
+        name: "veo-3.1-fast-generate-001",
+      }).click();
       await expect.poll(() => store.read().videoModel?.model).toBe("veo-3.1-fast-generate-001");
       await page.reload();
       await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
       await page.keyboard.press("Control+,");
       await page.locator("#settingsModelsTab").click();
-      await expect(image).toHaveValue(/flash-image/);
-      await expect(video).toHaveValue(/veo-3/);
+      await expect(image).toHaveText(/flash-image/);
+      await expect(video).toHaveText(/veo-3/);
       await expect(page.locator("#modelSelect")).toHaveValue(chat);
       await video.scrollIntoViewIfNeeded();
+      await image.click();
+      await expect(menu.getByRole("option", { selected: true })).toHaveText(
+        "gemini-3.1-flash-image",
+      );
+      await expect(menu).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: testInfo.outputPath("media.png"), animations: "disabled" });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.reload();
+      await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+      await page.keyboard.press("Control+,");
+      await page.locator("#settingsModelsTab").click();
+      await image.click();
+      await expect(menu).toBeVisible();
+      await page.screenshot({
+        path: testInfo.outputPath("media-dark.png"),
+        animations: "disabled",
+      });
       await page.setViewportSize({ width: 360, height: 568 });
+      await expect(menu).toBeHidden();
       await video.scrollIntoViewIfNeeded();
+      await video.click();
+      await expect(page.locator("#videoModelMenu")).toBeInViewport({ ratio: 1 });
       await expect(video).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: testInfo.outputPath("narrow.png"), animations: "disabled" });
-      await video.selectOption({ index: 0 });
+      await page.locator("#videoModelMenu").getByRole("option").first().click();
       await expect.poll(() => store.read().videoModel).toBeUndefined();
       expect(store.read().imageModel?.provider).toBe(id);
       await page.locator("#providerAuthAddBtn").click();
@@ -145,9 +202,11 @@ test(
       await expect(page.locator("#providerAuthSave")).toBeDisabled();
       await url.fill(profile.baseUrl);
       await expect(page.locator("#providerAuthSave")).toBeEnabled();
+      expect(errors).toEqual([]);
     } finally {
       await stopCoBunWebUi();
       store.delete(id);
+      store.delete("studio");
     }
   },
 );

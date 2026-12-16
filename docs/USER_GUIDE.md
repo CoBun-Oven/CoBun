@@ -287,20 +287,28 @@ The selected provider determines supported durations and resolutions. For more
 complex follow-ups, use a model with tool calling. When one Chat job is pending,
 say “check progress” or “继续查询” to retrieve it without a new submission.
 
-Configure the media service for the CoBun
-process before launch. For example, to use one xAI account for both tools, set
+CoBun checks the current model separately for image and video **output**.
+If the connected API supports that generation route, CoBun uses the current
+model and account first. Image or video input alone does not qualify.
+For other outputs, choose a fallback in **Settings → Models & Reasoning**.
+Switching chat models preserves both fallback choices. A failed request never
+triggers a second submission to a different service.
+
+With **Use environment settings** selected, configure the fallback before
+launch. For example, to use one xAI account for both tools, set
 `COBUN_MEDIA_PROVIDER=xai` and `COBUN_MEDIA_BASE_URL=https://api.x.ai/v1`.
 Supply `COBUN_MEDIA_API_KEY` through the host credential store or environment.
-Keep keys outside your workspace. CoBun does not reuse chat credentials.
+Keep keys outside your workspace. Each service uses its own credential.
 
-| Provider            | HTTPS base                                       | Image          | Video                            |
-| ------------------- | ------------------------------------------------ | -------------- | -------------------------------- |
-| `gemini`            | https://generativelanguage.googleapis.com/v1beta | PNG, JPG       | Gemini Omni                      |
-| `wan`               | Regional DashScope base ending in /api/v1        | PNG            | Wan                              |
-| `runway`            | https://api.dev.runwayml.com/v1                  | Gen-4 Image    | Gen-4.5                          |
-| `xai`               | https://api.x.ai/v1                              | JPG            | Grok Imagine                     |
-| `openai`            | https://api.openai.com/v1                        | PNG, JPG, WebP | Disabled                         |
-| `openai-compatible` | Your gateway base                                | Images API     | Requires an explicit video model |
+| Provider            | HTTPS base                                       | Image             | Video                            |
+| ------------------- | ------------------------------------------------ | ----------------- | -------------------------------- |
+| `gemini`            | https://generativelanguage.googleapis.com/v1beta | PNG, JPG          | Gemini Omni                      |
+| `wan`               | Regional DashScope base ending in /api/v1        | PNG               | Wan                              |
+| `runway`            | https://api.dev.runwayml.com/v1                  | Gen-4 Image       | Gen-4.5                          |
+| `xai`               | https://api.x.ai/v1                              | JPG               | Grok Imagine                     |
+| `openai`            | https://api.openai.com/v1                        | PNG, JPG, WebP    | Disabled                         |
+| `openrouter`        | https://openrouter.ai/api/v1                     | Explicit model ID | Explicit model ID                |
+| `openai-compatible` | Your gateway base                                | Images API        | Requires an explicit video model |
 
 - To use different services, set `COBUN_IMAGE_BASE_URL`, `COBUN_IMAGE_PROVIDER`
   and `COBUN_IMAGE_API_KEY` or the equivalent `COBUN_VIDEO_*` values. A dedicated
@@ -355,7 +363,7 @@ Use **Add API → Google Cloud** for Vertex AI. Replace `PROJECT_ID` in the URL
 and enter the credential for that project. Choose image and video models
 independently in **Settings → Generation models**. Gemini Image uses the
 global endpoint and Veo uses `us-central1`. Check project access and quotas
-before submitting. Clearing a selection restores the environment configuration.
+before submitting. Clearing a selection restores the environment fallback.
 
 API and OAuth catalogs can report token limits, input and output formats, and
 reasoning levels. Available details vary by provider. A listed format describes

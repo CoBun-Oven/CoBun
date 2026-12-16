@@ -5,6 +5,7 @@ interface SelectMenuLayoutInput {
   contentHeight: number;
   minimumWidth: number;
   preferTop: boolean;
+  bounds?: { top: number; bottom: number };
   placement?: "top" | "bottom";
 }
 
@@ -13,10 +14,13 @@ export function selectMenuLayout(input: SelectMenuLayoutInput) {
   const { trigger, viewportWidth, viewportHeight, preferTop } = input;
   const gap = 7;
   const edge = 10;
-  const above = Math.max(0, trigger.top - edge - gap);
-  const below = Math.max(0, viewportHeight - trigger.bottom - edge - gap);
+  const above = Math.max(0, trigger.top - Math.max(0, input.bounds?.top ?? 0) - edge - gap);
+  const below = Math.max(
+    0,
+    Math.min(viewportHeight, input.bounds?.bottom ?? viewportHeight) - trigger.bottom - edge - gap,
+  );
   const desiredHeight = Math.min(320, input.contentHeight);
-  const openAbove = input.placement
+  const openAbove = input.placement && !input.bounds
     ? input.placement === "top"
     : (preferTop && above >= desiredHeight)
       || (below < desiredHeight && above > below);

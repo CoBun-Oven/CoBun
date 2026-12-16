@@ -41,6 +41,18 @@ describe("select menu placement", () => {
     expect(menu.width).toBe(250);
     expect(menu.left).toBe(60);
   });
+  it("keeps settings menus inside the scrolled panel even after placement changes", () => {
+    const menu = selectMenuLayout({
+      ...input,
+      trigger: { ...input.trigger, top: 465, bottom: 495 },
+      bounds: { top: 185, bottom: 580 },
+      contentHeight: 110,
+      placement: "bottom",
+    });
+    expect(menu.placement).toBe("top");
+    expect(menu.top).toBe(348);
+    expect(menu.maxHeight).toBe(263);
+  });
   it("does not flip sides while filtering an open menu", () => {
     const menu = selectMenuLayout({
       ...input,

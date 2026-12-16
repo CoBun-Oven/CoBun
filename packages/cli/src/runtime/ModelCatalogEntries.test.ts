@@ -34,6 +34,16 @@ describe("catalog contracts", () => {
     expect(normalizeModelEntries(entries, "oauth", "secret").models).toEqual(["other", "b"]);
     expect(normalizeModelEntries(entries, "chatgpt", "secret").models).toEqual(["b"]);
   });
+  it("distinguishes typed video inputs from mixed text and image outputs", () => {
+    expect(readCatalogCapabilities({
+      input_modalities: [{ type: "video" }, "text"],
+      output_modalities: [{ type: "IMAGE" }, "text", null, { type: "other" }],
+    })).toMatchObject({
+      kind: "chat",
+      inputModalities: ["video", "text"],
+      outputModalities: ["image", "text"],
+    });
+  });
   it("uses shared live route limits without claiming unsupported options", () => {
     expect(readCatalogCapabilities({
       providers: [

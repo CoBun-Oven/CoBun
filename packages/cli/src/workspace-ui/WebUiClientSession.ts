@@ -630,6 +630,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       await loadSettingsCatalog();
     }
     elements.settingsAgentProfileSelect.value = data.agent && data.agent.profile || '';
+    syncSelectControl(elements.settingsAgentProfileSelect);
     const contextCount = Number(data.context && data.context.relevantFiles || 0);
     elements.contextChipCount.textContent = String(contextCount);
     elements.contextChipCount.hidden = contextCount === 0;
@@ -770,6 +771,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
         select.append(option);
       }
       select.value = data.agentProfile || '';
+      syncSelectControl(select);
       state.settingsProviders = data.providerProfiles || [];
       state.mediaReady = [];
       for (const kind of ['image', 'video']) {
@@ -800,13 +802,14 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
           missing.selected = true;
         }
         if (picker.selectedOptions[0]?.dataset.providerId) state.mediaReady.push(kind);
-        picker.disabled = !choices.length && !current;
+        picker.disabled = state.busy || (!choices.length && !current);
+        syncSelectControl(picker);
         picker.title = picker.selectedOptions[0]?.textContent || '';
         picker.closest('.settings-row').querySelector('.settings-row-desc').textContent = current
           ? groups.get(current.provider)?.label || stageCopy('Check your API connection', '请检查 API 连接', '請檢查 API 連線')
           : picker.disabled
           ? stageCopy('Connect a compatible API above','在上方添加支持生成的 API','在上方新增支援生成的 API')
-          : stageCopy('Applies to Chat and Task', '适用于 Chat 和 Task', '適用於 Chat 和 Task');
+          : stageCopy('Used when the chat model lacks this output', '对话模型不支持时使用', '對話模型不支援時使用');
       }
       providerAuth.render(state.settingsProviders);
       state.settingsCatalogLoaded = true;

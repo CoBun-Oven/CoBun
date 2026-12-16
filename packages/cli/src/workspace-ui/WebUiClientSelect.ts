@@ -14,16 +14,67 @@ function syncSelectedValue(
   trigger.setAttribute("aria-describedby", value.id);
 }
 
+/** Preserve provider grouping and disabled options when the catalog changes. */
+function prepareOptions(menu: HTMLElement) {
+  const groups = new Map<HTMLOptGroupElement, HTMLElement>();
+  return (option: HTMLOptionElement, button: HTMLButtonElement) => {
+    const parent = option.parentElement;
+    const description = option.getAttribute("aria-description");
+    if (description) button.setAttribute("aria-description", description);
+    button.title = option.label;
+    button.disabled = option.disabled;
+    if (!(parent instanceof HTMLOptGroupElement)) {
+      menu.append(button);
+      return;
+    }
+    button.disabled ||= parent.disabled;
+    let group = groups.get(parent);
+    if (!group) {
+      group = document.createElement("div");
+      group.className = "select-group";
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", parent.label);
+      const heading = document.createElement("div");
+      heading.className = "select-heading";
+      heading.setAttribute("aria-hidden", "true");
+      heading.textContent = parent.label;
+      group.append(heading);
+      groups.set(parent, group);
+      menu.append(group);
+    }
+    group.append(button);
+  };
+}
+
+function selectOptionKey(option: HTMLOptionElement) {
+  const parent = option.parentElement;
+  const group = parent instanceof HTMLOptGroupElement ? parent : undefined;
+  return [
+    option.value,
+    option.label,
+    option.disabled,
+    group?.label,
+    group?.disabled,
+    option.getAttribute("aria-description"),
+  ];
+}
+
+function focusMenuButton(button: HTMLButtonElement) {
+  button.focus({ preventScroll: true });
+  button.scrollIntoView({ block: "nearest" });
+}
+
 /** Custom select controls with consistent geometry and keyboard behavior. */
 export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = new Map();
   const fitSelectMenu = ${selectMenuLayout.toString()};
   let selectScrollSettleTimer = 0;
 
   const syncSelectedValue = ${syncSelectedValue.toString()};
+  const focusMenuButton = ${focusMenuButton.toString()};
 
   function positionSelectMenu(entry) {
     const rect = entry.trigger.getBoundingClientRect();
-    const layout = fitSelectMenu({ trigger: rect, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+    const layout = fitSelectMenu({ trigger: rect, bounds: entry.control.closest("#inspectorContent")?.getBoundingClientRect(), viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
       contentHeight: entry.menu.scrollHeight + 2, minimumWidth: entry.control.classList.contains('model-control') ? 250 : 164,
       preferTop: entry.control.dataset.selectPlacement === 'top', placement: entry.openPlacement });
     for (const property of ['width', 'left', 'top', 'maxHeight']) entry.menu.style[property] = layout[property] + 'px';
@@ -33,7 +84,8 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
 
   function isSelectTriggerVisible(entry) {
     const rect = entry.trigger.getBoundingClientRect();
-    return rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth;
+    const bounds = entry.control.closest('#inspectorContent')?.getBoundingClientRect();
+    return rect.bottom > (bounds?.top ?? 0) && rect.top < (bounds?.bottom ?? window.innerHeight) && rect.right > 0 && rect.left < window.innerWidth;
   }
 
   function closeSelectControl(entry, restoreFocus) {
@@ -60,7 +112,7 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     if (!options.length) return;
     const current = Math.max(0, options.indexOf(document.activeElement));
     const next = Math.min(options.length - 1, Math.max(0, current + offset));
-    options[next].focus({ preventScroll: true });
+    focusMenuButton(options[next]);
     entry.trigger.setAttribute('aria-activedescendant', options[next].id);
   }
 
@@ -74,9 +126,9 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     if (searchInput) { searchInput.value = ''; searchInput.dispatchEvent(new Event('input')); }
     positionSelectMenu(entry);
     if (focusSelected) {
-      const active = entry.menu.querySelector('[aria-selected="true"]') || entry.menu.querySelector('.select-option:not(:disabled)');
+      const active = entry.menu.querySelector('[aria-selected="true"]:not(:disabled)') || entry.menu.querySelector('.select-option:not(:disabled)');
       if (active) {
-        active.focus({ preventScroll: true });
+        focusMenuButton(active);
         entry.trigger.setAttribute('aria-activedescendant', active.id);
       }
     } else if (entry.control.classList.contains('model-control')) {
@@ -100,8 +152,9 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     if (!entry) return;
     syncSelectedValue(select, entry.trigger, entry.value);
     entry.trigger.disabled = select.disabled;
+    if (select.title) entry.trigger.title = select.title;
     if (select.disabled) closeSelectControl(entry, false);
-    const optionsKey = JSON.stringify([...select.options].map((option) => [option.value, option.textContent, option.disabled]));
+    const optionsKey = JSON.stringify([...select.options].map(${selectOptionKey.toString()}));
     if (entry.optionsKey === optionsKey) {
       entry.menu.querySelectorAll('.select-option').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.value === select.value)));
       if (!entry.menu.hidden) positionSelectMenu(entry);
@@ -131,17 +184,17 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
       entry.menu.append(searchWrap);
     }
     const optionButtons = [];
+    const appendOption = (${prepareOptions.toString()})(entry.menu);
     [...select.options].forEach((option, index) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.id = entry.menu.id + '-option-' + index;
       button.className = 'select-option';
       button.dataset.value = option.value;
-      button.disabled = option.disabled;
       button.setAttribute('role', 'option');
       button.setAttribute('aria-selected', option.value === select.value ? 'true' : 'false');
       const label = document.createElement('span');
-      label.textContent = option.textContent;
+      label.textContent = option.label;
       button.append(label);
       optionButtons.push(button);
       button.addEventListener('click', () => chooseSelectOption(entry, option.value));
@@ -156,13 +209,13 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
           event.preventDefault();
           const options = [...entry.menu.querySelectorAll('.select-option:not(:disabled):not([hidden])')];
           const target = event.key === 'Home' ? options[0] : options[options.length - 1];
-          if (target) target.focus();
+          if (target) focusMenuButton(target);
         } else if (event.key === 'Escape') {
           event.preventDefault();
           closeSelectControl(entry, true);
         }
       });
-      entry.menu.append(button);
+      appendOption(option, button);
     });
     if (searchInput) {
       const empty = document.createElement('div');
@@ -195,7 +248,7 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     if (wasOpen) {
       if (searchInput) { searchInput.value = query; searchInput.dispatchEvent(new Event('input')); }
       if (focusedSearch && searchInput) searchInput.focus({ preventScroll: true });
-      else if (focusedValue) {
+      else if (focusedValue !== null) {
         const target = [...entry.menu.querySelectorAll('.select-option:not(:disabled):not([hidden])')].find((button) => button.dataset.value === focusedValue);
         (target || searchInput || entry.trigger).focus({ preventScroll: true });
       }
@@ -224,7 +277,7 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
       if (!entry.rebuilding && !menu.contains(event.relatedTarget) && event.relatedTarget !== trigger) closeSelectControl(entry, false);
     });
     trigger.addEventListener('click', () => {
-      if (menu.hidden) openSelectControl(entry, false);
+      if (menu.hidden) openSelectControl(entry, menu.classList.contains('settings-menu'));
       else closeSelectControl(entry, false);
     });
     trigger.addEventListener('keydown', (event) => {

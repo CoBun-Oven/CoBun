@@ -5,6 +5,7 @@ import {
   validateManagedRuntimeChange,
   type CoBunConfig,
   type ProviderProfilesSnapshot,
+  type ProviderConfig,
 } from "@cobun-oven/config";
 import { redactSecrets, vertexOpenAIBase } from "@cobun-oven/shared";
 import { localMediaBase } from "./MediaTransport.js";
@@ -45,6 +46,7 @@ function route(url: string, kind: Kind): Route | undefined {
     };
   if (base === "https://api.openai.com/v1")
     return { provider: "openai", base, image: ["gpt-image-2"] };
+  if (base === "https://openrouter.ai/api/v1") return { provider: "openrouter", base };
   if (base === "https://api.x.ai/v1")
     return {
       provider: "xai",
@@ -80,6 +82,27 @@ export function mediaModelKind(id: string): Kind | undefined {
   ) return "video";
 }
 
+function supportsOutput(active: ProviderConfig, model: string, kind: Kind) {
+  const info = active.modelCapabilities?.[model];
+  const outputs = info?.outputModalities ?? active.capabilities?.outputModalities;
+  if (outputs?.length) return outputs.some(output => output.toLowerCase() === kind);
+  if (info?.kind && info.kind !== "unknown") return info.kind === kind;
+  return mediaModelKind(model) === kind;
+}
+
+function allowed(config: CoBunConfig, provider: string, model: string) {
+  return /^[\w-][\w./:-]{0,127}$/.test(model) && redactSecrets(model) === model
+    && !config.providers[provider].hiddenModels?.includes(model)
+    && !validateManagedRuntimeChange(config, { provider, model });
+}
+
+function matchesAccount(active: ProviderConfig, profile: ProviderConfig) {
+  return !!profile.baseUrl && !profile.oauth && !active.oauth && !!profile.apiKeyEnv
+    && active.baseUrl === profile.baseUrl && active.apiKeyEnv === profile.apiKeyEnv
+    && active.type === profile.type && ["openai", "openai-compatible"].includes(profile.type)
+    && (profile.apiKeyEnv !== HEARTH_CREDENTIAL_SLOT || profile.baseUrl === HEARTH_BASE_URL);
+}
+
 /** Produce only permitted pairs from saved accounts still bound to the same endpoint. */
 export function mediaModelOptions(config: CoBunConfig, snapshot: ProviderProfilesSnapshot) {
   const options: Record<Kind, { provider: string; model: string; region?: string }[]> = {
@@ -88,35 +111,19 @@ export function mediaModelOptions(config: CoBunConfig, snapshot: ProviderProfile
   };
   for (const { id: provider, config: profile } of snapshot.profiles) {
     const active = config.providers[provider];
-    if (
-      !active || !profile.baseUrl || profile.oauth || active.oauth || !profile.apiKeyEnv
-      || active.baseUrl !== profile.baseUrl || active.apiKeyEnv !== profile.apiKeyEnv
-      || active.type !== profile.type || !["openai", "openai-compatible"].includes(profile.type)
-      || (profile.apiKeyEnv === HEARTH_CREDENTIAL_SLOT && profile.baseUrl !== HEARTH_BASE_URL)
-    ) continue;
-
+    if (!active || !matchesAccount(active, profile)) continue;
     const models = configuredModelIds(active);
     for (const kind of ["image", "video"] as const) {
-      const target = route(profile.baseUrl, kind);
+      const target = route(profile.baseUrl!, kind);
       if (!target) continue;
       if (target.provider === "openai" && kind === "video") continue;
       const candidates = new Set(target[kind]);
-      if (target.provider !== "vertex") {
-        for (const model of models) {
-          const info = active.modelCapabilities?.[model];
-          const declared = info?.kind && info.kind !== "unknown"
-            ? info.kind
-            : mediaModelKind(model);
-          if (declared === kind || (!declared && info?.outputModalities?.includes(kind)))
-            candidates.add(model);
-        }
+      for (const model of models) {
+        if (target.provider === "vertex" && !/^[\w.-]+$/.test(model)) continue;
+        if (supportsOutput(active, model, kind)) candidates.add(model);
       }
       for (const model of candidates) {
-        if (
-          !/^[\w-][\w./:-]{0,127}$/.test(model) || active.hiddenModels?.includes(model)
-          || redactSecrets(model) !== model
-          || validateManagedRuntimeChange(config, { provider, model })
-        ) continue;
+        if (!allowed(config, provider, model)) continue;
         options[kind].push({
           provider,
           model,
@@ -128,19 +135,42 @@ export function mediaModelOptions(config: CoBunConfig, snapshot: ProviderProfile
   return options;
 }
 
-/** Resolve the selected account at execution time. Never fall back to a different key or provider. */
+/** Resolve each output independently, before submission. A failed submission never changes accounts. */
 export function selectedMediaService(
   kind: Kind,
   config: CoBunConfig,
   snapshot: ProviderProfilesSnapshot,
 ) {
-  const choice = kind === "image" ? snapshot.imageModel : snapshot.videoModel;
+  const providerId = config.provider.default;
+  const model = config.models.default;
+  const current = config.providers[providerId];
+  const saved = kind === "image" ? snapshot.imageModel : snapshot.videoModel;
+  let choice: { provider: string; model: string } | undefined;
   if (
-    !choice
-    || !mediaModelOptions(config, snapshot)[kind].some(item =>
-      item.provider === choice.provider && item.model === choice.model
+    current?.baseUrl && !current.oauth
+    && ["openai", "openai-compatible"].includes(current.type)
+    && supportsOutput(current, model, kind) && allowed(config, providerId, model)
+  ) {
+    const profile = snapshot.profiles.find(item => item.id === providerId);
+    const target = route(current.baseUrl, kind);
+    if (
+      target && !(target.provider === "openai" && kind === "video")
+      && (target.provider !== "vertex" || /^[\w.-]+$/.test(model))
+      && (profile
+        ? matchesAccount(current, profile.config)
+        : current.apiKeyEnv !== HEARTH_CREDENTIAL_SLOT)
+      && current.apiKey?.trim()
+    ) {
+      choice = { provider: providerId, model };
+    }
+  }
+  if (
+    !choice && saved
+    && mediaModelOptions(config, snapshot)[kind].some(item =>
+      item.provider === saved.provider && item.model === saved.model
     )
-  ) return;
+  ) choice = saved;
+  if (!choice) return;
   const active = config.providers[choice.provider];
   const endpoint = active.baseUrl!;
   const slot = active.apiKeyEnv;
