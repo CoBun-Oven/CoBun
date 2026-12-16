@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -74,6 +75,7 @@ export function withDaemonAuditFile<T>(
 class DaemonAuditFile {
   private descriptor?: number;
   private readonly checkpointPath: string;
+  private prefix = createHash("sha256");
 
   constructor(private readonly path: string) {
     this.checkpointPath = `${path}.head.json`;
@@ -96,7 +98,9 @@ class DaemonAuditFile {
   public initialize(): AuditHead {
     const state = this.readCheckpoint();
     const head = this.recover(state, true);
-    if (!state || state.pending !== undefined || state.head.revision !== head.revision) {
+    if (
+      !state || state.pending !== undefined || state.head.revision !== this.contentRevision(head)
+    ) {
       this.writeCheckpoint(head);
     }
     return head;
@@ -132,6 +136,7 @@ class DaemonAuditFile {
     )
       throw new Error("Daemon audit file changed during append.");
     this.assertUnchanged(written.revision);
+    this.prefix.update(line);
     this.writeCheckpoint({
       entries: head.entries + 1,
       lastDigest: entry.digest,
@@ -155,6 +160,7 @@ class DaemonAuditFile {
 
   private observe(state: AuditState | undefined, limit: number, verifyAll: boolean): ObservedAudit {
     const current = this.fileStatus();
+    this.prefix = createHash("sha256");
     if (!state) {
       const scan = this.scan(current.bytes, limit);
       this.assertUnchanged(current.revision);
@@ -165,13 +171,32 @@ class DaemonAuditFile {
       throw new Error("Daemon audit log is shorter than its committed checkpoint.");
     if (state.pending === undefined && current.bytes !== committed.bytes)
       throw new Error("Daemon audit log has bytes beyond its committed checkpoint.");
-    if (!verifyAll && state.pending === undefined && current.revision === committed.revision) {
-      return { head: committed, entries: [], partialBytes: 0 };
+    const head = { ...committed, revision: current.revision };
+    // Equal-length edits may share both file timestamps. Only skip JSON parsing
+    // when the actual bytes and chain tip match a previously verified prefix.
+    const hasContentRevision = committed.revision?.startsWith("sha256:");
+    if (!verifyAll && state.pending === undefined && hasContentRevision) {
+      const buffer = Buffer.allocUnsafe(Math.min(256 * 1024, committed.bytes));
+      for (let offset = 0; offset < committed.bytes;) {
+        const chunk = this.readBytes(
+          offset,
+          Math.min(buffer.length, committed.bytes - offset),
+          buffer,
+        );
+        this.prefix.update(chunk);
+        offset += chunk.length;
+      }
+      if (this.contentRevision(head) !== committed.revision)
+        throw new Error("Daemon audit prefix does not match its committed checkpoint.");
+      this.assertUnchanged(current.revision);
+      return { head, entries: [], partialBytes: 0 };
     }
     const scan = this.scan(committed.bytes, limit);
-    if (scan.tip.entries !== committed.entries || scan.tip.lastDigest !== committed.lastDigest)
+    if (
+      scan.tip.entries !== committed.entries || scan.tip.lastDigest !== committed.lastDigest
+      || (hasContentRevision && this.contentRevision(head) !== committed.revision)
+    )
       throw new Error("Daemon audit prefix does not match its committed checkpoint.");
-    const head = { ...committed, revision: current.revision };
     this.assertUnchanged(current.revision);
     if (state.pending === undefined) {
       return { head, entries: scan.entries, partialBytes: 0 };
@@ -200,6 +225,7 @@ class DaemonAuditFile {
       throw new Error("Daemon audit tail does not match its staged entry.");
     this.assertUnchanged(head.revision);
     if (tailBytes < line.length) return { head, entries, partialBytes: tailBytes };
+    this.prefix.update(line);
     return {
       head: { ...head, entries: head.entries + 1, lastDigest: staged.digest, bytes: fileBytes },
       entries: limit > 0 ? [...entries, staged].slice(-limit) : [],
@@ -209,6 +235,7 @@ class DaemonAuditFile {
 
   private scan(bytes: number, limit: number) {
     const data = this.readBytes(0, bytes);
+    this.prefix.update(data);
     let count = 0;
     let lastDigest = EMPTY_AUDIT_DIGEST;
     const recent: DaemonAuditEntry[] = [];
@@ -255,10 +282,10 @@ class DaemonAuditFile {
       throw new Error("Daemon audit file changed during inspection.");
   }
 
-  private readBytes(start: number, length: number): Buffer {
+  private readBytes(start: number, length: number, buffer?: Buffer): Buffer {
     if (length === 0) return Buffer.alloc(0);
     if (this.descriptor === undefined) throw new Error("Daemon audit log is missing.");
-    const data = Buffer.allocUnsafe(length);
+    const data = buffer?.subarray(0, length) ?? Buffer.allocUnsafe(length);
     for (let offset = 0; offset < length;) {
       const bytes = readSync(this.descriptor, data, offset, length - offset, start + offset);
       if (bytes === 0) throw new Error("Daemon audit log changed while being read.");
@@ -274,8 +301,18 @@ class DaemonAuditFile {
     return raw === undefined ? undefined : AuditStateSchema.parse(JSON.parse(raw));
   }
 
+  /** Keep filesystem revisions local to an open descriptor. Persist a content revision instead. */
+  private contentRevision(head: AuditHead): string {
+    return "sha256:"
+      + this.prefix.copy().update(`:${head.entries}:${head.lastDigest}`).digest("hex");
+  }
+
   private writeCheckpoint(head: AuditHead, pending?: string): void {
-    const state: AuditState = { schemaVersion: 1, head, pending };
+    const state: AuditState = {
+      schemaVersion: 1,
+      head: { ...head, revision: this.contentRevision(head) },
+      pending,
+    };
     replacePrivateFileAtomically(this.checkpointPath, JSON.stringify(state) + "\n");
   }
 }

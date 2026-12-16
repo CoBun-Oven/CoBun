@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { tmpdir } from "os";
@@ -191,6 +191,76 @@ describe("DaemonAuditLog", () => {
     expect(
       readFileSync(join(root, "audit/events.jsonl"), "utf8"),
     ).not.toContain("sk-abcdefghijklmnopqrstuvwxyz");
+  });
+
+  it("revalidates legacy metadata checkpoints even when the filesystem revision matches", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-audit-legacy-"));
+    try {
+      const path = join(root, "events.jsonl");
+      const checkpoint = path + ".head.json";
+      const log = new DaemonAuditLog("events.jsonl", root);
+      const input = {
+        principalId: "alice",
+        authMethod: "bearer",
+        action: "health",
+        outcome: "accepted" as const,
+      };
+      log.append(input);
+      log.append(input);
+      const original = readFileSync(path, "utf8");
+      const legacy = JSON.parse(readFileSync(checkpoint, "utf8")) as {
+        head: { revision: string };
+      };
+      // Reproduce two equal-length writes in the same Windows timestamp interval.
+      const matchMetadata = () => {
+        const stat = statSync(path, { bigint: true });
+        legacy.head.revision = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(
+          ":",
+        );
+        writeFileSync(checkpoint, JSON.stringify(legacy));
+      };
+      const changed = original.replace("health", "cancel");
+      writeFileSync(path, changed);
+      matchMetadata();
+      expect(() => log.append(input)).toThrow();
+      expect(readFileSync(path, "utf8")).toBe(changed);
+      writeFileSync(path, original);
+      matchMetadata();
+      log.append(input);
+      expect(log.verify()).toMatchObject({ valid: true, entries: 3 });
+      expect(readFileSync(checkpoint, "utf8")).toContain("sha256:");
+      writeFileSync(path, readFileSync(path, "utf8").replace("health", "cancel"));
+      expect(() => new DaemonAuditLog("events.jsonl", root).append(input)).toThrow();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("verifies all chunks of a large checkpoint before appending", () => {
+    const root = mkdtempSync(join(tmpdir(), "cobun-audit-chunks-"));
+    try {
+      const path = join(root, "events.jsonl");
+      const log = new DaemonAuditLog(path, root);
+      const input = {
+        principalId: "alice",
+        authMethod: "bearer",
+        action: "health",
+        outcome: "accepted" as const,
+        metadata: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [
+          "item" + i,
+          "ab ".repeat(600),
+        ])),
+      };
+      for (let index = 0; index < 5; index++) log.append(input);
+      expect(statSync(path).size).toBeGreaterThan(256 * 1024);
+      expect(log.verify()).toMatchObject({ valid: true, entries: 5 });
+      const lines = readFileSync(path, "utf8").split("\n");
+      lines[1] = lines[1]!.replace("health", "cancel");
+      writeFileSync(path, lines.join("\n"));
+      expect(() => log.append(input)).toThrow(/checkpoint/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("rejects tampering before accepting more entries", () => {
