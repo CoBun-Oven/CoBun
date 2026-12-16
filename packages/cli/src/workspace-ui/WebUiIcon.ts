@@ -1,6 +1,10 @@
 export type UiIcon =
   | "add"
   | "compose"
+  | "run"
+  | "diffFile"
+  | "layers"
+  | "package"
   | "tasks"
   | "diagnostics"
   | "settings"
@@ -44,6 +48,12 @@ export function renderUiIcon(name: UiIcon): string {
     add: '<path d="M12 5.5v13M5.5 12h13" />',
     compose:
       '<path d="M12 5H7.25A2.25 2.25 0 0 0 5 7.25v9.5A2.25 2.25 0 0 0 7.25 19h9.5A2.25 2.25 0 0 0 19 16.75V12" stroke-opacity="0.72" /><path d="M17.85 4.45a1.55 1.55 0 0 1 2.2 2.2l-7.9 7.9-3.05.75.75-3.05 8-7.8Z" />',
+    run:
+      '<circle cx="12" cy="12" r="9.25"/><path d="M10 8.5 15.6 12 10 15.5Z" fill="currentColor" stroke-width="1.2"/>',
+    diffFile:
+      '<path d="M6.5 2.5h8l5 5v12a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2Z"/><path d="M9 10h6m-3-3v6m-3 3.5h6"/>',
+    layers: '<path d="m2.5 7 9.5-5 9.5 5-9.5 5ZM2.5 12l9.5 5 9.5-5M2.5 17l9.5 5 9.5-5"/>',
+    package: '<path d="m12 2 9 5v10l-9 5-9-5V7Zm-9 5 9 5 9-5m-9 5v10M7.5 4.5l9 5"/>',
     tasks:
       '<rect x="4.75" y="4.5" width="14.5" height="15" rx="2.3" /><path d="m8 9.25 1.4 1.4L12 8.05" /><path d="M13.8 9.5h2.4M8.2 13.75h8M8.2 16.75h5" stroke-opacity="0.52" />',
     diagnostics:

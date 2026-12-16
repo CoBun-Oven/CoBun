@@ -275,6 +275,57 @@ for (const width of [1280, 390]) {
   });
 }
 
+test("model picker keeps its pose under the pointer and toolbar clicks move only the glyph", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(handle.url);
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  await page.locator("#modelSelectTrigger").click();
+  const tile = page.locator("#mp-cards .tile").first();
+  await expect(tile).toBeVisible();
+  const pose = () => tile.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations().map(a => a.finished));
+    return getComputedStyle(el).transform;
+  });
+  const rest = await pose();
+  const box = await tile.boundingBox();
+  if (!box) throw new Error("Missing card bounds");
+  const light = () => tile.evaluate(el => getComputedStyle(el).getPropertyValue("--light-x"));
+  await page.mouse.move(box.x + 20, box.y + 18);
+  expect(await pose()).toBe(rest);
+  expect(parseFloat(await light())).toBeLessThan(25);
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height - 18, { steps: 6 });
+  expect(await pose()).toBe(rest);
+  expect(parseFloat(await light())).toBeGreaterThan(75);
+  await page.mouse.move(3, 3);
+  expect(await light()).toBe("");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#modelPicker")).toBeHidden();
+  if (!await page.locator("#workbench").isVisible()) await page.locator("#tasksButton").click();
+  const tab = page.locator("#changesTab");
+  await expect(tab).toBeVisible();
+  const clickTwice = () => tab.evaluate(el => {
+    const button = el as HTMLButtonElement;
+    const glyph = button.querySelector("svg")!;
+    const before = button.getBoundingClientRect();
+    button.click();
+    button.click();
+    const after = button.getBoundingClientRect();
+    return {
+      count: glyph.getAnimations().filter(a => a.id === "icon-release").length,
+      stable: before.x === after.x && before.y === after.y && before.width === after.width
+        && before.height === after.height,
+    };
+  });
+  expect(await clickTwice()).toEqual({ count: 1, stable: true });
+  await tab.evaluate(el =>
+    Promise.allSettled(el.querySelector("svg")!.getAnimations().map(a => a.finished)).then(() =>
+      undefined
+    )
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await clickTwice()).toEqual({ count: 0, stable: true });
+});
+
 test.describe("native browser chat", () => {
   test.use({ userAgent: "Mozilla/5.0 CoBunBrowserWorkspace/1" });
 

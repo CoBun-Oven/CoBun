@@ -25,9 +25,9 @@ final class DeskRail: NSObject {
     }
 
     nonisolated private static let symbols = [
-        "files": "folder", "run": "play.circle", "changes": "plusminus",
+        "files": "folder", "run": "play.circle", "changes": "doc",
         "terminal": "terminal", "context": "square.stack.3d.up", "artifacts": "shippingbox",
-        "browser": "globe"
+        "browser": "safari"
     ]
     nonisolated private static let width: CGFloat = 46
     nonisolated private static let stride: CGFloat = 38
@@ -319,6 +319,7 @@ final class DeskRail: NSObject {
     @objc private func select(_ sender: NSButton) {
         guard external, host?.isKeyWindow == true, let id = sender.identifier?.rawValue,
               let state, state.tabs.contains(where: { $0.id == id }) else { return }
+        (sender as? ModuleButton)?.feedback(press: false)
         sender.state = state.open != false && state.active == id ? .on : .off
         cancelClick()
         onChange?(.select(id))
@@ -389,7 +390,90 @@ final class DeskRail: NSObject {
     }
 
     /// Draw badges inside the button so they never intercept module selection.
+    // File outline and both edit marks remain legible at the rail's 16 pt optical size.
+    private static let diffIcon: NSImage = {
+        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
+            NSColor.black.setStroke()
+            let path = NSBezierPath()
+            path.lineWidth = 1.35
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            path.move(to: NSPoint(x: 4, y: 1))
+            path.line(to: NSPoint(x: 10, y: 1))
+            path.line(to: NSPoint(x: 13.5, y: 4.5))
+            path.line(to: NSPoint(x: 13.5, y: 13.5))
+            path.curve(to: NSPoint(x: 12, y: 15), controlPoint1: NSPoint(x: 13.5, y: 14.4),
+                       controlPoint2: NSPoint(x: 12.9, y: 15))
+            path.line(to: NSPoint(x: 4, y: 15))
+            path.curve(to: NSPoint(x: 2.5, y: 13.5), controlPoint1: NSPoint(x: 3.1, y: 15),
+                       controlPoint2: NSPoint(x: 2.5, y: 14.4))
+            path.line(to: NSPoint(x: 2.5, y: 2.5))
+            path.curve(to: NSPoint(x: 4, y: 1), controlPoint1: NSPoint(x: 2.5, y: 1.6),
+                       controlPoint2: NSPoint(x: 3.1, y: 1))
+            path.close()
+            path.move(to: NSPoint(x: 5.5, y: 6.5))
+            path.line(to: NSPoint(x: 10.5, y: 6.5))
+            path.move(to: NSPoint(x: 8, y: 4))
+            path.line(to: NSPoint(x: 8, y: 9))
+            path.move(to: NSPoint(x: 5.5, y: 11.5))
+            path.line(to: NSPoint(x: 10.5, y: 11.5))
+            path.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+
+    private final class Glyph: NSImageView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
     private final class ModuleButton: NSButton {
+        // Only the glyph moves. Keep the badge, hit target and detached disc fixed.
+        private let glyph = Glyph(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
+
+        func installGlyph() {
+            glyph.wantsLayer = true
+            glyph.imageScaling = .scaleNone
+            glyph.setAccessibilityElement(false)
+            glyph.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+            addSubview(glyph)
+        }
+
+        override func layout() {
+            super.layout()
+            glyph.setFrameOrigin(NSPoint(x: bounds.midX - 12, y: bounds.midY - 12))
+        }
+
+        func feedback(press: Bool) {
+            guard let layer = glyph.layer else { return }
+            let key = "railPress"
+            let from = layer.presentation()?.transform.m11 ?? 1
+            layer.removeAnimation(forKey: key)
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            // AppKit can pin a backing layer to a corner. Scale around the optical center.
+            func centered(_ scale: CGFloat) -> NSValue {
+                var transform = CATransform3DMakeScale(scale, scale, 1)
+                transform.m41 = (0.5 - layer.anchorPoint.x) * layer.bounds.width * (1 - scale)
+                transform.m42 = (0.5 - layer.anchorPoint.y) * layer.bounds.height * (1 - scale)
+                return NSValue(caTransform3D: transform)
+            }
+            let animation = CAKeyframeAnimation(keyPath: "transform")
+            if press {
+                animation.values = [from, 0.81].map(centered)
+                animation.duration = 0.075
+                animation.fillMode = .forwards
+                animation.isRemovedOnCompletion = false
+            } else {
+                // Even a down/up within a single display frame has a visible release.
+                animation.values = [min(from, 0.83), 1.115, 1].map(centered)
+                animation.keyTimes = [0, 0.48, 1]
+                animation.duration = 0.245
+            }
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(animation, forKey: key)
+        }
+
         override var mouseDownCanMoveWindow: Bool { false }
 
         private var start: NSPoint?
@@ -403,6 +487,7 @@ final class DeskRail: NSObject {
             start = window?.convertPoint(toScreen: event.locationInWindow)
             moved = false
             updateSymbol()
+            feedback(press: true)
         }
 
         override func mouseDragged(with event: NSEvent) {
@@ -411,12 +496,18 @@ final class DeskRail: NSObject {
             let dx = point.x - start.x, dy = start.y - point.y
             if moved && controller.dragging != id { return }
             guard moved || hypot(dx, dy) >= 5 else { return }
+            if !moved { glyph.layer?.removeAnimation(forKey: "railPress") }
             moved = true
             controller.drag(id, dx: dx, dy: dy, done: false)
         }
 
         override func mouseUp(with event: NSEvent) {
-            defer { start = nil; moved = false; updateSymbol() }
+            defer {
+                if start != nil && !moved { feedback(press: false) }
+                start = nil
+                moved = false
+                updateSymbol()
+            }
             guard let start, let point = window?.convertPoint(toScreen: event.locationInWindow),
                   let controller = target as? DeskRail, let id = identifier?.rawValue else { return }
             if moved { controller.drag(id, dx: point.x - start.x, dy: start.y - point.y, done: true) }
@@ -460,16 +551,17 @@ final class DeskRail: NSObject {
             } else {
                 tint = state == .on ? DeskRail.accent : DeskRail.idle
             }
-            if pressed { layer?.removeAnimation(forKey: "symbolTint") }
+            if pressed { glyph.layer?.removeAnimation(forKey: "symbolTint") }
             if animated && !reduceMotion && contentTintColor != tint {
                 let fade = CATransition()
                 fade.type = .fade
                 fade.duration = 0.12
-                layer?.add(fade, forKey: "symbolTint")
+                glyph.layer?.add(fade, forKey: "symbolTint")
             }
             contentTintColor = tint
-            symbolConfiguration = .init(pointSize: pressed && !reduceMotion ? 13 : 14,
-                                        weight: state == .on ? .semibold : .medium)
+            glyph.image = image
+            glyph.contentTintColor = tint
+            glyph.symbolConfiguration = .init(pointSize: 14, weight: state == .on ? .semibold : .medium)
             needsDisplay = true
         }
 
@@ -490,6 +582,7 @@ final class DeskRail: NSObject {
         }
 
         func clearInteraction() {
+            glyph.layer?.removeAnimation(forKey: "railPress")
             start = nil
             moved = false
             hovering = false
@@ -502,19 +595,19 @@ final class DeskRail: NSObject {
         override func draw(_ dirtyRect: NSRect) {
             // A detached module paints its own disc, so the two can never reorder independently.
             if separate { DeskRail.drawCapsule(bounds) }
-            super.draw(dirtyRect)
+            // The image view draws the symbol independently of the button cell.
             guard let marker else { return }
             let icon = NSRect(x: bounds.midX - 18, y: bounds.midY - 18, width: 36, height: 36)
             let dot = marker == "•"
             let width = dot ? 6 : CGFloat(marker.count * 6 + 5)
-            let height: CGFloat = dot ? 6 : 11
-            let rect = NSRect(x: icon.maxX - width, y: isFlipped ? icon.minY : icon.maxY - height,
+            let height: CGFloat = dot ? 6 : 10
+            let rect = NSRect(x: icon.maxX - width + 1, y: isFlipped ? icon.minY - 1 : icon.maxY - height + 1,
                               width: width, height: height)
             (dot ? NSColor.systemOrange : NSColor(srgbRed: 0.15, green: 0.42, blue: 0.37, alpha: 1)).setFill()
             NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
             guard !dot else { return }
             let text = NSAttributedString(string: marker, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold),
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .semibold),
                 .foregroundColor: NSColor.white
             ])
             text.draw(at: NSPoint(x: rect.midX - text.size().width / 2, y: rect.midY - text.size().height / 2))
@@ -668,13 +761,15 @@ final class DeskRail: NSObject {
                     button.wantsLayer = true
                     button.identifier = NSUserInterfaceItemIdentifier(tab.id)
                     button.title = ""
-                    button.imagePosition = .imageOnly
+                    button.imagePosition = .noImage
+                    button.installGlyph()
                     button.isBordered = false
                     button.setButtonType(.pushOnPushOff)
                     button.target = target
                     button.action = #selector(DeskRail.select(_:))
                 }
-                button.image = NSImage(systemSymbolName: DeskRail.symbols[tab.id]!, accessibilityDescription: tab.label)
+                button.image = tab.id == "changes" ? DeskRail.diffIcon :
+                    NSImage(systemSymbolName: DeskRail.symbols[tab.id]!, accessibilityDescription: tab.label)
                 button.carried = only == tab.id
                 button.state = state.open != false && tab.id == state.active ? .on : .off
                 button.updateSymbol()

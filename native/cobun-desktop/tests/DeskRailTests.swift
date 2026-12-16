@@ -30,10 +30,27 @@ struct DeskRailTests {
         button.mouseEntered(with: down)
         let hover = tint()
         precondition(hover.greenComponent > hover.redComponent && fill() == base)
+        let glyph = button.subviews.compactMap { $0 as? NSImageView }.first!
+        precondition(glyph.image != nil && glyph.hitTest(.zero) == nil)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         button.mouseDown(with: down)
+        precondition((glyph.layer?.animation(forKey: "railPress") != nil) == !reduced)
         precondition(tint().greenComponent < hover.greenComponent && button.frame == frame)
         button.mouseUp(with: event(.leftMouseUp))
-        precondition(tint() == hover)
+        precondition(tint() == hover && button.frame == frame)
+        if !reduced {
+            let layer = glyph.layer!
+            let release = layer.animation(forKey: "railPress") as! CAKeyframeAnimation
+            let frames = release.values as! [NSValue]
+            precondition(frames.first!.caTransform3DValue.m11 < 1 && frames[1].caTransform3DValue.m11 > 1)
+            precondition(CATransform3DIsIdentity(frames.last!.caTransform3DValue))
+            for frame in frames {
+                let t = frame.caTransform3DValue
+                let x = (0.5 - layer.anchorPoint.x) * layer.bounds.width
+                let y = (0.5 - layer.anchorPoint.y) * layer.bounds.height
+                precondition(abs(t.m11 * x + t.m41 - x) < 0.001 && abs(t.m22 * y + t.m42 - y) < 0.001)
+            }
+        }
         button.mouseExited(with: down)
         precondition(tint() == idle && fill() == base)
         select(true)

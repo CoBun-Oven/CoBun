@@ -215,7 +215,18 @@ test(
       const desktop = await centers();
       expect((desktop[0][1] + desktop[1][1]) / 2).toBeCloseTo(355, 0);
       expect(desktop[1][1] - desktop[0][1]).toBe(58);
+      await imageButton.evaluate(button => {
+        button.addEventListener("click", () => {
+          const glyph = button.querySelector("svg")!;
+          const animated = glyph.getAnimations().some(animation => animation.id === "icon-release");
+          button.setAttribute("data-test-release", String(animated));
+        }, { once: true });
+      });
       await imageButton.click();
+      const reduced = await page.evaluate(() =>
+        matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+      await expect(imageButton).toHaveAttribute("data-test-release", String(!reduced));
       expect(await centers()).toEqual(desktop);
       await expect(imageButton).toHaveAttribute("aria-pressed", "true");
       await picker.locator("#mp-brands .brand").filter({ hasText: "Studio" }).click();

@@ -422,11 +422,17 @@ function bindPicker(
     tile.append(meta, model);
     tile.insertAdjacentHTML("afterbegin", tick);
     tile.onclick = () => mode ? selectMedia(mode, tile) : void finish(tile);
+    // Keep the hit area and title still. Move the reflected light and print inside the card.
     tile.onpointermove = e => {
       if (reduce.matches || e.pointerType === "touch") return;
-      const r = tile.getBoundingClientRect();
-      tile.style.setProperty("--mx", ((e.clientX - r.left) / r.width - .5) * 5 + "px");
-      tile.style.setProperty("--my", ((e.clientY - r.top) / r.height - .5) * 4 + "px");
+      const x = Math.max(0, Math.min(1, e.offsetX / tile.offsetWidth));
+      const y = Math.max(0, Math.min(1, e.offsetY / tile.offsetHeight));
+      tile.style.setProperty("--light-x", (x * 100).toFixed(1) + "%");
+      tile.style.setProperty("--light-y", (y * 100).toFixed(1) + "%");
+    };
+    tile.onpointerleave = tile.onpointercancel = () => {
+      tile.style.removeProperty("--light-x");
+      tile.style.removeProperty("--light-y");
     };
     return tile;
   }

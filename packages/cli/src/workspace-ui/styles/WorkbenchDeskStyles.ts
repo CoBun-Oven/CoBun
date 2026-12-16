@@ -5,7 +5,11 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench .workbench-header{padding:0 12px;gap:4px}
 #workbench .workbench-tabs{flex:1;gap:2px;overflow:visible;padding:0;background:none;border:0;box-shadow:none}
 #workbench .workbench-tabs .inspector-tab{box-sizing:border-box;position:relative;flex:0 1 32px;min-width:24px;justify-content:center;padding:0;height:30px;border:0;border-radius:9px;box-shadow:none;color:var(--sidebar-muted);background:none}
-#workbench .workbench-tabs .ui-icon{width:16px;height:16px}
+#workbench .workbench-tabs .ui-icon{width:18px;height:18px;stroke-width:1.8;flex:none}
+#workbench .workbench-tabs :is(#filesTab,#terminalTab,#browserTab) .ui-icon{width:20px;height:20px}
+@media(prefers-reduced-motion:no-preference){
+ #workbench .workbench-tabs .inspector-tab:active .ui-icon{scale:.82}
+}
 #workbench .workbench-tabs button:hover{background:var(--surface-hover)}
 #workbench .workbench-tabs .is-active{background:var(--sidebar-active);color:var(--ink-strong);box-shadow:0 1px 3px var(--border)}
 #workbench .workbench-tabs button:hover::before{position:absolute;content:attr(data-hint);animation:desk-hint .15s .42s backwards;z-index:8;inset:auto auto -31px 0;font-size:11px;background:var(--ink-strong);color:var(--canvas);padding:4px 8px;white-space:nowrap;border-radius:6px;pointer-events:none}

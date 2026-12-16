@@ -15,6 +15,21 @@ export interface DesktopPolishDeps {
  * native macOS menu command dispatch.
  */
 export function createDesktopPolishController(deps: DesktopPolishDeps) {
+  // A quick click may start and end in one frame. Animate only the glyph on release.
+  window.addEventListener("click", event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest(
+      "#mp-media button, #mp-lens, #mp-clear, .workbench-tabs .inspector-tab, .composer-chip",
+    );
+    const glyph = button?.querySelector("svg");
+    if (!glyph || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const anim of glyph.getAnimations()) if (anim.id === "icon-release") anim.cancel();
+    glyph.animate([{ scale: .82 }, { scale: 1.11, offset: .48 }, { scale: 1 }], {
+      id: "icon-release",
+      duration: 245,
+      easing: "ease-out",
+    });
+  }, true);
   const DEFAULT_SIDEBAR_WIDTH = 228;
   const MIN_SIDEBAR_WIDTH = 196;
   const MAX_SIDEBAR_WIDTH = 320;

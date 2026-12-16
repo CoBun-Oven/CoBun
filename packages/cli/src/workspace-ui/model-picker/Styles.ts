@@ -36,11 +36,11 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  display:grid;gap:20px;z-index:6;justify-items:center;
 }
 #modelPicker #mp-media button {display:grid;place-items:center;position:relative;width:38px;height:38px;border-radius:50%;color:var(--ink);-webkit-backdrop-filter:var(--frost);backdrop-filter:var(--frost)}
-#modelPicker #mp-media button svg {width:17px;height:17px}
+#modelPicker #mp-media button svg {width:18px;height:18px}
 @media(prefers-reduced-motion:no-preference) {
  #modelPicker #mp-media button {transition:color .16s,background-color .2s}
- #modelPicker #mp-media button:active svg {scale:.88}
- #modelPicker #mp-media button svg {transition:scale .16s var(--ease)}
+ #modelPicker #mp-media button:active svg {scale:.82}
+ #modelPicker #mp-media button svg {transition:scale .08s var(--ease)}
  #modelPicker .tile .tick {transition:opacity .14s,scale .22s cubic-bezier(.23,1.48,.48,1)}
  #modelPicker .tile .tick path {stroke-dasharray:22;transition:stroke-dashoffset .19s var(--ease) .03s}
 }
@@ -95,7 +95,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  opacity:.22;transition:background-position .56s var(--ease)
 }
 @media(hover:hover){
- #modelPicker :is(.brand,.tile):hover::after{background-position:-20% 0}
+ #modelPicker .brand:hover::after{background-position:-20% 0}
 }
 #mp-brands {display:grid;gap:11px;align-content:safe center;grid-template-columns:minmax(0,1fr);margin-bottom:17px}
 @property --wash {syntax:"<percentage>";inherits:false;initial-value:0%}
@@ -144,8 +144,12 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker #mp-finder:focus-within {box-shadow:var(--glint),var(--lift),0 4px 16px -7px #9c7b5638}
 #modelPicker #mp-lens {width:var(--ball);height:var(--ball);display:grid;place-items:center;border-radius:50%;flex:none}
 #modelPicker #mp-lens:focus-visible {outline-offset:-3px}
-#modelPicker #mp-lens svg {height:18px;width:18px;transition:transform 180ms ease}
-#modelPicker #mp-lens:hover svg {transform:scale(1.12)}
+#modelPicker #mp-lens svg {height:18px;width:18px}
+@media(prefers-reduced-motion:no-preference){
+ #modelPicker #mp-lens svg {transition:transform 180ms ease}
+ #modelPicker #mp-lens:hover svg {transform:scale(1.08)}
+ #modelPicker :is(#mp-lens,#mp-clear):active svg {scale:.82}
+}
 #mp-query {display:flex;align-items:center;min-width:0;flex:1;overflow:hidden}
 #modelPicker #mp-filter {cursor:text;box-shadow:none!important;outline:none!important;height:var(--ball);font-size:13px;flex:1;min-width:0;margin-left:16px}
 #mp-filter::placeholder {color:var(--muted);opacity:.84}
@@ -184,6 +188,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #mp-cards .tile[data-pose="5"]{--tilt:1.45deg;--dx:2px}
 #mp-cards .tile[data-pose="0"]{--tilt:-1.15deg;--dx:-1px}
 #modelPicker .tile[aria-current=true] {--tint:18%;box-shadow:var(--glint),var(--lift),0 6px 18px -14px var(--dye)}
+#modelPicker .tile > * {pointer-events:none}
 #modelPicker .tile small {
  display:flex;gap:7px;align-items:center;font-size:11.5px;font-weight:520;letter-spacing:.08px;color:var(--muted);
  max-width:90%;white-space:nowrap;overflow:hidden
@@ -210,8 +215,18 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker .tile.long::before {opacity:.38}
 #modelPicker .tile.flight {position:fixed;z-index:22;pointer-events:none;transition:none}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
- #modelPicker #mp-cards .tile:hover {z-index:2;transform:translate(calc(var(--dx) + var(--mx,0px)),calc(-2px + var(--my,0px))) scale(1.014);box-shadow:var(--glint),0 3px 7px #311b0f08,0 17px 28px -11px #43261024}
- #modelPicker .tile:hover::before {transform:translate(var(--mx,0px),var(--my,0px)) scale(1.025)}
+ #modelPicker #mp-cards .tile {transition:scale .21s var(--ease),box-shadow .21s var(--ease)}
+ #modelPicker #mp-cards .tile:hover {z-index:2;scale:1.022;box-shadow:var(--glint),0 4px 8px -3px #311b0f13,0 16px 28px -12px #4326102e}
+ #modelPicker #mp-cards .tile:active {scale:1;transition-duration:70ms}
+ #modelPicker :where(#mp-cards) .tile::after {
+  background:radial-gradient(ellipse 55% 92% at var(--light-x,50%) var(--light-y,50%),color-mix(in srgb,var(--dye) 11%,transparent),transparent);
+  opacity:0;transition:opacity .18s var(--ease)
+ }
+ #modelPicker :where(#mp-cards) .tile:hover::after {opacity:1}
+ #modelPicker .tile:hover::before {
+  transform:translate(calc((var(--light-x,50%) - 50%)*.032),calc((var(--light-y,50%) - 50%)*.05)) scale(1.04);
+  transition-duration:.105s
+ }
 }
 #mp-empty {grid-column:1/-1;text-align:center;color:var(--muted);border-radius:18px;padding:22px;font-size:13px}
 #modelPicker #mp-reset {display:block;margin:10px auto 0;color:var(--accent);font-size:12px}

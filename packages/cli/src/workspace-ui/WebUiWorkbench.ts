@@ -26,7 +26,7 @@ export function renderWorkbench(
             ${
               tab(
                 "run",
-                "tasks",
+                "run",
                 t("Run", "运行", "執行"),
                 '<span class="workbench-tab-dot" id="runTabDot" aria-hidden="true"></span>',
               )
@@ -34,14 +34,14 @@ export function renderWorkbench(
             ${
               tab(
                 "changes",
-                "changes",
+                "diffFile",
                 t("Changes", "改动", "變動"),
                 '<span class="workbench-tab-count" id="changesTabCount">0</span><span class="workbench-tab-dot" id="verificationTabDot" aria-hidden="true"></span>',
               )
             }
             ${tab("terminal", "commands", t("Terminal", "终端", "終端機"))}
-            ${tab("context", "context", copy.context)}
-            ${tab("artifacts", "archive", t("Outputs", "产物", "產物"))}
+            ${tab("context", "layers", copy.context)}
+            ${tab("artifacts", "package", t("Outputs", "产物", "產物"))}
             ${tab("browser", "compass", t("Browser", "浏览器", "瀏覽器"))}
           </div>
           <button type="button" class="icon-button workbench-focus-button" id="browserPreviewFocus" aria-pressed="false" data-focus-label="${
