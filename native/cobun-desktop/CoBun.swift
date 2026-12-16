@@ -57,6 +57,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private let rootView = NSView(frame: .zero)
     private let web = WKWebView()
     private let sidebarDrag = SidebarDragOverlay()
+    private let deskRail = DeskRail()
     private let terminal = DesktopTerminal()
     private let dragOverlay = DesktopTitlebarDragView(frame: .zero)
     private var service: Process?
@@ -138,6 +139,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopSidebarDrag")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopNotify")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopMode")
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDeskRail")
         web.navigationDelegate = self
         web.uiDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
@@ -160,6 +162,16 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         dragOverlay.autoresizingMask = [.width, .minYMargin]
         rootView.addSubview(dragOverlay, positioned: .above, relativeTo: nil)
         window.contentView = rootView
+        deskRail.onChange = { [weak self] external, selection in
+            guard let self, !shuttingDown, isWorkspaceURL(web.url), web.url?.port == workspacePort else { return }
+            var detail: [String: Any] = ["external": external]
+            if let selection { detail["select"] = selection }
+            web.callAsyncJavaScript(
+                "window.dispatchEvent(new CustomEvent('cobun:rail', { detail }));",
+                arguments: ["detail": detail], in: nil, in: .page, completionHandler: nil
+            )
+        }
+        deskRail.observe(window)
         if !window.setFrameAutosaveName("CoBunDesktopMainWindow") {
             window.center()
         }
@@ -305,6 +317,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 
     @MainActor private func start() async {
         clearWorkspaceRecovery()
+        deskRail.reset()
         allowedWorkspacePorts.removeAll()
         workspacePort = nil
         workspaceReady = false
@@ -497,6 +510,14 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             browserHost.handle(body, replyHandler: replyHandler)
             return
         }
+        if message.name == "cobunDeskRail" {
+            guard !shuttingDown, message.frameInfo.request.url?.port == workspacePort, web.url?.port == workspacePort else {
+                replyHandler(nil, "Workspace changed.")
+                return
+            }
+            replyHandler(["external": deskRail.update(body)], nil)
+            return
+        }
         if message.name == "cobunDesktopSidebarDrag" {
             if window.isKeyWindow && NSEvent.pressedMouseButtons & 1 != 0 {
                 sidebarDrag.update(body, in: web)
@@ -653,11 +674,11 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
 
     func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
-        if view === web { sidebarDrag.hide(); terminal.stop() }
+        if view === web { sidebarDrag.hide(); deskRail.reset(); terminal.stop() }
     }
 
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
-        if view === web { sidebarDrag.hide(); terminal.stop(); recoverWorkspace() }
+        if view === web { sidebarDrag.hide(); deskRail.reset(); terminal.stop(); recoverWorkspace() }
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -845,6 +866,8 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         terminal.stop()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopTerminal", contentWorld: .page)
         browserHost.stop()
+        deskRail.stop()
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDeskRail", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopUpdate", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopBrowser", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopWindowDrag", contentWorld: .page)
