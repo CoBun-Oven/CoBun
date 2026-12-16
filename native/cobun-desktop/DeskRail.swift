@@ -262,7 +262,7 @@ final class DeskRail: NSObject {
         }
         guard dragging == id else { return }
         let previous = preview ?? stack
-        let next = stack.moving(id, dx: dx, dy: dy, wasSeparate: previous.separate.contains(id))
+        let next = stack.moving(id, dx: dx, dy: dy, wasSeparate: !previous.main.contains(id))
         if done {
             clearDrag()
             if next != stack {
@@ -271,14 +271,13 @@ final class DeskRail: NSObject {
             } else { panel.arrange(stack, animated: true) }
             return
         }
-        // Vertical sorting follows the pointer. Pulling away snaps straight to the new group.
-        let tracking = next.separate.contains(id) == stack.separate.contains(id)
-        if preview != next {
-            preview = next
-            panel.arrange(next, lifted: id, animated: true, tracking: tracking)
-        }
-        if tracking {
-            panel.follow(id, y: stack.center(id) + dy, stack: next)
+        // Only the drop destination snaps to the column. Keep the grab offset even across groups.
+        panel.follow(id, center: NSPoint(x: panel.frame.midX + dx, y: panel.frame.maxY - stack.center(id) - dy))
+        var visible = next
+        if abs(dx) > DeskRail.width / 2 { visible.separate.removeAll { $0 == id } }
+        if preview != visible {
+            preview = visible
+            panel.arrange(visible, lifted: id, animated: true)
         }
     }
 
@@ -372,13 +371,7 @@ final class DeskRail: NSObject {
             return menu
         }
 
-        var lifted = false {
-            didSet {
-                guard lifted != oldValue else { return }
-                layer?.zPosition = lifted ? 2 : 0
-                needsDisplay = true
-            }
-        }
+        var separate = false { didSet { if oldValue != separate { needsDisplay = true } } }
 
         var marker: String? { didSet { needsDisplay = true } }
 
@@ -399,23 +392,20 @@ final class DeskRail: NSObject {
         override func mouseExited(with event: NSEvent) { hovering = false }
 
         override func draw(_ dirtyRect: NSRect) {
-            if lifted {
-                let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
-                NSColor.controlBackgroundColor.setFill()
-                circle.fill()
-                DeskRail.accent.withAlphaComponent(0.32).setStroke()
-                circle.stroke()
-            } else if state == .on || hovering || isHighlighted {
+            // A detached module paints its own disc, so the two can never reorder independently.
+            if separate { DeskRail.drawCapsule(bounds) }
+            let icon = NSRect(x: bounds.midX - 18, y: bounds.midY - 18, width: 36, height: 36)
+            if state == .on || hovering || isHighlighted {
                 let fill: NSColor = state == .on ? DeskRail.accent : .labelColor
                 fill.withAlphaComponent(isHighlighted ? 0.24 : state == .on ? 0.15 : 0.055).setFill()
-                NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).fill()
+                NSBezierPath(ovalIn: icon.insetBy(dx: 1, dy: 1)).fill()
             }
             super.draw(dirtyRect)
             guard let marker else { return }
             let dot = marker == "•"
             let width = dot ? 6 : CGFloat(marker.count * 6 + 5)
             let height: CGFloat = dot ? 6 : 11
-            let rect = NSRect(x: bounds.maxX - width, y: isFlipped ? 0 : bounds.maxY - height,
+            let rect = NSRect(x: icon.maxX - width, y: isFlipped ? icon.minY : icon.maxY - height,
                               width: width, height: height)
             (dot ? NSColor.systemOrange : NSColor(srgbRed: 0.15, green: 0.42, blue: 0.37, alpha: 1)).setFill()
             NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
@@ -428,7 +418,18 @@ final class DeskRail: NSObject {
         }
     }
 
-    /// One child panel keeps the capsules on one axis, with a single coordinate space for tracking.
+    private static func drawCapsule(_ bounds: NSRect) {
+        let base = NSColor.windowBackgroundColor
+        let fill = base.blended(withFraction: 0.4, of: .controlBackgroundColor) ?? base
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: width / 2, yRadius: width / 2)
+        fill.withAlphaComponent(0.97).setFill()
+        path.fill()
+        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
+        path.lineWidth = 0.5
+        path.stroke()
+    }
+
+    /// The rail stays anchored. A temporary, click-through child carries the module outside its bounds.
     final class RailPanel: NSPanel {
         private final class Canvas: NSView {
             override var isFlipped: Bool { true }
@@ -436,7 +437,9 @@ final class DeskRail: NSObject {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
         private let canvas = Canvas()
-        private var capsules: [NSView] = []
+        private let capsule = Backdrop()
+        private var flight: (id: String, ball: RailPanel)?
+        private var settling = false
         private var buttons: [String: ModuleButton] = [:]
         private var snapshot: State?
         private var revision = 0
@@ -452,27 +455,17 @@ final class DeskRail: NSObject {
             collectionBehavior = [.transient, .ignoresCycle]
             canvas.wantsLayer = true
             contentView = canvas
+            canvas.addSubview(capsule)
         }
 
         /// The same radius makes a single tool a disc and the main group a capsule.
         private final class Backdrop: NSView {
-            override func viewDidChangeEffectiveAppearance() {
-                super.viewDidChangeEffectiveAppearance()
-                updateLayer()
-            }
-            override var wantsUpdateLayer: Bool { true }
-            override func updateLayer() {
-                let base = NSColor.windowBackgroundColor
-                let fill = base.blended(withFraction: 0.4, of: .controlBackgroundColor) ?? base
-                layer?.backgroundColor = fill.withAlphaComponent(0.97).cgColor
-                layer?.cornerRadius = DeskRail.width / 2
-                layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
-                layer?.borderWidth = 0.5
-            }
+            override func draw(_ dirtyRect: NSRect) { DeskRail.drawCapsule(bounds) }
         }
 
         func dismiss() {
             revision += 1
+            endFlight()
             orderOut(nil)
             parent?.removeChildWindow(self)
         }
@@ -484,14 +477,35 @@ final class DeskRail: NSObject {
             arrange(stack, lifted: lifted, animated: animated)
         }
 
-        func follow(_ id: String, y: CGFloat, stack: Stack) {
-            guard let button = buttons[id] else { return }
-            let lower = stack.separate.contains(id) ? stack.bodyHeight + 31 : 23
-            let upper = stack.separate.contains(id) ? stack.height - 23 : stack.bodyHeight - 23
-            button.setFrameOrigin(NSPoint(x: 5, y: max(lower, min(y, upper)) - 18))
+        func follow(_ id: String, center: NSPoint) {
+            guard let button = buttons[id], let target = button.target as? DeskRail, let snapshot else { return }
+            if settling || flight?.id != id { endFlight() }
+            let origin = NSPoint(x: center.x - DeskRail.width / 2, y: center.y - DeskRail.width / 2)
+            if let flight {
+                flight.ball.setFrameOrigin(origin)
+                return
+            }
+            let ball = RailPanel()
+            ball.ignoresMouseEvents = true
+            ball.configure(snapshot, target: target, only: id)
+            ball.place(NSRect(origin: origin, size: NSSize(width: DeskRail.width, height: DeskRail.width)),
+                       stack: Stack(main: [id]))
+            flight = (id, ball)
+            // The original control retains the mouse sequence, including mouseUp outside the rail.
+            button.alphaValue = 0
+            addChildWindow(ball, ordered: .above)
         }
 
-        func arrange(_ stack: Stack, lifted: String? = nil, animated: Bool = false, tracking: Bool = false) {
+        private func endFlight() {
+            guard let flight else { return }
+            buttons[flight.id]?.alphaValue = 1
+            capsule.isHidden = false
+            flight.ball.dismiss()
+            self.flight = nil
+            settling = false
+        }
+
+        func arrange(_ stack: Stack, lifted: String? = nil, animated: Bool = false) {
             revision += 1
             let token = revision
             let motion = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -499,44 +513,40 @@ final class DeskRail: NSObject {
                 setFrame(NSRect(x: frame.minX, y: frame.maxY - stack.height, width: DeskRail.width,
                                 height: stack.height), display: true)
             }
-            let count = stack.separate.count + 1
-            while capsules.count < count {
-                let shape = Backdrop()
-                shape.wantsLayer = true
-                shape.frame = NSRect(x: 0, y: max(0, stack.height - 62), width: 46, height: 46)
-                if motion { shape.alphaValue = 0 }
-                capsules.append(shape)
-                canvas.addSubview(shape, positioned: .below, relativeTo: canvas.subviews.first { $0 is ModuleButton })
-            }
+            // With one docked tool the main capsule is itself the disc being carried.
+            capsule.isHidden = stack.main.count == 1 && stack.main.first == flight?.id
+            let landing = lifted == nil && !settling ? flight : nil
+            if landing != nil { settling = true }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = motion ? 0.19 : 0
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
-                for (index, capsule) in capsules.enumerated() {
-                    let view = motion ? capsule.animator() : capsule
-                    view.alphaValue = index < count ? 1 : 0
-                    guard index < count else { continue }
-                    let y = index == 0 ? 0 : stack.center(stack.separate[index - 1]) - 23
-                    view.frame = NSRect(x: 0, y: y, width: 46, height: index == 0 ? stack.bodyHeight : 46)
-                }
+                let body = motion ? capsule.animator() : capsule
+                body.frame = NSRect(x: 0, y: 0, width: DeskRail.width, height: stack.bodyHeight)
                 for id in stack.ids {
                     guard let button = buttons[id] else { continue }
-                    let moving = lifted == id
-                    button.lifted = moving
-                    if moving && tracking { continue }
-                    let view = motion && !button.frame.isEmpty ? button.animator() : button
-                    view.frame = NSRect(x: 5, y: stack.center(id) - 18, width: 36, height: 36)
+                    let separate = stack.separate.contains(id)
+                    button.separate = separate
+                    let size: CGFloat = separate ? DeskRail.width : 36
+                    let view = motion && id != flight?.id && !button.frame.isEmpty ? button.animator() : button
+                    view.frame = NSRect(x: (DeskRail.width - size) / 2, y: stack.center(id) - size / 2,
+                                        width: size, height: size)
                 }
-            } completionHandler: { [weak self] in
+                if let landing, motion, stack.ids.contains(landing.id) {
+                    var target = landing.ball.frame
+                    target.origin = NSPoint(x: frame.minX, y: frame.maxY - stack.center(landing.id) - target.height / 2)
+                    landing.ball.animator().setFrame(target, display: true)
+                }
+            } completionHandler: { [weak self, weak ball = landing?.ball] in
+                if let ball, self?.flight?.ball === ball { self?.endFlight() }
                 guard let self, revision == token else { return }
-                while capsules.count > count { capsules.removeLast().removeFromSuperview() }
-                if frame.height > stack.height {
+                if lifted == nil && frame.height > stack.height {
                     setFrame(NSRect(x: frame.minX, y: frame.maxY - stack.height, width: DeskRail.width,
                                     height: stack.height), display: true)
                 }
             }
         }
 
-        func configure(_ state: State, target: DeskRail) {
+        func configure(_ state: State, target: DeskRail, only: String? = nil) {
             guard snapshot != state else { return }
             snapshot = state
             appearance = state.dark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
@@ -544,7 +554,8 @@ final class DeskRail: NSObject {
                 button.removeFromSuperview()
                 buttons[id] = nil
             }
-            for tab in state.tabs {
+            if let flight { flight.ball.configure(state, target: target, only: flight.id) }
+            for tab in state.tabs where only == nil || tab.id == only {
                 let button = buttons[tab.id] ?? ModuleButton()
                 if buttons[tab.id] == nil {
                     buttons[tab.id] = button

@@ -95,23 +95,46 @@ struct DeskRailTests {
         panel.place(frame, stack: migrated)
         precondition(panel.frame.height == migrated.height && panel.frame.maxY == frame.maxY)
         let shapes = panel.contentView!.subviews.filter { !($0 is NSButton) }
-        precondition(shapes.count == 3)
-        precondition(shapes[0].frame.height == migrated.bodyHeight)
-        for (index, disc) in shapes.dropFirst().enumerated() {
-            precondition(disc.frame.size == NSSize(width: 46, height: 46))
-            precondition(disc.frame.minY == shapes[index].frame.maxY + 8)
-        }
+        // Detached buttons own the whole circle. There is no second backing circle to leave behind.
+        precondition(shapes.count == 1 && shapes[0].frame.height == migrated.bodyHeight)
         for (index, button) in buttons.enumerated() {
+            let size: CGFloat = migrated.separate.contains(ids[index]) ? 46 : 36
+            precondition(button.frame.size == NSSize(width: size, height: size))
             precondition(button.frame.midX == 23 && button.frame.midY == migrated.center(ids[index]))
         }
+        let grabbed = buttons[0]
+        let start = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - migrated.center("files"))
+        panel.follow("files", center: start)
+        let ball = panel.childWindows!.first!
+        precondition(ball.ignoresMouseEvents && !ball.hasShadow && !ball.canBecomeKey)
+        precondition(ball.frame.size == grabbed.frame.size && grabbed.alphaValue == 0)
+        let carried = ball.contentView!.subviews.compactMap { $0 as? NSButton }
+        precondition(carried.count == 1 && carried[0].identifier == grabbed.identifier)
         panel.arrange(swapped, lifted: "files")
-        panel.follow("files", y: 900, stack: swapped)
-        precondition(buttons[0].frame.midY == swapped.height - 23 && buttons[0].layer?.zPosition == 2)
-        precondition(buttons[0].layer?.shadowOpacity == 0)
+        for (dx, dy) in [(-120, 50), (89, -77), (0, 12), (-6, 490)] {
+            let pointer = NSPoint(x: start.x + CGFloat(dx), y: start.y + CGFloat(dy))
+            panel.follow("files", center: pointer)
+            precondition(panel.childWindows?.first === ball && ball.frame.midX == pointer.x && ball.frame.midY == pointer.y)
+            precondition(grabbed.alphaValue == 0 && grabbed.layer?.shadowOpacity == 0)
+        }
+        panel.arrange(swapped)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        precondition(ball.parent == nil && grabbed.alphaValue == 1)
+        precondition(grabbed.frame.midX == 23 && grabbed.frame.midY == swapped.center("files"))
+        panel.follow("files", center: start)
+        panel.dismiss()
+        precondition(panel.childWindows?.isEmpty != false && grabbed.alphaValue == 1)
         panel.arrange(initial)
-        precondition(buttons[0].frame.midY == 23 && buttons[0].layer?.zPosition == 0)
+        precondition(grabbed.frame.midY == 23 && grabbed.frame.width == 36)
+        let single = DeskRail.Stack(main: ["files"], separate: Array(ids.dropFirst()))
+        panel.place(frame, stack: single)
+        panel.follow("files", center: start)
+        panel.arrange(single, lifted: "files")
+        precondition(shapes[0].isHidden && grabbed.alphaValue == 0)
+        panel.dismiss()
+        precondition(!shapes[0].isHidden && grabbed.alphaValue == 1)
         precondition(!controller.update(body))
         controller.stop()
-        print("Desk rail alignment, migration, detach, reorder, restoration, themes and shadow checks passed")
+        print("Desk rail pointer tracking, cleanup, alignment, migration, detach, reorder, restoration, themes and shadow checks passed")
     }
 }
