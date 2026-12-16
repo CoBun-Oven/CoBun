@@ -383,7 +383,7 @@ function createDesk(
       const paths = [...outputPaths()];
       const versions = outputs().filter(o => o.path === path);
       const header = line(title, hint((paths.indexOf(path) + 1) + " / " + paths.length));
-      header.classList.add("desk-output-title");
+      header.classList.add("desk-output-title", "desk-bar");
       panel.replaceChildren(header, holder, tools);
       if (versions.length) {
         const history = node("details", null, "desk-versions");
@@ -433,7 +433,10 @@ function createDesk(
         strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
       }
       appendSnippets(panel);
-    } else panel.replaceChildren(tools, title, holder);
+    } else {
+      tools.classList.add("desk-bar");
+      panel.replaceChildren(tools, title, holder);
+    }
     panel.scrollTop = 0;
     void request({ action: "preview", path }).then(result => {
       if (id !== previewId || !holder.isConnected) return;
@@ -463,7 +466,9 @@ function createDesk(
       files = null;
       fileList();
     }, "reload");
-    panel.replaceChildren(line(search, refresh), list);
+    const bar = line(search, refresh);
+    bar.classList.add("desk-bar");
+    panel.replaceChildren(bar, list);
     function draw() {
       list.replaceChildren();
       const needle = query.trim().toLowerCase();
@@ -590,12 +595,12 @@ function createDesk(
     summary.classList.add("desk-capacity-summary");
     panel.replaceChildren(summary);
     if (!chat) {
-      panel.append(
-        line(
-          heading(copy.activeContext + " · " + ctx.relevantFiles),
-          button(t("Add", "添加", "新增"), openContextPicker, "add"),
-        ),
+      const bar = line(
+        heading(copy.activeContext + " · " + ctx.relevantFiles),
+        button(t("Add", "添加", "新增"), openContextPicker, "add"),
       );
+      bar.classList.add("desk-bar");
+      panel.append(bar);
       for (const file of ctx.files || []) {
         const row = line(button(file.path, () => openFile(file.path), "context"));
         row.classList.add("desk-context-row");

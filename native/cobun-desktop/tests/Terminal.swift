@@ -9,7 +9,7 @@ import Foundation
             host.stop()
             try? FileManager.default.removeItem(at: root)
         }
-        let create: [String: Any] = ["action":"open", "cwd":root.path]
+        let create: [String: Any] = ["action":"open", "cwd":root.path, "cols":37]
         precondition(host.handle(create) { _ in false }?["id"] == nil)
         func openShell() -> String {
             host.handle(create) { $0 == root.resolvingSymlinksInPath().path }!["id"] as! String
@@ -28,6 +28,9 @@ import Foundation
             fatalError("Expected shell output missing")
         }
         let first = openShell()
+        send(first, "stty size\n")
+        try await waitFor(first, "24 37")
+        precondition(host.handle(["action":"open","cwd":root.path,"cols":401]) { _ in true } == nil)
         let second = openShell()
         precondition(first != second)
         precondition(host.handle(["action":"resize","id":first,"rows":31,"cols":89]) { _ in false } != nil)

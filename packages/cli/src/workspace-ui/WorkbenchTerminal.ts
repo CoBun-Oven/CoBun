@@ -57,7 +57,7 @@ export function createDeskTerminal(runtime: ShellRuntime) {
     const style = getComputedStyle(document.documentElement);
     const color = (token: string) => style.getPropertyValue("--" + token).trim();
     const dark = style.colorScheme === "dark";
-    const background = color("sidebar"), foreground = color("sidebar-ink");
+    const background = color("canvas"), foreground = color("sidebar-ink");
     return {
       background,
       foreground,
@@ -129,11 +129,11 @@ export function createDeskTerminal(runtime: ShellRuntime) {
     if (!screen?.offsetWidth || !screen.offsetHeight) return;
     const cols = Math.min(
       400,
-      Math.max(15, Math.floor((area.clientWidth - 12) * term.cols / screen.offsetWidth)),
+      Math.max(15, Math.floor((session.view.clientWidth - 12) * term.cols / screen.offsetWidth)),
     );
     const rows = Math.min(
       200,
-      Math.max(4, Math.floor((area.clientHeight - 16) * term.rows / screen.offsetHeight)),
+      Math.max(4, Math.floor(session.view.clientHeight * term.rows / screen.offsetHeight)),
     );
     if (cols === term.cols && rows === term.rows) return;
     term.resize(cols, rows);
@@ -159,13 +159,22 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         timer = window.setTimeout(() => poll(session), 65);
     });
   }
+  const font = "ui-monospace, Menlo, monospace";
+  // Start zsh within the available width. Its first prompt can arrive before resize.
+  function initialColumns() {
+    const context = node("canvas").getContext("2d");
+    if (!context) return 15;
+    context.font = "13px " + font;
+    const width = Math.ceil(context.measureText("W").width) || 9;
+    return Math.min(400, Math.max(15, Math.floor((actions.clientWidth - 40) / width)));
+  }
   async function start() {
     const key = runtime.scope;
     const cwd = runtime.data.workspace;
     try {
       await assets();
       if (runtime.scope !== key || !active("terminal")) return;
-      const result = await call("open", { cwd });
+      const result = await call("open", { cwd, cols: initialColumns() });
       if (!result.id) return;
       const id = result.id;
       if (runtime.scope !== key) {
@@ -173,12 +182,12 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         return;
       }
       const term = new host.Terminal({
-        fontFamily: "ui-monospace, Menlo, monospace",
-        fontSize: 12,
+        fontFamily: font,
+        fontSize: 13,
         lineHeight: 1.4,
         cursorStyle: "bar",
         cursorWidth: 2,
-        cursorInactiveStyle: "bar",
+        cursorInactiveStyle: "none",
         minimumContrastRatio: 4.5,
         scrollback: 2000,
         allowProposedApi: false,
@@ -203,7 +212,7 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         }
       });
       display();
-      term.focus();
+      if (active("terminal")) term.focus();
     } catch {
       failed();
     }
@@ -243,8 +252,7 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         ).slice(0, 10)
       )
         pane.append(hint(record.name + " · " + record.status));
-      if (pane.childElementCount === 1)
-        pane.append(hint(t("No commands yet", "暂无命令", "尚無命令")));
+      if (pane.childElementCount === 1) pane.replaceChildren();
     }
   }
   function jobs() {
@@ -273,12 +281,16 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         ports?: Array<{ url: string; label: string; port: number }>;
       };
       if (portScope !== runtime.epoch || key !== portsKey) return;
-      for (const port of result.ports || [])
-        panel.append(button(port.label + " · " + port.port, () => {
+      for (const port of result.ports || []) {
+        const label = port.label.endsWith(":" + port.port)
+          ? port.label
+          : port.label + " · " + port.port;
+        panel.append(button(label, () => {
           setWorkbench("browser", false);
           (byId("browserAddress") as HTMLInputElement).value = port.url;
           (byId("browserAddressForm") as HTMLFormElement).requestSubmit();
         }, "external"));
+      }
       if (panel.childElementCount === 1)
         row.insertBefore(hint(t("No previews", "暂无预览", "暫無預覽")), refresh);
     } catch {
@@ -296,14 +308,19 @@ export function createDeskTerminal(runtime: ShellRuntime) {
     actions.replaceChildren();
     if (bridge) {
       const tabs = node("div", null, "desk-shell-tabs");
-      if (!group.length) tabs.append(heading(t("Terminal", "终端", "終端機")));
+      if (!group.length) {
+        const path = runtime.data.workspace;
+        const folder = heading(path.split("/").pop() || t("Terminal", "终端", "終端機"));
+        folder.title = path;
+        tabs.append(folder);
+      }
       actions.append(tabs);
       for (const session of group) {
         const b = button("zsh " + session.index, () => {
           focused = session;
           display();
           session.term.focus();
-        });
+        }, "commands");
         b.setAttribute("aria-pressed", String(focused === session));
         const tab = node("div", null, "desk-shell-tab");
         const label = t("Close terminal ", "关闭终端 ", "關閉終端機 ") + session.index;

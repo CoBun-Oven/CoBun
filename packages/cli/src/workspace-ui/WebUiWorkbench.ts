@@ -71,7 +71,7 @@ export function renderWorkbench(
         </header>
         ${surface("files")}${surface("context")}${surface("artifacts")}
         <section class="inspector-content desk-surface" role="tabpanel" id="terminalPanel" aria-labelledby="terminalTab" hidden>
-          <div id="shellActions" class="desk-line"></div>
+          <div id="shellActions" class="desk-line desk-bar"></div>
           <div id="shellView" hidden></div>
           <div id="shellAgent"></div>
           <div id="shellJobs"></div>

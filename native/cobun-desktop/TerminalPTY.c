@@ -7,7 +7,7 @@
 #include <sys/ioctl.h>
 
 // Do not run Swift, Foundation or shell interpolation in a forked GUI process.
-pid_t cobun_open_pty(const char *cwd, int *master) {
+pid_t cobun_open_pty(const char *cwd, int *master, int cols) {
     char home[4096], user[1024];
     snprintf(home, sizeof home, "HOME=%s", getenv("HOME") ?: "/");
     snprintf(user, sizeof user, "USER=%s", getenv("USER") ?: "");
@@ -15,7 +15,7 @@ pid_t cobun_open_pty(const char *cwd, int *master) {
         "PROMPT=%F{cyan}%1~%f %F{green}❯%f ",
         "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", NULL};
     char *args[] = {"zsh", "-f", "-i", NULL};
-    struct winsize size = {.ws_col=80, .ws_row=24};
+    struct winsize size = {.ws_col=(unsigned short)cols, .ws_row=24};
     int fdLimit = getdtablesize();
     pid_t pid = forkpty(master, NULL, NULL, &size);
     if (pid == 0) {

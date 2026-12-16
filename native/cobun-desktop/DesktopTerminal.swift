@@ -87,7 +87,9 @@ import Darwin
             guard cwd != "/", FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else { return nil }
             guard approve(cwd) else { return [:] }
             var master: Int32 = -1
-            let pid = cobun_open_pty(cwd, &master)
+            let columns = body["cols"] as? Int ?? 80
+            guard (15...400).contains(columns) else { return nil }
+            let pid = cobun_open_pty(cwd, &master, Int32(columns))
             guard pid > 0 else { return nil }
             let id = UUID().uuidString
             let session = Session(fd: master, pid: pid)

@@ -52,6 +52,8 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   let active: WorkbenchTab = "run";
   let preferred = runtime.readWidth();
   let focused = false;
+  let railInset = 0;
+  let railOrder: number[] = [];
   let returnFocus: HTMLElement | null = null;
   let layout = runtime.geometry.dock(workspace.clientWidth, preferred);
 
@@ -69,7 +71,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 
   function resize(): void {
     const sidebarWidth = parseFloat(getComputedStyle(shell).getPropertyValue("--sidebar-width"));
-    const widthWithSidebar = window.innerWidth - sidebarWidth;
+    const widthWithSidebar = window.innerWidth - sidebarWidth - railInset;
     const autoCollapse = !workbench.hidden && window.innerWidth > 900
       && split(widthWithSidebar, preferred).narrow;
     shell.classList.toggle("sidebar-workbench-collapsed", autoCollapse);
@@ -92,8 +94,13 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     const solo = !workbench.hidden && (focused || layout.narrow);
     workspace.style.setProperty("--preview-width", layout.percent + "%");
     workspace.classList.toggle("is-preview-focus", solo);
-    if (solo && conversation.contains(document.activeElement))
-      buttons[tabs.indexOf(active)].focus();
+    if (solo && conversation.contains(document.activeElement)) {
+      if (rail && workbench.classList.contains("has-desk-rail")) {
+        const panel = panels[tabs.indexOf(active)];
+        panel.tabIndex = -1;
+        panel.focus({ preventScroll: true });
+      } else buttons[tabs.indexOf(active)].focus();
+    }
     conversation.inert = solo;
     hide.setAttribute(
       "aria-label",
@@ -131,6 +138,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     if (tab && buttons[tabs.indexOf(tab)]?.hidden)
       tab = document.body.dataset.mode === "chat" ? "context" : "run";
     if (tab) active = tab;
+    else focused = false;
     workbench.dataset.tab = active;
     workbench.hidden = !tab;
     workspace.classList.toggle("is-preview-open", Boolean(tab));
@@ -180,7 +188,9 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     webkit?: {
       messageHandlers?: {
         cobunDeskRail?: {
-          postMessage: (payload: unknown) => Promise<{ external: boolean }>;
+          postMessage: (
+            payload: unknown,
+          ) => Promise<{ external: boolean; inset?: number; order?: string[] }>;
         };
       };
     };
@@ -190,10 +200,20 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     let last = "";
     let revision = 0;
     let suspended = false;
-    const available = () => !suspended && !workbench.hidden && !workbench.closest("[inert]");
-    function placement(external: boolean) {
+    const available = () =>
+      !suspended && document.body.dataset.mode === "task"
+      && !workbench.closest("[inert], .project-is-archived") && !workspace.closest("[hidden]");
+    function placement(external: boolean, inset = 0, order?: string[]) {
       const outside = external && available();
+      railInset = outside && Number.isFinite(inset) ? Math.max(0, Math.min(240, inset)) : 0;
+      workspace.style.marginRight = railInset ? railInset + "px" : "";
+      if (Array.isArray(order)) {
+        railOrder = [
+          ...new Set(order.map(id => tabs.findIndex(tab => tab === id)).filter(i => i >= 0)),
+        ];
+      }
       workbench.classList.toggle("has-desk-rail", outside);
+      shell.classList.toggle("has-desk-rail", outside);
       group.setAttribute("aria-orientation", outside ? "vertical" : "horizontal");
     }
     function syncRail() {
@@ -208,9 +228,17 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
           : undefined;
         return [{ id, label: button.dataset.hint || id, ...(badge ? { badge } : {}) }];
       });
-      const visible = available() && items.some(item => item.id === active);
+      const visible = available() && items.length > 0
+        && (workbench.hidden || items.some(item => item.id === active));
       const request = visible
-        ? { visible, active, tabs: items, dark: document.documentElement.dataset.theme === "dark" }
+        ? {
+          visible,
+          active: items.find(item => item.id === active)?.id ?? items[0].id,
+          open: !workbench.hidden,
+          tabs: items,
+          language: document.documentElement.lang,
+          dark: document.documentElement.dataset.theme === "dark",
+        }
         : { visible };
       const key = JSON.stringify(request);
       if (last === key) return;
@@ -218,7 +246,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       const token = ++revision;
       if (!visible) placement(false);
       void Promise.resolve().then(() => rail!.postMessage(request)).then(reply => {
-        if (token === revision) placement(reply?.external === true);
+        if (token === revision) placement(reply?.external === true, reply?.inset, reply?.order);
       }).catch(() => {
         if (token === revision) {
           last = "";
@@ -234,15 +262,30 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     });
     watch.observe(document.documentElement, { attributeFilter: ["data-theme"] });
     for (let node: HTMLElement | null = workbench; node; node = node.parentElement)
-      watch.observe(node, { attributeFilter: ["inert", "hidden", "data-tab", "data-theme"] });
+      watch.observe(node, {
+        attributeFilter: [
+          "inert",
+          "hidden",
+          "data-tab",
+          "data-theme",
+          "data-mode",
+          ...(node === shell ? ["class"] : []),
+        ],
+      });
     window.addEventListener("cobun:rail", event => {
-      const detail = (event as CustomEvent<{ external: boolean; select?: string }>).detail;
+      const detail = (event as CustomEvent<
+        { external: boolean; select?: string; inset?: number; order?: string[] }
+      >).detail;
       if (typeof detail?.external !== "boolean") return;
       ++revision;
-      placement(detail.external);
+      placement(detail.external, detail.inset, detail.order);
       const i = tabs.findIndex(tab => tab === detail.select);
-      if (detail.external && available() && i >= 0 && !buttons[i].hidden && tabs[i] !== active)
-        setWorkbench(tabs[i], false);
+      if (detail.external && available() && i >= 0 && !buttons[i].hidden) {
+        const close = !workbench.hidden && tabs[i] === active;
+        const restore = close && (conversation.inert || workbench.contains(document.activeElement));
+        setWorkbench(close ? null : tabs[i], false);
+        if (restore) get("prompt").focus();
+      }
     });
     window.addEventListener("pagehide", () => {
       suspended = true;
@@ -263,7 +306,10 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       if (![prev, vertical ? "ArrowDown" : "ArrowRight", "Home", "End"].includes(event.key))
         return;
       event.preventDefault();
-      const visible = tabs.map((_, i) => i).filter(i => !buttons[i].hidden);
+      const order = tabs.map((_, i) => i);
+      const visible = [...new Set(vertical ? [...railOrder, ...order] : order)].filter(i =>
+        !buttons[i].hidden
+      );
       const next = visible[
         event.key === "Home" ? 0 : event.key === "End"
           ? visible.length - 1

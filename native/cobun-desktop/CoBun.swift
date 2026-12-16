@@ -162,9 +162,10 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         dragOverlay.autoresizingMask = [.width, .minYMargin]
         rootView.addSubview(dragOverlay, positioned: .above, relativeTo: nil)
         window.contentView = rootView
-        deskRail.onChange = { [weak self] external, selection in
+        deskRail.pageZoom = dragOverlay.pageZoom
+        deskRail.onChange = { [weak self] _, selection in
             guard let self, !shuttingDown, isWorkspaceURL(web.url), web.url?.port == workspacePort else { return }
-            var detail: [String: Any] = ["external": external]
+            var detail = deskRail.detail
             if let selection { detail["select"] = selection }
             web.callAsyncJavaScript(
                 "window.dispatchEvent(new CustomEvent('cobun:rail', { detail }));",
@@ -422,6 +423,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     @MainActor private func setPageZoom(_ value: CGFloat) {
         let clamped = min(2.0, max(0.6, (value * 10).rounded() / 10))
         web.pageZoom = clamped
+        deskRail.zoomChanged()
         updateDragOverlayFrame()
     }
 
@@ -515,7 +517,8 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                 replyHandler(nil, "Workspace changed.")
                 return
             }
-            replyHandler(["external": deskRail.update(body)], nil)
+            _ = deskRail.update(body)
+            replyHandler(deskRail.detail, nil)
             return
         }
         if message.name == "cobunDesktopSidebarDrag" {

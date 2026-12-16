@@ -413,7 +413,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       const noDragSelector = [
         ".brand-row :is(button, a, summary, input, [role='button'], [tabindex]:not([tabindex='-1']))",
         ".topbar :is(button, a, summary, input, [role='button'], [role='tab'], .select-trigger, [tabindex]:not([tabindex='-1']))",
-        ".workbench-header :is(button, a, summary, input, [role='button'], [role='tab'], [tabindex]:not([tabindex='-1']))",
+        "#workbench.has-desk-rail :is(.desk-bar, .inspector-tabs, .browser-navigation, .browser-tab-bar, .changes-summary-section > .section-heading), .workbench-header :is(button, a, summary, input, [role='button'], [role='tab'], [tabindex]:not([tabindex='-1']))",
         ".sidebar-resizer",
         ".browser-preview-divider",
         ".runtime-popover",

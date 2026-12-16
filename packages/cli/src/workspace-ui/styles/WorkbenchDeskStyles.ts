@@ -10,11 +10,18 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench .workbench-tabs button:hover{background:var(--surface-hover)}
 #workbench .workbench-tabs .is-active{background:var(--sidebar-active);color:var(--ink-strong);box-shadow:0 1px 3px var(--border)}
 #workbench .workbench-tabs button:hover::before{position:absolute;content:attr(data-hint);animation:desk-hint .15s .42s backwards;z-index:8;inset:auto auto -31px 0;font-size:11px;background:var(--ink-strong);color:var(--canvas);padding:4px 8px;white-space:nowrap;border-radius:6px;pointer-events:none}
-#workbench.has-desk-rail .workbench-tabs .inspector-tab:not(.is-active){display:none}
-#workbench.has-desk-rail .workbench-tabs .is-active{flex:0 1 auto;min-width:0;max-width:100%;background:none;box-shadow:none;padding-inline:7px;cursor:default}
-#workbench.has-desk-rail .workbench-tabs .is-active>*,
-#workbench.has-desk-rail .workbench-tabs .is-active:hover::before{display:none!important}
-#workbench.has-desk-rail .workbench-tabs .is-active::after{content:attr(data-hint);display:block;position:static;background:none;height:auto;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The native rail owns module selection. Keep the tablist reachable by keyboard. */
+.app-shell.has-desk-rail #tasksButton,#workbench.has-desk-rail .workbench-header>.icon-button{display:none}
+#workbench.has-desk-rail .workbench-header{position:absolute;inset:0 0 auto;z-index:5;background:var(--sidebar)}
+#workbench.has-desk-rail .workbench-header:not(:has(:focus-visible)){width:1px;height:1px;min-height:0;clip-path:inset(50%);overflow:hidden;padding:0}
+#workbench.has-desk-rail .inspector-content:has(>.desk-bar){padding-top:0}
+#workbench.has-desk-rail .desk-bar,#workbench.has-desk-rail .workbench-run>.inspector-tabs{order:-1;position:sticky;top:0;z-index:2;min-height:52px;padding-block:6px;border-bottom:1px solid var(--sidebar-border);background:var(--sidebar)}
+#workbench.has-desk-rail .desk-bar .desk-search{font-size:12px;padding-block:5px;min-height:30px;height:30px}
+#workbench.has-desk-rail .workbench-run>.inspector-tabs{align-items:center}
+#workbench.has-desk-rail .changes-summary-section:first-child,#workbench.has-desk-rail #approvalDiffDetail[hidden]+.changes-summary-section{padding-top:0;border-top:0}
+@media(min-width:901px){
+  :is(.sidebar-collapsed,.sidebar-workbench-collapsed) .is-preview-focus #workbench.has-desk-rail{padding-top:34px}
+}
 #workbench .workbench-tab-dot{position:absolute;right:3px;top:3px;width:5px;height:5px}
 #workbench #changesTabCount{display:none}
 #workbench #changesTabCount.is-nonzero{display:block;position:absolute;bottom:0;right:-3px;min-width:13px;height:13px;padding:0 2px;font-size:9px;line-height:13px;border-radius:6px}
@@ -85,11 +92,16 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-surface p{margin:0}
 .desk-markdown{font-size:13px;line-height:1.75;white-space:normal}
 .desk-markdown :is(h1,h2,h3){font-size:1.15em;margin:12px 0 5px}
-#workbench #terminalPanel{gap:12px;padding-top:8px}
+#workbench #terminalPanel{gap:10px;padding:8px 14px 14px}
+#workbench.has-desk-rail #terminalPanel{padding-top:0}
+#shellActions .desk-heading{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--font-mono)}
+#shellActions .desk-shell-tab [aria-pressed=true] .ui-icon{color:var(--accent)}
+#shellActions .desk-shell-tab [aria-pressed]{font-family:var(--font-mono)}
+#shellActions .desk-button[aria-pressed] .ui-icon{width:14px;height:14px}
+#shellActions .desk-shell-tab:has([aria-pressed=true]){background:var(--canvas);box-shadow:0 1px 3px var(--border)}
 #shellActions{justify-content:flex-start;gap:2px}
 .desk-shell-tabs{display:flex;align-items:center;flex:1;gap:2px;overflow-x:auto;scrollbar-width:none}
 .desk-shell-tab{display:flex;flex:none;align-items:center;border-radius:8px;gap:1px;padding-right:4px}
-.desk-shell-tab:has([aria-pressed=true]){background:var(--sidebar-active)}
 .desk-shell-tab:hover:not(:has([aria-pressed=true])){background:var(--surface-hover)}
 .desk-shell-tab .desk-button[aria-pressed]{background:none;color:var(--sidebar-muted);font-size:12px;padding:4px 3px 4px 10px;min-height:28px}
 .desk-shell-tab .desk-button[aria-pressed=true]{color:var(--sidebar-ink);font-weight:600}
@@ -98,15 +110,18 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-shell-tab:has([aria-pressed=true]) .desk-icon{opacity:.75}
 .desk-shell-tab:hover .desk-icon,.desk-shell-tab:focus-within .desk-icon{opacity:1}
 #shellActions>.desk-icon{margin-right:-6px}
-#shellView{min-height:140px;padding:12px 0 4px;overflow:hidden;border-top:1px solid var(--sidebar-border);background:var(--sidebar)}
-#shellView :is(.xterm,.xterm-viewport){background-color:var(--sidebar)}
+#shellView{min-height:148px;padding:14px 4px 12px 14px;overflow:hidden;border:1px solid var(--sidebar-border);border-radius:13px;background:var(--canvas);box-shadow:0 2px 5px color-mix(in srgb,var(--border) 32%, transparent)}
+#shellView>div{height:100%}
+#shellView :is(.xterm,.xterm-viewport){background-color:var(--canvas)}
 #shellView .xterm-viewport{scrollbar-width:thin}
 #terminalPanel .desk-command{font:12px/1.65 var(--font-mono);color:var(--sidebar-ink);margin:0;padding:0;overflow-wrap:anywhere;background:none}
 #terminalPanel .desk-heading{font-weight:550}
-#terminalPanel :is(#shellAgent,#shellPorts,#shellJobs):not(:empty){display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--sidebar-border)}
-#terminalPanel #shellJobs:empty{display:none}
-#workbench #terminalPanel #shellView{flex:1 0 auto;height:clamp(180px,36vh,560px)}
-#terminalPanel #shellAgent:has(>.desk-hint:only-of-type){display:flex;align-items:center;justify-content:space-between;min-height:40px}
+#terminalPanel :is(#shellAgent,#shellPorts,#shellJobs):not(:empty){display:grid;gap:5px;padding:0 4px;max-height:25vh;overflow:auto}
+#terminalPanel #shellPorts{display:flex;align-items:center;flex-wrap:wrap}
+#shellPorts>.desk-line{flex:1;min-width:max-content}
+#shellPorts>.desk-button{font:11.5px var(--font-mono);background:var(--sidebar-active);border-radius:8px;color:var(--accent-strong);max-width:100%}
+#terminalPanel :is(#shellJobs,#shellAgent):empty{display:none}
+#workbench #terminalPanel #shellView{flex:1 1 auto;height:clamp(180px,36vh,560px)}
 #shellPorts>.desk-line .desk-hint{margin-left:auto;text-align:right}
 #shellPorts .desk-icon{margin-right:-6px}
 #shellPorts>.desk-line{min-height:28px}

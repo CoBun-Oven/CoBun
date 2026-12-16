@@ -183,7 +183,14 @@ test(
           },
         };
         Object.defineProperty(window, "webkit", {
-          value: { messageHandlers: { cobunDesktopTerminal: bridge } },
+          value: {
+            messageHandlers: {
+              cobunDesktopTerminal: bridge,
+              cobunDeskRail: {
+                postMessage: async () => ({ external: document.body.dataset.docked === "true" }),
+              },
+            },
+          },
           configurable: true,
         });
       });
@@ -212,13 +219,26 @@ test(
       await page.locator("#terminalTab").click();
       await page.getByText("zsh 1").click();
       await expect(rows).toContainText("pwd");
+      const toggle = () => page.evaluate(() => {
+        document.body.dataset.docked = "true";
+        window.dispatchEvent(
+          new CustomEvent("cobun:rail", { detail: { external: true, select: "terminal" } }),
+        );
+      });
+      await toggle();
+      await expect(page.locator("#workbench")).toBeHidden();
+      await toggle();
+      await expect(rows).toContainText("pwd");
+      await expect(page.locator("#shellAgent")).toBeHidden();
+      await expect(page.locator("#browserPreviewHide")).toBeHidden();
       await page.mouse.move(200, 400);
       await expect(page.locator("#shellPorts")).toContainText("暂无预览");
       const shell = page.locator("#shellView>div:visible .xterm-viewport");
-      await expect(shell).toHaveCSS("background-color", "rgb(244, 241, 236)");
+      await expect(shell).toHaveCSS("background-color", "rgb(252, 250, 247)");
+      await expect(page.getByText("无法连接终端", { exact: true })).toBeHidden();
       await page.screenshot({ path: info.outputPath("shell.png") });
       await page.emulateMedia({ colorScheme: "dark" });
-      await expect(shell).toHaveCSS("background-color", "rgb(20, 18, 16)");
+      await expect(shell).toHaveCSS("background-color", "rgb(25, 23, 21)");
       await expect(rows).toContainText("pwd");
       await page.screenshot({ path: info.outputPath("shell-dark.png"), animations: "disabled" });
       await page.setViewportSize({ width: 390, height: 760 });
@@ -799,7 +819,7 @@ test(
 );
 
 test(
-  "moves only the module tabs on host confirmation and restores them on docking",
+  "keeps Task tools available while closed, toggles modules and restores the web fallback",
   async ({ page }, info) => {
     const root = mkdtempSync(join(tmpdir(), "cb-rail-"));
     try {
@@ -831,39 +851,44 @@ test(
       });
       await page.setViewportSize({ width: 1320, height: 810 });
       await page.goto(url);
-      await page.locator("#tasksButton").click();
-      const placement = (external: boolean, select?: string) =>
+      const placement = (external: boolean, select?: string, inset = 0) =>
         page.evaluate(detail => {
           window.dispatchEvent(new CustomEvent("cobun:rail", { detail }));
-        }, { external, select });
-      const focus = page.locator("#browserPreviewFocus");
-      const hide = page.locator("#browserPreviewHide");
-      const positions = () => Promise.all([focus.boundingBox(), hide.boundingBox()]);
-      const files = page.locator("#filesTab");
-      await expect(files).toBeVisible();
-      await expect(page.locator("html")).toHaveAttribute("data-rail", /"active":"run"/);
-      const before = await positions();
-      await placement(true);
-      await expect(files).toBeHidden();
-      expect(await positions()).toEqual(before);
+        }, { external, select, inset, order: ["context", "files", "terminal", "run"] });
+      const rail = page.locator("html");
+      const panel = page.locator("#workbench");
+      await expect(rail).toHaveAttribute("data-rail", /"open":false/);
+      await placement(true, "files");
+      await expect(page.locator("#filesPanel")).toBeVisible();
+      await expect(page.locator("#browserPreviewFocus")).toBeHidden();
+      await expect(page.locator("#browserPreviewHide")).toBeHidden();
+      await expect(page.locator("#tasksButton")).toBeHidden();
+      const search = page.locator("#filesPanel input");
+      await search.fill("abc");
+      expect((await search.boundingBox())!.y - (await panel.boundingBox())!.y).toBeLessThan(18);
+      await page.screenshot({ path: info.outputPath("rail-search.png") });
+      await placement(true, "files");
+      await expect(panel).toBeHidden();
+      await expect(rail).toHaveAttribute("data-rail", /"visible":true.*"open":false/);
+      await placement(true, "files");
+      await expect(search).toHaveValue("abc");
       await placement(true, "context");
       await expect(page.locator("#contextPanel")).toBeVisible();
-      await expect(page.locator("html")).toHaveAttribute("data-rail", /"active":"context"/);
-      await placement(true, "unknown");
-      await expect(page.locator("#contextPanel")).toBeVisible();
+      await expect(rail).toHaveAttribute("data-rail", /"active":"context"/);
+      await placement(true, "unknown", 58);
+      await expect(page.locator(".workspace-view")).toHaveCSS("margin-right", "58px");
       await page.screenshot({ path: info.outputPath("rail-content.png") });
-      await page.locator("#contextTab").press("Home");
+      await page.locator("#contextTab").press("ArrowDown");
       await expect(page.locator("#filesPanel")).toBeVisible();
       await placement(false);
       await expect(page.locator("#runTab")).toBeVisible();
-      expect(await positions()).toEqual(before);
-      await placement(true);
-      await focus.click();
-      await expect(focus).toHaveAttribute("aria-pressed", "true");
-      await hide.click();
-      await expect(page.locator("html")).toHaveAttribute("data-rail", '{"visible":false}');
+      await expect(page.locator("#browserPreviewHide")).toBeVisible();
+      await page.locator("#browserPreviewHide").click();
+      await expect(panel).toBeHidden();
+      await page.evaluate(() => document.querySelector("#appShell")!.setAttribute("inert", ""));
+      await expect(rail).toHaveAttribute("data-rail", '{"visible":false}');
       await placement(true, "changes");
-      await expect(page.locator("#workbench")).toBeHidden();
+      await expect(panel).toBeHidden();
     } finally {
       await stopCoBunWebUi();
       rmSync(root, { recursive: true, force: true });
