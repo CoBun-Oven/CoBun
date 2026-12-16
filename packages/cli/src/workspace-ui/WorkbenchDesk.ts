@@ -165,6 +165,8 @@ function createDesk(
     menu: HTMLElement | null = null;
   const fileNames = new Intl.Collator(undefined, { numeric: true });
   const expanded = new Set<string>();
+  const thumbnails = new Map<string, HTMLCanvasElement>();
+  const recentWrites = new Set<string>();
   const layouts = new Map<string, Layout>();
   const liveTools = new Map<string, Tool>();
   const outputs = () => chat ? [] : data?.review?.fileChanges || [];
@@ -365,6 +367,30 @@ function createDesk(
     if (!previewable(path)) return;
     return button(browserLabel, () => openDocument(path), "compass", "desk-open-document");
   }
+  // Build a small contact sheet from previews already opened by the user. Never
+  // request other files, retain their full images, or read pixels back into JS.
+  function rememberThumbnail(panel: HTMLElement, holder: HTMLElement, path: string) {
+    const mark = panel.querySelector(".desk-thumb[aria-pressed=true] .desk-format");
+    const image = holder.querySelector("img");
+    if (!mark || !image) return;
+    const capture = () => {
+      if (!mark.isConnected || !image.isConnected || !image.naturalWidth) return;
+      const tile = node("canvas", null, "desk-thumbnail");
+      tile.width = 80;
+      tile.height = 56;
+      tile.setAttribute("aria-hidden", "true");
+      const context = tile.getContext("2d");
+      if (!context) return;
+      const scale = Math.max(tile.width / image.naturalWidth, tile.height / image.naturalHeight);
+      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+      context.drawImage(image, (tile.width - w) / 2, (tile.height - h) / 2, w, h);
+      if (thumbnails.size >= 24) thumbnails.delete(thumbnails.keys().next().value!);
+      thumbnails.set(path, tile);
+      mark.replaceWith(tile);
+    };
+    if (image.complete) capture();
+    else image.addEventListener("load", capture, { once: true });
+  }
   function preview(path: string, artifact = false) {
     const panel = byId(artifact ? "artifactsPanel" : "filesPanel");
     if (artifact) selectedOutput = path;
@@ -428,7 +454,7 @@ function createDesk(
             "desk-thumb",
           );
           pick.title = file;
-          pick.prepend(fileMark(file));
+          pick.prepend(thumbnails.get(file) || fileMark(file));
           pick.setAttribute("aria-pressed", String(file === path));
           pick.onkeydown = e => {
             const offset = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -451,6 +477,7 @@ function createDesk(
     void request({ action: "preview", path }).then(result => {
       if (id !== previewId || !holder.isConnected) return;
       drawDocument(holder, path, result);
+      if (artifact) rememberThumbnail(panel, holder, path);
     }).catch(() => {
       if (id === previewId)
         holder.replaceChildren(
@@ -510,8 +537,7 @@ function createDesk(
     search.value = query;
     const list = node("div", null, "desk-tree");
     const refresh = button(t("Refresh", "刷新", "重新整理"), () => {
-      files = null;
-      fileList();
+      refreshTree(search, list);
     }, "reload");
     const bar = line(search, refresh);
     bar.classList.add("desk-bar");
@@ -519,12 +545,22 @@ function createDesk(
     const label = heading(t("Project files", "项目文件", "專案檔案"));
     panel.replaceChildren(bar, line(label, count), list);
     function draw() {
+      const focused = document.activeElement;
+      const target = focused instanceof HTMLElement && list.contains(focused)
+        ? focused.dataset.path
+        : null;
+      const ready = !list.hasAttribute("aria-busy");
       list.replaceChildren();
       const needle = query.trim().toLowerCase();
       label.textContent = needle
         ? t("Search results", "搜索结果", "搜尋結果")
         : t("Project files", "项目文件", "專案檔案");
       const changed = new Set(outputs().map(o => o.path));
+      const changedFolders = new Set<string>();
+      for (const path of changed) {
+        for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1))
+          changedFolders.add(path.slice(0, i));
+      }
       const dirs = new Set<string>();
       let shown = 0;
       for (const path of files || []) {
@@ -550,7 +586,15 @@ function createDesk(
               );
               const pos = list.childElementCount;
               dir.style.paddingInlineStart = 8 + Math.min(i, 7) * 14 + "px";
+              dir.dataset.path = key;
               dir.setAttribute("aria-expanded", String(open));
+              if (!open && changedFolders.has(key)) {
+                const marker = node("small", null, "desk-folder-change");
+                marker.title = t("Contains changes", "包含改动", "包含改動");
+                marker.setAttribute("role", "img");
+                marker.setAttribute("aria-label", marker.title);
+                dir.append(marker);
+              }
               list.append(dir);
             }
             if (!open) {
@@ -576,11 +620,20 @@ function createDesk(
           ? copy.context
           : "";
         if (label) row.append(node("small", label));
+        if (tool) row.setAttribute("aria-busy", "true");
+        if (ready && recentWrites.has(path)) row.classList.add("desk-written");
         list.append(row);
         if (++shown === 500) {
           list.append(hint(t("Refine your search for more", "请缩小搜索范围", "請縮小搜尋範圍")));
           break;
         }
+      }
+      if (ready) recentWrites.clear();
+      if (target) {
+        const replacement = list.querySelector<HTMLElement>(
+          '[data-path="' + CSS.escape(target) + '"]',
+        );
+        (replacement || search).focus({ preventScroll: true });
       }
       count.textContent = needle && shown === 500
         ? "500+"
@@ -598,23 +651,32 @@ function createDesk(
       query = search.value;
       draw();
     };
-    if (files) {
+    if (files && !listing) {
       draw();
       return;
     }
     list.append(hint(t("Reading files…", "正在读取文件…", "正在讀取檔案…")));
-    const key = epoch;
-    listing ??= request({ action: "list" }).then(result => sortFiles(result.files));
-    void listing.then(paths => {
-      if (key !== epoch) return;
+    refreshTree(search, list);
+  }
+  function refreshTree(search: HTMLInputElement, list: HTMLElement) {
+    const pending = listing ??= request({ action: "list", refresh: true }).then(result =>
+      sortFiles(result.files)
+    );
+    list.setAttribute("aria-busy", "true");
+    void pending.then(paths => {
+      if (pending !== listing) return;
       files = paths;
-      if (list.isConnected) draw();
+      list.removeAttribute("aria-busy");
+      if (list.isConnected) search.dispatchEvent(new Event("input"));
     }).catch(() => {
-      list.replaceChildren(
-        hint(t("Cannot read this project", "无法读取当前项目", "無法讀取目前專案")),
-      );
+      if (pending === listing) {
+        list.removeAttribute("aria-busy");
+        list.replaceChildren(
+          hint(t("Cannot read this project", "无法读取当前项目", "無法讀取目前專案")),
+        );
+      }
     }).finally(() => {
-      if (key === epoch) listing = null;
+      if (listing === pending) listing = null;
     });
   }
   function openFile(path: string) {
@@ -631,7 +693,22 @@ function createDesk(
     meter.setAttribute("aria-label", copy.contextWindow);
     const used = Math.min(1, meter.value / meter.max);
     const dial = node("div", null, "desk-capacity");
-    dial.style.setProperty("--used", String(used * 360) + "deg");
+    const previous = panel.querySelector<HTMLElement>(".desk-capacity")?.style.getPropertyValue(
+      "--desk-used",
+    );
+    const angle = String(used * 360) + "deg";
+    dial.style.setProperty("--desk-used", angle);
+    if (previous && previous !== angle) {
+      dial.style.setProperty("--desk-from", previous);
+      dial.classList.add("is-updating");
+    }
+    if (ctx.autoCompact && ctx.compactAtTokens > 0 && ctx.maxContextTokens > ctx.compactAtTokens) {
+      const threshold = node("i", null, "desk-threshold");
+      threshold.setAttribute("aria-hidden", "true");
+      threshold.style.rotate = (360 * ctx.compactAtTokens / ctx.maxContextTokens) + "deg";
+      dial.append(threshold);
+      if (meter.value >= ctx.compactAtTokens) dial.classList.add("is-at-limit");
+    }
     const number = node("strong", ctx.maxContextTokens ? Math.round(used * 100) + "%" : "—");
     dial.append(number, meter);
     const caption = node("div");
@@ -825,7 +902,7 @@ function createDesk(
       if (!chat && !files) {
         const key = epoch;
         void request({ action: "list" }).then(result => {
-          if (key !== epoch) return;
+          if (key !== epoch || listing || files) return;
           files = sortFiles(result.files);
           if (active("context")) renderContext();
         }).catch(() => {});
@@ -999,10 +1076,20 @@ function createDesk(
     const changed = scope !== key;
     const switched = epoch !== next.workspaceScope;
     const changes = next.review?.fileChanges || [];
-    const version = (changes[0]?.id || "") + generated(next).join("/");
+    const version = JSON.stringify([changes.map(change => change.id), generated(next)]);
     const contextChanged =
       JSON.stringify(data?.context?.files) !== JSON.stringify(next.context?.files);
-    if (changed || switched || data?.session?.activeId !== next.session?.activeId) closeDocument();
+    const newSession = changed || switched || data?.session?.activeId !== next.session?.activeId;
+    if (newSession) closeDocument();
+    if (newSession || revision !== version) {
+      listing = null;
+      thumbnails.clear();
+      recentWrites.clear();
+      if (!newSession && active("files") && !prefs.file) {
+        const previous = new Set(outputs().map(file => file.id));
+        for (const file of changes) if (!previous.has(file.id)) recentWrites.add(file.path);
+      }
+    }
     data = next;
     chat = next.workspaceMode === "chat";
     if (switched || changed) {
@@ -1039,16 +1126,22 @@ function createDesk(
       restoreDesk(tab, !!prefs.open && window.innerWidth > 720, prefs.width);
       restoring = false;
     } else if (switched) paint();
-    if (!changed && !switched && revision !== version) {
-      files = null;
-      if (
-        active("artifacts")
-        || active("files") && !byId("filesPanel").contains(document.activeElement)
-      ) paint();
+    if (!changed && !switched && (newSession || revision !== version)) {
+      const panel = byId("filesPanel");
+      const search = panel.querySelector("input");
+      const list = panel.querySelector<HTMLElement>(".desk-tree");
+      if (active("files") && !prefs.file && search && list) {
+        // Keep the search caret and the previous results until the new listing arrives.
+        refreshTree(search, list);
+      } else {
+        files = null;
+        if (active("artifacts") || active("files") && !panel.contains(document.activeElement))
+          paint();
+      }
     }
     if (changed || switched || revision !== version) linkOutputs();
     revision = version;
-    if (active("files")) refreshFileContext(contextChanged);
+    if (active("files") && !listing) refreshFileContext(contextChanged);
     syncOutputs();
     if (
       active("context")
@@ -1067,7 +1160,7 @@ function createDesk(
     });
     if (liveTools.size > 60) liveTools.delete(liveTools.keys().next().value!);
     if (active("terminal")) terminal.commands();
-    if (active("files") && !prefs.file && files)
+    if (active("files") && !prefs.file && files && !listing)
       byId("filesPanel").querySelector("input")?.dispatchEvent(new Event("input"));
   }
   return { sync, tool, browserButton, restoreOutputFocus };

@@ -41,7 +41,7 @@ export const WorkbenchRequest = z.discriminatedUnion("action", [
     runId: z.string().regex(/^run_[a-z0-9-]{1,124}$/),
     revision: z.string().regex(/^[a-f0-9]{64}$/),
   }),
-  z.object({ action: z.literal("list") }).strict(),
+  z.object({ action: z.literal("list"), refresh: z.boolean().optional() }).strict(),
   z.object({ action: z.enum(["preview", "reveal", "export"]), path: pathSchema }).strict(),
 ]);
 const prefs = z.array(z.tuple([z.string().regex(/^[a-f0-9]{64}$/), layout])).max(256);

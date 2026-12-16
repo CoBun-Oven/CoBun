@@ -370,6 +370,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
 
     const card = document.createElement("article");
     card.className = `task-overview-card${workActive ? " is-running" : ""}`;
+    if (!workActive && outcome) card.dataset.outcome = outcome;
     const heading = document.createElement("div");
     heading.className = "task-overview-title";
     const title = document.createElement("strong");
@@ -443,6 +444,10 @@ function createMissionControl(runtime: MissionControlRuntime) {
       item.append(term, description, small);
       if (label === rows[0][0] && plan.count > 0) {
         const bar = document.createElement("progress");
+        if (plan.count > 1 && plan.count <= 24) {
+          bar.className = "desk-stepped";
+          bar.style.setProperty("--plan-step", 100 / plan.count + "%");
+        }
         bar.max = plan.count;
         bar.value = plan.completed;
         bar.setAttribute("aria-label", label);

@@ -128,9 +128,49 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     divider.setAttribute("aria-valuenow", String(Math.round(layout.percent)));
   }
 
+  const motionQuery = "(prefers-reduced-motion: no-preference)";
+  const entrances = new Set<Animation>();
+  function cancelEntrances() {
+    for (const animation of entrances) animation.cancel();
+    entrances.clear();
+  }
+  window.matchMedia?.(motionQuery)?.addEventListener?.("change", cancelEntrances);
+
+  // Keep header hit targets, xterm and the native browser viewport stationary.
+  function revealPanel(tab: WorkbenchTab, previous: WorkbenchTab | null) {
+    if (!window.matchMedia?.(motionQuery).matches) return;
+    const index = tabs.indexOf(tab);
+    const panel = panels[index];
+    const order = workbench.classList.contains("has-desk-rail")
+      ? [...new Set([...railOrder, ...tabs.keys()])]
+      : [...tabs.keys()];
+    const direction = previous
+      ? Math.sign(order.indexOf(index) - order.indexOf(tabs.indexOf(previous)))
+      : 0;
+    const start = direction ? "translateY(" + direction * 7 + "px)" : "translateX(10px)";
+    const body = panel.querySelectorAll<HTMLElement>(
+      ":scope > :is(.desk-tree,.desk-capacity-summary,.desk-strip,#runContent,#shellAgent,#shellPorts), #changesList, .browser-split-stage, .browser-oven-stage",
+    );
+    for (const element of body) {
+      const entrance = element.animate?.([
+        { transform: start, opacity: .35 },
+        { transform: "none", opacity: 1 },
+      ], {
+        duration: 220,
+        easing: "cubic-bezier(.22,1,.36,1)",
+        id: "desk-entrance",
+      });
+      if (entrance) {
+        entrances.add(entrance);
+        entrance.onfinish = () => entrances.delete(entrance);
+      }
+    }
+  }
+
   function setWorkbench(tab: WorkbenchTab | null, moveFocus = true): void {
     document.dispatchEvent(new Event("cobun:surface-change"));
     const wasHidden = workbench.hidden;
+    const previous = wasHidden ? null : active;
     if (tab && wasHidden)
       returnFocus = document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -168,6 +208,10 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     workbench.dispatchEvent(
       new CustomEvent("cobun:workbench", { detail: { tab, moveFocus } }),
     );
+    if (tab !== previous) {
+      cancelEntrances();
+      if (tab) revealPanel(tab, previous);
+    }
     if (verification) group.scrollIntoView?.({ block: "nearest" });
     if (moveFocus && tab)
       buttons[tabs.indexOf(tab)].focus();

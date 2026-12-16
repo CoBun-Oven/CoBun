@@ -22,7 +22,7 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench.has-desk-rail :is(.inspector-content:has(>.desk-bar),#changesPanel:has(>#approvalDiffDetail[hidden]),.desk-browser-document,#artifactsPanel:has(>.desk-heading:first-child)){padding-top:0}
 #workbench.has-desk-rail :is(.desk-bar,.workbench-run>.inspector-tabs,.desk-browser-document>.desk-line:first-child,#approvalDiffDetail[hidden]+.changes-summary-section>.section-heading,#artifactsPanel>.desk-heading:first-child){
   flex:none;order:-1;position:sticky;top:0;z-index:2;display:flex;align-items:center;box-sizing:border-box;
-  min-height:var(--workspace-header-height,52px);padding-block:6px;border-bottom:1px solid var(--border);background:var(--sidebar)
+  min-height:var(--workspace-header-height,52px);padding-block:6px;border-bottom:1px solid var(--desk-header-edge,var(--border));background:var(--sidebar)
 }
 #workbench.has-desk-rail :is(.desk-bar,.desk-browser-document>.desk-line:first-child,#approvalDiffDetail[hidden]+.changes-summary-section>.section-heading,#artifactsPanel>.desk-heading:first-child){
   margin-inline:calc(-1 * var(--desk-inset));padding-inline:var(--desk-inset);margin-top:0
@@ -242,11 +242,11 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-capacity-summary{background:var(--canvas);padding:14px;border-radius:14px;justify-content:flex-start;gap:14px;font-variant-numeric:tabular-nums}
 .desk-capacity-summary>div:last-child{display:grid;gap:4px}
 .desk-capacity{flex:none;position:relative;width:clamp(70px,22cqw,110px);aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:none}
-.desk-capacity:before{content:"";position:absolute;inset:5px;border-radius:50%;background:conic-gradient(var(--accent) var(--used),var(--border) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 6px),black calc(100% - 5px))}
+.desk-capacity:before{content:"";position:absolute;inset:5px;border-radius:50%;background:conic-gradient(var(--dial-ink,var(--accent)) var(--desk-used),var(--border) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 6px),black calc(100% - 5px))}
 .desk-capacity strong{font-size:clamp(14px,4.5cqw,22px);font-weight:550}
 .desk-capacity progress{position:absolute;opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:no-preference){
-  #artifactsPanel>.desk-document{animation:desk-reveal .22s ease-out}
+  #artifactsPanel>.desk-document>:not(.desk-hint){animation:desk-reveal .22s ease-out}
   .desk-thumb{transition:transform .16s,background .16s}
   .desk-thumb:hover{transform:translateY(-1px)}
 }
@@ -290,6 +290,84 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 @container (max-width:340px){
   #workbench .desk-line .desk-open-document{margin:0}
   #workbench .desk-line:has(.desk-open-document){flex-wrap:wrap}
+}
+/* Status and direct manipulation. No ambient movement in idle modules. */
+#workbench .desk-file .desk-format{
+  position:relative;min-height:26px;padding-top:4px;border-radius:4px;
+  clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,0 100%)
+}
+.desk-file .desk-format::before{
+  content:"";position:absolute;inset:0 0 auto auto;width:7px;height:7px;
+  border-bottom-left-radius:2px;background:currentColor;opacity:.3
+}
+.desk-tree .desk-folder-change{width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:4px}
+.desk-file[aria-busy=true] .desk-format{color:var(--brand-crust)}
+#workbench .change-card .change-summary-meta{flex-wrap:wrap;row-gap:2px}
+#workbench .desk-diff-balance{
+  display:inline-block;width:42px;height:6px;border-radius:2px;
+  background:linear-gradient(90deg,var(--accent) var(--added),var(--danger) var(--added));
+  mask:repeating-linear-gradient(90deg,black 0 7px,transparent 7px 9px)
+}
+#workbench .change-card[open] summary{background:color-mix(in srgb,var(--accent) 4%,transparent)}
+#workbench .change-card summary:hover{background:var(--surface-hover)}
+#workbench .task-overview-stats .desk-stepped{
+  height:6px;mask:repeating-linear-gradient(90deg,black 0 calc(var(--plan-step) - 2px),transparent calc(var(--plan-step) - 2px) var(--plan-step))
+}
+#workbench .task-overview-card.is-running .task-overview-status{color:var(--accent-strong)}
+#workbench .task-overview-card[data-outcome=failed] .task-overview-status{color:var(--danger)}
+#workbench .task-overview-card:is([data-outcome=interrupted],[data-outcome=paused]) .task-overview-status{color:var(--muted)}
+#workbench #planReview .is-in_progress .review-text{color:var(--ink-strong);font-weight:600}
+#workbench .desk-thumbnail{width:40px;height:28px;flex:none;border-radius:5px}
+#workbench .desk-thumb:has(.desk-thumbnail){padding-block:3px}
+.desk-capacity.is-at-limit{--dial-ink:var(--brand-crust)}
+.desk-threshold{position:absolute;inset:1px auto 1px calc(50% - 1px);width:2px;pointer-events:none}
+.desk-threshold::before{content:"";display:block;height:12px;border-radius:2px;background:var(--muted);box-shadow:0 0 0 1px var(--canvas)}
+.desk-context-row:has([aria-pressed=true]) .desk-format{background:color-mix(in srgb,currentColor 15%,transparent)}
+#shellAgent .desk-line[data-status]{border-radius:8px;padding:4px 7px;align-items:baseline}
+#shellAgent .desk-line[aria-busy=true]{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+#shellAgent .desk-line[aria-busy=true] small,#shellAgent .desk-line[aria-busy=true]::before{color:var(--accent-strong)}
+#shellAgent .desk-line[data-status=success] small::before{border-radius:0;background:none;width:8px;height:5px;border:solid currentColor;border-width:0 0 1.5px 1.5px;rotate:-45deg;translate:0 -1px}
+#shellAgent [data-status=denied] small{color:var(--danger)}
+#shellAgent .desk-line[data-status]:hover{background:var(--surface-hover)}
+#shellPorts:not(:empty){grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}
+#shellPorts>.desk-line{grid-column:1/-1}
+#shellPorts .desk-port{padding:9px 10px;background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:10px}
+#shellPorts .desk-port span{font-variant-numeric:tabular-nums}
+#shellPorts .desk-port .ui-icon{margin-right:0}
+#shellActions .desk-shell-tab.is-closed [aria-pressed] .ui-icon{color:var(--muted)}
+#shellActions .desk-shell-tab.is-closed [aria-pressed] span{text-decoration:line-through;color:var(--muted)}
+#shellAgent:not(:empty){background:var(--surface-subtle);border-radius:12px;padding:10px}
+#shellAgent:not(:empty) .desk-heading{padding-inline:7px}
+#terminalPanel #shellView:not([hidden])~#shellAgent:not(:empty){border-top:0;padding-top:10px}
+#terminalPanel #shellAgent:not(:empty)~#shellPorts:not(:empty){border-top:0;padding-top:0}
+#shellPorts .desk-port:hover .ui-icon{color:inherit}
+@property --desk-used{syntax:"<angle>";inherits:true;initial-value:0deg}
+@keyframes desk-meter{from{--desk-used:var(--desk-from)}}
+@keyframes desk-pulse{50%{opacity:.48;scale:.8}}
+@keyframes desk-write{from{background:color-mix(in srgb,var(--accent) 18%,transparent)}}
+@keyframes desk-read{to{rotate:360deg}}
+@media(prefers-reduced-motion:no-preference){
+  #workbench :is(.desk-button,.task-action-card,.change-card summary,.browser-shortcut,.desk-shell-tab){
+    transition:background-color .15s,color .15s,translate .18s,scale .14s
+  }
+  #workbench :is(.desk-button,.task-action-card,.browser-shortcut):not(:disabled):active{scale:.985}
+  #workbench :is(.desk-format,.desk-button>.ui-icon,.task-action-icon,.browser-slate-back,.browser-slate-card){
+    transition:translate .24s cubic-bezier(.22,1,.36,1),rotate .24s,color .16s
+  }
+  #workbench .task-action-card::after{transition:translate .2s}
+  #workbench :is(.desk-file,.task-action-card):hover:not(:disabled) :is(.desk-format,.task-action-icon){translate:0 -1px;rotate:-5deg}
+  #workbench .desk-file[aria-expanded]:hover>.ui-icon{translate:1px -1px;rotate:-6deg}
+  #workbench .task-action-card:hover:not(:disabled)::after,#workbench .desk-port:hover>.ui-icon{translate:1px -1px}
+  #workbench .desk-context-row .desk-button[aria-pressed]:hover>.ui-icon{rotate:-16deg}
+  #workbench .desk-written{animation:desk-write 1.1s ease-out}
+  #workbench .desk-capacity.is-updating{animation:desk-meter .42s cubic-bezier(.22,1,.36,1)}
+  #workbench .task-overview-card.is-running .task-overview-status::before,
+  #workbench #planReview .is-in_progress .review-marker::after,
+  #shellAgent [aria-busy=true] small::before,.desk-file[aria-busy=true] .desk-format::before{animation:desk-pulse 1.5s ease-in-out infinite}
+  #shellPorts[aria-busy=true] .desk-icon .ui-icon,.desk-bar:has(~.desk-tree[aria-busy=true]) .ui-icon{animation:desk-read .9s linear infinite}
+  #workbench .browser-shortcut:hover{translate:0 -2px}
+  #workbench .browser-intro:has(.browser-shortcut:hover) .browser-slate-back{translate:4px -3px}
+  #workbench .browser-intro:has(.browser-shortcut:hover) .browser-slate-card{translate:0 -2px}
 }
 @keyframes desk-hint{from{opacity:0}to{opacity:1}}
 @container (max-width:360px){

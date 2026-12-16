@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eventBus } from "../packages/core/dist/index.js";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
 import { startCoBunWebUi, stopCoBunWebUi } from "../packages/cli/src/runtime/webui/WebUiServer.js";
 import { expect, test } from "./screenshot-fixture.js";
@@ -125,6 +126,7 @@ test(
       await page.locator("#contextTab").click();
       await expect(page.locator("#contextPanel")).toContainText("8,000");
       await expect(page.locator(".desk-capacity strong")).toHaveText("25%");
+      await expect(page.locator(".desk-threshold")).toHaveCSS("rotate", "270deg");
       const nested = page.locator('.desk-context-row [aria-label="src/note.md"]');
       await expect(nested.locator(".desk-path")).toHaveText("src");
       await page.locator("#workbench").screenshot({ path: info.outputPath("capacity.png") });
@@ -138,6 +140,11 @@ test(
       const change = page.locator('.change-card[data-path="README.md"]');
       await expect(change.locator("summary ins")).toHaveText("+1");
       await expect(change.locator("summary del")).toHaveText("-1");
+      expect(
+        await change.locator(".desk-diff-balance").evaluate(el =>
+          getComputedStyle(el).getPropertyValue("--added")
+        ),
+      ).toBe("50%");
       await expect(change.locator("summary .desk-open-document")).toBeVisible();
       await page.locator("#verificationTab").click();
       await expect(page.locator("#verificationPanel")).toBeVisible();
@@ -217,7 +224,7 @@ test(
             if (action === "read") {
               const bytes = btoa(buffers.get(id) || "");
               buffers.set(id, "");
-              return { bytes };
+              return { bytes, done: document.body.dataset.exitShell === id };
             }
             return { ok: true };
           },
@@ -288,6 +295,8 @@ test(
       await expect(rows).toContainText("pwd");
       await page.screenshot({ path: info.outputPath("shell-dark.png"), animations: "disabled" });
       await page.setViewportSize({ width: 390, height: 760 });
+      await expect(page.locator(".desk-shell-tab")).toHaveCount(2);
+      await expect(page.locator(".desk-shell-tab.is-closed")).toHaveCount(0);
       await page.screenshot({ path: info.outputPath("shell-narrow.png") });
       page.once("dialog", async dialog => dialog.accept());
       await page.getByRole("button", { name: "关闭终端 1" }).click();
@@ -295,6 +304,11 @@ test(
         "aria-pressed",
         "true",
       );
+      await page.evaluate(() => {
+        document.body.dataset.exitShell = "2";
+      });
+      await expect(page.locator(".desk-shell-tab.is-closed")).toContainText("zsh 2");
+      await expect(rows).toContainText("[exit]");
       expect(errors).toEqual([]);
     } finally {
       await stopCoBunWebUi();
@@ -584,7 +598,11 @@ test("renders local data, sheets, media and source in the same browser", async (
       "aria-pressed",
       "true",
     );
+    const tile = gallery.locator(".desk-strip button").filter({ hasText: "dot.png" });
+    await tile.click();
+    await expect(tile.locator("canvas")).toBeVisible();
     await gallery.locator(".desk-strip button").filter({ hasText: "行程.csv" }).click();
+    await expect(tile.locator("canvas")).toHaveCount(1);
     await expect(gallery.locator("table")).toBeVisible();
     await page.locator("#workbench").screenshot({ path: info.outputPath("gallery.png") });
     await page.locator("#tasksButton").click();
@@ -868,6 +886,7 @@ test(
   "keeps Task tools available while closed, toggles modules and restores the web fallback",
   async ({ page }, info) => {
     const root = mkdtempSync(join(tmpdir(), "cb-rail-"));
+    const writes: { id: string; path: string; diff: string; createdAt: string }[] = [];
     const errors: string[] = [];
     page.on("pageerror", e => errors.push(e.message));
     writeFileSync(join(root, "example.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -914,7 +933,7 @@ test(
               path: "example.svg",
               diff: "@@ -0,0 +1 @@\n+<svg/>",
               createdAt: new Date().toISOString(),
-            }],
+            }, ...writes],
             checkpoints: [],
             verification: [],
             toolCalls: [{
@@ -978,6 +997,34 @@ test(
             animations: "disabled",
           });
         }
+        const seam = await page.locator(".workspace-view").evaluate(el => {
+          const rule = getComputedStyle(el, "::after");
+          return [
+            rule.height,
+            rule.gridColumn,
+            rule.pointerEvents,
+            getComputedStyle(el.querySelector(".topbar")!).borderBottomColor,
+          ];
+        });
+        expect(seam, tab).toEqual(["1px", "1 / -1", "none", "rgba(0, 0, 0, 0)"]);
+        await expect(header).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+        if (tab === "browser") {
+          const tabBar = page.locator("#browserTabBar");
+          await tabBar.evaluate(el => el.hidden = false);
+          await expect(tabBar).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+          expect((await tabBar.boundingBox())!.height).toBeCloseTo(baseline, 0);
+          await expect(header).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+          await tabBar.evaluate(el => el.hidden = true);
+          await page.setViewportSize({ width: 820, height: 720 });
+          await expect(page.locator("#conversation")).toBeVisible();
+          await expect.poll(async () => (await header.boundingBox())!.y).toBe(0);
+          await expect(header).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+          await page.screenshot({
+            path: info.outputPath("browser-compact.png"),
+            animations: "disabled",
+          });
+          await page.setViewportSize({ width: 1320, height: 810 });
+        }
         const box = (await header.boundingBox())!;
         expect.soft(box.y + box.height, tab).toBeCloseTo(baseline, 0);
         expect.soft(box.width, tab).toBeGreaterThanOrEqual((await panel.boundingBox())!.width - 2);
@@ -988,7 +1035,40 @@ test(
       await expect(page.locator("#browserPreviewHide")).toBeHidden();
       await expect(page.locator("#tasksButton")).toBeHidden();
       const search = page.locator("#filesPanel input");
+      await expect(page.locator(".desk-file").first()).toBeVisible();
+      await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+      await placement(true, "terminal");
+      expect(
+        await page.locator("#shellAgent").evaluate(el =>
+          el.getAnimations().map(animation => animation.id)
+        ),
+      ).not.toContain("desk-entrance");
+      await page.screenshot({ path: info.outputPath("terminal-dark.png"), animations: "disabled" });
+      await placement(true, "files");
+      expect(
+        await page.locator(".desk-tree").evaluate(el =>
+          el.getAnimations().map(animation => animation.id)
+        ),
+      ).not.toContain("desk-entrance");
+      await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
       await search.fill("abc");
+      mkdirSync(join(root, "src"));
+      writeFileSync(join(root, "src", "abc.ts"), "export const n = 1;");
+      writes.push({
+        id: "live",
+        path: "src/abc.ts",
+        diff: "@@ -0,0 +1 @@\n+export const n = 1;",
+        createdAt: new Date().toISOString(),
+      });
+      eventBus.emitEvent("file_diff", { filePath: "src/abc.ts", diff: writes[0].diff });
+      const added = page.locator('.desk-file[data-path="src/abc.ts"]');
+      await expect(added).toHaveClass(/desk-written/);
+      await expect(search).toBeFocused();
+      await expect(search).toHaveValue("abc");
+      await search.fill("");
+      await expect(page.locator(".desk-folder-change")).toBeVisible();
+      await search.fill("abc");
+      await expect(added).not.toHaveClass(/desk-written/);
       expect((await search.boundingBox())!.y - (await panel.boundingBox())!.y).toBeLessThan(18);
       await page.screenshot({ path: info.outputPath("rail-search.png") });
       await placement(true, "files");
@@ -1003,6 +1083,11 @@ test(
       await placement(true, "files", 0, true);
       await expect(chat).toBeHidden();
       await expect(divider).toBeHidden();
+      expect(
+        await page.locator(".workspace-view").evaluate(el =>
+          getComputedStyle(el, "::after").content
+        ),
+      ).toBe("none");
       await page.screenshot({ path: info.outputPath("rail-expanded.png") });
       await placement(true, "files", 0, true);
       await expect(chat).toBeVisible();

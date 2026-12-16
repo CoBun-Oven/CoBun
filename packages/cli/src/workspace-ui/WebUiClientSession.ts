@@ -244,6 +244,11 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         if (added || removed) {
           const stat = document.createElement('em');
           stat.className = 'change-diff-stats';
+          const balance = document.createElement('i');
+          balance.className = 'desk-diff-balance';
+          balance.setAttribute('aria-hidden', 'true');
+          balance.style.setProperty('--added', (100 * added / (added + removed)) + '%');
+          stat.append(balance);
           if (added) {
             const plus = document.createElement('ins');
             plus.textContent = '+' + added;

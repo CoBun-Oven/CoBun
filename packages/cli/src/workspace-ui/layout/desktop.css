@@ -1107,10 +1107,6 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
     }
   }
 
-  .workspace-view.is-preview-open:not(.is-preview-focus):has(.workbench[data-tab]:not([data-tab="browser"])) > .topbar,
-  [data-desktop="true"] .workspace-view.is-preview-open:not(.is-preview-focus):has(.workbench[data-tab="browser"]) > .topbar { grid-column: 1; }
-  .workspace-view.is-preview-open:not(.is-preview-focus) .workbench[data-tab]:not([data-tab="browser"]),
-  [data-desktop="true"] .workspace-view.is-preview-open:not(.is-preview-focus) .workbench[data-tab="browser"],
   .workspace-view.is-preview-focus > .workbench { grid-row: 1 / -1; }
   .workspace-view.is-preview-focus:not(:has(#jumpApproval:not([hidden]))) > .topbar { display: none; }
   .workspace-view.is-preview-focus:has(#jumpApproval:not([hidden])) > .workbench { grid-row: 2 / -1; }
@@ -1122,6 +1118,24 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
     color: var(--accent-strong);
     border-color: var(--accent-soft);
   }
+}
+
+/* One grid item paints the seam across both columns, including the resize handle.
+   A browser embedded below the web header keeps its own navigation chrome. */
+:is([data-desktop="true"] .workspace-view, .workspace-view:has(> .workbench:not([data-tab="browser"]))).is-preview-open:not(.is-preview-focus) {
+  --desk-header-edge: transparent;
+  &::after {
+    content: "";
+    grid-area: 1 / 1 / 2 / -1;
+    align-self: end;
+    height: 1px;
+    z-index: 16;
+    pointer-events: none;
+    background: var(--border);
+  }
+  & > .topbar { grid-column: 1; border-bottom-color: transparent; }
+  & > .workbench { grid-row: 1 / -1; }
+  & .workbench-header::after { content: none; }
 }
 
 @media (max-width: 640px) {
@@ -3233,7 +3247,7 @@ select.settings-select, .settings-capabilities select.field-control {
   gap: 6px;
   padding: 7px 10px;
   background: var(--canvas);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--desk-header-edge, var(--border));
 }
 .safari-workspace:has(#browserViewport[aria-busy="true"]) .browser-navigation::after {
   content: "";
@@ -3946,7 +3960,7 @@ select.settings-select, .settings-capabilities select.field-control {
   align-items: center;
   gap: 4px;
   padding: 5px 8px 4px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--desk-header-edge, var(--border));
   background: var(--canvas);
   min-width: 0;
 }

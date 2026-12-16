@@ -515,7 +515,12 @@ export class CoBunWebUiRuntime {
         const result = await workbenchRequest(
           options,
           request.data,
-          async () => (await this.getCompletionCandidates(options))?.files,
+          async () => {
+            // A file write may land inside the autocomplete cache window.
+            if (request.data.action === "list" && request.data.refresh)
+              this.invalidateCompletionCandidates();
+            return (await this.getCompletionCandidates(options))?.files;
+          },
           current,
           undefined,
           this.streams,

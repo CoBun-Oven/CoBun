@@ -155,6 +155,10 @@ export function createDeskTerminal(runtime: ShellRuntime) {
       failed();
     }).finally(() => {
       session.pending = false;
+      if (session.closed && session === focused)
+        actions.querySelector(".desk-shell-tab:has([aria-pressed=true])")?.classList.add(
+          "is-closed",
+        );
       if (session === focused && active("terminal") && !session.closed)
         timer = window.setTimeout(() => poll(session), 65);
     });
@@ -248,6 +252,7 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         : t("Failed", "失败", "失敗");
       const row = line(node("pre", text, "desk-command"), node("small", result));
       row.dataset.status = status;
+      if (status === "running" || status === "pending") row.setAttribute("aria-busy", "true");
       pane.append(row);
     };
     const isCommand = (tool: { name: string }) =>
@@ -281,6 +286,7 @@ export function createDeskTerminal(runtime: ShellRuntime) {
     const panel = byId("shellPorts");
     const refresh = iconAction(t("Refresh", "刷新", "重新整理"), ports, "reload");
     const row = line(heading(t("Local ports", "本地端口", "本機連接埠")), refresh);
+    panel.setAttribute("aria-busy", "true");
     panel.replaceChildren(row);
     try {
       const result = await api("browserPorts") as {
@@ -307,6 +313,8 @@ export function createDeskTerminal(runtime: ShellRuntime) {
     } catch {
       if (portScope === runtime.epoch && key === portsKey)
         row.insertBefore(hint(t("Unavailable", "不可用", "無法使用")), refresh);
+    } finally {
+      if (key === portsKey) panel.removeAttribute("aria-busy");
     }
   }
   function display() {
@@ -337,6 +345,7 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         }, "commands");
         b.setAttribute("aria-pressed", String(focused === session));
         const tab = node("div", null, "desk-shell-tab");
+        if (session.closed) tab.classList.add("is-closed");
         const label = t("Close terminal ", "关闭终端 ", "關閉終端機 ") + session.index;
         tab.append(b, iconAction(label, () => close(session), "close"));
         tabs.append(tab);
