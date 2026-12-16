@@ -2308,6 +2308,10 @@ export class CommandRouter {
           model: saved.model,
         });
     if (!choice) return;
+    if (saved?.autoModel) {
+      await this.switchProvider(choice.provider, "__auto__", { refreshCatalog: false });
+      return;
+    }
     if (
       choice.provider === this.currentProviderId() && choice.model === this.loop.getModelOverride()
     ) return;

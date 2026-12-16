@@ -41,7 +41,9 @@ export interface AgentPromptCache {
   context: ContextPack | null;
   instructionId?: string;
   earlierEdits?: readonly string[];
-  mediaConfig?: AgentTurnContext["config"];
+  mediaConfig?: AgentTurnContext["config"] & {
+    sessionModels?: ReturnType<AgentTurnContext["sessionManager"]["getSessionModels"]>;
+  };
 }
 
 interface PromptContext extends Omit<AgentTurnContext, "interaction"> {
@@ -168,6 +170,7 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
   if (!host.cache.mediaConfig) {
     host.cache.mediaConfig = {
       ...host.config,
+      sessionModels: host.sessionManager.getSessionModels(),
       provider: { ...host.config.provider, default: host.provider.id },
       models: { ...host.config.models, default: activeModel },
     };

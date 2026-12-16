@@ -101,6 +101,10 @@ export class WebUiWorkspaceActions {
           case "saveSettings": {
             if (!options.updateSettings) return conflict("Settings bridge is not available.");
             const patch = SettingsPatchSchema.parse(body);
+            const sessionId = patch.sessionId;
+            if (sessionId && sessionId !== options.loop?.getSessionId?.())
+              return conflict("The active session changed. Refresh and try again.");
+            delete patch.sessionId;
             delete patch.fullAccessConfirmed;
             const mediaKey = patch.imageModel !== undefined
               ? "imageModel"
@@ -121,7 +125,11 @@ export class WebUiWorkspaceActions {
                   ))
               )
                 return conflict("Choose an available generation model for this API.");
-              await retryLocalStateWrite(() => profiles.setConversationModel(mediaKey, choice));
+              if (sessionId) {
+                if (!options.loop?.setSessionMedia?.(sessionId, mediaKey, choice ?? undefined))
+                  return conflict("The active session changed. Refresh and try again.");
+              } else
+                await retryLocalStateWrite(() => profiles.setConversationModel(mediaKey, choice));
               return sendJson(res, 200, { ok: true });
             }
             const result = await options.updateSettings(patch);

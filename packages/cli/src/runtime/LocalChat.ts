@@ -108,10 +108,16 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
   if (handoff.sessionId && (!active || active.archivedAt)) throw Error("Conversation unavailable.");
   let session = active && !active.archivedAt ? active : createConversation();
   let tokenCache: { key: string; tokens: number } | undefined;
+  const sessionModels = () => ({
+    imageModel: session.imageModel,
+    videoModel: session.videoModel,
+    autoModel: session.autoModel,
+  });
+  const mediaRuntime = () => ({ ...config, sessionModels: sessionModels() });
   const getHistory = () => draft ? [] : store.getHistory(session.id);
   function publishDraft(text?: string) {
     if (!draft) return;
-    if (needsModel && !(text && mediaRequest(text)))
+    if (needsModel && !(text && mediaRequest(text, mediaRuntime())))
       throw Error("Enter a model ID in this provider's settings.");
     session = store.publishDraft({
       ...session,
@@ -272,6 +278,17 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         return status;
       },
       readTranscript: indices => draft ? [] : store.getTranscript(session.id, indices),
+      getSessionModels: sessionModels,
+      setSessionMedia(id, key, choice) {
+        if (session.id !== id || controller) return false;
+        if (draft) session = { ...session, [key]: choice };
+        else {
+          const updated = store.updateMetadata(id, { [key]: choice });
+          if (!updated) return false;
+          session = updated;
+        }
+        return true;
+      },
       getModelOverride: () => needsModel ? undefined : config.models.default,
       getTotalInputTokens: () => currentUsage()?.totalInputTokens ?? 0,
       getTotalOutputTokens: () => currentUsage()?.totalOutputTokens ?? 0,
@@ -285,7 +302,8 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     publishDraft,
     async submitPrompt(text, attachments = [], turnId = randomUUID()) {
       if (
-        needsModel && (attachments.length || !directChatMedia(text, [], config, store, session.id))
+        needsModel
+        && (attachments.length || !directChatMedia(text, [], mediaRuntime(), store, session.id))
       )
         return { ok: false, message: "Enter a model ID in this provider's settings." };
       if (controller) return { ok: false, message: "A turn is already running." };
@@ -361,7 +379,10 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
           const context = {
             cwd,
             sessionId,
-            config: { ...config, permissions: { ...config.permissions, protectSecrets: true } },
+            config: {
+              ...mediaRuntime(),
+              permissions: { ...config.permissions, protectSecrets: true },
+            },
           };
           const supportsTools = provider.getModelCapabilities?.(model)?.toolCalls
             ?? provider.capabilities.toolCalls;
@@ -381,7 +402,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
           const directTool = attachments.length ? undefined : directChatMedia(
             text,
             media,
-            config,
+            context.config,
             store,
             sessionId,
           );
@@ -554,7 +575,11 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     async updateSettings(patch) {
       if (patch.reasoning)
         return { ok: false, message: "Reasoning effort is only available in Task." };
-      const forbidden = validateManagedRuntimeChange(config, patch);
+      const automatic = patch.model === "__auto__";
+      const forbidden = validateManagedRuntimeChange(
+        config,
+        automatic ? { ...patch, model: undefined } : patch,
+      );
       if (forbidden) return { ok: false, message: forbidden };
       const provider = patch.provider ?? config.provider.default;
       if (!Object.hasOwn(config.providers, provider))
@@ -562,7 +587,9 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       const defaultModel = provider === config.provider.default && !needsModel
         ? config.models.default
         : getProviderModelCandidates(config, provider)[0];
-      const model = patch.model && patch.model !== "__auto__" ? patch.model : defaultModel;
+      const model = automatic
+        ? getProviderModelCandidates(config, provider)[0] ?? defaultModel
+        : patch.model || defaultModel;
       if (!model && (patch.provider || patch.model))
         return { ok: false, message: "Enter a model ID in this provider's settings." };
       const changeModel = model && (patch.provider || patch.model);
@@ -592,7 +619,9 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         ...(Object.keys(search).length ? { chatSearch: search } : {}),
       }));
       if (changeModel) {
-        if (!draft) store.updateMetadata(session.id, { provider, model });
+        const metadata = { provider, model, autoModel: automatic };
+        if (draft) session = { ...session, ...metadata };
+        else session = store.updateMetadata(session.id, metadata) ?? session;
         config.provider.default = provider;
         config.models.default = model;
         needsModel = false;

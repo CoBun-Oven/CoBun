@@ -5,7 +5,12 @@ import type { McpPromptDescriptor } from "@cobun-oven/core";
 import type { MaintenanceAction } from "./WebUiRequestSchemas.js";
 import type { MaintenanceResult } from "./WebUiMaintenance.js";
 import type { TaskPlanNotes } from "@cobun-oven/shared";
-import type { QueueReceipt, QueueRequest } from "@cobun-oven/session";
+import type {
+  QueueReceipt,
+  QueueRequest,
+  SessionModels,
+  SessionManager,
+} from "@cobun-oven/session";
 import type { CoBunConfig, CoBunLanguage } from "@cobun-oven/config";
 import type {
   WebUiApprovalSnapshot,
@@ -135,6 +140,8 @@ export interface WebUiLoopSnapshot {
   getTotalOutputTokens?: () => number;
   getTaskEffort?: () => ReasoningEffort | undefined;
   getProvider?: () => ModelProvider;
+  getSessionModels?: () => SessionModels;
+  setSessionMedia?: SessionManager["setSessionMedia"];
   getModelOverride?: () => string | undefined;
   clearModelOverride?: () => void;
   getContextWindowStatus?: () => {

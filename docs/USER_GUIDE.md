@@ -287,7 +287,13 @@ The selected provider determines supported durations and resolutions. For more
 complex follow-ups, use a model with tool calling. When one Chat job is pending,
 say “check progress” or “继续查询” to retrieve it without a new submission.
 
-CoBun checks the current model separately for image and video **output**.
+In the composer’s model picker, use the image or video button beside the cards
+to choose a generation model for this conversation. Tap the same button to
+return to chat models. Select a checked card again to return that category to
+automatic selection. Each change applies to future turns in this conversation
+and leaves the defaults in Settings unchanged.
+
+In automatic mode, CoBun checks the current model separately for image and video **output**.
 If the connected API supports that generation route, CoBun uses the current
 model and account first. Image or video input alone does not qualify.
 For other outputs, choose a fallback in **Settings → Models & Reasoning**.

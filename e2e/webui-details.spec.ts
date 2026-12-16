@@ -237,8 +237,8 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         const autoOption = touchPage.locator(
           '#mp-cards [data-id="__auto__"]',
         );
-        await expect(autoOption).toBeFocused();
-        await expect(autoOption).toContainText(automatic);
+        await expect(autoOption).toHaveCount(0);
+        await expect(touchPage.locator("#mp-cards .tile").first()).toBeFocused();
         await touchPage.keyboard.press("Escape");
         await expect(touchPage.locator("#modelSelectTrigger")).toBeFocused();
         await touchPage.screenshot({

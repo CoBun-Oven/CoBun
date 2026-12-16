@@ -239,7 +239,7 @@ for (const width of [1280, 390]) {
     const menu = page.locator("#modelPicker");
     await expect(menu).toBeVisible();
     const tiles = menu.locator(".tile");
-    await expect(tiles).toHaveCount(3);
+    await expect(tiles).toHaveCount(2);
     await expect(tiles.first()).toBeFocused();
     const checkFocus = async (selector: string) => {
       const focused = menu.locator(selector + ":focus");
@@ -257,7 +257,7 @@ for (const width of [1280, 390]) {
     await checkFocus(".tile");
     await expect(menu.locator("#mp-lens")).toBeHidden();
     await page.keyboard.press("ArrowRight");
-    await expect(menu.locator('[data-id="deepseek-flash"]')).toBeFocused();
+    await expect(tiles.nth(1)).toBeFocused();
     const bounds = await menu.boundingBox();
     expect(bounds).not.toBeNull();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
@@ -1317,7 +1317,7 @@ test("model picker refreshes a large catalog, keeps effort separate from permiss
   await page.locator("#mp-filter").fill("next-408");
   const card = page.locator("#mp-cards .tile");
   await expect(card).not.toContainText(/Video|视频|影片/);
-  await expect(page.locator("[title], [role=tooltip]")).toHaveCount(0);
+  await expect(page.locator("#modelPicker").locator("[title], [role=tooltip]")).toHaveCount(0);
   await page.locator("#mp-cards .tile").click();
   await expect(trigger).toHaveText("next-408:free");
   await page.locator("#contextMeter").hover();

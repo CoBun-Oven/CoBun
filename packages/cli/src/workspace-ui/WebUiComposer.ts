@@ -202,7 +202,16 @@ export function renderComposer(
 <div id="mp-stream" role="group" aria-label="${
   t("Models", "模型", "模型")
 }" tabindex="-1"><div id="mp-cards"></div></div>
-<div class="sr-only" role="status" id="mp-summary"></div></div></div></dialog>
+<div class="sr-only" role="status" id="mp-summary"></div>
+<div id="mp-media" role="group" aria-label="${t("Generation models", "生成模型", "生成模型")}">
+<button type="button" class="paper" id="mp-image" aria-controls="mp-cards" aria-pressed="false" aria-label="${
+  t("Image", "图片", "圖片")
+}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="15.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4.5 4.5L16 13l5 5"/></svg></button>
+<button type="button" class="paper" id="mp-video" aria-controls="mp-cards" aria-pressed="false" aria-label="${
+  t("Video", "视频", "影片")
+}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="13" height="13" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></button>
+</div>
+</div></div></dialog>
 <template id="mp-noResults"><div class="paper" id="mp-empty">${
   t("No matching models", "没有匹配的模型", "沒有符合的模型")
 }<button id="mp-reset">${t("Clear search", "清除搜索", "清除搜尋")}</button></div></template>

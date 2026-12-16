@@ -74,8 +74,21 @@ export const SessionUsageSchema = z.object({
 
 export type SessionUsage = z.infer<typeof SessionUsageSchema>;
 
+const GenerationChoiceSchema = z.object({
+  provider: z.string().trim().min(1).max(256),
+  model: z.string().regex(/^[\w-][\w./:-]{0,127}$/),
+}).strict();
+
+export const SessionModelsSchema = z.object({
+  autoModel: z.boolean().optional(),
+  imageModel: GenerationChoiceSchema.optional(),
+  videoModel: GenerationChoiceSchema.optional(),
+});
+export type SessionModels = z.infer<typeof SessionModelsSchema>;
+
 export const SessionSchema = z.object({
   ...SessionUsageSchema.shape,
+  ...SessionModelsSchema.shape,
   schemaVersion: z.literal(1).prefault(1),
   id: SessionIdSchema,
   cwd: z.string().min(1),

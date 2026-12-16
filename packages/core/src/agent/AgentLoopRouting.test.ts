@@ -118,6 +118,16 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     });
     await loop.run();
     expect(registry.get("generate_video")?.description).toContain(model);
+    const sessionId = loop.getSessionId();
+    expect(loop.setSessionMedia(sessionId, "videoModel", { provider: "removed", model: "missing" }))
+      .toBe(true);
+    loop.prepareUserTurn("Check the selected service");
+    await loop.run();
+    expect(registry.get("generate_video")?.description ?? "").not.toContain(model);
+    expect(loop.setSessionMedia(sessionId, "videoModel", undefined)).toBe(true);
+    loop.prepareUserTurn("Use automatic generation again");
+    await loop.run();
+    expect(registry.get("generate_video")?.description).toContain(model);
     loop.setModelOverride("text-only");
     loop.prepareUserTurn("Hello again");
     await loop.run();

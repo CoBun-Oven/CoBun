@@ -3,11 +3,10 @@ import { link, lstat, open, realpath, unlink, type FileHandle } from "node:fs/pr
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { z } from "zod";
-import { selectedMediaService } from "./MediaModels.js";
+import { selectedMediaService, type MediaRuntime } from "./MediaModels.js";
 import {
   CredentialsManager,
   ProviderProfileStore,
-  type CoBunConfig,
   type ProviderProfilesSnapshot,
 } from "@cobun-oven/config";
 import {
@@ -42,13 +41,14 @@ type Kind = "image" | "video";
 /** A dedicated endpoint always owns its credential. Never fall back across endpoints. */
 export function mediaService(
   kind: Kind,
-  runtime?: CoBunConfig,
+  runtime?: MediaRuntime,
   snapshot?: ProviderProfilesSnapshot,
 ) {
   if (runtime) {
     const profiles = snapshot ?? new ProviderProfileStore().read();
     const selected = selectedMediaService(kind, runtime, profiles);
-    if (selected || profiles[kind === "image" ? "imageModel" : "videoModel"]) return selected;
+    const key = kind === "image" ? "imageModel" : "videoModel";
+    if (selected || runtime.sessionModels?.[key] || profiles[key]) return selected;
   }
   const prefix = "COBUN_" + kind.toUpperCase();
   const dedicated = process.env[prefix + "_BASE_URL"];

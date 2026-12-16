@@ -1,3 +1,4 @@
+import type { SessionModels } from "../packages/session/src/types.js";
 import { navigateTab } from "./safari-keyboard.js";
 import { expect, test } from "@playwright/test";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
@@ -109,7 +110,31 @@ test(
     config.providers.studio = { ...studio, apiKey: "fixture-only" };
     store.upsert({ id, name: "Google Cloud", config: profile });
     store.upsert({ id: "studio", name: "Studio", config: studio });
+    const saved = new Map<string, SessionModels>();
+    const first = "sess_demo-blue-001";
+    let activeId = first;
     const handle = await startCoBunWebUi({
+      refreshCatalog: async provider => {
+        if (provider !== "studio" || config.providers.studio.models?.includes("new-image"))
+          return false;
+        config.providers.studio.models?.push("new-image");
+        config.providers.studio.modelCapabilities = {
+          ...studio.modelCapabilities,
+          "new-image": { kind: "image", outputModalities: ["image"] },
+        };
+        return true;
+      },
+      loop: {
+        getSessionId: () => activeId,
+        getSessionModels: () => saved.get(activeId) ?? {},
+        setSessionMedia(session, key, value) {
+          if (session !== activeId) return false;
+          saved.set(session, { ...saved.get(session), [key]: value });
+          return true;
+        },
+        getHistory: () => [],
+        getSessions: () => [],
+      },
       cwd: process.cwd(),
       config,
       workspaceMode: "chat",
@@ -158,6 +183,62 @@ test(
         name: "veo-3.1-fast-generate-001",
       }).click();
       await expect.poll(() => store.read().videoModel?.model).toBe("veo-3.1-fast-generate-001");
+      await page.reload();
+      const picker = page.locator("#modelPicker");
+      const open = async () => {
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        await page.locator("#modelSelectTrigger").click();
+        await expect(picker).toBeVisible();
+        await expect(page.locator('#mp-cards [data-id="__auto__"]')).toHaveCount(0);
+      };
+      const imageButton = picker.locator("#mp-image");
+      const videoButton = picker.locator("#mp-video");
+      const studioCard = picker.locator('[data-id="studio-chat"]');
+      await open();
+      await imageButton.click();
+      await expect(imageButton).toHaveAttribute("aria-pressed", "true");
+      await picker.locator("#mp-brands .brand").filter({ hasText: "Studio" }).click();
+      await expect(studioCard).toBeVisible();
+      await expect(picker.locator('[data-id="new-image"]')).toBeVisible();
+      await expect(picker.locator('[data-id="studio-vision"]')).toHaveCount(0);
+      await page.screenshot({
+        path: testInfo.outputPath("picker-image.png"),
+        animations: "disabled",
+      });
+      await studioCard.click();
+      await expect.poll(() => saved.get(first)?.imageModel?.model).toBe("studio-chat");
+      await open();
+      await videoButton.click();
+      const videoCard = picker.locator("#mp-cards .tile").first();
+      const picked = await videoCard.getAttribute("data-id");
+      await videoCard.click();
+      await expect.poll(() => saved.get(first)?.videoModel?.model).toBe(picked);
+      activeId = "sess_demo-red-002";
+      await page.reload();
+      await open();
+      await imageButton.click();
+      await expect(picker.locator('[aria-current="true"]')).toHaveCount(0);
+      await expect(videoButton).not.toHaveClass(/pinned/);
+      await imageButton.click();
+      await expect(imageButton).toHaveAttribute("aria-pressed", "false");
+      await page.setViewportSize({ width: 360, height: 568 });
+      await expect(imageButton).toBeInViewport({ ratio: 1 });
+      await expect(videoButton).toBeInViewport({ ratio: 1 });
+      await page.screenshot({
+        path: testInfo.outputPath("picker-compact.png"),
+        animations: "disabled",
+      });
+      await page.setViewportSize({ width: 1280, height: 720 });
+      activeId = first;
+      await page.reload();
+      await open();
+      await imageButton.click();
+      await expect(studioCard).toHaveAttribute("aria-current", "true");
+      await studioCard.click();
+      await expect.poll(() => saved.get(first)?.imageModel).toBeUndefined();
+      expect(saved.get(first)?.videoModel?.model).toBe(picked);
+      expect(store.read().imageModel?.model).toBe("gemini-3.1-flash-image");
+      expect(store.read().videoModel?.model).toBe("veo-3.1-fast-generate-001");
       await page.reload();
       await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
       await page.keyboard.press("Control+,");

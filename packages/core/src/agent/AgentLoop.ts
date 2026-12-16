@@ -2020,7 +2020,7 @@ export class AgentLoop {
     this.options.modelOverride = model;
     this.routing = new AgentModelPolicy();
     this.promptCache.context = null;
-    this.sessionManager.setRuntime(this.provider.id, model);
+    this.sessionManager.setRuntime(this.provider.id, model, false);
   }
 
   /**
@@ -2082,6 +2082,14 @@ export class AgentLoop {
     this.options.taskEffort = value;
   }
 
+  public getSessionModels() {
+    return this.sessionManager.getSessionModels();
+  }
+
+  public setSessionMedia(...args: Parameters<SessionManager["setSessionMedia"]>) {
+    return this.sessionManager.setSessionMedia(...args);
+  }
+
   public getModelOverride(): string | undefined {
     return this.options?.modelOverride;
   }
@@ -2097,6 +2105,7 @@ export class AgentLoop {
     this.sessionManager.setRuntime(
       this.provider.id,
       this.config.models.default,
+      true,
     );
   }
 

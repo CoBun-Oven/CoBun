@@ -42,6 +42,12 @@ it("prefers the current account only for declared outputs, retaining the other d
   expect(image()?.key()).toBe("current-key");
   expect(video()?.config.model).toBe("hearth-video");
   expect(video()?.key()).toBe("saved-key");
+  const scoped = { ...config, sessionModels: { imageModel: snapshot.imageModel } };
+  expect(mediaService("image", scoped, snapshot)?.key()).toBe("saved-key");
+  expect(mediaService("video", scoped, snapshot)?.config.model).toBe("hearth-video");
+  scoped.sessionModels.imageModel = { provider: "removed", model: "gone" };
+  expect(mediaService("image", scoped, snapshot)).toBeUndefined();
+  expect(image()?.key()).toBe("current-key");
   outputs.push("video");
   expect(video()?.config.model).toBe(model);
   outputs.splice(1);

@@ -11,6 +11,11 @@ import { redactSecrets, vertexOpenAIBase } from "@cobun-oven/shared";
 import { localMediaBase } from "./MediaTransport.js";
 import type { MediaService } from "./MediaGeneration.js";
 
+/** Only supplied on an individual turn, never written into global configuration. */
+export type MediaRuntime = CoBunConfig & {
+  sessionModels?: Pick<ProviderProfilesSnapshot, "imageModel" | "videoModel">;
+};
+
 type Kind = "image" | "video";
 type Route = Pick<MediaService, "provider" | "base"> & {
   region?: string;
@@ -138,16 +143,18 @@ export function mediaModelOptions(config: CoBunConfig, snapshot: ProviderProfile
 /** Resolve each output independently, before submission. A failed submission never changes accounts. */
 export function selectedMediaService(
   kind: Kind,
-  config: CoBunConfig,
+  config: MediaRuntime,
   snapshot: ProviderProfilesSnapshot,
 ) {
   const providerId = config.provider.default;
   const model = config.models.default;
   const current = config.providers[providerId];
-  const saved = kind === "image" ? snapshot.imageModel : snapshot.videoModel;
+  const key = kind === "image" ? "imageModel" : "videoModel";
+  const override = config.sessionModels?.[key];
+  const saved = override ?? snapshot[key];
   let choice: { provider: string; model: string } | undefined;
   if (
-    current?.baseUrl && !current.oauth
+    !override && current?.baseUrl && !current.oauth
     && ["openai", "openai-compatible"].includes(current.type)
     && supportsOutput(current, model, kind) && allowed(config, providerId, model)
   ) {

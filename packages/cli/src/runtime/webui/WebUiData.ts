@@ -195,6 +195,12 @@ export function collectWebUiStatus(
   const providerId = config.provider.default || "unknown";
   const provider = config.providers[providerId] || {};
   const activeModel = getActiveModel(options);
+  const sessionModels = safeCall(() => loop?.getSessionModels?.());
+  const mediaChoice = (choice?: { provider: string; model: string }) =>
+    choice && ({
+      provider: redactSecrets(choice.provider),
+      model: redactSecrets(choice.model),
+    });
   const modelOverride = safeCall(() => loop?.getModelOverride?.());
   const contextStatus = safeCall(() => loop?.getContextWindowStatus?.());
   const projectMemory = safeCall(() => loop?.getProjectMemory?.());
@@ -529,7 +535,13 @@ export function collectWebUiStatus(
     models: config.models,
     activeModel,
     modelSpecs: activeModelSpecs(options, activeModel),
-    modelSelection: options.workspaceMode === "chat"
+    sessionModels: {
+      image: mediaChoice(sessionModels?.imageModel),
+      video: mediaChoice(sessionModels?.videoModel),
+    },
+    modelSelection: options.workspaceMode === "chat" && sessionModels?.autoModel
+      ? "__auto__"
+      : options.workspaceMode === "chat"
       ? (modelOverride || activeModel)
       : (modelOverride || "__auto__"),
     ...(options.workspaceMode === "chat" ? {} : {

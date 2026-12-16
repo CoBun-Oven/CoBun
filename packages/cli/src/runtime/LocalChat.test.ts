@@ -85,6 +85,57 @@ it("retains partial assistant text with its actual outcome and request ID across
   }
 });
 
+it("keeps conversation model pins separate after a switch and restart", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cobun-chat-choices-"));
+  const previous = process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+  process.env.COBUN_DESKTOP_CHAT_DIRECTORY = root;
+  try {
+    const options = {
+      allowProjects: false,
+      overrides: {
+        provider: { default: "studio" },
+        providers: {
+          studio: {
+            type: "openai-compatible",
+            baseUrl: "https://studio.invalid/v1",
+            apiKey: "fixture",
+            models: ["first", "second"],
+          },
+        },
+      },
+    };
+    const chat = createLocalChatOptions(options);
+    const loop = chat.loop!;
+    const id = loop.getSessionId!();
+    const imageModel = { provider: "studio", model: "gpt-image-2" };
+    const videoModel = { provider: "studio", model: "veo-3.1-fast-generate-001" };
+    expect(loop.setSessionMedia!(id, "imageModel", imageModel)).toBe(true);
+    expect((await chat.updateSettings!({ provider: "studio", model: "second" })).ok).toBe(true);
+    chat.publishDraft!();
+    expect(loop.setSessionMedia!(id, "videoModel", videoModel)).toBe(true);
+    await chat.updateSession!({ action: "new" });
+    expect(loop.getSessionModels!().imageModel).toBeUndefined();
+    expect(loop.setSessionMedia!(id, "videoModel", undefined)).toBe(false);
+    await chat.updateSettings!({ provider: "studio", model: "first" });
+    chat.publishDraft!();
+    await chat.updateSession!({ action: "resume", sessionId: id });
+    expect(chat.config.models.default).toBe("second");
+    expect(loop.getSessionModels!()).toMatchObject({ imageModel, videoModel, autoModel: false });
+    expect(loop.setSessionMedia!(id, "imageModel", undefined)).toBe(true);
+    expect((await chat.updateSettings!({ provider: "studio", model: "__auto__" })).ok).toBe(true);
+    expect(chat.config.models.default).toBe("first");
+    const reopened = createLocalChatOptions(options);
+    expect(reopened.loop!.getSessionId!()).toBe(id);
+    const restored = reopened.loop!.getSessionModels!();
+    expect(restored.imageModel).toBeUndefined();
+    expect(restored).toMatchObject({ videoModel, autoModel: true });
+  } finally {
+    if (previous === undefined) delete process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+    else process.env.COBUN_DESKTOP_CHAT_DIRECTORY = previous;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("keeps the active chat when another host has deleted the requested fork source", async () => {
   const root = mkdtempSync(join(tmpdir(), "cobun-chat-fork-source-"));
   const previous = process.env.COBUN_DESKTOP_CHAT_DIRECTORY;

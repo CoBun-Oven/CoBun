@@ -5,6 +5,8 @@ import { publishSessionDirectory } from "./SessionPublication.js";
 import { syncParentDirectory, writeSessionSnapshot } from "./SessionSnapshot.js";
 import {
   SessionSchema,
+  SessionModelsSchema,
+  type SessionModels,
   SessionUsageSchema,
   StoredHistorySchema,
   type Session,
@@ -13,6 +15,9 @@ import {
 } from "../types.js";
 import type { SessionStorage } from "./SessionStorage.js";
 const MetadataPatchSchema = SessionSchema.pick({
+  autoModel: true,
+  imageModel: true,
+  videoModel: true,
   title: true,
   goal: true,
   status: true,
@@ -22,7 +27,17 @@ const MetadataPatchSchema = SessionSchema.pick({
   archivedAt: true,
 }).partial().strict();
 export type SessionMetadataPatch = Partial<
-  Pick<Session, "title" | "goal" | "status" | "provider" | "model" | "pinnedAt" | "archivedAt">
+  Pick<
+    Session,
+    | keyof SessionModels
+    | "title"
+    | "goal"
+    | "status"
+    | "provider"
+    | "model"
+    | "pinnedAt"
+    | "archivedAt"
+  >
 >;
 
 const SessionCreationInputSchema = SessionSchema.pick({
@@ -76,7 +91,14 @@ export class SessionCatalog {
 
   /** Publish under the identity already bound to the composer and event stream. */
   public publishDraft(draft: Session, claimOwnership: boolean): Session {
-    return this.createWithHistory(draft.provider, draft.model, claimOwnership, undefined, draft.id);
+    return this.createWithHistory(
+      draft.provider,
+      draft.model,
+      claimOwnership,
+      undefined,
+      draft.id,
+      SessionModelsSchema.parse(draft),
+    );
   }
 
   /** Copy a committed history and its provenance, including an optional inclusive cutoff. */
@@ -129,6 +151,7 @@ export class SessionCatalog {
     claimOwnership: boolean,
     fork?: Pick<Session, "title" | "goal" | "forkedFrom"> & { history: StoredHistoryMessage[] },
     draftId?: string,
+    choices?: SessionModels,
   ): Session {
     const creation = SessionCreationInputSchema.parse({ provider, model });
     const root = this.storage.root();
@@ -138,7 +161,7 @@ export class SessionCatalog {
       this.storage.ownership,
       claimOwnership,
       (id, directory) => {
-        const created = this.metadata(id, creation, fork);
+        const created = this.metadata(id, { ...creation, ...choices }, fork);
         if (fork?.history.length)
           writeSessionSnapshot(join(directory, "history.json"), fork.history, StoredHistorySchema);
         writeSessionSnapshot(join(directory, "session.json"), created, SessionSchema);

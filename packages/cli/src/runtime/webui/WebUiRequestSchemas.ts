@@ -1,7 +1,7 @@
 import { SidebarOrderPatch } from "../SidebarOrder.js";
 import { STANDALONE_TASKS_ID } from "../ChatWorkspace.js";
 import { effortSchema } from "../CatalogEfforts.js";
-import { TurnIdSchema } from "@cobun-oven/session";
+import { TurnIdSchema, SessionIdSchema } from "@cobun-oven/session";
 import { UiLayoutPatchFieldsSchema } from "../UiLayoutState.js";
 import { z } from "zod";
 import { WorkflowStagesSchema } from "../workflows/WorkflowSchema.js";
@@ -139,6 +139,7 @@ export const ApprovalDecisionSchema = z
   .strict();
 export const SettingsPatchSchema = z
   .object({
+    sessionId: SessionIdSchema.optional(),
     imageModel: ConversationModelSchema.omit({ manual: true }).nullable().optional(),
     videoModel: ConversationModelSchema.omit({ manual: true }).nullable().optional(),
     language: CoBunLanguageSchema.optional(),
@@ -178,9 +179,11 @@ export const SettingsPatchSchema = z
   })
   .strict()
   .superRefine((patch, context) => {
+    const fields = Object.keys(patch).filter(key => key !== "sessionId");
+    const media = patch.imageModel !== undefined || patch.videoModel !== undefined;
     if (
-      (patch.imageModel !== undefined
-        || patch.videoModel !== undefined) && Object.keys(patch).length !== 1
+      (media && fields.length !== 1)
+      || (patch.sessionId && !media && !(fields.length === 2 && patch.provider && patch.model))
     )
       context.addIssue({
         code: "custom",

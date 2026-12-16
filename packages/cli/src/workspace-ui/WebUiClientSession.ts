@@ -434,11 +434,15 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     if (!needsChatModel()) return false;
     if (state.attachments.length || state.pastedSnippets.length) return true;
     const prompt = text.trim();
+    const ready=kind=> {
+      const choice=state.status?.sessionModels?.[kind];
+      return choice?state.mediaModelOptions?.[kind]?.some(item=>item.provider===choice.provider&&item.model===choice.model):state.mediaReady?.includes(kind);
+    };
     if (/^(?:继续查询|繼續查詢|查一下进度|生成好了吗|生成好了嗎|check progress|is it ready)[?？。!！]?$/i.test(prompt))
-      return !state.mediaReady?.length;
+      return !ready('image') && !ready('video');
     if (/[?？\n]|[吗嗎么麼呢][。！! ]*$/.test(prompt)) return true;
     if (!/^(?:[请請]\s*)?你?\s*(?:麻[烦煩]\s*)?(?:[帮幫给給替为為]我\s*)?(?:直接\s*)?(?:生成|[画畫]|[绘繪]制|[创創][作建]|做|制作|製作|出|生[图圖]|文生)|^(?:please\s+)?(?:generate|create|make|draw|paint|render)\s/i.test(prompt)) return true;
-    return !state.mediaReady?.includes(/[视視][频頻]|影片|短片|\b(?:video|clip)\b/i.test(prompt) ? 'video' : 'image');
+    return !ready(/[视視][频頻]|影片|短片|\b(?:video|clip)\b/i.test(prompt) ? 'video' : 'image');
   }
 
   function openModelSettings(returnFocus) {
@@ -773,6 +777,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       select.value = data.agentProfile || '';
       syncSelectControl(select);
       state.settingsProviders = data.providerProfiles || [];
+      state.mediaModelOptions=data.mediaModelOptions || {};
       state.mediaReady = [];
       for (const kind of ['image', 'video']) {
         const picker = byId(kind + 'Model');
@@ -932,7 +937,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
         });
         settingsSaved = true;
         await loadStatus();
-        if ('imageModel' in patch || 'videoModel' in patch || 'agentProfile' in patch) {
+        if (!patch.sessionId && ('imageModel' in patch || 'videoModel' in patch || 'agentProfile' in patch)) {
           await loadSettingsCatalog(true);
         }
         if (touchesSkills) await loadSkills(true);

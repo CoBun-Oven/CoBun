@@ -22,7 +22,11 @@ function brandMarks() {
 interface Model {
   id: string;
 }
+type MediaKind = "image" | "video";
+type Choice = { provider: string; model: string };
 interface Catalog {
+  session: { activeId: string };
+  sessionModels?: Partial<Record<MediaKind, Choice>>;
   provider: { id: string; options: { id: string; label?: string }[] };
   modelSelection: string;
   activeModel: string;
@@ -45,6 +49,7 @@ interface PickerHost {
     settingsPromise?: Promise<unknown>;
     status: Catalog;
     settingsProviders: Profile[];
+    mediaModelOptions?: Partial<Record<MediaKind, Choice[]>>;
   };
   language: string;
   byId: (id: string) => HTMLElement;
@@ -54,7 +59,10 @@ interface PickerHost {
     options: { json: { provider: string } },
   ) => Promise<{ changed: boolean }>;
   applySettings: (
-    patch: { provider: string; model: string } | {
+    patch: (Choice & { sessionId?: string }) | { sessionId: string; imageModel: Choice | null } | {
+      sessionId: string;
+      videoModel: Choice | null;
+    } | {
       reasoning: { effort: string; model: string; provider: string };
     },
     quiet: boolean,
@@ -114,16 +122,32 @@ function bindPicker(
   let vendors: ReturnType<typeof listVendors> = [];
   const automatic = language === "en" ? "Auto" : chinese("自动", "自動");
   const tr = (en: string, zh: string, tw: string) => language === "en" ? en : chinese(zh, tw);
-  function listVendors(data: Catalog) {
+  const kinds = ["image", "video"] as const;
+  let mode: MediaKind | undefined;
+  let pickerSession = "";
+  const browsing: Partial<Record<MediaKind | "chat", string>> = {};
+  function listVendors(data: Catalog, kind?: MediaKind) {
     const profiles = new Map(state.settingsProviders.map(p => [p.id, p]));
-    return (data.provider?.options || []).flatMap(option => {
+    const media = kind ? state.mediaModelOptions?.[kind] ?? [] : [];
+    const pinned = kind ? data.sessionModels?.[kind] : undefined;
+    const options = new Map((data.provider?.options || []).map(o => [o.id, o]));
+    for (const { provider: id } of media) if (!options.has(id)) options.set(id, { id });
+    if (pinned && !options.has(pinned.provider))
+      options.set(pinned.provider, { id: pinned.provider });
+    return [...options.values()].flatMap(option => {
       const id = option.id, profile = profiles.get(id);
       if (
-        profile?.requiresApiKey && !profile.hasKey
+        !kind && profile?.requiresApiKey && !profile.hasKey
         && (id !== data.provider.id || document.body.dataset.mode === "chat")
       ) return [];
-      const models = (id === data.provider.id ? data.modelOptions : profile?.modelOptions) || [];
-      if (!models.length && (!profile?.hasKey || !data.canRefreshCatalog)) return [];
+      const models = kind
+        ? media.filter(item => item.provider === id).map(item => item.model)
+        : ((id === data.provider.id ? data.modelOptions : profile?.modelOptions) || []).map(m =>
+          m.id
+        ).filter(id => id !== "__auto__");
+      // An unavailable selection remains removable, but cannot be chosen again.
+      if (pinned?.provider === id && !models.includes(pinned.model)) models.push(pinned.model);
+      if (!models.length && (kind || !profile?.hasKey || !data.canRefreshCatalog)) return [];
       const label = profile?.hearthAccount
         ? "Hearth"
         : id === "google-vertex" && (!profile?.name || profile.name === id)
@@ -142,8 +166,8 @@ function bindPicker(
         id,
         label,
         logo,
-        count: models.filter(m => m.id !== "__auto__").length,
-        models: models.map(m => m.id),
+        count: models.length,
+        models,
       }];
     });
   }
@@ -177,12 +201,38 @@ function bindPicker(
       },
     }, true).catch(() => effortOptions(state.status));
   });
+  function selection(data: Catalog, kind?: MediaKind) {
+    const next = listVendors(data, kind);
+    const choice = kind
+      ? data.sessionModels?.[kind]
+      : { provider: data.provider?.id, model: data.modelSelection || data.activeModel };
+    const index = next.findIndex(v => v.id === choice?.provider);
+    const id = choice
+        && (next[index]?.models.includes(choice.model) || (!kind && choice.model === "__auto__"))
+      ? choice.model
+      : "";
+    return { next, index, id };
+  }
+  function updateMediaButtons(data: Catalog) {
+    for (const kind of kinds) {
+      const button = $(kind), choice = data.sessionModels?.[kind];
+      button.classList.toggle("pinned", !!choice);
+      button.setAttribute("aria-pressed", String(mode === kind));
+      const back = mode === kind ? tr("Back to chat", "再点返回对话", "再點返回對話") : "";
+      button.setAttribute("aria-description", [choice?.model, back].filter(Boolean).join(" · "));
+    }
+  }
   function sync(data: Catalog) {
     effortOptions(data);
-    const next = listVendors(data);
-    const index = next.findIndex(v => v.id === data.provider?.id);
-    const selection = data.modelSelection || data.activeModel;
-    const id = next[index]?.models.includes(selection) ? selection : "";
+    updateMediaButtons(data);
+    const chat = selection(data);
+    drawTrigger(chat);
+    if (closing) return;
+    if (modal.open && pickerSession !== data.session?.activeId) {
+      void finish();
+      return;
+    }
+    const { next, index, id } = mode ? selection(data, mode) : chat;
     if (modal.open && !closing) {
       const browsing = next.findIndex(v => v.id === vendors[vendor]?.id);
       if (
@@ -209,14 +259,12 @@ function bindPicker(
         updateEdges();
         if (focusedModel) focusModel(results.indexOf(focusedModel));
         if (focusedBrand) (brands.children[vendor] as HTMLElement).focus({ preventScroll: true });
-        drawTrigger();
         return;
       }
       finish();
     }
     vendors = next;
     current = { vendor: index, id };
-    drawTrigger();
   }
   const svg = (path: string, cls = "") =>
     '<svg viewBox="0 0 24 24" class="' + cls + '" aria-hidden="true"><path d="' + path
@@ -265,15 +313,15 @@ function bindPicker(
       inView,
       getVendor: () => vendor,
     });
-  function drawTrigger() {
-    const v = vendors[current.vendor];
-    const name = v && current.id
-      ? (current.id.includes("/") && !["openrouter", "huggingface"].includes(v.logo)
-        ? current.id
-        : labelFor(current.id))
+  function drawTrigger({ next, index, id }: ReturnType<typeof selection>) {
+    const v = next[index];
+    const name = v && id
+      ? (id.includes("/") && !["openrouter", "huggingface"].includes(v.logo)
+        ? id
+        : labelFor(id))
       : tr("Select model", "选择模型", "選擇模型");
-    const title = v && current.id
-      ? v.label + " · " + (current.id === "__auto__" ? automatic : current.id)
+    const title = v && id
+      ? v.label + " · " + (id === "__auto__" ? automatic : id)
       : name;
     if (choose.dataset.modelLabel === title && choose.dataset.provider === v?.id) return;
     choose.dataset.modelLabel = title;
@@ -367,7 +415,12 @@ function bindPicker(
   }
   function tileFor(i: number) {
     const id = results[i], tile = makeTile(id);
+    tile.classList.toggle("last-single", results.length % 2 === 1 && i === results.length - 1);
     if (current.vendor === vendor && current.id === id) {
+      tile.setAttribute(
+        "aria-description",
+        tr("Select again for Auto", "再点一次恢复自动", "再點一次恢復自動"),
+      );
       tile.setAttribute("aria-current", "true");
       tile.insertAdjacentHTML("afterbegin", tick);
     }
@@ -558,9 +611,36 @@ function bindPicker(
     [...brands.children].forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
     showCards(reason);
   }
+  function changeMode(kind: MediaKind) {
+    if (closing || state.busy || !modal.open) return;
+    browsing[mode ?? "chat"] = vendors[vendor]?.id;
+    const target = mode === kind ? undefined : kind;
+    const { next, index, id } = selection(state.status, target);
+    if (!next.length) {
+      void finish().then(() => openModelSettings(choose));
+      return;
+    }
+    mode = target;
+    vendors = next;
+    current = { vendor: index, id };
+    const previous = vendors.findIndex(item => item.id === browsing[mode ?? "chat"]);
+    vendor = Math.max(0, previous >= 0 ? previous : index);
+    updateMediaButtons(state.status);
+    buildBrands();
+    switchTo(vendor, "switchMode");
+    brands.children[vendor].scrollIntoView({ block: "nearest" });
+    updateEdges(brands);
+  }
+  for (const kind of kinds) $(kind).onclick = () => changeMode(kind);
   const anchor = () => byId("connectModel").hidden ? choose : byId("connectModel");
   function openPicker() {
     if (modal.open || closing || choose.disabled || state.settingsPromise) return;
+    pickerSession = state.status.session?.activeId;
+    for (const key of ["chat", ...kinds] as const) delete browsing[key];
+    mode = undefined;
+    if (!listVendors(state.status).length)
+      mode = kinds.find(kind => listVendors(state.status, kind).length);
+    sync(state.status);
     if (!vendors.length) {
       openModelSettings(byId("prompt"));
       return;
@@ -594,11 +674,21 @@ function bindPicker(
     stopPulse();
     stopFlights();
     modal.classList.add("leaving");
-    if (selected && !state.busy) {
+    if (
+      selected && !state.busy && (!mode || pickerSession)
+      && pickerSession === state.status.session?.activeId
+    ) {
       const provider = vendors[vendor].id, model = selected.dataset.id!;
-      applySettings({ provider, model }, true).then(() => remember(provider, model)).catch(
-        () => {},
-      );
+      const clear = vendor === current.vendor && model === current.id;
+      const choice = clear ? null : { provider, model };
+      const patch = mode === "image"
+        ? { sessionId: pickerSession, imageModel: choice }
+        : mode === "video"
+        ? { sessionId: pickerSession, videoModel: choice }
+        : { sessionId: pickerSession || undefined, provider, model: clear ? "__auto__" : model };
+      applySettings(patch, true).then(() => {
+        if (!clear) remember(provider, model);
+      }).catch(() => {});
     }
     if (!reduce.matches) {
       if (selected) returnToComposer(selected);
@@ -613,10 +703,12 @@ function bindPicker(
     }
     stopFlights();
     modal.close();
+    mode = undefined;
     modal.classList.remove("leaving");
     modal.getAnimations({ subtree: true }).forEach(a => a.cancel());
     choose.setAttribute("aria-expanded", "false");
     closing = false;
+    sync(state.status);
     anchor().focus({ preventScroll: true });
     if (selected)
       move(choose, [
@@ -737,10 +829,19 @@ function bindPicker(
       return;
     }
     if (!e.key.startsWith("Arrow")) return;
+    if ($("media").contains(active)) {
+      e.preventDefault();
+      if (e.key === "ArrowLeft") focusModel(Math.max(0, results.indexOf(current.id)));
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown")
+        $(e.key === "ArrowUp" ? "image" : "video").focus();
+      return;
+    }
     if (idx >= 0) {
       e.preventDefault();
       const dest = idx + ({ ArrowUp: -2, ArrowDown: 2, ArrowLeft: -1, ArrowRight: 1 }[e.key] ?? 0);
       if (e.key === "ArrowLeft" && idx % 2 === 0) (brands.children[vendor] as HTMLElement).focus();
+      else if (e.key === "ArrowRight" && (idx % 2 === 1 || dest >= results.length))
+        $(mode ?? "image").focus();
       else if (dest < 0)
         ((finder.hidden
           ? brands.children[vendor]
@@ -764,7 +865,13 @@ function bindPicker(
       if (modal.open) focusModel(0);
     }
   };
-  return { sync, open: openPicker, available: () => vendors.length > 0, dismiss: () => finish() };
+  return {
+    sync,
+    open: openPicker,
+    available: () =>
+      vendors.length > 0 || kinds.some(kind => !!state.mediaModelOptions?.[kind]?.length),
+    dismiss: () => finish(),
+  };
 }
 export const MODEL_PICKER_SCRIPT = `const modelPicker=(${bindPicker.toString()})(
   {state,language,byId,chinese,api,applySettings,syncSelectControl,closeOpenSelectControls,setInspector,loadSettingsCatalog,loadStatus,openModelSettings},

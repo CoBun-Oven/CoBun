@@ -32,6 +32,29 @@ describe("SessionManager audit persistence", () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
+  it("isolates model choices across drafts and restores explicit clearing on disk", () => {
+    const manager = new SessionManager(tempDir, ".cobun/sessions", true);
+    const { id } = manager.startDraft("ollama", "initial");
+    const imageModel = { provider: "studio", model: "image-a" };
+    const videoModel = { provider: "studio", model: "video-b" };
+    expect(manager.setSessionMedia(id, "imageModel", imageModel)).toBe(true);
+    manager.setRuntime("ollama", "initial", true);
+    expect(manager.getSessionStore().listSessions()).toHaveLength(0);
+    manager.publishDraft();
+    expect(manager.setSessionMedia(id, "videoModel", videoModel)).toBe(true);
+    manager.startDraft("ollama", "other");
+    expect(manager.getSessionModels().imageModel).toBeUndefined();
+    expect(manager.setSessionMedia(id, "imageModel", undefined)).toBe(false);
+    manager.resumeSession(id);
+    expect(manager.getSessionModels()).toMatchObject({ imageModel, videoModel, autoModel: true });
+    expect(manager.setSessionMedia(id, "imageModel", undefined)).toBe(true);
+    manager.releaseOwnership();
+    const restored = new SessionManager(tempDir, ".cobun/sessions", true);
+    restored.resumeSession(id);
+    expect(restored.getSessionModels().imageModel).toBeUndefined();
+    expect(restored.getSessionModels().videoModel).toEqual(videoModel);
+  });
+
   it("defers all storage until the first turn while retaining one composer identity", () => {
     const manager = new SessionManager(tempDir, ".cobun/sessions", true);
     const store = manager.getSessionStore();
