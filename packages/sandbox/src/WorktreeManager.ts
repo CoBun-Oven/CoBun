@@ -1,4 +1,4 @@
-import { dataPath } from "@cobun-oven/shared";
+import { dataPath, redactSecrets, readBoundedRegularFileBuffer } from "@cobun-oven/shared";
 import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
@@ -199,6 +199,99 @@ export class WorktreeManager {
     )
       throw Error("Integration workspace changed after the checkpoint.");
     return session;
+  }
+
+  /** Read the net delta between sealed Git objects. Never execute a preview server or a diff driver. */
+  public previewIntegration(
+    saved: Parameters<WorktreeManager["reopenIntegration"]>[0],
+    page?: string,
+  ) {
+    const session = this.reopenIntegration(saved);
+    const base = saved.baselineCommit ?? saved.baseCommit;
+    const head = saved.workspace.head;
+    const diff = [
+      "--literal-pathspecs",
+      "diff",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--no-relative",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+    ];
+    const read = (args: string[]) => {
+      const bytes = this.gitBuffer(args, session.path);
+      if (bytes.byteLength > 1024 * 1024) throw Error("Preview input exceeds 1 MiB.");
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    };
+    const paths = read([...diff, "--name-only", "-z", base, head, "--"]).split("\0").filter(
+      Boolean,
+    );
+    if (!paths.length || paths.length > 80) throw Error("Preview needs 1 to 80 changed files.");
+    let size = 0;
+    const changes = paths.map(file => {
+      if (
+        isSensitiveSnapshotPath(file) || file.includes("\\") || /[\p{Cc}\p{Cf}]/u.test(file)
+        || redactSecrets(file) !== file
+      ) throw Error("Unsafe or sensitive preview path.");
+      const patch = read([...diff, "--full-index", base, head, "--", file]);
+      size += Buffer.byteLength(patch);
+      if (size > 4 * 1024 * 1024) throw Error("Preview exceeds 4 MiB.");
+      if (
+        !patch
+        || /^Binary files |^(?:old mode |new mode |new file mode |deleted file mode |index .* )(?:120000|160000)$/m
+          .test(patch)
+        || redactSecrets(patch) !== patch
+      ) return { file, patch: null };
+      return { file, patch };
+    });
+    let html: string | undefined;
+    if (page !== undefined) {
+      if (!/\.html?$/i.test(page) || !changes.some(change => change.file === page && change.patch))
+        throw Error("Choose a changed HTML file with a readable text diff.");
+      if (!/^100(?:644|755) blob /.test(read(["--literal-pathspecs", "ls-tree", head, "--", page])))
+        throw Error("Preview page must be an ordinary file in the candidate.");
+      html = read(["cat-file", "blob", head + ":" + page]);
+      if (redactSecrets(html) !== html) throw Error("Sensitive page omitted.");
+    }
+    return { base, head, changes, html };
+  }
+
+  /** Check an exact, ordered selection from the paused stage without writing the worktree or index. */
+  public checkPreviewPatch(
+    saved: Parameters<WorktreeManager["reopenIntegration"]>[0],
+    file: string,
+  ) {
+    const input = readBoundedRegularFileBuffer(resolveSafePath(this.cwd, file), 4 * 1024 * 1024);
+    if (!input?.length) throw Error("Choose a nonempty preview patch inside this project.");
+    const snapshot = this.previewIntegration(saved);
+    const files: string[] = [];
+    let offset = 0;
+    for (const change of snapshot.changes) {
+      if (!change.patch) continue;
+      const bytes = Buffer.from(change.patch);
+      if (input.subarray(offset, offset + bytes.length).equals(bytes)) {
+        files.push(change.file);
+        offset += bytes.length;
+      }
+    }
+    if (!files.length || offset !== input.length)
+      throw Error("Patch differs from this stage. Export the selected files again.");
+    // From a subdirectory Git may silently skip patches outside that directory.
+    if (this.git(["rev-parse", "--show-prefix"]).trim())
+      throw Error("Check preview patches from the project root.");
+    try {
+      execFileSync("git", worktreeGitArgs(["apply", "--check", "--whitespace=nowarn", "-"]), {
+        ...HIDDEN_CHILD_PROCESS_OPTIONS,
+        cwd: this.cwd,
+        input,
+        stdio: ["pipe", "ignore", "pipe"],
+      });
+    } catch {
+      throw Error("Patch check failed. Review local edits and file paths before continuing.");
+    }
+    return { head: snapshot.head, files };
   }
 
   /** Freeze a validated integration stage for dependent writers, retaining the original merge base. */

@@ -77,8 +77,10 @@ export async function prepareParallelWorkspace(
         const id = continuation?.seal(integration, plan, index + 1);
         if (id) {
           cleanup = false;
-          const message = "Paused after verified stage " + (index + 1)
-            + ". Resume with --multi --resume-run " + id + " and the original task.";
+          const message = continuation?.options.preview
+            ? "Candidate ready before final review. Inspect with cobun runs preview " + id
+            : "Paused after verified stage " + (index + 1)
+              + ". Resume with --multi --resume-run " + id + " and the original task.";
           options.report(message);
           return { success: false, preserved: true, outcome: options.abortedOutcome(0, message) };
         }

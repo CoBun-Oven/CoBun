@@ -1610,6 +1610,7 @@ export class CommandRouter {
         mission: command.mission,
         title: command.mission,
         pauseAfterStage: command.pauseAfterStage,
+        preview: command.preview,
       };
       trimmed = command.prompt;
     }
@@ -1793,13 +1794,14 @@ export class CommandRouter {
             resumeRunId: turn.resumeRunId,
             resumeRevision: turn.resumeRevision,
             pauseAfterStage: turn.pauseAfterStage,
+            preview: turn.preview,
           })
           : await runnable.run();
         if (!outcome) throw new Error("CoBun did not produce a run outcome.");
         if (useMulti)
           this.loop.recordTeamReply(
             turn.turnId,
-            teamReply(this.cwd, outcome, this.config.language),
+            teamReply(this.cwd, outcome, this.config.language, turn.preview),
           );
         if (outcome.status === "completed") return { ok: true, status: "completed" };
         return { ok: false, status: outcome.status, message: getRunOutcomeMessage(outcome) };

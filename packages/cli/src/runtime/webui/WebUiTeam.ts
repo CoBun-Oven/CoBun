@@ -13,6 +13,7 @@ export interface WebTeamTurn {
   resumeRunId?: string;
   resumeRevision?: string;
   pauseAfterStage?: number;
+  preview?: boolean;
   recipe?: boolean;
   title?: string;
 }
@@ -21,7 +22,7 @@ export interface WebTeamTurn {
 export function parseMission(text: string) {
   if (!/^\/mission(?:\s|$)/.test(text)) return;
   const match = /^\/mission\s+(\S+)\s+([\s\S]+)$/.exec(text);
-  const usage = { error: "/mission <name> [--pause-after-stage 1..4] <task>" } as const;
+  const usage = { error: "/mission <name> [--preview | --pause-after-stage 1..4] <task>" } as const;
   if (!match) return usage;
   const [, mission, body] = match;
   try {
@@ -29,8 +30,13 @@ export function parseMission(text: string) {
   } catch {
     return usage;
   }
+  const preview = /^--preview\s+([\s\S]+)$/.exec(body);
+  if (preview && !/^--(?:preview|pause-after-stage)/.test(preview[1]))
+    return { mission, prompt: preview[1], preview: true as const };
+  if (body.startsWith("--preview")) return usage;
   const pause = /^--pause-after-stage\s+([1-4])\s+([\s\S]+)$/.exec(body);
-  if (!pause && body.startsWith("--pause-after-stage")) return usage;
+  if ((!pause && body.startsWith("--pause-after-stage")) || pause?.[2].startsWith("--preview"))
+    return usage;
   return {
     mission,
     prompt: pause ? pause[2] : body,
@@ -117,7 +123,12 @@ export function resumeTeamObjective(
 }
 
 /** Keep team accounting separate from the parent loop's model ledger. */
-export function teamReply(cwd: string, outcome: AgentLoopRunOutcome, language: CoBunLanguage) {
+export function teamReply(
+  cwd: string,
+  outcome: AgentLoopRunOutcome,
+  language: CoBunLanguage,
+  preview = false,
+) {
   // A missing accounting record must not turn an already accepted delivery into a failed turn.
   let run: ReturnType<typeof readRun>;
   if (outcome.agentRunId) {
@@ -128,7 +139,22 @@ export function teamReply(cwd: string, outcome: AgentLoopRunOutcome, language: C
     }
   }
   const stage = run?.handoff?.completedStages;
-  const title = stage
+  const title = stage && preview && run && outcome.status === "aborted"
+    ? local(
+      language,
+      "Candidate ready before final review",
+      "候选改动可预览，等待最终审查",
+      "候選變更可預覽，等待最終審查",
+    )
+      + "\n\n"
+      + local(
+        language,
+        "Review in the project terminal",
+        "在项目终端查看差异和导出补丁",
+        "在專案終端查看差異和匯出修補檔",
+      )
+      + "\n\n`cobun runs preview " + run.id + "`"
+    : stage
     ? local(
       language,
       "Paused after verified stage ",

@@ -1,16 +1,41 @@
 import { VerificationWorkspace } from "@cobun-oven/core";
 import picocolors from "picocolors";
-import { AgentRunStore, type AgentRun } from "@cobun-oven/session";
+import {
+  AgentRunStore,
+  agentRunRevision,
+  hasSettledStageBudget,
+  type AgentRun,
+} from "@cobun-oven/session";
 import { redactSecrets } from "@cobun-oven/shared";
 
 export interface RunsCommandOptions {
   cwd?: string;
   json?: boolean;
   limit?: number;
+  revision?: string;
 }
 
 function resolveRun(store: AgentRunStore, ref: string) {
   return store.getRun(ref.startsWith("@") ? AgentRunStore.missionId(ref.slice(1)) : ref);
+}
+
+function checkpointRevision(run: AgentRun): string | undefined {
+  if (!run.mission || !run.handoff || run.source || run.reviewPending) return;
+  if (run.status !== "aborted" && run.status !== "failed") return;
+  if (!hasSettledStageBudget(run) || run.id !== AgentRunStore.missionId(run.mission)) return;
+  return agentRunRevision(run);
+}
+
+/**
+ * Resolve only an explicitly reviewed standalone checkpoint. The orchestrator
+ * must still recheck its revision, policy, workspace and usage before dispatch.
+ */
+export function reviewedMissionGoal(cwd: string, id: string, revision: string): string {
+  if (!/^[a-f0-9]{64}$/.test(revision)) throw Error("Invalid checkpoint revision.");
+  const run = new AgentRunStore(cwd).getRun(id);
+  if (!run || checkpointRevision(run) !== revision)
+    throw Error("No matching CLI checkpoint. Inspect the run again before continuing.");
+  return run.task;
 }
 
 /** Compare Git-visible workspace content with the reviewed candidate without running any commands from the project. */
@@ -61,8 +86,14 @@ export function runRunsCommand(
   const store = new AgentRunStore(cwd);
   try {
     if (action === "recover") {
+      const targeted = runId !== undefined || options.revision !== undefined;
+      if (targeted && (!runId || !options.revision || !/^[0-9a-f]{64}$/.test(options.revision)))
+        return emitError("Provide a run and the --revision from runs attach.", options);
+      const selected = runId ? resolveRun(store, runId) : undefined;
+      if (targeted && !selected) return emitError("Run not found in this workspace.", options);
       store.initialize();
-      const recovered = store.recoverInterruptedRuns();
+      const recovered = store.recoverInterruptedRuns(selected?.id, options.revision);
+      if (targeted && !recovered) return emitError("Run changed. Attach again.", options);
       emitRecovery(recovered, options.json === true);
       return 0;
     }
@@ -115,6 +146,7 @@ function emitInspection(run: AgentRun, json: boolean): void {
     id: run.id,
     mission: run.mission && redactSecrets(run.mission),
     delivery: run.delivery,
+    resumeRevision: checkpointRevision(run),
     status: run.status,
     task: redactSecrets(run.task),
     budgetUsd: run.budgetUsd,
@@ -153,6 +185,8 @@ function emitInspection(run: AgentRun, json: boolean): void {
     return;
   }
   console.log(picocolors.bold(`\n${view.id}\n`));
+  if (view.resumeRevision)
+    console.log(picocolors.gray("  Resume revision " + view.resumeRevision));
   console.log(`  Status: ${statusColor(view.status)(view.status)}`);
   console.log(`  Task: ${view.task}`);
   if (view.mission) console.log("  Mission: " + view.mission);

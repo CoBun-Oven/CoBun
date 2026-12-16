@@ -447,11 +447,22 @@ export class AgentRunStore {
     });
   }
 
+  /** Inspect ownership without refreshing a lease or taking over an active run. */
+  public ownerState(run: AgentRun): "closed" | "live" | "expired" | "gone" | "unknown" {
+    if (run.status !== "running") return "closed";
+    const pid = run.owner?.pid ?? run.ownerPid;
+    if (pid === undefined) return "unknown";
+    if (!this.processAlive(pid)) return "gone";
+    if (run.owner && Date.parse(run.owner.expiresAt) <= this.now().getTime()) return "expired";
+    return "live";
+  }
+
   /**
    * Convert records owned by dead processes into explicit recoverable states.
    * A live CoBun process is never interrupted merely because another UI polls.
    */
-  public recoverInterruptedRuns(runId?: string): number {
+  public recoverInterruptedRuns(runId?: string, expectedRevision?: string): number {
+    if (expectedRevision !== undefined && !runId) throw Error("A revision requires one run ID.");
     this.assertInitialized();
     let recovered = 0;
     const now = this.now().toISOString();
@@ -460,6 +471,12 @@ export class AgentRunStore {
       if (snapshot?.status !== "running") continue;
       const didRecover = this.withRunLock(snapshot.id, () => {
         const run = this.requireRun(snapshot.id);
+        if (expectedRevision !== undefined) {
+          if (agentRunRevision(run) !== expectedRevision)
+            throw Error("The run changed. Attach again before recovery.");
+          if (this.ownerState(run) !== "gone")
+            throw Error("Owner exit is unconfirmed. Recovery was not applied.");
+        }
         if (run.status !== "running" || this.hasActiveOwner(run)) return false;
         const agents = run.agents.map((agent) => {
           if (agent.status === "running") {
@@ -837,12 +854,17 @@ export class AgentRunStore {
   }
 }
 
-function assertSettled(run: AgentRun): void {
-  if (
+/** Shared checkpoint eligibility for inspection and the final locked claim. */
+export function hasSettledStageBudget(run: AgentRun): boolean {
+  return !(
     !run.usage?.costEstimateKnown || run.usage.pendingCostEstimate
     || run.costUsd !== run.usage.totalCostEstimate || run.costUsd >= run.budgetUsd
     || run.agents.some(agent => agent.status === "running" || agent.status === "pending")
-  )
+  );
+}
+
+function assertSettled(run: AgentRun): void {
+  if (!hasSettledStageBudget(run))
     throw Error("A stage handoff requires settled agents and remaining budget.");
 }
 
@@ -852,8 +874,9 @@ function isProcessAlive(pid: number | undefined): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error: unknown) {
+    // Lack of permission or an unrecognised system error never proves process exit.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
 

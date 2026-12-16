@@ -14,6 +14,13 @@ it("keeps mission controls distinct from goal text and rejects malformed pause f
     prompt: "保留界面\n更新测试",
     pauseAfterStage: 1,
   });
+  assert.deepEqual(parseMission("/mission example --preview change it"), {
+    mission: "example",
+    prompt: "change it",
+    preview: true,
+  });
+  assert.ok("error" in parseMission("/mission demo --preview --pause-after-stage 1 task")!);
+  assert.ok("error" in parseMission("/mission demo --preview")!);
   assert.equal(parseMission("tell me about /mission"), undefined);
   assert.ok("error" in parseMission("/mission ../escape test")!);
   assert.ok("error" in parseMission("/mission demo --pause-after-stage 5 task")!);

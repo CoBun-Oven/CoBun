@@ -21,6 +21,7 @@ export interface StageOptions {
   resumeRunId?: string;
   resumeRevision?: string;
   pauseAfterStage?: number;
+  preview?: boolean;
 }
 
 type Boundary = Omit<AgentStageHandoff, "digest">;
@@ -44,6 +45,8 @@ export class StageContinuation {
 
   /** Resolve a name to exactly one durable run. An unfinished action is never replayed. */
   static resolve(root: string, options: StageOptions): StageOptions {
+    if (options.preview && (!options.mission || options.pauseAfterStage !== undefined))
+      throw Error("Use --preview with a named mission and no explicit pause stage.");
     if (options.resumeRunId !== undefined && !/^run_[a-z0-9-]+$/.test(options.resumeRunId))
       throw Error("Invalid staged run id.");
     if (
@@ -128,6 +131,7 @@ export class StageContinuation {
 
   /** Bind the destination before any writer starts. */
   async start(stages: number): Promise<void> {
+    if (this.options.preview) this.options = { ...this.options, pauseAfterStage: stages };
     const pause = this.options.pauseAfterStage;
     if (
       pause !== undefined && (!Number.isInteger(pause) || pause <= this.completed || pause > stages)

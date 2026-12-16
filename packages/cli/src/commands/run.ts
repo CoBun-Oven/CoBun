@@ -77,7 +77,9 @@ export interface RunAgentOptions {
   onResultText?: (text: string) => void;
   mission?: string;
   resumeRunId?: string;
+  resumeRevision?: string;
   pauseAfterStage?: number;
+  preview?: boolean;
   resumeSessionId?: string;
   resumeInstructionId?: string;
   /** Continue the most recent workspace session without an interactive prompt. */
@@ -500,7 +502,9 @@ export async function runAgent(
       finalOutcome = await orchestrator.run({
         mission: options?.mission,
         resumeRunId: options?.resumeRunId,
+        resumeRevision: options?.resumeRevision,
         pauseAfterStage: options?.pauseAfterStage,
+        preview: options?.preview,
       });
       if (finalOutcome.status === "failed" && effectiveOutputFormat === "plain")
         interaction.showText("✖ " + finalOutcome.error.message);

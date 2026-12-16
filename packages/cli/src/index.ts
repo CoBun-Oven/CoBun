@@ -24,7 +24,9 @@ import { runLogin } from "./commands/login.js";
 import { runMcpLogin } from "./commands/mcp.js";
 import { runSkillsCommand, explainSkills } from "./commands/skills.js";
 import { runAgentsCommand } from "./commands/agents.js";
-import { runRunsCommand, verifyRun } from "./commands/runs.js";
+import { previewRun } from "./commands/preview.js";
+import { attachRun } from "./commands/attach.js";
+import { reviewedMissionGoal, runRunsCommand, verifyRun } from "./commands/runs.js";
 import {
   runAcpCommand,
   runAcpRegistryCommand,
@@ -98,6 +100,7 @@ program
     "enable unrestricted Full Access and approve every enabled tool action",
   )
   .option("--mission <name>", "start or continue an isolated, verified task by name")
+  .option("--preview", "pause a named mission before final review and delivery")
   .option("--multi", "run in multi-agent planning/coding/review mode")
   .option(
     "--pause-after-stage <n>",
@@ -105,6 +108,7 @@ program
     parseExecMaxTurns,
   )
   .option("--resume-run <id>", "resume a verified --multi stage with the original task")
+  .option("--resume-revision <digest>", "reuse a reviewed CLI mission goal from runs inspect")
   .option("--direct", "run interactive REPL in direct console streaming mode")
   .option("-c, --continue", "continue the most recent session in this workspace")
   .option("--resume <session>", "resume an interactive session by ID or prefix")
@@ -145,7 +149,18 @@ program
     });
     const outputFormat = parseOutputFormat(options.outputFormat);
     const nonInteractive = Boolean(options.print || outputFormat !== "plain");
-    const effectiveTask = nonInteractive
+    if (options.preview && (!options.mission || options.pauseAfterStage !== undefined))
+      throw Error("Use --preview with --mission and no explicit pause stage.");
+    const reviewed = options.resumeRevision !== undefined;
+    if (
+      reviewed && (
+        !options.multi || !options.resumeRun || options.mission !== undefined || task !== undefined
+        || options.resume || options.continue || options.worktree || options.yes
+      )
+    ) throw Error("Use --resume-revision with --multi --resume-run and no task, session or --yes.");
+    const effectiveTask = reviewed
+      ? reviewedMissionGoal(cwd, options.resumeRun, options.resumeRevision)
+      : nonInteractive
       ? await readExecPrompt(
         task,
         process.stdin,
@@ -162,7 +177,9 @@ program
         mission: options.mission,
         agentProfile: options.agentProfile,
         resumeRunId: options.resumeRun,
+        resumeRevision: options.resumeRevision,
         pauseAfterStage: options.pauseAfterStage,
+        preview: options.preview,
         continueLastSession: !!options.continue,
         resumeSessionId: typeof options.resume === "string" ? options.resume : undefined,
         nonInteractive,
@@ -471,6 +488,23 @@ runsCommand
     });
   });
 runsCommand
+  .command("preview <run>")
+  .description("save a private HTML review with selectable file patches from a paused stage")
+  .option("--page <file>", "include a changed standalone HTML page with scripts disabled")
+  .option("--check-patch <file>", "check an exported patch inside this project without applying it")
+  .option("--json", "print preview metadata or the patch check result")
+  .action((run: string, options: { page?: string; checkPatch?: string; json?: boolean }) => {
+    process.exitCode = previewRun(run, options);
+  });
+runsCommand
+  .command("attach <run>")
+  .description("observe a run ID or @mission without taking control")
+  .option("--follow", "show changes until the owner exits or the run finishes")
+  .option("--json", "print newline-delimited progress snapshots")
+  .action(async (run: string, options: { follow?: boolean; json?: boolean }) => {
+    process.exitCode = await attachRun(run, options);
+  });
+runsCommand
   .command("inspect <run>")
   .description("inspect one durable run and its child-agent states")
   .option("--json", "print a machine-readable snapshot")
@@ -487,11 +521,13 @@ runsCommand
     process.exitCode = await verifyRun(run, options);
   });
 runsCommand
-  .command("recover")
-  .description("mark runs with expired process leases as interrupted")
+  .command("recover [run]")
+  .description("mark interrupted runs, optionally targeting one reviewed snapshot")
+  .option("--revision <digest>", "require the revision shown by runs attach for this run")
   .option("--json", "print a machine-readable result")
-  .action((options: { json?: boolean }) => {
-    process.exitCode = runRunsCommand("recover", undefined, {
+  .action((run: string | undefined, options: { json?: boolean; revision?: string }) => {
+    process.exitCode = runRunsCommand("recover", run, {
+      revision: options.revision,
       json: !!options.json,
     });
   });
