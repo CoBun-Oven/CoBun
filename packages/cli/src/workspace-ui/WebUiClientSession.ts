@@ -238,22 +238,44 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         card.open = openPaths.has(change.path);
         const summary = document.createElement('summary');
         const path = document.createElement('strong');
-        path.textContent = change.path;
+        const split = change.path.lastIndexOf('/');
+        path.textContent = change.path.slice(split + 1);
         const { diff, added, removed } = renderDiff(String(change.diff || ''));
         const meta = document.createElement('span');
         meta.className = 'change-summary-meta';
         if (added || removed) {
           const stat = document.createElement('em');
           stat.className = 'change-diff-stats';
-          stat.textContent = (added ? '+' + added : '') + (added && removed ? ' ' : '') + (removed ? '-' + removed : '');
+          if (added) {
+            const plus = document.createElement('ins');
+            plus.textContent = '+' + added;
+            stat.append(plus);
+          }
+          if (removed) {
+            const minus = document.createElement('del');
+            minus.textContent = '-' + removed;
+            stat.append(minus);
+          }
           meta.append(stat);
         }
         meta.append(document.createTextNode(relativeSessionTime(change.createdAt)));
         const open = desk.browserButton(change.path);
+        const info = document.createElement('div');
+        info.className = 'change-file';
+        info.title = change.path;
+        info.append(path);
+        if (split >= 0) {
+          const folder = document.createElement('small');
+          folder.className = 'desk-path';
+          folder.textContent = change.path.slice(0, split);
+          info.append(folder);
+        }
+        info.append(meta);
+        summary.append(info);
         if (open) {
           open.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); });
-          summary.append(path, open);
-        } else summary.append(path, meta);
+          summary.append(open);
+        }
         const actions = document.createElement('div');
         actions.className = 'change-actions';
         const restore = document.createElement('button');
@@ -271,7 +293,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           try { await navigator.clipboard.writeText(change.diff || ''); showToast(copy.diffCopied, 'success'); }
           catch { showToast(copy.error, 'error'); }
         });
-        if (open) actions.append(meta);
         actions.append(copyDiff, restore);
         card.append(summary, diff, actions);
         elements.changesList.append(card);

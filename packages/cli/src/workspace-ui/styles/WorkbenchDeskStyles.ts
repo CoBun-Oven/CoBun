@@ -31,8 +31,13 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench .detail-section,#workbench .task-overview-card,#workbench .task-action-card,#workbench .task-overview-stats>div,#workbench .review-row,#workbench .review-preset-grid button{background:transparent;border:0;box-shadow:none;border-radius:0;padding:0}
 #workbench :is(.detail-section,.task-actions,.desk-advanced){padding-block:12px 4px;border-top:1px solid var(--border)}
 #workbench .detail-section:first-child{border:0;padding-top:0}
+#workbench :is(.workbench-run,#runContent,.tab-panel,.task-overview,.task-action-card>span){min-width:0}
 #workbench .task-overview{min-height:0}
-#workbench .task-overview-title{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px}
+#workbench .task-overview-card{background:var(--canvas);padding:15px;border-radius:14px}
+#workbench .task-overview-stats progress{flex:1 0 100%;height:5px;appearance:none;border:none;border-radius:6px;overflow:hidden;accent-color:var(--accent)}
+#workbench .task-overview-stats progress::-webkit-progress-bar{background:var(--border)}
+#workbench .task-overview-stats progress::-webkit-progress-value{background:var(--accent);border-radius:6px}
+#workbench .task-overview-title{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 #workbench .task-overview-title strong{grid-column:1/-1;color:var(--ink-strong);font-size:16px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 #workbench .task-overview-status{display:flex;align-items:center;gap:6px;padding:0;background:none;color:var(--accent);font-size:12px;font-weight:500}
 #workbench .task-overview-status::before{content:"";border-radius:50%;width:6px;height:6px;background:currentColor}
@@ -41,25 +46,29 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench .task-overview-stats>div{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 #workbench .task-overview-stats :is(dd,dt,small){font-size:11.5px;margin:0}
 #workbench .task-overview-stats small{margin-left:auto}
-#workbench .workbench-run>.inspector-tabs{padding:5px 16px 0;gap:12px;border:0;background:none}
-#workbench .workbench-run>.inspector-tabs button{height:28px;background:none;box-shadow:none;padding:0 5px;font-weight:500;color:var(--muted)}
-#workbench .workbench-run>.inspector-tabs .is-active{color:var(--ink-strong);font-weight:650}
-#workbench .task-action-grid{display:flex;flex-direction:column;gap:2px}
-#workbench .task-action-card{padding:10px 8px;display:flex;align-items:center;gap:10px;border-radius:9px;text-align:left;color:var(--ink)}
+#workbench .workbench-run>.inspector-tabs{padding:5px 20px 0;gap:3px;border:0;background:none}
+#workbench .workbench-run>.inspector-tabs button{height:30px;background:none;box-shadow:none;padding:0 12px;border-radius:9px;font-weight:500;color:var(--muted)}
+#workbench .workbench-run>.inspector-tabs .is-active{background:var(--surface-raised);color:var(--accent-strong);font-weight:650}
+#workbench .task-action-grid{display:flex;flex-direction:column;gap:7px}
+#workbench .task-action-card{width:100%;margin:0;white-space:normal;overflow-wrap:anywhere;background:var(--sidebar-active);padding:12px;display:flex;align-items:center;gap:10px;border-radius:9px;text-align:left;color:var(--ink)}
 #workbench .task-action-card::after{content:"↗";color:var(--faint);margin-left:auto}
-#workbench .task-action-icon{padding:0;width:19px;height:19px;background:none;color:var(--muted)}
+#workbench .task-action-icon{padding:0;flex:none;width:30px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent)}
 #workbench .task-action-card strong{font-size:12.5px;color:var(--ink-strong)}
 #workbench .task-action-card small{color:var(--muted);font-size:11.5px;line-height:1.6}
 #workbench .task-action-card:not(:disabled):hover,#workbench .review-preset-grid button:hover,.desk-button:hover,.desk-tasks button:hover,.desk-button[aria-pressed=true]{background:var(--surface-hover)}
-#workbench .review-preset-grid{display:flex;gap:3px;flex-wrap:wrap}
-#workbench .review-preset-grid button{padding:5px 8px;border-radius:6px;color:var(--ink);font-size:12px}
-#workbench .detail-section:has(:is(#agentRunList,#planReview)>.review-empty:only-child){display:none}
+#workbench .review-preset-grid{display:flex;margin:0;gap:6px;flex-wrap:wrap}
+#workbench .review-preset-grid button:first-child{background:var(--accent);color:var(--canvas)}
+#workbench .review-preset-grid button:first-child:hover{background:var(--accent-strong)}
+#workbench .review-preset-grid button{padding:6px 10px;border-radius:8px;background:var(--sidebar-active);border:1px solid var(--border);color:var(--ink);font-size:12px}
+#workbench .detail-section:has(:is(#agentRunList,#planReview,#toolHistory)>.review-empty:only-child){display:none}
 #workbench #planReview{display:grid;gap:0}
 #workbench #planReview .review-row{position:relative;padding:9px 0;font-size:12px}
 #planReview .review-row:not(:last-child)::before{content:"";position:absolute;top:25px;left:7px;height:calc(100% - 14px);width:1px;background:var(--border-strong)}
-#planReview .review-marker{display:grid;place-items:center;width:15px;height:15px;border-radius:50%;color:var(--faint)}
+#planReview .review-marker{line-height:1;display:grid;place-items:center;width:15px;height:15px;border-radius:50%;color:var(--faint)}
 #planReview .is-completed .review-marker{background:var(--accent);color:var(--canvas);font-size:10px}
-#planReview .is-in_progress .review-marker{border:1px solid var(--accent);color:var(--accent)}
+#planReview .is-in_progress .review-marker{font-size:0;border:1px solid var(--accent)}
+#planReview .is-in_progress .review-marker::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}
+#planReview .review-text{white-space:normal;overflow-wrap:anywhere}
 #workbench :is(.section-heading h3,.desk-heading,#verificationTab,.desk-advanced>summary){color:var(--sidebar-muted);font-size:12px;font-weight:600;line-height:1.65;margin:0}
 #workbench summary{cursor:pointer}
 #verificationCount{float:right;color:var(--muted)}
@@ -73,6 +82,25 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .desk-button small{margin-left:auto;flex:none;color:var(--accent)}
 .desk-context-row>.desk-button:first-child{flex:1}
+#workbench #contextPanel{gap:8px}
+#contextPanel>.desk-line:has(>.desk-heading){margin-top:8px}
+#contextPanel>.desk-line:has(>.desk-heading) button{background:var(--sidebar-active);font-size:12px}
+#contextPanel>.desk-line:has(>.desk-heading) button:hover{background:var(--surface-hover)}
+#contextPanel>.desk-heading{margin-top:14px}
+#contextPanel>p{margin:0}
+#contextPanel>p:not(.desk-hint){padding:10px 12px;border-radius:10px;background:var(--sidebar-active)}
+#contextPanel .desk-context-row{gap:2px}
+.desk-format{flex:none;display:grid;place-items:center;width:34px;min-height:21px;border-radius:6px;font:600 10px var(--font-mono);letter-spacing:-.2px;color:var(--muted);background:color-mix(in srgb,currentColor 9%,transparent)}
+.desk-format[data-kind=warm]{color:color-mix(in srgb,#df572f 76%,var(--ink))}
+.desk-format[data-kind=media]{color:color-mix(in srgb,#9355cb 74%,var(--ink))}
+.desk-format[data-kind=cool]{color:color-mix(in srgb,#3486de 76%,var(--ink))}
+.desk-format[data-kind=green]{color:var(--accent-strong)}
+.desk-tree .desk-file{min-height:36px;gap:10px}
+.desk-tree .desk-file[aria-expanded]{font-weight:550}
+.desk-tree .desk-file>.ui-icon{width:18px;height:18px;margin-inline:8px;color:var(--accent)}
+.desk-path{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:var(--muted)}
+.desk-tree .desk-file small{font-size:11px}
+#filesPanel>.desk-line:has(>.desk-heading){padding-inline:6px;margin-bottom:-8px}
 .desk-surface .desk-icon{flex:none;gap:0;padding:5px;width:28px;min-height:28px;justify-content:center}
 .desk-surface .desk-icon span{display:none}
 .desk-context-row .desk-icon[aria-pressed=true] .ui-icon{color:var(--accent)}
@@ -94,6 +122,11 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-markdown :is(h1,h2,h3){font-size:1.15em;margin:12px 0 5px}
 #workbench #terminalPanel{gap:10px;padding:8px 14px 14px}
 #workbench.has-desk-rail #terminalPanel{padding-top:0}
+.desk-prompt{font:600 16px var(--font-mono);color:var(--accent)}
+#shellActions .desk-shell-tabs:has(.desk-prompt){gap:9px}
+#shellActions .desk-shell-tabs:has(.desk-prompt)+button{background:var(--accent);color:var(--canvas);font-size:12px;padding-inline:10px}
+#shellActions .desk-shell-tabs:has(.desk-prompt)+button:hover{background:var(--accent-strong)}
+#shellActions .desk-shell-tabs:has(.desk-prompt)+button .ui-icon{color:inherit}
 #shellActions .desk-heading{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--font-mono)}
 #shellActions .desk-shell-tab [aria-pressed=true] .ui-icon{color:var(--accent)}
 #shellActions .desk-shell-tab [aria-pressed]{font-family:var(--font-mono)}
@@ -109,22 +142,25 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-shell-tab .desk-icon>.ui-icon{width:12px;height:12px}
 .desk-shell-tab:has([aria-pressed=true]) .desk-icon{opacity:.75}
 .desk-shell-tab:hover .desk-icon,.desk-shell-tab:focus-within .desk-icon{opacity:1}
-#shellActions>.desk-icon{margin-right:-6px}
-#shellView{min-height:148px;padding:14px 4px 12px 14px;overflow:hidden;border:1px solid var(--sidebar-border);border-radius:13px;background:var(--canvas);box-shadow:0 2px 5px color-mix(in srgb,var(--border) 32%, transparent)}
+#shellView{min-height:148px;padding:14px 4px 12px 14px;overflow:hidden;border:1px solid var(--sidebar-border);border-radius:13px;background:var(--canvas);}
 #shellView>div{height:100%}
 #shellView :is(.xterm,.xterm-viewport){background-color:var(--canvas)}
 #shellView .xterm-viewport{scrollbar-width:thin}
-#terminalPanel .desk-command{font:12px/1.65 var(--font-mono);color:var(--sidebar-ink);margin:0;padding:0;overflow-wrap:anywhere;background:none}
+#shellAgent .desk-line{padding:7px 10px;border-radius:8px;background:var(--sidebar-active)}
+#shellAgent .desk-line small{flex:none}
+#shellAgent [data-status=success] small{color:var(--accent-strong)}
+#shellAgent :is([data-status=failed],[data-status=error]) small{color:var(--danger)}
+#terminalPanel .desk-command{white-space:pre-wrap;font:12px/1.65 var(--font-mono);color:var(--sidebar-ink);margin:0;padding:0;overflow-wrap:anywhere;background:none}
 #terminalPanel .desk-heading{font-weight:550}
 #terminalPanel :is(#shellAgent,#shellPorts,#shellJobs):not(:empty){display:grid;gap:5px;padding:0 4px;max-height:25vh;overflow:auto}
-#terminalPanel #shellPorts{display:flex;align-items:center;flex-wrap:wrap}
-#shellPorts>.desk-line{flex:1;min-width:max-content}
+#terminalPanel #shellPorts:not(:empty){display:flex;align-items:center;flex-wrap:wrap}
+#shellPorts>.desk-line{flex:1 0 100%}
 #shellPorts>.desk-button{font:11.5px var(--font-mono);background:var(--sidebar-active);border-radius:8px;color:var(--accent-strong);max-width:100%}
 #terminalPanel :is(#shellJobs,#shellAgent):empty{display:none}
 #workbench #terminalPanel #shellView{flex:1 1 auto;height:clamp(180px,36vh,560px)}
 #shellPorts>.desk-line .desk-hint{margin-left:auto;text-align:right}
-#shellPorts .desk-icon{margin-right:-6px}
 #shellPorts>.desk-line{min-height:28px}
+#shellPorts>.desk-button:hover{background:var(--surface-hover)}
 .message.assistant .rich-text code[role=button]{color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .message.assistant .rich-text code[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #workbench .tool-history-row strong{font-family:inherit;font-size:12px;font-weight:550}
@@ -139,7 +175,19 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench .desk-open-document:hover{background:var(--surface-hover)}
 #workbench summary .desk-open-document{margin:0 0 0 auto}
 #workbench .change-actions{align-items:center;flex-wrap:wrap}
-#workbench .change-actions .change-summary-meta{margin-right:auto;display:flex;gap:6px;font-size:11px;color:var(--muted)}
+#workbench .change-file{min-width:0;display:grid;gap:5px;padding-block:10px}
+#workbench .change-file strong{font:550 12px/1.4 var(--font-sans,system-ui);white-space:nowrap;text-overflow:ellipsis}
+#workbench .change-file .change-summary-meta{margin:0;font-variant-numeric:tabular-nums}
+#workbench .change-diff-stats{display:flex;gap:6px}
+#workbench .change-diff-stats :is(ins,del){text-decoration:none;color:var(--accent-strong)}
+#workbench .change-diff-stats del{color:var(--danger)}
+#workbench .tool-history-list{gap:0;border-radius:12px;background:var(--sidebar-active);padding-inline:12px}
+#workbench .tool-history-row{padding:10px 0;background:none;border:0;border-radius:0;box-shadow:none}
+#workbench .tool-history-row+.tool-history-row{border-top:1px solid var(--border)}
+#workbench .tool-history-row.is-failed small{color:var(--danger)}
+.browser-launch .secondary-button{gap:6px}
+.browser-intro .browser-shortcut-live{border:1px solid var(--border);color:var(--accent-strong);gap:7px}
+.browser-intro .browser-shortcut-live::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
 #browserPreviewPanel:has(>.desk-browser-document)>:not(.desk-browser-document){display:none!important}
 .desk-browser-document{display:flex;flex:1;flex-direction:column;gap:12px;min-height:0;min-width:0;padding:12px 16px 14px;overflow:auto;background:var(--sidebar);font-size:12px}
 .desk-browser-document .desk-heading{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;color:var(--ink)}
@@ -169,20 +217,19 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-versions{border-top:1px solid var(--border);padding-top:10px}
 .desk-versions summary{cursor:pointer;color:var(--sidebar-muted);font-size:12px}
 .desk-strip{display:flex;position:relative;gap:8px;overflow:auto;padding:6px 2px;scroll-snap-type:x proximity;scrollbar-width:thin}
-#workbench .desk-strip .desk-thumb{flex:0 0 86px;display:grid;gap:6px;justify-items:center;justify-content:center;border-radius:12px;padding:10px 5px;scroll-snap-align:center;overflow:hidden;background:var(--surface-subtle);border:1px solid transparent}
-#workbench .desk-strip .desk-thumb[aria-pressed=true]{border-color:var(--accent);background:var(--surface-raised);color:var(--ink-strong);box-shadow:0 2px 6px var(--border)}
-.desk-thumb b{font:600 11px var(--font-mono);color:var(--accent)}
-.desk-thumb span{font-size:11px;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.desk-capacity-summary{padding-block:8px 20px;justify-content:flex-start;gap:16px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+#workbench .desk-strip .desk-thumb{flex:none;gap:7px;border-radius:9px;padding:6px 9px;scroll-snap-align:center;overflow:hidden;background:var(--surface-subtle);border:1px solid transparent}
+#workbench .desk-strip .desk-thumb[aria-pressed=true]{border-color:color-mix(in srgb,var(--accent) 48%,transparent);background:var(--surface-raised);color:var(--ink-strong)}
+.desk-thumb span{font-size:12px;max-width:122px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desk-capacity-summary{background:var(--canvas);padding:14px;border-radius:14px;justify-content:flex-start;gap:14px;font-variant-numeric:tabular-nums}
 .desk-capacity-summary>div:last-child{display:grid;gap:4px}
-.desk-capacity{flex:none;position:relative;width:clamp(70px,22cqw,110px);aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:var(--surface-raised);box-shadow:0 5px 16px var(--border),inset 0 0 0 1px var(--border)}
+.desk-capacity{flex:none;position:relative;width:clamp(70px,22cqw,110px);aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:none}
 .desk-capacity:before{content:"";position:absolute;inset:5px;border-radius:50%;background:conic-gradient(var(--accent) var(--used),var(--border) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 6px),black calc(100% - 5px))}
 .desk-capacity strong{font-size:clamp(14px,4.5cqw,22px);font-weight:550}
 .desk-capacity progress{position:absolute;opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:no-preference){
   #artifactsPanel>.desk-document{animation:desk-reveal .22s ease-out}
   .desk-thumb{transition:transform .16s,background .16s}
-  .desk-thumb:hover{transform:translateY(-3px)}
+  .desk-thumb:hover{transform:translateY(-1px)}
 }
 @keyframes desk-reveal{from{opacity:.45;transform:translateY(4px) scale(.99)}}
 .message-content .reply-media{width:min(100%,540px);margin:12px 0;min-width:0}

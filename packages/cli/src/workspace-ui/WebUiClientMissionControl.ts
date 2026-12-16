@@ -441,6 +441,13 @@ function createMissionControl(runtime: MissionControlRuntime) {
       description.textContent = value;
       small.textContent = detail;
       item.append(term, description, small);
+      if (label === rows[0][0] && plan.count > 0) {
+        const bar = document.createElement("progress");
+        bar.max = plan.count;
+        bar.value = plan.completed;
+        bar.setAttribute("aria-label", label);
+        item.append(bar);
+      }
       stats.append(item);
     }
     if (stats.childElementCount) card.append(stats);

@@ -11,7 +11,7 @@ import type { WorkspaceApi } from "./WebUiClientTransport.js";
 
 type DeskTab = "files" | "run" | "terminal" | "browser" | "context" | "artifacts" | "changes";
 type Layout = { file?: string; tab?: DeskTab; open?: boolean; width?: number };
-type Tool = { name: string; text: string; running: boolean };
+type Tool = { name: string; text: string; status: string };
 type Label = (en: string, zh: string, tw: string) => string;
 export interface DeskStatus extends WebUiMissionControlSnapshot {
   workspace: string;
@@ -37,6 +37,7 @@ export interface DeskStatus extends WebUiMissionControlSnapshot {
 }
 interface DeskRuntime {
   stageCopy: Label;
+  displayToolName: (name: string) => string;
   byId: (id: string) => HTMLElement;
   state: { busy: boolean; ready: boolean; attachments: { id: string; name: string }[] };
   api: WorkspaceApi;
@@ -63,9 +64,17 @@ interface DeskRuntime {
   backgroundControls: (status: DeskStatus, card: HTMLElement) => void;
   icons: Record<string, string>;
 }
-export interface DeskControls
-  extends
-    Pick<DeskRuntime, "copy" | "byId" | "setWorkbench" | "showToast" | "api" | "backgroundControls">
+export interface DeskControls extends
+  Pick<
+    DeskRuntime,
+    | "copy"
+    | "byId"
+    | "setWorkbench"
+    | "showToast"
+    | "api"
+    | "backgroundControls"
+    | "displayToolName"
+  >
 {
   t: Label;
   node: <K extends keyof HTMLElementTagNameMap>(
@@ -418,7 +427,7 @@ function createDesk(
             "desk-thumb",
           );
           pick.title = file;
-          pick.prepend(node("b", file.split(".").pop()?.toUpperCase().slice(0, 6)));
+          pick.prepend(fileMark(file));
           pick.setAttribute("aria-pressed", String(file === path));
           pick.onkeydown = e => {
             const offset = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -428,7 +437,7 @@ function createDesk(
           };
           strip.append(pick);
         });
-        panel.append(strip);
+        header.after(strip);
         const selected = strip.querySelector<HTMLElement>("[aria-pressed=true]")!;
         strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
       }
@@ -454,6 +463,43 @@ function createDesk(
         );
     });
   }
+  function fileMark(path: string) {
+    const ext = path.split("/").pop()?.match(/\.(\w{1,5})$/)?.[1]?.toUpperCase();
+    const mark = node("b", ext || "···", "desk-format");
+    mark.setAttribute("aria-hidden", "true");
+    if (ext) {
+      if (/^(PDF|PPTX?|HTML?)$/.test(ext)) mark.dataset.kind = "warm";
+      else if (/^(SVG|PNG|JPE?G|WEBP|GIF|MP4|WEBM|MOV|MP3|WAV)$/.test(ext))
+        mark.dataset.kind = "media";
+      else if (/^(DOCX?|MD|TSX?|CSS|PY)$/.test(ext)) mark.dataset.kind = "cool";
+      else if (/^(XLSX?|CSV|JSX?|JSON)$/.test(ext)) mark.dataset.kind = "green";
+    }
+    return mark;
+  }
+  function fileButton(path: string, action: () => void, showParent: boolean) {
+    const split = path.lastIndexOf("/");
+    const row = button(path.slice(split + 1), action);
+    row.title = path;
+    row.setAttribute("aria-label", path);
+    row.prepend(fileMark(path));
+    if (showParent && split >= 0)
+      row.querySelector("span")!.append(node("span", path.slice(0, split), "desk-path"));
+    return row;
+  }
+  function sortFiles(paths: string[]) {
+    // Group directories first at every depth, keeping each subtree contiguous.
+    const entries = paths.map(path => ({ path, parts: path.split("/") }));
+    entries.sort((a, b) => {
+      for (let i = 0; i < Math.min(a.parts.length, b.parts.length); i++) {
+        const fileOrder = Number(i === a.parts.length - 1) - Number(i === b.parts.length - 1);
+        if (fileOrder) return fileOrder;
+        const order = fileNames.compare(a.parts[i], b.parts[i]);
+        if (order) return order;
+      }
+      return 0;
+    });
+    return entries.map(entry => entry.path);
+  }
   function fileList() {
     const panel = byId("filesPanel");
     const search = node("input", null, "desk-search");
@@ -468,10 +514,15 @@ function createDesk(
     }, "reload");
     const bar = line(search, refresh);
     bar.classList.add("desk-bar");
-    panel.replaceChildren(bar, list);
+    const count = node("small");
+    const label = heading(t("Project files", "项目文件", "專案檔案"));
+    panel.replaceChildren(bar, line(label, count), list);
     function draw() {
       list.replaceChildren();
       const needle = query.trim().toLowerCase();
+      label.textContent = needle
+        ? t("Search results", "搜索结果", "搜尋結果")
+        : t("Project files", "项目文件", "專案檔案");
       const changed = new Set(outputs().map(o => o.path));
       const dirs = new Set<string>();
       let shown = 0;
@@ -508,18 +559,16 @@ function createDesk(
           }
         }
         if (!visible) continue;
-        const row = button(
-          needle ? path : parts.at(-1)!,
-          () => preview(path),
-          "context",
-          "desk-file",
-        );
+        const row = fileButton(path, () => preview(path), !!needle);
+        row.classList.add("desk-file");
         row.style.paddingInlineStart = 8 + (needle ? 0 : Math.min(7, parts.length - 1) * 14) + "px";
         row.dataset.path = path;
         row.oncontextmenu = e => showMenu(e, path);
-        const tool = [...liveTools.values()].find(v => v.running && v.text.includes(path));
+        const tool = [...liveTools.values()].find(v =>
+          v.status === "running" && v.text.includes(path)
+        );
         const label = tool
-          ? tool.name
+          ? runtime.displayToolName(tool.name)
           : changed.has(path)
           ? t("Changed", "已修改", "已修改")
           : isActiveContextFile(path)
@@ -532,8 +581,17 @@ function createDesk(
           break;
         }
       }
+      count.textContent = needle && shown === 500
+        ? "500+"
+        : String(needle ? shown : files?.length || 0);
       if (!list.childElementCount)
-        list.append(hint(t("No matching files", "没有匹配文件", "沒有符合的檔案")));
+        list.append(
+          hint(
+            needle
+              ? t("No matching files", "没有匹配文件", "沒有符合的檔案")
+              : t("No files in this project yet", "项目里还没有文件", "專案裡還沒有檔案"),
+          ),
+        );
     }
     search.oninput = () => {
       query = search.value;
@@ -545,7 +603,7 @@ function createDesk(
     }
     list.append(hint(t("Reading files…", "正在读取文件…", "正在讀取檔案…")));
     const key = epoch;
-    listing ??= request({ action: "list" }).then(result => result.files.sort(fileNames.compare));
+    listing ??= request({ action: "list" }).then(result => sortFiles(result.files));
     void listing.then(paths => {
       if (key !== epoch) return;
       files = paths;
@@ -599,10 +657,10 @@ function createDesk(
         heading(copy.activeContext + " · " + ctx.relevantFiles),
         button(t("Add", "添加", "新增"), openContextPicker, "add"),
       );
-      bar.classList.add("desk-bar");
       panel.append(bar);
       for (const file of ctx.files || []) {
-        const row = line(button(file.path, () => openFile(file.path), "context"));
+        const open = fileButton(file.path, () => openFile(file.path), true);
+        const row = line(open);
         row.classList.add("desk-context-row");
         if (ctx.canPin) {
           const label = file.pinned
@@ -649,6 +707,12 @@ function createDesk(
         if (file.readOnly) row.firstElementChild!.append(node("small", copy.readOnlyContext));
         panel.append(row);
       }
+      if (!ctx.relevantFiles)
+        panel.append(hint(t(
+          "Add project files to guide the next reply.",
+          "添加项目文件，供下一轮对话参考。",
+          "加入專案檔案，供下一輪對話參考。",
+        )));
       if (ctx.filesTruncated)
         panel.append(hint(t("Showing the first files only", "仅显示部分文件", "僅顯示部分檔案")));
       if (data.memory?.count)
@@ -715,6 +779,7 @@ function createDesk(
     });
   }
   const terminal = createTerminal({
+    displayToolName: runtime.displayToolName,
     t,
     byId,
     node,
@@ -758,7 +823,7 @@ function createDesk(
         const key = epoch;
         void request({ action: "list" }).then(result => {
           if (key !== epoch) return;
-          files = result.files.sort();
+          files = sortFiles(result.files);
           if (active("context")) renderContext();
         }).catch(() => {});
       }
@@ -995,7 +1060,7 @@ function createDesk(
     liveTools.set(block.id, {
       name: block.name,
       text: liveTools.get(block.id)?.text || block.detail || block.summary || "",
-      running: block.status === "running",
+      status: block.status,
     });
     if (liveTools.size > 60) liveTools.delete(liveTools.keys().next().value!);
     if (active("terminal")) terminal.commands();
@@ -1005,7 +1070,7 @@ function createDesk(
   return { sync, tool, browserButton, restoreOutputFocus };
 }
 export const WORKBENCH_DESK_SCRIPT =
-  `const desk=(${createDesk.toString()})({stageCopy,byId,state,api,copy,elements,showToast,setWorkbench,restoreDesk,loadStatus,isActiveContextFile,removeContextFile,submitTurn,openContextPicker,closeContextPicker,removeAttachment,relativeSessionTime,renderRichText,createCodeBlock,backgroundControls,icons:${
+  `const desk=(${createDesk.toString()})({stageCopy,byId,state,api,copy,elements,showToast,setWorkbench,restoreDesk,loadStatus,isActiveContextFile,removeContextFile,submitTurn,openContextPicker,closeContextPicker,removeAttachment,relativeSessionTime,displayToolName,renderRichText,createCodeBlock,backgroundControls,icons:${
     JSON.stringify(
       Object.fromEntries(
         ([

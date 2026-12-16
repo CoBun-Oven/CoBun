@@ -238,20 +238,26 @@ export function createDeskTerminal(runtime: ShellRuntime) {
   function commands() {
     const pane = byId("shellAgent");
     pane.replaceChildren(heading(t("Agent commands", "智能体命令", "智慧體命令")));
-    const records = [...liveTools.values()].filter(tool =>
-      /command|shell|exec|bash|terminal/i.test(tool.name)
-    ).reverse();
+    const command = (text: string, status: string) => {
+      const result = status === "success"
+        ? t("Done", "完成", "完成")
+        : status === "running" || status === "pending"
+        ? t("Running", "进行中", "進行中")
+        : status === "denied"
+        ? t("Denied", "已拒绝", "已拒絕")
+        : t("Failed", "失败", "失敗");
+      const row = line(node("pre", text, "desk-command"), node("small", result));
+      row.dataset.status = status;
+      pane.append(row);
+    };
+    const isCommand = (tool: { name: string }) =>
+      /command|shell|exec|bash|terminal|run_tests/i.test(tool.name);
+    const records = [...liveTools.values()].filter(isCommand).reverse();
     for (const tool of records)
-      pane.append(
-        node("pre", (tool.running ? "● " : "") + (tool.text || tool.name), "desk-command"),
-      );
+      command(tool.text || runtime.displayToolName(tool.name), tool.status);
     if (!records.length) {
-      for (
-        const record of (runtime.data.review?.toolCalls || []).filter(tool =>
-          /command|shell|exec|bash|terminal/i.test(tool.name)
-        ).slice(0, 10)
-      )
-        pane.append(hint(record.name + " · " + record.status));
+      for (const record of (runtime.data.review?.toolCalls || []).filter(isCommand).slice(0, 10))
+        command(runtime.displayToolName(record.name), record.status);
       if (pane.childElementCount === 1) pane.replaceChildren();
     }
   }
@@ -312,7 +318,9 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         const path = runtime.data.workspace;
         const folder = heading(path.split("/").pop() || t("Terminal", "终端", "終端機"));
         folder.title = path;
-        tabs.append(folder);
+        const prompt = node("span", ">_", "desk-prompt");
+        prompt.setAttribute("aria-hidden", "true");
+        tabs.append(prompt, folder);
       }
       actions.append(tabs);
       for (const session of group) {

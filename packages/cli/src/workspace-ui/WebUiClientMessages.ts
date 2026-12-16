@@ -512,6 +512,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     if (normalized === 'write_file') return stageCopy('Write file','写入文件','寫入檔案');
     if (normalized === 'read_file') return stageCopy('Read file','读取文件','讀取檔案');
     if (normalized === 'edit_file') return stageCopy('Edit file','编辑文件','編輯檔案');
+    if (normalized === 'run_command') return stageCopy('Run command','执行命令','執行命令');
     if (normalized === 'bash') return 'Shell';
     if (normalized === 'web_search') return language === 'en' ? 'Web search' : chinese('网页搜索', '網頁搜尋');
     if (normalized === 'web_fetch') return language === 'en' ? 'Web fetch' : chinese('网页抓取', '網頁擷取');

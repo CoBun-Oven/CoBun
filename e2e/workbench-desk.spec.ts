@@ -14,6 +14,7 @@ test(
     const errors: string[] = [];
     page.on("pageerror", e => errors.push(e.message));
     mkdirSync(join(cwd, "src"), { recursive: true });
+    writeFileSync(join(cwd, "src", "note.md"), "# Notes");
     writeFileSync(join(cwd, "src", "index.ts"), 'export const workspace = "CoBun";');
     writeFileSync(join(cwd, "README.md"), "# CoBun\n\n工作区预览");
     writeFileSync(join(cwd, ".gitignore"), "ignored.txt\n");
@@ -31,7 +32,10 @@ test(
         config: { ...DEFAULT_CONFIG, language: "zh" },
         loop: {
           getSessionId: () => "current",
-          getRelevantFiles: () => [{ path: "README.md", readOnly: true, pinned }],
+          getRelevantFiles: () => [
+            { path: "README.md", readOnly: true, pinned },
+            { path: "src/note.md", readOnly: false },
+          ],
           setContextFilePinned: (path, value) => {
             if (path !== "README.md") return false;
             pinned = value;
@@ -59,6 +63,14 @@ test(
               createdAt: new Date().toISOString(),
             }],
             checkpoints: [],
+            toolCalls: [{
+              id: "test-check",
+              toolName: "run_tests",
+              status: "success" as const,
+              startedAt: new Date().toISOString(),
+              risk: "execute",
+              permissionDecision: "approved",
+            }],
             verification: [{
               timestamp: new Date().toISOString(),
               success: true,
@@ -82,25 +94,35 @@ test(
       await page.locator("#filesTab").click();
       const panel = page.locator("#filesPanel");
       await expect(panel).toContainText("README.md");
+      await expect(panel.locator(".desk-file").first()).toHaveAttribute("aria-expanded", "false");
+      await expect(panel.locator('[data-path="README.md"] .desk-format')).toHaveText("MD");
       await expect(panel).not.toContainText(/ignored|link.md|\.env/);
       await panel.getByRole("button", { name: "src", exact: true }).click();
       await expect(panel).toContainText("index.ts");
       await page.screenshot({ path: info.outputPath("files.png") });
       const input = panel.locator("input");
       await input.fill("index");
+      await expect(panel.locator(".desk-path")).toHaveText("src");
       await panel.locator('[data-path="src/index.ts"]').click({ button: "right" });
       await page.locator(".desk-menu").getByText("加入上下文").click();
       await expect.poll(() => prompts).toEqual(["/add ./src/index.ts"]);
       await page.locator("#contextTab").click();
       await expect(page.locator("#contextPanel")).toContainText("8,000");
       await expect(page.locator(".desk-capacity strong")).toHaveText("25%");
+      const nested = page.locator('.desk-context-row [aria-label="src/note.md"]');
+      await expect(nested.locator(".desk-path")).toHaveText("src");
       await page.locator("#workbench").screenshot({ path: info.outputPath("capacity.png") });
-      await page.getByRole("button", { name: "固定并优先加载" }).click();
+      const readme = page.locator(".desk-context-row").filter({ hasText: "README.md" });
+      await readme.getByRole("button", { name: "固定并优先加载" }).click();
       await expect(page.getByRole("button", { name: "取消固定" })).toBeVisible();
       expect(pinned).toBe(true);
       await page.getByRole("button", { name: "取消固定" }).click();
-      await expect(page.getByRole("button", { name: "固定并优先加载" })).toBeVisible();
+      await expect(readme.getByRole("button", { name: "固定并优先加载" })).toBeVisible();
       await page.locator("#changesTab").click();
+      const change = page.locator('.change-card[data-path="README.md"]');
+      await expect(change.locator("summary ins")).toHaveText("+1");
+      await expect(change.locator("summary del")).toHaveText("-1");
+      await expect(change.locator("summary .desk-open-document")).toBeVisible();
       await page.locator("#verificationTab").click();
       await expect(page.locator("#verificationPanel")).toBeVisible();
       await expect(page.locator("#reviewPresets")).toBeVisible();
@@ -111,6 +133,8 @@ test(
       await expect(page.locator("#artifactsPanel details")).toContainText("+new");
       await page.locator("#terminalTab").click();
       await expect(page.locator("#shellActions")).toContainText("Mac");
+      await expect(page.locator("#shellAgent .desk-command")).toHaveText("验证");
+      await expect(page.locator("#shellAgent small")).toHaveText("完成");
       await page.locator("#filesTab").click();
       await page.locator("#browserPreviewDivider").press("ArrowLeft");
       const width = await page.locator("#browserPreviewDivider").getAttribute("aria-valuenow");
