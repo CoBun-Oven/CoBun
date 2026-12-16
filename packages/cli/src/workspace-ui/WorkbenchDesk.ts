@@ -73,6 +73,7 @@ export interface DeskControls extends
     | "showToast"
     | "api"
     | "backgroundControls"
+    | "icons"
     | "displayToolName"
   >
 {
@@ -657,6 +658,7 @@ function createDesk(
         heading(copy.activeContext + " · " + ctx.relevantFiles),
         button(t("Add", "添加", "新增"), openContextPicker, "add"),
       );
+      bar.classList.add("desk-bar");
       panel.append(bar);
       for (const file of ctx.files || []) {
         const open = fileButton(file.path, () => openFile(file.path), true);
@@ -779,6 +781,7 @@ function createDesk(
     });
   }
   const terminal = createTerminal({
+    icons,
     displayToolName: runtime.displayToolName,
     t,
     byId,

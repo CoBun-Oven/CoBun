@@ -669,8 +669,8 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
 #taskLanding p { margin: 0 0 22px; color: var(--muted); }
 #openTaskFolder { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding-inline: 14px; color: var(--canvas); background: var(--accent-strong); border: 0; }
 #openTaskFolder:hover { background: color-mix(in srgb, var(--accent-strong) 86%, var(--ink)); }
-[data-desktop="true"] .workspace-view { grid-template-rows: 52px auto minmax(0, 1fr); }
-[data-desktop="true"] .topbar { height: 52px; min-height: 52px; }
+[data-desktop="true"] .workspace-view { --workspace-header-height: 52px; grid-template-rows: var(--workspace-header-height) auto minmax(0, 1fr); }
+[data-desktop="true"] .topbar { height: var(--workspace-header-height); min-height: var(--workspace-header-height); }
 [data-desktop="true"]:not([data-windows-desktop]) .app-shell { --navigation-inset: 96px; }
 [data-desktop="true"] .brand-row { height: 52px; flex-basis: 52px; }
 [data-desktop="true"] .brand-row .brand-mark { display: none; }

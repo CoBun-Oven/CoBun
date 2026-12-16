@@ -267,14 +267,6 @@ export function renderBrowserPreview(
             <rect class="browser-oven-glass-frame" x="21" y="33" width="82" height="39" rx="6.5" />
           </svg>
         </div>
-        <h2>${t("Web preview", "网页预览", "網頁預覽")}</h2>
-        <p>${
-          t(
-            "Enter a URL or open a local server.",
-            "输入网址，或打开运行中的本地服务。",
-            "輸入網址，或開啟執行中的本機服務。",
-          )
-        }</p>
         <form class="browser-hero-search" id="browserHeroForm" aria-label="${address}">
           <span class="browser-hero-icon" aria-hidden="true">${renderUiIcon("search")}</span>
           <input

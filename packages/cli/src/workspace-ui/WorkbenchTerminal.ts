@@ -291,11 +291,16 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         const label = port.label.endsWith(":" + port.port)
           ? port.label
           : port.label + " · " + port.port;
-        panel.append(button(label, () => {
-          setWorkbench("browser", false);
-          (byId("browserAddress") as HTMLInputElement).value = port.url;
-          (byId("browserAddressForm") as HTMLFormElement).requestSubmit();
-        }, "external"));
+        panel.append(button(
+          label,
+          () => {
+            setWorkbench("browser", false);
+            (byId("browserAddress") as HTMLInputElement).value = port.url;
+            (byId("browserAddressForm") as HTMLFormElement).requestSubmit();
+          },
+          "external",
+          "desk-port",
+        ));
       }
       if (panel.childElementCount === 1)
         row.insertBefore(hint(t("No previews", "暂无预览", "暫無預覽")), refresh);
@@ -318,7 +323,8 @@ export function createDeskTerminal(runtime: ShellRuntime) {
         const path = runtime.data.workspace;
         const folder = heading(path.split("/").pop() || t("Terminal", "终端", "終端機"));
         folder.title = path;
-        const prompt = node("span", ">_", "desk-prompt");
+        const prompt = node("span", null, "desk-prompt");
+        prompt.innerHTML = runtime.icons.commands;
         prompt.setAttribute("aria-hidden", "true");
         tabs.append(prompt, folder);
       }

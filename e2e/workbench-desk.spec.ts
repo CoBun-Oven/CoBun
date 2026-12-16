@@ -868,6 +868,12 @@ test(
   "keeps Task tools available while closed, toggles modules and restores the web fallback",
   async ({ page }, info) => {
     const root = mkdtempSync(join(tmpdir(), "cb-rail-"));
+    const errors: string[] = [];
+    page.on("pageerror", e => errors.push(e.message));
+    writeFileSync(join(root, "example.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    await page.route("**/api/browser/ports*", route => route.fulfill({
+      json: { ports: [{ label: "localhost:6018", port: 6018, url: "http://localhost:6018/" }] },
+    }));
     try {
       await page.addInitScript(() => {
         const bridge = {
@@ -882,7 +888,13 @@ test(
           },
         };
         Object.defineProperty(window, "webkit", {
-          value: { messageHandlers: { cobunDeskRail: bridge } },
+          value: {
+            messageHandlers: {
+              cobunDeskRail: bridge,
+              cobunDesktopTerminal: { postMessage: async () => ({}) },
+              cobunDesktopBrowser: { postMessage: async () => ({}) },
+            },
+          },
           configurable: true,
         });
       });
@@ -892,7 +904,29 @@ test(
         open: false,
         port: 0,
         config: { ...DEFAULT_CONFIG, language: "zh" },
-        loop: { getSessionId: () => "rail", getHistory: () => [], getSessions: () => [] },
+        loop: {
+          getSessionId: () => "rail",
+          getHistory: () => [],
+          getSessions: () => [],
+          getSessionReview: () => ({
+            fileChanges: [{
+              id: "sample",
+              path: "example.svg",
+              diff: "@@ -0,0 +1 @@\n+<svg/>",
+              createdAt: new Date().toISOString(),
+            }],
+            checkpoints: [],
+            verification: [],
+            toolCalls: [{
+              id: "check",
+              toolName: "run_tests",
+              status: "success" as const,
+              startedAt: new Date().toISOString(),
+              risk: "execute",
+              permissionDecision: "approved",
+            }],
+          }),
+        },
         submitPrompt: async () => ({ ok: true }),
       });
       await page.setViewportSize({ width: 1320, height: 810 });
@@ -910,7 +944,45 @@ test(
       const rail = page.locator("html");
       const panel = page.locator("#workbench");
       await expect(rail).toHaveAttribute("data-rail", /"open":false/);
-      await placement(true, "files");
+      const headers = {
+        run: "#runPanel>.inspector-tabs",
+        terminal: "#shellActions",
+        changes: ".changes-summary-section>.section-heading",
+        browser: ".browser-navigation",
+        context: "#contextPanel>.desk-bar",
+        artifacts: "#artifactsPanel>.desk-bar",
+        files: "#filesPanel>.desk-bar",
+      };
+      const baseline = await page.locator(".workspace-view>.topbar").evaluate(e =>
+        e.getBoundingClientRect().bottom
+      );
+      for (const [tab, selector] of Object.entries(headers)) {
+        await placement(true, tab);
+        const header = page.locator(selector);
+        await expect(header).toBeVisible();
+        if (tab === "terminal") {
+          await expect(page.locator("#shellPorts .desk-port")).toHaveText("localhost:6018");
+          await expect(page.locator("#shellAgent small")).toHaveText("完成");
+        }
+        if (tab === "browser") {
+          const start = page.locator("#browserStart");
+          await expect(start).not.toContainText(/网页预览|输入网址/);
+          const bounds = (await start.boundingBox())!;
+          const intro = (await start.locator(".browser-intro").boundingBox())!;
+          expect(intro.x + intro.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0);
+          expect(intro.y + intro.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
+        }
+        if (tab === "browser" || tab === "terminal") {
+          await page.screenshot({
+            path: info.outputPath("bar-" + tab + ".png"),
+            animations: "disabled",
+          });
+        }
+        const box = (await header.boundingBox())!;
+        expect.soft(box.y + box.height, tab).toBeCloseTo(baseline, 0);
+        expect.soft(box.width, tab).toBeGreaterThanOrEqual((await panel.boundingBox())!.width - 2);
+      }
+      expect(errors).toEqual([]);
       await expect(page.locator("#filesPanel")).toBeVisible();
       await expect(page.locator("#browserPreviewFocus")).toBeHidden();
       await expect(page.locator("#browserPreviewHide")).toBeHidden();
