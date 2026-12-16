@@ -218,13 +218,14 @@ test("a stale cursor switches sessions while an approval changes during snapshot
       }, ...committed],
       getHistoryRevision: () => committed.length + 1,
     },
-    getPendingApproval: () => ({
-      id: approval,
-      kind: "tool",
-      title: approval,
-      reason: "Review",
-      requestedAt: new Date().toISOString(),
-    }),
+    getPendingApproval: () =>
+      decisions.includes(approval) ? undefined : ({
+        id: approval,
+        kind: "tool",
+        title: approval,
+        reason: "Review",
+        requestedAt: new Date().toISOString(),
+      }),
     respondToApproval: async decision => {
       decisions.push(decision.id);
       return { ok: true };
@@ -237,7 +238,7 @@ test("a stale cursor switches sessions while an approval changes during snapshot
     await page.goto(handle.url);
     await expect(page.locator("#messages")).toContainText("history-" + first);
     await expect(page.locator("#approveApprovalButton")).toBeEnabled();
-    let hasCursor = false, holdingStatus = false;
+    let hasCursor = false;
     await page.route("**/api/events?**", async route => {
       hasCursor = Boolean(new URL(route.request().url()).searchParams.get("cursor"));
       await reconnect.promise;
@@ -268,16 +269,15 @@ test("a stale cursor switches sessions while an approval changes during snapshot
       toolName: "read_file",
       arguments: {},
     });
+    const holding = Promise.withResolvers<void>();
     await page.route("**/api/status", async route => {
       const response = await route.fetch();
-      if (!holdingStatus) {
-        holdingStatus = true;
-        await status.promise;
-      }
+      holding.resolve();
+      await status.promise;
       await route.fulfill({ response });
-    });
+    }, { times: 1 });
     reconnect.resolve();
-    await expect.poll(() => holdingStatus).toBe(true);
+    await holding.promise;
     eventBus.emitEvent("model_delta", { text: " plus buffered suffix" });
     eventBus.emitEvent("tool_result", {
       toolCallId: "b-read",
@@ -304,7 +304,11 @@ test("a stale cursor switches sessions while an approval changes during snapshot
     await expect(messages.locator(".tool-card")).toHaveCount(1);
     await expect(messages.locator(".tool-card")).toContainText("B tool finished");
     await expect(page.locator("#approvalTitle")).toHaveText(nextApproval);
+    // The decision schedules a final status read. Keep the server alive until it completes.
+    const refreshed = page.waitForResponse(r => r.url().endsWith("/api/status") && r.ok());
     await page.locator("#approveApprovalButton").click();
+    await refreshed;
+    await expect(page.locator("#approveApprovalButton")).toBeHidden();
     await expect.poll(() => decisions).toEqual([nextApproval]);
   } finally {
     reconnect.resolve();

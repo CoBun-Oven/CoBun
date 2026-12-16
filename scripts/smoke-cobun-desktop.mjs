@@ -1,6 +1,12 @@
+import {
+  desktopReply,
+  hasOfflineConversation,
+  saveOfflineConversation,
+} from "./testing/desktop-conversation.mjs";
+import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -12,12 +18,26 @@ if (!app || !version)
 const resources = resolve(app, "Contents/Resources");
 const runtime = JSON.parse(readFileSync(join(resources, "runtime.json"), "utf8"));
 const workspace = mkdtempSync(join(tmpdir(), "cobun-desktop-smoke-"));
+const env = testEnvironment();
+const fixture = join(env.TMPDIR, "offline-model.mjs");
+writeFileSync(
+  fixture,
+  `
+  const request = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (new URL(String(input)).hostname === "api.deepseek.com") return (${desktopReply.toString()})();
+    return request(input, init);
+  };
+`,
+);
+env.DEEPSEEK_API_KEY = "disposable-offline-fixture";
+env.NODE_OPTIONS = "--import=" + pathToFileURL(fixture).href;
 const launcher = spawn(resolve(resources, runtime.node), [
   join(resources, "launch.mjs"),
   resolve(resources, runtime.cli),
-], { cwd: workspace, env: testEnvironment(), stdio: ["ignore", "pipe", "ignore"] });
+], { cwd: workspace, env, stdio: ["ignore", "pipe", "ignore"] });
 const output = createInterface({ input: launcher.stdout });
-const signal = AbortSignal.timeout(12_000);
+const signal = AbortSignal.timeout(30_000);
 
 try {
   const [line] = await Promise.race([
@@ -38,8 +58,8 @@ try {
     fetch(statusUrl, { headers: { Authorization: `Bearer ${token}` }, signal }),
   ]);
   if (!html.ok || !css.ok) throw new Error("Desktop runtime could not serve its installed assets.");
-  const chat = await status.json();
-  if (!status.ok || chat.workspace !== realpathSync(workspace))
+  const initial = await status.json();
+  if (!status.ok || initial.workspace !== realpathSync(workspace))
     throw new Error(
       "Desktop runtime could not authenticate against the bundled workspace service.",
     );
@@ -70,6 +90,7 @@ try {
     if (!response.ok) throw Error("Desktop workspace status failed.");
     return response.json();
   };
+  const chat = await saveOfflineConversation(url, token, initial);
   const entered = await navigate(chat, { action: "create", path: chat.defaultTaskPath });
   if (entered.status !== 202 || !(await entered.json()).inPlace)
     throw Error("Task worker could not start in place.");
@@ -83,9 +104,12 @@ try {
   const back = { action: "open", path: chat.workspace, sessionId: chat.session.activeId };
   if ((await navigate(chat, back)).status !== 409)
     throw Error("Stale chat command reached the task.");
+  if ((await navigate(task, back)).status !== 202) throw Error("Saved chat could not be reopened.");
+  const restored = await read();
   if (
-    (await navigate(task, back)).status !== 202
-    || (await read()).session.activeId !== chat.session.activeId
+    restored.workspace !== chat.workspace || restored.workspaceMode !== "chat"
+    || restored.session.activeId !== chat.session.activeId || restored.session.draft
+    || restored.session.count !== 1 || !await hasOfflineConversation(url, token)
   ) throw Error("Original chat was not restored.");
   console.log(
     `Verified CoBun ${version} desktop runtime, Chat and Task navigation, authentication, stale request rejection, layout, and CSS.`,

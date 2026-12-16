@@ -1,3 +1,8 @@
+import {
+  desktopReply,
+  hasOfflineConversation,
+  saveOfflineConversation,
+} from "./testing/desktop-conversation.mjs";
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -69,11 +74,7 @@ const fixture = join(directory, "release.mjs");
     globalThis.fetch = async (input,init) => {
       const url = String(input);
       if (new URL(url).hostname === "api.deepseek.com") {
-        const chunk = {id:"local",object:"chat.completion.chunk",created:1,model:"deepseek-flash",
-          choices:[{index:0,delta:{role:"assistant",content:"restart-answer"},finish_reason:"stop"}],
-          usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2}};
-        return new Response("data: " + JSON.stringify(chunk) + "\\n\\ndata: [DONE]\\n\\n",
-          {headers:{"Content-Type":"text/event-stream"}});
+        return (${desktopReply.toString()})();
       }
       const api = 'https://api.github.com/repos/CoBun-Oven/CoBun/releases';
       if (url === api+'/latest' || url === api+'/tags/'+release.tag_name) return Response.json(release);
@@ -121,35 +122,7 @@ try {
   )
     throw Error("Expected an authenticated private Chat workspace.");
   {
-    // Draft IDs are process-local. Exercise the durable handoff with an actual saved exchange.
-    if (!initial.session.draft || initial.session.count !== 0)
-      throw Error("Expected a private draft.");
-    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
-    const sent = await fetch(new URL("/api/chat", address), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ prompt: "restart-question", sessionId: initial.session.activeId }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!sent.ok) throw Error("Failed to submit the offline conversation: " + sent.status);
-    const readHistory = async (base, credential) => {
-      const res = await fetch(new URL("/api/messages", base), {
-        headers: { Authorization: "Bearer " + credential },
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) throw Error("History unavailable: " + res.status);
-      const page = await res.json();
-      const content = JSON.stringify(page.messages);
-      return page.messages.length === 2 && content.includes("restart-question")
-        && content.includes("restart-answer");
-    };
-    for (let attempt = 0; !await readHistory(address, token); attempt++) {
-      if (attempt >= 60) throw Error("Offline conversation was not saved.");
-      await delay(250);
-    }
-    const before = await (await fetch(statusUrl, { headers })).json();
-    if (before.session.draft || before.session.count !== 1)
-      throw Error("Expected a saved conversation.");
+    const before = await saveOfflineConversation(address, token, initial);
     const endpoint = new URL("/api/windows-update", address);
     const update = async (action, revision) => {
       const res = await fetch(endpoint, {
@@ -207,7 +180,8 @@ try {
     const after = await updated.json();
     if (
       !before.session.activeId || before.session.activeId !== after.session.activeId
-      || after.session.draft || after.session.count !== 1 || !await readHistory(next, nextToken)
+      || after.session.draft || after.session.count !== 1
+      || !await hasOfflineConversation(next, nextToken)
       || before.language !== after.language || before.provider.id !== after.provider.id
     )
       throw Error("Changed conversation or preferences during restart.");
