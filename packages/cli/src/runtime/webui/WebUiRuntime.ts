@@ -11,7 +11,7 @@ import { writeLocalRuntimeState } from "../LocalRuntimeState.js";
 
 import {
   ComposerDraft,
-  DraftContent,
+  DraftSave,
   ImageMediaType,
   IMAGE_ATTACHMENT_LIMIT_BYTES,
   matchesImageSignature,
@@ -548,7 +548,7 @@ export class CoBunWebUiRuntime {
       });
     if (route === "saveDraft") {
       const scope = req.headers["x-cobun-workspace-scope"];
-      const body = DraftContent.safeParse(await readJsonBody(req, 2 * 1024 * 1024));
+      const body = DraftSave.safeParse(await readJsonBody(req, 2 * 1024 * 1024));
       if (!body.success) return sendJson(res, 400, { ok: false, message: "Invalid draft." });
       const composer = this.activeDraft();
       if (
@@ -556,8 +556,10 @@ export class CoBunWebUiRuntime {
         || options.channel?.detached || archiveBlocksRequest(route, options)
       )
         return sendJson(res, 409, { ok: false, message: "The composer changed." });
-      composer.save(body.data);
-      return sendJson(res, 200, { ok: true });
+      const { revision, ...content } = body.data;
+      if (!composer.save(content, revision))
+        return sendJson(res, 409, { ok: false, message: "The saved draft changed." });
+      return sendJson(res, 200, { ok: true, revision: composer.revision });
     }
     if (route === "openBrowser")
       return openBrowserFromPanel(req, res, this.getHandle().url, options);

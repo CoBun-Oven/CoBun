@@ -37,6 +37,18 @@ export function createConversationDrafts(storage: () => DraftStorage, changed?: 
     key,
     read,
     write,
+    // Only retry unsynced input if the desktop still has the original revision.
+    restore(scope: string, revision: string, text: string, snippets: string) {
+      const marker = scope + ".unsynced";
+      if (
+        revision && read(marker) === revision
+        && (read(scope) !== text || read(scope + ".pasted") !== snippets)
+      ) return false;
+      write(scope, text);
+      write(scope + ".pasted", snippets);
+      write(marker, "");
+      return true;
+    },
     save(value: string) {
       if (active !== null) write(active, value);
     },
@@ -63,13 +75,15 @@ export function createConversationDrafts(storage: () => DraftStorage, changed?: 
 /** Bind draft ownership only after the authenticated status identifies a workspace and chat. */
 export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
   .raw`  let changingComposer = false;
-  let draftTimer, pendingDraft, writingDraft;
-  const drafts = (${createConversationDrafts.toString()})(() => localStorage, () => {
+  let draftTimer, pendingDraft, writingDraft, savedRevision;
+  const drafts = (${createConversationDrafts.toString()})(() => localStorage, scheduleDraft);
+  function scheduleDraft() {
     if (changingComposer || !state.status?.composerDraft || state.submitting || state.busy) return;
+    if (!pendingDraft && savedRevision) drafts.write(drafts.active + '.unsynced', savedRevision);
     pendingDraft = { scope: state.status.workspaceScope, key: drafts.active };
     clearTimeout(draftTimer);
     draftTimer = setTimeout(flushComposerDraft, 160);
-  });
+  }
   async function flushComposerDraft() {
     clearTimeout(draftTimer);
     if (writingDraft) await writingDraft;
@@ -77,8 +91,12 @@ export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
     pendingDraft = undefined;
     if (!pending || pending.scope !== state.status?.workspaceScope ||
       pending.key !== drafts.active || !state.status?.composerDraft) return;
-    const json = { text: drafts.read(pending.key), snippets: readPastedSnippets(pending.key) };
-    writingDraft = api('saveDraft', { json }).catch(() => {
+    const json = { text: drafts.read(pending.key), snippets: readPastedSnippets(pending.key), revision: savedRevision };
+    writingDraft = api('saveDraft', { json }).then(receipt => {
+      if (pending.scope !== state.status?.workspaceScope || pending.key !== drafts.active) return;
+      savedRevision = receipt.revision;
+      drafts.write(pending.key + '.unsynced', pendingDraft && savedRevision || '');
+    }).catch(() => {
       if (pending.scope === state.status?.workspaceScope && !state.busy)
         showToast(stageCopy('Draft saved in this window only', '草稿仅保存在当前窗口', '草稿僅儲存在目前視窗'), 'warning');
     }).finally(() => { writingDraft = undefined; });
@@ -98,8 +116,12 @@ export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
     const previousScope = drafts.active;
     const blank = drafts.key(workspace, '');
     if (saved && previousScope !== blank) {
-      drafts.write(blank, saved.text);
-      drafts.write(blank + '.pasted', saved.snippets.length ? JSON.stringify(saved.snippets) : '');
+      savedRevision = saved.revision;
+      const restored = drafts.restore(blank, saved.revision, saved.text,
+        saved.snippets.length ? JSON.stringify(saved.snippets) : '');
+      if (!restored) queueMicrotask(() => {
+        if (drafts.active === blank) scheduleDraft();
+      });
     }
     const published = !draft && state.status?.session?.draft &&
       state.status.workspace === workspace && state.status.session.activeId === session;
@@ -109,6 +131,7 @@ export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
       drafts.write(previousScope, '');
       writePastedSnippets(next, state.pastedSnippets);
       drafts.write(previousScope + '.pasted', '');
+      drafts.write(previousScope + '.unsynced', '');
     }
     const value = drafts.activate(workspace, session, elements.prompt.value, draft);
     if (value !== undefined) {

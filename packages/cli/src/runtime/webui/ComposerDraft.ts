@@ -22,6 +22,10 @@ export const DraftContent = z.object({
   ).max(64),
 }).strict();
 
+export const DraftSave = DraftContent.extend({
+  revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+});
+
 export const IMAGE_ATTACHMENT_LIMIT_BYTES = 5 * 1024 * 1024;
 export const ImageMediaType = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -79,20 +83,31 @@ export class ComposerDraft {
     for (const file of this.files) uploads.set(file.id, file);
   }
 
+  /** Images have a separate lifetime and must not invalidate an in-flight text save. */
+  public get revision() {
+    return createHash("sha256").update(JSON.stringify(this.content)).digest("hex");
+  }
+
   public snapshot() {
     return {
       ...this.content,
+      revision: this.revision,
       images: this.files.map(({ id, name, mediaType, size }) => ({ id, name, mediaType, size })),
     };
   }
 
-  public save(content: z.infer<typeof DraftContent>): void {
+  public save(value: z.infer<typeof DraftContent>, revision?: string): boolean {
+    const content = DraftContent.parse(value);
+    // A lost acknowledgement may cause an identical write to be retried.
+    if (revision && revision !== this.revision)
+      return JSON.stringify(this.content) === JSON.stringify(content);
     if (content.text || content.snippets.length) {
       const json = JSON.stringify(content);
       if (Buffer.byteLength(json) > 2 * 1024 * 1024) throw Error("Draft is too large.");
       replacePrivateFileAtomically(this.path("text"), json);
     } else this.remove("text");
     this.content = content;
+    return true;
   }
 
   public add(file: WebUiImageAttachment): void {

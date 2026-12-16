@@ -25,14 +25,23 @@ it("restores draft images and text only in the owning project and clears both af
     const other = new ComposerDraft(join(home, "two"), home);
     const uploads = new Map();
     other.restore(uploads);
-    expect(other.snapshot()).toEqual({ text: "", snippets: [], images: [] });
+    expect(other.snapshot()).toEqual({
+      text: "",
+      snippets: [],
+      images: [],
+      revision: other.revision,
+    });
+    expect(draft.save(contents, other.revision)).toBe(true);
+    expect(draft.save({ text: "stale", snippets: [] }, other.revision)).toBe(false);
     expect(uploads.size).toBe(0);
     const restored = new ComposerDraft(workspace, home);
     restored.restore(uploads);
     expect(uploads.get(image.id)).toEqual(image);
     expect(restored.snapshot()).toMatchObject(contents);
     expect(restored.snapshot().images[0]).not.toHaveProperty("data");
+    expect(restored.revision).toBe(draft.revision);
     restored.discard(image.id);
+    expect(restored.revision).toBe(draft.revision);
     expect(restored.snapshot().images).toHaveLength(0);
     restored.add(image);
     restored.clear();

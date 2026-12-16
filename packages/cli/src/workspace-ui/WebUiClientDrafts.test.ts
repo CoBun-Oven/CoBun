@@ -35,6 +35,26 @@ describe("conversation drafts", () => {
     expect(drafts.activate("/a", "chat", "editing")).toBeUndefined();
   });
 
+  it("retries an unsynced edit or deletion only against its original desktop revision", () => {
+    const drafts = createConversationDrafts(() => {
+      throw Error("denied");
+    });
+    const blank = drafts.key("/work", "");
+    drafts.write(blank, "new text");
+    drafts.write(blank + ".pasted", "[]");
+    drafts.write(blank + ".unsynced", "v1");
+    expect(drafts.restore(blank, "v1", "old", "")).toBe(false);
+    expect(drafts.read(blank)).toBe("new text");
+    expect(drafts.read(blank + ".pasted")).toBe("[]");
+    drafts.write(blank, "");
+    drafts.write(blank + ".pasted", "");
+    expect(drafts.restore(blank, "v1", "old", "")).toBe(false);
+    expect(drafts.read(blank)).toBe("");
+    expect(drafts.restore(blank, "v2", "other window", "")).toBe(true);
+    expect(drafts.read(blank)).toBe("other window");
+    expect(drafts.read(blank + ".unsynced")).toBe("");
+  });
+
   it("preserves saved text and new typing when startup restores a draft", () => {
     const drafts = createConversationDrafts(() => {
       throw Error("Unavailable");
