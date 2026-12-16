@@ -38,8 +38,11 @@ struct DeskRailTests {
         precondition(tint() == idle && fill() == base)
         select(true)
         let selected = tint()
-        precondition(button.state == .on && selected.greenComponent > selected.redComponent)
-        precondition(selected != hover && fill() == base && button.frame == frame)
+        let rgb = [selected.redComponent, selected.greenComponent, selected.blueComponent].map { Int(($0 * 255).rounded()) }
+        precondition(button.state == .on && rgb == (dark ? [86, 172, 255] : [241, 61, 71]))
+        button.mouseEntered(with: down)
+        precondition(tint() == selected && selected != hover && fill() == base && button.frame == frame)
+        button.mouseExited(with: down)
         select(false)
         precondition(button.state == .off && tint() == idle)
     }
@@ -153,10 +156,10 @@ struct DeskRailTests {
         let grabbed = buttons[0]
         checkFeedback(grabbed, dark: false, select: selectFiles)
         let start = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - migrated.center("files"))
-        panel.follow("files", center: start, destination: migrated)
+        let railViews = panel.contentView!.subviews
+        panel.follow("files", center: start)
         let ball = panel.childWindows!.first!
-        let guide = panel.contentView!.subviews.last!
-        precondition(guide.frame.midY == migrated.center("files") && guide.hitTest(.zero) == nil)
+        precondition(panel.contentView!.subviews == railViews)
         precondition(ball.ignoresMouseEvents && !ball.hasShadow && !ball.canBecomeKey)
         precondition(ball.frame.size == grabbed.frame.size && grabbed.alphaValue == 0)
         let carried = ball.contentView!.subviews.compactMap { $0 as? NSButton }
@@ -164,27 +167,30 @@ struct DeskRailTests {
         panel.arrange(swapped, lifted: "files")
         for (dx, dy) in [(-120, 50), (89, -77), (0, 12), (-6, 490)] {
             let pointer = NSPoint(x: start.x + CGFloat(dx), y: start.y + CGFloat(dy))
-            panel.follow("files", center: pointer, destination: swapped)
-            precondition(guide.superview == nil)
+            panel.follow("files", center: pointer)
+            precondition(panel.contentView!.subviews == railViews)
             precondition(panel.childWindows?.first === ball && ball.frame.midX == pointer.x && ball.frame.midY == pointer.y)
             precondition(grabbed.alphaValue == 0 && grabbed.layer?.shadowOpacity == 0)
         }
-        let near = NSPoint(x: panel.frame.midX - 12, y: panel.frame.maxY - swapped.center("files"))
-        panel.follow("files", center: near, destination: swapped)
-        precondition(guide.superview === panel.contentView && guide.frame.midY == swapped.center("files"))
+        // Approaching from either side should not add a line or a placeholder to the rail.
+        for dx: CGFloat in [-12, 0, 12] {
+            let near = NSPoint(x: panel.frame.midX + dx, y: panel.frame.maxY - swapped.center("files"))
+            panel.follow("files", center: near)
+            precondition(panel.contentView!.subviews == railViews && ball.frame.midX == near.x)
+        }
         panel.arrange(swapped)
-        precondition(guide.superview == nil)
+        precondition(panel.contentView!.subviews == railViews)
         RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         precondition(ball.parent == nil && grabbed.alphaValue == 1)
         precondition(grabbed.frame.midX == 23 && grabbed.frame.midY == swapped.center("files"))
-        panel.follow("files", center: start, destination: swapped)
+        panel.follow("files", center: start)
         panel.dismiss()
         precondition(panel.childWindows?.isEmpty != false && grabbed.alphaValue == 1)
         panel.arrange(initial)
         precondition(grabbed.frame.midY == 23 && grabbed.frame.width == 36)
         let single = DeskRail.Stack(main: ["files"], separate: Array(ids.dropFirst()))
         panel.place(frame, stack: single)
-        panel.follow("files", center: start, destination: single)
+        panel.follow("files", center: start)
         panel.arrange(single, lifted: "files")
         precondition(shapes[0].isHidden && grabbed.alphaValue == 0)
         panel.dismiss()

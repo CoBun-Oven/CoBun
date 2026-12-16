@@ -272,8 +272,7 @@ final class DeskRail: NSObject {
             return
         }
         // Only the drop destination snaps to the column. Keep the grab offset even across groups.
-        panel.follow(id, center: NSPoint(x: panel.frame.midX + dx, y: panel.frame.maxY - stack.center(id) - dy),
-                     destination: next)
+        panel.follow(id, center: NSPoint(x: panel.frame.midX + dx, y: panel.frame.maxY - stack.center(id) - dy))
         var visible = next
         if abs(dx) > DeskRail.width / 2 { visible.separate.removeAll { $0 == id } }
         if preview != visible {
@@ -330,8 +329,8 @@ final class DeskRail: NSObject {
 
     private static let accent = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.54, green: 0.81, blue: 0.74, alpha: 1)
-            : NSColor(srgbRed: 0.12, green: 0.39, blue: 0.34, alpha: 1)
+            ? NSColor(srgbRed: 86 / 255, green: 172 / 255, blue: 1, alpha: 1)
+            : NSColor(srgbRed: 241 / 255, green: 61 / 255, blue: 71 / 255, alpha: 1)
     }
 
     private static let contact = NSColor(name: nil) { appearance in
@@ -403,7 +402,7 @@ final class DeskRail: NSObject {
             let tint: NSColor
             if pressed {
                 tint = DeskRail.pressedInk
-            } else if carried || hovering {
+            } else if carried || (hovering && state != .on) {
                 tint = DeskRail.contact
             } else {
                 tint = state == .on ? DeskRail.accent : DeskRail.idle
@@ -489,7 +488,6 @@ final class DeskRail: NSObject {
         override var canBecomeMain: Bool { false }
         private let canvas = Canvas()
         private let capsule = Backdrop()
-        private let guide = DockGuide()
         private var flight: (id: String, ball: RailPanel)?
         private var settling = false
         private var buttons: [String: ModuleButton] = [:]
@@ -515,14 +513,6 @@ final class DeskRail: NSObject {
             override func draw(_ dirtyRect: NSRect) { DeskRail.drawCapsule(bounds) }
         }
 
-        private final class DockGuide: NSView {
-            override func hitTest(_ point: NSPoint) -> NSView? { nil }
-            override func draw(_ dirtyRect: NSRect) {
-                DeskRail.contact.withAlphaComponent(0.64).setFill()
-                NSBezierPath(roundedRect: bounds, xRadius: 1, yRadius: 1).fill()
-            }
-        }
-
         func dismiss() {
             revision += 1
             endFlight()
@@ -538,18 +528,10 @@ final class DeskRail: NSObject {
             arrange(stack, lifted: lifted, animated: animated)
         }
 
-        func follow(_ id: String, center: NSPoint, destination: Stack) {
+        func follow(_ id: String, center: NSPoint) {
             guard let button = buttons[id], let target = button.target as? DeskRail, let snapshot else { return }
             if settling || flight?.id != id { endFlight() }
             let origin = NSPoint(x: center.x - DeskRail.width / 2, y: center.y - DeskRail.width / 2)
-            let slot = destination.center(id)
-            let dx = center.x - frame.midX
-            let nearby = abs(dx) <= DeskRail.width / 2 && abs(frame.maxY - center.y - slot) <= Stack.pitch / 2
-            if nearby {
-                // Keep the hint on the exposed side of the slot until the disc covers it.
-                guide.frame = NSRect(x: dx < 0 ? DeskRail.width - 4 : 2.5, y: slot - 7, width: 1.5, height: 14)
-                if guide.superview == nil { canvas.addSubview(guide) }
-            } else { guide.removeFromSuperview() }
             if let flight {
                 flight.ball.setFrameOrigin(origin)
                 return
@@ -567,7 +549,6 @@ final class DeskRail: NSObject {
 
         private func endFlight() {
             guard let flight else { return }
-            guide.removeFromSuperview()
             buttons[flight.id]?.syncHover()
             buttons[flight.id]?.alphaValue = 1
             capsule.isHidden = false
@@ -587,10 +568,7 @@ final class DeskRail: NSObject {
             // With one docked tool the main capsule is itself the disc being carried.
             capsule.isHidden = stack.main.count == 1 && stack.main.first == flight?.id
             let landing = lifted == nil && !settling ? flight : nil
-            if landing != nil {
-                guide.removeFromSuperview()
-                settling = true
-            }
+            if landing != nil { settling = true }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = motion ? 0.19 : 0
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
