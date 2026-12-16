@@ -15,7 +15,7 @@ private struct DesktopUpdateResult: Decodable {
 
 @MainActor
 final class DesktopUpdater {
-    enum Phase: String { case idle, checking, downloading, current, available, ready, opening, failed }
+    enum Phase: String { case idle, checking, downloading, current, available, ready, verifying, opening, failed }
 
     private static let automaticKey = "automaticUpdateDownloads"
     private let onChange: ([String: Any]) -> Void
@@ -86,7 +86,7 @@ final class DesktopUpdater {
         operation?.cancel()
         // Let an in-progress mount finish and detach. Without the explicit
         // confirmation byte the helper discards its staging directory on EOF.
-        if phase != .opening { terminateChild(waitSync: true) }
+        if phase != .verifying && phase != .opening { terminateChild(waitSync: true) }
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -116,7 +116,7 @@ final class DesktopUpdater {
         case .ready: restartAndUpdate()
         case .available: check(download: true)
         case .idle, .current, .failed: check(download: automatic)
-        case .checking, .downloading, .opening: break
+        case .checking, .downloading, .verifying, .opening: break
         }
     }
 
@@ -126,7 +126,7 @@ final class DesktopUpdater {
     }
 
     private func check(download: Bool, background: Bool = false) {
-        guard operation == nil else { return }
+        guard operation == nil, phase != .opening else { return }
         let previousPhase = phase
         let previousUpdate = update
         let alreadyKnownAvailable = previousPhase == .available && download
@@ -226,7 +226,7 @@ final class DesktopUpdater {
             publish()
             return
         }
-        phase = .opening
+        phase = .verifying
         publish()
         operation = Task {
             defer { operation = nil; child = nil; publish() }
@@ -247,19 +247,36 @@ final class DesktopUpdater {
                 try process.run()
                 // Rust rechecks the signed catalog, image and bundle while the app is still usable.
                 let prepared = await Task.detached {
-                    output.fileHandleForReading.readData(ofLength: 5) == Data("ready".utf8)
+                    Self.waitUntilPrepared(output.fileHandleForReading)
                 }.value
                 try Task.checkCancellation()
                 guard prepared, process.isRunning else { throw CocoaError(.fileReadCorruptFile) }
                 try input.fileHandleForWriting.write(contentsOf: Data([1]))
                 // The helper now owns the replacement and rollback, including across stop().
                 child = nil
+                phase = .opening
+                publish()
                 NSApp.terminate(nil)
+                // If AppKit vetoes termination, never leave the button spinning.
+                phase = .failed
             } catch {
                 try? input.fileHandleForWriting.close()
                 phase = .failed
             }
         }
+    }
+
+    // Bound the handshake even if mounting stalls or only a partial reply arrives.
+    // Closing stdin on timeout denies the swap. Rust can still detach and clean up.
+    nonisolated static func waitUntilPrepared(_ handle: FileHandle, timeout: TimeInterval = 90) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        for expected in "ready".utf8 {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0, poll(&descriptor, 1, Int32(remaining * 1000)) > 0,
+                  let byte = try? handle.read(upToCount: 1), byte.first == expected else { return false }
+        }
+        return true
     }
 
     private static var cacheDirectory: URL? {

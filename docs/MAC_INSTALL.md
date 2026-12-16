@@ -8,7 +8,7 @@ CoBun 2.0.0 ships as one Apple silicon disk image for macOS 26 or newer. Downloa
 2. Open the `macOS-arm64.dmg` and drag CoBun onto Applications. Choose **Replace** if prompted. Eject the disk and open the installed copy.
 3. Alternatively, open CoBun inside the image and confirm **Install and Open** or **Replace and Open**. Check the displayed destination. The installer prefers `/Applications`, uses an existing per-user installation or falls back to `~/Applications` for a new install without system write access. Leave **Eject disk when done** selected to request automatic ejection. If the Mac only offers drag installation, use step 2.
 
-Older clients require this manual migration once. Keep a single copy in `/Applications` if you already have a system CLI pointing there. On a fresh install choose **CoBun → Install Command Line Tool…** to add `~/.local/bin/cobun`. This leaves your shell configuration and existing commands alone.
+For 1.x, use the manual replacement above. Older versions can stall while quitting for an update. If the app is still stuck after several minutes, save work if possible, check that tasks have stopped, then force quit only CoBun. Unsaved work may be lost. Reopen the installed copy to check its version before replacing it. Keep your chat and project folders. Keep a single copy in `/Applications` if you already have a system CLI pointing there. On a fresh install choose **CoBun → Install Command Line Tool…** to add `~/.local/bin/cobun`. This leaves your shell configuration and existing commands alone.
 
 ## Later updates
 

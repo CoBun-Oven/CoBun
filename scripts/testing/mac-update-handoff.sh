@@ -47,9 +47,12 @@ esac
 QUERY
 chmod 755 "$bin/cobun-updater"
 /usr/libexec/PlistBuddy -c "Set :CoBunSemanticVersion $(cat "$fixture/current")" "$app/Contents/Info.plist"
-swiftc native/cobun-desktop/DesktopUpdater.swift native/cobun-desktop/tests/DesktopUpdaterTests.swift -o "$fixture/probe"
+swiftc native/cobun-desktop/WorkspaceRecovery.swift native/cobun-desktop/DesktopUpdater.swift native/cobun-desktop/tests/DesktopUpdaterTests.swift -o "$fixture/probe"
 mv "$fixture/probe" "$bin/CoBun"
-"$bin/CoBun"
+python3 - "$bin/CoBun" <<'PYTHON'
+import subprocess, sys
+subprocess.run([sys.argv[1]], check=True, timeout=115)
+PYTHON
 for i in {1..120}; do
   if [ ! -e "$cache/CoBun.dmg" ]; then
     test ! -e "$bin/query-fixture"

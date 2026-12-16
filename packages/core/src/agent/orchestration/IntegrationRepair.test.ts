@@ -27,6 +27,7 @@ for (const restart of [false, true, "mission"])
       const git = (...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
       const write = (name: string, text: string) => writeFileSync(join(cwd, name), text);
       git("init", "-q");
+      if (restart === "mission") git("config", "core.autocrlf", "true");
       git("config", "user.name", "Test");
       git("config", "user.email", "test@example.invalid");
       write(".gitignore", ".cobun/\n");

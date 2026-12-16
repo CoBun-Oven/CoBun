@@ -297,12 +297,13 @@ export class Orchestrator {
           worktree = undefined;
         }
 
+        const digest = await candidate.deliveryDigest?.();
         completed = true;
         completedAttempts = attempt;
         teamDelivery = {
           files: changed,
           integrationChecks: candidate.integrationChecks,
-          ...(candidate.digest ? { digest: candidate.digest } : {}),
+          ...(digest ? { digest } : {}),
         };
         this.interaction.showText(
           "\n✔ Review and merge gates passed. Multi-agent task completed successfully.",

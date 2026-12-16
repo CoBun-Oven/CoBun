@@ -21,6 +21,29 @@ describe("verification workspace contents", () => {
   });
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
+  it("allows only Git text checkout conversion while retaining the exact receipt", async () => {
+    git("init", "-q");
+    git("config", "core.autocrlf", "true");
+    const file = join(cwd, "text.txt");
+    const binary = join(cwd, "data.bin");
+    const checkout = async () => {
+      const state = await workspace.capture(cwd, [], undefined, [], undefined, true);
+      if ("error" in state) throw Error(state.error);
+      return state;
+    };
+    const text = "x".repeat(65535) + "\nend\n";
+    writeFileSync(file, text);
+    writeFileSync(binary, "a\0b\n");
+    git("add", ".");
+    const first = await checkout();
+    writeFileSync(file, text.replaceAll("\n", "\r\n"));
+    const second = await checkout();
+    expect(second.digest).not.toEqual(first.digest);
+    expect(second.checkoutDigest).toEqual(first.checkoutDigest);
+    writeFileSync(binary, "a\0b\r\n");
+    expect((await checkout()).checkoutDigest).not.toEqual(first.checkoutDigest);
+  });
+
   it("follows working contents across commits, staging, deletions and clean checkouts", async () => {
     git("init", "-q");
     git("config", "user.name", "CoBun test");

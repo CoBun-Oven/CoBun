@@ -7,6 +7,8 @@
 - Add regression and performance reviewers when changes warrant them. Reuse bounded evidence from verified missions while memory is enabled.
 - Distinguish tests linked by imports from nearby test candidates found by naming convention.
 - Inspect three viewport presets in the embedded Mac browser and return to the original layout.
+- Fix a Mac restart hang during installation and distinguish installer verification from workspace shutdown.
+- Check Git text conversions during delivery and preserve byte-exact verification on Windows.
 
 See the [2.0 upgrade guide](docs/UPGRADING_2.0.md) for setup, verification and recovery limits.
 

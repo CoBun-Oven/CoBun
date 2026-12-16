@@ -17,6 +17,7 @@ const git = promisify(execFile);
 const fallbackExclusions = new Set([".git", ".cobun", "node_modules", "__pycache__"]);
 export type VerificationSnapshot = {
   digest: string;
+  checkoutDigest?: string;
   outputsDigest?: string;
   nonEmptyEdits?: readonly string[];
 } | { error: string };
@@ -31,13 +32,18 @@ async function walk(root: string, directory: string, paths: Set<string>, signal:
   }
 }
 
-async function listFiles(root: string, signal: AbortSignal): Promise<Set<string>> {
+async function listFiles(
+  root: string,
+  signal: AbortSignal,
+  crlf?: Set<string>,
+): Promise<Set<string>> {
   try {
     const { stdout } = await git("git", [
       "--no-optional-locks",
       "-c",
       "core.fsmonitor=false",
       "ls-files",
+      ...(crlf ? ["--eol"] : []),
       "-z",
       "--cached",
       "--others",
@@ -54,7 +60,19 @@ async function listFiles(root: string, signal: AbortSignal): Promise<Set<string>
       encoding: "buffer",
     });
     const names = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(stdout);
-    if (names) return new Set(names.split("\0").filter(Boolean));
+    if (names) {
+      const paths = names.split("\0").filter(Boolean);
+      if (!crlf) return new Set(paths);
+      return new Set(paths.map(record => {
+        const split = record.indexOf("\t");
+        if (split < 0) throw Error("Invalid Git EOL record");
+        const header = record.slice(0, split);
+        const name = record.slice(split + 1);
+        // Only tracked text which Git actually stores with LF can differ on checkout.
+        if (/^i\/lf\s+w\/crlf\s+attr\/(?!-text)/.test(header)) crlf.add(path.normalize(name));
+        return name;
+      }));
+    }
     // Git hides an entire workspace if an ancestor repository ignores its directory.
     try {
       await git("git", ["check-ignore", "-q", "."], {
@@ -79,35 +97,45 @@ async function listFiles(root: string, signal: AbortSignal): Promise<Set<string>
   return paths;
 }
 
-type FileDigest = { identity: string | undefined; digest: string };
+type FileDigest = { identity: string | undefined; digest: string; lf?: string };
 
 async function fingerprintFile(
   file: string,
   stat: BigIntStats,
   previous: FileDigest | undefined,
   signal: AbortSignal,
+  crlf = false,
 ): Promise<FileDigest> {
   const identity = stableFileIdentity(stat);
-  if (identity && previous?.identity === identity) return previous;
+  if (identity && previous?.identity === identity && (!crlf || previous.lf)) return previous;
   const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const opened = await handle.stat({ bigint: true });
     if (opened.ino !== stat.ino || opened.dev !== stat.dev || !opened.isFile())
       throw new Error("File changed while opening");
     const hash = createHash("sha256");
+    const lf = crlf ? createHash("sha256") : undefined;
+    let carry = "";
+    const update = (chunk: Buffer) => {
+      hash.update(chunk);
+      if (!lf) return;
+      const text = carry + chunk.toString("latin1");
+      carry = text.endsWith("\r") ? "\r" : "";
+      lf.update((carry ? text.slice(0, -1) : text).replaceAll("\r\n", "\n"), "latin1");
+    };
     if (stat.size <= 65536n) {
       const buffer = Buffer.alloc(Number(stat.size));
       const { bytesRead } = await handle.read(buffer);
       if (bytesRead !== buffer.length) throw new Error("File changed while reading");
-      hash.update(buffer);
+      update(buffer);
     } else {
       for await (const chunk of handle.createReadStream({ signal, autoClose: false }))
-        hash.update(chunk);
+        update(chunk);
     }
     const end = await handle.stat({ bigint: true });
     if (end.ctimeNs !== stat.ctimeNs || end.mtimeNs !== stat.mtimeNs || end.size !== stat.size)
       throw new Error("File changed while reading");
-    return { identity, digest: hash.digest("hex") };
+    return { identity, digest: hash.digest("hex"), lf: lf?.update(carry).digest("hex") };
   } finally {
     await handle.close();
   }
@@ -123,11 +151,13 @@ export class VerificationWorkspace {
     cancellation?: AbortSignal,
     requiredFiles: readonly string[] = [],
     originals?: ReadonlyMap<string, string>,
+    compareCheckout = false,
   ): Promise<VerificationSnapshot> {
     const { signal, dispose } = workspaceDeadline(cancellation);
     try {
       signal.throwIfAborted();
-      const paths = await listFiles(root, signal);
+      const crlf = compareCheckout ? new Set<string>() : undefined;
+      const paths = await listFiles(root, signal, crlf);
       const ownedPaths = new Set<string>();
       const nonEmptyEdits: string[] = [];
       for (const name of owned) {
@@ -138,6 +168,7 @@ export class VerificationWorkspace {
         }
       }
       const entries = new Map<string, string>();
+      const normalized = new Map<string, string>();
       const next = new Map<string, FileDigest>();
       const pending = [...paths];
       let cursor = 0;
@@ -171,13 +202,21 @@ export class VerificationWorkspace {
             continue;
           }
           if (!stat.isFile()) throw new Error("Unsupported verification input");
-          const cached = await fingerprintFile(file, stat, this.cache.get(relative), signal);
+          const cached = await fingerprintFile(
+            file,
+            stat,
+            this.cache.get(relative),
+            signal,
+            crlf?.has(relative),
+          );
           // Only paths already tracked by this run qualify. Plans cannot request extra reads.
           if (stat.size > 0n && ownedPaths.has(relative)) {
             const local = relative.split(path.sep).join("/");
             if (originals?.get(local) !== cached.digest) nonEmptyEdits.push(local);
           }
           if (cached.identity) next.set(relative, cached);
+          if (crlf?.has(relative) && cached.lf)
+            normalized.set(relative, `file:${stat.mode}:${cached.lf}`);
           entries.set(relative, `file:${stat.mode}:${cached.digest}`);
         }
       };
@@ -208,11 +247,19 @@ export class VerificationWorkspace {
       signal.throwIfAborted();
       this.cache = next;
       const digest = createHash("sha256").update("cobun-workspace-v1\0");
+      const checkout = compareCheckout
+        ? createHash("sha256").update("cobun-workspace-v1\0")
+        : undefined;
       for (const entry of [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
         digest.update(JSON.stringify(entry)).update("\0");
+        if (checkout) {
+          const lf = normalized.get(entry[0]);
+          checkout.update(JSON.stringify(lf ? [entry[0], lf] : entry)).update("\0");
+        }
       }
       return {
         digest: digest.digest("hex"),
+        ...(checkout ? { checkoutDigest: checkout.digest("hex") } : {}),
         ...(nonEmptyEdits.length ? { nonEmptyEdits: nonEmptyEdits.sort() } : {}),
         ...(requiredFiles.length ? { outputsDigest: outputs.digest("hex") } : {}),
       };

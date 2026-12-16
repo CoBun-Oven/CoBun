@@ -9,6 +9,7 @@ type UpdatePhase =
   | "current"
   | "available"
   | "ready"
+  | "verifying"
   | "opening"
   | "failed";
 
@@ -51,6 +52,7 @@ function bindDesktopUpdate(
   const checkLabel = t("Check for updates", "检查更新", "檢查更新");
   const checkingLabel = t("Checking…", "检查中…", "檢查中…");
   const downloadingLabel = t("Downloading…", "下载中…", "下載中…");
+  const verifyingLabel = t("Verifying…", "校验中…", "驗證中…");
   const openingLabel = t("Restarting…", "重启中…", "重新啟動中…");
   const downloadLabel = t("Download update", "下载更新", "下載更新");
   const installLabel = windows
@@ -82,7 +84,7 @@ function bindDesktopUpdate(
     toggle.checked = automatic;
     const version = state.version;
     const verTag = version ? (version.startsWith("v") ? version : `v${version}`) : "";
-    const busy = ["checking", "downloading", "opening"].includes(state.phase);
+    const busy = ["checking", "downloading", "verifying", "opening"].includes(state.phase);
     const messages: Record<UpdatePhase, string> = {
       idle: t("Desktop software updates", "桌面端软件更新", "桌面版軟體更新"),
       checking: t("Checking for updates…", "正在检查更新…", "正在檢查更新…"),
@@ -108,6 +110,7 @@ function bindDesktopUpdate(
           `CoBun ${verTag} 已下載`,
         )
         : t("An update is ready to install", "更新已下载，可以安装", "更新已下載，可以安裝"),
+      verifying: t("Verifying the installer…", "正在校验安装包…", "正在驗證安裝套件…"),
       opening: t("Restarting CoBun…", "正在重启 CoBun…", "正在重新啟動 CoBun…"),
       failed: errorLabel,
     };
@@ -148,10 +151,15 @@ function bindDesktopUpdate(
         "校验通过，请等待任务完成后再重启",
         "驗證通過，請等待任務完成後再重新啟動",
       ),
+      verifying: t(
+        "CoBun will restart automatically after verification",
+        "校验通过后将自动重启 CoBun",
+        "驗證通過後將自動重新啟動 CoBun",
+      ),
       opening: t(
-        "Verifying the new version before restarting…",
-        "正在校验新版本，完成后会自动重启…",
-        "正在驗證新版本，完成後會自動重新啟動…",
+        "Closing the workspace before switching versions",
+        "正在关闭工作区，随后将打开新版本",
+        "正在關閉工作區，隨後將開啟新版本",
       ),
       failed: t(
         "Check your connection and folder permissions, then retry",
@@ -182,12 +190,14 @@ function bindDesktopUpdate(
         "正在確認新版可以開啟目前對話",
       );
     }
-    toggle.disabled = phase === "opening";
+    toggle.disabled = phase === "opening" || phase === "verifying";
     status.textContent = messages[state.phase];
     if (sub) sub.textContent = subMessages[state.phase];
 
     const nextLabel = state.phase === "ready"
       ? installLabel
+      : state.phase === "verifying"
+      ? verifyingLabel
       : state.phase === "opening"
       ? openingLabel
       : state.phase === "downloading"
@@ -206,31 +216,22 @@ function bindDesktopUpdate(
     button.classList.toggle("is-primary", state.phase === "ready");
     panel.hidden = false;
 
-    const showSidebar = ["downloading", "available", "ready", "opening", "failed"].includes(
-      state.phase,
-    );
+    const summaries: Partial<Record<UpdatePhase, string>> = {
+      downloading: t("Download…", "正在下载", "正在下載"),
+      available: t("Available", "发现新版", "發現新版"),
+      ready: t("Ready", "更新就绪", "更新就緒"),
+      verifying: verifyingLabel,
+      opening: openingLabel,
+      failed: t("Failed", "更新失败", "更新失敗"),
+    };
+    const summary = summaries[phase];
     if (sidebarRow) {
-      sidebarRow.hidden = !showSidebar;
-      sidebarRow.dataset.phase = state.phase;
+      sidebarRow.hidden = !summary;
+      sidebarRow.dataset.phase = phase;
+      sidebarRow.title = messages[phase];
     }
-    if (sidebarText && sidebarVer) {
-      if (state.phase === "downloading") {
-        sidebarText.textContent = t("Preparing update", "正在准备新版本", "正在準備新版本");
-        sidebarVer.textContent = verTag;
-      } else if (state.phase === "available") {
-        sidebarText.textContent = t("Update available", "发现新版本", "發現新版本");
-        sidebarVer.textContent = verTag;
-      } else if (state.phase === "ready") {
-        sidebarText.textContent = t("Update ready", "新版本已出炉", "新版本已出爐");
-        sidebarVer.textContent = verTag;
-      } else if (state.phase === "opening") {
-        sidebarText.textContent = messages.opening;
-        sidebarVer.textContent = "";
-      } else if (state.phase === "failed") {
-        sidebarText.textContent = t("Update check failed", "更新检查未完成", "更新檢查未完成");
-        sidebarVer.textContent = "";
-      }
-    }
+    if (sidebarText) sidebarText.textContent = summary ?? "";
+    if (sidebarVer) sidebarVer.textContent = phase === "failed" ? "" : verTag;
 
     if (aboutBadge) {
       aboutBadge.hidden = false;
@@ -245,6 +246,8 @@ function bindDesktopUpdate(
           ? t(`${verTag} available`, `${verTag} 可更新`, `${verTag} 可更新`)
           : t("Update available", "可更新", "可更新");
         aboutBadge.classList.add("is-available");
+      } else if (state.phase === "opening" || state.phase === "verifying") {
+        aboutBadge.textContent = nextLabel;
       } else if (state.phase === "downloading" || state.phase === "checking") {
         aboutBadge.textContent = state.phase === "downloading" ? downloadingLabel : checkingLabel;
       } else if (state.phase === "failed") {
@@ -299,7 +302,7 @@ function bindDesktopUpdate(
         timer = window.setTimeout(
           () => send({ action: "read" }),
           message.action === "read"
-            && !["checking", "downloading", "opening"].includes(phase)
+            && !["checking", "downloading", "verifying", "opening"].includes(phase)
             ? 30000
             : 650,
         );

@@ -61,6 +61,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private let dragOverlay = DesktopTitlebarDragView(frame: .zero)
     private var service: Process?
     private var servicePort: Int?
+    private let shutdown = WorkspaceShutdown()
     private var shuttingDown = false
     private var workspaceReady = false
     private var workspaceEntry: URL?
@@ -830,18 +831,10 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         guard !shuttingDown else { return .terminateLater }
         shuttingDown = true
         clearWorkspaceRecovery()
-        guard let service, service.isRunning else { return .terminateNow }
-        service.terminationHandler = nil
-        service.terminate()
-        Task { @MainActor in
-            let deadline = ProcessInfo.processInfo.systemUptime + WorkspaceRecovery.shutdownGrace
-            while service.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
-                try? await Task.sleep(for: .milliseconds(50))
-            }
-            if service.isRunning { kill(service.processIdentifier, SIGKILL) }
+        let waiting = shutdown.begin(service) {
             sender.reply(toApplicationShouldTerminate: true)
         }
-        return .terminateLater
+        return waiting ? .terminateLater : .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {

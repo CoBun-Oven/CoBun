@@ -177,13 +177,10 @@ export function renderWebUiPage({
               <path class="s-bun-dome" d="M3.5 16.4C3.5 10.8 7.3 7.5 12 7.5s8.5 3.3 8.5 8.9c0 1.8-1.4 3-3.5 3H7c-2.1 0-3.5-1.2-3.5-3Z"/>
               <path class="s-bun-score" d="M8.7 11.1l2.1 2.3m2.7-2.5 2.1 2.3"/>
             </svg>
-            <span class="sidebar-update-text" id="sidebarUpdateText">${
-              t("Update ready", "新版本已出炉", "新版本已出爐")
-            }</span>
+            <span class="sidebar-update-text" id="sidebarUpdateText"></span>
           </span>
           <span class="sidebar-update-meta">
             <span id="sidebarUpdateVer"></span>
-            <svg class="sidebar-update-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M6 4.2 9.8 8 6 11.8"/></svg>
           </span>
         </button>
         <button class="nav-button task-label" aria-keyshortcuts="Control+k Meta+k" id="commandsButton" type="button" aria-label="${copy.commands}" aria-haspopup="dialog" aria-controls="commandPalette">${

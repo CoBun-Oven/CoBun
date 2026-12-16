@@ -2672,6 +2672,66 @@ test.describe("desktop window", () => {
     }
   });
 
+  test(
+    "keeps the update row inside a narrow sidebar and separates verification from restart",
+    async ({ page }, info) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "webkit", {
+          value: {
+            messageHandlers: {
+              cobunDesktopUpdate: {
+                postMessage: async () => ({
+                  automatic: false,
+                  phase: "idle",
+                  revision: 0,
+                  version: "",
+                }),
+              },
+            },
+          },
+        });
+      });
+      await page.setViewportSize({ width: 1180, height: 780 });
+      await page.goto(handle.url);
+      await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+      const row = page.locator("#sidebarUpdateRow");
+      let revision = 0;
+      const change = async (phase: string, version = "2.0.0") => {
+        await page.evaluate(detail => {
+          document.getElementById("appShell")!.style.setProperty("--sidebar-width", "196px");
+          window.dispatchEvent(new CustomEvent("cobun:desktop-update", { detail }));
+        }, { phase, automatic: false, revision: ++revision, version });
+        await expect(row).toHaveAttribute("data-phase", phase);
+        expect(
+          await row.evaluate(el => {
+            const bounds = el.getBoundingClientRect();
+            const footer = el.parentElement!.getBoundingClientRect();
+            return bounds.left >= footer.left && bounds.right <= footer.right
+              && el.scrollWidth <= el.clientWidth;
+          }),
+        ).toBe(true);
+      };
+      await change("downloading", "2.0.0-preview.127");
+      await change("ready");
+      await expect(row).toContainText("v2.0.0");
+      await page.locator(".sidebar-footer").screenshot({
+        path: info.outputPath("update-footer.png"),
+      });
+      await row.focus();
+      await row.press("Enter");
+      const action = page.locator("#desktopUpdateAction");
+      await expect(action).toBeVisible();
+      await change("verifying");
+      await expect(action).toBeDisabled();
+      await expect(action).toContainText("Verifying");
+      await change("opening");
+      await expect(action).toContainText("Restarting");
+      await change("failed");
+      await expect(action).toBeEnabled();
+      await expect(page.locator("#settingsAutomaticUpdates")).toBeEnabled();
+    },
+  );
+
   test("prepares updates in the background and leaves installation to the user", async ({ page }) => {
     await page.addInitScript(() => {
       const key = "test.automatic-updates";

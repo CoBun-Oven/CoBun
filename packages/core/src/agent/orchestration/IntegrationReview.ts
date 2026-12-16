@@ -60,7 +60,7 @@ export class IntegrationReview {
     { error: string; repairable?: boolean } | {
       confirm: () => Promise<string | undefined>;
       integrationChecks: boolean;
-      digest?: string;
+      deliveryDigest?: () => Promise<string>;
     }
   > {
     const scopes = assignments?.flat();
@@ -77,7 +77,14 @@ export class IntegrationReview {
       return { error: "Mission verification was unavailable." };
     const required = contract?.requiredFiles ?? [];
     const capture = () => this.workspace.capture(cwd, [], this.signal, required);
-    const before = await capture();
+    const before = await this.workspace.capture(
+      cwd,
+      [],
+      this.signal,
+      required,
+      undefined,
+      this.requireSuite,
+    );
     if ("error" in before) return before;
     const confirm = async () => {
       const after = await capture();
@@ -129,7 +136,30 @@ export class IntegrationReview {
     return {
       confirm,
       integrationChecks: !!contract?.hasContract(),
-      ...(this.requireSuite ? { digest: before.digest } : {}),
+      ...(this.requireSuite
+        ? {
+          deliveryDigest: async () => {
+            // Bind the receipt to exact destination bytes, only after proving the checkout
+            // matches the reviewed tree. Keep all pre-merge drift checks byte-exact.
+            const result = await new VerificationWorkspace().capture(
+              this.root,
+              [],
+              this.signal,
+              [],
+              undefined,
+              true,
+            );
+            if (
+              "error" in result || !result.checkoutDigest
+              || result.checkoutDigest !== before.checkoutDigest
+            )
+              throw Error(
+                "Merged files could not be matched to the reviewed checkout. Inspect the changes before continuing.",
+              );
+            return result.digest;
+          },
+        }
+        : {}),
     };
   }
 }

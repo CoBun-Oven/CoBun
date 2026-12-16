@@ -1760,15 +1760,19 @@ select.settings-select, .settings-capabilities select.field-control {
   word-break: break-word;
 }
 
-/* Flush CoBun Steaming-Bun Sidebar Update Row & Settings Software Update Card */
+/* Keep the footer tracks independent of the locale and version length. */
+.sidebar-footer { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .sidebar-update-row {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px;
-  margin-bottom: 2px;
+  margin-bottom: 0;
   border: 0;
   border-radius: 999px;
   font-size: 12.5px;
@@ -1788,10 +1792,9 @@ select.settings-select, .settings-capabilities select.field-control {
 .sidebar-update-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sidebar-update-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .sidebar-update-row[data-phase="ready"] .sidebar-update-text { font-weight: 550; }
-.sidebar-update-meta { display: inline-flex; align-items: center; gap: 2px; font-family: var(--font-mono); font-size: 11px; color: var(--sidebar-faint); flex-shrink: 0; }
+.sidebar-update-meta { max-width: 46%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; font-size: 11px; color: var(--sidebar-muted); flex-shrink: 0; }
+.sidebar-update-meta:has(span:empty) { display: none; }
 .sidebar-update-row[data-phase="ready"] .sidebar-update-meta { color: var(--brand-crust); }
-.sidebar-update-chev { width: 12px; height: 12px; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; opacity: 0.72; transition: transform 0.15s ease, opacity 0.15s ease; }
-.sidebar-update-row:hover .sidebar-update-chev { transform: translateX(1.5px); opacity: 1; }
 
 .sidebar-bun-icon { width: 15px; height: 15px; flex-shrink: 0; overflow: visible; }
 .s-bun-dome { stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; fill: transparent; }
