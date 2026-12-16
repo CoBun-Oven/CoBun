@@ -57,6 +57,12 @@ export const DEFAULT_CONFIG: CoBunConfig = {
       maxRetries: 0,
       models: ["deepseek-flash", "deepseek-v4-pro"],
     },
+    "google-cloud": {
+      type: "openai-compatible",
+      baseUrl: "https://aiplatform.googleapis.com/v1/projects/PROJECT_ID/locations/global",
+      apiKeyEnv: "GOOGLE_CLOUD_API_KEY",
+      apiFormat: "chat-completions",
+    },
     tokendance: {
       type: "openai-compatible",
       baseUrl: "https://tokendance.space/gateway/v1",

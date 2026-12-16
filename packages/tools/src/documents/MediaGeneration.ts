@@ -3,7 +3,13 @@ import { link, lstat, open, realpath, unlink, type FileHandle } from "node:fs/pr
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { z } from "zod";
-import { CredentialsManager } from "@cobun-oven/config";
+import { selectedMediaService } from "./MediaModels.js";
+import {
+  CredentialsManager,
+  ProviderProfileStore,
+  type CoBunConfig,
+  type ProviderProfilesSnapshot,
+} from "@cobun-oven/config";
 import {
   compileProtectedPaths,
   readResponseJsonWithinLimit,
@@ -18,14 +24,23 @@ const httpsUrl = z.url({ protocol: /^https$/ }).max(8192).refine(value => {
 });
 const service = z.object({
   base: z.union([httpsUrl.refine(value => !/[?#]/.test(value)), z.url().regex(localMediaBase)]),
-  provider: z.enum(["openai", "openai-compatible", "gemini", "wan", "runway", "xai"]),
+  provider: z.enum(["openai", "openai-compatible", "gemini", "wan", "runway", "xai", "vertex"]),
   model: z.string().regex(/^[\w-][\w./:-]{0,127}$/).optional(),
 });
 export type MediaService = z.infer<typeof service>;
 type Kind = "image" | "video";
 
 /** A dedicated endpoint always owns its credential. Never fall back across endpoints. */
-export function mediaService(kind: Kind) {
+export function mediaService(
+  kind: Kind,
+  runtime?: CoBunConfig,
+  snapshot?: ProviderProfilesSnapshot,
+) {
+  if (runtime) {
+    const profiles = snapshot ?? new ProviderProfileStore().read();
+    if (profiles[kind === "image" ? "imageModel" : "videoModel"])
+      return selectedMediaService(kind, runtime, profiles);
+  }
   const prefix = "COBUN_" + kind.toUpperCase();
   const dedicated = process.env[prefix + "_BASE_URL"];
   const base = dedicated ?? process.env.COBUN_MEDIA_BASE_URL;
@@ -37,7 +52,7 @@ export function mediaService(kind: Kind) {
     provider,
     model: process.env[prefix + "_MODEL"],
   });
-  if (!result.success) return;
+  if (!result.success || provider === "vertex") return;
   const config = result.data;
   if (localMediaBase.test(config.base) && provider !== "openai-compatible") return;
   // Only third-party gateways may explicitly opt in to the legacy Videos contract.
@@ -146,6 +161,20 @@ function task(provider: MediaService["provider"], json: unknown, pollId?: string
   }
 }
 
+function vertexTask(json: unknown, prefix: string): Task {
+  const { name } = z.object({ name: z.string().startsWith(prefix) }).parse(json);
+  return { id: taskId.parse(name.slice(prefix.length)), state: "pending" };
+}
+const vertexOperation = z.object({
+  name: z.string(),
+  done: z.boolean().optional(),
+  error: z.unknown().optional(),
+  response: z.object({
+    videos: z.array(z.object({ mimeType: z.literal("video/mp4"), bytesBase64Encoded: z.string() }))
+      .max(1).optional(),
+  }).optional(),
+});
+
 const interactions = z.object({
   steps: z.array(z.object({ type: z.string(), content: z.unknown().optional() })).max(64),
 });
@@ -225,6 +254,8 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
       return { ok: false, error: "Configure a media service credential before generating." };
     const headers: Record<string, string> = provider === "gemini"
       ? { "x-goog-api-key": key, "Api-Revision": "2026-05-20" }
+      : provider === "vertex" && /^(?:AQ\.|AIza)/.test(key)
+      ? { "x-goog-api-key": key }
       : { Authorization: "Bearer " + key };
     if (provider === "runway") headers["X-Runway-Version"] = "2024-11-06";
     const receipt = (id: string, legacy = false) => {
@@ -250,32 +281,40 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
     const read = (response: Response) =>
       readResponseJsonWithinLimit(response, 65536, "Media task", 15000, signal);
     signal.throwIfAborted();
+    const max = kind === "image" ? 16 * 1024 ** 2 : 48 * 1024 ** 2;
+    const encoded = Math.ceil(max / 3) * 4;
+    const readMedia = (res: Response) =>
+      readResponseJsonWithinLimit(res, encoded + 65536, "Generated media", 30000, signal);
+    const saveInline = async (data: string) => {
+      if (!data || data.length > encoded) throw Error("Invalid media size");
+      const bytes = Buffer.from(data, "base64");
+      if (bytes.length > max || bytes.toString("base64") !== data)
+        throw Error("Invalid media data");
+      return saved(await save(new Response(bytes)));
+    };
+    const vertexPath = "/publishers/google/models/" + model;
+    const operationPrefix = provider === "vertex"
+      ? new URL(base).pathname.replace(/^\/v1(?:beta1)?\//, "") + vertexPath + "/operations/"
+      : "";
     if (!job) {
       const postHeaders = { ...headers };
       const form = call.body instanceof FormData ? call.body : undefined;
       if (!form) postHeaders["Content-Type"] = "application/json";
       if (provider === "wan" && kind === "video") postHeaders["X-DashScope-Async"] = "enable";
-      const max = kind === "image" ? 16 * 1024 ** 2 : 48 * 1024 ** 2;
-      const encoded = Math.ceil(max / 3) * 4;
       const json = await send(
         base + call.endpoint,
         { method: "POST", headers: postHeaders, body: form ?? JSON.stringify(call.body), signal },
-        call.output
-          ? res =>
-            readResponseJsonWithinLimit(res, encoded + 65536, "Generated media", 30000, signal)
-          : read,
+        call.output ? readMedia : read,
       );
       signal.throwIfAborted();
       if (call.output) {
         const output = call.output(json);
         if ("url" in output) return await download(output.url);
-        if (!output.data || output.data.length > encoded) throw Error("Invalid media size");
-        const bytes = Buffer.from(output.data, "base64");
-        if (bytes.length > max || bytes.toString("base64") !== output.data)
-          throw Error("Invalid media data");
-        return saved(await save(new Response(bytes)));
+        return await saveInline(output.data);
       }
-      const created = task(provider, json);
+      const created = provider === "vertex"
+        ? vertexTask(json, operationPrefix)
+        : task(provider, json);
       if (created.state === "failed")
         return { ok: false, error: "Provider declined generation. Do not resubmit." };
       return {
@@ -293,6 +332,27 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
       + (provider === "xai" || provider === "openai-compatible" ? "/videos/" : "/tasks/") + id;
     for (let i = 0; i < 7; i++) {
       if (i) await wait(10000, undefined, { signal });
+      if (provider === "vertex") {
+        const operationName = operationPrefix + id;
+        const result = vertexOperation.parse(
+          await send(base + vertexPath + ":fetchPredictOperation", {
+            method: "POST",
+            headers: { ...headers, "Content-Type": "application/json" },
+            signal,
+            body: JSON.stringify({ operationName }),
+          }, readMedia),
+        );
+        if (result.name !== operationName) throw Error("Unexpected job");
+        if (!result.done && !result.error) continue;
+        const video = result.response?.videos?.[0];
+        if (result.error || !video)
+          return {
+            ok: false,
+            metadata: { terminal: true },
+            error: "No video returned. Do not resubmit.",
+          };
+        return await saveInline(video.bytesBase64Encoded);
+      }
       const result = task(provider, await send(url, { headers, signal }, read), id);
       signal.throwIfAborted();
       if (result.id !== id) throw Error("Unexpected job");

@@ -936,27 +936,6 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
   background: var(--surface-hover);
 }
 
-#applyModel[aria-busy="true"] {
-  position: relative;
-  color: transparent;
-  cursor: progress;
-  opacity: 1;
-}
-
-#applyModel[aria-busy="true"]::after {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 14px;
-  height: 14px;
-  border: 2px solid color-mix(in srgb, var(--accent) 34%, transparent);
-  border-top-color: var(--accent-strong);
-  border-radius: 50%;
-  content: "";
-  animation: spin 0.72s linear infinite;
-  translate: -50% -50%;
-}
-
 .segmented,
 .theme-options {
   display: grid;

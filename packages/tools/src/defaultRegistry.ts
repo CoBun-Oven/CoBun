@@ -32,7 +32,11 @@ import {
   ListBackgroundTasksTool,
 } from "./runtime/backgroundTaskTools.js";
 import { toolRegistry, ToolRegistry } from "./registry.js";
-import { getInstalledExtensionToolContributions, type CoBunConfig } from "@cobun-oven/config";
+import {
+  ProviderProfileStore,
+  getInstalledExtensionToolContributions,
+  type CoBunConfig,
+} from "@cobun-oven/config";
 import { ExtensionProcessTool } from "./extensions/ExtensionProcessTool.js";
 
 /** Register only the verified, runtime-only extension tool contributions. */
@@ -49,19 +53,42 @@ export function registerInstalledExtensionTools(
 }
 
 /** Expose only the generation providers explicitly configured by the operator. */
-export function configuredMediaTools(): CoBunTool[] {
+export function configuredMediaTools(config?: CoBunConfig): CoBunTool[] {
+  const snapshot = config ? new ProviderProfileStore().read() : undefined;
   const tools: CoBunTool[] = [];
-  const video = configuredVideoTool();
-  const image = configuredImageTool();
+  const video = configuredVideoTool(config, snapshot);
+  const image = configuredImageTool(config, snapshot);
   if (image) tools.push(image);
   if (video) tools.push(video);
   return tools;
 }
 
+const managedMedia = new WeakMap<ToolRegistry, Map<string, CoBunTool>>();
+
+/** Refresh only our own registrations between runs, preserving restricted or replaced tools. */
+export function refreshMediaTools(registry: ToolRegistry, config: CoBunConfig) {
+  const prior = managedMedia.get(registry);
+  if (!prior) return;
+  const next = configuredMediaTools(config);
+  for (const name of ["generate_image", "generate_video"]) {
+    const previous = prior.get(name);
+    if (registry.get(name) !== previous) continue;
+    const tool = next.find(item => item.name === name);
+    if (tool) {
+      registry.register(tool, { replace: true });
+      prior.set(name, tool);
+    } else if (previous) {
+      registry.unregister(name, previous);
+      prior.delete(name);
+    }
+  }
+}
+
 /** Register the built-in tools into an explicitly chosen registry. */
 export function registerDefaultTools(registry: ToolRegistry): ToolRegistry {
+  const media = configuredMediaTools();
   registry.registerAll([
-    ...configuredMediaTools(),
+    ...media,
     new ReadFileTool(),
     new WriteFileTool(),
     new EditFileTool(),
@@ -91,6 +118,7 @@ export function registerDefaultTools(registry: ToolRegistry): ToolRegistry {
     new AudioCaptureTool(),
     new AccessibilityTreeTool(),
   ]);
+  managedMedia.set(registry, new Map(media.map(tool => [tool.name, tool])));
   return registry;
 }
 

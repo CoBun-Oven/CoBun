@@ -231,30 +231,6 @@ for (const width of [1280, 390]) {
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
     await expect(page.getByText("Browser runtime ready.")).toBeVisible();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    if (width < 560) {
-      // The compact header intentionally uses the settings picker instead.
-      await page.keyboard.press("Control+,");
-      await page.locator("#settingsModelsTab").click();
-      const select = page.locator("#settingsModelSelect");
-      await expect(select).toHaveAccessibleName(/model/i);
-      await expect(select.locator('option[data-provider-id="deepseek"]')).toHaveText([
-        "DeepSeek / deepseek-flash",
-        "DeepSeek / deepseek-v4-pro",
-      ]);
-      await select.focus();
-      await navigateTab(page);
-      await navigateTab(page, true);
-      await expect(select).toBeFocused();
-      const bounds = await select.boundingBox();
-      expect(bounds).not.toBeNull();
-      expect(bounds!.x).toBeGreaterThanOrEqual(0);
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-      await page.screenshot({
-        path: testInfo.outputPath(`model-picker-${width}.png`),
-      });
-      expect(browserErrors).toEqual([]);
-      return;
-    }
     const trigger = page.locator("#modelSelectTrigger");
     await expect(trigger).toBeEnabled();
     await expect(trigger).toHaveAccessibleName(/model/i);
@@ -1383,17 +1359,9 @@ test("does not recreate retired model options from a stale session override", as
   });
   await page.goto(handle.url);
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  for (const id of ["modelSelect", "settingsModelSelect"]) {
-    const options = page.locator(`#${id} option`);
-    if (id === "settingsModelSelect") {
-      await expect(options.first()).toHaveText("Last used");
-      await expect(page.locator('#settingsModelSelect option[data-provider-id="deepseek"]'))
-        .toHaveText([
-          "DeepSeek / deepseek-flash",
-          "DeepSeek / deepseek-v4-pro",
-        ]);
-      continue;
-    }
+  {
+    const options = page.locator("#modelSelect option");
+    await expect(page.locator("#settingsModelSelect")).toHaveCount(0);
     await expect(options).toHaveText([
       "Select a supported model",
       "Auto · deepseek-flash / deepseek-v4-pro",
@@ -2896,19 +2864,14 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
     );
     await expect(page.locator("#languageOptions")).toBeVisible();
     await page.locator("#settingsModelsTab").click();
-    const model = page.locator("#customModel");
-    await expect(model).toBeHidden();
-    await page.locator("#settingsModelPage").click();
-    await expect(model).toBeFocused();
-    await expect(model).toHaveCSS("font-size", "13px");
-    await model.focus();
+    await expect(page.locator("#settingsModelSelect,#customModel")).toHaveCount(0);
+    await expect(page.locator("#imageModel")).toBeVisible();
+    await expect(page.locator("#videoModel")).toBeVisible();
+    const add = page.locator("#providerAuthAddBtn");
+    await add.focus();
     await navigateTab(page);
     await navigateTab(page, true);
-    await expect(model).toBeFocused();
-    await expect(model).toHaveCSS("outline-style", "solid");
-    await expect(model).toHaveCSS("outline-width", "2px");
-    await page.locator("#settingsModelPage").click();
-    await expect(model).toBeHidden();
+    await expect(add).toBeFocused();
     await page.locator("#settingsCapabilitiesTab").click();
     const index = await page.locator(".settings-index").boundingBox();
     const section = await page.locator("#settingsCapabilities").boundingBox();
@@ -2985,7 +2948,7 @@ test("guides a disconnected Chat to settings without sending or losing the draft
   await expect(page.locator("#sendButton")).toBeHidden();
   await page.locator("#prompt").fill("保留我的草稿");
   await page.locator("#prompt").press("Enter");
-  await expect(page.locator("#modelDisconnected")).toBeVisible();
+  await expect(page.locator("#providerAuthAddBtn")).toBeVisible();
   await expect(page.locator("#settingsModelSelect")).toBeHidden();
   await expect(page.locator("#providerAuthList")).toBeHidden();
   await page.keyboard.press("Escape");
@@ -3162,15 +3125,14 @@ test("offers configured models if the active Chat provider has lost its key", as
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
   await expect(page.locator("#connectModel")).toBeVisible();
   await page.locator("#connectModel").click();
-  const select = page.locator("#settingsModelSelect");
-  await expect(select).toBeFocused();
-  await expect(select.locator('option[data-provider-id="deepseek"]')).toHaveCount(0);
-  await select.selectOption("ollama/org/model");
+  await expect(page.locator("#modelPicker")).toBeVisible();
+  await expect(page.locator('#modelPicker [data-brand="deepseek"]')).toHaveCount(0);
+  await page.locator('#modelPicker [data-id="org/model"]').click();
   await expect(page.locator("#connectModel")).toBeHidden();
-  await page.keyboard.press("Escape");
+  await expect(page.locator("#modelPicker")).toBeHidden();
   await expect(page.locator("#sendButton")).toBeVisible();
   await expect(page.locator("#modelSelectTrigger")).toContainText("org/model");
-  await expect(page.locator("#prompt")).toBeFocused();
+  await expect(page.locator("#modelSelectTrigger")).toBeFocused();
 });
 
 test("adds OAuth services in a compact chooser without showing endpoints", async ({ page }) => {
@@ -3493,7 +3455,7 @@ test("signs in to Hearth and clears password fields in Settings", async ({ page 
   expect(errors).toEqual([]);
 });
 
-test("keeps new conversation models independent across providers with shared model names", async ({ page }) => {
+test("switches accounts with shared model names only in the composer", async ({ page }) => {
   await stopCoBunWebUi();
   const config = structuredClone(DEFAULT_CONFIG);
   config.providers.deepseek.apiKey = "fixture-only";
@@ -3516,29 +3478,19 @@ test("keeps new conversation models independent across providers with shared mod
   await page.goto(handle.url);
   await page.keyboard.press("Control+,");
   await page.locator("#settingsModelsTab").click();
-  const settings = page.locator("#settingsModelSelect");
-  const provider = page.locator("#providerSelect");
-  const model = page.locator("#modelSelect");
-  await expect(settings).toHaveValue("__recent__");
-  await settings.selectOption("ollama/deepseek-flash");
-  await expect(provider).toHaveValue("deepseek");
-  await expect(model).toHaveValue("deepseek-flash");
-  await page.reload();
-  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await page.keyboard.press("Control+,");
-  await page.locator("#settingsModelsTab").click();
-  await expect(settings).toHaveValue("ollama/deepseek-flash");
+  await expect(page.locator("#settingsModelSelect,#customModel")).toHaveCount(0);
+  await expect(page.locator("#imageModel")).toBeVisible();
   expect(changes).toEqual([]);
   await page.locator('#providerAuthList [data-provider-id="deepseek"][data-provider-action="edit"]')
     .click();
   await expect(page.locator("#providerAuthActivate")).toHaveCount(0);
   await page.locator("#providerAuthCancel").click();
-  await model.selectOption("deepseek-v4-pro", { force: true });
-  await expect.poll(() => config.models.default).toBe("deepseek-v4-pro");
-  await expect(settings).toHaveValue("ollama/deepseek-flash");
-  await settings.selectOption("__recent__");
-  await expect(settings).toHaveValue("__recent__");
-  await expect(model).toHaveValue("deepseek-v4-pro");
+  await page.keyboard.press("Escape");
+  await page.locator("#modelSelectTrigger").click();
+  await page.locator('#modelPicker [data-brand="ollama"]').click();
+  await page.getByRole("button", { name: "deepseek-flash", exact: true }).click();
+  await expect.poll(() => config.provider.default).toBe("ollama");
+  await expect(page.locator("#modelSelect")).toHaveValue("deepseek-flash");
 });
 
 test(
@@ -4642,16 +4594,9 @@ test("keeps the empty workspace polished in light, dark, and narrow layouts", as
 
     await page.keyboard.press("Control+,");
     await page.locator("#settingsModelsTab").click();
-    const customModel = page.locator("#customModel");
-    const applyModel = page.locator("#applyModel");
-    await expect(applyModel).toBeDisabled();
-    await page.locator("#settingsModelPage").click();
-    await customModel.fill("cobun-e2e-model");
-    await expect(applyModel).toBeEnabled();
-    await customModel.press("Enter");
-    await expect(customModel).toHaveValue("");
-    await expect(customModel).toBeHidden();
-    await expect(applyModel).toBeDisabled();
+    await expect(page.locator("#customModel,#settingsModelSelect")).toHaveCount(0);
+    await expect(page.locator("#imageModel")).toBeVisible();
+    await expect(page.locator("#videoModel")).toBeVisible();
     await page.locator('[data-settings-target="settingsCapabilities"]').click();
     await expect(page.locator("#settingsCapabilities")).toBeInViewport();
     await page.locator('[data-settings-target="settingsAppearance"]').click();

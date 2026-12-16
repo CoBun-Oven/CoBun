@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { redactSecrets } from "@cobun-oven/shared";
+import type { CoBunConfig } from "@cobun-oven/config";
 import { mediaService } from "./MediaGeneration.js";
 
 // Only standalone imperatives take the fast path. Keep references, compound requests,
@@ -20,7 +21,7 @@ const imageWords =
   /[图圖]|照片|相片|海[报報]|壁[纸紙]|插[画畫]|[头頭]像|\b(?:image|picture|photo|illustration|poster|wallpaper)\b/i;
 
 /** Propose a single text-to-media call. The host still checks availability, schema and approval. */
-export function mediaRequest(text: string) {
+export function mediaRequest(text: string, config?: CoBunConfig) {
   const prompt = text.trim();
   if (!prompt || prompt.length > 5000) return;
   const match = cn.exec(prompt) ?? en.exec(prompt);
@@ -35,7 +36,7 @@ export function mediaRequest(text: string) {
   if (image === video) return;
   const id = randomUUID().slice(0, 8);
   if (image) {
-    const ext = mediaService("image")?.config.provider === "xai" ? "jpg" : "png";
+    const ext = mediaService("image", config)?.config.provider === "xai" ? "jpg" : "png";
     return { name: "generate_image", input: { path: "image-" + id + "." + ext, prompt } } as const;
   }
   const durations = [

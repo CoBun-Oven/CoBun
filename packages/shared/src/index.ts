@@ -1,3 +1,4 @@
+export { vertexOpenAIBase } from "./vertex.js";
 export { stableFileIdentity } from "./stableFileIdentity.js";
 export { identifierWords } from "./contextKernel.js";
 export * from "./cleanup.js";

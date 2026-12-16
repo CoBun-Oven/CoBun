@@ -315,7 +315,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("copy.copyDiff");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function initializeSelectControl(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("elements.providerSelect");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("elements.settingsModelSelect");
+    expect(WEB_UI_CLIENT_SCRIPT).not.toContain("elements.settingsModelSelect");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "elements.settingsAgentProfileSelect",
     );
@@ -332,7 +332,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
       "applySettings({ provider: elements.providerSelect.value }",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "{ newConversationModel: selection }",
+      "{[key]: selection}",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "applySettings({ agentProfile: elements.settingsAgentProfileSelect.value }",
@@ -458,12 +458,8 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "elements.clearActivity.disabled = state.activityRows === 0",
     );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "elements.applyModel.disabled = state.busy || pending || !elements.customModel.value.trim()",
-    );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "onShortcutKeydown(elements.customModel,",
-    );
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("data.mediaModelOptions");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("modelPicker.open()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("event.isComposing");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("data-settings-target");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(

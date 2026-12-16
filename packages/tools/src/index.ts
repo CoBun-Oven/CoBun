@@ -3,6 +3,7 @@ export * from "./ToolContract.js";
 export * from "./registry.js";
 export {
   configuredMediaTools,
+  refreshMediaTools,
   createDefaultToolRegistry,
   defaultToolRegistry,
   registerDefaultTools,
@@ -42,6 +43,7 @@ export { createPinnedLookup } from "./web/PinnedHttpDispatcher.js";
 export * from "./project/findReferences.js";
 export * from "./session/updatePlan.js";
 export * from "./documents/DocumentInspector.js";
+export { mediaModelOptions, mediaModelKind } from "./documents/MediaModels.js";
 export { mediaGuidance, mediaRequest } from "./documents/MediaRequest.js";
 export * from "./documents/AudioTranscription.js";
 export * from "./screen/ScreenshotCapture.js";

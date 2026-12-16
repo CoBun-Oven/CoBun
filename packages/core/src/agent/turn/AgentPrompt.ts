@@ -203,7 +203,7 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
     ? undefined
     : instruction && instruction === host.state.history.at(-1) && instruction === root
         && !instruction.metadata?.kind && instruction.content.length === 1 && block?.type === "text"
-    ? mediaRequest(block.text)
+    ? mediaRequest(block.text, host.config)
     : mediaPoll(host.state.history);
   const directMedia =
     proposal && toolCatalog.get(proposal.name)?.inputSchema.safeParse(proposal.input).success

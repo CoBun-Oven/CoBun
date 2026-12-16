@@ -127,8 +127,6 @@ export interface WebUiCopy {
   agentProfile: string;
   agentProfileDescription: string;
   agentProfileAutomatic: string;
-  customModel: string;
-  apply: string;
   permission: string;
   permissionDescription: string;
   permissionGuardLabel: string;
@@ -323,8 +321,6 @@ const BASE_COPY: Record<"en" | "zh", WebUiCopy> = {
     agentProfileDescription:
       "Apply a validated role, model, tool, Skill, memory, and isolation policy to subsequent tasks",
     agentProfileAutomatic: "Default · no profile",
-    customModel: "Custom model ID",
-    apply: "Apply",
     permission: "Permission mode",
     permissionDescription: "Choose how much CoBun may do without interrupting you",
     permissionGuardLabel: "The active permission scope and remaining safeguards appear here.",
@@ -520,8 +516,6 @@ const BASE_COPY: Record<"en" | "zh", WebUiCopy> = {
     agentProfile: "智能体配置",
     agentProfileDescription: "为后续任务应用已验证的角色、模型、工具、Skill、记忆与隔离策略",
     agentProfileAutomatic: "默认 · 不使用配置",
-    customModel: "自定义模型 ID",
-    apply: "应用",
     permission: "权限模式",
     permissionDescription: "选择 CoBun 可以在不打断你的情况下执行哪些操作",
     permissionGuardLabel: "这里会显示当前权限范围以及仍然生效的保护机制。",
@@ -707,8 +701,6 @@ export const COPY: Record<WebUiLanguage, WebUiCopy> = {
     filterChanges: "篩選變更檔案",
     promptCache: "提示詞快取",
     provider: "服務供應商",
-    customModel: "自訂模型 ID",
-    apply: "套用",
     permission: "權限模式",
     permissionDescription: "選擇 CoBun 可以在不中斷你的情況下執行哪些操作",
     permissionGuardLabel: "這裡會顯示目前權限範圍以及仍然生效的保護機制。",

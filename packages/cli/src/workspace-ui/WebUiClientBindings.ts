@@ -11,7 +11,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if (state.busy) stopTurn();
     else submitComposer();
   });
-  elements.connectModel.addEventListener('click', () => openModelSettings(elements.prompt));
+  elements.connectModel.addEventListener('click', () => modelPicker.open());
   function focusPendingApproval() {
     if (!state.pendingApproval) return;
     showConversation();
@@ -1075,45 +1075,21 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     applySettings({ model: elements.modelSelect.value }, true).catch(() => {});
   });
 
-  elements.settingsModelSelect.addEventListener('change', () => {
-    const choice = elements.settingsModelSelect.selectedOptions[0];
-    if (!choice || choice.disabled) return;
-    const { providerId, modelId } = choice.dataset;
-    const selection = providerId && modelId ? { provider: providerId, model: modelId } : null;
-    const patch = needsChatModel() && selection ? selection : { newConversationModel: selection };
-    applySettings(patch, true).catch(() => {});
-  });
+  for (const key of ['imageModel', 'videoModel']) {
+    const select = byId(key);
+    select.addEventListener('change', () => {
+      const option = select.selectedOptions[0];
+      if (!option || option.disabled) return;
+      const {providerId, modelId} = option.dataset;
+      const selection = providerId && modelId ? {provider: providerId, model: modelId} : null;
+      applySettings({[key]: selection}, true).catch(() => loadSettingsCatalog(true).catch(() => {}));
+    });
+  }
 
   elements.settingsAgentProfileSelect.addEventListener('change', () => {
     applySettings({ agentProfile: elements.settingsAgentProfileSelect.value }).catch(() => {});
   });
 
-  async function submitCustomModel() {
-    const model = elements.customModel.value.trim();
-    if (!model || state.busy || state.customModelPending) return;
-    state.customModelPending = true;
-    syncCustomModelAction();
-    try {
-      const provider = state.newConversationModel?.provider || state.status?.provider?.id;
-      await applySettings({ newConversationModel: { provider, model, manual: true } });
-      elements.customModel.value = '';
-      providerAuth.showModelList();
-      elements.settingsModelSelect.focus({ preventScroll: true });
-    } catch {}
-    finally {
-      state.customModelPending = false;
-      syncCustomModelAction();
-    }
-  }
-
-  elements.customModel.addEventListener('input', syncCustomModelAction);
-  onShortcutKeydown(elements.customModel, (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    void submitCustomModel();
-  });
-  elements.applyModel.addEventListener('click', () => void submitCustomModel());
-  syncCustomModelAction();
 
   elements.settingsPanel.addEventListener('keydown', handleSettingsTabKeydown);
   elements.settingsPanel.addEventListener('click', (event) => {

@@ -1,3 +1,4 @@
+import type { CoBunConfig, ProviderProfilesSnapshot } from "@cobun-oven/config";
 import { z } from "zod";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { mediaTransport, request, type Transport } from "./MediaTransport.js";
@@ -24,6 +25,16 @@ const imageResponse = z.object({
   data: z.array(z.object({ b64_json: z.string().optional(), url: z.string().optional() })).length(
     1,
   ),
+});
+const vertexResponse = z.object({
+  candidates: z.array(z.object({
+    content: z.object({
+      parts: z.array(z.object({
+        thought: z.boolean().optional(),
+        inlineData: z.object({ mimeType: z.string(), data: z.string() }).optional(),
+      })).max(64),
+    }),
+  })).length(1),
 });
 const wanResponse = z.object({
   output: z.object({
@@ -55,6 +66,24 @@ function imageRequest(
         output: json => ({
           url: wanResponse.parse(json).output.choices[0].message.content[0].image,
         }),
+      };
+    case "vertex":
+      return {
+        endpoint: "/publishers/google/models/" + model + ":generateContent",
+        body: {
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ["TEXT", "IMAGE"],
+            imageConfig: { imageOutputOptions: { mimeType: "image/" + format } },
+          },
+        },
+        output: json => {
+          const inline = vertexResponse.parse(json).candidates[0]?.content.parts.find(part =>
+            !part.thought && part.inlineData
+          )?.inlineData;
+          if (!inline || inline.mimeType !== "image/" + format) throw Error("Missing image");
+          return { data: inline.data };
+        },
       };
     case "gemini":
       return {
@@ -174,8 +203,8 @@ export class ImageGenerationTool implements CoBunTool<ImageInput> {
 }
 
 /** Enable generation only with explicit media configuration. */
-export function configuredImageTool() {
-  const service = mediaService("image");
+export function configuredImageTool(config?: CoBunConfig, snapshot?: ProviderProfilesSnapshot) {
+  const service = mediaService("image", config, snapshot);
   if (service)
     return new ImageGenerationTool(
       service.config,

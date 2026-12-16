@@ -249,7 +249,9 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain('id="modelSelectTrigger"');
     expect(localizedPage).toContain('id="modelPicker"');
     expect(localizedPage).toContain('id="effortSelectTrigger"');
-    expect(localizedPage).toContain('id="settingsModelSelect"');
+    expect(localizedPage).not.toContain('id="settingsModelSelect"');
+    expect(localizedPage).toContain('id="imageModel"');
+    expect(localizedPage).toContain('id="videoModel"');
     expect(localizedPage).toContain('id="settingsAgentProfileSelect"');
     expect(localizedPage).toContain(
       'id="buildPlanButton" type="button" data-task-action="plan"',
@@ -323,7 +325,7 @@ describe("WebUiServer", () => {
     expect(localizedPage).toContain('id="settingsModels"');
     expect(localizedPage).toContain('id="settingsSecurity"');
     expect(localizedPage).toContain('id="settingsAbout"');
-    expect(localizedPage).toContain('id="applyModel" type="button" disabled');
+    expect(localizedPage).not.toContain('id="applyModel" type="button" disabled');
     expect(localizedPage).toContain(
       'id="clearActivity" type="button" disabled',
     );

@@ -27,9 +27,7 @@ test(
       await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
       await page.keyboard.press("Control+,");
       await page.locator("#settingsModelsTab").click();
-      const choices = page.locator('#settingsModelSelect option[value^="studio/"]');
-      await expect(choices).toHaveCount(411);
-      for (const id of ids) await expect(choices.filter({ hasText: id })).toHaveCount(1);
+      await expect(page.locator("#settingsModelSelect,#customModel")).toHaveCount(0);
       const edit = page.locator('[data-provider-id="studio"][data-provider-action="edit"]');
       const advanced = page.locator("#providerAuthPage");
       const rows = page.locator(".model-id-name");
@@ -78,3 +76,134 @@ test(
     }
   },
 );
+
+test(
+  "keeps image and video providers separate from chat and reuses the API editor",
+  async ({ page }, testInfo) => {
+    const { ProviderProfileStore } = await import(
+      "../packages/config/src/credentials/ProviderProfiles.js"
+    );
+    const store = new ProviderProfileStore();
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.language = "zh";
+    config.providers.deepseek.apiKey = "fixture-only";
+    const id = "fixture-vertex";
+    const profile = {
+      type: "openai-compatible" as const,
+      baseUrl:
+        "https://us-central1-aiplatform.googleapis.com/v1/projects/test-project/locations/us-central1",
+      apiKeyEnv: "FIXTURE_CLOUD_KEY",
+    };
+    config.providers[id] = { ...profile, apiKey: "fixture-only" };
+    store.upsert({ id, name: "Google Cloud", config: profile });
+    const handle = await startCoBunWebUi({
+      cwd: process.cwd(),
+      config,
+      workspaceMode: "chat",
+      port: 0,
+      open: false,
+      updateSettings: async () => ({ ok: true }),
+    });
+    try {
+      await page.goto(handle.url);
+      await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+      await page.keyboard.press("Control+,");
+      await page.locator("#settingsModelsTab").click();
+      const image = page.locator("#imageModel");
+      const video = page.locator("#videoModel");
+      await expect(image).toBeEnabled();
+      const chat = await page.locator("#modelSelect").inputValue();
+      await image.focus();
+      await page.keyboard.press("Tab");
+      await expect(video).toBeFocused();
+      await image.selectOption({ index: 1 });
+      await expect.poll(() => store.read().imageModel?.model).toBe("gemini-3.1-flash-image");
+      await video.selectOption({ index: 1 });
+      await expect.poll(() => store.read().videoModel?.model).toBe("veo-3.1-fast-generate-001");
+      await page.reload();
+      await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+      await page.keyboard.press("Control+,");
+      await page.locator("#settingsModelsTab").click();
+      await expect(image).toHaveValue(/flash-image/);
+      await expect(video).toHaveValue(/veo-3/);
+      await expect(page.locator("#modelSelect")).toHaveValue(chat);
+      await video.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath("media.png"), animations: "disabled" });
+      await page.setViewportSize({ width: 360, height: 568 });
+      await video.scrollIntoViewIfNeeded();
+      await expect(video).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath("narrow.png"), animations: "disabled" });
+      await video.selectOption({ index: 0 });
+      await expect.poll(() => store.read().videoModel).toBeUndefined();
+      expect(store.read().imageModel?.provider).toBe(id);
+      await page.locator("#providerAuthAddBtn").click();
+      await page.locator("#providerBuiltinChoices").getByText("Google Cloud").click();
+      const url = page.locator("#providerAuthBaseUrl");
+      await expect(url).toBeFocused();
+      await expect(url).toHaveValue(/PROJECT_ID/);
+      await page.locator("#providerAuthKey").fill("fixture-only");
+      await expect(page.locator("#providerAuthSave")).toBeDisabled();
+      await url.fill(profile.baseUrl);
+      await expect(page.locator("#providerAuthSave")).toBeEnabled();
+    } finally {
+      await stopCoBunWebUi();
+      store.delete(id);
+    }
+  },
+);
+
+test("a media-only connection reaches approval while ordinary chat still asks to connect", async ({ page }) => {
+  const { ProviderProfileStore } = await import(
+    "../packages/config/src/credentials/ProviderProfiles.js"
+  );
+  const { createLocalChatOptions } = await import("../packages/cli/src/runtime/LocalChat.js");
+  const store = new ProviderProfileStore();
+  const provider = "media-only";
+  const model = "hearth-image";
+  const previous = process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "cb-media-ui-"));
+  try {
+    process.env.COBUN_DESKTOP_CHAT_DIRECTORY = root;
+    store.upsert({
+      id: provider,
+      name: "Media",
+      config: {
+        type: "openai-compatible",
+        models: [model],
+        baseUrl: "https://media.invalid/v1",
+        apiKeyEnv: "MEDIA_ONLY_FIXTURE",
+      },
+    });
+    store.setConversationModel("imageModel", { provider, model });
+    const runtime = createLocalChatOptions({
+      port: 0,
+      allowProjects: false,
+      overrides: {
+        language: "zh",
+        provider: { default: "deepseek" },
+        providers: { deepseek: { apiKeyEnv: "EMPTY_FIXTURE", disablePreheat: true } },
+      },
+    });
+    runtime.config.providers[provider].apiKey = "fixture-only";
+    const handle = await startCoBunWebUi({ ...runtime, open: false, port: 0 });
+    await page.goto(handle.url);
+    await expect(page.locator("#connectModel")).toBeVisible();
+    await page.locator("#prompt").fill("你能直接生图吗？");
+    await expect(page.locator("#connectModel")).toBeVisible();
+    await page.locator("#prompt").fill("画一张海边的风景图");
+    await page.locator("#sendButton").click();
+    await expect(page.locator("#approvalPanel")).toBeVisible();
+    await page.locator("#denyApprovalButton").click();
+    await expect(page.getByText("已取消，未提交生成请求。")).toBeVisible();
+    await expect(page.locator("#connectModel")).toBeVisible();
+  } finally {
+    await stopCoBunWebUi();
+    store.delete(provider);
+    if (previous === undefined) delete process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+    else process.env.COBUN_DESKTOP_CHAT_DIRECTORY = previous;
+    rmSync(root, { recursive: true, force: true });
+  }
+});

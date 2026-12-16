@@ -222,7 +222,11 @@ export class WebUiTurns {
           ok: false,
           message: this.blockReason(options, req) ?? "CoBun is already processing a request.",
         });
-      options.publishDraft?.();
+      const text = requestIdentity[0] === "chat" && !attachments.length
+          && typeof requestIdentity[1] === "string"
+        ? requestIdentity[1]
+        : undefined;
+      options.publishDraft?.(text);
       if (options.loop?.isDraft?.() || options.loop?.getSessionId?.() !== sessionId)
         throw Error("Could not open the requested conversation.");
     }

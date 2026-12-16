@@ -1,7 +1,9 @@
+import { mediaModelOptions } from "@cobun-oven/tools";
+import { listWebUiProviderProfiles } from "../providers/ProviderAuthService.js";
 import { saveSidebarOrder } from "../SidebarOrder.js";
 import { retryLocalStateWrite } from "@cobun-oven/shared";
 import { ProviderProfileStore } from "@cobun-oven/config";
-import { availableConversationModel, rememberConversationModel } from "../ConversationModels.js";
+import { rememberConversationModel } from "../ConversationModels.js";
 import { z } from "zod";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -100,14 +102,26 @@ export class WebUiWorkspaceActions {
             if (!options.updateSettings) return conflict("Settings bridge is not available.");
             const patch = SettingsPatchSchema.parse(body);
             delete patch.fullAccessConfirmed;
-            if (patch.newConversationModel !== undefined) {
-              const choice = patch.newConversationModel;
-              if (choice && !availableConversationModel(options.config, choice))
-                return conflict("Choose a model available to this provider.");
+            const mediaKey = patch.imageModel !== undefined
+              ? "imageModel"
+              : patch.videoModel !== undefined
+              ? "videoModel"
+              : undefined;
+            if (mediaKey) {
+              const choice = patch[mediaKey] ?? null;
               const profiles = new ProviderProfileStore();
-              await retryLocalStateWrite(() =>
-                profiles.setConversationModel("newConversationModel", choice)
-              );
+              const kind = mediaKey === "imageModel" ? "image" : "video";
+              if (
+                choice
+                && (!listWebUiProviderProfiles(options.config).some(item =>
+                  item.id === choice.provider && item.hasKey
+                )
+                  || !mediaModelOptions(options.config, profiles.read())[kind].some(item =>
+                    item.provider === choice.provider && item.model === choice.model
+                  ))
+              )
+                return conflict("Choose an available generation model for this API.");
+              await retryLocalStateWrite(() => profiles.setConversationModel(mediaKey, choice));
               return sendJson(res, 200, { ok: true });
             }
             const result = await options.updateSettings(patch);

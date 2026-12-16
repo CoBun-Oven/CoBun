@@ -338,7 +338,7 @@ export interface WebUiOptions {
   recoverAgentRuns?: () => number;
   getAgentRuns?: () => unknown[];
   /** Commit a new composer after request validation and before durable turn receipts. */
-  publishDraft?: () => void;
+  publishDraft?: (text?: string) => void;
   submitPrompt?: (
     prompt: string,
     attachments?: WebUiImageAttachment[],

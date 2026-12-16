@@ -160,7 +160,6 @@ export function createProviderAuthController(deps: {
     return { button, show, isOpen: () => !!basic?.inert };
   };
   const apiPage = bindModelPage("providerAuth", document.getElementById("providerModelAdd"));
-  const settingsPage = bindModelPage("settingsModel", document.getElementById("customModel"));
   apiPage.button?.addEventListener("click", () => showKey(false));
   form?.addEventListener("invalid", () => {
     if (apiPage.isOpen()) apiPage.show(false, false);
@@ -266,7 +265,8 @@ export function createProviderAuthController(deps: {
     ).duplicate;
     if (nameError) nameError.hidden = !duplicate;
     nameInput.setAttribute("aria-invalid", String(duplicate));
-    saveBtn.disabled = busy || (custom && !models.valid()) || duplicate || !url
+    saveBtn.disabled = busy || (selectedPreset === "google-cloud" && url.includes("PROJECT_ID"))
+      || (custom && !models.valid()) || duplicate || !url
       || (nameInput.required && !nameInput.value.trim())
       || (keyInput.required && !keyInput.value.trim());
   };
@@ -333,6 +333,7 @@ export function createProviderAuthController(deps: {
     nameField.hidden = !custom;
     nameInput.required = custom;
     nameInput.value = custom ? existing?.name ?? "" : "";
+    baseUrlInput.type = preset === "google-cloud" ? "text" : "url";
     baseUrlInput.value = endpoint(spec, existing);
     baseUrlInput.readOnly = spec.dataset.fixedUrl === "true";
     baseUrlInput.tabIndex = baseUrlInput.readOnly ? -1 : 0;
@@ -342,7 +343,11 @@ export function createProviderAuthController(deps: {
     showKey(false);
     editor.showModal();
     editor.scrollTop = 0;
-    (custom && !existing ? nameInput : needsKey ? keyInput : baseUrlInput).focus();
+    const project = baseUrlInput.value.indexOf("PROJECT_ID");
+    if (preset === "google-cloud" && project >= 0) {
+      baseUrlInput.focus();
+      baseUrlInput.setSelectionRange(project, project + "PROJECT_ID".length);
+    } else (custom && !existing ? nameInput : needsKey ? keyInput : baseUrlInput).focus();
   };
 
   const setBusy = (next: boolean) => {
@@ -827,7 +832,6 @@ export function createProviderAuthController(deps: {
     render,
     closeForm,
     openKeyEditor,
-    showModelList: () => settingsPage.show(false, false),
     builtinName: (id: string) => builtins.find(item => item.id === id)?.name,
   };
 }

@@ -29,16 +29,16 @@ export function availableConversationModel(
   return;
 }
 
-/** New conversations use a fixed choice when configured, otherwise the latest explicit selection. */
+/** New conversations follow the latest composer choice. Existing sessions restore their own pair. */
 export function newConversationModel(config: CoBunConfig, store = new ProviderProfileStore()) {
   const saved = store.read();
   return availableConversationModel(
     config,
-    saved.newConversationModel ?? saved.recentConversationModel,
+    saved.recentConversationModel,
   );
 }
 
-/** A transient selection must never replace a pinned default or block an already applied change. */
+/** A read-only profile store must not block an already applied choice. */
 export async function rememberConversationModel(
   config: CoBunConfig,
   patch: { provider?: string; model?: string },

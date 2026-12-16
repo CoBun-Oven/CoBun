@@ -139,7 +139,8 @@ export const ApprovalDecisionSchema = z
   .strict();
 export const SettingsPatchSchema = z
   .object({
-    newConversationModel: ConversationModelSchema.nullable().optional(),
+    imageModel: ConversationModelSchema.omit({ manual: true }).nullable().optional(),
+    videoModel: ConversationModelSchema.omit({ manual: true }).nullable().optional(),
     language: CoBunLanguageSchema.optional(),
     provider: z.string().trim().min(1).max(256).optional(),
     model: z.string().trim().min(1).max(1024).optional(),
@@ -177,10 +178,13 @@ export const SettingsPatchSchema = z
   })
   .strict()
   .superRefine((patch, context) => {
-    if (patch.newConversationModel !== undefined && Object.keys(patch).length !== 1)
+    if (
+      (patch.imageModel !== undefined
+        || patch.videoModel !== undefined) && Object.keys(patch).length !== 1
+    )
       context.addIssue({
         code: "custom",
-        message: "Change the new conversation model separately.",
+        message: "Change one model at a time.",
       });
     if (patch.reasoning && Object.keys(patch).length !== 1)
       context.addIssue({ code: "custom", message: "Change effort separately." });

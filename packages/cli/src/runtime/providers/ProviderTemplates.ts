@@ -46,6 +46,7 @@ const builtinNames: Record<ProviderFormPreset["id"], string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   tokendance: "TokenDance",
+  "google-cloud": "Google Cloud",
   ollama: "Ollama (local)",
 };
 

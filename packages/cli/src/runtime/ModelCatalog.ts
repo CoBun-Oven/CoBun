@@ -1,3 +1,4 @@
+import { mediaModelKind } from "@cobun-oven/tools";
 import { configuredModelIds } from "@cobun-oven/config";
 import {
   DEEPSEEK_FLASH,
@@ -146,7 +147,7 @@ export function isChatModelCandidate(
     : undefined;
   const resolvedKind = kind && kind !== "unknown"
     ? kind
-    : inferProviderCatalogKind(providerId, model);
+    : inferProviderCatalogKind(providerId, model) ?? mediaModelKind(model);
   return isChatModelKind(resolvedKind);
 }
 

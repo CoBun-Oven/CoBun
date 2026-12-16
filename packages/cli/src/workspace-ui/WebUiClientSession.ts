@@ -9,7 +9,6 @@ import { renderArchivedChatsSettings } from "./WebUiProjectArchive.js";
 import { BUILTIN_SLASH_COMMANDS } from "../workspace-input/SlashCommandCatalog.js";
 import {
   renderModelSelectOptions,
-  settingsModelSelection,
   renderProviderSelectOptions,
 } from "./WebUiModelSelectOptions.js";
 
@@ -22,7 +21,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   const verificationSummary = ${verificationSummary.toString()};
   const renderRuntimeStatus = ${renderRuntimeStatus.toString()};
   const fillModelSelectOptions = ${renderModelSelectOptions.toString()};
-  const settingsSelection = ${settingsModelSelection.toString()};
   const fillProviderSelectOptions = ${renderProviderSelectOptions.toString()};
   const renderArchivedChats = ${renderArchivedChatsSettings.toString()};
 
@@ -431,40 +429,28 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     return active?.requiresApiKey === true && active.hasKey === false;
   }
 
-  function openModelSettings(returnFocus) {
-    setInspector(true, 'settings');
-    providerAuth.showModelList();
-    navigateSettingsSection('settingsModels');
-    if (returnFocus) state.inspectorReturnFocus = returnFocus;
-    if (needsChatModel() && !elements.settingsModelSelect.hidden) elements.settingsModelSelect.focus();
-    else elements.inspectorContent.scrollTop = 0;
+  // Only a composer affordance. The host checks the complete request and requires approval.
+  function needsConnectionFor(text) {
+    if (!needsChatModel()) return false;
+    if (state.attachments.length || state.pastedSnippets.length) return true;
+    const prompt = text.trim();
+    if (/^(?:继续查询|繼續查詢|查一下进度|生成好了吗|生成好了嗎|check progress|is it ready)[?？。!！]?$/i.test(prompt))
+      return !state.mediaReady?.length;
+    if (/[?？\n]|[吗嗎么麼呢][。！! ]*$/.test(prompt)) return true;
+    if (!/^(?:[请請]\s*)?你?\s*(?:麻[烦煩]\s*)?(?:[帮幫给給替为為]我\s*)?(?:直接\s*)?(?:生成|[画畫]|[绘繪]制|[创創][作建]|做|制作|製作|出|生[图圖]|文生)|^(?:please\s+)?(?:generate|create|make|draw|paint|render)\s/i.test(prompt)) return true;
+    return !state.mediaReady?.includes(/[视視][频頻]|影片|短片|\b(?:video|clip)\b/i.test(prompt) ? 'video' : 'image');
   }
 
-  function syncSettingsModel(data) {
-    const disconnected = needsChatModel();
-    const choices = settingsSelection(data, state.settingsProviders, language, disconnected ? undefined : state.newConversationModel || null);
-    if (disconnected) {
-      const connected = new Set(state.settingsProviders.filter(p => p.hasKey).map(p => p.id));
-      choices.modelOptions = choices.modelOptions.filter(option => connected.has(option.providerId));
-    }
-    const empty = disconnected && !choices.modelOptions.length;
-    const fixed = state.newConversationModel;
-    const target = fixed?.provider || data.provider?.id;
-    const profile = state.settingsProviders.find(item => item.id === target);
-    byId('customModelProvider').textContent = profile?.name || target || '';
-    elements.settingsModelSelect.hidden = empty;
-    const notice = byId('modelDisconnected');
-    notice.hidden = !empty;
-    const description = elements.settingsModelSelect.closest('.settings-row').querySelector('.settings-row-desc');
-    description.textContent = empty ? notice.dataset.hint : notice.dataset.connected;
-    elements.connectModel.textContent = empty ? elements.connectModel.dataset.connect : elements.connectModel.dataset.choose;
-    updateSendButtonState();
-    fillModelSelectOptions([elements.settingsModelSelect], choices, language);
+  function openModelSettings(returnFocus) {
+    setInspector(true, 'settings');
+    navigateSettingsSection('settingsModels');
+    if (returnFocus) state.inspectorReturnFocus = returnFocus;
+    elements.inspectorContent.scrollTop = 0;
+    byId('providerAuthAddBtn').focus({ preventScroll: true });
   }
 
   function syncModelOptions(data) {
     fillModelSelectOptions([elements.modelSelect], data, language);
-    syncSettingsModel(data);
     syncSelectControl(elements.modelSelect);
   }
 
@@ -639,6 +625,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     syncProviderOptions(data);
     syncModelOptions(data);
     modelPicker.sync(data);
+    updateSendButtonState();
     if (!state.settingsCatalogLoaded) {
       await loadSettingsCatalog();
     }
@@ -783,11 +770,47 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
         select.append(option);
       }
       select.value = data.agentProfile || '';
-      state.newConversationModel = data.newConversationModel || null;
       state.settingsProviders = data.providerProfiles || [];
+      state.mediaReady = [];
+      for (const kind of ['image', 'video']) {
+        const picker = byId(kind + 'Model');
+        const current = data[kind + 'Model'];
+        const choices = data.mediaModelOptions?.[kind] || [];
+        const label = stageCopy('Use environment settings', '使用环境配置', '使用環境設定');
+        picker.replaceChildren(new Option(label, ''));
+        const groups = new Map();
+        for (const {provider, model, region} of choices) {
+          const profile = state.settingsProviders.find(entry => entry.id === provider);
+          if (!groups.has(provider)) {
+            const group = document.createElement('optgroup');
+            group.label = [profile?.name || provider, region].filter(Boolean).join(' · ');
+            groups.set(provider, group);
+            picker.append(group);
+          }
+          const option = new Option(model, JSON.stringify([provider,model]));
+          option.dataset.providerId = provider;
+          option.dataset.modelId = model;
+          groups.get(provider).append(option);
+          if (current?.provider === provider && current.model === model) option.selected = true;
+        }
+        if (current && !picker.value) {
+          const missing = new Option(stageCopy('Unavailable', '已不可用', '已不可用'), 'unavailable');
+          missing.disabled = true;
+          picker.add(missing);
+          missing.selected = true;
+        }
+        if (picker.selectedOptions[0]?.dataset.providerId) state.mediaReady.push(kind);
+        picker.disabled = !choices.length && !current;
+        picker.title = picker.selectedOptions[0]?.textContent || '';
+        picker.closest('.settings-row').querySelector('.settings-row-desc').textContent = current
+          ? groups.get(current.provider)?.label || stageCopy('Check your API connection', '请检查 API 连接', '請檢查 API 連線')
+          : picker.disabled
+          ? stageCopy('Connect a compatible API above','在上方添加支持生成的 API','在上方新增支援生成的 API')
+          : stageCopy('Applies to Chat and Task', '适用于 Chat 和 Task', '適用於 Chat 和 Task');
+      }
       providerAuth.render(state.settingsProviders);
       state.settingsCatalogLoaded = true;
-      if (state.status) { syncSettingsModel(state.status); modelPicker.sync(state.status); }
+      if (state.status) { modelPicker.sync(state.status); updateSendButtonState(); }
     })();
     state.settingsCatalogPromise = request;
     try {
@@ -906,7 +929,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
         });
         settingsSaved = true;
         await loadStatus();
-        if ('newConversationModel' in patch || 'agentProfile' in patch) {
+        if ('imageModel' in patch || 'videoModel' in patch || 'agentProfile' in patch) {
           await loadSettingsCatalog(true);
         }
         if (touchesSkills) await loadSkills(true);

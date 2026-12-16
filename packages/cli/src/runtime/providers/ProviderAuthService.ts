@@ -1,3 +1,5 @@
+import { mediaModelOptions } from "@cobun-oven/tools";
+import { vertexOpenAIBase } from "@cobun-oven/shared";
 import {
   endpointCredentialSlot,
   resolveCredentialSlot,
@@ -503,6 +505,17 @@ async function changeProvider(
       message: error instanceof Error ? redactSecrets(error.message) : "Enter a valid API URL.",
     };
   }
+  if (builtIn?.id === "google-cloud" && !vertexOpenAIBase(action.baseUrl)) {
+    return {
+      ok: false,
+      message: localizeCoBun(
+        config.language,
+        "Enter a Google Cloud Vertex AI URL with your project ID and location.",
+        "请填写包含实际项目 ID 和区域的 Google Cloud Vertex AI 地址。",
+        "請填寫包含實際專案 ID 和區域的 Google Cloud Vertex AI 網址。",
+      ),
+    };
+  }
   if (builtIn && hasFixedProviderUrl(builtIn.id) && baseUrl !== builtIn.baseUrl) {
     return {
       ok: false,
@@ -530,7 +543,7 @@ async function changeProvider(
   if (requiresApiKey && !trimmedKey && !hasExistingKey) {
     return { ok: false, message: "Enter an API key." };
   }
-  const activate = action.activate !== false || config.provider.default === id;
+  let activate = action.activate !== false || config.provider.default === id;
   const oldUrl = existing?.config.baseUrl ?? config.providers[id]?.baseUrl ?? builtIn?.baseUrl;
   const sameEndpoint = oldUrl?.replace(/\/$/, "") === baseUrl;
   if (requiresApiKey && !sameEndpoint && (!trimmedKey || env[credentialKey])) {
@@ -605,21 +618,25 @@ async function changeProvider(
     modelSource: autoDiscover ? undefined : "manual" as const,
     hiddenModels: hiddenModels.length ? hiddenModels : undefined,
   };
-  if (
-    isCustom && !getProviderModelCandidates({
-      providers: { [id]: { type, baseUrl, ...selection } },
-      managedPolicy: config.managedPolicy,
-    }, id).length
-  ) {
-    return {
-      ok: false,
-      message: localizeCoBun(
-        config.language,
-        "No chat models found. Check the URL and key, or enter a model ID under Advanced.",
-        "未获取到可用的对话模型，请检查地址和密钥，或在「高级」中填写模型 ID",
-        "未取得可用的對話模型，請檢查位址和金鑰，或在「進階」中填寫模型 ID",
-      ),
-    };
+  const candidate = { type, baseUrl, apiKeyEnv: credentialKey, ...selection };
+  const candidateConfig = { ...config, providers: { [id]: candidate } };
+  if (isCustom && !getProviderModelCandidates(candidateConfig, id).length) {
+    const now = new Date().toISOString();
+    const media = mediaModelOptions(candidateConfig, {
+      version: 1,
+      profiles: [{ id, name, createdAt: now, updatedAt: now, config: candidate }],
+    });
+    if (media.image.length || media.video.length) activate = false;
+    else
+      return {
+        ok: false,
+        message: localizeCoBun(
+          config.language,
+          "No chat models found. Check the URL and key, or enter a model ID under Advanced.",
+          "未获取到可用的对话模型，请检查地址和密钥，或在「高级」中填写模型 ID",
+          "未取得可用的對話模型，請檢查位址和金鑰，或在「進階」中填寫模型 ID",
+        ),
+      };
   }
 
   if (preview)
@@ -698,6 +715,10 @@ async function commitProfile(
           if (existing) store.upsert(existing);
           else store.delete(id);
           store.setActive(before.activeProvider);
+          for (const key of ["imageModel", "videoModel"] as const) {
+            const choice = before[key];
+            if (choice?.provider === id) store.setConversationModel(key, choice);
+          }
         }
       } finally {
         undoCredential?.();

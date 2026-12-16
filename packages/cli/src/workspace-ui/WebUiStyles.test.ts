@@ -333,7 +333,7 @@ describe("WEB_UI_STYLES", () => {
       /\.segmented\.language-options \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/s,
     );
     expect(WEB_UI_STYLES).toContain(".settings-index");
-    expect(WEB_UI_STYLES).toContain('#applyModel[aria-busy="true"]');
+    expect(WEB_UI_STYLES).not.toContain('#applyModel[aria-busy="true"]');
     expect(WEB_UI_STYLES).toContain("@media (max-width: 560px)");
     expect(WEB_UI_STYLES).toContain("@media (max-width: 420px)");
     expect(WEB_UI_STYLES).toContain(

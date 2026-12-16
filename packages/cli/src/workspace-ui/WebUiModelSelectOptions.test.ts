@@ -2,7 +2,6 @@ import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import {
   renderModelSelectOptions,
   renderProviderSelectOptions,
-  settingsModelSelection,
 } from "./WebUiModelSelectOptions.js";
 
 function mockSelect() {
@@ -63,30 +62,6 @@ describe("model selection presentation", () => {
       }
     },
   );
-
-  it("uses live provider options, keeping the account name out of model labels", () => {
-    const { select, options } = mockSelect();
-    const data = settingsModelSelection({
-      provider: {
-        id: "hearth",
-        options: [{ id: "deepseek", label: "deepseek" }, { id: "hearth", label: "hearth" }],
-      },
-      modelSelection: "org/model",
-      modelOptions: [{ id: "org/model", label: "org/model" }],
-    }, [
-      { id: "hearth", hearthAccount: true, name: "Hearth · sample", modelOptions },
-      { id: "deepseek", name: "DeepSeek", modelOptions },
-      { id: "removed", name: "Removed", modelOptions },
-    ], "zh");
-    renderModelSelectOptions([select], data, "zh");
-    expect(select.value).toBe("hearth/org/model");
-    expect(options.map(option => option.textContent)).toEqual([
-      "DeepSeek / 自动",
-      "DeepSeek / deepseek-flash",
-      "Hearth / org/model",
-    ]);
-    expect(options[2]?.dataset).toEqual({ providerId: "hearth", modelId: "org/model" });
-  });
 
   it("keeps a stale selected model disabled and removes it after recovery", () => {
     const { select, options } = mockSelect();

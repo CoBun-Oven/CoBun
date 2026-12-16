@@ -3,6 +3,7 @@ import { z } from "zod";
 export const BUILTIN_PROVIDER_IDS = [
   "deepseek",
   "openai",
+  "google-cloud",
   "anthropic",
   "tokendance",
   "ollama",
@@ -16,9 +17,10 @@ export const PROVIDER_AUTH_PRESETS = [
 
 export type ProviderAuthPreset = (typeof PROVIDER_AUTH_PRESETS)[number];
 
-/** Only local and custom connections accept a user-supplied endpoint in Settings. */
+/** Google Cloud requires the account’s project and location in its endpoint. */
 export function hasFixedProviderUrl(preset: ProviderAuthPreset): boolean {
-  return preset !== "ollama" && BUILTIN_PROVIDER_IDS.some(id => id === preset);
+  return preset !== "ollama" && preset !== "google-cloud"
+    && BUILTIN_PROVIDER_IDS.some(id => id === preset);
 }
 
 /** Resolve a display name and its storage ID identically in Settings and the provider service. */

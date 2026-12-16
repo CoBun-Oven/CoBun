@@ -7,7 +7,7 @@ import { availableConversationModel, newConversationModel } from "./Conversation
 import { createLocalChatOptions } from "./LocalChat.js";
 import { SettingsPatchSchema } from "./webui/WebUiRequestSchemas.js";
 
-it("keeps fixed and recent account/model pairs separate and rejects stale or mixed settings", () => {
+it("uses only the composer model and rejects removed or mixed settings", () => {
   const root = mkdtempSync(join(tmpdir(), "cobun-choice-"));
   try {
     const store = new ProviderProfileStore({ cobunDir: root });
@@ -15,13 +15,19 @@ it("keeps fixed and recent account/model pairs separate and rejects stale or mix
     config.providers.ollama.models = ["deepseek-flash", "org/other"];
     const fixed = { provider: "ollama", model: "deepseek-flash" };
     const recent = { provider: "deepseek", model: "deepseek-flash" };
-    store.setConversationModel("newConversationModel", fixed);
     store.setConversationModel("recentConversationModel", recent);
-    expect(newConversationModel(config, store)).toEqual(fixed);
+    expect(newConversationModel(config, store)).toEqual(recent);
+    expect(SettingsPatchSchema.safeParse({ newConversationModel: fixed }).success).toBe(false);
+    expect(SettingsPatchSchema.safeParse({ videoModel: fixed, model: "other" }).success).toBe(
+      false,
+    );
+    expect(SettingsPatchSchema.safeParse({ imageModel: { ...fixed, manual: true } }).success).toBe(
+      false,
+    );
     expect(SettingsPatchSchema.safeParse({ newConversationModel: fixed, model: "other" }).success)
       .toBe(false);
     config.providers.ollama.models = ["org/other"];
-    expect(newConversationModel(config, store)).toBeUndefined();
+    expect(availableConversationModel(config, fixed)).toBeUndefined();
     expect(availableConversationModel(config, { ...fixed, manual: true })).toEqual({
       ...fixed,
       manual: true,
@@ -32,14 +38,13 @@ it("keeps fixed and recent account/model pairs separate and rejects stale or mix
     expect(
       availableConversationModel(config, { provider: "ollama", model: "org/other", manual: true }),
     ).toBeUndefined();
-    store.setConversationModel("newConversationModel", null);
     expect(newConversationModel(config, store)).toEqual(recent);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-it("only uses a fixed model for new chats and restores the previous chat after a restart", async () => {
+it("uses the latest composer selection for new chats and restores the previous chat after a restart", async () => {
   const root = mkdtempSync(join(tmpdir(), "cobun-choice-chat-"));
   const previous = process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
   // Concurrent CLI tests also change the default account. Keep this restart on its own profile.
@@ -57,7 +62,10 @@ it("only uses a fixed model for new chats and restores the previous chat after a
     await chat.updateSettings!({ provider: "deepseek", model: "deepseek-flash" });
     chat.publishDraft!();
     const id = chat.loop!.getSessionId!();
-    store.setConversationModel("newConversationModel", { provider: "ollama", model: "org/other" });
+    store.setConversationModel("recentConversationModel", {
+      provider: "ollama",
+      model: "org/other",
+    });
     expect(chat.config.provider.default).toBe("deepseek");
     expect((await chat.updateSession!({ action: "new" })).ok).toBe(true);
     expect(chat.config.provider.default).toBe("ollama");

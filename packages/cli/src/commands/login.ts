@@ -185,6 +185,8 @@ async function configureProvider(
       }]: `,
       existing?.config.baseUrl || template.baseUrl,
     ));
+  if (template.id === "google-cloud" && !vertexOpenAIBase(requestedBaseUrl))
+    throw Error("Enter a Vertex AI URL with your Google Cloud project ID and location.");
   const base = normalizeProviderBaseUrl(requestedBaseUrl);
   const baseUrl = base.toString().replace(/\/$/, "");
   const requiresApiKey = template.requiresApiKey !== false;

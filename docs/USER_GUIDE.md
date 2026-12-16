@@ -343,10 +343,14 @@ matches appear once and keep the capabilities reported by the provider.
 Select the discovery count to hide or restore individual results. Turn off
 discovery to use only your custom IDs. Changes take effect when you save.
 
-**New conversation model** defaults to **Last used**. To start new Chat and Task
-conversations with a specific account and model, select the pair in Settings.
-Changing the model in the composer leaves this preference intact. Adding another
-connection keeps the current working account active.
+Choose chat models in the composer. New conversations use your latest selection.
+Existing conversations keep their own account and model.
+
+Use **Add API → Google Cloud** for Vertex AI. Replace `PROJECT_ID` in the URL
+and enter the credential for that project. Choose image and video models
+independently in **Settings → Generation models**. Gemini Image uses the
+global endpoint and Veo uses `us-central1`. Check project access and quotas
+before submitting. Clearing a selection restores the environment configuration.
 
 API and OAuth catalogs can report token limits, input and output formats, and
 reasoning levels. Available details vary by provider. A listed format describes

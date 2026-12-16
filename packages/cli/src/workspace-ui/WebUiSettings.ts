@@ -546,38 +546,19 @@ export function renderWebUiSettings(
     </dialog>
   </section>`;
 
-  const newModel = t("New conversation model", "新对话模型", "新對話模型");
-  const modelSync = t(
-    "Existing conversations keep their model",
-    "不影响已有对话",
-    "不影響已有對話",
-  );
+  const mediaModel = (id: string, label: string) =>
+    row(
+      label,
+      t("Connect a compatible API above", "在上方添加支持生成的 API", "在上方新增支援生成的 API"),
+      `<select class="field-control settings-select" id="${id}" aria-label="${label}" disabled></select>`,
+    );
   const models = apiKeysCard + card(
-    modeText(t("Model", "模型", "模型"), t("Models and agents", "模型与智能体", "模型與智慧體"))
-      + advancedButton("settingsModelPage", "settingsModelAdvanced"),
-    '<div class="model-pages"><div id="settingsModelBasic">' + row(
-      newModel,
-      modelSync,
-      `<span id="modelDisconnected" hidden data-connected="${modelSync}" data-hint="${
-        t(
-          "Switch models in the composer once connected",
-          "连接后可在输入框中切换",
-          "連接後可在輸入框中切換",
-        )
-      }">${t("Not connected", "尚未连接", "尚未連接")}</span>
-      <select class="field-control settings-select" id="settingsModelSelect" aria-label="${newModel}"></select>`,
-    )
-      + '</div><div id="settingsModelAdvanced" inert>'
-      + row(
-        `<label for="customModel">${copy.customModel}</label>`,
-        '<span id="customModelProvider"></span>',
-        `<div class="inline-field settings-model-field">
-        <input id="customModel" type="text" maxlength="200" placeholder="${
-          t("Enter model ID", "输入模型 ID", "輸入模型 ID")
-        }" />
-        <button class="secondary-button" id="applyModel" type="button" disabled>${copy.apply}</button>
-      </div>`,
-      ) + "</div></div>"
+    modeText(
+      t("Generation models", "生成模型", "生成模型"),
+      t("Generation models and agents", "生成模型与智能体", "生成模型與智慧體"),
+    ),
+    mediaModel("imageModel", t("Image model", "图片模型", "圖片模型"))
+      + mediaModel("videoModel", t("Video model", "视频模型", "影片模型"))
       + row(
         copy.agentProfile,
         copy.agentProfileDescription,

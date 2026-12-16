@@ -1,4 +1,5 @@
 import type { FileHandle } from "node:fs/promises";
+import type { CoBunConfig, ProviderProfilesSnapshot } from "@cobun-oven/config";
 import { z } from "zod";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { mediaTransport, request, type Transport } from "./MediaTransport.js";
@@ -23,6 +24,10 @@ type VideoInput = z.infer<typeof inputSchema>;
 const wideOrTall = z.enum(["16:9", "9:16"]).optional();
 const schemas = {
   wan: inputSchema,
+  vertex: inputSchema.extend({
+    duration: z.union([z.literal(4), z.literal(6), z.literal(8)]).optional(),
+    ratio: wideOrTall,
+  }),
   runway: inputSchema.extend({
     prompt: z.string().trim().min(1).max(1000).optional(),
     duration: z.number().int().min(2).max(10).optional(),
@@ -44,6 +49,7 @@ const schemas = {
 type Provider = keyof typeof schemas;
 const labels = {
   wan: "Wan 2.7",
+  vertex: "Google Cloud Veo",
   runway: "Runway Gen-4.5",
   xai: "Grok Imagine",
   gemini: "Gemini Omni",
@@ -57,6 +63,20 @@ function videoRequest(
 ): Pick<Generation, "endpoint" | "body" | "output"> {
   const { prompt, ratio = "16:9", duration = 5, resolution = "720P" } = input;
   switch (provider) {
+    case "vertex":
+      return {
+        endpoint: "/publishers/google/models/" + model + ":predictLongRunning",
+        body: {
+          instances: [{ prompt }],
+          parameters: {
+            sampleCount: 1,
+            durationSeconds: input.duration ?? 4,
+            aspectRatio: ratio,
+            resolution: resolution.toLowerCase(),
+            generateAudio: true,
+          },
+        },
+      };
     case "gemini":
       return {
         endpoint: "/interactions",
@@ -172,6 +192,8 @@ export class VideoGenerationTool implements CoBunTool<VideoInput> {
     const { path, prompt, job, duration, ratio, resolution }: VideoInput = valid.data;
     if (job && (duration || ratio || resolution))
       return { ok: false, error: "Resume with only path and job." };
+    if (this.provider === "vertex" && resolution === "1080P" && duration !== 8)
+      return { ok: false, error: "Use 8 seconds for 1080p Veo videos." };
     if (this.provider === "openai-compatible" && !this.model)
       return { ok: false, error: "Configure a gateway video model." };
     const service: MediaService = { base: this.base, provider: this.provider, model: this.model };
@@ -190,8 +212,8 @@ export class VideoGenerationTool implements CoBunTool<VideoInput> {
 }
 
 /** Enable only explicitly configured video services. */
-export function configuredVideoTool() {
-  const service = mediaService("video");
+export function configuredVideoTool(config?: CoBunConfig, snapshot?: ProviderProfilesSnapshot) {
+  const service = mediaService("video", config, snapshot);
   if (service && service.config.provider !== "openai")
     return new VideoGenerationTool(
       service.config.base,

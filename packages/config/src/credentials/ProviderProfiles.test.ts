@@ -26,7 +26,7 @@ describe("ProviderProfileStore", () => {
     const store = new ProviderProfileStore({ cobunDir });
     const fixed = { provider: "alpha", model: "a" };
     const recent = { provider: "beta", model: "b" };
-    store.setConversationModel("newConversationModel", fixed);
+    store.setConversationModel("imageModel", fixed);
     const release = tryAcquireLocalWriterLock(join(cobunDir, "providers.sqlite"))!;
     try {
       expect(() => store.setConversationModel("recentConversationModel", recent)).toThrow(
@@ -38,7 +38,7 @@ describe("ProviderProfileStore", () => {
     }
     store.setConversationModel("recentConversationModel", recent);
     expect(store.read()).toMatchObject({
-      newConversationModel: fixed,
+      imageModel: fixed,
       recentConversationModel: recent,
     });
   });

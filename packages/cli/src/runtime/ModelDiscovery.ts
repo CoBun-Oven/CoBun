@@ -147,9 +147,14 @@ export async function discoverProviderModels(
       || options.providerType === "anthropic-compatible"
     ) {
       if (
-        !normalized.models.some(model => isChatModelKind(normalized.modelCapabilities[model]?.kind))
+        !normalized.models.some(model => {
+          const kind = normalized.modelCapabilities[model]?.kind;
+          return isChatModelKind(kind)
+            || (options.providerType === "openai-compatible"
+              && (kind === "image" || kind === "video"));
+        })
       )
-        throw new Error("Model catalog has no chat models.");
+        throw new Error("Model catalog has no supported chat or generation models.");
     }
     if (options.providerType === "ollama") {
       await enrichOllamaCapabilities(

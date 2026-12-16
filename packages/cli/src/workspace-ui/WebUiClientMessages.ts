@@ -677,9 +677,9 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
       action.textContent = hearth ? (language === 'en' ? 'Check balance' : chinese('查看余额', '查看餘額'))
         : (language === 'en' ? 'Switch model' : chinese('切换模型', '切換模型'));
       action.addEventListener('click', () => {
+        if (!hearth) return modelPicker.open();
         openModelSettings(action);
-        if (hearth) (byId('hearthBalance') || byId('hearthSignIn')).focus();
-        else if (!elements.settingsModelSelect.hidden) elements.settingsModelSelect.focus();
+        (byId('hearthBalance') || byId('hearthSignIn')).focus();
       });
     } else {
       action.textContent = !provider ? (language === 'en' ? 'Model settings' : chinese('模型设置', '模型設定'))

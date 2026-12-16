@@ -137,7 +137,7 @@ function bindPicker(
         : id;
       const logo = id === "chatgpt"
         ? "openai"
-        : id.replace(/^oauth-/, "").replace(/^google-vertex$/, "vertex");
+        : id.replace(/^oauth-/, "").replace(/^google-(?:vertex|cloud)$/, "vertex");
       return [{
         id,
         label,
@@ -558,16 +558,17 @@ function bindPicker(
     [...brands.children].forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
     showCards(reason);
   }
+  const anchor = () => byId("connectModel").hidden ? choose : byId("connectModel");
   function openPicker() {
     if (modal.open || closing || choose.disabled || state.settingsPromise) return;
     if (!vendors.length) {
-      openModelSettings(choose);
+      openModelSettings(byId("prompt"));
       return;
     }
     closeOpenSelectControls(false);
     vendor = Math.max(0, current.vendor);
     buildBrands();
-    const start = choose.getBoundingClientRect();
+    const start = anchor().getBoundingClientRect();
     modal.showModal();
     choose.setAttribute("aria-expanded", "true");
     switchTo(vendor, "open");
@@ -616,7 +617,7 @@ function bindPicker(
     modal.getAnimations({ subtree: true }).forEach(a => a.cancel());
     choose.setAttribute("aria-expanded", "false");
     closing = false;
-    choose.focus({ preventScroll: true });
+    anchor().focus({ preventScroll: true });
     if (selected)
       move(choose, [
         { backgroundColor: "var(--surface-hover)" },
@@ -763,7 +764,7 @@ function bindPicker(
       if (modal.open) focusModel(0);
     }
   };
-  return { sync, dismiss: () => finish() };
+  return { sync, open: openPicker, available: () => vendors.length > 0, dismiss: () => finish() };
 }
 export const MODEL_PICKER_SCRIPT = `const modelPicker=(${bindPicker.toString()})(
   {state,language,byId,chinese,api,applySettings,syncSelectControl,closeOpenSelectControls,setInspector,loadSettingsCatalog,loadStatus,openModelSettings},

@@ -231,6 +231,18 @@ describe("ProviderAuthService", () => {
         expect(result.ok).toBe(false);
         expect(result.message).toContain("fixed API URL");
       }
+      for (const baseUrl of [
+        save.baseUrl,
+        DEFAULT_CONFIG.providers["google-cloud"].baseUrl!,
+        "https://aiplatform.googleapis.com.invalid/v1/projects/test/locations/us",
+      ]) {
+        const invalid = await applyWebUiProviderAuthAction(config, {
+          ...save,
+          preset: "google-cloud",
+          baseUrl,
+        }, deps);
+        expect(invalid.ok).toBe(false);
+      }
       const collision = await applyWebUiProviderAuthAction(config, {
         ...save,
         preset: "custom-openai",
@@ -256,9 +268,32 @@ describe("ProviderAuthService", () => {
         baseUrl: "https://aiplatform.googleapis.com/v1/projects/example/locations/us",
       }, deps);
       expect(vertex.ok).toBe(true);
+      const cloudUrl =
+        "https://us-central1-aiplatform.googleapis.com/v1/projects/example/locations/us-central1";
+      const cloud = await applyWebUiProviderAuthAction(config, {
+        ...save,
+        preset: "google-cloud",
+        baseUrl: cloudUrl,
+      }, deps);
+      expect(cloud.ok).toBe(true);
+      expect(store.get("google-cloud")?.config.baseUrl).toBe(cloudUrl);
+      const before = config.provider.default;
+      const mediaOnly = await applyWebUiProviderAuthAction(config, {
+        ...save,
+        preset: "custom-openai",
+        name: "Film",
+        activate: true,
+        autoDiscover: false,
+        modelIds: ["hearth-video"],
+      }, deps);
+      expect(mediaOnly.ok).toBe(true);
+      expect(config.provider.default).toBe(before);
+      expect(getProviderModelCandidates(config, "film")).toEqual([]);
+      expect(store.get("film")?.config.models).toEqual(["hearth-video"]);
       expect(discovered).toEqual([
         baseUrl,
         "https://aiplatform.googleapis.com/v1/projects/example/locations/us",
+        cloudUrl,
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -336,7 +371,7 @@ describe("ProviderAuthService", () => {
         "deepseek",
       ]);
       expect(listWebUiProviderProfiles(config, { store, credentials, env }).map((p) => p.id))
-        .toEqual(["deepseek", "anthropic", "ollama", "openai", "tokendance"]);
+        .toEqual(["deepseek", "anthropic", "google-cloud", "ollama", "openai", "tokendance"]);
       const discoverModels = async () => ({
         baseUrl: "https://api.example.com/v1",
         modelsEndpoint: "https://api.example.com/v1/models",
@@ -442,7 +477,7 @@ describe("ProviderAuthService", () => {
         "deepseek",
       ]);
       expect(listWebUiProviderProfiles(config, { store, credentials, env }).map((p) => p.id))
-        .toEqual(["deepseek", "anthropic", "ollama", "openai", "tokendance"]);
+        .toEqual(["deepseek", "anthropic", "google-cloud", "ollama", "openai", "tokendance"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

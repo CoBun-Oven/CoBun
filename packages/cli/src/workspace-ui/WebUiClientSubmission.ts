@@ -107,8 +107,8 @@ export const WEB_UI_CLIENT_SUBMISSION_SCRIPT = String
       setBusy(false, '');
     }
     if (sessionId !== (state.status?.session?.activeId || undefined)) return;
-    if (needsChatModel()) {
-      openModelSettings();
+    if (needsConnectionFor(value)) {
+      modelPicker.open();
       return;
     }
     closeContextPicker({ skipRestore: true });

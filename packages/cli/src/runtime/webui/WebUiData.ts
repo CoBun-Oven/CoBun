@@ -1,3 +1,4 @@
+import { mediaModelOptions } from "@cobun-oven/tools";
 import { generatedMedia } from "../GeneratedMedia.js";
 import { workbenchLayout } from "./WorkbenchFiles.js";
 import { createHash } from "node:crypto";
@@ -1016,13 +1017,33 @@ function normalizeSessions(
 export function collectWebUiSettings(options: WebUiOptions) {
   const { config } = options;
   const activeModel = getActiveModel(options);
+  const snapshot = new ProviderProfileStore().read();
+  const providers = listWebUiProviderProfiles(config);
+  const media = mediaModelOptions(config, snapshot);
+  const available = (item: { provider: string }) =>
+    providers.some(profile => profile.id === item.provider && profile.hasKey);
   const profileCatalog = config.agents.enabled
     ? safeCall(() => discoverAgentProfiles(options.cwd, config.agents))
     : undefined;
   return {
     language: config.language,
     model: activeModel,
-    newConversationModel: new ProviderProfileStore().read().newConversationModel ?? null,
+    imageModel: snapshot.imageModel
+      ? {
+        provider: redactSecrets(snapshot.imageModel.provider),
+        model: redactSecrets(snapshot.imageModel.model),
+      }
+      : null,
+    videoModel: snapshot.videoModel
+      ? {
+        provider: redactSecrets(snapshot.videoModel.provider),
+        model: redactSecrets(snapshot.videoModel.model),
+      }
+      : null,
+    mediaModelOptions: {
+      image: media.image.filter(available),
+      video: media.video.filter(available),
+    },
     modelOptions: buildModelOptions(options, activeModel),
     agentProfile: config.agents.defaultProfile || "",
     agentProfileOptions: (profileCatalog?.profiles ?? []).map((profile) => ({
@@ -1053,7 +1074,7 @@ export function collectWebUiSettings(options: WebUiOptions) {
     skillsActivation: config.skills.activation,
     skillsMaxActive: config.skills.maxActive,
     skillsDisabled: config.skills.disabled,
-    providerProfiles: listWebUiProviderProfiles(config).map(profile => ({
+    providerProfiles: providers.map(profile => ({
       ...profile,
       modelOptions: (profile.hasKey || !profile.requiresApiKey) && config.providers[profile.id]
         ? buildModelOptions(options, undefined, profile.id)

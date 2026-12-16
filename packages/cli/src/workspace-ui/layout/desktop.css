@@ -476,7 +476,7 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
 .composer { border-radius: 20px; padding: 10px 15px 8px; }
 [data-mode="chat"] .composer-toolbar { border: 0; flex-wrap: nowrap; }
 .composer-toolbar:has(#connectModel:not([hidden])) .composer-models,
-#connectModel[hidden], #sendButton[hidden], #settingsModelSelect[hidden] { display: none; }
+#connectModel[hidden], #sendButton[hidden] { display: none; }
 .composer-toolbar:has(#connectModel:not([hidden])) .composer-actions { margin-left: auto; }
 #connectModel {
   height: 30px;
@@ -1230,8 +1230,8 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
 .settings-mcp-dot.is-failed { background: var(--danger, #c4473a); opacity: 1; }
 .settings-mcp-error { color: var(--danger, #c4473a); }
 .settings-key { font-family: var(--font-mono); color: var(--ink); border-radius: 7px; border: 1px solid var(--border); }
-.settings-select, .settings-number, .settings-model-field input { height: 30px; min-width: 0; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--border); color: var(--ink-strong); font-size: 12px; transition: border-color 140ms ease, background 140ms ease; }
-.settings-select:hover, .settings-number:hover, .settings-model-field input:hover { border-color: var(--border-strong); }
+.settings-select, .settings-number { height: 30px; min-width: 0; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--border); color: var(--ink-strong); font-size: 12px; transition: border-color 140ms ease, background 140ms ease; }
+.settings-select:hover, .settings-number:hover { border-color: var(--border-strong); }
 select.settings-select, .settings-capabilities select.field-control {
   -webkit-appearance: none;
   appearance: none;
@@ -1250,9 +1250,6 @@ select.settings-select, .settings-capabilities select.field-control {
 .settings-number { width: 64px; flex: none; padding: 0 8px; text-align: center; }
 .settings-number::-webkit-outer-spin-button,
 .settings-number::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.settings-model-field { width: 210px; flex: 0 0 210px; }
-.settings-model-field input { font-size: 13px; padding: 0 12px; }
-.settings-model-field .secondary-button { height: 30px; min-height: 30px; padding: 0 13px; border-radius: 999px; font-size: 12px; }
 .settings-row .settings-segmented {
   width: max-content; max-width: 100%; flex: none; display: flex; gap: 2px; padding: 2px;
   border: 1px solid var(--border); border-radius: 999px; background: var(--surface-subtle);
@@ -1286,7 +1283,7 @@ select.settings-select, .settings-capabilities select.field-control {
   .settings-sheet { grid-template-columns: 172px minmax(0, 1fr); }
   .settings-rail { padding: 14px 8px; }
   .settings-row { flex-wrap: wrap; gap: 8px; }
-  .settings-row .settings-select, .settings-select-control, .settings-model-field { width: min(230px, 100%); flex: 0 1 230px; }
+  .settings-row .settings-select, .settings-select-control { width: min(230px, 100%); flex: 0 1 230px; }
 }
 @media (max-width: 560px) {
   :is(#inspector,#inspector.is-open) { inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; }
@@ -4720,7 +4717,6 @@ select.settings-select, .settings-capabilities select.field-control {
 .compact-filter-bar button,
 select.settings-select,
 .settings-number,
-.settings-model-field input,
 .settings-select-control .field-select-trigger,
 .skill-use,
 .update-action-btn,
@@ -7209,11 +7205,6 @@ body > #taskWorkspaceMenu.is-new-task {
 .provider-auth-list {
   display: flex;
   flex-direction: column;
-}
-#modelDisconnected {
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--muted);
 }
 .provider-auth-row {
   display: flex;

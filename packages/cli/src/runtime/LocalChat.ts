@@ -17,7 +17,7 @@ import {
 } from "@cobun-oven/model-providers";
 import { ProjectRegistry, SessionStore, type SessionMetadataPatch } from "@cobun-oven/session";
 import { ensurePrivateDirectory, retryLocalStateWrite } from "@cobun-oven/shared";
-import { mediaGuidance, WebFetchTool, WebSearchTool } from "@cobun-oven/tools";
+import { mediaRequest, mediaGuidance, WebFetchTool, WebSearchTool } from "@cobun-oven/tools";
 import { createLocalChatRequests } from "./LocalChatRequests.js";
 import { chatFailureCode } from "./ChatFailure.js";
 import { chatDirectory, isChatPromotion } from "./ChatWorkspace.js";
@@ -109,9 +109,10 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
   let session = active && !active.archivedAt ? active : createConversation();
   let tokenCache: { key: string; tokens: number } | undefined;
   const getHistory = () => draft ? [] : store.getHistory(session.id);
-  function publishDraft() {
+  function publishDraft(text?: string) {
     if (!draft) return;
-    if (needsModel) throw Error("Enter a model ID in this provider's settings.");
+    if (needsModel && !(text && mediaRequest(text)))
+      throw Error("Enter a model ID in this provider's settings.");
     session = store.publishDraft({
       ...session,
       provider: config.provider.default,
@@ -283,10 +284,12 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
     },
     publishDraft,
     async submitPrompt(text, attachments = [], turnId = randomUUID()) {
-      if (needsModel)
+      if (
+        needsModel && (attachments.length || !directChatMedia(text, [], config, store, session.id))
+      )
         return { ok: false, message: "Enter a model ID in this provider's settings." };
       if (controller) return { ok: false, message: "A turn is already running." };
-      publishDraft();
+      publishDraft(text);
       const sessionId = session.id;
       let toolRuntime: ReturnType<typeof createLocalChatRequests>["toolRuntime"] | undefined;
       store.ownership.claimSession(sessionId);
@@ -378,7 +381,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
           const directTool = attachments.length ? undefined : directChatMedia(
             text,
             media,
-            config.language,
+            config,
             store,
             sessionId,
           );

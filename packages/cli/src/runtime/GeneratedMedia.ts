@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { localizeCoBun, type CoBunLanguage } from "@cobun-oven/config";
+import { localizeCoBun, type CoBunConfig } from "@cobun-oven/config";
 import type { ChatTool, ChatTurn } from "@cobun-oven/chat";
 import type { ToolRuntime } from "@cobun-oven/core";
 import type { SessionStore } from "@cobun-oven/session";
@@ -90,7 +90,7 @@ export function chatMediaTools(
 ): ChatTool[] {
   const config = context.config;
   if (!config || ["strict", "plan"].includes(config.permissions.mode)) return [];
-  const tools = configuredMediaTools();
+  const tools = configuredMediaTools(config);
   if (!tools.length) return [];
   const jobs = pendingJobs(store, context.sessionId);
   return tools.map(tool => {
@@ -174,11 +174,12 @@ const directResult = z.object({ status: z.enum(["saved", "pending"]), path: medi
 export function directChatMedia(
   text: string,
   tools: readonly ChatTool[],
-  language: CoBunLanguage,
+  config: CoBunConfig,
   store: SessionStore,
   sessionId: string,
 ): ChatTurn["directTool"] {
-  let proposal: { name: string; input: { path: string } } | undefined = mediaRequest(text);
+  const { language } = config;
+  let proposal: { name: string; input: { path: string } } | undefined = mediaRequest(text, config);
   if (
     !proposal
     && /^(?:继续查询|繼續查詢|查一下进度|生成好了吗|生成好了嗎|check progress|is it ready)[?？。!！]?$/i

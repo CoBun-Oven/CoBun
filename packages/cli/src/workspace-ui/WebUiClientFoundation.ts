@@ -675,10 +675,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     connectionLabel: byId('connectionLabel'),
     providerSelect: byId('providerSelect'),
     modelSelect: byId('modelSelect'),
-    settingsModelSelect: byId('settingsModelSelect'),
     settingsAgentProfileSelect: byId('settingsAgentProfileSelect'),
-    customModel: byId('customModel'),
-    applyModel: byId('applyModel'),
     permissionSelect: byId('permissionSelect'),
     permissionSegments: byId('permissionSegments'),
     permissionSummary: byId('permissionSummary'),
@@ -784,7 +781,6 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
     settingsProviders: [],
     settingsCatalogLoaded: false,
     settingsCatalogPromise: null,
-    customModelPending: false,
     skills: null,
     skillsPromise: null,
     skillSettingsPending: 0,
@@ -1150,13 +1146,16 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
       '#modelSelectTrigger, #effortSelect, #providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input:not(#settingsSpecimenMotion), #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-startup-view]):not([data-settings-target]):not(#inspectorClose):not(#desktopUpdateAction)',
     ).forEach((control) => { control.disabled = busy; });
     [elements.providerSelect, elements.modelSelect, elements.permissionSelect, byId('effortSelect')].forEach(syncSelectControl);
+    for(const key of ['imageModel','videoModel']) {
+      const select=byId(key);
+      select.disabled = busy || select.options.length < 2;
+    }
     syncSearchSettings(Boolean(state.status && state.status.tools && state.status.tools.webSearch && state.status.tools.webSearch.enabled));
     syncSkillControls(Boolean(
       state.skills
         ? state.skills.enabled
         : state.status && state.status.skills && state.status.skills.enabled
     ));
-    syncCustomModelAction();
     const inReply = document.body.dataset.mode === 'chat' && busy
       && (!label || label === copy.thinking || label === copy.working);
     elements.turnStatus.classList.toggle('is-working', busy && !inReply);
@@ -1164,15 +1163,6 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     if (elements.turnStatus.textContent !== statusLabel) elements.turnStatus.textContent = statusLabel;
     updateSendButtonState();
     renderPromptQueue();
-  }
-
-  function syncCustomModelAction() {
-    const pending = state.customModelPending;
-    elements.customModel.disabled = state.busy || pending;
-    elements.applyModel.disabled = state.busy || pending || !elements.customModel.value.trim();
-    elements.applyModel.setAttribute('aria-busy', pending ? 'true' : 'false');
-    if (pending) elements.applyModel.setAttribute('aria-label', copy.settingsSaving);
-    else elements.applyModel.removeAttribute('aria-label');
   }
 
   function canNavigateWorkspace() {
@@ -1214,8 +1204,10 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.steerButton.hidden = elements.queueButton.hidden || !hasPrompt;
     elements.steerButton.disabled = elements.queueButton.disabled;
     elements.denyApprovalButton.disabled = elements.approveApprovalButton.disabled = !ready || Boolean(state.approvalSubmitting);
-    const connect = !state.busy && needsChatModel();
+    const connect = !state.busy && needsConnectionFor(elements.prompt.value);
     elements.connectModel.hidden = !connect;
+    if (connect) elements.connectModel.textContent = modelPicker.available()
+      ? elements.connectModel.dataset.choose : elements.connectModel.dataset.connect;
     elements.connectModel.disabled = !ready;
     elements.sendButton.hidden = connect;
     elements.sendButton.disabled = state.busy

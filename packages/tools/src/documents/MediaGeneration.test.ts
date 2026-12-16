@@ -43,6 +43,64 @@ describe("Shared media flow", () => {
     vi.unstubAllEnvs();
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
+  it("uses the Vertex project for image generation and excludes intermediate thoughts", async () => {
+    const base =
+      "https://us-central1-aiplatform.googleapis.com/v1/projects/example/locations/us-central1";
+    const model = "gemini-3.1-flash-image";
+    const inlineData = { mimeType: "image/png", data: png };
+    const { ctx, send, requests } = setup(
+      Response.json({
+        candidates: [{
+          content: {
+            parts: [
+              { thought: true, inlineData: { ...inlineData, data: "ignored" } },
+              { inlineData },
+            ],
+          },
+        }],
+      }),
+    );
+    const tool = new ImageGenerationTool(
+      { provider: "vertex", base, model },
+      () => "AIza-test",
+      send,
+    );
+    const file = "lake.png";
+    expect((await tool.execute({ path: file, prompt }, ctx)).ok).toBe(true);
+    expect(readFileSync(join(ctx.cwd, file)).toString("base64")).toBe(png);
+    expect(requests[0].url).toBe(base + "/publishers/google/models/" + model + ":generateContent");
+    expect(new Headers(requests[0].init.headers).get("x-goog-api-key")).toBe("AIza-test");
+  });
+  it("resumes only the signed Veo operation and never repeats a submission", async () => {
+    const base =
+      "https://us-central1-aiplatform.googleapis.com/v1/projects/example/locations/us-central1";
+    const model = "veo-3.1-fast-generate-001";
+    const name = "projects/example/locations/us-central1/publishers/google/models/" + model
+      + "/operations/test-id";
+    const response = {
+      videos: [{ mimeType: "video/mp4", bytesBase64Encoded: video.toString("base64") }],
+    };
+    const { ctx, send, requests } = setup(
+      Response.json({ name }),
+      Response.json({ name: name + "2", done: true, response }),
+      Response.json({ name, done: true, response }),
+    );
+    const tool = new VideoGenerationTool(base, key, send, "vertex", model);
+    expect((await tool.execute({ path, prompt, duration: 5 }, ctx)).ok).toBe(false);
+    const { job } = (await tool.execute({ path, prompt, duration: 4 }, ctx)).data as {
+      job: string;
+    };
+    expect((await tool.execute({ path, job }, ctx)).ok).toBe(false);
+    expect((await tool.execute({ path, job }, ctx)).ok).toBe(true);
+    expect(readFileSync(join(ctx.cwd, path))).toEqual(video);
+    expect(requests.map(req => req.url.split(":").at(-1))).toEqual([
+      "predictLongRunning",
+      "fetchPredictOperation",
+      "fetchPredictOperation",
+    ]);
+    expect(JSON.parse(String(requests[1].init.body))).toEqual({ operationName: name });
+    expect(new Headers(requests[0].init.headers).get("Authorization")).toBe("Bearer test-secret");
+  });
   it("isolates explicit overrides from shared credentials and rejects ambiguous gateways", () => {
     for (const kind of ["IMAGE", "VIDEO"])
       for (const field of ["BASE_URL", "PROVIDER", "API_KEY", "MODEL"])

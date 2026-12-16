@@ -629,7 +629,7 @@ describe("CommandRouter Unit Tests", () => {
     });
   });
 
-  it("starts a Task with the pinned account and restores the original account on resume", async () => {
+  it("starts a Task with the last composer account and restores the original account on resume", async () => {
     const config = ConfigSchema.parse({
       provider: { default: "provider-a" },
       providers: Object.fromEntries(["provider-a", "provider-b"].map(id => [id, {
@@ -649,7 +649,7 @@ describe("CommandRouter Unit Tests", () => {
       setProvider: vi.fn(),
     };
     const store = new ProviderProfileStore();
-    const previous = store.read().newConversationModel;
+    const previous = store.read().recentConversationModel;
     const router = new CommandRouter(
       process.cwd(),
       config,
@@ -666,7 +666,7 @@ describe("CommandRouter Unit Tests", () => {
       false,
     );
     try {
-      store.setConversationModel("newConversationModel", {
+      store.setConversationModel("recentConversationModel", {
         provider: "provider-b",
         model: "shared-model",
       });
@@ -674,9 +674,9 @@ describe("CommandRouter Unit Tests", () => {
       expect(config.provider.default).toBe("provider-b");
       await router.restoreConversationModel(false);
       expect(config.provider.default).toBe("provider-a");
-      expect(store.read().newConversationModel?.provider).toBe("provider-b");
+      expect(store.read().recentConversationModel?.provider).toBe("provider-b");
     } finally {
-      store.setConversationModel("newConversationModel", previous ?? null);
+      store.setConversationModel("recentConversationModel", previous ?? null);
     }
   });
 

@@ -51,8 +51,9 @@ export type ConversationModel = z.infer<typeof ConversationModelSchema>;
 const ProviderProfilesFileSchema = z.object({
   version: z.literal(1).prefault(1),
   activeProvider: ProviderProfileIdSchema.optional(),
-  newConversationModel: ConversationModelSchema.optional().catch(undefined),
   recentConversationModel: ConversationModelSchema.optional().catch(undefined),
+  imageModel: ConversationModelSchema.optional().catch(undefined),
+  videoModel: ConversationModelSchema.optional().catch(undefined),
   profiles: z.array(ProviderProfileSchema).max(100),
 });
 
@@ -127,6 +128,14 @@ export class ProviderProfileStore {
         createdAt: profile.createdAt ?? existing?.createdAt ?? now,
         updatedAt: profile.updatedAt ?? now,
       });
+      if (
+        existing
+        && (existing.config.baseUrl !== validated.config.baseUrl
+          || existing.config.apiKeyEnv !== validated.config.apiKeyEnv)
+      ) {
+        if (snapshot.imageModel?.provider === validated.id) delete snapshot.imageModel;
+        if (snapshot.videoModel?.provider === validated.id) delete snapshot.videoModel;
+      }
       snapshot.profiles = [
         validated,
         ...snapshot.profiles.filter((candidate) => candidate.id !== validated.id),
@@ -144,8 +153,9 @@ export class ProviderProfileStore {
       snapshot.profiles = snapshot.profiles.filter(
         (candidate) => candidate.id !== id,
       );
+      if (snapshot.imageModel?.provider === id) delete snapshot.imageModel;
+      if (snapshot.videoModel?.provider === id) delete snapshot.videoModel;
       if (snapshot.activeProvider === id) delete snapshot.activeProvider;
-      if (snapshot.newConversationModel?.provider === id) delete snapshot.newConversationModel;
       if (snapshot.recentConversationModel?.provider === id)
         delete snapshot.recentConversationModel;
       this.write(snapshot);
@@ -153,9 +163,9 @@ export class ProviderProfileStore {
     });
   }
 
-  /** Keep the user's fixed choice independent of temporary switches in the composer. */
+  /** Store the latest chat choice and each generation preference independently. */
   public setConversationModel(
-    key: "newConversationModel" | "recentConversationModel",
+    key: "recentConversationModel" | "imageModel" | "videoModel",
     choice: ConversationModel | null,
   ): void {
     return this.change(snapshot => {
