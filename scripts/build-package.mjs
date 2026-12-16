@@ -75,6 +75,12 @@ if (cli || manifest.name === "@cobun-oven/shared") {
     copyFileSync(new URL("../packages/shared/src/" + file, import.meta.url), "dist/" + file);
 }
 if (cli) {
+  const pdf = "node_modules/pdfjs-dist/";
+  mkdirSync("dist/pdfjs", { recursive: true });
+  for (const file of ["pdf.min.mjs", "pdf.worker.min.mjs"])
+    copyFileSync(pdf + "legacy/build/" + file, "dist/pdfjs/" + file);
+  for (const name of ["LICENSE", "cmaps", "standard_fonts"])
+    cpSync(pdf + name, "dist/pdfjs/" + name, { recursive: true });
   if (process.platform === "darwin" || process.env.COBUN_MAC_BROWSER_BUNDLE)
     buildCoBunBrowser("dist", process.env.COBUN_MAC_BROWSER_BUNDLE);
   chmodSync("dist/index.js", 0o755);

@@ -34,3 +34,21 @@ const workspaceAssets = new Map<
 export function getWorkspaceAsset(pathname: string) {
   return workspaceAssets.get(pathname);
 }
+
+/** Only serve fixed PDF.js resources. PDF documents never select filesystem paths. */
+export function pdfResource(pathname: string) {
+  const match =
+    /^\/assets\/pdfjs\/(pdf(?:\.worker)?\.min\.mjs|cmaps\/[\w-]+\.bcmap|standard_fonts\/[\w-]+\.(?:ttf|pfb))$/
+      .exec(pathname);
+  if (!match) return;
+  const file = match[1];
+  const script = file.endsWith(".mjs");
+  try {
+    const path = import.meta.url.endsWith(".ts")
+      ? resolveAsset("pdfjs-dist/" + (script ? "legacy/build/" : "") + file)
+      : new URL("./pdfjs/" + file, import.meta.url);
+    return { script, body: readFileSync(path) };
+  } catch {
+    return;
+  }
+}

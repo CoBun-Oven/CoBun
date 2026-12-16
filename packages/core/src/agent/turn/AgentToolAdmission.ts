@@ -96,8 +96,10 @@ export async function authorizeSerialTool(
         registeredTool.risk,
       );
 
-      if (isFileMutationTool(tc.name)) {
-        const candidatePaths = editTargetPaths(tc.name, evalArgsRecord);
+      if (isFileMutationTool(tc.name) || tc.name === "generate_video") {
+        const candidatePaths = tc.name === "generate_video" && filePath
+          ? [filePath]
+          : editTargetPaths(tc.name, evalArgsRecord);
         const reason = editScopeDenial(
           host.cwd,
           candidatePaths,

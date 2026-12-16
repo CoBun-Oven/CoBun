@@ -1,3 +1,4 @@
+import { officeLayout, sheetStyles } from "./WorkbenchOfficeLayout.js";
 import { SaxesParser } from "saxes";
 import { fromBufferPromise } from "yauzl";
 
@@ -5,7 +6,7 @@ import { fromBufferPromise } from "yauzl";
 export async function officePreview(data: Buffer, path: string) {
   const kind = /\.xlsx$/i.test(path) ? "sheet" : /\.pptx$/i.test(path) ? "slide" : "document";
   const parts = kind === "sheet"
-    ? /^xl\/(?:(?:sharedStrings|worksheets\/sheet\d+|workbook)\.xml|_rels\/workbook\.xml\.rels)$/
+    ? /^xl\/(?:(?:styles|sharedStrings|worksheets\/sheet\d+|workbook)\.xml|_rels\/workbook\.xml\.rels)$/
     : kind === "slide"
     ? /^ppt\/(?:(?:slides\/slide\d+|presentation)\.xml|_rels\/presentation\.xml\.rels)$/
     : /\.docx$/i.test(path)
@@ -35,6 +36,12 @@ export async function officePreview(data: Buffer, path: string) {
   } finally {
     zip.close();
   }
+  const styles = sheetStyles(files.get("xl/styles.xml"));
+  files.delete("xl/styles.xml");
+  const size = files.get("ppt/presentation.xml")?.match(
+    /<p:sldSz\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/,
+  );
+  const layouts = [];
   const shared: string[] = [];
   const pages: string[] = [];
   let budget = 512 * 1024;
@@ -48,9 +55,11 @@ export async function officePreview(data: Buffer, path: string) {
   for (const name of names) {
     const strings = name === "xl/sharedStrings.xml";
     const parser = new SaxesParser();
+    const format = officeLayout(kind, styles, size);
     let page = "", value = "", type = "", column = 0, depth = 0, capture = 0;
     const write = (s: string) => {
       if ((budget -= Buffer.byteLength(s)) < 0) throw Error("Text too large");
+      format.text(page.length, page.length + s.length);
       page += s;
     };
     parser.on("doctype", () => {
@@ -80,6 +89,7 @@ export async function officePreview(data: Buffer, path: string) {
         if (key === "tab") write("\t");
         if (key === "br" || key === "line-break") write("\n");
       }
+      format.open(key!, tag.attributes, column);
     });
     parser.on("text", s => {
       if (!capture) return;
@@ -88,6 +98,7 @@ export async function officePreview(data: Buffer, path: string) {
     });
     parser.on("closetag", tag => {
       depth--;
+      format.close(tag.name.split(":").pop()!);
       const key = tag.name.split(":").pop();
       if (kind === "sheet") {
         if (key === "v" || key === "t") capture--;
@@ -104,10 +115,13 @@ export async function officePreview(data: Buffer, path: string) {
       }
     });
     parser.write(files.get(name)!).close();
-    if (!strings) pages.push(page);
+    if (!strings) {
+      pages.push(page);
+      layouts.push(format.finish());
+    }
   }
   if (!pages.length) throw Error("No readable content");
-  return { kind, pages, labels: order ? [...order.values()] : [] };
+  return { kind, pages, layouts, labels: order ? [...order.values()] : [] };
 }
 
 // Resolve only the names already in memory. Relationships never become paths or requests.

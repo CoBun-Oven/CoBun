@@ -280,6 +280,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
     const checkpoints = Array.isArray(review.checkpoints) ? review.checkpoints : [];
     elements.checkpointCount.textContent = String(checkpoints.length);
+    elements.checkpointList.closest('.detail-section').hidden = !checkpoints.length;
     elements.checkpointList.replaceChildren();
     if (!checkpoints.length) {
       const empty = document.createElement('p');
@@ -305,7 +306,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         title.append(seal, titleText);
         title.setAttribute("aria-description", (checkpoint.files || []).join(', '));
         const meta = document.createElement('small');
-        meta.textContent = relativeSessionTime(checkpoint.timestamp) + ' · ' + checkpoint.id.slice(0, 12);
+        meta.textContent = relativeSessionTime(checkpoint.timestamp);
+        meta.title = checkpoint.id;
         content.append(title, meta);
         const rewind = document.createElement('button');
         rewind.type = 'button';
@@ -318,6 +320,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       }
     }
 
+    byId('verificationGroup').hidden = !review.verification?.length;
     renderReviewResults(allChanges.length, review.verification || [], (en, zh, tw) => language === 'en' ? en : chinese(zh, tw), relativeSessionTime, verificationSummary);
   }
 

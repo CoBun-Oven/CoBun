@@ -21,7 +21,7 @@ export interface DeskStatus extends WebUiMissionControlSnapshot {
   session: WebUiMissionControlSnapshot["session"] & { metrics?: { compactions: number } };
   review?: {
     fileChanges?: Array<{ path: string; id: string; diff: string; createdAt: string }>;
-    toolCalls?: { name: string; status: string }[];
+    toolCalls?: { name: string; status: string; video?: string; id?: string }[];
   };
   memory?: { entries: { text: string }[]; count: number };
   context: {
@@ -158,6 +158,9 @@ function createDesk(
   const layouts = new Map<string, Layout>();
   const liveTools = new Map<string, Tool>();
   const outputs = () => chat ? [] : data?.review?.fileChanges || [];
+  const videos = (snapshot?: DeskStatus) =>
+    snapshot?.review?.toolCalls?.flatMap(tool => tool.video ? [tool.video] : []) || [];
+  const outputPaths = () => new Set(chat ? [] : [...videos(data), ...outputs().map(o => o.path)]);
   const blocks = () =>
     Array.from(
       elements.messages.querySelectorAll<HTMLElement>(
@@ -257,6 +260,15 @@ function createDesk(
     try {
       const result = await request({ action: "export", path });
       if (token !== epoch) return;
+      if (result.streamUrl) {
+        const link = node("a");
+        link.href = result.streamUrl;
+        link.download = path.split("/").pop() || "export";
+        document.body.append(link);
+        link.click();
+        link.remove();
+        return;
+      }
       const bytes = result.base64
         ? Uint8Array.from(atob(result.base64), c => c.charCodeAt(0))
         : result.text;
@@ -351,42 +363,78 @@ function createDesk(
       save();
     }
     const id = ++previewId;
-    const goBack = () => {
-      ++previewId;
-      if (artifact) {
-        selectedOutput = "";
-        renderOutputs();
-      } else {
+    const holder = node("div", null, "desk-document");
+    holder.append(hint(t("Loading…", "读取中…", "讀取中…")));
+    const open = browserButton(path);
+    const title = heading(path);
+    title.title = path;
+    const tools = line();
+    if (!artifact)
+      tools.append(button(t("Back", "返回", "返回"), () => {
+        ++previewId;
         delete prefs.file;
         save();
         fileList();
-      }
-    };
-    const tools = line(
-      button(t("Back", "返回", "返回"), goBack, "back"),
-      button(exportLabel(path), () => exportFile(path), "external"),
-    );
-
+      }, "back"));
+    if (open) tools.append(open);
+    tools.append(button(exportLabel(path), () => exportFile(path), "external"));
     if (!artifact) tools.append(contextAction(path));
-    const open = browserButton(path);
-    if (open) tools.insertBefore(open, tools.children[1]);
-    const holder = node("div", null, "desk-document");
-    holder.append(hint(t("Loading…", "读取中…", "讀取中…")));
-    panel.replaceChildren(tools, heading(path), holder);
-    panel.scrollTop = 0;
     if (artifact) {
+      const paths = [...outputPaths()];
       const versions = outputs().filter(o => o.path === path);
-      panel.append(heading(t("Change history", "变更记录", "變更記錄") + " · " + versions.length));
-      for (const change of versions) {
-        const item = node("details");
-        item.append(node("summary", relativeSessionTime(change.createdAt) || change.id));
-        item.ontoggle = () => {
-          if (item.open && item.childElementCount === 1)
-            item.append(createCodeBlock("diff", change.diff, false));
+      const header = line(title, hint((paths.indexOf(path) + 1) + " / " + paths.length));
+      header.classList.add("desk-output-title");
+      panel.replaceChildren(header, holder, tools);
+      if (versions.length) {
+        const history = node("details", null, "desk-versions");
+        history.append(
+          node("summary", t("Changes", "查看改动", "查看變動") + " · " + versions.length),
+        );
+        history.ontoggle = () => {
+          if (!history.open || history.childElementCount > 1) return;
+          for (const change of versions) {
+            history.append(
+              hint(relativeSessionTime(change.createdAt) || change.id),
+              createCodeBlock("diff", change.diff, false),
+            );
+          }
         };
-        panel.append(item);
+        panel.append(history);
       }
-    }
+      if (paths.length > 1) {
+        const strip = node("div", null, "desk-strip");
+        strip.setAttribute("role", "group");
+        strip.setAttribute("aria-label", t("Outputs", "切换成果", "切換成果"));
+        paths.forEach((file, index) => {
+          const pick = button(
+            file.split("/").pop() || file,
+            () => {
+              if (file !== path) preview(file, true);
+              panel.querySelector<HTMLElement>(".desk-strip [aria-pressed=true]")?.focus({
+                preventScroll: true,
+              });
+            },
+            undefined,
+            "desk-thumb",
+          );
+          pick.title = file;
+          pick.prepend(node("b", file.split(".").pop()?.toUpperCase().slice(0, 6)));
+          pick.setAttribute("aria-pressed", String(file === path));
+          pick.onkeydown = e => {
+            const offset = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+            if (!offset) return;
+            e.preventDefault();
+            (strip.children[(index + offset + paths.length) % paths.length] as HTMLElement).click();
+          };
+          strip.append(pick);
+        });
+        panel.append(strip);
+        const selected = strip.querySelector<HTMLElement>("[aria-pressed=true]")!;
+        strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
+      }
+      appendSnippets(panel);
+    } else panel.replaceChildren(tools, title, holder);
+    panel.scrollTop = 0;
     void request({ action: "preview", path }).then(result => {
       if (id !== previewId || !holder.isConnected) return;
       drawDocument(holder, path, result);
@@ -517,23 +565,30 @@ function createDesk(
     meter.max = ctx.maxContextTokens || 1;
     meter.value = ctx.estimatedHistoryTokens || 0;
     meter.setAttribute("aria-label", copy.contextWindow);
-    panel.replaceChildren(
-      line(heading(copy.contextWindow), node("small", byId("contextPercent").textContent)),
-    );
+    const used = Math.min(1, meter.value / meter.max);
+    const dial = node("div", null, "desk-capacity");
+    dial.style.setProperty("--used", String(used * 360) + "deg");
+    const number = node("strong", ctx.maxContextTokens ? Math.round(used * 100) + "%" : "—");
+    dial.append(number, meter);
+    const caption = node("div");
+    caption.append(heading(copy.contextWindow));
     if (ctx.maxContextTokens)
-      panel.append(
-        meter,
-        hint(tokens(ctx.estimatedHistoryTokens) + " / " + tokens(ctx.maxContextTokens) + " tokens"),
+      caption.append(
+        node(
+          "div",
+          tokens(ctx.estimatedHistoryTokens) + " / " + tokens(ctx.maxContextTokens) + " tokens",
+        ),
       );
-    panel.append(
-      hint(
-        (ctx.autoCompact && ctx.compactAtTokens
-          ? t("Auto-compact at ", "自动压缩阈值 ", "自動壓縮門檻 ") + tokens(ctx.compactAtTokens)
-          : t("Automatic compaction off", "自动压缩已关闭", "自動壓縮已關閉"))
-          + " · " + t("Compactions ", "已压缩 ", "已壓縮 ")
-          + tokens(data.session?.metrics?.compactions),
-      ),
-    );
+    caption.append(hint(
+      (ctx.autoCompact && ctx.compactAtTokens
+        ? t("Auto-compact at ", "自动压缩阈值 ", "自動壓縮門檻 ") + tokens(ctx.compactAtTokens)
+        : t("Automatic compaction off", "自动压缩已关闭", "自動壓縮已關閉"))
+        + " · " + t("Compactions ", "已压缩 ", "已壓縮 ")
+        + tokens(data.session?.metrics?.compactions),
+    ));
+    const summary = line(dial, caption);
+    summary.classList.add("desk-capacity-summary");
+    panel.replaceChildren(summary);
     if (!chat) {
       panel.append(
         line(
@@ -591,9 +646,10 @@ function createDesk(
       }
       if (ctx.filesTruncated)
         panel.append(hint(t("Showing the first files only", "仅显示部分文件", "僅顯示部分檔案")));
-      panel.append(
-        heading(t("Project memory", "项目记忆", "專案記憶") + " · " + (data.memory?.count || 0)),
-      );
+      if (data.memory?.count)
+        panel.append(
+          heading(t("Project memory", "项目记忆", "專案記憶") + " · " + (data.memory?.count || 0)),
+        );
       for (const entry of data.memory?.entries || []) panel.append(node("p", entry.text));
       if (data.session?.goal && data.session.goal !== "REPL Interactive Shell Started")
         panel.append(heading(copy.goal), node("p", data.session.goal));
@@ -621,9 +677,12 @@ function createDesk(
   }
   function renderOutputs() {
     const panel = byId("artifactsPanel");
-    panel.replaceChildren(heading(t("Workspace outputs", "工作区产物", "工作區產物")));
-    for (const path of new Set(outputs().map(o => o.path)))
-      panel.append(button(path, () => preview(path, true), "context"));
+    const first = outputPaths().values().next().value;
+    if (first) return preview(first, true);
+    panel.replaceChildren();
+    appendSnippets(panel);
+  }
+  function appendSnippets(panel: HTMLElement) {
     const code = blocks();
     if (code.length) panel.append(heading(t("Code in conversation", "对话代码", "對話程式碼")));
     code.reverse().forEach((block, i) => {
@@ -685,7 +744,7 @@ function createDesk(
       else fileList();
     }
     if (active("artifacts")) {
-      if (selectedOutput) preview(selectedOutput, true);
+      if (selectedOutput && outputPaths().has(selectedOutput)) preview(selectedOutput, true);
       else renderOutputs();
     }
     if (active("context")) {
@@ -750,7 +809,7 @@ function createDesk(
   }
   // Only make exact, current workspace outputs actionable. Never infer paths from arbitrary text.
   function linkOutputs() {
-    const known = new Set(outputs().map(change => change.path).filter(previewable));
+    const known = new Set([...outputPaths()].filter(previewable));
     for (const code of elements.messages.querySelectorAll<HTMLElement>(
       ".message.assistant .rich-text code",
     )) {
@@ -769,7 +828,7 @@ function createDesk(
       code.setAttribute("role", "button");
       code.setAttribute("aria-label", browserLabel + " · " + path);
       code.onclick = () => {
-        if (outputs().some(change => change.path === path)) openDocument(path, code);
+        if (outputPaths().has(path)) openDocument(path, code);
       };
       code.onkeydown = event => {
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -779,7 +838,7 @@ function createDesk(
     }
   }
   function syncOutputs() {
-    const hidden = !outputs().length && !blocks().length;
+    const hidden = !outputPaths().size && !blocks().length;
     byId("artifactsTab").hidden = hidden;
     if (hidden && active("artifacts")) setWorkbench(chat ? "context" : "run", false);
   }
@@ -812,7 +871,7 @@ function createDesk(
     const changed = scope !== key;
     const switched = epoch !== next.workspaceScope;
     const changes = next.review?.fileChanges || [];
-    const version = changes[0]?.id || "";
+    const version = (changes[0]?.id || "") + videos(next).join("/");
     const contextChanged =
       JSON.stringify(data?.context?.files) !== JSON.stringify(next.context?.files);
     if (changed || switched || data?.session?.activeId !== next.session?.activeId) closeDocument();

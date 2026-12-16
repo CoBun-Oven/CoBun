@@ -9,6 +9,7 @@ export const WORKSPACE_ROUTES = {
   settings: { method: "GET", path: "/api/settings", body: "none" },
   skills: { method: "GET", path: "/api/skills", body: "none" },
   trace: { method: "GET", path: "/api/trace", body: "none" },
+  workbenchStream: { method: "GET", path: "/api/workbench/media", body: "none" },
   workbench: { method: "POST", path: "/api/workbench", body: "json" },
   completions: { method: "GET", path: "/api/completions", body: "none" },
   saveDraft: { method: "POST", path: "/api/draft", body: "json" },

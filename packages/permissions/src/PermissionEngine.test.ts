@@ -51,6 +51,16 @@ const fullAccessConfig = (): CoBunConfig => {
 };
 
 describe("PermissionEngine tests", () => {
+  it("asks before paid video submissions and respects network restrictions", () => {
+    const input = { prompt: "lake", path: "lake.mp4" };
+    expect(
+      new PermissionEngine(mockConfig("auto")).evaluate("generate_video", input, "network").action,
+    ).toBe("ask");
+    expect(
+      new PermissionEngine(mockConfig("strict")).evaluate("generate_video", input, "network")
+        .action,
+    ).toBe("deny");
+  });
   it("should allow read tools in all modes", () => {
     const engine = new PermissionEngine(mockConfig("normal"));
     const decision = engine.evaluate("read_file", { path: "src/main.ts" });

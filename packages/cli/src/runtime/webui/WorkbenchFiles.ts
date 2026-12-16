@@ -1,3 +1,4 @@
+import type { WorkbenchStreams } from "./WorkbenchStreams.js";
 import { officePreview } from "./WorkbenchOffice.js";
 import { workbenchMediaType } from "./WorkbenchMedia.js";
 import { VerificationWorkspace } from "@cobun-oven/core";
@@ -78,7 +79,7 @@ async function storeLayout(options: WebUiOptions, value: z.infer<typeof layout>,
 /** Validate the opened descriptor against the canonical location, including all parents. */
 const textLimit = 512 * 1024;
 
-async function readLocal(root: string, path: string, limit: number) {
+async function openLocal(root: string, path: string, limit = Number.MAX_SAFE_INTEGER) {
   const full = join(root, path);
   if (await realpath(full) !== full) throw Error("Unsafe path");
   const before = await lstat(full);
@@ -90,6 +91,15 @@ async function readLocal(root: string, path: string, limit: number) {
       !stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev || stat.nlink !== 1
       || stat.size > limit || await realpath(full) !== full
     ) throw Error("Changed path");
+    return { file, stat };
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+async function readLocal(root: string, path: string, limit: number) {
+  const { file, stat } = await openLocal(root, path, limit);
+  try {
     const data = Buffer.alloc(stat.size);
     let offset = 0;
     while (offset < data.length) {
@@ -186,6 +196,7 @@ export async function workbenchRequest(
   candidates: () => Promise<string[] | undefined>,
   current: () => boolean,
   home = homedir(),
+  streams?: WorkbenchStreams,
 ) {
   const input = WorkbenchRequest.parse(request);
   if (!current()) throw Error("Workspace changed");
@@ -230,6 +241,45 @@ export async function workbenchRequest(
   const path = input.path;
   if (blocked(path) || !files.includes(path) || !(await allowedFiles(root, [path])).length)
     throw Error("Unavailable");
+  if (input.action === "reveal") {
+    if (process.platform !== "darwin") throw Error("Finder unavailable");
+    await (await openLocal(root, path)).file.close();
+    if (!current()) throw Error("Workspace changed");
+    await run("/usr/bin/open", ["-R", join(root, path)], { timeout: 5000, windowsHide: true });
+    return { ok: true };
+  }
+  if (
+    streams && /\.(?:pdf|wav|mp3|m4a|aac|flac|ogg|oga|ogv|opus|web[ma]|mp4|m4v|mov)$/i.test(path)
+  ) {
+    const { file, stat } = await openLocal(root, path);
+    try {
+      const header = Buffer.alloc(Math.min(stat.size, 4096));
+      const { bytesRead } = await file.read(header, 0, header.length, 0);
+      const mime = workbenchMediaType(header.subarray(0, bytesRead), path);
+      if (!current()) throw Error("Workspace changed");
+      if (
+        mime.startsWith("audio/") || mime.startsWith("video/")
+        || (mime === "application/pdf" && /\.pdf$/i.test(path))
+      ) {
+        const streamUrl = streams.grant({
+          stat,
+          mime,
+          current,
+          download: input.action === "export",
+          open: async () => {
+            if (
+              !current() || compileProtectedPaths(options.config.permissions.protectedPaths)(path)
+              || !(await allowedFiles(root, [path])).length
+            ) throw Error("Unavailable");
+            return openLocal(root, path);
+          },
+        });
+        return { mime, streamUrl };
+      }
+    } finally {
+      await file.close();
+    }
+  }
   const data = await readLocal(
     root,
     path,
@@ -239,13 +289,8 @@ export async function workbenchRequest(
       : textLimit,
   );
   if (!current()) throw Error("Workspace changed");
-  if (input.action === "reveal") {
-    if (process.platform !== "darwin") throw Error("Finder unavailable");
-    await run("/usr/bin/open", ["-R", join(root, path)], { timeout: 5000, windowsHide: true });
-    return { ok: true };
-  }
   if (/\.(?:docx|pptx|xlsx|odt|odp|ods)$/i.test(path)) {
-    const { kind, pages, labels } = await officePreview(data, path);
+    const { kind, pages, labels, layouts } = await officePreview(data, path);
     if (!current()) throw Error("Workspace changed");
     const safe = pages.map(maskText);
     const maskedLabels = labels.map(maskText);
@@ -253,18 +298,23 @@ export async function workbenchRequest(
       || maskedLabels.some((text, i) => text !== labels[i]);
     return input.action === "export"
       ? { text: safe.join("\n\n"), redacted }
-      : { kind, pages: safe, labels: maskedLabels, redacted };
+      : {
+        kind,
+        pages: safe,
+        labels: maskedLabels,
+        redacted,
+        layouts: redacted ? undefined : layouts,
+      };
   }
   const mime = workbenchMediaType(data, path);
   if (input.action === "preview" && process.platform === "darwin") {
-    const pdf = mime === "application/pdf";
-    if (pdf || mime === "image/heif" || mime === "image/tiff") {
+    if (mime === "image/heif" || mime === "image/tiff") {
       const base64 = await rasterPreview(
         data,
-        pdf ? "pdf" : mime === "image/tiff" ? "tiff" : "heic",
+        mime === "image/tiff" ? "tiff" : "heic",
       );
       if (!current()) throw Error("Workspace changed");
-      return { mime: "image/png", base64, firstPage: pdf };
+      return { mime: "image/png", base64 };
     }
   }
   if (mime === "application/pdf" && input.action === "preview") return { mime, unavailable: true };

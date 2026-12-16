@@ -1,3 +1,4 @@
+import { byteRange } from "./WorkbenchStreams.js";
 import { crc32, deflateRawSync } from "node:zlib";
 import { rejects } from "node:assert/strict";
 import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -31,6 +32,13 @@ describe("Desktop workbench", () => {
   afterEach(() => rmSync(home, { recursive: true, force: true }));
   const execute = (request: Parameters<typeof workbenchRequest>[1], files: string[] = []) =>
     workbenchRequest(options, request, async () => files, () => true, home);
+  it("bounds range requests including seeks to the tail", () => {
+    expect(byteRange("bytes=10-", 12)).toEqual({ start: 10, end: 11 });
+    expect(byteRange("bytes=-2", 12)).toEqual({ start: 10, end: 11 });
+    expect(byteRange("bytes=0-999", 12)).toEqual({ start: 0, end: 11 });
+    for (const r of ["bytes=-0", "bytes=12-", "bytes=2-1", "bytes=0-5,8-9", "bytes=-"])
+      expect(byteRange(r, 12)).toBeUndefined();
+  });
   it("remembers only bounded project-specific display preferences and ignores corrupt state", async () => {
     const layout = { open: true, tab: "files" as const, width: 31, file: "src/test.ts" };
     await execute({ action: "layout", layout });
@@ -149,6 +157,19 @@ describe("Desktop workbench", () => {
       "word/settings.xml": "<w:t>skip</w:t>",
     });
     expect(word.redacted).toBe(true);
+    expect(word.layouts).toBeUndefined();
+    const styled = await preview("title.docx", {
+      "word/document.xml":
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:b/><w:t>Title</w:t></w:r></w:p>',
+    });
+    expect(styled.layouts?.[0]?.shapes[0].blocks[0].heading).toBe(1);
+    expect(styled.layouts?.[0]?.shapes[0].blocks[0].runs[0].bold).toBe(true);
+    const formatted = await preview("styled.xlsx", {
+      "xl/styles.xml":
+        '<styleSheet><fonts><font><b/></font></fonts><cellXfs><xf fontId="0"/></cellXfs></styleSheet>',
+      "xl/worksheets/sheet1.xml": '<row><c r="A1" s="0"><v>12</v></c></row>',
+    });
+    expect(formatted.layouts?.[0]?.cells?.[0]).toEqual([0, 0, { bold: true }]);
     expect(JSON.stringify(word)).not.toContain("hidden-");
     expect(JSON.stringify(word)).not.toContain("skip");
     const book = await preview("table.xlsx", {

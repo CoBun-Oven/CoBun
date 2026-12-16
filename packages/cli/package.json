@@ -60,6 +60,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "pdfjs-dist": "6.5.438",
     "@types/yauzl": "^3.4.0",
     "@cobun-oven/chat": "workspace:*",
     "@cobun-oven/shared": "workspace:*",

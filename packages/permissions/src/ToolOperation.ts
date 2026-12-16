@@ -37,7 +37,8 @@ export function classifyOperation(name: string, args: unknown, declared?: ToolRi
   const input = isRecord(args) ? args : {};
   const shell = name === "bash" || name === "run_tests";
   const command = shell ? firstString(input.command) : undefined;
-  const file = readTools.has(name) || writeTools.has(name);
+  const video = name === "generate_video";
+  const file = video || readTools.has(name) || writeTools.has(name);
   const target = file && toolTargetPath(input);
   const targets = name === "apply_patch"
     ? extractPatchTargetPaths(firstString(input.patch) ?? "")
@@ -45,11 +46,11 @@ export function classifyOperation(name: string, args: unknown, declared?: ToolRi
     ? [target]
     : [];
   const read = readTools.has(name) || declared === "read";
-  const write = writeTools.has(name) || declared === "write";
+  const write = video || writeTools.has(name) || declared === "write";
   const execute = shell || name === "git_commit" || declared === "execute";
   const dangerous = name === "git_restore" || declared === "dangerous"
     || (command !== undefined && RiskClassifier.isDangerousCommand(command));
-  const network = name === "web_search" || name === "web_fetch" || declared === "network"
+  const network = video || name === "web_search" || name === "web_fetch" || declared === "network"
     || (command !== undefined && RiskClassifier.isNetworkCommand(command));
   const risk: ToolRisk = dangerous ? "dangerous" : network ? "network" : execute
     ? "execute"

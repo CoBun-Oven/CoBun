@@ -59,7 +59,11 @@ test(
               createdAt: new Date().toISOString(),
             }],
             checkpoints: [],
-            verification: [],
+            verification: [{
+              timestamp: new Date().toISOString(),
+              success: true,
+              detail: "pnpm test",
+            }],
           }),
         },
         submitPrompt: async prompt => {
@@ -89,6 +93,8 @@ test(
       await expect.poll(() => prompts).toEqual(["/add ./src/index.ts"]);
       await page.locator("#contextTab").click();
       await expect(page.locator("#contextPanel")).toContainText("8,000");
+      await expect(page.locator(".desk-capacity strong")).toHaveText("25%");
+      await page.locator("#workbench").screenshot({ path: info.outputPath("capacity.png") });
       await page.getByRole("button", { name: "固定并优先加载" }).click();
       await expect(page.getByRole("button", { name: "取消固定" })).toBeVisible();
       expect(pinned).toBe(true);
@@ -355,6 +361,7 @@ test(
       await page.locator("#tasksButton").click();
       await page.locator("#changesTab").click();
       await expect(page.locator("#changeFilter")).toBeHidden();
+      await expect(page.locator("#verificationGroup")).toBeHidden();
       await page.locator("#changesList .desk-open-document").click();
       const sheet = page.locator("#browserPreviewPanel .desk-browser-document");
       await expect.poll(() =>
@@ -422,9 +429,26 @@ test("renders local data, sheets, media and source in the same browser", async (
         "base64",
       ),
     );
-    const wave = Buffer.alloc(8044, 128);
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << >> >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Resources << >> >>",
+    ];
+    let pdf = "%PDF-1.4\n";
+    let xref = "xref\n0 5\n0000000000 65535 f \n";
+    objects.forEach((o, i) => {
+      xref += String(pdf.length).padStart(10, "0") + " 00000 n \n";
+      pdf += (i + 1) + " 0 obj\n" + o + "\nendobj\n";
+    });
+    writeFileSync(
+      join(cwd, "report.pdf"),
+      pdf + xref + "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" + pdf.length + "\n%%EOF",
+    );
+    const samples = 9000000;
+    const wave = Buffer.alloc(samples + 44, 128);
     wave.write("RIFF");
-    wave.writeUInt32LE(8036, 4);
+    wave.writeUInt32LE(samples + 36, 4);
     wave.write("WAVEfmt ", 8);
     wave.writeUInt32LE(16, 16);
     wave.writeUInt16LE(1, 20);
@@ -434,7 +458,7 @@ test("renders local data, sheets, media and source in the same browser", async (
     wave.writeUInt16LE(1, 32);
     wave.writeUInt16LE(8, 34);
     wave.write("data", 36);
-    wave.writeUInt32LE(8000, 40);
+    wave.writeUInt32LE(samples, 40);
     writeFileSync(join(cwd, "demo.wav"), wave);
     const paths = [
       "行程.csv",
@@ -444,6 +468,7 @@ test("renders local data, sheets, media and source in the same browser", async (
       "map.json",
       "code.ts",
       "demo.wav",
+      "report.pdf",
     ];
     const { url } = await startCoBunWebUi({
       cwd,
@@ -508,7 +533,24 @@ test("renders local data, sheets, media and source in the same browser", async (
     await expect(sheet.locator(".code-block")).toContainText("const count = 42;");
     await open("demo.wav");
     await expect(sheet.locator("audio[controls]")).toBeVisible();
-    await expect.poll(() => sheet.locator("audio").evaluate(el => el.duration)).toBe(1);
+    await expect.poll(() => sheet.locator("audio").evaluate(el => el.duration)).toBe(
+      samples / 8000,
+    );
+    const src = await sheet.locator("audio").evaluate(el=>el.src);
+    expect(src).toContain("/api/workbench/media");
+    const range = await page.request.get(src!, { headers: { Range: "bytes=-16" } });
+    expect(range.status()).toBe(206);
+    expect((await range.body()).length).toBe(16);
+    writeFileSync(join(cwd, "demo.wav"), "changed");
+    expect((await page.request.get(src!)).status()).toBe(404);
+    await open("report.pdf");
+    const canvas = sheet.locator("canvas");
+    await expect(canvas).toHaveAttribute("aria-label", /1 \/ 2/);
+    await sheet.getByRole("button", { name: "下一页" }).click();
+    await expect(canvas).toHaveAttribute("aria-label", /2 \/ 2/);
+    await expect(sheet.getByRole("button", { name: "下一页" })).toBeDisabled();
+    await sheet.getByRole("button", { name: "上一页" }).click();
+    await expect(canvas).toHaveAttribute("aria-label", /1 \/ 2/);
     await page.setViewportSize({ width: 390, height: 780 });
     await page.emulateMedia({ colorScheme: "dark" });
     await open("行程.csv");

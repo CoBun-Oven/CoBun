@@ -1,3 +1,4 @@
+import type { OfficeLayout, OfficeStyle } from "../../workspace-protocol/OfficeLayout.js";
 import type { DeskControls } from "../WorkbenchDesk.js";
 import type { workspaceData } from "./WorkspaceData.js";
 
@@ -5,10 +6,11 @@ export type FilePreview = {
   mime?: string;
   text?: string;
   base64?: string;
-  firstPage?: boolean;
+  streamUrl?: string;
   unavailable?: boolean;
   pages?: string[];
   labels?: string[];
+  layouts?: (OfficeLayout | null)[];
   kind?: "sheet" | "slide" | "document";
   redacted?: boolean;
 };
@@ -83,6 +85,155 @@ export function createWorkspacePreview(
   }
   const previewLabel = t("Preview", "预览", "預覽");
   const sourceLabel = t("Source", "源码", "原始碼");
+  async function showPdf(holder: HTMLElement, url: string, path: string) {
+    const base = "/assets/pdfjs/";
+    const loading = hint(t("Opening PDF…", "正在打开 PDF…", "正在開啟 PDF…"));
+    holder.append(loading);
+    const moduleUrl = base + "pdf.min.mjs";
+    const pdf: typeof import("pdfjs-dist") = await import(moduleUrl);
+    if (!loading.isConnected) return;
+    pdf.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
+    const task = pdf.getDocument({
+      url,
+      disableStream: true,
+      disableAutoFetch: true,
+      rangeChunkSize: 262144,
+      useWasm: false,
+      disableWorkerRendering: true,
+      useSystemFonts: true,
+      cMapUrl: new URL(base + "cmaps/", location.href).href,
+      standardFontDataUrl: new URL(base + "standard_fonts/", location.href).href,
+      maxImageSize: 32000000,
+    });
+    const stage = node("div", null, "desk-pdf");
+    const position = node("input");
+    position.type = "number";
+    position.min = "1";
+    position.setAttribute("aria-label", t("Page", "页码", "頁碼"));
+    let page = 1;
+    const prev = button(t("Previous", "上一页", "上一頁"), () => void show(page - 1));
+    const next = button(t("Next", "下一页", "下一頁"), () => void show(page + 1));
+    const total = hint("");
+    const bar = line(prev, position, total, next);
+    bar.classList.add("desk-pager");
+    holder.append(stage);
+    const observer = new MutationObserver(() => {
+      if (stage.isConnected) return;
+      observer.disconnect();
+      void task.destroy().catch(() => {});
+    });
+    observer.observe(document.body, { subtree: true, childList: true });
+    const file = await task.promise;
+    if (!stage.isConnected) return;
+    total.textContent = "/ " + file.numPages;
+    position.max = String(file.numPages);
+    position.onchange = () => void show(position.valueAsNumber);
+    position.onkeydown = e => {
+      if (e.key === "Enter") position.blur();
+    };
+    loading.replaceWith(bar);
+    async function show(n: number) {
+      if (position.disabled) return;
+      if (!Number.isInteger(n) || n < 1 || n > file.numPages) {
+        position.value = String(page);
+        return;
+      }
+      prev.disabled = next.disabled = position.disabled = true;
+      position.value = String(n);
+      try {
+        const item = await file.getPage(n);
+        try {
+          const { width, height } = item.getViewport({ scale: 1 });
+          const viewport = item.getViewport({ scale: Math.min(1600 / width, 4096 / height) });
+          const canvas = node("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          canvas.setAttribute("aria-label", path + " · " + n + " / " + file.numPages);
+          await item.render({ canvas, viewport }).promise;
+          stage.replaceChildren(canvas);
+          stage.scrollTop = 0;
+          page = n;
+        } finally {
+          item.cleanup();
+        }
+      } catch {
+        stage.replaceChildren(hint(t("Cannot render this page", "此页无法显示", "此頁無法顯示")));
+        page = n;
+        position.value = String(n);
+      } finally {
+        position.disabled = false;
+        prev.disabled = page === 1;
+        next.disabled = page === file.numPages;
+      }
+    }
+    await show(1);
+  }
+  function applyStyle(el: HTMLElement, style: OfficeStyle, slide = false) {
+    if (style.bold) el.style.fontWeight = "700";
+    if (style.italic) el.style.fontStyle = "italic";
+    if (style.underline) el.style.textDecoration = "underline";
+    if (style.color) el.style.color = style.color;
+    if (style.fill) el.style.backgroundColor = style.fill;
+    if (style.align) el.style.textAlign = style.align;
+    if (style.size && style.size > 0)
+      el.style.fontSize = slide
+        ? Math.min(style.size / 7.2, 16) + "cqw"
+        : Math.min(64, style.size) + "pt";
+  }
+  function typeset(body: HTMLElement, page: string, layout: OfficeLayout, slide: boolean) {
+    const article = node("article", null, slide ? "desk-slide" : "desk-paper");
+    const w = layout.width || 1, h = layout.height || 1;
+    if (slide) article.style.aspectRatio = String(Math.max(.5, Math.min(3, w / h)));
+    for (const shape of layout.shapes) {
+      const box = node("div");
+      if (slide) {
+        box.className = "desk-shape " + (shape.placeholder || "");
+        if (shape.fill) box.style.backgroundColor = shape.fill;
+        if (shape.x !== undefined && shape.y !== undefined && shape.w && shape.h) {
+          box.style.position = "absolute";
+          box.style.left = shape.x / w * 100 + "%";
+          box.style.top = shape.y / h * 100 + "%";
+          box.style.width = shape.w / w * 100 + "%";
+          box.style.height = shape.h / h * 100 + "%";
+        }
+      }
+      let table: HTMLTableElement | undefined,
+        row: HTMLTableRowElement | undefined,
+        cell: HTMLTableCellElement | undefined;
+      let previous: typeof shape.blocks[number] | undefined;
+      for (const block of shape.blocks) {
+        let parent: HTMLElement = box;
+        if (block.table) {
+          if (!table || previous?.table !== block.table) {
+            table = node("table");
+            box.append(table);
+            row = undefined;
+          }
+          if (!row || block.row !== previous?.row) {
+            row = table.insertRow();
+            cell = undefined;
+          }
+          if (!cell || block.cell !== previous?.cell) cell = row.insertCell();
+          parent = cell;
+        }
+        const p = node("p", block.bullet ? "•  " : null);
+        previous = block;
+        if (block.heading) {
+          p.style.fontSize = Math.max(1, 2.1 - block.heading * .25) + "em";
+          p.style.fontWeight = "650";
+        }
+        applyStyle(p, block, slide);
+        for (const run of block.runs) {
+          const span = node("span", page.slice(run.start, run.end));
+          applyStyle(span, run, slide);
+          p.append(span);
+        }
+        parent.append(p);
+      }
+      article.append(box);
+    }
+    body.append(article);
+  }
   function drawDocument(
     holder: HTMLElement,
     path: string,
@@ -101,7 +252,13 @@ export function createWorkspacePreview(
       holder.append(unavailable());
       return;
     }
-    if (result.base64 && result.mime) {
+    if (result.streamUrl && result.mime === "application/pdf") {
+      void showPdf(holder, result.streamUrl, path).catch(() =>
+        holder.replaceChildren(unavailable())
+      );
+      return;
+    }
+    if ((result.streamUrl || result.base64) && result.mime) {
       const mime = result.mime;
       const media = mime.startsWith("audio/")
         ? node("audio")
@@ -116,10 +273,8 @@ export function createWorkspacePreview(
         if (media instanceof HTMLVideoElement) media.playsInline = true;
       }
       media.onerror = () => media.replaceWith(unavailable());
-      media.src = "data:" + mime + ";base64," + result.base64;
+      media.src = result.streamUrl || "data:" + mime + ";base64," + result.base64;
       holder.append(media);
-      if (result.firstPage)
-        holder.append(hint(t("PDF · First page", "PDF · 首页预览", "PDF · 首頁預覽")));
       return;
     }
     if (result.redacted)
@@ -132,14 +287,29 @@ export function createWorkspacePreview(
         hint(
           sheet
             ? (pages.length === 1 && result.labels?.[0] || label)
-            : t("Text preview", "文本预览", "文字預覽"),
+            : t("Preview", "预览", "預覽"),
         ),
       );
       const body = node("div", null, "desk-office");
       function show(index: number) {
         body.replaceChildren();
-        if (sheet) drawDocument(body, "table.tsv", { text: pages[index] });
-        else
+        body.scrollTop = 0;
+        const layout = result.layouts?.[index];
+        if (sheet) {
+          drawDocument(body, "table.tsv", { text: pages[index] });
+          const table = body.querySelector("table");
+          if (!table) return;
+          for (const [r, c, style] of layout?.cells || []) {
+            const cell = table.rows[r]?.cells[c];
+            if (cell) applyStyle(cell, style);
+          }
+          layout?.columns?.forEach((width, i) => {
+            const cell = table.rows[0]?.cells[i];
+            if (cell && width) cell.style.minWidth = width + "ch";
+          });
+        } else if (layout?.shapes.some(shape => shape.blocks.some(block => block.runs.length))) {
+          typeset(body, pages[index], layout, result.kind === "slide");
+        } else
           body.append(
             node(
               "article",

@@ -778,6 +778,25 @@ export function summarizeWebUiInputQueue(
 }
 
 /** Bound and redact persisted diffs before they cross the browser boundary. */
+function savedVideo(tool: Record<string, unknown>) {
+  if (
+    tool.toolName !== "generate_video" || tool.status !== "success"
+    || typeof tool.outputJson !== "string" || tool.outputJson.length > 4096
+  ) return;
+  try {
+    const result: unknown = JSON.parse(tool.outputJson);
+    if (
+      !isRecord(result) || result.ok !== true || !isRecord(result.data)
+      || result.data.status !== "saved"
+    ) return;
+    const path = result.data.path;
+    if (typeof path === "string" && /^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.mp4$/u.test(path))
+      return path;
+  } catch {
+    return;
+  }
+}
+
 export function summarizeWebUiReview(value: unknown) {
   const record = isRecord(value) ? value : {};
   const rawChanges = Array.isArray(record.fileChanges)
@@ -861,9 +880,11 @@ export function summarizeWebUiReview(value: unknown) {
         typeof tool.endedAt === "string" ? tool.endedAt : "",
         100,
       );
+      const video = savedVideo(tool);
       const startMs = Date.parse(startedAt);
       const endMs = Date.parse(endedAt);
       return {
+        ...(video ? { video } : {}),
         id: safeLabel(typeof tool.id === "string" ? tool.id : "", 200),
         name: safeLabel(
           typeof tool.toolName === "string" ? tool.toolName : "tool",

@@ -1,6 +1,6 @@
 import { PROVIDER_FORM_PRESETS } from "../providers/ProviderTemplates.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { getWorkspaceAsset, renderWebUiPage } from "../../workspace-ui/index.js";
+import { pdfResource, getWorkspaceAsset, renderWebUiPage } from "../../workspace-ui/index.js";
 import { chatDirectory } from "../ChatWorkspace.js";
 import { readCliVersion } from "../CliVersion.js";
 import { isFreshUiLayoutHandoff, readUiLayoutState } from "../UiLayoutState.js";
@@ -60,6 +60,17 @@ export function serveWorkspaceShell(
       }),
       host,
     );
+    return true;
+  }
+  const pdf = pdfResource(url.pathname);
+  if (pdf) {
+    res.writeHead(200, {
+      "Content-Type": pdf.script ? "text/javascript" : "application/octet-stream",
+      "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Cache-Control": "no-cache",
+    });
+    res.end(pdf.body);
     return true;
   }
   const asset = getWorkspaceAsset(url.pathname);

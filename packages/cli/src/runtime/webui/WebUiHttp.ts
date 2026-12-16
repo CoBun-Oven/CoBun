@@ -80,7 +80,7 @@ export function sendHtml(
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
     "Content-Security-Policy":
-      `default-src 'none'; frame-src ${frames}; style-src 'self'${style}; script-src 'self'; connect-src 'self'; img-src 'self' data:; media-src data:; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+      `default-src 'none'; frame-src ${frames}; style-src 'self'${style}; script-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' data:; worker-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",

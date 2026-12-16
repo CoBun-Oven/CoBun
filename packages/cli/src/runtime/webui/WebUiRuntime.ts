@@ -1,3 +1,4 @@
+import { WorkbenchStreams } from "./WorkbenchStreams.js";
 import { WorkbenchRequest, workbenchRequest } from "./WorkbenchFiles.js";
 import { retryLocalStateWrite } from "@cobun-oven/shared";
 import { currentWindowsInstallation } from "../WindowsInstallation.js";
@@ -88,6 +89,7 @@ type RuntimeState = "idle" | "starting" | "running" | "stopping" | "stopped";
  * authentication, and event-stream state belongs to this instance.
  */
 export class CoBunWebUiRuntime {
+  private readonly streams = new WorkbenchStreams();
   private options: WebUiOptions;
   private readonly events: WebUiEventStream;
   private windowsUpdate?: WindowsUpdate;
@@ -496,6 +498,7 @@ export class CoBunWebUiRuntime {
     }
     if (!route) return sendJson(res, 404, { error: "Not found" });
     if (WORKSPACE_ROUTES[route].body === "json" && !acceptWebJsonContentType(req, res)) return;
+    if (route === "workbenchStream") return this.streams.serve(req, res, url);
     if (route === "workbench") {
       const scope = req.headers["x-cobun-workspace-scope"];
       const current = () =>
@@ -514,6 +517,8 @@ export class CoBunWebUiRuntime {
           request.data,
           async () => (await this.getCompletionCandidates(options))?.files,
           current,
+          undefined,
+          this.streams,
         );
         if (!current()) return sendJson(res, 409, { error: "Workspace changed." });
         return sendJson(res, 200, result);

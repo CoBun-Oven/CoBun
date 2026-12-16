@@ -15,6 +15,7 @@ import { InspectProjectTool } from "./project/inspectProject.js";
 import { SearchSymbolsTool } from "./project/searchSymbols.js";
 import { UpdatePlanTool } from "./session/updatePlan.js";
 import { DocumentInspectorTool } from "./documents/DocumentInspector.js";
+import { configuredVideoTool } from "./documents/VideoGeneration.js";
 import { AudioTranscriptionTool } from "./documents/AudioTranscription.js";
 import { ScreenshotCaptureTool } from "./screen/ScreenshotCapture.js";
 import { AudioCaptureTool } from "./screen/AudioCapture.js";
@@ -47,7 +48,9 @@ export function registerInstalledExtensionTools(
 
 /** Register the built-in tools into an explicitly chosen registry. */
 export function registerDefaultTools(registry: ToolRegistry): ToolRegistry {
+  const video = configuredVideoTool();
   registry.registerAll([
+    ...(video ? [video] : []),
     new ReadFileTool(),
     new WriteFileTool(),
     new EditFileTool(),

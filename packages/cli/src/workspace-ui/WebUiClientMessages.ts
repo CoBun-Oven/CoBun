@@ -507,6 +507,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
 
   function displayToolName(name) {
     const normalized = String(name || copy.tool).trim();
+    if (normalized === 'generate_video') return stageCopy('Generate video','生成视频','生成影片');
     if (normalized === 'write_file') return stageCopy('Write file','写入文件','寫入檔案');
     if (normalized === 'read_file') return stageCopy('Read file','读取文件','讀取檔案');
     if (normalized === 'edit_file') return stageCopy('Edit file','编辑文件','編輯檔案');
