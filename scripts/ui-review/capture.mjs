@@ -30,9 +30,9 @@ async function driver() {
   const linux = process.platform === "linux";
   const child = spawn(
     linux
-      ? "/usr/bin/python3"
+      ? "/usr/bin/cobun-desktop"
       : resolve(process.platform === "win32" ? "output/review.exe" : "output/review"),
-    linux ? ["scripts/ui-review/linux.py"] : [],
+    [],
     { stdio: ["pipe", "pipe", "inherit"] },
   );
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();

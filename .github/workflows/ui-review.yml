@@ -43,14 +43,22 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-gi gir1.2-webkit-6.0 xvfb dbus-x11 xauth fonts-noto-cjk
+          sudo apt-get install -y apparmor python3-gi gir1.2-webkit-6.0 xvfb dbus-x11 xauth fonts-noto-cjk
+          # Mirror the installed GTK host's per-executable WebKit sandbox profile.
+          cc native/linux/launcher.c -o "$RUNNER_TEMP/cobun-desktop"
+          sudo install "$RUNNER_TEMP/cobun-desktop" /usr/bin/cobun-desktop
+          sudo install -Dm644 scripts/ui-review/linux.py /usr/lib/cobun-desktop/desktop.py
+          sudo install -m644 native/linux/apparmor /etc/apparmor.d/cobun-desktop
+          sudo sh native/linux/postinst configure
           xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 node --import ./scripts/testing/register.mjs scripts/ui-review/capture.mjs
       - name: Capture WebView2
         if: runner.os == 'Windows'
         run: |
           dotnet restore native/windows/desktop --locked-mode
           dotnet build native/windows/desktop --no-restore -c Release --output output
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /platform:x64 /out:output/review.exe /r:output/Microsoft.Web.WebView2.Core.dll /r:output/Microsoft.Web.WebView2.WinForms.dll scripts/ui-review/Windows.cs
+          Push-Location output
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /platform:x64 /out:review.exe /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll ..\scripts\ui-review\Windows.cs
+          Pop-Location
           if ($LASTEXITCODE -ne 0) { exit 1 }
           node --import ./scripts/testing/register.mjs scripts/ui-review/capture.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
