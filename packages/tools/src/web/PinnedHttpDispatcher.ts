@@ -1,6 +1,6 @@
 import type { LookupFunction } from "net";
 import { isIP } from "net";
-import { Agent, type Dispatcher } from "undici";
+import { Agent, Dispatcher1Wrapper, type Dispatcher } from "undici";
 
 export interface PinnedDispatcherLease {
   dispatcher: Dispatcher;
@@ -28,7 +28,11 @@ export const createPinnedDispatcher: PinnedDispatcherFactory = (
     },
   });
   return {
-    dispatcher: agent,
+    // Node 24 fetch still passes v1 handlers to explicit dispatchers. Keep the
+    // pinned agent and adapt its callbacks before sending even a single request.
+    dispatcher: Number.parseInt(process.versions.undici ?? "0", 10) < 8
+      ? new Dispatcher1Wrapper(agent)
+      : agent,
     close: () => agent.close(),
   };
 };

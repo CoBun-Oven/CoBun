@@ -5,7 +5,11 @@ import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import type { Dispatcher } from "undici";
 import { assertPublicHttpUrl, WebFetchTool } from "./fetch.js";
 import { resolveSystemAddresses } from "./publicHttpUrl.js";
-import { createPinnedLookup, type PinnedDispatcherLease } from "./PinnedHttpDispatcher.js";
+import {
+  createPinnedDispatcher,
+  createPinnedLookup,
+  type PinnedDispatcherLease,
+} from "./PinnedHttpDispatcher.js";
 
 const publicResolver = vi.fn(async () => ["93.184.216.34"]);
 const verifiedPublicResolver = vi.fn(async () => ["151.101.2.137"]);
@@ -50,6 +54,15 @@ describe("WebFetchTool", () => {
         client.end();
       });
       expect(body).toBe("connected");
+
+      const lease = createPinnedDispatcher(options.host, ["127.0.0.1"]);
+      try {
+        const init = { dispatcher: lease.dispatcher, redirect: "error" as const };
+        const response = await fetch(`http://${options.host}:${address.port}/`, init);
+        expect(await response.text()).toBe("connected");
+      } finally {
+        await lease.close();
+      }
 
       const socket = connect(options);
       await new Promise<void>((resolve, reject) => {
