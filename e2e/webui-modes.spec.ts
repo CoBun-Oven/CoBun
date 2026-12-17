@@ -432,14 +432,13 @@ test("opens a private Task workspace without showing the folder or switching to 
     await expect(page.locator("#workbench")).toBeHidden();
     await page.locator("#tasksButton").click();
     await expect(page.locator("#runPanel")).toBeVisible();
-    for (const [tab, panel] of [
-      ["changesTab", "changesPanel"],
-      ["verificationTab", "verificationPanel"],
-      ["browserTab", "browserPreviewPanel"],
-    ]) {
-      await page.locator("#" + tab).click();
-      await expect(page.locator("#" + panel)).toBeVisible();
-    }
+    await page.locator("#changesTab").click();
+    await expect(page.locator("#changesPanel")).toBeVisible();
+    // A new private task has no verification history to expand.
+    await expect(page.locator("#verificationCount")).toHaveText("0");
+    await expect(page.locator("#verificationGroup")).toBeHidden();
+    await page.locator("#browserTab").click();
+    await expect(page.locator("#browserPreviewPanel")).toBeVisible();
     await page.locator("#browserPreviewHide").click();
     await expect(page.locator("#tasksButton")).toBeVisible();
     await page.locator("#prompt").fill("/diff");

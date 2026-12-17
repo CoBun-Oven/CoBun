@@ -1,5 +1,8 @@
+import type { bindWorkspaceDivider } from "./WebUiDivider.js";
+
 /** Dependencies injected into the client desktop polish controller. */
 export interface DesktopPolishDeps {
+  bindWorkspaceDivider: typeof bindWorkspaceDivider;
   readWidth: () => string;
   saveWidth: (value: string) => void;
   openProjectDialog: () => void;
@@ -42,7 +45,8 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   const resizer = document.getElementById("sidebarResizer");
 
   const applySidebarWidth = (width: number, persist: boolean) => {
-    currentWidth = clampWidth(width);
+    const limit = Number(resizer?.getAttribute("aria-valuemax")) || MAX_SIDEBAR_WIDTH;
+    currentWidth = clampWidth(Math.min(limit, width));
     if (appShell) appShell.style.setProperty("--sidebar-width", `${currentWidth}px`);
     if (resizer) resizer.setAttribute("aria-valuenow", String(currentWidth));
     if (persist) {
@@ -56,40 +60,13 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     if (Number.isFinite(saved) && saved > 0) {
       applySidebarWidth(saved, false);
     }
-    let dragging = false;
-    resizer.addEventListener("pointerdown", (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      dragging = true;
-      resizer.setPointerCapture?.(event.pointerId);
-      resizer.classList.add("is-dragging");
-      appShell.classList.add("is-sidebar-resizing");
-    });
-    resizer.addEventListener("pointermove", (event: PointerEvent) => {
-      if (!dragging) return;
-      const rect = appShell.getBoundingClientRect();
-      applySidebarWidth(event.clientX - rect.left, false);
-    });
-    const finishResize = (event: PointerEvent) => {
-      if (!dragging) return;
-      dragging = false;
-      if (resizer.hasPointerCapture?.(event.pointerId)) {
-        resizer.releasePointerCapture(event.pointerId);
-      }
-      resizer.classList.remove("is-dragging");
-      appShell.classList.remove("is-sidebar-resizing");
-      deps.saveWidth(String(currentWidth));
-      if (typeof Event === "function") window.dispatchEvent?.(new Event("resize"));
-    };
-    resizer.addEventListener("pointerup", finishResize);
-    resizer.addEventListener("pointercancel", finishResize);
-    resizer.addEventListener("lostpointercapture", () => {
-      if (!dragging) return;
-      dragging = false;
-      resizer.classList.remove("is-dragging");
-      appShell.classList.remove("is-sidebar-resizing");
-      deps.saveWidth(String(currentWidth));
-    });
+    deps.bindWorkspaceDivider(
+      resizer,
+      appShell,
+      "is-sidebar-resizing",
+      x => applySidebarWidth(x - appShell.getBoundingClientRect().left, false),
+      () => applySidebarWidth(currentWidth, true),
+    );
     resizer.addEventListener("dblclick", () => {
       applySidebarWidth(DEFAULT_SIDEBAR_WIDTH, true);
     });
@@ -407,6 +384,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   }
 
   const dragBridge = handlers?.cobunDesktopWindowDrag;
+  const tabScrollers = ".browser-tab-list, .desk-shell-tabs";
   let dragRaf = 0;
   let lastDragSignature = "";
   const syncWindowDragRegions = () => {
@@ -425,10 +403,15 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     const blocked = Boolean(document.querySelector?.(blockingSelector));
     const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
     if (!blocked) {
+      // The native title bar owns empty space, even when a module fills the window.
+      const controls =
+        ":is(button, a, summary, input, select, textarea, [role='button'], [role='tab'], .select-trigger, [tabindex]:not([tabindex='-1']))";
+      const moduleBars =
+        ":is(.desk-bar, .inspector-tabs, .browser-navigation, .browser-tab-bar, .desk-browser-document > .desk-line:first-child, .changes-summary-section > .section-heading)";
       const noDragSelector = [
-        ".brand-row :is(button, a, summary, input, [role='button'], [tabindex]:not([tabindex='-1']))",
-        ".topbar :is(button, a, summary, input, [role='button'], [role='tab'], .select-trigger, [tabindex]:not([tabindex='-1']))",
-        "#workbench.has-desk-rail :is(.desk-bar, .inspector-tabs, .browser-navigation, .browser-tab-bar, .changes-summary-section > .section-heading), .workbench-header :is(button, a, summary, input, [role='button'], [role='tab'], [tabindex]:not([tabindex='-1']))",
+        `:is(.brand-row, .topbar, .workbench-header) ${controls}`,
+        `#workbench.has-desk-rail ${moduleBars} ${controls}`,
+        "#workbench.has-desk-rail .browser-address",
         ".sidebar-resizer",
         ".browser-preview-divider",
         ".runtime-popover",
@@ -438,29 +421,37 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       const nodes = document.querySelectorAll(noDragSelector);
       for (let i = 0; i < nodes.length; i++) {
         const el = nodes[i] as HTMLElement;
-        if (el.closest("[hidden]")) continue;
+        if (
+          el.checkVisibility?.({ visibilityProperty: true }) === false
+          || el.closest(
+            "[hidden], #workbench.has-desk-rail .workbench-header:not(:has(:focus-visible))",
+          )
+        ) continue;
         const rect = el.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0 || rect.top >= 56 || rect.bottom <= 0) continue;
         const top = Math.max(0, Math.round(rect.top));
         const bottom = Math.min(56, Math.round(rect.bottom));
-        if (bottom <= top) continue;
-        rects.push({
-          x: Math.round(rect.left),
-          y: top,
-          width: Math.round(rect.width),
-          height: bottom - top,
-        });
+        // Offscreen tabs can otherwise cover the neighbouring chat title bar.
+        const clip = el.closest(tabScrollers)?.getBoundingClientRect();
+        const x = Math.round(clip ? Math.max(clip.left, rect.left) : rect.left);
+        const width = clip
+          ? Math.round(Math.min(clip.right, rect.right)) - x
+          : Math.round(rect.width);
+        if (bottom <= top || width <= 0) continue;
+        rects.push({ x, y: top, width, height: bottom - top });
       }
     }
     const signature = JSON.stringify({ blocked, rects });
     if (signature === lastDragSignature) return;
     lastDragSignature = signature;
+    const invalidate = () => {
+      if (lastDragSignature === signature) lastDragSignature = "";
+    };
     try {
-      const res = dragBridge.postMessage({ blocked, rects });
-      if (res && typeof (res as Promise<unknown>).catch === "function") {
-        (res as Promise<unknown>).catch(() => {});
-      }
-    } catch {}
+      void Promise.resolve(dragBridge.postMessage({ blocked, rects })).catch(invalidate);
+    } catch {
+      invalidate();
+    }
   };
   const scheduleDragRegionsSync = () => {
     if (!dragBridge) return;
@@ -473,18 +464,35 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   };
   if (dragBridge) {
     window.addEventListener("resize", scheduleDragRegionsSync, { passive: true });
+    window.addEventListener("focus", scheduleDragRegionsSync);
+    window.addEventListener("pageshow", scheduleDragRegionsSync);
+    document.fonts?.addEventListener("loadingdone", scheduleDragRegionsSync);
     window.addEventListener("cobun:workspace-mode-changed", scheduleDragRegionsSync);
     window.addEventListener("cobun:projects-updated", scheduleDragRegionsSync);
-    document.getElementById("workbench")?.addEventListener(
-      "cobun:workbench",
-      scheduleDragRegionsSync,
-    );
+    const workbench = document.getElementById("workbench");
+    workbench?.addEventListener("cobun:workbench", scheduleDragRegionsSync);
+    for (const event of ["focusin", "focusout", "scroll"]) {
+      workbench?.addEventListener(event, e => {
+        if (
+          (e.target as Element)?.closest?.(`.workbench-header, ${tabScrollers}`)
+        ) {
+          scheduleDragRegionsSync();
+        }
+      }, { capture: true, passive: true });
+    }
     document.addEventListener?.("cobun:surface-change", scheduleDragRegionsSync);
     if (typeof ResizeObserver !== "undefined" && document.body) {
-      const ro = trackObserver(new ResizeObserver(scheduleDragRegionsSync));
+      // Docking moves the title bar controls even when the workbench is hidden.
+      // ResizeObserver already runs after layout, so publish before the next paint.
+      const ro = trackObserver(new ResizeObserver(() => {
+        if (dragRaf) cancelAnimationFrame(dragRaf);
+        syncWindowDragRegions();
+      }));
       ro.observe(document.body);
-      const wb = document.getElementById("workbench");
-      if (wb) ro.observe(wb);
+      if (workbench) ro.observe(workbench);
+      for (const bar of document.querySelectorAll(".brand-row, .topbar, .topbar-actions")) {
+        ro.observe(bar);
+      }
     }
     if (typeof MutationObserver !== "undefined" && document.body) {
       const streamContainerIds = [
@@ -494,9 +502,14 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
         "activityList",
         "verificationList",
       ];
-      const isStreamOnlyMutation = (record: MutationRecord): boolean => {
+      const ignoresDragGeometry = (record: MutationRecord): boolean => {
         const target = record.target;
         if (!target) return false;
+        // The pointer highlight never changes the header's hit regions.
+        if (
+          record.attributeName === "style"
+          && (target === resizer || (target as Element).id === "browserPreviewDivider")
+        ) return true;
         const element = (target as HTMLElement).closest
           ? (target as HTMLElement)
           : (target.parentElement as HTMLElement | null);
@@ -509,7 +522,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       trackObserver(
         new MutationObserver((records: MutationRecord[]) => {
           if (
-            Array.isArray(records) && records.length > 0 && records.every(isStreamOnlyMutation)
+            Array.isArray(records) && records.length > 0 && records.every(ignoresDragGeometry)
           ) {
             return;
           }
@@ -632,6 +645,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
 
 export const WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT =
   `  const initDesktopPolish = () => (${createDesktopPolishController.toString()})({
+    bindWorkspaceDivider,
     readWidth: () => document.body?.dataset?.savedSidebarWidth || readLocalStorage('cobun.webui.sidebarWidth', ''),
     saveWidth: (value) => {
       writeLocalStorage('cobun.webui.sidebarWidth', value);

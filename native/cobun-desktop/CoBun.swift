@@ -3,53 +3,6 @@ import WebKit
 
 private struct Runtime: Decodable { let node: String; let cli: String }
 
-@MainActor
-private final class DesktopTitlebarDragView: NSView {
-    static let baseHeaderHeight: CGFloat = 54
-    private var enabled = false
-    private var blocked = false
-    private var noDragRects: [CGRect] = []
-    var pageZoom: () -> CGFloat = { 1.0 }
-
-    override var mouseDownCanMoveWindow: Bool { true }
-
-    func update(blocked: Bool, rects: [CGRect]) {
-        self.enabled = true
-        self.blocked = blocked
-        self.noDragRects = rects
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard enabled, !blocked, !isHidden else { return nil }
-        let local = convert(point, from: superview)
-        guard bounds.contains(local) else { return nil }
-        if local.x < 78 { return nil }
-        let scale = max(pageZoom(), 0.25)
-        let cssX = local.x / scale
-        let cssY = (bounds.height - local.y) / scale
-        if cssY < 0 || cssY > Self.baseHeaderHeight { return nil }
-        let cssPoint = CGPoint(x: cssX, y: cssY)
-        if noDragRects.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(cssPoint) }) {
-            return nil
-        }
-        return self
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard let window else { return }
-        if event.clickCount == 2 {
-            let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")
-            if action == "Minimize" {
-                window.performMiniaturize(nil)
-            } else if action != "None" {
-                window.performZoom(nil)
-            }
-            return
-        }
-        window.performDrag(with: event)
-    }
-}
-
 @main
 final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     private let isChineseLanguage = Locale.preferredLanguages.first?.hasPrefix("zh") == true

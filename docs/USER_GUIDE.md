@@ -7,6 +7,8 @@ For 2.0, see [Named missions, typed project memory and layout checks](UPGRADING_
 
 ## First five minutes
 
+Download the [latest desktop release](https://github.com/CoBun-Oven/CoBun/releases/latest) and the matching SHA-256 checksum. Quit CoBun before upgrading.
+
 On Apple silicon with macOS 26 or newer, open the [Mac disk image](MAC_INSTALL.md) and drag CoBun into Applications or choose **Install and Open**. These builds lack Apple notarization.
 
 On Windows 11 25H2 or newer, choose **Windows-x64-Setup.exe** for Intel or AMD and **Windows-arm64-Setup.exe** for Arm.
@@ -14,7 +16,15 @@ Open CoBun from Start or the desktop shortcut. Setup includes Node.js and instal
 Microsoft WebView2 Runtime if needed (internet required when missing). The app runs
 in its own window. Sign-in and links you choose may open the system browser.
 
-On Ubuntu 24.04 or newer, [install the desktop package](../README.md#linux) for your architecture.
+On Ubuntu 24.04 LTS or newer, run `dpkg --print-architecture` and download the matching `.deb` and `.sha256` files.
+In the download folder, set `version` to the number in the filename.
+
+```sh
+version=3.5.7
+pkg="CoBun-$version-Linux-$(dpkg --print-architecture).deb"
+sha256sum -c "$pkg.sha256" && sudo apt install "./$pkg"
+```
+
 Launch CoBun from the application menu or run `cobun-desktop`. The desktop uses GTK 4 and WebKit.
 Private chats live under `$XDG_DATA_HOME/cobun/chats`, normally `~/.local/share/cobun/chats`.
 Quit the app and install a newer package to upgrade. To uninstall, run `sudo apt remove cobun-desktop`.
@@ -45,7 +55,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-2.4.3.tgz
+npm install --global ./cobun-oven-cobun-3.5.7.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:
@@ -189,16 +199,19 @@ plan, metrics, and checkpoints.
 - Unsent text stays with its project and chat. Switch chats or reload the same
   workspace to pick up the draft. Staged images follow their chat while the
   page is open; after reloading, add the images again.
-- On Apple silicon with macOS 26 or later, `cobun webui --browser` (or `/webui --browser` in a chat) opens the
-  bundled **CoBun Browser**. You can also choose **Add context → Safari → Open CoBun Browser**.
-  The native window places the workspace beside a full WebKit page. Use the address bar
-  for HTTPS or localhost, including sites that disallow embedded previews. Drag the divider to resize
-  the chat and page. A narrow window offers **Chat** and **Web** in the title bar.
-  At 600 points tall or more, choose **Both** to stack the chat and webpage and give instructions while
-  watching the page. Switching to **Chat** alone hides the webpage and releases agent control.
-  Returning to **Both** restores your divider position in the same window.
-  Use **⌘L** to edit the address, **Esc** to discard the edit, or **⌥⌘S** to toggle the chat. The draft button adds the current page's address
-  without the query or fragment. The window uses temporary website data stores.
+- Download the [latest desktop release](https://github.com/CoBun-Oven/CoBun/releases/latest) and the matching SHA-256 checksum. Quit CoBun before upgrading.
+
+On Apple silicon with macOS 26 or later, `cobun webui --browser` (or `/webui --browser` in a chat) opens the
+bundled **CoBun Browser**. You can also choose **Add context → Safari → Open CoBun Browser**.
+The native window places the workspace beside a full WebKit page. Use the address bar
+for HTTPS or localhost, including sites that disallow embedded previews. Drag the divider to resize
+the chat and page. A narrow window offers **Chat** and **Web** in the title bar.
+At 600 points tall or more, choose **Both** to stack the chat and webpage and give instructions while
+watching the page. Switching to **Chat** alone hides the webpage and releases agent control.
+Returning to **Both** restores your divider position in the same window.
+Use **⌘L** to edit the address, **Esc** to discard the edit, or **⌥⌘S** to toggle the chat. The draft button adds the current page's address
+without the query or fragment. The window uses temporary website data stores.
+
 - In **Task**, to interact with a page, open the page, choose **Allow agent** at the bottom of the page, and
   tell CoBun which visible button or link to click. The footer shows how many controls CoBun found,
   then the name of the last control it clicked on this page. **Take over** stops access even during loading.

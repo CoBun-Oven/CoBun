@@ -1,7 +1,7 @@
 /** Deterministic, offline engravings keyed by canonical model identity. */
 export function createArtwork() {
   // A model keeps its signature across routes. Billing variants share the same print.
-  const artworks = new Map<string, { art: string; dye: string }>();
+  const artworks = new Map<string, { art: string; dye: string; seed: number }>();
   const palettes = new Map(Object.entries<[string, number]>({
     openai: ["orbit", 203],
     google: ["silk", 220],
@@ -69,7 +69,8 @@ export function createArtwork() {
       if (model.includes("cyber") || model.includes("codex")) [style, hue] = ["mesh", 210];
       if (model.includes("luna")) [style, hue] = ["loop", 245];
     }
-    let state = seedOf(key);
+    const seed = seedOf(key);
+    let state = seed;
     const rand = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
     hue += Math.round(14 * rand() - 7);
     const sat = style === "mesh" ? 26 : style === "sun" ? 77 : 54;
@@ -216,7 +217,7 @@ export function createArtwork() {
         /-?\d+\.\d{3,}/g,
         n => String(+Number(n).toFixed(1)),
       );
-    const print = { dye, art: 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")' };
+    const print = { seed, dye, art: 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")' };
     artworks.set(key, print);
     if (artworks.size > 72) artworks.delete(artworks.keys().next().value!);
     return print;

@@ -897,12 +897,17 @@ test(
     }));
     try {
       await page.addInitScript(() => {
+        let inset = 0;
+        window.addEventListener("cobun:rail", event => {
+          inset = (event as CustomEvent<{ inset: number }>).detail.inset;
+        });
         const bridge = {
           postMessage: async (
             state: { visible: boolean; active: string; tabs?: { id: string }[] },
           ) => {
             document.documentElement.dataset.rail = JSON.stringify(state);
             return {
+              inset,
               external:
                 document.querySelector("#workbench")?.classList.contains("has-desk-rail") === true,
             };
@@ -912,6 +917,11 @@ test(
           value: {
             messageHandlers: {
               cobunDeskRail: bridge,
+              cobunDesktopWindowDrag: {
+                postMessage: async (state: unknown) => {
+                  document.documentElement.dataset.windowDrag = JSON.stringify(state);
+                },
+              },
               cobunDesktopTerminal: { postMessage: async () => ({}) },
               cobunDesktopBrowser: { postMessage: async () => ({}) },
             },
@@ -979,10 +989,81 @@ test(
       const baseline = await page.locator(".workspace-view>.topbar").evaluate(e =>
         e.getBoundingClientRect().bottom
       );
+      // Sample the same CSS coordinates and 2px control margin as DesktopTitlebarDragView.
+      const checkDragRegions = async (selector: string) => {
+        const header = page.locator(selector);
+        await expect.poll(() => header.evaluate(bar => {
+          const payload = document.documentElement.dataset.windowDrag;
+          if (!payload) return "waiting";
+          const { blocked, rects } = JSON.parse(payload) as {
+            blocked: boolean;
+            rects: { x: number; y: number; width: number; height: number }[];
+          };
+          const canDrag = (x: number, y: number) =>
+            !blocked && y >= 0 && y < 54
+            && !rects.some(r =>
+              x >= r.x - 2 && x < r.x + r.width + 2 && y >= r.y - 2 && y < r.y + r.height + 2
+            );
+          const bounds = bar.getBoundingClientRect();
+          const controls = Array.from(
+            bar.querySelectorAll("button, input, a, [role=tab], .browser-address"),
+          )
+            .map(el => el.getBoundingClientRect())
+            .filter(r => r.width && r.height && r.top < 54 && r.bottom > 0);
+          // Test both the thin band above dense controls and open space between them.
+          const middle = bounds.top + bounds.height / 2;
+          const empty = [0.25, 0.5, 0.75, 0.9].map(f => bounds.left + bounds.width * f)
+            .filter(x => !controls.some(r => x >= r.left - 4 && x <= r.right + 4));
+          return {
+            draggable: canDrag(bounds.left + bounds.width / 2, bounds.top + 4)
+              && empty.every(x => canDrag(x, middle)),
+            controls: controls.every(r => !canDrag(r.left + r.width / 2, r.top + r.height / 2)),
+          };
+        }), { message: selector }).toEqual({ draggable: true, controls: true });
+      };
+      // Dock with the inspector closed, then open, switch and close without the web tab strip.
+      await page.setViewportSize({ width: 1092, height: 710 });
+      await placement(true);
+      await placement(true, undefined, 46);
+      const workspace = page.locator(".workspace-view");
+      await expect(workspace).toHaveCSS("margin-right", "46px");
+      await expect(panel).toBeHidden();
+      await expect(page.locator("#tasksButton")).toBeHidden();
+      await expect.poll(async () => {
+        const box = (await workspace.boundingBox())!;
+        const chatBox = (await page.locator("#conversation").boundingBox())!;
+        return Math.abs(chatBox.x + chatBox.width / 2 - (box.x + 1092) / 2);
+      }).toBeLessThan(1);
+      await checkDragRegions(".workspace-view>.topbar");
+      await placement(true, "terminal", 46);
+      await expect(page.locator("#shellActions")).toBeVisible();
+      await expect(page.locator("#browserPreviewHide")).toBeHidden();
+      await expect(rail).toHaveAttribute("data-rail", /"open":true/);
+      await checkDragRegions("#shellActions");
+      await placement(true, "artifacts", 46);
+      const outputTitle = page.locator("#artifactsPanel .desk-output-title");
+      await expect(outputTitle).toBeVisible();
+      await expect(outputTitle.locator(".desk-hint")).toHaveCount(0);
+      await expect(outputTitle.getByRole("button", { name: "在浏览器中打开" })).toBeVisible();
+      await expect(outputTitle.getByRole("button", { name: /导出/ })).toBeVisible();
+      await checkDragRegions("#artifactsPanel .desk-output-title");
+      await page.screenshot({ path: info.outputPath("inset-output.png"), animations: "disabled" });
+      await placement(true, "artifacts", 46);
+      await expect(panel).toBeHidden();
+      await placement(true);
+      await expect(workspace).toHaveCSS("margin-right", "0px");
+      await checkDragRegions(".workspace-view>.topbar");
+      await page.setViewportSize({ width: 1320, height: 810 });
       for (const [tab, selector] of Object.entries(headers)) {
         await placement(true, tab);
         const header = page.locator(selector);
         await expect(header).toBeVisible();
+        await checkDragRegions(selector);
+        await placement(true, tab, 0, true);
+        await expect(page.locator("#conversation")).toBeHidden();
+        await checkDragRegions(selector);
+        await placement(true, tab, 0, true);
+        await expect(page.locator("#conversation")).toBeVisible();
         if (tab === "terminal") {
           await expect(page.locator("#shellPorts .desk-port")).toHaveText("localhost:6018");
           await expect(page.locator("#shellAgent small")).toHaveText("完成");
@@ -1014,15 +1095,33 @@ test(
         await expect(header).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
         if (tab === "browser") {
           const tabBar = page.locator("#browserTabBar");
-          await tabBar.evaluate(el => el.hidden = false);
+          const showTabs = (count: number) =>
+            page.evaluate(n => {
+              const tabs = Array.from({ length: n }, (_, i) => ({
+                id: String(i),
+                title: "Workspace tab " + i,
+              }));
+              window.dispatchEvent(new CustomEvent("cobun:desktop-browser", {
+                detail: { tabs, activeTabId: "0" },
+              }));
+            }, count);
+          await showTabs(2);
+          await expect(tabBar.getByRole("tab")).toHaveCount(2);
+          await checkDragRegions("#browserTabBar");
           await expect(tabBar).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
           expect((await tabBar.boundingBox())!.height).toBeCloseTo(baseline, 0);
           await expect(header).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
-          await tabBar.evaluate(el => el.hidden = true);
+          await showTabs(8);
+          const tabs = page.locator("#browserTabList");
+          await tabs.evaluate(el => el.scrollLeft = el.scrollWidth);
+          await expect.poll(() => tabs.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+          await checkDragRegions(".workspace-view>.topbar");
+          await showTabs(1);
           await page.setViewportSize({ width: 820, height: 720 });
           await expect(page.locator("#conversation")).toBeVisible();
           await expect.poll(async () => (await header.boundingBox())!.y).toBe(0);
           await expect(header).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+          await checkDragRegions(selector);
           await page.screenshot({
             path: info.outputPath("browser-compact.png"),
             animations: "disabled",
@@ -1086,6 +1185,9 @@ test(
       const divider = page.locator("#browserPreviewDivider");
       await divider.press("ArrowLeft");
       const width = await divider.getAttribute("aria-valuenow");
+      // Replay both AppKit releases. Closing must complete in the same turn.
+      await placement(true, "files");
+      expect(await panel.evaluate(el => el.hidden)).toBe(true);
       await placement(true, "files", 0, true);
       await expect(chat).toBeHidden();
       await expect(divider).toBeHidden();
@@ -1095,7 +1197,10 @@ test(
         ),
       ).toBe("none");
       await page.screenshot({ path: info.outputPath("rail-expanded.png") });
+      await placement(true, "files");
+      expect(await panel.evaluate(el => el.hidden)).toBe(true);
       await placement(true, "files", 0, true);
+      await expect(panel).toBeVisible();
       await expect(chat).toBeVisible();
       await expect(divider).toHaveAttribute("aria-valuenow", width!);
       await expect(search).toHaveValue("abc");
@@ -1105,16 +1210,40 @@ test(
       await page.evaluate(() => window.dispatchEvent(new Event("cobun:browser-escape")));
       await expect(chat).toBeVisible();
       await expect(page.locator("#browserPreviewPanel")).toBeVisible();
-      await placement(true, "context");
+      const checkInset = async (surface: string) => {
+        await expect(page.locator(".workspace-view")).toHaveCSS("margin-right", "46px");
+        const background = await page.locator(surface).evaluate(el =>
+          getComputedStyle(el).backgroundColor
+        );
+        await expect.poll(() => page.locator("#appShell").evaluate(el => {
+          const rail = getComputedStyle(el, "::before");
+          return [rail.width, rail.backgroundColor, rail.pointerEvents, rail.backgroundImage];
+        })).toEqual(["46px", background, "none", "none"]);
+      };
+      await placement(true, undefined, 46);
+      await checkInset("#browserPreviewPanel");
+      await page.screenshot({ path: info.outputPath("inset-browser.png") });
+      await placement(true, "context", 46);
       await expect(page.locator("#contextPanel")).toBeVisible();
       await expect(rail).toHaveAttribute("data-rail", /"active":"context"/);
-      await placement(true, "unknown", 58);
-      await expect(page.locator(".workspace-view")).toHaveCSS("margin-right", "58px");
+      await checkInset("#workbench");
       await page.screenshot({ path: info.outputPath("rail-content.png") });
+      await placement(true);
+      await expect(page.locator(".workspace-view")).toHaveCSS("margin-right", "0px");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await placement(true, undefined, 46);
+      await checkInset("#workbench");
+      // The shared reduced-motion rule retains 0.01ms for transition end events.
+      const reduced = await page.locator(".workspace-view").evaluate(el =>
+        parseFloat(getComputedStyle(el).transitionDuration)
+      );
+      expect(reduced).toBeLessThan(0.001);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.locator("#contextTab").press("ArrowDown");
       await expect(page.locator("#filesPanel")).toBeVisible();
       await placement(false);
       await expect(page.locator("#runTab")).toBeVisible();
+      await checkDragRegions("#workbench .workbench-header");
       await expect(page.locator("#browserPreviewHide")).toBeVisible();
       await page.locator("#filesTab").dblclick();
       await expect(chat).toBeHidden();
@@ -1132,6 +1261,166 @@ test(
       await expect(rail).toHaveAttribute("data-rail", '{"visible":false}');
       await placement(true, "changes");
       await expect(panel).toBeHidden();
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "workspace dividers follow the grip and highlight only the pointer vicinity",
+  async ({ page }, info) => {
+    const root = mkdtempSync(join(tmpdir(), "cb-dividers-"));
+    const errors: string[] = [];
+    page.on("pageerror", e => errors.push(e.message));
+    try {
+      const { url } = await startCoBunWebUi({
+        cwd: root,
+        workspaceMode: "task",
+        open: false,
+        port: 0,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: { getSessionId: () => "dividers", getHistory: () => [], getSessions: () => [] },
+        submitPrompt: async () => ({ ok: true }),
+      });
+      await page.setViewportSize({ width: 1360, height: 800 });
+      await page.goto(url);
+      await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+      await page.locator("#tasksButton").click();
+      await page.locator("#filesTab").click();
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        for (const id of ["sidebarResizer", "browserPreviewDivider"]) {
+          const bar = page.locator("#" + id);
+          await expect(bar).toBeVisible();
+          await expect(bar).toHaveCSS("cursor", "col-resize");
+          const box = (await bar.boundingBox())!;
+          expect(box.width).toBe(12);
+          const x = Math.round(box.x) + 2;
+          const y = box.y + 224;
+          await page.mouse.move(x, y);
+          const paint = () => bar.evaluate(el => {
+            const line = getComputedStyle(el, "::after");
+            return {
+              width: line.width,
+              opacity: Number(line.opacity),
+              gradient: line.backgroundImage,
+              y: parseFloat(line.backgroundPositionY),
+            };
+          });
+          await expect.poll(async () => (await paint()).opacity).toBe(.13);
+          expect(await paint()).toMatchObject({
+            width: "1px",
+            gradient: expect.stringContaining("linear-gradient"),
+            y: 84,
+          });
+          await page.mouse.down();
+          const dx = id === "sidebarResizer" ? 30 : -30;
+          await page.mouse.move(x + dx, y + 180, { steps: 8 });
+          await expect(bar).toHaveClass(/is-dragging/);
+          await expect.poll(async () => (await paint()).opacity).toBe(.18);
+          expect((await paint()).y).toBe(264);
+          expect(Math.abs((await bar.boundingBox())!.x - box.x - dx)).toBeLessThan(1);
+          await page.screenshot({ path: info.outputPath(id + "-" + scheme + ".png") });
+          await page.mouse.up();
+          await page.mouse.move(5, 5);
+          await expect(bar).not.toHaveClass(/is-dragging/);
+          await expect.poll(async () => (await paint()).opacity).toBe(0);
+        }
+      }
+      const left = page.locator("#sidebarResizer");
+      await left.press("Home");
+      await page.setViewportSize({ width: 1120, height: 740 });
+      await expect(left).toBeVisible();
+      const grip = (await left.boundingBox())!;
+      await page.mouse.move(grip.x + 6, grip.y + 240);
+      await page.mouse.down();
+      await page.mouse.move(360, grip.y + 240, { steps: 6 });
+      await page.mouse.up();
+      await expect(left).toBeVisible();
+      await expect(page.locator("#browserPreviewDivider")).toBeVisible();
+      const limit = Number(await left.getAttribute("aria-valuemax"));
+      expect(limit).toBeLessThan(320);
+      await expect(left).toHaveAttribute("aria-valuenow", String(limit));
+      await page.setViewportSize({ width: 700, height: 740 });
+      await expect(page.locator("#sidebarResizer")).toBeHidden();
+      await expect(page.locator("#browserPreviewDivider")).toBeHidden();
+      expect(errors).toEqual([]);
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "tool history keeps outcomes and timing on one line in split and expanded views",
+  async ({ page }, info) => {
+    const root = mkdtempSync(join(tmpdir(), "cb-history-"));
+    const errors: string[] = [];
+    page.on("pageerror", e => errors.push(e.message));
+    const start = Date.now() - 18 * 3600_000;
+    const statuses = ["success", "failed", "denied", "pending"] as const;
+    try {
+      const { url } = await startCoBunWebUi({
+        cwd: root,
+        workspaceMode: "task",
+        open: false,
+        port: 0,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: {
+          getSessionId: () => "tool-history",
+          getHistory: () => [],
+          getSessions: () => [],
+          getSessionReview: () => ({
+            fileChanges: [],
+            checkpoints: [],
+            verification: [],
+            toolCalls: statuses.map((status, i) => ({
+              id: status,
+              status,
+              toolName: i === 1 ? "demo_tool_".repeat(15) : "run_tests",
+              risk: "execute",
+              permissionDecision: status === "denied" ? "denied" : "approved",
+              startedAt: new Date(start).toISOString(),
+              endedAt: i < 2 ? new Date(start + 3000).toISOString() : undefined,
+            })),
+          }),
+        },
+        submitPrompt: async () => ({ ok: true }),
+      });
+      await page.setViewportSize({ width: 1120, height: 710 });
+      await page.goto(url);
+      await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+      await page.locator("#tasksButton").click();
+      await page.locator("#activityTab").click();
+      const rows = page.locator("#toolHistory [role=listitem]");
+      await expect(rows).toHaveCount(4);
+      await expect(page.locator(".tool-history-row.is-success small")).toHaveText("3.0 s");
+      await expect(page.locator(".tool-history-row.is-success")).toHaveAccessibleName(/完成/);
+      await expect(page.locator(".tool-history-row.is-denied small")).toHaveText("已拒绝");
+      for (const id of ["failed", "pending"])
+        await expect(page.locator(".tool-history-row.is-" + id + " small")).toHaveText(/[^—\s]/);
+      for (const mode of ["split", "expanded"]) {
+        if (mode === "expanded") await page.locator("#browserPreviewFocus").click();
+        await expect(rows.first()).toBeVisible();
+        const rect = await rows.first().boundingBox();
+        if (mode === "split") expect(rect!.width).toBeLessThan(500);
+        else expect(rect!.width).toBeGreaterThan(500);
+        expect(
+          await rows.evaluateAll(items => items.every(row => {
+            const centers = Array.from(row.children, child => {
+              const box = child.getBoundingClientRect();
+              return box.y + box.height / 2;
+            });
+            return row.clientHeight <= 36 && row.scrollWidth <= row.clientWidth
+              && Math.max(...centers) - Math.min(...centers) < 2;
+          })),
+        ).toBe(true);
+        await page.locator("#toolHistory").screenshot({ path: info.outputPath(mode + ".png") });
+      }
+      expect(errors).toEqual([]);
     } finally {
       await stopCoBunWebUi();
       rmSync(root, { recursive: true, force: true });

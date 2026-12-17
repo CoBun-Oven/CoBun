@@ -418,9 +418,17 @@ function createDesk(
     if (artifact) {
       const paths = [...outputPaths()];
       const versions = outputs().filter(o => o.path === path);
-      const header = line(title, hint((paths.indexOf(path) + 1) + " / " + paths.length));
+      const header = line(title);
       header.classList.add("desk-output-title", "desk-bar");
-      panel.replaceChildren(header, holder, tools);
+      if (paths.length > 1) header.append(hint((paths.indexOf(path) + 1) + " / " + paths.length));
+      tools.classList.add("desk-output-actions");
+      for (const action of tools.querySelectorAll("button")) {
+        action.title = action.querySelector("span")!.textContent || "";
+        action.setAttribute("aria-label", action.title);
+        action.classList.add("desk-icon");
+      }
+      header.append(tools);
+      panel.replaceChildren(header, holder);
       if (versions.length) {
         const history = node("details", null, "desk-versions");
         history.append(

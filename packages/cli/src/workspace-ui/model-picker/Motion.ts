@@ -138,6 +138,40 @@ export function createMotion({ modal, choose, reduce, brands, deck, stream, inVi
     const t = (i / 40) ** 1.27;
     return Math.sin(11 * t) * Math.exp(-4.6 * t) * (1 - Math.exp(-17 * t)) * (1 - t * t) * 2;
   });
+  function trackPulse(animation: Animation) {
+    pulses.add(animation);
+    animation.onfinish = animation.oncancel = () => pulses.delete(animation);
+  }
+  // Let the card settle even on a fast exit. Crossing its moving edge must not stack impulses.
+  function rockTile(tile: HTMLElement, x: number, seed: number) {
+    if (reduce.matches || tile.getAnimations().some(a => pulses.has(a))) return;
+    // Use the same identity as the artwork so filtering and reordering never change the gesture.
+    const direction = x < tile.offsetWidth / 2 ? -1 : 1;
+    const variant = (seed >>> 21) % 4;
+    const strength = .9 + (seed % 21) / 100;
+    const duration = [460, 480, 510, 420][variant] + ((seed >>> 8) % 61) - 30;
+    const frames = impulse.map((k, i) => {
+      const arc = Math.sin(Math.PI * i / (impulse.length - 1)) ** 2;
+      const turn = direction * strength;
+      switch (variant) {
+        case 0: // Drift sideways, then settle in a shallow arc.
+          return {
+            translate: (2.5 * turn * k) + "px " + (-1.2 * arc) + "px",
+            rotate: (-.6 * turn * k) + "deg",
+          };
+        case 1: // Rock in place.
+          return { rotate: (1.55 * turn * k) + "deg" };
+        case 2: // Lift one corner before the whole card floats up.
+          return {
+            rotate: (1.3 * turn * k) + "deg",
+            translate: "0 " + (-2.6 * strength * arc) + "px",
+          };
+        default: // A short vertical bounce.
+          return { translate: "0 " + (-2.2 * strength * k) + "px" };
+      }
+    });
+    trackPulse(tile.animate(frames, { id: "tile-rock", composite: "add", duration }));
+  }
   function pulseCards() {
     const now = performance.now();
     if (reduce.matches || now - lastPulse < 165) return;
@@ -163,8 +197,7 @@ export function createMotion({ modal, choose, reduce, brands, deck, stream, inVi
           duration: active ? 380 : 475,
         },
       );
-      pulses.add(a);
-      a.onfinish = () => pulses.delete(a);
+      trackPulse(a);
     }
   }
   reduce.addEventListener("change", stopPulse);
@@ -177,5 +210,6 @@ export function createMotion({ modal, choose, reduce, brands, deck, stream, inVi
     fadePrevious,
     stopPulse,
     pulseCards,
+    rockTile,
   };
 }

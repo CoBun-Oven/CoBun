@@ -1,4 +1,4 @@
-/** Capture the local Web UI preview in system Safari on macOS or WebKit on other hosts. */
+/** Capture the local Web UI preview in headless WebKit or explicitly requested Safari. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,9 +80,9 @@ async function captureSafari(viewport, options) {
   }
 }
 
-const browser = process.platform === "darwin"
+const browser = process.env.COBUN_SHOTS_BROWSER === "safari"
   ? undefined
-  : await (await import("@playwright/test")).webkit.launch();
+  : await (await import("@playwright/test")).webkit.launch({ headless: true });
 try {
   for (const [name, width, height, theme, panel] of [
     ["desktop-light", 1440, 900, "light"],

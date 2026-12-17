@@ -10,12 +10,17 @@ pnpm install --frozen-lockfile
 pnpm verify
 ```
 
-On macOS, run `pnpm test:webui:safari` to exercise the workspace and form handoffs in the installed Safari app. Enable **Allow remote automation** in Safari's Developer settings first. If SafariDriver reports a session creation timeout with an ordinary Safari instance open, save your tabs and quit Safari before rerunning the suite so the driver can launch its own instance.
+For daily UI checks, run `pnpm exec playwright install webkit` once, then
+`pnpm test:webui:e2e`. This runs headless WebKit on every platform. On macOS,
+`pnpm test:desktop-controls` also checks native toolbar placement, title bar
+dragging and the sidebar overlay without taking keyboard focus.
 
-For full Web UI regression coverage, run `pnpm exec playwright install webkit` followed by `pnpm test:webui:e2e`. On macOS this runs both system Safari and the Playwright WebKit suite. Other platforms run the WebKit suite. CI and npm release verification exercise both on macOS. The release also verifies the package and CLI on Linux before publishing.
-On macOS, `pnpm webui:shots <preview-url> [outDir]` also uses system Safari for desktop and narrow screenshots. Pass the URL printed by `pnpm webui:preview`.
-
-SafariDriver exercises local test fixtures. Website handoffs use the Safari toolbar extension.
+Before publication, run `pnpm test:webui:safari` separately on a Mac with
+**Allow Remote Automation** enabled in Safari. Prefer a dedicated remote Mac.
+The release workflow runs this check separately from `pnpm verify:release`.
+For preview screenshots, pass the URL printed by `pnpm webui:preview` to
+`pnpm webui:shots <preview-url> [outDir]`. The screenshot command uses headless
+WebKit unless you explicitly select Safari with `COBUN_SHOTS_BROWSER=safari`.
 
 Read `AGENTS.md` before changing the runtime. The file documents CoBun's type,
 security, UX, workspace-isolation, and verification requirements. The
@@ -24,7 +29,7 @@ boundaries and focused test commands.
 
 ## Change requirements
 
-- Add or update Vitest coverage for new behavior and failure paths.
+- Add or update Node.js test coverage for new behavior and failure paths.
 - Validate external input with Zod and preserve workspace path boundaries.
 - Never commit credentials, real provider responses containing private data,
   generated `.cobun` state, or customer diagnostic bundles.

@@ -24,98 +24,11 @@ final class DeskRail: NSObject {
         let language: String?
     }
 
-    nonisolated private static let symbols = [
+    nonisolated static let symbols = [
         "files": "folder", "run": "play.circle", "changes": "doc",
         "terminal": "terminal", "context": "square.stack.3d.up", "artifacts": "shippingbox",
         "browser": "safari"
     ]
-    nonisolated private static let width: CGFloat = 46
-    nonisolated private static let stride: CGFloat = 38
-
-    /// Keep the relative order of unavailable modules when moving a visible one.
-    struct Layout: Codable, Equatable {
-        var order: [String] = []
-        var detached: [String] = []
-
-        func stack(_ ids: [String]) -> Stack {
-            let sorted = order.filter(ids.contains) + ids.filter { !order.contains($0) }
-            var main = sorted.filter { !detached.contains($0) }
-            var separate = detached.filter(ids.contains)
-            if main.isEmpty && !separate.isEmpty { main.append(separate.removeFirst()) }
-            return Stack(main: main, separate: separate)
-        }
-
-        mutating func commit(_ id: String, in stack: Stack, ids: [String]) {
-            guard stack.ids.contains(id) else { return }
-            order += ids.filter { !order.contains($0) }
-            detached.removeAll { $0 == id }
-            if let index = stack.separate.firstIndex(of: id) {
-                let next = stack.separate.dropFirst(index + 1).first
-                detached.insert(id, at: next.flatMap { detached.firstIndex(of: $0) } ?? detached.endIndex)
-            } else if let index = stack.main.firstIndex(of: id) {
-                let next = stack.main.dropFirst(index + 1).first
-                order.removeAll { $0 == id }
-                order.insert(id, at: next.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
-            }
-        }
-
-        static func load(_ data: Data?) -> Self {
-            // Migrate the freeform preview by reading only its top-to-bottom order.
-            struct Legacy: Decodable { let order: [String]; let floating: [String: NSPoint] }
-            guard let data else { return Self() }
-            let decoder = JSONDecoder()
-            let value: Self
-            if let saved = try? decoder.decode(Self.self, from: data) {
-                value = saved
-            } else if let old = try? decoder.decode(Legacy.self, from: data) {
-                let ids = old.floating.sorted { a, b in
-                    a.value.y == b.value.y ? a.key < b.key : a.value.y > b.value.y
-                }.map(\.key)
-                value = Self(order: old.order, detached: ids)
-            } else { return Self() }
-            guard [value.order, value.detached].allSatisfy({ ids in
-                Set(ids).count == ids.count && ids.allSatisfy { DeskRail.symbols[$0] != nil }
-            }) else { return Self() }
-            return value
-        }
-    }
-
-    /// All positions are measured down from the same top edge. A drag edits a copy.
-    struct Stack: Equatable {
-        var main: [String] = []
-        var separate: [String] = []
-        var ids: [String] { main + separate }
-        var bodyHeight: CGFloat { 8 + CGFloat(main.count) * stride }
-        var height: CGFloat { bodyHeight + CGFloat(separate.count) * Self.pitch }
-        static let pitch: CGFloat = 54
-
-        func center(_ id: String) -> CGFloat {
-            if let index = main.firstIndex(of: id) { return 23 + CGFloat(index) * stride }
-            return bodyHeight + 31 + CGFloat(separate.firstIndex(of: id) ?? 0) * Self.pitch
-        }
-
-        func moving(_ id: String, dx: CGFloat, dy: CGFloat, wasSeparate: Bool) -> Self {
-            guard ids.contains(id) else { return self }
-            var result = self
-            result.main.removeAll { $0 == id }
-            result.separate.removeAll { $0 == id }
-            let y = center(id) + dy
-            // A small dead band keeps the stack steady when the pointer grazes the seam.
-            let joinThreshold: CGFloat = separate.contains(id) ? 8 : 32
-            let splitThreshold: CGFloat = separate.contains(id) ? 20 : 55
-            let split = abs(dx) > (wasSeparate ? 29 : 43)
-                || y > result.bodyHeight + (wasSeparate ? joinThreshold : splitThreshold)
-            if split && !result.main.isEmpty {
-                let slot = Int(((y - result.bodyHeight - 31) / Self.pitch).rounded())
-                result.separate.insert(id, at: max(0, min(slot, result.separate.count)))
-            } else {
-                let slot = Int(((y - 23) / stride).rounded())
-                result.main.insert(id, at: max(0, min(slot, result.main.count)))
-            }
-            return result
-        }
-    }
-
     private var layout = Layout()
     private let layoutKey = "CoBunTaskRailLayout"
     private var stack = Stack()
@@ -125,7 +38,7 @@ final class DeskRail: NSObject {
     private var escapeMonitor: Any?
     var pageZoom: () -> CGFloat = { 1 }
     var detail: [String: Any] {
-        ["external": external, "inset": inset ? 58 / max(0.25, pageZoom()) : 0, "order": stack.ids]
+        ["external": external, "inset": inset ? Self.insetWidth / max(0.25, pageZoom()) : 0, "order": stack.ids]
     }
 
     private weak var host: NSWindow?
@@ -138,24 +51,22 @@ final class DeskRail: NSObject {
     }
     var onChange: ((Action) -> Void)?
 
-    // Only a possible close must wait. Opening and switching respond to the first click.
+    // Send every first release immediately, even if it closes the current tool.
+    // AppKit reports the matching second click without a timer of our own.
     struct Clicks {
         private var last: String?
-        mutating func action(_ id: String, count: Int, selected: Bool) -> Action? {
+        mutating func action(_ id: String, count: Int) -> Action {
             if count.isMultiple(of: 2), last == id {
                 last = nil
                 return .toggleFocus(id)
             }
             last = count.isMultiple(of: 2) ? nil : id
-            return selected ? nil : .select(id)
+            return .select(id)
         }
     }
     private var clicks = Clicks()
-    private var pendingClose: DispatchWorkItem?
 
     private func cancelClick() {
-        pendingClose?.cancel()
-        pendingClose = nil
         clicks = Clicks()
     }
 
@@ -172,14 +83,6 @@ final class DeskRail: NSObject {
                       && tab.label.rangeOfCharacter(from: .controlCharacters) == nil
               }) else { return nil }
         return state
-    }
-
-    static func placement(host: NSRect, visible: NSRect, count: Int, focused: Bool, fullScreen: Bool, detached: Int = 0) -> NSRect? {
-        guard focused, !fullScreen, (1...symbols.count).contains(count), (0..<count).contains(detached) else { return nil }
-        let height = CGFloat(count - detached) * stride + 8 + CGFloat(detached) * Stack.pitch
-        let frame = NSRect(x: host.maxX + 8, y: host.maxY - min(58, host.height - height - 8) - height, width: width, height: height)
-        guard host.height >= height + 16, visible.insetBy(dx: 4, dy: 0).contains(frame) else { return nil }
-        return frame
     }
 
     func zoomChanged() {
@@ -210,8 +113,15 @@ final class DeskRail: NSObject {
             transitioning = true
         case NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification:
             transitioning = false
-        case NSWindow.willCloseNotification, NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification:
+        case NSWindow.willCloseNotification:
+            // The desktop reuses its window and web session on reopen.
             hide()
+            return
+        case NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification:
+            // A transient focus change must not swap the native controls for a web tab strip.
+            cancelClick()
+            cancelDrag()
+            if !inset { panel?.orderOut(nil) }
             return
         default: break
         }
@@ -221,10 +131,6 @@ final class DeskRail: NSObject {
     func update(_ body: [String: Any]) -> Bool {
         let next = Self.parse(body)
         if next != state {
-            if state?.active != next?.active || state?.open != next?.open {
-                pendingClose?.cancel()
-                pendingClose = nil
-            }
             state = next
             if let dragging, next?.tabs.contains(where: { $0.id == dragging }) != true { cancelDrag() }
         }
@@ -233,25 +139,26 @@ final class DeskRail: NSObject {
     }
 
     private func refresh(animated: Bool = false) {
-        guard let host, let state, let screen = host.screen, NSApp.isActive, host.isKeyWindow,
-              host.isVisible, !host.isMiniaturized, !transitioning else { hide(); return }
+        guard let host, let state else { hide(); return }
+        guard let screen = host.screen, NSApp.isActive, host.isKeyWindow,
+              host.isVisible, !host.isMiniaturized, !transitioning else { return }
         let current = layout.stack(state.tabs.map(\.id))
         if stack != current { cancelDrag() }
         let visible = screen.visibleFrame
         let outside = Self.placement(host: host.frame, visible: visible, count: current.ids.count, focused: true,
-                                     fullScreen: host.styleMask.contains(.fullScreen), detached: current.separate.count)
-        let inner = Self.placement(host: host.frame.offsetBy(dx: -60, dy: 0), visible: visible,
-                                   count: current.ids.count, focused: true, fullScreen: false, detached: current.separate.count)
-        guard let frame = outside ?? inner else { hide(); return }
+                                     fullScreen: host.styleMask.contains(.fullScreen), detached: current.separate.count,
+                                     returningOutside: inset)
+        let frame = outside ?? Self.insetPlacement(host: host.frame, stack: current)
         let changed = !external || inset != (outside == nil) || stack != current
         inset = outside == nil
         stack = current
         let rail = panel ?? RailPanel()
         panel = rail
         rail.configure(state, target: self)
-        rail.place(frame, stack: preview ?? stack, lifted: dragging, animated: animated)
+        rail.place(frame, stack: preview ?? stack, lifted: dragging, animated: animated, inset: inset, host: host.contentView)
         if rail.parent !== host { host.addChildWindow(rail, ordered: .above) }
-        guard rail.isVisible else { hide(); return }
+        if !rail.isVisible { rail.order(.above, relativeTo: host.windowNumber) }
+        guard inset || rail.isVisible else { hide(); return }
         external = true
         if changed { onChange?(.layout) }
     }
@@ -328,19 +235,8 @@ final class DeskRail: NSObject {
     private func click(_ id: String, count: Int) {
         guard external, host?.isKeyWindow == true, let state,
               state.tabs.contains(where: { $0.id == id }) else { return }
-        pendingClose?.cancel()
-        pendingClose = nil
-        if let action = clicks.action(id, count: count, selected: state.open != false && state.active == id) {
-            onChange?(action)
-            return
-        }
-        let close = DispatchWorkItem { [weak self] in
-            guard let self, external, self.state?.active == id, self.state?.open != false else { return }
-            cancelClick()
-            onChange?(.select(id))
-        }
-        pendingClose = close
-        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: close)
+        let action = clicks.action(id, count: count)
+        onChange?(action)
     }
 
     private func hide() {
@@ -475,15 +371,12 @@ final class DeskRail: NSObject {
         }
 
         override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         private var start: NSPoint?
         private var moved = false
 
         override func mouseDown(with event: NSEvent) {
-            if event.clickCount.isMultiple(of: 2), let controller = target as? DeskRail {
-                controller.pendingClose?.cancel()
-                controller.pendingClose = nil
-            }
             start = window?.convertPoint(toScreen: event.locationInWindow)
             moved = false
             updateSymbol()
@@ -531,6 +424,7 @@ final class DeskRail: NSObject {
             return menu
         }
 
+        var backingOpacity: CGFloat = 1 { didSet { if separate { needsDisplay = true } } }
         var separate = false { didSet { if oldValue != separate { needsDisplay = true } } }
 
         var marker: String? { didSet { needsDisplay = true } }
@@ -594,7 +488,7 @@ final class DeskRail: NSObject {
 
         override func draw(_ dirtyRect: NSRect) {
             // A detached module paints its own disc, so the two can never reorder independently.
-            if separate { DeskRail.drawCapsule(bounds) }
+            if separate { DeskRail.drawCapsule(bounds, opacity: backingOpacity) }
             // The image view draws the symbol independently of the button cell.
             guard let marker else { return }
             let icon = NSRect(x: bounds.midX - 18, y: bounds.midY - 18, width: 36, height: 36)
@@ -614,13 +508,14 @@ final class DeskRail: NSObject {
         }
     }
 
-    private static func drawCapsule(_ bounds: NSRect) {
+    private static func drawCapsule(_ bounds: NSRect, opacity: CGFloat = 1) {
+        guard opacity > 0 else { return }
         let base = NSColor.windowBackgroundColor
         let fill = base.blended(withFraction: 0.4, of: .controlBackgroundColor) ?? base
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: width / 2, yRadius: width / 2)
-        fill.withAlphaComponent(0.97).setFill()
+        fill.withAlphaComponent(0.97 * opacity).setFill()
         path.fill()
-        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
+        NSColor.labelColor.withAlphaComponent(0.12 * opacity).setStroke()
         path.lineWidth = 0.5
         path.stroke()
     }
@@ -633,12 +528,18 @@ final class DeskRail: NSObject {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
         private let canvas = Canvas()
+        private weak var hostContent: NSView?
         private let capsule = Backdrop()
         private var flight: (id: String, ball: RailPanel)?
         private var settling = false
         private var buttons: [String: ModuleButton] = [:]
         private var snapshot: State?
         private var revision = 0
+        private var dockTimer: Timer?
+        private var docked: Bool?
+        private var dockProgress: CGFloat = 0
+        private var outsideX: CGFloat = 0
+        private var dockX: CGFloat { (outsideX - DeskRail.travel * dockProgress).rounded() }
 
         init() {
             super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -650,7 +551,8 @@ final class DeskRail: NSObject {
             isMovable = false
             collectionBehavior = [.transient, .ignoresCycle]
             canvas.wantsLayer = true
-            contentView = canvas
+            contentView!.addSubview(canvas)
+            canvas.autoresizingMask = [.width, .height]
             canvas.addSubview(capsule)
         }
 
@@ -659,7 +561,30 @@ final class DeskRail: NSObject {
             override func draw(_ dirtyRect: NSRect) { DeskRail.drawCapsule(bounds) }
         }
 
+        // A fully clear panel can pass clicks through the spaces inside a glyph.
+        // Move the same controls into the workspace when the slide finishes.
+        private func positionCanvas() {
+            if docked == true, dockProgress == 1, let hostContent, let window = hostContent.window {
+                ignoresMouseEvents = true
+                if canvas.superview !== hostContent {
+                    hostContent.addSubview(canvas, positioned: .above, relativeTo: nil)
+                    canvas.autoresizingMask = [.minXMargin, .minYMargin]
+                }
+                canvas.frame = hostContent.convert(window.convertFromScreen(frame), from: nil)
+            } else if let contentView, canvas.superview !== contentView {
+                contentView.addSubview(canvas)
+                canvas.autoresizingMask = [.width, .height]
+                canvas.frame = contentView.bounds
+                ignoresMouseEvents = false
+            }
+        }
+
         func dismiss() {
+            dockTimer?.invalidate()
+            dockTimer = nil
+            docked = nil
+            hostContent = nil
+            positionCanvas()
             revision += 1
             endFlight()
             for button in buttons.values { button.clearInteraction() }
@@ -667,10 +592,52 @@ final class DeskRail: NSObject {
             parent?.removeChildWindow(self)
         }
 
-        func place(_ rect: NSRect, stack: Stack, lifted: String? = nil, animated: Bool = false) {
+        // Animate relative to the live window edge so moving the parent never leaves
+        // the child chasing an old screen coordinate. Reversals start at the current pose.
+        private func applyDock(_ progress: CGFloat) {
+            dockProgress = progress
+            let x = dockX
+            if frame.minX != x { setFrameOrigin(NSPoint(x: x, y: frame.minY)) }
+            positionCanvas()
+            capsule.alphaValue = 1 - progress
+            for button in buttons.values { button.backingOpacity = 1 - progress }
+        }
+
+        private func dock(_ inset: Bool) {
+            guard docked != inset else { return }
+            let animate = docked != nil && flight == nil
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            docked = inset
+            dockTimer?.invalidate()
+            dockTimer = nil
+            let end: CGFloat = inset ? 1 : 0
+            let start = dockProgress
+            guard animate, start != end else { applyDock(end); return }
+            let began = CACurrentMediaTime()
+            let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self else { timer.invalidate(); return }
+                    let t = min(1, (CACurrentMediaTime() - began) / 0.2)
+                    let ease = 1 - (1 - t) * (1 - t) * (1 - t)
+                    self.applyDock(t >= 1 ? end : start + (end - start) * ease)
+                    if t >= 1 {
+                        timer.invalidate()
+                        self.dockTimer = nil
+                    }
+                }
+            }
+            dockTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+
+        func place(_ rect: NSRect, stack: Stack, lifted: String? = nil, animated: Bool = false, inset: Bool = false, host: NSView? = nil) {
+            hostContent = host
+            outsideX = rect.minX + (inset ? DeskRail.travel : 0)
+            dock(inset)
             let height = animated ? max(frame.height, stack.height) : stack.height
-            let target = NSRect(x: rect.minX, y: rect.maxY - height, width: DeskRail.width, height: height)
+            let target = NSRect(x: dockX, y: rect.maxY - height, width: DeskRail.width, height: height)
             if frame != target { setFrame(target, display: true) }
+            positionCanvas()
             arrange(stack, lifted: lifted, animated: animated)
         }
 
@@ -711,6 +678,7 @@ final class DeskRail: NSObject {
                 setFrame(NSRect(x: frame.minX, y: frame.maxY - stack.height, width: DeskRail.width,
                                 height: stack.height), display: true)
             }
+            positionCanvas()
             // With one docked tool the main capsule is itself the disc being carried.
             capsule.isHidden = stack.main.count == 1 && stack.main.first == flight?.id
             let landing = lifted == nil && !settling ? flight : nil
@@ -724,6 +692,7 @@ final class DeskRail: NSObject {
                     guard let button = buttons[id] else { continue }
                     let separate = stack.separate.contains(id)
                     button.separate = separate
+                    button.backingOpacity = 1 - dockProgress
                     let size: CGFloat = separate ? DeskRail.width : 36
                     let view = motion && id != flight?.id && !button.frame.isEmpty ? button.animator() : button
                     view.frame = NSRect(x: (DeskRail.width - size) / 2, y: stack.center(id) - size / 2,
@@ -740,6 +709,7 @@ final class DeskRail: NSObject {
                 if lifted == nil && frame.height > stack.height {
                     setFrame(NSRect(x: frame.minX, y: frame.maxY - stack.height, width: DeskRail.width,
                                     height: stack.height), display: true)
+                    positionCanvas()
                 }
             }
         }
@@ -748,6 +718,7 @@ final class DeskRail: NSObject {
             guard snapshot != state else { return }
             snapshot = state
             appearance = state.dark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
+            canvas.appearance = appearance
             for (id, button) in buttons where !state.tabs.contains(where: { $0.id == id }) {
                 button.removeFromSuperview()
                 buttons[id] = nil

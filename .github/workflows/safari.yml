@@ -36,6 +36,8 @@ jobs:
           swiftc native/browser-common/BrowserNavigationTracker.swift \
             native/browser-common/tests/BrowserNavigationTests.swift -o "$RUNNER_TEMP/cobun-browser-navigation"
           "$RUNNER_TEMP/cobun-browser-navigation"
+      - name: Verify desktop toolbar, title bar and sidebar interactions
+        run: pnpm test:desktop-controls
       - name: Verify desktop recovery limits
         run: |
           swiftc native/cobun-desktop/WorkspaceRecovery.swift \

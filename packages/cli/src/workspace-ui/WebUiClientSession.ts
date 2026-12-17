@@ -103,6 +103,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const tools = Array.isArray(review.toolCalls) ? review.toolCalls : [];
     elements.toolHistoryCount.textContent = String(tools.length);
     elements.toolHistory.replaceChildren();
+    if (tools.length) elements.toolHistory.setAttribute('role', 'list');
+    else elements.toolHistory.removeAttribute('role');
     if (!tools.length) {
       const empty = document.createElement('p');
       empty.className = 'review-empty';
@@ -116,19 +118,20 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       const stateMark = document.createElement('span');
       stateMark.className = 'tool-history-mark';
       stateMark.textContent = tool.status === 'success' ? '✓' : tool.status === 'denied' ? '−' : tool.status === 'pending' ? '●' : '×';
-      const content = document.createElement('span');
       const title = document.createElement('strong');
       title.textContent = displayToolName(tool.name);
-      title.title = [tool.name, tool.risk, tool.decision].filter(Boolean).join(' · ');
       const meta = document.createElement('small');
-      const timing = Number.isFinite(tool.durationMs) ? (tool.durationMs < 1000 ? tool.durationMs + ' ms' : (tool.durationMs / 1000).toFixed(1) + ' s') : '—';
+      const timing = Number.isFinite(tool.durationMs) ? (tool.durationMs < 1000 ? tool.durationMs + ' ms' : (tool.durationMs / 1000).toFixed(1) + ' s') : '';
       const result = tool.status === 'success' ? copy.done : tool.status === 'pending' ? copy.running
         : tool.status === 'denied' ? stageCopy('Denied', '已拒绝', '已拒絕') : copy.error;
-      meta.textContent = result + ' · ' + timing;
-      content.append(title, meta);
+      stateMark.setAttribute('aria-hidden', 'true');
+      meta.textContent = tool.status === 'success' ? timing : result;
       const time = document.createElement('time');
       time.textContent = relativeSessionTime(tool.startedAt);
-      row.append(stateMark, content, time);
+      row.title = [tool.name, result, timing, tool.risk, tool.decision].filter(Boolean).join(' · ');
+      row.setAttribute('role', 'listitem');
+      row.setAttribute('aria-label', [title.textContent, result, timing, time.textContent].filter(Boolean).join(', '));
+      row.append(stateMark, title, meta, time);
       elements.toolHistory.append(row);
     }
   }

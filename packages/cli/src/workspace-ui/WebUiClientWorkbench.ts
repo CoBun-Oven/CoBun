@@ -1,3 +1,4 @@
+import { bindWorkspaceDivider } from "./WebUiDivider.js";
 import { createPreviewGeometry } from "./browser-preview/PreviewLayout.js";
 
 type WorkbenchTab =
@@ -11,6 +12,7 @@ type WorkbenchTab =
   | "verification";
 
 interface WorkbenchRuntime {
+  bindWorkspaceDivider: typeof bindWorkspaceDivider;
   geometry: ReturnType<typeof createPreviewGeometry>;
   readWidth: () => number;
   saveWidth: (width: number) => void;
@@ -29,6 +31,8 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   const focusLabel = get("browserPreviewFocusLabel");
   const hide = get("browserPreviewHide");
   const divider = get("browserPreviewDivider");
+  const sidebarDivider = get("sidebarResizer");
+  const sidebarMax = Number(sidebarDivider.getAttribute("aria-valuemax"));
   const tabs: WorkbenchTab[] = [
     "files",
     "run",
@@ -71,12 +75,31 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     return runtime.geometry.dock(width, percent, minimumWorkbenchWidth(), task ? 480 : 420);
   }
 
+  // Stop at the last width that fits all three panes. The split rounds to whole
+  // percentages, so adding up the nominal pane minima would allow a collapse.
+  function sidebarLimit(current: number): number {
+    const fits = (width: number) => !split(window.innerWidth - railInset - width, preferred).narrow;
+    if (workbench.hidden || !Number.isFinite(current) || fits(sidebarMax)) return sidebarMax;
+    let low = current;
+    let high = sidebarMax;
+    while (high - low > 1) {
+      const mid = Math.floor((low + high) / 2);
+      if (fits(mid)) low = mid;
+      else high = mid;
+    }
+    return low;
+  }
+
   function resize(): void {
     const sidebarWidth = parseFloat(getComputedStyle(shell).getPropertyValue("--sidebar-width"));
     const widthWithSidebar = window.innerWidth - sidebarWidth - railInset;
     const autoCollapse = !workbench.hidden && window.innerWidth > 900
       && split(widthWithSidebar, preferred).narrow;
     shell.classList.toggle("sidebar-workbench-collapsed", autoCollapse);
+    const limit = autoCollapse ? sidebarMax : sidebarLimit(sidebarWidth);
+    if (sidebarDivider.getAttribute("aria-valuemax") !== String(limit)) {
+      sidebarDivider.setAttribute("aria-valuemax", String(limit));
+    }
     runtime.syncSidebarInteractivity();
     const isDesktop = document.body?.dataset?.desktop === "true";
     layout = split(
@@ -264,7 +287,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     function placement(external: boolean, inset = 0, order?: string[]) {
       const outside = external && available();
       railInset = outside && Number.isFinite(inset) ? Math.max(0, Math.min(240, inset)) : 0;
-      workspace.style.marginRight = railInset ? railInset + "px" : "";
+      shell.style.setProperty("--rail-inset", railInset + "px");
       if (Array.isArray(order)) {
         railOrder = [
           ...new Set(order.map(id => tabs.findIndex(tab => tab === id)).filter(i => i >= 0)),
@@ -330,6 +353,9 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
           ...(node === shell ? ["class"] : []),
         ],
       });
+    // The first release closes immediately. A second release on an expanded
+    // tool must restore its split view even if the close has already rendered.
+    let closedExpanded: WorkbenchTab | null = null;
     window.addEventListener("cobun:rail", event => {
       const detail = (event as CustomEvent<
         {
@@ -345,10 +371,16 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       placement(detail.external, detail.inset, detail.order);
       const i = tabs.findIndex(tab => tab === detail.select);
       if (detail.external && available() && i >= 0 && !buttons[i].hidden) {
-        if (detail.toggleFocus === true) return toggleFocus(tabs[i]);
-        const close = !workbench.hidden && tabs[i] === active;
+        const tab = tabs[i];
+        if (detail.toggleFocus === true) {
+          const restoreSplit = workbench.hidden && closedExpanded === tab;
+          closedExpanded = null;
+          return restoreSplit ? setWorkbench(tab, false) : toggleFocus(tab);
+        }
+        const close = !workbench.hidden && tab === active;
+        closedExpanded = close && focused ? tab : null;
         const restore = close && (conversation.inert || workbench.contains(document.activeElement));
-        setWorkbench(close ? null : tabs[i], false);
+        setWorkbench(close ? null : tab, false);
         if (restore) get("prompt").focus();
       }
     });
@@ -413,27 +445,10 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
         : layout.percent + (event.key === "ArrowLeft" ? 2 : -2),
     );
   });
-  divider.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    divider.setPointerCapture(event.pointerId);
-    workspace.classList.add("is-preview-resizing");
-  });
-  divider.addEventListener("pointermove", (event) => {
-    if (!divider.hasPointerCapture(event.pointerId)) return;
+  runtime.bindWorkspaceDivider(divider, workspace, "is-preview-resizing", x => {
     const rect = workspace.getBoundingClientRect();
-    resizeTo(((rect.right - event.clientX) / rect.width) * 100);
+    if (rect.width > 0) resizeTo(((rect.right - x) / rect.width) * 100);
   });
-  const finishResize = (event: PointerEvent) => {
-    if (divider.hasPointerCapture(event.pointerId))
-      divider.releasePointerCapture(event.pointerId);
-    workspace.classList.remove("is-preview-resizing");
-  };
-  divider.addEventListener("pointerup", finishResize);
-  divider.addEventListener("pointercancel", finishResize);
-  divider.addEventListener(
-    "lostpointercapture",
-    () => workspace.classList.remove("is-preview-resizing"),
-  );
   divider.addEventListener("dblclick", () => resizeTo(54));
   const observer = new ResizeObserver(resize);
   observer.observe(workspace);
@@ -464,5 +479,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   };
 }
 
-export const WEB_UI_CLIENT_WORKBENCH_SCRIPT = `let previewWidthPersistTimer;
-const { setWorkbench, toggleTaskDetails, showConversation, restoreDesk } = (${createWorkbenchController.toString()})({ geometry: (${createPreviewGeometry.toString()})(), readWidth: () => { const saved = Number(document.body?.dataset?.savedPreviewWidth); return Number.isFinite(saved) ? saved : Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')); }, saveWidth: (width) => { writeLocalStorage('cobun.webui.previewWidth', String(width)); const rounded = Number(width.toFixed(1)); if (Number.isFinite(rounded) && rounded >= 20 && rounded <= 80 && state.ready) { clearTimeout(previewWidthPersistTimer); previewWidthPersistTimer = setTimeout(() => { void api('changeProject', { json: { action: 'layout', previewWidth: rounded } }).catch(() => {}); }, 150); } }, syncSidebarInteractivity, closeSidebar });\n`;
+export const WEB_UI_CLIENT_WORKBENCH_SCRIPT =
+  `const bindWorkspaceDivider = (${bindWorkspaceDivider.toString()});
+let previewWidthPersistTimer;
+const { setWorkbench, toggleTaskDetails, showConversation, restoreDesk } = (${createWorkbenchController.toString()})({ bindWorkspaceDivider, geometry: (${createPreviewGeometry.toString()})(), readWidth: () => { const saved = Number(document.body?.dataset?.savedPreviewWidth); return Number.isFinite(saved) ? saved : Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')); }, saveWidth: (width) => { writeLocalStorage('cobun.webui.previewWidth', String(width)); const rounded = Number(width.toFixed(1)); if (Number.isFinite(rounded) && rounded >= 20 && rounded <= 80 && state.ready) { clearTimeout(previewWidthPersistTimer); previewWidthPersistTimer = setTimeout(() => { void api('changeProject', { json: { action: 'layout', previewWidth: rounded } }).catch(() => {}); }, 150); } }, syncSidebarInteractivity, closeSidebar });\n`;

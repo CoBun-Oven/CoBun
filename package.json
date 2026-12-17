@@ -1,6 +1,6 @@
 {
   "name": "cobun-monorepo",
-  "version": "2.4.3",
+  "version": "3.5.7",
   "private": true,
   "description": "CoBun - Local AI Coding Agent Runtime",
   "repository": {
@@ -16,6 +16,7 @@
     "test:cli": "node scripts/testing/run.mjs packages/cli/src",
     "test:webui": "node scripts/testing/run.mjs packages/cli/src/workspace-input packages/cli/src/workspace-protocol packages/cli/src/runtime/providers packages/cli/src/workspace-ui packages/cli/src/runtime/webui packages/cli/src/runtime/RunCoordinator.test.ts packages/cli/src/runtime/CommandRouter.test.ts packages/cli/src/runtime/ReplController.test.ts packages/cli/src/tui/FullscreenTui.prompt.test.ts",
     "test:webui:e2e": "playwright test",
+    "test:desktop-controls": "node scripts/testing/desktop-controls.mjs",
     "test:webui:safari": "playwright test -c playwright.safari.config.ts",
     "typecheck:webui-client": "tsc --noEmit --pretty false -p packages/cli/tsconfig.json",
     "typecheck:source": "node scripts/typecheck-source.mjs",

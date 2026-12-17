@@ -89,28 +89,33 @@ struct DeskRailTests {
 
         for id in ids {
             var clicks = DeskRail.Clicks()
-            precondition(clicks.action(id, count: 1, selected: false) == .select(id))
-            precondition(clicks.action(id, count: 2, selected: true) == .toggleFocus(id))
-            precondition(clicks.action(id, count: 1, selected: true) == nil)
-            precondition(clicks.action(id, count: 2, selected: true) == .toggleFocus(id))
-            precondition(clicks.action(id, count: 3, selected: true) == nil)
-            precondition(clicks.action(id, count: 4, selected: true) == .toggleFocus(id))
-            precondition(clicks.action(id, count: 1, selected: true) == nil)
+            // Both opening and closing must return an action on the first release.
+            precondition(clicks.action(id, count: 1) == .select(id))
+            precondition(clicks.action(id, count: 1) == .select(id))
+            precondition(clicks.action(id, count: 2) == .toggleFocus(id))
+            precondition(clicks.action(id, count: 3) == .select(id))
+            precondition(clicks.action(id, count: 4) == .toggleFocus(id))
+            precondition(clicks.action(id, count: 1) == .select(id))
             let other = id == "files" ? "browser" : "files"
-            precondition(clicks.action(other, count: 2, selected: false) == .select(other))
+            precondition(clicks.action(other, count: 2) == .select(other))
         }
 
         let screen = NSRect(x: -1440, y: 45, width: 1440, height: 810)
-        let host = NSRect(x: -1258, y: 100, width: 1200, height: 740)
+        let host = NSRect(x: -1246, y: 100, width: 1200, height: 740)
         func rect(_ window: NSRect, count: Int = 7, focus: Bool = true, full: Bool = false) -> NSRect? {
             DeskRail.placement(host: window, visible: screen, count: count, focused: focus, fullScreen: full)
         }
         let frame = rect(host)!
-        precondition(frame.minX == host.maxX + 8 && frame.maxY == host.maxY - 58)
-        precondition(rect(host.offsetBy(dx: 1, dy: 0)) == nil)
+        precondition(frame.minX == host.maxX + 4 && frame.maxY == host.maxY - 58)
+        precondition(frame.width == 38 && rect(host.offsetBy(dx: 1, dy: 0)) == nil)
+        func undock(_ extra: CGFloat) -> NSRect? {
+            DeskRail.placement(host: host.offsetBy(dx: -extra, dy: 0), visible: screen, count: 7,
+                               focused: true, fullScreen: false, returningOutside: true)
+        }
+        precondition(undock(7) == nil && undock(8) == frame.offsetBy(dx: -8, dy: 0))
         precondition(rect(host.offsetBy(dx: -60, dy: -20)) == frame.offsetBy(dx: -60, dy: -20))
         precondition(rect(host.offsetBy(dx: 0, dy: -700)) == nil)
-        precondition(rect(host, count: 1)?.height == 46 && rect(host, count: 8) == nil)
+        precondition(rect(host, count: 1)?.height == 38 && rect(host, count: 8) == nil)
         precondition(rect(host, focus: false) == nil && rect(host, full: true) == nil)
 
         var layout = DeskRail.Layout()
@@ -125,7 +130,7 @@ struct DeskRailTests {
         partial.commit("browser", in: reordered, ids: withoutArtifacts)
         precondition(partial.stack(ids).main.first == "browser" && partial.stack(ids).ids.contains("artifacts"))
         let split = moved.moving("files", dx: -90, dy: 0, wasSeparate: false)
-        precondition(split.separate == ["files"] && split.height == frame.height + 16)
+        precondition(split.separate == ["files"] && split.height == frame.height + 8)
         precondition(moved.moving("files", dx: 900, dy: -700, wasSeparate: false) == split)
         layout.commit("files", in: split, ids: moved.ids)
         precondition(DeskRail.Layout.load(try! JSONEncoder().encode(layout)) == layout)
@@ -145,7 +150,7 @@ struct DeskRailTests {
             let bounds = DeskRail.placement(host: host, visible: screen, count: ids.count,
                                             focused: true, fullScreen: false, detached: n)!
             precondition(bounds.maxY == frame.maxY && bounds.midX == frame.midX && bounds.height == stack.height)
-            precondition(stack.center(stack.ids.last!) == stack.height - 23)
+            precondition(stack.center(stack.ids.last!) == stack.height - frame.width / 2)
         }
 
         let controller = DeskRail()
@@ -154,7 +159,8 @@ struct DeskRailTests {
         panel.place(frame, stack: initial)
         precondition(!panel.isVisible && !panel.hasShadow && !panel.canBecomeKey && !panel.canBecomeMain)
         precondition(panel.appearance?.name == .darkAqua && panel.frame.size == frame.size)
-        let buttons = panel.contentView!.subviews.compactMap { $0 as? NSButton }
+        let canvas = panel.contentView!.subviews.first!
+        let buttons = canvas.subviews.compactMap { $0 as? NSButton }
         precondition(buttons.compactMap { $0.identifier?.rawValue } == ids)
         precondition(buttons.allSatisfy { $0.image != nil && panel.contentView!.bounds.contains($0.frame) })
         precondition(buttons[1].toolTip == "工具 run • · Double-click to expand or restore" && buttons[2].toolTip == "工具 changes 123 · Double-click to expand or restore")
@@ -175,30 +181,60 @@ struct DeskRailTests {
         precondition(buttons.allSatisfy { $0.state == .off })
         panel.place(frame, stack: migrated)
         precondition(panel.frame.height == migrated.height && panel.frame.maxY == frame.maxY)
-        let shapes = panel.contentView!.subviews.filter { !($0 is NSButton) }
+        let shapes = canvas.subviews.filter { !($0 is NSButton) }
         // Detached buttons own the whole circle. There is no second backing circle to leave behind.
         precondition(shapes.count == 1 && shapes[0].frame.height == migrated.bodyHeight)
         for (index, button) in buttons.enumerated() {
-            let size: CGFloat = migrated.separate.contains(ids[index]) ? 46 : 36
+            let size: CGFloat = migrated.separate.contains(ids[index]) ? frame.width : 36
             precondition(button.frame.size == NSSize(width: size, height: size))
-            precondition(button.frame.midX == 23 && button.frame.midY == migrated.center(ids[index]))
+            precondition(button.frame.midX == frame.width / 2 && button.frame.midY == migrated.center(ids[index]))
         }
+        let inner = DeskRail.insetPlacement(host: host, stack: migrated)
+        precondition(inner.maxX == host.maxX - 4 && inner.maxY == frame.maxY)
+        let overlap = host.offsetBy(dx: 62, dy: 0)
+        precondition(rect(overlap) == nil && DeskRail.insetPlacement(host: overlap, stack: migrated).midX == overlap.maxX - 23)
+        let workspace = NSWindow(contentRect: host, styleMask: [.borderless], backing: .buffered, defer: false)
+        let root = workspace.contentView!
+        panel.place(inner, stack: migrated, inset: true, host: root)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.045))
+            let progress = shapes[0].alphaValue
+            precondition(progress > 0 && progress < 1)
+            precondition(abs(panel.frame.minX - inner.minX - 46 * progress) < 1)
+            panel.place(frame, stack: migrated)
+            precondition(shapes[0].alphaValue == progress)
+            panel.place(inner, stack: migrated, inset: true, host: root)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.28))
+        precondition(shapes[0].alphaValue == 0 && panel.frame.midX == host.maxX - 23)
+        precondition(buttons.allSatisfy { $0.alphaValue == 1 && $0.frame.width >= 36 })
+        precondition(canvas.window === workspace && panel.ignoresMouseEvents)
+        for button in buttons {
+            for x in [CGFloat(3), button.bounds.midX, button.bounds.maxX - 3] {
+                let point = button.convert(NSPoint(x: x, y: button.bounds.midY), to: root.superview)
+                precondition(root.hitTest(point) === button)
+            }
+        }
+        panel.place(frame, stack: migrated)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.28))
+        precondition(shapes[0].alphaValue == 1 && panel.frame.midX == frame.midX)
+        precondition(canvas.window === panel && !panel.ignoresMouseEvents)
         let grabbed = buttons[0]
         checkFeedback(grabbed, dark: false, select: selectFiles)
         let start = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - migrated.center("files"))
-        let railViews = panel.contentView!.subviews
+        let railViews = canvas.subviews
         panel.follow("files", center: start)
         let ball = panel.childWindows!.first!
-        precondition(panel.contentView!.subviews == railViews)
+        precondition(canvas.subviews == railViews)
         precondition(ball.ignoresMouseEvents && !ball.hasShadow && !ball.canBecomeKey)
         precondition(ball.frame.size == grabbed.frame.size && grabbed.alphaValue == 0)
-        let carried = ball.contentView!.subviews.compactMap { $0 as? NSButton }
+        let carried = ball.contentView!.subviews.first!.subviews.compactMap { $0 as? NSButton }
         precondition(carried.count == 1 && carried[0].identifier == grabbed.identifier)
         panel.arrange(swapped, lifted: "files")
         for (dx, dy) in [(-120, 50), (89, -77), (0, 12), (-6, 490)] {
             let pointer = NSPoint(x: start.x + CGFloat(dx), y: start.y + CGFloat(dy))
             panel.follow("files", center: pointer)
-            precondition(panel.contentView!.subviews == railViews)
+            precondition(canvas.subviews == railViews)
             precondition(panel.childWindows?.first === ball && ball.frame.midX == pointer.x && ball.frame.midY == pointer.y)
             precondition(grabbed.alphaValue == 0 && grabbed.layer?.shadowOpacity == 0)
         }
@@ -206,18 +242,18 @@ struct DeskRailTests {
         for dx: CGFloat in [-12, 0, 12] {
             let near = NSPoint(x: panel.frame.midX + dx, y: panel.frame.maxY - swapped.center("files"))
             panel.follow("files", center: near)
-            precondition(panel.contentView!.subviews == railViews && ball.frame.midX == near.x)
+            precondition(canvas.subviews == railViews && ball.frame.midX == near.x)
         }
         panel.arrange(swapped)
-        precondition(panel.contentView!.subviews == railViews)
+        precondition(canvas.subviews == railViews)
         RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         precondition(ball.parent == nil && grabbed.alphaValue == 1)
-        precondition(grabbed.frame.midX == 23 && grabbed.frame.midY == swapped.center("files"))
+        precondition(grabbed.frame.midX == frame.width / 2 && grabbed.frame.midY == swapped.center("files"))
         panel.follow("files", center: start)
         panel.dismiss()
         precondition(panel.childWindows?.isEmpty != false && grabbed.alphaValue == 1)
         panel.arrange(initial)
-        precondition(grabbed.frame.midY == 23 && grabbed.frame.width == 36)
+        precondition(grabbed.frame.midY == frame.width / 2 && grabbed.frame.width == 36)
         let single = DeskRail.Stack(main: ["files"], separate: Array(ids.dropFirst()))
         panel.place(frame, stack: single)
         panel.follow("files", center: start)
@@ -225,6 +261,19 @@ struct DeskRailTests {
         precondition(shapes[0].isHidden && grabbed.alphaValue == 0)
         panel.dismiss()
         precondition(!shapes[0].isHidden && grabbed.alphaValue == 1)
+        // Reuse the same controls when the closed inspector docks first.
+        body["open"] = false
+        panel.configure(DeskRail.parse(body)!, target: controller)
+        for _ in 0..<2 {
+            panel.place(inner, stack: migrated, inset: true, host: root)
+            precondition(canvas.window === workspace && panel.ignoresMouseEvents)
+            precondition(buttons.allSatisfy { $0.state == .off })
+            let hit = grabbed.convert(NSPoint(x: 4, y: 8), to: root.superview)
+            precondition(root.hitTest(hit) === grabbed)
+            panel.dismiss()
+            precondition(canvas.window === panel && !panel.ignoresMouseEvents)
+            precondition(root.hitTest(hit) !== grabbed && root.subviews.isEmpty)
+        }
         precondition(!controller.update(body))
         controller.stop()
         print("Desk rail hover, press, selection, docking, pointer tracking, cleanup, alignment, migration, detach, reorder, restoration, themes and shadow checks passed")

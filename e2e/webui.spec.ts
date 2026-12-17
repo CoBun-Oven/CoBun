@@ -243,12 +243,13 @@ for (const width of [1280, 390]) {
     await expect(tiles.first()).toBeFocused();
     const checkFocus = async (selector: string) => {
       const focused = menu.locator(selector + ":focus");
-      await expect(focused).toHaveCSS("outline-style", "none");
-      await expect.poll(() => focused.evaluate(el => getComputedStyle(el, "::after").width)).toBe(
-        "3px",
-      );
-      expect(await focused.evaluate(el => getComputedStyle(el, "::after").backgroundColor)).not
-        .toBe("rgba(0, 0, 0, 0)");
+      await expect(focused).toHaveCSS("outline-style", "solid");
+      await expect(focused).toHaveCSS("outline-width", "2px");
+      expect(
+        await focused.evaluate(el =>
+          parseFloat(getComputedStyle(el, "::after").width) / el.clientWidth
+        ),
+      ).toBeGreaterThan(.95);
     };
     await checkFocus(".tile");
     await page.keyboard.press("ArrowLeft");
@@ -275,56 +276,111 @@ for (const width of [1280, 390]) {
   });
 }
 
-test("model picker keeps its pose under the pointer and toolbar clicks move only the glyph", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto(handle.url);
-  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await page.locator("#modelSelectTrigger").click();
-  const tile = page.locator("#mp-cards .tile").first();
-  await expect(tile).toBeVisible();
-  const pose = () => tile.evaluate(async el => {
-    await Promise.allSettled(el.getAnimations().map(a => a.finished));
-    return getComputedStyle(el).transform;
-  });
-  const rest = await pose();
-  const box = await tile.boundingBox();
-  if (!box) throw new Error("Missing card bounds");
-  const light = () => tile.evaluate(el => getComputedStyle(el).getPropertyValue("--light-x"));
-  await page.mouse.move(box.x + 20, box.y + 18);
-  expect(await pose()).toBe(rest);
-  expect(parseFloat(await light())).toBeLessThan(25);
-  await page.mouse.move(box.x + box.width - 20, box.y + box.height - 18, { steps: 6 });
-  expect(await pose()).toBe(rest);
-  expect(parseFloat(await light())).toBeGreaterThan(75);
-  await page.mouse.move(3, 3);
-  expect(await light()).toBe("");
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#modelPicker")).toBeHidden();
-  if (!await page.locator("#workbench").isVisible()) await page.locator("#tasksButton").click();
-  const tab = page.locator("#changesTab");
-  await expect(tab).toBeVisible();
-  const clickTwice = () => tab.evaluate(el => {
-    const button = el as HTMLButtonElement;
-    const glyph = button.querySelector("svg")!;
-    const before = button.getBoundingClientRect();
-    button.click();
-    button.click();
-    const after = button.getBoundingClientRect();
-    return {
-      count: glyph.getAnimations().filter(a => a.id === "icon-release").length,
-      stable: before.x === after.x && before.y === after.y && before.width === after.width
-        && before.height === after.height,
-    };
-  });
-  expect(await clickTwice()).toEqual({ count: 1, stable: true });
-  await tab.evaluate(el =>
-    Promise.allSettled(el.querySelector("svg")!.getAnimations().map(a => a.finished)).then(() =>
-      undefined
-    )
-  );
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  expect(await clickTwice()).toEqual({ count: 0, stable: true });
-});
+test(
+  "model picker rocks cards as a whole and toolbar clicks move only the glyph",
+  async ({ page }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.locator("#modelSelectTrigger").click();
+    const tile = page.locator("#mp-cards .tile").first();
+    await expect(tile).toBeVisible();
+    const pose = () => tile.evaluate(async el => {
+      await Promise.allSettled(el.getAnimations().map(a => a.finished));
+      const card = getComputedStyle(el);
+      const art = getComputedStyle(el, "::before");
+      return [
+        card.transform,
+        card.translate,
+        card.rotate,
+        art.rotate,
+        art.transform,
+        art.scale,
+        art.translate,
+        art.backgroundPosition,
+        art.backgroundSize,
+      ];
+    });
+    const rest = await pose();
+    const scale = () => tile.evaluate(el => parseFloat(getComputedStyle(el).scale) || 1);
+    expect(await scale()).toBe(1);
+    const box = await tile.boundingBox();
+    if (!box) throw new Error("Missing card bounds");
+    const light = () => tile.evaluate(el => getComputedStyle(el).getPropertyValue("--light-x"));
+    const rocking = () =>
+      tile.evaluate(el => el.getAnimations().filter(a => a.id === "tile-rock").length);
+    const gesture = (index: number) =>
+      page.locator("#mp-cards .tile").nth(index).evaluate(el => {
+        const animation = el.getAnimations().find(a => a.id === "tile-rock")!;
+        const frames = (animation.effect as KeyframeEffect).getKeyframes();
+        return frames.map(frame => [frame.rotate, frame.translate]);
+      });
+    await page.mouse.move(box.x + 20, box.y + 18);
+    const first = await gesture(0);
+    const angles = first.map(([angle]) => parseFloat(String(angle)));
+    expect(Math.min(...angles)).toBeLessThan(-1);
+    expect(Math.max(...angles)).toBeGreaterThan(.2);
+    await expect.poll(scale).toBeGreaterThan(1.01);
+    expect(await pose()).toEqual(rest);
+    await expect(tile).toHaveCSS("outline-style", "none");
+    const hovered = await scale();
+    expect(parseFloat(await light())).toBeLessThan(25);
+    await page.mouse.move(box.x + box.width - 20, box.y + box.height - 18, { steps: 6 });
+    expect(await rocking()).toBe(0);
+    expect(await pose()).toEqual(rest);
+    expect(await scale()).toBe(hovered);
+    expect(parseFloat(await light())).toBeGreaterThan(75);
+    await page.locator("#mp-cards").screenshot({ path: testInfo.outputPath("hovered.png") });
+    await page.mouse.move(3, 3);
+    expect(await light()).toBe("");
+    await expect.poll(scale).toBe(1);
+    const second = page.locator("#mp-cards .tile").nth(1);
+    await second.hover({ position: { x: 20, y: 18 } });
+    const other = await gesture(1);
+    expect(other).not.toEqual(first);
+    expect(other.some(([, translate]) => !!translate)).toBe(true);
+    await page.mouse.move(3, 3);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await tile.hover();
+    expect(await rocking()).toBe(0);
+    expect(await pose()).toEqual(rest);
+    expect(await scale()).toBe(1);
+    expect(await light()).toBe("");
+    await page.mouse.move(3, 3);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.mouse.move(box.x + 20, box.y + 18);
+    expect(await gesture(0)).toEqual(first);
+    await expect.poll(scale).toBeGreaterThan(1.01);
+    await page.mouse.down();
+    await expect.poll(scale).toBe(1);
+    await page.mouse.up();
+    await expect(page.locator("#modelPicker")).toBeHidden();
+    if (!await page.locator("#workbench").isVisible()) await page.locator("#tasksButton").click();
+    const tab = page.locator("#changesTab");
+    await expect(tab).toBeVisible();
+    const clickTwice = () => tab.evaluate(el => {
+      const button = el as HTMLButtonElement;
+      const glyph = button.querySelector("svg")!;
+      const before = button.getBoundingClientRect();
+      button.click();
+      button.click();
+      const after = button.getBoundingClientRect();
+      return {
+        count: glyph.getAnimations().filter(a => a.id === "icon-release").length,
+        stable: before.x === after.x && before.y === after.y && before.width === after.width
+          && before.height === after.height,
+      };
+    });
+    expect(await clickTwice()).toEqual({ count: 1, stable: true });
+    await tab.evaluate(el =>
+      Promise.allSettled(el.querySelector("svg")!.getAnimations().map(a => a.finished)).then(() =>
+        undefined
+      )
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await clickTwice()).toEqual({ count: 0, stable: true });
+  },
+);
 
 test.describe("native browser chat", () => {
   test.use({ userAgent: "Mozilla/5.0 CoBunBrowserWorkspace/1" });

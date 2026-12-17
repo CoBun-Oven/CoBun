@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="38" viewBox="0 0 212 38" role="img" aria-labelledby="edition">
+  <title id="edition">CoBun 3.5.7 · First Edition</title>
+  <rect x=".5" y=".5" width="211" height="37" rx="18.5" fill="#143f39" stroke="#ceaa71"/>
+  <rect x="4" y="4" width="204" height="30" rx="15" fill="none" stroke="#efc98b" stroke-opacity=".48" stroke-width=".8"/>
+  <g fill="#ffda96">
+    <path d="M21 11c.9 5.8 2.1 7.1 7 8-4.9.9-6.1 2.2-7 8-.9-5.8-2.1-7.1-7-8 4.9-.9 6.1-2.2 7-8Z"/>
+    <path d="M28.5 9.5q.5 3 3 3.5-2.5.5-3 3.5-.5-3-3-3.5 2.5-.5 3-3.5Z"/>
+  </g>
+  <g fill="none" stroke="#ffda96" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M37.5 13.8C40.4 10.6 46 11.9 45.5 15.6 45.3 17.4 43.9 18.6 41.3 18.6 47.7 18.4 47.2 26 41.4 26 39.6 26 38 25.3 36.9 24"/>
+    <path d="M62.7 12.3h-7.2l-.6 6.4c4-2 8.5-1 8.5 2.9 0 4.6-5.6 5.8-9.1 2.9"/>
+    <path d="M72.2 12.3h9.2L75.1 26"/>
+  </g>
+  <g fill="#ffda96">
+    <circle cx="50.2" cy="24.7" r="1.5"/>
+    <circle cx="68.1" cy="24.7" r="1.5"/>
+  </g>
+  <path d="M90 11v16" stroke="#efc98b" stroke-opacity=".52"/>
+  <text x="144" y="22.8" fill="#fff8e7" font-family="Arial, Helvetica, sans-serif" font-size="10.5" font-weight="bold" letter-spacing="1.23" text-anchor="middle">FIRST EDITION</text>
+</svg>

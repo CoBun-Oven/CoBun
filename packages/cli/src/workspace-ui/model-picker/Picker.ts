@@ -329,6 +329,7 @@ function bindPicker(
     fadePrevious,
     stopPulse,
     pulseCards,
+    rockTile,
   } = motion({
     modal,
     choose,
@@ -396,7 +397,7 @@ function bindPicker(
       + (title.length > 21 ? " long" : title.length >= 16 ? " wide" : "");
     tile.dataset.id = id;
     tile.setAttribute("aria-label", id === "__auto__" ? automatic : id);
-    const { dye, art } = printFor(id, vendors[vendor].logo);
+    const { dye, art, seed } = printFor(id, vendors[vendor].logo);
     tile.style.setProperty("--dye", dye);
     tile.style.setProperty("--art", art);
     const meta = document.createElement("small"), maker = document.createElement("span");
@@ -422,7 +423,10 @@ function bindPicker(
     tile.append(meta, model);
     tile.insertAdjacentHTML("afterbegin", tick);
     tile.onclick = () => mode ? selectMedia(mode, tile) : void finish(tile);
-    // Keep the hit area and title still. Move the reflected light and print inside the card.
+    tile.onpointerenter = e => {
+      if (e.pointerType === "mouse" && !e.buttons) rockTile(tile, e.offsetX, seed);
+    };
+    // Only the light follows the pointer within the card.
     tile.onpointermove = e => {
       if (reduce.matches || e.pointerType === "touch") return;
       const x = Math.max(0, Math.min(1, e.offsetX / tile.offsetWidth));

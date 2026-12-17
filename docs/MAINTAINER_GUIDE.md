@@ -92,12 +92,20 @@
 | 权限与沙箱              | `packages/permissions`、`packages/sandbox`                                                                                                                                                     | 审批不能被 UI 绕过；worktree/checkpoint 在成功、中止和失败时都要清理                                                  |
 | RAG 与索引              | `packages/context-engine`                                                                                                                                                                      | 缓存 key、原子写入、维度/模型变化后的重建、无向量服务时的 BM25 降级                                                   |
 
+### 桌面工作区与模型选择
+
+- 窗口侧边工具条由 `native/cobun-desktop/DeskRail.swift` 管理交互与绘制。`DeskRailLayout.swift` 负责排序、拆分、位置计算和旧布局迁移。标题栏拖动区域由 `DesktopTitlebarDragView.swift` 和 `WebUiClientDesktopPolish.ts` 共同维护。
+- 左右分隔线共用 `packages/cli/src/workspace-ui/WebUiDivider.ts` 的指针处理。左栏保存像素宽度，工作台保存占比。修改布局下限时，同时验证窄窗口的三栏布局和收起状态。
+- 活动列表从 `runtime/webui/WebUiData.ts` 获取脱敏后的工具记录。`workspace-ui/WebUiClientSession.ts` 生成行内容，`styles/WebUiInspectorStyles.ts` 统一控制间距和截断。验证记录归入改动面板，有数据时才显示。
+- 新会话的聊天模型由 `runtime/ConversationModels.ts` 读取最近一次有效选择。已有会话恢复自己的模型。图片和视频在 `packages/tools/src/documents/MediaModels.ts` 分别判断输出能力，依次检查会话指定项、当前模型和默认配置。输入能力不代表可生成。切换服务商时必须同时核对账号与模型。
+- 调整上述交互后运行 `pnpm exec playwright test e2e/workbench-desk.spec.ts e2e/webui-modes.spec.ts --project=webkit`。在 Mac 上运行 `pnpm test:desktop-controls` 检查原生工具条、标题栏和侧栏拖动。
+
 ## 验证命令
 
 首次进入仓库：
 
 ```powershell
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ### 最小反馈循环

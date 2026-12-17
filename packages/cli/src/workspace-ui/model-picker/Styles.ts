@@ -64,20 +64,14 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker button:focus-visible {outline:none}
 :root[data-input-mode="keyboard"] #modelPicker button:not(.brand,.tile):focus-visible {outline:2px solid var(--muted);outline-offset:2px}
 :root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus {
- outline:none;z-index:2;
+ outline:2px solid color-mix(in srgb,var(--ink-strong) 46%,transparent);outline-offset:2px;z-index:2;
  box-shadow:var(--glint),0 8px 20px -8px #36271e40;
 }
-:root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus::after {
- inset:50% auto auto 5px;width:3px;height:40%;max-height:28px;transform:translateY(-50%);
- background:color-mix(in srgb,var(--focus-tone) 48%,var(--ink-strong));opacity:1;border-radius:4px;
-}
-#modelPicker .brand {--focus-tone:var(--tone,var(--ink-strong))}
-#modelPicker .tile {--focus-tone:var(--dye,var(--ink-strong))}
 @media(prefers-reduced-motion:no-preference){
  :root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus {translate:0 -2px}
 }
 @media(forced-colors:active){
- :root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus::after {background:Highlight;forced-color-adjust:none}
+ :root[data-input-mode="keyboard"] #modelPicker :is(.brand,.tile):focus {outline-color:Highlight}
 }
 #modelPicker svg {width:16px;height:16px;flex:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;fill:none}
 #modelPicker .paper {
@@ -208,7 +202,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker .tile .tick {position:absolute;right:13px;top:12px;width:17px;height:17px;border-radius:50%;background:var(--ink);color:var(--surface-raised);padding:2px;stroke-width:2.4}
 #modelPicker .tile::before {
  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--art) right bottom / auto 86% no-repeat;
- opacity:.49;transform-origin:80% 60%;transition:transform .35s var(--ease);
+ opacity:.49;
  mask-image:linear-gradient(111deg,transparent 57%,#0002 64%,#000 86%)
 }
 #modelPicker .tile.long::before,#modelPicker .tile.wide::before {mask-image:linear-gradient(137deg,transparent 61%,#0001 71%,#000 91%)}
@@ -217,16 +211,12 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
  #modelPicker #mp-cards .tile {transition:scale .21s var(--ease),box-shadow .21s var(--ease)}
  #modelPicker #mp-cards .tile:hover {z-index:2;scale:1.022;box-shadow:var(--glint),0 4px 8px -3px #311b0f13,0 16px 28px -12px #4326102e}
- #modelPicker #mp-cards .tile:active {scale:1;transition-duration:70ms}
+ #modelPicker #mp-cards .tile:active {scale:1;box-shadow:var(--glint),var(--lift);transition-duration:70ms}
  #modelPicker :where(#mp-cards) .tile::after {
   background:radial-gradient(ellipse 55% 92% at var(--light-x,50%) var(--light-y,50%),color-mix(in srgb,var(--dye) 11%,transparent),transparent);
   opacity:0;transition:opacity .18s var(--ease)
  }
  #modelPicker :where(#mp-cards) .tile:hover::after {opacity:1}
- #modelPicker .tile:hover::before {
-  transform:translate(calc((var(--light-x,50%) - 50%)*.032),calc((var(--light-y,50%) - 50%)*.05)) scale(1.04);
-  transition-duration:.105s
- }
 }
 #mp-empty {grid-column:1/-1;text-align:center;color:var(--muted);border-radius:18px;padding:22px;font-size:13px}
 #modelPicker #mp-reset {display:block;margin:10px auto 0;color:var(--accent);font-size:12px}

@@ -10,31 +10,46 @@
 .app-shell { position: relative; padding: 0; gap: 0; background: var(--canvas-deep); }
 .app-shell.is-sidebar-resizing,
 .app-shell.is-sidebar-resizing .sidebar { transition: none !important; }
-.sidebar-resizer {
+.sidebar-resizer, .browser-preview-divider {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--sidebar-width) - 4px);
-  width: 8px;
-  z-index: 32;
-  cursor: default;
+  width: 12px;
+  cursor: col-resize;
   touch-action: none;
 }
-.sidebar-resizer.is-dragging { cursor: grabbing; }
-.sidebar-resizer::before {
+.sidebar-resizer { left: calc(var(--sidebar-width) - 6px); z-index: 32; }
+.browser-preview-divider { left: -7px; z-index: 3; }
+/* Paint on the existing 1px border. The two containers own opposite edges. */
+.sidebar-resizer::after, .browser-preview-divider::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
+  inset: 0 auto 0 6px;
   width: 1px;
-  transform: translateX(-0.5px);
-  background: transparent;
-  transition: background 140ms ease;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, currentColor 50%, transparent)
+    0 calc(var(--divider-y, 140px) - 140px) / 100% 280px no-repeat;
+  color: var(--ink-strong);
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
-.sidebar-resizer:hover::before,
-.sidebar-resizer:focus-visible::before,
-.sidebar-resizer.is-dragging::before { background: rgba(28, 25, 23, 0.18); }
+.sidebar-resizer::after { left: 5px; }
+:is(.sidebar-resizer, .browser-preview-divider):hover::after { opacity: .13; }
+:is(.sidebar-resizer, .browser-preview-divider).is-dragging::after { opacity: .18; }
+:is(#sidebarResizer, #browserPreviewDivider):focus-visible { outline: none; }
+:is(.sidebar-resizer, .browser-preview-divider):focus-visible:not(:hover, .is-dragging)::after {
+  opacity: .32;
+  background-position: center;
+}
+@media (forced-colors: active) {
+  :is(#sidebarResizer, #browserPreviewDivider):focus-visible { outline: 1px solid Highlight; }
+}
+:is(.is-sidebar-resizing, .is-preview-resizing) {
+  cursor: col-resize;
+  user-select: none;
+  -webkit-user-select: none;
+}
+:is(.is-sidebar-resizing, .is-preview-resizing) iframe { pointer-events: none; }
 .app-shell:is(.sidebar-collapsed,.sidebar-workbench-collapsed) .sidebar-resizer { display: none; }
 @media (max-width: 900px) { .sidebar-resizer { display: none; } }
 .workspace-view { border: 0; border-radius: 0; box-shadow: none; grid-template-rows: 52px auto minmax(0, 1fr); }
@@ -669,7 +684,8 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
 #taskLanding p { margin: 0 0 22px; color: var(--muted); }
 #openTaskFolder { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding-inline: 14px; color: var(--canvas); background: var(--accent-strong); border: 0; }
 #openTaskFolder:hover { background: color-mix(in srgb, var(--accent-strong) 86%, var(--ink)); }
-[data-desktop="true"] .workspace-view { --workspace-header-height: 52px; grid-template-rows: var(--workspace-header-height) auto minmax(0, 1fr); }
+[data-desktop="true"] .app-shell { --workspace-header-height: 52px; }
+[data-desktop="true"] .workspace-view { grid-template-rows: var(--workspace-header-height) auto minmax(0, 1fr); }
 [data-desktop="true"] .topbar { height: var(--workspace-header-height); min-height: var(--workspace-header-height); }
 [data-desktop="true"]:not([data-windows-desktop]) .app-shell { --navigation-inset: 96px; }
 [data-desktop="true"] .brand-row { height: 52px; flex-basis: 52px; }
@@ -894,8 +910,6 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
   color: var(--ink-strong);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-.browser-preview-divider::after { content: ""; position: absolute; inset: calc(50% - 22px) auto auto 50%; width: 3px; height: 44px; border-radius: 999px; background: var(--accent); opacity: 0; }
-.browser-preview-divider:is(:hover,:focus-visible)::after, .is-preview-resizing .browser-preview-divider::after { opacity: .72; }
 
 .command-palette-dialog { width: min(500px, 100%); border-radius: 18px; }
 .command-results { max-height: min(280px, 58vh); }
@@ -1117,6 +1131,32 @@ body:not(.task-no-project) #standaloneTasksHeading { display: none; }
     background: var(--runtime-pill-hover);
     color: var(--accent-strong);
     border-color: var(--accent-soft);
+  }
+}
+
+/* Stop the header rule at the tools. Their gutter shares the panel surface.
+   Keep the inset outside the measured split, including while the window is resizing. */
+.app-shell.has-desk-rail {
+  --rail-surface: var(--canvas);
+  & > .workspace-view { margin-right: var(--rail-inset, 0px); }
+  /* Balance the rail on wide chats. Reclaim the left gutter before narrowing the text. */
+  & > .workspace-view:not(.is-preview-open) > .conversation {
+    margin-left: clamp(0px, 100% - 740px, var(--rail-inset, 0px));
+  }
+  &:has(.is-preview-open > #workbench:not([data-tab="browser"], [data-tab="terminal"])),
+  &:has(.is-preview-open > #workbench[data-tab="browser"] .desk-browser-document) { --rail-surface: var(--sidebar); }
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: var(--rail-inset, 0px);
+    pointer-events: none;
+    background: var(--rail-surface);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    & > .workspace-view { transition: margin-right 200ms cubic-bezier(.333, 1, .667, 1); }
+    & > .workspace-view:not(.is-preview-open) > .conversation { transition: margin-left 200ms cubic-bezier(.333, 1, .667, 1); }
+    &::before { transition: width 200ms cubic-bezier(.333, 1, .667, 1); }
   }
 }
 
@@ -2327,8 +2367,6 @@ select.settings-select, .settings-capabilities select.field-control {
   color: var(--ink-strong);
   box-shadow: 0 1px 2.5px rgba(28, 22, 16, 0.08), 0 0 0 0.5px var(--border);
 }
-.browser-preview-divider::after { width: 1px; height: 100%; inset: 0 auto 0 50%; background: rgba(28, 25, 23, 0.16); border-radius: 0; }
-:root[data-theme="dark"] .browser-preview-divider::after { background: rgba(255, 248, 238, 0.18); }
 
 /* Global CoBun v5 Visual Cohesion Sweep
    - Overlay 5px transparent-track scrollbars across all scrollable surfaces
@@ -2713,7 +2751,6 @@ select.settings-select, .settings-capabilities select.field-control {
 .change-card,
 .checkpoint-row,
 .verification-row,
-.tool-history-row,
 .agent-card,
 .task-action-card,
 .task-overview-card {
@@ -2730,7 +2767,7 @@ select.settings-select, .settings-capabilities select.field-control {
   border-color: transparent;
   background: rgba(28, 25, 23, 0.032);
 }
-:root[data-theme="dark"] :is(.change-card,.checkpoint-row,.verification-row,.tool-history-row,.agent-card,.task-action-card,.task-overview-card) {
+:root[data-theme="dark"] :is(.change-card,.checkpoint-row,.verification-row,.agent-card,.task-action-card,.task-overview-card) {
   border-color: rgba(255, 248, 238, 0.065);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
 }
@@ -4404,9 +4441,6 @@ select.settings-select, .settings-capabilities select.field-control {
 }
 [data-desktop="true"] :is(.brand-row,.topbar,.workbench-header) { -webkit-app-region: drag; app-region: drag; -webkit-user-select: none; user-select: none; }
 [data-desktop="true"] :is(.brand-row,.topbar,.workbench-header) :is(button,summary,details,input,a) { -webkit-app-region: no-drag; app-region: no-drag; }
-:root[data-theme="dark"] .sidebar-resizer:hover::before,
-:root[data-theme="dark"] .sidebar-resizer:focus-visible::before,
-:root[data-theme="dark"] .sidebar-resizer.is-dragging::before { background: rgba(255, 248, 238, 0.2); }
 :root[data-theme="dark"] .approval-panel.baked-gleam::after {
   background: linear-gradient(108deg, transparent 20%, rgba(226, 177, 112, 0.14) 50%, transparent 80%);
 }
@@ -4548,15 +4582,11 @@ select.settings-select, .settings-capabilities select.field-control {
     color: var(--ink-strong);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
-  :root:not([data-theme="light"]) .browser-preview-divider::after { background: rgba(255, 248, 238, 0.18); }
-  :root:not([data-theme="light"]) :is(.change-card,.checkpoint-row,.verification-row,.tool-history-row,.agent-card,.task-action-card,.task-overview-card) {
+  :root:not([data-theme="light"]) :is(.change-card,.checkpoint-row,.verification-row,.agent-card,.task-action-card,.task-overview-card) {
     border-color: rgba(255, 248, 238, 0.065);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
   }
   :root:not([data-theme="light"]) :is(.tool-card,.tool-batch) { background: rgba(255, 248, 238, 0.045); }
-  :root:not([data-theme="light"]) .sidebar-resizer:hover::before,
-  :root:not([data-theme="light"]) .sidebar-resizer:focus-visible::before,
-  :root:not([data-theme="light"]) .sidebar-resizer.is-dragging::before { background: rgba(255, 248, 238, 0.2); }
   :root:not([data-theme="light"]) .approval-panel.baked-gleam::after {
     background: linear-gradient(108deg, transparent 20%, rgba(226, 177, 112, 0.14) 50%, transparent 80%);
   }
@@ -4752,7 +4782,6 @@ select.settings-select,
 .change-card,
 .checkpoint-row,
 .verification-row,
-.tool-history-row,
 .agent-card,
 .task-action-card,
 .task-overview-card {
@@ -6047,7 +6076,7 @@ body.is-mode-entering :is(.conversation, .sidebar-scroll) {
   top: calc(100% + 8px);
 }
 .agent-status { font-size: 10px; }
-.agent-meta, .activity-time, .cache-section summary span, .tool-history-row small, .tool-history-row time {
+.agent-meta, .activity-time, .cache-section summary span {
   font-size: 10.5px;
 }
 .agent-card-heading strong, .agent-card p, .change-restore, .change-copy, .checkpoint-rewind {

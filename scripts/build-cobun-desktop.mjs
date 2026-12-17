@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,6 +46,19 @@ export function buildDesktopApp(app, runtime) {
   );
   const target = "aarch64-apple-darwin";
   const targetDir = resolve(root, "output/mac-updater");
+  // Rust embeds dependency source paths in panic locations. Encode each flag
+  // separately so a checkout or Cargo home containing spaces works as well.
+  const flags = process.env.CARGO_ENCODED_RUSTFLAGS?.split("\x1f")
+    ?? process.env.RUSTFLAGS?.trim().split(/\s+/) ?? [];
+  const prefixes = [
+    [homedir(), "/build/home"],
+    [root, "/build/cobun"],
+    [process.env.CARGO_HOME, "/build/cargo"],
+    [process.env.RUSTUP_HOME, "/build/rustup"],
+  ];
+  for (const [path, replacement] of prefixes) {
+    if (path) flags.push(`--remap-path-prefix=${resolve(path)}=${replacement}`);
+  }
   execFileSync("cargo", [
     "+1.100.1",
     "build",
@@ -56,9 +70,20 @@ export function buildDesktopApp(app, runtime) {
     resolve(root, "native/mac-updater/Cargo.toml"),
     "--target-dir",
     targetDir,
-  ], { stdio: "inherit", env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: "26.0" } });
+  ], {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      MACOSX_DEPLOYMENT_TARGET: "26.0",
+      CARGO_ENCODED_RUSTFLAGS: flags.filter(Boolean).join("\x1f"),
+    },
+  });
   const helper = resolve(binaries, "cobun-updater");
   copyFileSync(resolve(targetDir, target, "release/cobun-updater"), helper);
+  const bytes = readFileSync(helper);
+  if (prefixes.some(([path]) => path && bytes.includes(resolve(path) + "/"))) {
+    throw Error("Mac updater still contains a local build path.");
+  }
   execFileSync("codesign", ["--force", "--sign", "-", helper], { stdio: "inherit" });
   const pty = resolve(targetDir, "TerminalPTY-arm64.o");
   execFileSync("xcrun", [
@@ -82,8 +107,10 @@ export function buildDesktopApp(app, runtime) {
     "-target",
     "arm64-apple-macos26.0",
     resolve(source, "CoBun.swift"),
+    resolve(source, "DesktopTitlebarDragView.swift"),
     resolve(source, "SidebarDragOverlay.swift"),
     resolve(source, "DeskRail.swift"),
+    resolve(source, "DeskRailLayout.swift"),
     resolve(source, "ImageInstaller.swift"),
     resolve(source, "WorkspaceRecovery.swift"),
     resolve(source, "DesktopUpdater.swift"),

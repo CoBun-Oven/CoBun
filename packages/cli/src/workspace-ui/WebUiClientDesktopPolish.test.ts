@@ -1,3 +1,4 @@
+import { bindWorkspaceDivider } from "./WebUiDivider.js";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { createDesktopPolishController } from "./WebUiClientDesktopPolish.js";
@@ -85,6 +86,7 @@ function createPolishHarness(options?: {
   };
 
   const deps = {
+    bindWorkspaceDivider,
     readWidth: () => savedWidth,
     saveWidth: vi.fn((val: string) => {
       savedWidth = val;
@@ -208,6 +210,20 @@ describe("WebUiClientDesktopPolish", () => {
       closest: () => null,
       getBoundingClientRect: () => ({ left: 192, top: 11, width: 30, height: 30, bottom: 41 }),
     };
+    const scrolledTab = (left: number) => ({
+      closest: (selector: string) =>
+        selector.includes(".browser-tab-list")
+          ? { getBoundingClientRect: () => ({ left: 500, right: 700 }) }
+          : null,
+      getBoundingClientRect: () => ({
+        left,
+        right: left + 80,
+        top: 14,
+        width: 80,
+        height: 24,
+        bottom: 38,
+      }),
+    });
     const bodyScrollControl = {
       closest: () => null,
       getBoundingClientRect: () => ({ left: 400, top: 180, width: 80, height: 30, bottom: 210 }),
@@ -228,7 +244,14 @@ describe("WebUiClientDesktopPolish", () => {
           body: { dataset: { mode: "task", chatOnly: "false" } },
           getElementById: () => null,
           querySelector: () => (modalOpen ? {} : null),
-          querySelectorAll: () => [headerButton, bodyScrollControl],
+          querySelectorAll: () => [
+            headerButton,
+            { ...headerButton, checkVisibility: () => false },
+            bodyScrollControl,
+            scrolledTab(300),
+            scrolledTab(460),
+            scrolledTab(680),
+          ],
         },
         window: {
           webkit: {
@@ -246,7 +269,14 @@ describe("WebUiClientDesktopPolish", () => {
     ) as ReturnType<typeof createDesktopPolishController>;
 
     expect(posted).toEqual([
-      { blocked: false, rects: [{ x: 192, y: 11, width: 30, height: 30 }] },
+      {
+        blocked: false,
+        rects: [
+          { x: 192, y: 11, width: 30, height: 30 },
+          { x: 500, y: 14, width: 40, height: 24 },
+          { x: 680, y: 14, width: 20, height: 24 },
+        ],
+      },
     ]);
     modalOpen = true;
     controller.syncWindowDragRegions();

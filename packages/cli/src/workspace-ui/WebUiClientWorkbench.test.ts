@@ -1,3 +1,4 @@
+import { bindWorkspaceDivider } from "./WebUiDivider.js";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { createWorkbenchController } from "./WebUiClientWorkbench.js";
@@ -38,6 +39,9 @@ function harness(width = 1440, bodyInit?: { desktop?: string; mode?: string; cla
       add: (key: string) => this.classes.add(key),
       remove: (key: string) => this.classes.delete(key),
     };
+    getAttribute(key: string) {
+      return this.attributes.get(key) ?? null;
+    }
     setAttribute(key: string, value: string) {
       this.attributes.set(key, value);
     }
@@ -61,12 +65,14 @@ function harness(width = 1440, bodyInit?: { desktop?: string; mode?: string; cla
   };
   get("workbench").parentElement = get("workspace");
   get("workbench").hidden = true;
+  get("sidebarResizer").setAttribute("aria-valuemax", "320");
   get("browserPreviewFocus").dataset = {
     focusLabel: "Expand",
     splitLabel: "Split view",
   };
   get("browserPreviewButton").focus();
   const runtime = {
+    bindWorkspaceDivider,
     geometry: createPreviewGeometry(),
     readWidth: () => 54,
     saveWidth: vi.fn(),

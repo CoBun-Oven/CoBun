@@ -21,7 +21,7 @@ async function dragToPin(
   await expect(source).toBeVisible();
   await expect(source).toBeEnabled();
   await expect(source).toHaveCSS("cursor", "pointer");
-  await expect(page.locator("#sidebarResizer")).toHaveCSS("cursor", "default");
+  await expect(page.locator("#sidebarResizer")).toHaveCSS("cursor", "col-resize");
   const box = (await source.boundingBox())!;
   const remove = await source.evaluate(node =>
     !!node.closest("[data-order-scope]")?.hasAttribute("data-pin-key")

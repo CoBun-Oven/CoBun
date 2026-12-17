@@ -1,5 +1,19 @@
 # Changelog
 
+<a name="first-edition"></a>
+
+## 3.5.7 - 2026-12-17
+
+[![CoBun 3.5.7 · First Edition](docs/assets/first-edition.svg)](README.md)
+
+We’re marking 3.5.7 as CoBun’s **First Edition**. Start with a question in Chat, carry it into Task, and review the changes alongside the conversation that led to them.
+
+- Choose chat, image and video models per conversation. Clear a selection to return to automatic routing. A model that supports the requested output takes precedence over the saved default.
+- Set up Google AI Studio with an API key or configure a Google Cloud project for Vertex AI.
+- Preview generated media in Chat and Task, inspect project files and switch between the terminal, browser and activity views.
+- Resize either sidebar with the same pointer behavior. Review tool calls on a single line, with explicit failure and permission states.
+- Improve Mac window dragging around interactive controls and keep the workspace toolbar accessible when it moves inside the window.
+
 ## 2.4.3 - 2026-12-16
 
 - Review mission changes in Task, check selected files in isolation and apply the reviewed result with a guarded undo point.

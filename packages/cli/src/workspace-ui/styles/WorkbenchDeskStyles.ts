@@ -185,8 +185,6 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #shellPorts>.desk-button:hover{background:var(--surface-hover)}
 .message.assistant .rich-text code[role=button]{color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .message.assistant .rich-text code[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#workbench .tool-history-row strong{font-family:inherit;font-size:12px;font-weight:550}
-#workbench .tool-history-row small{font-size:11px}
 @container (min-width:390px) {
   #workbench .workbench-tabs .inspector-tab.is-active{flex:0 0 auto;padding-inline:8px;gap:5px}
   #workbench .workbench-tabs .is-active::after{display:block;position:static;height:auto;background:none;content:attr(data-hint);font-size:11.5px;font-weight:550;white-space:nowrap}
@@ -203,10 +201,6 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench .change-diff-stats{display:flex;gap:6px}
 #workbench .change-diff-stats :is(ins,del){text-decoration:none;color:var(--accent-strong)}
 #workbench .change-diff-stats del{color:var(--danger)}
-#workbench .tool-history-list{gap:0;border-radius:12px;background:var(--sidebar-active);padding-inline:12px}
-#workbench .tool-history-row{padding:10px 0;background:none;border:0;border-radius:0;box-shadow:none}
-#workbench .tool-history-row+.tool-history-row{border-top:1px solid var(--border)}
-#workbench .tool-history-row.is-failed small{color:var(--danger)}
 #browserPreviewPanel:has(>.desk-browser-document)>:not(.desk-browser-document){display:none!important}
 .desk-browser-document{display:flex;flex:1;flex-direction:column;gap:12px;min-height:0;min-width:0;padding:12px 16px 14px;overflow:auto;background:var(--sidebar);font-size:12px}
 .desk-browser-document .desk-heading{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;color:var(--ink)}
@@ -232,7 +226,12 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #artifactsPanel .desk-visual:has(>img){background:none;border:0}
 #artifactsPanel .desk-visual img{object-fit:contain;max-height:100%;border-radius:10px}
 #artifactsPanel .desk-visual iframe{height:100%}
-#artifactsPanel>.desk-document+.desk-line{justify-content:center;gap:14px}
+#workbench .desk-output-title h3{flex:1;min-width:0}
+#workbench .desk-output-title .desk-output-actions{flex:none;flex-wrap:nowrap;gap:2px}
+#workbench .desk-output-actions .desk-button{margin:0;padding:6px;width:30px;height:30px;justify-content:center;color:var(--muted)}
+#workbench .desk-output-actions .desk-button span{display:none}
+#workbench .desk-output-actions .desk-button .ui-icon{width:16px;height:16px;color:inherit}
+#workbench .desk-output-actions .desk-button:is(:hover,:focus-visible){color:var(--accent)}
 .desk-versions{border-top:1px solid var(--border);padding-top:10px}
 .desk-versions summary{cursor:pointer;color:var(--sidebar-muted);font-size:12px}
 .desk-strip{display:flex;position:relative;gap:8px;overflow:auto;padding:6px 2px;scroll-snap-type:x proximity;scrollbar-width:thin}
@@ -289,7 +288,7 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .desk-browser-document .desk-visual img{max-height:100%;border-radius:12px;object-fit:contain}
 @container (max-width:340px){
   #workbench .desk-line .desk-open-document{margin:0}
-  #workbench .desk-line:has(.desk-open-document){flex-wrap:wrap}
+  #workbench .desk-line:not(.desk-output-title,.desk-output-actions):has(.desk-open-document){flex-wrap:wrap}
 }
 /* Status and direct manipulation. No ambient movement in idle modules. */
 #workbench .desk-file .desk-format{
