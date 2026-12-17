@@ -17,6 +17,11 @@ async function verify(evaluate) {
   await ready("document.querySelectorAll('figure').length===3");
   for (const theme of ["light", "dark"]) {
     await click("#" + theme);
+    const scene = theme === "light" ? ".day" : ".night";
+    await ready(
+      "document.querySelector('.bakery').getBoundingClientRect().width > 0 && getComputedStyle(document.querySelector('.bakery "
+        + scene + "')).display !== 'none'",
+    );
     for (const page of ["chat", "models", "tools", "settings", "task"]) {
       await click("[data-page=" + page + "]");
       await ready(
@@ -81,6 +86,7 @@ if (remoteSafari) {
     await page.setViewportSize({ width: 375, height: 812 });
     await verify(code => page.evaluate(code));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await page.locator("nav").evaluate(nav => nav.scrollWidth <= nav.clientWidth));
     await page.screenshot({ path: "output/phone.png" });
     assert.deepEqual(errors, []);
   } finally {

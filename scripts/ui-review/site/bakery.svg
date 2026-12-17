@@ -1,0 +1,129 @@
+<svg class="bakery" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 216" fill="none" stroke="var(--pen)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <pattern id="shingles" width="12" height="7" patternUnits="userSpaceOnUse"><path d="M0 0q6 10 12 0" stroke="#fdf6d9" stroke-width=".9" opacity=".35"/></pattern>
+    <pattern id="brick" width="39" height="22" patternUnits="userSpaceOnUse"><path d="M0 0h39M0 11h39M8 0v11m19 0v11" opacity=".15" stroke-width=".9"/></pattern>
+    <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="var(--glass)"/><stop offset="1" stop-color="var(--lit)"/></linearGradient>
+    <g id="bun">
+      <path d="M0 1C-2-14 20-14 20 1Q11 4 0 1Z" fill="var(--bread)"/>
+      <path d="M6-7l2 3m3-4 2 3" stroke="#fff5d0" stroke-width="1.8"/>
+    </g>
+    <g id="loaf">
+      <rect width="8" height="36" y="-36" rx="4" fill="var(--bread)"/>
+      <path d="m2-29 3-2m-3 8 3-2m-3 8 3-2" stroke="#ffefb4" stroke-width="1.5"/>
+    </g>
+    <g id="chair">
+      <path d="m0-36 3 20L15 0M1 0l15-16H2m0-8h6m-9-12h8l2 11H1Z" fill="var(--apricot)"/>
+      <path d="M0-15h17" stroke-width="2.5"/>
+    </g>
+    <g id="tree">
+      <path d="M-4-39c-18 1-24-12-16-23-7-11 0-24 7-28-3-11 6-34 15-33 12 1 16 23 15 32 8 6 10 15 7 23 9 15-3 30-20 29Z" fill="var(--sage)"/>
+      <path d="M-3 0 1-100 3 0m-2-46 14-16M0-62l-11-17m12 6 9-10M0-52l-6-7" fill="var(--paper)"/>
+      <path d="m-13-53 2 3m-5-17 2 3m21-43 2 4m-14 2-2 5m24 21-1 4m-7 19-1 3" opacity=".6"/>
+    </g>
+    <g id="shrub">
+      <path d="M0 0Q-6-12 7-13q6-15 18-4 11-4 13 6Q52-12 52 0Z" fill="var(--sage)"/>
+      <path d="m9-6 1-2m7-1 2 3m3-7 1 2m8 2 2-1m6 6 2-2" stroke-width="1.3"/>
+    </g>
+    <g id="plant">
+      <path d="M-8-16Q-22-32-15-32q8 0 12 12-8-25-1-25 4 0 6 18 8-16 12-10 3 5-8 18 11-9 12-3 0 4-10 9" fill="var(--leaf)"/>
+      <path d="M-12-16h24L9 0H-9Z" fill="var(--apricot)"/><path d="M-12-12h24m-18 4 1 5"/>
+    </g>
+    <g id="building" stroke-width="1.3">
+      <path d="M0 0v-63h8v-9h27v9h9V0M0-62h44M23-71v-11"/>
+      <path d="M8-52v6m9-6v6m10-6v6m9-6v6M8-36v6m9-6v6m10-6v6m9-6v6M8-20v6m9-6v6m10-6v6m9-6v6"/>
+    </g>
+    <g id="cycle">
+      <g fill="none"><circle r="19"/><circle cx="61" r="19"/><path d="m0 0 25-2-9-27M0 0l18-24 30-1L25-2m36 2L45-37h9m-41 7h10m17-5h6" stroke-width="2.2"/></g>
+      <path d="m51-28 4 10h13l3-13Z" fill="var(--apricot)"/><path d="M3-22A22 22 0 0 0-22-2M55-22Q78-25 83-4M10-31h13" stroke-width="2.6"/>
+      <circle cx="25" cy="-2" r="4" fill="var(--cream)"/><path d="m25-2 4 7h5"/>
+    </g>
+    <g id="star" fill="var(--bread)" stroke="none"><path d="M0-7Q0 0 6 0 0 0 0 7 0 0-6 0 0 0 0-7"/></g>
+  </defs>
+  <!-- The skyline recedes to either side of the bakery. -->
+  <g class="day">
+    <circle cx="233" cy="100" r="51" fill="var(--sun)" stroke="none"/>
+    <path d="M91 128h48m-40-6q4-9 15-6 10-21 25-2 12-2 16 8h26m-5-5h8m447-51h57m-48-6q6-9 15-6 15-22 30 0 10-4 15 6h15M174 70h31m-45 6h21" stroke="var(--haze)"/>
+    <path d="M294 52q6-2 11 4 2-7 10-8m-50-16q7-2 12 4 4-9 13-9m26 1q5-2 9 3 2-6 9-6" stroke-width="1.9"/>
+  </g>
+  <g class="night" fill="var(--bread)" stroke="none">
+    <path d="M240 45a38 38 0 1 0 33 49 36 36 0 0 1-33-49Z"/>
+    <use href="#star" x="147" y="118"/><use href="#star" x="282" y="57"/><use href="#star" x="339" y="24"/><use href="#star" x="680" y="58"/><use href="#star" x="741" y="108"/>
+    <circle cx="316" cy="71" r="2"/><circle cx="169" cy="82" r="1.7"/><circle cx="632" cy="36" r="2"/><circle cx="786" cy="135" r="1.6"/>
+  </g>
+  <g stroke="var(--haze)" fill="var(--mist)">
+    <path d="M26 205q52-64 110-35 66-61 147-27 40-30 114 8l239 11q76-50 139 43"/>
+    <use href="#building" transform="translate(116 205) scale(.81)"/><use href="#building" transform="translate(154 205) scale(.6 1.35)"/>
+    <use href="#building" transform="translate(197 205) scale(1.15 .93)"/><use href="#building" transform="translate(244 205) scale(.86)"/>
+    <use href="#building" transform="translate(618 205) scale(1.15 1.33)"/><use href="#building" transform="translate(667 205) scale(.86 1.15)"/>
+    <path d="M732 205v-47l18-20 18 20v47m-36-46h36m-28 9v6m9-6v6m9-6v6M174 106V78m-4 26V89"/>
+  </g>
+  <g stroke="var(--branch)">
+    <use href="#tree" transform="translate(92 204) scale(.81 .68)"/>
+    <use href="#tree" transform="translate(286 204) scale(.72 1)"/>
+    <use href="#tree" transform="translate(651 204) scale(.9 .75)"/>
+    <use href="#tree" transform="translate(705 204) scale(1.24 1.18)"/>
+    <use href="#shrub" x="72" y="205"/><use href="#shrub" x="113" y="205"/><use href="#shrub" x="238" y="205"/>
+    <use href="#shrub" x="611" y="205"/><use href="#shrub" x="688" y="205"/><use href="#shrub" x="731" y="205"/>
+  </g>
+  <path d="M9 206h31m12 0h739m11 0h10m-583 6h85m17 0h180m80 0h67" stroke="var(--branch)" stroke-width="1.2"/>
+  <g transform="translate(315 0)">
+    <!-- Chimney, roof and painted timber fascia -->
+    <path d="M223 46V19h23v36Z" fill="var(--cream)"/>
+    <path d="M219 14h31v7h-31zm4 14h15v-6" fill="var(--apricot)"/>
+    <path d="M236 8q12-10 23-3t24 1m-23 7q9 6 21 2" opacity=".48"/>
+    <path d="M20 34h231l23 40H-5Z" fill="var(--pine)"/>
+    <path d="M20 34h231l23 40H-5Z" fill="url(#shingles)"/>
+    <path d="M4 73h261v132H4Z" fill="var(--cream)"/>
+    <path d="M4 73h261v132H4Z" fill="url(#brick)"/>
+    <path d="M-6 70h282v7H-6ZM15 78h239v24H15Z" fill="var(--pine)"/>
+    <path d="M65 77V58q0-6 8-6h25q35-36 72 0h26q8 0 8 7v27H65Z" fill="var(--cream)" stroke-width="2.3"/>
+    <path d="M71 80V60h31q33-33 65 0h31v20" stroke="var(--apricot)" stroke-width="1.5"/>
+    <text x="134" y="79" text-anchor="middle" font-size="27" letter-spacing="-.8" font-weight="bold" font-family="Georgia,serif" fill="var(--pen)" stroke="none">CoBun</text>
+    <path d="M78 69h11m91 0h11" stroke-width="1.1"/>
+    <path d="M22 105h149v91H22Zm164 0h63v100h-63Z" fill="var(--pine)"/>
+    <path d="M28 118h137v59H28Zm164 1h51v51h-51Z" fill="url(#dusk)"/>
+    <path d="M193 178h49v21h-49zM25 184h143v7H25Z" stroke="var(--sage)" stroke-width="1"/>
+    <path d="M33 136l8-9m-7 16 7-8m87 1 9-10m-8 16 6-7m61 3 9-11" stroke="#fffcdf" stroke-width="2.4"/>
+    <g fill="var(--bread)">
+      <path d="M56 112v17l-7 6h14l-7-6m37-17v17l-7 6h14l-7-6m49-17v17l-7 6h14l-7-6"/>
+    </g>
+    <g stroke-width="1.2">
+      <use href="#bun" x="33" y="149"/><use href="#bun" x="56" y="149"/><use href="#bun" x="81" y="149"/>
+      <use href="#bun" x="37" y="173"/><use href="#bun" x="65" y="173"/><use href="#bun" x="90" y="173"/>
+      <path d="M28 152h87v4H28Z" fill="var(--apricot)"/>
+      <use href="#loaf" transform="translate(131 174) rotate(-15)"/><use href="#loaf" transform="translate(138 172) rotate(3)"/><use href="#loaf" transform="translate(146 173) rotate(15)"/>
+      <path d="M122 160h36l-5 17h-27Z" fill="var(--apricot)"/>
+    </g>
+    <path d="M77 116v62h4v-62m34 0v62h4v-62M16 177h161v5H16Z" fill="var(--cream)"/>
+    <path d="M204 145l13-10 13 10m-26 0h26v14h-26z" fill="var(--cream)"/>
+    <use href="#bun" transform="translate(211 155) scale(.58)"/>
+    <circle cx="193" cy="174" r="2.6" fill="var(--bread)"/>
+    <path d="M180 201h74v4h-74Z" fill="var(--cream)"/>
+    <!-- Scalloped canvas awning -->
+    <path d="M11 88h248l15 23v4q-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0-10 14-20 0v-4Z" fill="var(--linen)"/>
+    <g fill="var(--apricot)" stroke-width="1.1">
+      <path d="M11 88H29L14 111v4q-10 14-20 0v-4Z"/>
+      <path d="M47 88h18l-11 23v4q-10 14-20 0v-4Z"/>
+      <path d="M82 88h18l-6 23v4q-10 14-20 0v-4Z"/>
+      <path d="M117 88h18l-1 23v4q-10 14-20 0v-4Z"/>
+      <path d="M153 88h18l3 23v4q-10 14-20 0v-4Z"/>
+      <path d="M188 88h18l8 23v4q-10 14-20 0v-4Z"/>
+      <path d="M223 88h18l13 23v4q-10 14-20 0v-4Z"/>
+    </g>
+    <path d="M-6 111h280"/>
+    <use href="#plant" x="10" y="205"/><use href="#plant" transform="translate(266 205) scale(.85)"/>
+    <path d="M-3 205l10-44h34l-8 44m7-44 8 44" fill="var(--cream)"/>
+    <path d="M3 197l6-32h27l-6 32Z" fill="var(--pine)"/>
+    <path d="M11 181q8-15 16 0Zm-1 6h14m-12 5h9" stroke="#fbedc5" stroke-width="1.3"/>
+  </g>
+  <use href="#cycle" x="160" y="186"/>
+  <path d="M261 205v-94m-3 94v-15h6v15m-11-94h13l4-21h-21Zm-4-21 10-9 11 9Z" fill="var(--lit)"/>
+  <path d="M252 111h16m-9-30v-5m-12 14h25" stroke-width="2.8"/>
+  <use href="#chair" x="609" y="205"/><use href="#chair" transform="translate(677 205) scale(-1 1)"/>
+  <path d="M625 178h35v4h-35Zm18 4v21m-9 2h18" fill="var(--cream)" stroke-width="2"/>
+  <path d="M637 168h12q0 11-6 10-6 0-6-10Zm12 2q8-2 1 5m-7-10q4-3 0-7t1-6" fill="var(--cream)"/>
+  <!-- Cat waiting by the door -->
+  <path d="M483 203q-20 5-20-4 0-6 6-5" stroke-width="4"/>
+  <path d="M475 204q-2-8 4-15-5-2-2-15l6 5h7l5-5q4 12-3 16 4 4 4 14Z" fill="var(--linen)"/>
+  <path d="M481 184v1m9-1v1m-5 1h1m-5 18v-5m9 5v-5" stroke="#344f43" stroke-width="1.6"/>
+</svg>

@@ -98,7 +98,10 @@ async function assemble() {
   if (existsSync(site)) throw Error("Build into a fresh output/site directory");
   mkdirSync(site, { recursive: true });
   // Only validated numeric versions and run IDs go into the offline manifest.
-  const html = readFileSync("scripts/ui-review/site/index.html", "utf8");
+  const html = readFileSync("scripts/ui-review/site/index.html", "utf8").replace(
+    "<!-- bakery -->",
+    readFileSync("scripts/ui-review/site/bakery.svg", "utf8"),
+  );
   writeFileSync(
     join(site, "index.html"),
     html.replace('id="builds">', 'id="builds">' + JSON.stringify(history)),

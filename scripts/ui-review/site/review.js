@@ -40,11 +40,16 @@ function inspect(enabled) {
   pressed($("#magnify"), enabled);
   gallery.classList.toggle("inspect", enabled);
   for (const key of ["--x", "--y"]) gallery.style.removeProperty(key);
-  $("#tip").textContent = enabled
-    ? "在任意一张图上移动指针，同步比较细节。按 Esc 退出。"
-    : view === "motion"
-    ? "打开模型选择器 · 浅色录屏，按原始采样时间回放"
-    : "点击截图放大，用 ← → 切换系统。仅展示应用内容区。";
+  $("#tip").replaceChildren(
+    icon(enabled ? "lens" : view === "motion" ? "play" : "cursor"),
+    enabled
+      ? "移动指针同步查看细节，按 Esc 退出"
+      : view === "motion"
+      ? "模型选择器展开动效（浅色）"
+      : (matchMedia("(max-width: 760px)").matches
+        ? "轻触预览图查看大图"
+        : "点击查看大图，用 ← → 切换系统"),
+  );
 }
 function resetScale() {
   $("#canvas").classList.remove("zoomed");
@@ -93,7 +98,7 @@ function render() {
     title.textContent = name;
     const label = document.createElement("small");
     label.textContent = engine;
-    caption.append(title, label);
+    caption.append(icon("logo-" + id), title, label);
     figure.append(caption);
     const file = "screens/" + version + "/" + id + "/";
     const media = document.createElement(motion ? "video" : "img");
@@ -156,7 +161,7 @@ async function init() {
       render();
     });
     b.dataset.page = key;
-    if (key === "motion") b.prepend(icon("play"));
+    b.prepend(icon(key === "motion" ? "play" : key));
     $("nav").append(b);
   }
   hosts.forEach(([, name], i) => $("#switcher").append(button(name, () => openImage(i))));

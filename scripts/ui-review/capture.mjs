@@ -152,6 +152,16 @@ async function click(selector) {
 }
 async function capture(theme, view, selector) {
   await visible(selector);
+  if (view === "task" || view === "tools") {
+    // The composer can be ready before session history has finished painting.
+    await until(
+      "document.querySelectorAll('#messages .message-content').length === " + messages.length
+        + " && document.querySelector('#messages').textContent.includes('src/draft.ts')",
+    );
+    await until(
+      "Array.from(document.querySelectorAll('#messages .message')).every(m => getComputedStyle(m).opacity === '1')",
+    );
+  }
   await wait(780);
   await visible(selector);
   await until(
@@ -186,7 +196,8 @@ try {
       try {
         await host.open(handle.url);
         await until(
-          "document.querySelector('#connectionState.is-connected') && document.readyState==='complete'",
+          "location.origin === " + JSON.stringify(new URL(handle.url).origin)
+            + " && document.querySelector('#connectionState.is-connected') && document.readyState==='complete'",
         );
         await click("[data-theme-value=" + theme + "]");
         await capture(theme, mode, "#modelSelectTrigger");
