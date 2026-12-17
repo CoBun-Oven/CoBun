@@ -50,9 +50,13 @@ describe("SessionManager audit persistence", () => {
     expect(manager.setSessionMedia(id, "imageModel", undefined)).toBe(true);
     manager.releaseOwnership();
     const restored = new SessionManager(tempDir, ".cobun/sessions", true);
-    restored.resumeSession(id);
-    expect(restored.getSessionModels().imageModel).toBeUndefined();
-    expect(restored.getSessionModels().videoModel).toEqual(videoModel);
+    try {
+      expect(restored.resumeSession(id)?.id).toBe(id);
+      expect(restored.getSessionModels().imageModel).toBeUndefined();
+      expect(restored.getSessionModels().videoModel).toEqual(videoModel);
+    } finally {
+      restored.releaseOwnership();
+    }
   });
 
   it("defers all storage until the first turn while retaining one composer identity", () => {

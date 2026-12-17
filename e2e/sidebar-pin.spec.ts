@@ -366,7 +366,13 @@ test("a full pinned list leaves space for recent chats and reveals the new pin",
 async function expectSolidPin(button: Locator) {
   const shape = button.locator(".pin-body");
   await expect(shape).toHaveCSS("fill-opacity", "1");
-  await expect(shape).toHaveCSS("fill", await shape.evaluate(path => getComputedStyle(path).color));
+  // Compare both values in one frame while the hover color is transitioning.
+  await expect.poll(() =>
+    shape.evaluate(path => {
+      const style = getComputedStyle(path);
+      return style.fill === style.color;
+    })
+  ).toBe(true);
 }
 
 async function projectLayout(row: Locator) {

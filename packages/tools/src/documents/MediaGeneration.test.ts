@@ -33,7 +33,8 @@ function setup(...responses: (Response | Error)[]) {
     if (!next || next instanceof Error) throw next || Error("unexpected request");
     return consume(next);
   };
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cb-gen-")));
+  // Match fs.promises.realpath used to sign receipts, including Windows 8.3 paths.
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "cb-gen-")));
   roots.push(cwd);
   return { ctx: { cwd, sessionId: "a" }, send, requests };
 }
