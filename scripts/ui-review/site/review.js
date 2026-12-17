@@ -73,7 +73,7 @@ function render() {
   const motion = view === "motion";
   const version = selected.version;
   const query = new URLSearchParams({ version, page: view, theme });
-  history.replaceState(null, "", "?" + query);
+  if (location.protocol !== "file:") history.replaceState(null, "", "?" + query);
   $("#version").value = version;
   $("#run").href = "https://github.com/CoBun-Oven/CoBun/actions/runs/" + selected.run;
   document.documentElement.dataset.theme = theme;
@@ -137,8 +137,7 @@ function render() {
   }
 }
 async function init() {
-  const response = await fetch("versions.json", { cache: "no-cache" });
-  versions = await response.json();
+  versions = JSON.parse($("#builds").textContent);
   if (
     !Array.isArray(versions) || !versions.length
     || !versions.every(v => /^\d+\.\d+\.\d+$/.test(v.version) && /^\d+$/.test(v.run))

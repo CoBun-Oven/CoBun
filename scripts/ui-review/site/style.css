@@ -85,9 +85,14 @@ dialog::backdrop { background:#121310aa; backdrop-filter:blur(6px) }
 }
 @media(max-width:550px) {
   .crumb { display:none }
-  nav { gap:18px }
-  nav button { font-size:13px }
+  nav { justify-content:space-between; gap:6px }
+  nav button { font-size:13px; padding-inline:0; gap:4px }
   .brand img { width:34px; height:34px }
   .brand { font-size:19px }
   small { font-size:11px }
+}
+@media(max-width:365px) {
+  nav svg { display:none }
+  .viewer button { padding:6px }
+  .viewer .picker button { font-size:12px }
 }

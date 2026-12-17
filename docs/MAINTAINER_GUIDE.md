@@ -100,6 +100,14 @@
 - 新会话的聊天模型由 `runtime/ConversationModels.ts` 读取最近一次有效选择。已有会话恢复自己的模型。图片和视频在 `packages/tools/src/documents/MediaModels.ts` 分别判断输出能力，依次检查会话指定项、当前模型和默认配置。输入能力不代表可生成。切换服务商时必须同时核对账号与模型。
 - 调整上述交互后运行 `pnpm exec playwright test e2e/workbench-desk.spec.ts e2e/webui-modes.spec.ts --project=webkit`。在 Mac 上运行 `pnpm test:desktop-controls` 检查原生工具条、标题栏和侧栏拖动。
 
+### 三端界面预览
+
+[在线对照](https://cobun-oven.github.io/CoBun/)使用固定的演示会话，不读取开发者的项目或账户。三个独立的云端宿主分别使用 WKWebView、WebView2 和 WebKitGTK，截取 1200 × 780 的工作区。原生窗口边框、外置工具条和触控板手势需单独验证。动效是按采样时间合成的模型选择器回放，不能据此评估实机帧率。
+
+发布稳定版、修改预览工具或在 Actions 中手动运行 **CoBun UI Preview** 都会重新采集。仅主分支与稳定版发布可以部署。每次先检查截图尺寸、主题、视频和原生 Safari 交互，再更新 Pages。保留最近六个稳定版本，同一版本覆盖更新。旧版本资源读取失败时检查现有 Pages 站点与生成记录。
+
+本地在构建后运行 `node --import ./scripts/testing/register.mjs scripts/ui-review/capture.mjs --local`，只启动无窗口 WebKit，结果位于 `output/local-review/`。运行 `node --test scripts/ui-review/build.test.mjs` 验证版本与动效时间。不要把本地预览当作三端实测结果。
+
 ## 验证命令
 
 首次进入仓库：

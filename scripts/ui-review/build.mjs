@@ -70,9 +70,9 @@ function encode(source, target) {
   ], { cwd });
 }
 
-async function previous(path, json = false) {
+async function previous(path, json = false, initial = false) {
   const response = await fetch("https://cobun-oven.github.io/CoBun/" + path, { redirect: "error" });
-  if (response.status === 404 && json && process.env.FIRST_PREVIEW === "true") return [];
+  if (response.status === 404 && json && initial) return [];
   if (!response.ok) throw Error("Cannot restore " + path + " (" + response.status + ")");
   return json ? response.json() : Buffer.from(await response.arrayBuffer());
 }
@@ -87,7 +87,9 @@ async function assemble() {
     && process.env.GITHUB_REF_NAME !== "cobun-v" + current.version
   ) throw Error("Tag and package version differ");
   const history = versions(
-    process.env.RESTORE_PREVIEWS === "true" ? await previous("versions.json", true) : [],
+    process.env.RESTORE_PREVIEWS === "true"
+      ? await previous("versions.json", true, current.version === "3.5.7")
+      : [],
     current,
   );
   if (history[0].version !== current.version)
@@ -95,7 +97,13 @@ async function assemble() {
   const site = "output/site";
   if (existsSync(site)) throw Error("Build into a fresh output/site directory");
   mkdirSync(site, { recursive: true });
-  for (const name of ["index.html", "style.css", "review.js"])
+  // Only validated numeric versions and run IDs go into the offline manifest.
+  const html = readFileSync("scripts/ui-review/site/index.html", "utf8");
+  writeFileSync(
+    join(site, "index.html"),
+    html.replace('id="builds">', 'id="builds">' + JSON.stringify(history)),
+  );
+  for (const name of ["style.css", "review.js"])
     copyFileSync(join("scripts/ui-review/site", name), join(site, name));
   copyFileSync("packages/cli/src/runtime/oauth/marks/cobun.png", join(site, "cobun.png"));
   for (const item of history) {
