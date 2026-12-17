@@ -11,7 +11,9 @@ class Review {
     static void Main() {
         Application.EnableVisualStyles();
         var form = new Form { FormBorderStyle = FormBorderStyle.None, ClientSize = new Size(1200, 780) };
-        var view = new WebView2 { Dock = DockStyle.Fill };
+        // Hosted runners clamp top-level windows to their small desktop.
+        // Give the WebView its own viewport even if the parent clips it.
+        var view = new WebView2 { Size = new Size(1200, 780) };
         form.Controls.Add(view);
         form.Shown += async (sender, args) => {
             try {

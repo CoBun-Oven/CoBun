@@ -158,6 +158,7 @@ async function capture(theme, view, selector) {
     "document.fonts.status==='loaded' && document.documentElement.dataset.theme==='" + theme
       + "' && document.body.dataset.desktop==='true'",
   );
+  await until("window.innerWidth === 1200 && window.innerHeight === 780");
   await host.shot(join(suite, view + "-" + theme + ".png"));
   console.log(theme, view);
 }

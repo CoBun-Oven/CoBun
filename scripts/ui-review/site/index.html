@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>CoBun · 界面预览</title>
+  <link rel="icon" href="cobun.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="review.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" hidden>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></symbol>
+    <symbol id="lens" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M20 4l-2 2M6 18l-2 2"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.7 14.2A9 9 0 0 1 9.8 3.3 9 9 0 1 0 20.7 14.2Z"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z" fill="currentColor"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+  </svg>
+  <header><div class="wrap mast">
+    <a class="brand" href="./"><img src="cobun.png" width="40" height="40" alt="">CoBun</a>
+    <span class="crumb">界面预览</span>
+    <div class="spacer"></div>
+    <select id="version" aria-label="预览版本" hidden></select>
+    <span id="edition"></span>
+    <a class="github" href="https://github.com/CoBun-Oven/CoBun">GitHub <svg><use href="#link"/></svg></a>
+  </div></header>
+  <main class="wrap">
+    <div class="intro">
+      <h1>三端对照</h1>
+      <div class="controls">
+        <button id="magnify" aria-pressed="false"><svg><use href="#lens"/></svg>同步放大</button>
+        <div class="picker" role="group" aria-label="截图主题">
+          <button id="light" aria-label="浅色" title="浅色"><svg><use href="#sun"/></svg></button>
+          <button id="dark" aria-label="深色" title="深色"><svg><use href="#moon"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <nav aria-label="选择界面"></nav>
+    <p id="notice" role="status">正在加载预览…</p>
+    <section id="gallery" aria-label="桌面界面对照"></section>
+    <footer hidden>
+      <span id="tip"></span>
+      <a id="run">查看生成记录 <svg><use href="#link"/></svg></a>
+    </footer>
+  </main>
+  <dialog aria-label="查看大图">
+    <div class="viewer">
+      <div class="picker" id="switcher" role="group" aria-label="切换系统"></div>
+      <button id="zoom" aria-pressed="false" aria-label="放大图片" title="放大图片"><svg><use href="#lens"/></svg></button>
+      <button id="exit" aria-label="关闭" title="关闭 (Esc)"><svg><use href="#close"/></svg></button>
+    </div>
+    <div id="canvas"><img id="detail" alt=""></div>
+  </dialog>
+</body>
+</html>

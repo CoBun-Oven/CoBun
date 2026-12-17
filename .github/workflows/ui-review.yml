@@ -17,7 +17,7 @@ jobs:
         include:
           - { os: ubuntu-24.04, host: linux }
           - { os: windows-latest, host: windows }
-          - { os: macos-26, host: mac }
+          - { os: macos-latest, host: mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -65,5 +65,45 @@ jobs:
         with:
           name: review-${{ matrix.host }}
           path: output/captures/
+          if-no-files-found: error
+          retention-days: 7
+
+  gallery:
+    needs: capture
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26.15.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: review-*
+          path: output/download
+      - name: Build the gallery with measured frame times
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          mkdir -p output/assets
+          for host in mac linux windows; do mv "output/download/review-$host" "output/assets/$host"; done
+          node --test scripts/ui-review/build.test.mjs
+          node scripts/ui-review/build.mjs
+      - name: Test the gallery in Safari
+        run: |
+          sudo safaridriver --enable
+          python3 -m http.server 8765 --bind 127.0.0.1 -d output/site &
+          trap 'kill "$!"' EXIT
+          node --import ./scripts/testing/register.mjs scripts/ui-review/verify.mjs --runner-safari
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: gallery
+          path: output/site
           if-no-files-found: error
           retention-days: 7
