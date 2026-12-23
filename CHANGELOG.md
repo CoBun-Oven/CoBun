@@ -1,5 +1,17 @@
 # Changelog
 
+<a name="release-3-5-8"></a>
+
+## 3.5.8 - 2026-12-23
+
+[![CoBun 3.5.8 · Release Notes](docs/assets/release-3.5.8.svg)](README.md)
+
+A comprehensive polish pass across the runtime engine, WebUI studio craft, and native macOS, Windows, and Linux desktop apps.
+
+- **Unified macOS, Windows & Linux desktop parity**: Aligned all three native desktop hosts to the exact Warm Porcelain canvas (`#fcfaf7` light / `#191715` dark), synchronized startup and live Settings light/dark appearance (macOS `NSWindow` & DeskRail, Windows DWM caption & WebView2 `DefaultBackgroundColor` via `AppsUseLightTheme`, Linux GTK4 CSS & WebKitGTK 6.0 `cobunDesktopMode`), fixed Linux sidebar header inset spacing, polished Windows integrated titlebar interactions, and cleaned up handoff stdout pipes on all platforms.
+- **WebUI visual craft & micro-interactions**: Added frosted modal depth behind dialogs and Settings with reduced-motion and reduced-transparency fallbacks, fixed inline approval and workbench split-view scrolling and diff indentation, refined Workbench active-tab tooltips, Context Picker and Slash Menu layout, Prompt Queue touch targets, Settings scroll cues, left-gutter conversation outline hover preview with arrow-key navigation, and smooth entrance/press micro-motion.
+- **Runtime performance & hardening**: Added fast-path secret redaction, `WeakMap` token projection caching, single-pass retrieval validation with parallel clone-on-write index publication, lazy terminal loading, a bounded 16 MiB LRU PDF cache, ReDoS-hardened command risk classification, and cached fleet persistence reads.
+
 <a name="first-edition"></a>
 
 ## 3.5.7 - 2026-12-17

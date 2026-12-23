@@ -23,7 +23,7 @@ const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const hotspotLineBudgets = Object.freeze({
   // Model/tool admission, edit review, MCP, hooks and run evidence have independent owners.
   // Preserve lifecycle ordering in the loop and keep extracted owners bounded.
-  "packages/core/src/agent/AgentLoop.ts": 2520,
+  "packages/core/src/agent/AgentLoop.ts": 2485,
   "packages/core/src/agent/orchestration/Orchestrator.ts": 690,
   "packages/core/src/agent/orchestration/AgentTaskScheduler.ts": 290,
   "packages/core/src/agent/orchestration/AgentChildRunner.ts": 160,
@@ -50,12 +50,12 @@ export const hotspotLineBudgets = Object.freeze({
   "packages/config/src/extensions/InstalledExtensions.ts": 315,
   "packages/cli/src/runtime/ExtensionManager.ts": 650,
   // Provider identities dispatch requests. Serialization, protocol state and transport have separate owners.
-  "packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.ts": 340,
+  "packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.ts": 300,
   "packages/model-providers/src/anthropic-compatible/AnthropicCompatibleProvider.ts": 235,
   "packages/model-providers/src/deepseek/DeepSeekResponsesApi.ts": 125,
   "packages/model-providers/src/deepseek/DeepSeekProvider.ts": 310,
   "packages/cli/src/workspace-ui/WebUiPage.ts": 1459,
-  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1560,
+  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1535,
   "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1670,
   "packages/cli/src/workspace-ui/styles/WebUiInspectorStyles.ts": 1477,
   // owner retains authentication, dispatch, instance binding, and shutdown.
@@ -85,7 +85,7 @@ export const legacyBrowserScriptLineBudgets = Object.freeze({
   "WebUiClientMessages.ts": 980,
   "WebUiClientPalette.ts": 183,
   "WebUiClientSelect.ts": 254,
-  "WebUiClientSession.ts": 1560,
+  "WebUiClientSession.ts": 1525,
   "WebUiClientSlashCommands.ts": 280,
 });
 

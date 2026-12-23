@@ -80,13 +80,19 @@ import { AgentRunLifecycle } from "./AgentRunLifecycle.js";
 import { AgentState, createInitialState } from "./AgentState.js";
 import { LoopProgressGuard } from "./LoopProgressGuard.js";
 import {
-  formatVerificationDetail,
   isTaskInstructionMessage,
   latestTaskInstruction,
   latestTaskRoot,
   lastAssistantText,
   MessageBuilder,
 } from "./MessageBuilder.js";
+import {
+  buildSessionReviewSnapshot,
+  listCheckpointSummaries,
+  prepareTeamDeliveryPatch,
+  type CheckpointSummary,
+  type SessionReviewSnapshot,
+} from "./AgentSessionReview.js";
 import { PromptCacheSlab } from "./PromptCacheSlab.js";
 import { recordPromptCacheUsage, type PromptCacheRoute } from "./PromptCacheTelemetry.js";
 import { StepRunner } from "./StepRunner.js";
@@ -99,8 +105,6 @@ import { eventBus } from "../events/EventBus.js";
 import picocolors from "picocolors";
 import path from "path";
 import { randomUUID } from "crypto";
-import { lstatSync } from "node:fs";
-import { readBoundedRegularFileBuffer, resolveSafePath } from "@cobun-oven/shared";
 import {
   runCleanupSteps,
   TaskInstructionIdSchema,
@@ -157,17 +161,6 @@ export type {
 export type { HistoryCompactionResult } from "./HistoryBudgetController.js";
 
 export type { UserInteraction } from "./AgentInteraction.js";
-
-interface SessionReviewSnapshot {
-  fileChanges: SessionTraceBundle["fileChanges"];
-  toolCalls: SessionTraceBundle["toolCalls"];
-  checkpoints: ReturnType<AgentLoop["getCheckpoints"]>;
-  verification: Array<{
-    timestamp: string;
-    success?: boolean;
-    detail?: string;
-  }>;
-}
 
 export class AgentLoop {
   private state: AgentState;
@@ -2112,41 +2105,15 @@ export class AgentLoop {
   /** Use the session's guarded patch journal for a single, reviewed team delivery. */
   public async prepareTeamPatch(candidate: string, files: readonly string[]) {
     this.stepRunner.assertIdle();
-    const owner = this.checkpointManager;
-    const group = randomUUID();
-    const snapshot = (root: string, file: string) => {
-      const path = resolveSafePath(root, file);
-      const stat = lstatSync(path, { throwIfNoEntry: false });
-      if (!stat) return null;
-      if (!stat.isFile()) throw Error("Only regular files can be checkpointed.");
-      const bytes = readBoundedRegularFileBuffer(path, 16 * 1024 * 1024);
-      if (!bytes) throw Error("File disappeared before delivery.");
-      return {
-        text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-        mode: stat.mode & 0o777,
-      };
-    };
-    const journal: { confirm(): void; discard(): void }[] = [];
-    const discard = () => journal.forEach(entry => entry.discard());
-    try {
-      for (const file of files)
-        journal.push(
-          await owner.preparePatchFile(
-            "team_" + group,
-            group,
-            file,
-            snapshot(this.cwd, file),
-            snapshot(candidate, file),
-          ),
-        );
-      if (owner !== this.checkpointManager) throw Error("The active session changed.");
-      this.sessionReviewCache = undefined;
-      for (const entry of journal) entry.confirm();
-      return discard;
-    } catch (error) {
-      discard();
-      throw error;
-    }
+    const discard = await prepareTeamDeliveryPatch(
+      this.cwd,
+      candidate,
+      files,
+      this.checkpointManager,
+      (owner) => owner === this.checkpointManager,
+    );
+    this.sessionReviewCache = undefined;
+    return discard;
   }
 
   public async rollbackLastCheckpoint(previousIds?: ReadonlySet<string>): Promise<boolean> {
@@ -2162,18 +2129,8 @@ export class AgentLoop {
     }, this.interaction);
   }
 
-  public getCheckpoints(): Array<{
-    id: string;
-    timestamp: string;
-    toolCallId: string;
-    files: string[];
-  }> {
-    return this.checkpointManager.getCheckpoints().map((checkpoint) => ({
-      id: checkpoint.id,
-      timestamp: checkpoint.timestamp,
-      toolCallId: checkpoint.toolCallId,
-      files: checkpoint.backups.map((backup) => backup.path),
-    }));
+  public getCheckpoints(): CheckpointSummary[] {
+    return listCheckpointSummaries(this.checkpointManager);
   }
 
   /** Return a browser-safe review snapshot backed by the persisted audit log. */
@@ -2184,29 +2141,11 @@ export class AgentLoop {
     ) {
       return this.sessionReviewCache.value;
     }
-    const trace = this.sessionManager
-      .getSessionStore()
-      .exportTrace(this.getSessionId());
-    const value: SessionReviewSnapshot = {
-      fileChanges: trace.fileChanges,
-      toolCalls: trace.toolCalls,
-      checkpoints: this.getCheckpoints(),
-      verification: trace.events
-        .filter((event) => event.type === "verification_ended")
-        .slice(-20)
-        .map((event) => {
-          const payload = typeof event.payload === "object" && event.payload !== null
-            ? (event.payload as Record<string, unknown>)
-            : {};
-          return {
-            timestamp: event.createdAt,
-            success: typeof payload.success === "boolean"
-              ? payload.success
-              : undefined,
-            detail: formatVerificationDetail(payload),
-          };
-        }),
-    };
+    const value = buildSessionReviewSnapshot(
+      this.sessionManager,
+      this.getSessionId(),
+      this.checkpointManager,
+    );
     this.sessionReviewCache = { expiresAt: Date.now() + 2_000, value };
     return value;
   }

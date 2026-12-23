@@ -20,7 +20,7 @@ On Ubuntu 24.04 LTS or newer, run `dpkg --print-architecture` and download the m
 In the download folder, set `version` to the number in the filename.
 
 ```sh
-version=3.5.7
+version=3.5.8
 pkg="CoBun-$version-Linux-$(dpkg --print-architecture).deb"
 sha256sum -c "$pkg.sha256" && sudo apt install "./$pkg"
 ```
@@ -55,7 +55,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-3.5.7.tgz
+npm install --global ./cobun-oven-cobun-3.5.8.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:

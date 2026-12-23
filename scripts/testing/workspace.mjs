@@ -29,6 +29,7 @@ export const testExcludes = [
   "**/.tox/**",
   "**/.nox/**",
   "**/e2e/**",
+  "output/**",
   "**/rag-test-temp/**",
   "**/hunk-test-temp/**",
 ];

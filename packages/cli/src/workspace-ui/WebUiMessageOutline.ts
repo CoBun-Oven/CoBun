@@ -23,7 +23,17 @@ export function bindMessageOutline(): void {
   rail.className = "message-outline-rail";
   rail.setAttribute("role", "list");
 
-  nav.append(rail);
+  const preview = document.createElement("div");
+  preview.className = "message-outline-preview";
+  preview.setAttribute("role", "tooltip");
+  preview.hidden = true;
+  const previewIndex = document.createElement("span");
+  previewIndex.className = "message-outline-preview-index";
+  const previewText = document.createElement("span");
+  previewText.className = "message-outline-preview-text";
+  preview.append(previewIndex, previewText);
+
+  nav.append(rail, preview);
   conversationEl.append(nav);
 
   let entries: Array<{ el: HTMLElement; prompt: string }> = [];
@@ -31,6 +41,29 @@ export function bindMessageOutline(): void {
   let scrollRaf = 0;
   let flashTimer: number | undefined;
   let flashedEl: HTMLElement | null = null;
+
+  const hidePreview = () => {
+    preview.hidden = true;
+    preview.classList.remove("is-visible");
+  };
+
+  const showPreview = (index: number, tick: HTMLElement) => {
+    const entry = entries[index];
+    if (!entry) {
+      hidePreview();
+      return;
+    }
+    previewIndex.textContent = String(index + 1).padStart(2, "0");
+    previewText.textContent = entry.prompt;
+    preview.hidden = false;
+    const navRect = nav.getBoundingClientRect();
+    const tickRect = tick.getBoundingClientRect();
+    const centerY = tickRect.top + tickRect.height / 2 - navRect.top;
+    const maxTop = Math.max(4, navRect.height - preview.offsetHeight - 4);
+    const clampedTop = Math.max(4, Math.min(centerY - preview.offsetHeight / 2, maxTop));
+    preview.style.top = `${Math.round(clampedTop)}px`;
+    preview.classList.add("is-visible");
+  };
 
   const compactText = (raw: string, maxLen: number): string => {
     const clean = raw.replace(/\s+/g, " ").trim();
@@ -61,6 +94,7 @@ export function bindMessageOutline(): void {
   const jumpTo = (index: number) => {
     const entry = entries[index];
     if (!entry || !entry.el.isConnected) return;
+    hidePreview();
     entry.el.scrollIntoView({ behavior: "smooth", block: "start" });
     setActive(index);
     if (flashedEl) flashedEl.classList.remove("is-outline-target");
@@ -90,11 +124,13 @@ export function bindMessageOutline(): void {
   };
 
   const scheduleScrollSync = () => {
+    hidePreview();
     if (scrollRaf) return;
     scrollRaf = window.requestAnimationFrame(syncActiveFromScroll);
   };
 
   const rebuild = () => {
+    hidePreview();
     const userNodes = Array.from(messagesEl.querySelectorAll<HTMLElement>("article.message.user"));
     const nextEntries = userNodes
       .map((el) => ({ el, prompt: extractPromptText(el) }))
@@ -114,6 +150,25 @@ export function bindMessageOutline(): void {
       tick.setAttribute("role", "listitem");
       tick.setAttribute("aria-label", entry.prompt);
       tick.addEventListener("click", () => jumpTo(index));
+      tick.addEventListener("pointerenter", (event) => {
+        if (event.pointerType === "mouse") showPreview(index, tick);
+      });
+      tick.addEventListener("focus", () => showPreview(index, tick));
+      tick.addEventListener("keydown", (event) => {
+        let next: number;
+        if (event.key === "ArrowUp") next = Math.max(0, index - 1);
+        else if (event.key === "ArrowDown") next = Math.min(entries.length - 1, index + 1);
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = entries.length - 1;
+        else if (event.key === "Escape") {
+          hidePreview();
+          return;
+        } else {
+          return;
+        }
+        event.preventDefault();
+        (rail.children[next] as HTMLElement | undefined)?.focus();
+      });
       tickNodes.push(tick);
     });
     rail.replaceChildren(...tickNodes);
@@ -123,6 +178,10 @@ export function bindMessageOutline(): void {
     syncActiveFromScroll();
   };
 
+  nav.addEventListener("pointerleave", hidePreview);
+  nav.addEventListener("focusout", (event) => {
+    if (!(event.relatedTarget instanceof Node) || !nav.contains(event.relatedTarget)) hidePreview();
+  });
   const observer = new MutationObserver(() => rebuild());
   observer.observe(messagesEl, { childList: true });
   scrollEl.addEventListener("scroll", scheduleScrollSync, { passive: true });

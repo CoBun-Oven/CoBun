@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
 import {
@@ -5,6 +6,7 @@ import {
   readBoundedRegularFileBuffer,
   replacePrivateFileAtomically,
   resolveSafePath,
+  stableFileIdentity,
   tryAcquireLocalWriterLock,
 } from "@cobun-oven/shared";
 import {
@@ -46,6 +48,11 @@ const FleetFileSchema = z.object({
 /** Local JSON adapter. Coordinators sharing the file serialize read, transition, and publication. */
 export class FleetFilePersistence implements FleetCoordinatorPersistence {
   private readonly root: string;
+  private cachedSnapshot?: {
+    identity: string;
+    records: FleetStoredJob[];
+    bytes: number;
+  };
 
   public constructor(rootDirectory: string, private readonly relativePath = "fleet/jobs.json") {
     this.root = resolve(rootDirectory);
@@ -55,25 +62,55 @@ export class FleetFilePersistence implements FleetCoordinatorPersistence {
     transition: (current: readonly FleetStoredJob[]) => FleetTransactionResult<T>,
   ): T {
     return this.withLock(file => {
-      const current = readSnapshot(file);
+      const current = this.readSnapshotCached(file);
       const capacity = Math.max(
         FLEET_CAPACITY_BYTES,
         current.bytes + transitionReserve(current.records),
       );
       const { result, records } = transition(current.records);
-      if (records !== undefined) writeSnapshot(file, records, capacity);
+      if (records !== undefined) {
+        this.cachedSnapshot = undefined;
+        writeSnapshot(file, records, capacity);
+      }
       return result;
     });
   }
 
   /** Read a consistent snapshot for export or maintenance. */
   public load(): FleetStoredJob[] {
-    return this.withLock(file => readSnapshot(file).records);
+    return this.withLock(file => this.readSnapshotCached(file).records);
   }
 
   /** Replace the snapshot explicitly for import or maintenance. */
   public save(records: FleetStoredJob[]): void {
-    this.withLock(file => writeSnapshot(file, records));
+    this.withLock(file => {
+      this.cachedSnapshot = undefined;
+      writeSnapshot(file, records);
+    });
+  }
+
+  private readSnapshotCached(file: string): { records: FleetStoredJob[]; bytes: number } {
+    const stat = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    const identity = stat && stat.isFile() && stat.nlink === 1n
+      ? stableFileIdentity(stat)
+      : undefined;
+    if (identity && this.cachedSnapshot?.identity === identity) {
+      return {
+        records: structuredClone(this.cachedSnapshot.records),
+        bytes: this.cachedSnapshot.bytes,
+      };
+    }
+    const fresh = readSnapshot(file);
+    if (identity) {
+      this.cachedSnapshot = {
+        identity,
+        records: structuredClone(fresh.records),
+        bytes: fresh.bytes,
+      };
+    } else {
+      this.cachedSnapshot = undefined;
+    }
+    return fresh;
   }
 
   private withLock<T>(operation: (file: string) => T): T {

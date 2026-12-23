@@ -415,4 +415,35 @@ describe("WEB_UI_STYLES", () => {
       /\.user-edit-action\s*\{[^}]*right:\s*calc\(100% \+ 6px\);[^}]*min-width:\s*0;/s,
     );
   });
+
+  it("enforces WebKit backdrop & mask parity, CJK-safe headings, intact diff indentation, and modal depth blur", () => {
+    const missingWebkitBackdrop: string[] = [];
+    const missingWebkitMask: string[] = [];
+    for (const match of WEB_UI_STYLES.matchAll(/\{([^{}]+)\}/g)) {
+      const body = match[1];
+      if (
+        /(?:^|[;\s])backdrop-filter\s*:/.test(body) && !/-webkit-backdrop-filter\s*:/.test(body)
+      ) {
+        missingWebkitBackdrop.push(body.trim().slice(0, 120));
+      }
+      if (/(?:^|[;\s])mask-image\s*:/.test(body) && !/-webkit-mask-image\s*:/.test(body)) {
+        missingWebkitMask.push(body.trim().slice(0, 120));
+      }
+    }
+    expect(missingWebkitBackdrop).toEqual([]);
+    expect(missingWebkitMask).toEqual([]);
+    expect(WEB_UI_STYLES).not.toMatch(/text-wrap\s*:\s*balance/);
+    expect(WEB_UI_STYLES).not.toMatch(
+      /#approvalDiffSlot\s+\.approval-preview-line\s*\{[^}]*white-space:\s*pre-wrap/s,
+    );
+    expect(WEB_UI_STYLES).toContain(
+      "#workbench .workbench-tabs button:not(.is-active):not(:active):hover::before",
+    );
+    expect(WEB_UI_STYLES).toContain(
+      ".app-window:has(> :is(#commandPalette, #projectDialog, #sessionDeleteDialog, #fullAccessDialog):not([hidden])) > .app-shell",
+    );
+    expect(WEB_UI_STYLES).toContain(
+      ".app-shell:has(> #inspector.is-open) > :is(.sidebar, .workspace-view)",
+    );
+  });
 });

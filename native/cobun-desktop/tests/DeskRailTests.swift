@@ -176,6 +176,12 @@ struct DeskRailTests {
         body["dark"] = false
         panel.configure(DeskRail.parse(body)!, target: controller)
         precondition(panel.appearance?.name == .aqua && buttons[6].state == .on && buttons[3].state == .off)
+        let backdrop = canvas.subviews.first { !($0 is NSButton) }!
+        precondition(backdrop.needsDisplay)
+        let lightRep = backdrop.bitmapImageRepForCachingDisplay(in: backdrop.bounds)!
+        backdrop.cacheDisplay(in: backdrop.bounds, to: lightRep)
+        let lightFill = lightRep.colorAt(x: lightRep.pixelsWide / 2, y: lightRep.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
+        precondition(lightFill.redComponent > 0.9 && lightFill.greenComponent > 0.9 && lightFill.blueComponent > 0.9)
         body["open"] = false
         panel.configure(DeskRail.parse(body)!, target: controller)
         precondition(buttons.allSatisfy { $0.state == .off })

@@ -2,7 +2,7 @@
 export const WEB_UI_FOUNDATION_STYLES = String.raw`
 :root {
   color-scheme: light;
-  --canvas: #fcfbf9;
+  --canvas: #fcfaf7;
   --canvas-deep: #ece9e3;
   --sidebar: #f4f1ec;
   --sidebar-ink: #1c1917;
@@ -57,7 +57,7 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #1a1816;
+  --canvas: #191715;
   --canvas-deep: #13110f;
   --sidebar: #141210;
   --sidebar-ink: #f2eee8;
@@ -102,7 +102,7 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --canvas: #1a1816;
+    --canvas: #191715;
     --canvas-deep: #13110f;
     --sidebar: #141210;
     --sidebar-ink: #f2eee8;

@@ -9,14 +9,14 @@
 </h1>
 
 <p align="center">
-  <a href="CHANGELOG.md#first-edition"><img src="docs/assets/first-edition.svg" width="191" alt="3.5.7 · First Edition — read the release notes" /></a>
+  <a href="CHANGELOG.md#release-3-5-8"><img src="docs/assets/release-3.5.8.svg" width="191" alt="3.5.8 · Release Notes" /></a>
 </p>
 
 <div align="center">
 
 Chat with AI, run tasks and review code in one local workspace.
 
-[Download](https://github.com/CoBun-Oven/CoBun/releases/latest) · [国内下载](https://cnb.cool/CoBun-Oven/CoBun/-/releases) · [Guide](docs/USER_GUIDE.md)
+[Download](https://github.com/CoBun-Oven/CoBun/releases/latest) · [国内下载](https://cnb.cool/CoBun-Oven/CoBun/-/releases) · [Guide](docs/USER_GUIDE.md) · [Changelog](CHANGELOG.md)
 
 <picture>
   <source
@@ -26,11 +26,18 @@ Chat with AI, run tasks and review code in one local workspace.
   <img
     src="docs/assets/cobun-webui.png"
     width="100%"
-    alt="CoBun showing a draft recovery task, the command to run its regression test and the project files."
+    alt="CoBun desktop workspace showing chat, task review and project files."
   />
 </picture>
 
 </div>
+
+## Highlights
+
+- **Chat to Task in one workspace** · Start with a quick question in **Chat**, promote it into a project **Task**, and keep files, diffs, verification checks, terminal and browser preview alongside the conversation.
+- **Native desktop apps for macOS, Windows & Linux** · Standalone installers for macOS 26+ (Apple silicon), Windows 11 25H2+ (x64 / ARM64) and Ubuntu 24.04+ (amd64 / arm64) with synchronized light/dark appearance and zero cold-start flash.
+- **Multi-provider & local-first** · Connect DeepSeek, OpenAI, Anthropic, Google AI Studio / Vertex AI, Hearth, OpenAI-compatible gateways or local Ollama. Switch chat, image and video models per conversation without losing context.
+- **Auditable edits & safe automation** · Diff review, per-tool approvals, checkpoints and rollback, Skills & staged prompt workflows, MCP servers and a synchronized CLI/TUI runtime.
 
 ## Get started
 
@@ -40,10 +47,12 @@ Chat with AI, run tasks and review code in one local workspace.
 
 ```sh
 npm install -g @cobun-oven/cobun
+# Mainland China mirror:
+# npm install -g @cobun-oven/cobun --registry=https://registry.npmmirror.com
 cobun login
 cobun
 ```
 
-Chat history is stored locally. Your provider receives prompts and [selected context](docs/USER_GUIDE.md#context-tools-and-safety).
+Chat history, checkpoints and project indexes stay on your machine. Your configured provider receives prompts and [selected context](docs/USER_GUIDE.md#context-tools-and-safety).
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache 2.0](LICENSE)
+[User Guide](docs/USER_GUIDE.md) · [Mac Install](docs/MAC_INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache 2.0](LICENSE)

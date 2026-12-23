@@ -645,6 +645,7 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   .topbar,
   .composer {
     backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 

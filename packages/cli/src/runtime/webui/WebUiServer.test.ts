@@ -358,6 +358,8 @@ describe("WebUiServer", () => {
       host: "Linux",
     });
     expect(linuxPage).toContain('data-desktop="true"');
+    expect(linuxPage).toContain('data-linux-desktop="true"');
+    expect(linuxPage).not.toContain("data-windows-desktop");
     expect(linuxPage).toContain("Window controls are provided by the Linux desktop");
     expect(linuxPage).not.toContain('id="windowControls"');
     expect(linuxPage).not.toContain('id="desktopUpdateSettings"');

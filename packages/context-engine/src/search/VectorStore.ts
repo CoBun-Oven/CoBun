@@ -10,7 +10,20 @@ import { TopResults } from "./TopResults.js";
 
 const VECTOR_STORE_MAX_BYTES = 256 * 1024 * 1024;
 const VECTOR_STORE_MAX_DOCUMENTS = 100_000;
-const EmbeddingVectorSchema = z.array(z.number().finite()).min(1).max(32768);
+function isFiniteEmbeddingVector(value: unknown): value is number[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 32768) {
+    return false;
+  }
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i];
+    if (typeof item !== "number" || !Number.isFinite(item)) return false;
+  }
+  return true;
+}
+
+const EmbeddingVectorSchema = z.custom<number[]>(isFiniteEmbeddingVector, {
+  message: "Expected a non-empty finite embedding vector.",
+});
 
 export const DocumentSchema = z.object({
   id: z.string().min(1).max(4096),
@@ -69,6 +82,10 @@ interface IndexedVector {
   magnitude?: Magnitude;
 }
 
+export function validateVectorDocuments(docs: Document[]): Document[] {
+  return z.array(DocumentSchema).max(VECTOR_STORE_MAX_DOCUMENTS).parse(docs);
+}
+
 export class JSVectorStore implements VectorStore {
   private readonly documents = new FileDocumentStore<Document>(doc => doc.metadata.filePath);
   private readonly vectors = new Map<string, IndexedVector>();
@@ -89,14 +106,15 @@ export class JSVectorStore implements VectorStore {
     this.dbPath = dataPath(cwd, "vector_store.json");
   }
 
-  public async addDocuments(docs: Document[], persist = true): Promise<void> {
+  public async addDocuments(
+    docs: Document[],
+    persist = true,
+    alreadyValidated = false,
+  ): Promise<void> {
     if (!this.loaded) {
       await this.load();
     }
-    const validatedDocs = z
-      .array(DocumentSchema)
-      .max(VECTOR_STORE_MAX_DOCUMENTS)
-      .parse(docs);
+    const validatedDocs = alreadyValidated ? docs : validateVectorDocuments(docs);
     let inputDim: number | undefined;
     const newIds = new Set<string>();
     for (const doc of validatedDocs) {
@@ -151,7 +169,7 @@ export class JSVectorStore implements VectorStore {
     if (!this.loaded) await this.load();
     const check = this.documents.scanGuard(signal);
     check();
-    const query = validatedVector.data;
+    const query = new Float64Array(validatedVector.data);
     if (this.dimensionMismatch(query.length)) return [];
 
     const magnitude = vectorMagnitude(query);
@@ -344,35 +362,43 @@ export class JSVectorStore implements VectorStore {
 }
 
 /** Scale only the exceptional vectors whose squared norm overflows or underflows. */
-function vectorMagnitude(vector: readonly number[]): Magnitude {
+function vectorMagnitude(vector: ArrayLike<number>): Magnitude {
   let sumSquares = 0;
-  for (const value of vector) sumSquares += value * value;
+  const len = vector.length;
+  for (let i = 0; i < len; i++) {
+    const value = vector[i];
+    sumSquares += value * value;
+  }
   if (sumSquares >= 2 ** -1022 && Number.isFinite(sumSquares))
     return { scale: 1, length: Math.sqrt(sumSquares) };
 
   let scale = 0;
-  for (const value of vector) scale = Math.max(scale, Math.abs(value));
+  for (let i = 0; i < len; i++) {
+    const abs = Math.abs(vector[i]);
+    if (abs > scale) scale = abs;
+  }
   if (scale === 0) return { scale: 1, length: 0 };
   sumSquares = 0;
-  for (const value of vector) {
-    const scaled = value / scale;
+  for (let i = 0; i < len; i++) {
+    const scaled = vector[i] / scale;
     sumSquares += scaled * scaled;
   }
   return { scale, length: Math.sqrt(sumSquares) };
 }
 
 function cosineSimilarity(
-  query: readonly number[],
+  query: ArrayLike<number>,
   vector: readonly number[],
   a: Magnitude,
   b: Magnitude,
 ): number {
   if (a.length === 0 || b.length === 0) return 0;
   let dot = 0;
+  const len = query.length;
   if (a.scale === 1 && b.scale === 1) {
-    for (let i = 0; i < query.length; i++) dot += query[i] * vector[i];
+    for (let i = 0; i < len; i++) dot += query[i] * vector[i];
   } else {
-    for (let i = 0; i < query.length; i++) dot += (query[i] / a.scale) * (vector[i] / b.scale);
+    for (let i = 0; i < len; i++) dot += (query[i] / a.scale) * (vector[i] / b.scale);
   }
   return dot / (a.length * b.length);
 }

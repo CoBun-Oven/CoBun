@@ -14,8 +14,8 @@ published runtime bundle. It is generated from the lockfile with
 
 - `domelementtype` 3.0.0 — https://github.com/fb55/domelementtype#readme
 - `domhandler` 6.0.1 — https://github.com/fb55/domhandler#readme
-- `domutils` 4.0.2 — https://github.com/fb55/domutils#readme
-- `entities` 8.1.0 — https://github.com/fb55/entities#readme
+- `domutils` 4.1.2 — https://github.com/fb55/domutils#readme
+- `entities` 8.1.0, 9.0.0 — https://github.com/fb55/entities#readme
 
 ## BSD-3-Clause
 
@@ -48,7 +48,7 @@ published runtime bundle. It is generated from the lockfile with
 - `brace-expansion` 5.0.13 — https://github.com/juliangruber/brace-expansion#readme
 - `commander` 15.0.0 — https://github.com/tj/commander.js#readme
 - `cross-spawn` 7.1.1 — https://github.com/moxystudio/node-cross-spawn
-- `dom-serializer` 3.1.1 — https://github.com/cheeriojs/dom-serializer#readme
+- `dom-serializer` 3.2.0 — https://github.com/cheeriojs/dom-serializer#readme
 - `execa` 8.0.1 — https://github.com/sindresorhus/execa#readme
 - `fast-deep-equal` 3.1.3 — https://github.com/epoberezkin/fast-deep-equal#readme
 - `fast-string-truncated-width` 3.0.3 — https://github.com/fabiospampinato/fast-string-truncated-width#readme

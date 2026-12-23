@@ -75,6 +75,6 @@ export function serveWorkspaceShell(
   }
   const asset = getWorkspaceAsset(url.pathname);
   if (!asset) return false;
-  sendAsset(res, asset.type, asset.content);
+  sendAsset(res, asset.type, asset.body);
   return true;
 }

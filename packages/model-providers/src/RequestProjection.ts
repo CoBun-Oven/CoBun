@@ -41,6 +41,24 @@ export function modelImageTokenEstimator(
   return (image) => provider.estimateImageTokens?.(image, model) ?? 4096;
 }
 
+const compiledToolSchemas = new WeakMap<object, Record<string, unknown>>();
+
+function resolveProjectedToolParameters(
+  tool: NonNullable<ModelChatInput["tools"]>[number],
+): Record<string, unknown> {
+  if (tool.inputJsonSchema) return tool.inputJsonSchema;
+  const schema = tool.inputSchema;
+  if (typeof schema !== "object" || schema === null) {
+    return zodToJsonSchema(schema);
+  }
+  let cached = compiledToolSchemas.get(schema);
+  if (!cached) {
+    cached = zodToJsonSchema(schema);
+    compiledToolSchemas.set(schema, cached);
+  }
+  return cached;
+}
+
 function requestOverhead(input: ModelChatInput) {
   return Math.ceil(
     jsonTokenWeight({
@@ -48,7 +66,7 @@ function requestOverhead(input: ModelChatInput) {
       tools: input.tools?.map((tool) => ({
         name: tool.name,
         description: tool.description,
-        parameters: tool.inputJsonSchema ?? zodToJsonSchema(tool.inputSchema),
+        parameters: resolveProjectedToolParameters(tool),
       })),
     }) / 16,
   ) + 64;

@@ -114,6 +114,12 @@ it("ranks finite embeddings with norms outside the representable squared range",
     expect(hits[0].score).toBeCloseTo(1);
     expect(hits[1].score).toBe(0);
     expect(hits[2].score).toBeCloseTo(-1);
+    await expect(
+      store.addDocuments([document("nan", "bad", "d.ts", [Number.NaN])], false),
+    ).rejects.toThrow();
+    await expect(
+      store.addDocuments([document("empty", "bad", "d.ts", [])], false),
+    ).rejects.toThrow();
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

@@ -1,6 +1,9 @@
+using Microsoft.Win32;
 using System;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Windows.Forms;
 
 namespace CoBun
@@ -9,6 +12,7 @@ namespace CoBun
     {
         private const int DarkMode = 20, CaptionColor = 35, TextColor = 36;
         private const int SystemDefault = -1;
+        private const string PersonalizeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr handle, int attribute, ref int value, int size);
@@ -18,6 +22,24 @@ namespace CoBun
 
         [DllImport("user32.dll")]
         internal static extern bool IsZoomed(IntPtr window);
+
+        // Exact Warm Porcelain --canvas (#fcfaf7 light / #191715 dark), matched with macOS and Linux.
+        internal static Color CanvasColor(bool dark) =>
+            dark ? Color.FromArgb(25, 23, 21) : Color.FromArgb(252, 250, 247);
+
+        internal static bool PrefersDarkMode()
+        {
+            if (SystemInformation.HighContrast) return false;
+            try
+            {
+                var value = Registry.GetValue(PersonalizeKey, "AppsUseLightTheme", 1);
+                if (value is int lightTheme) return lightTheme == 0;
+            }
+            catch (SecurityException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (IOException) { }
+            return false;
+        }
 
         internal static bool RefreshFrame(IntPtr handle)
         {
@@ -39,8 +61,7 @@ namespace CoBun
             // Match the system frame during startup and in fallback mode.
             var contrast = SystemInformation.HighContrast;
             int mode = dark && !contrast ? 1 : 0;
-            int background = contrast ? SystemDefault : ColorTranslator.ToWin32(
-                dark ? Color.FromArgb(25, 23, 21) : Color.FromArgb(252, 250, 247));
+            int background = contrast ? SystemDefault : ColorTranslator.ToWin32(CanvasColor(dark));
             int foreground = contrast ? SystemDefault : ColorTranslator.ToWin32(
                 dark ? Color.FromArgb(245, 241, 235) : Color.FromArgb(50, 46, 42));
             DwmSetWindowAttribute(handle, DarkMode, ref mode, sizeof(int));

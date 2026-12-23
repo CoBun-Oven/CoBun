@@ -201,19 +201,22 @@ export async function publishIndex(
     await fs.mkdir(directory, { mode: 0o700 });
     stage = directory;
     if (previous !== root && (await fs.stat(previous).catch(() => undefined))?.isDirectory()) {
-      for (const file of INDEX_CACHE_FILES) {
-        const source = join(previous, file);
-        const stat = await fs.lstat(source).catch(error => {
-          if (error.code !== "ENOENT") throw error;
-        });
-        if (stat?.isFile()) {
-          await fs.copyFile(
-            resolveSafePath(cwd, source),
-            join(stage, file),
-            constants.COPYFILE_FICLONE,
-          );
-        }
-      }
+      const targetStage = directory;
+      await Promise.all(
+        INDEX_CACHE_FILES.map(async (file) => {
+          const source = join(previous, file);
+          const stat = await fs.lstat(source).catch((error) => {
+            if (error.code !== "ENOENT") throw error;
+          });
+          if (stat?.isFile()) {
+            await fs.copyFile(
+              resolveSafePath(cwd, source),
+              join(targetStage, file),
+              constants.COPYFILE_FICLONE,
+            );
+          }
+        }),
+      );
     }
     options.signal?.throwIfAborted();
     const changed = await withIndexDirectory(cwd, stage, build, true);

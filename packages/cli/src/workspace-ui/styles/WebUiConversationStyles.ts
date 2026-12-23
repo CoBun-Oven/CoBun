@@ -28,6 +28,7 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
     linear-gradient(color-mix(in srgb, var(--border) 14%, transparent) 1px, transparent 1px),
     linear-gradient(90deg, color-mix(in srgb, var(--border) 10%, transparent) 1px, transparent 1px);
   background-size: auto, auto, 56px 56px, 56px 56px;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.34), transparent 44%);
   mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.34), transparent 44%);
   pointer-events: none;
 }

@@ -41,6 +41,7 @@ export const WEB_UI_SHELL_STYLES = String.raw`
   border: 0;
   background: var(--scrim);
   backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 .brand-row {
@@ -723,6 +724,7 @@ body:not(.task-no-project) .project-section:has(.project-toggle[aria-expanded="f
   background: color-mix(in srgb, var(--surface-glass) 97%, white);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--surface-raised) 68%, transparent);
   backdrop-filter: blur(24px) saturate(125%);
+  -webkit-backdrop-filter: blur(24px) saturate(125%);
   z-index: 15;
 }
 

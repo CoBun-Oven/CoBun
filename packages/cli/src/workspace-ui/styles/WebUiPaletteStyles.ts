@@ -54,6 +54,7 @@ export const WEB_UI_PALETTE_STYLES = String.raw`
   border: 0;
   background: var(--scrim);
   backdrop-filter: blur(7px) saturate(85%);
+  -webkit-backdrop-filter: blur(7px) saturate(85%);
   cursor: default;
 }
 

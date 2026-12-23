@@ -12,7 +12,7 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 }
 #workbench .workbench-tabs button:hover{background:var(--surface-hover)}
 #workbench .workbench-tabs .is-active{background:var(--sidebar-active);color:var(--ink-strong);box-shadow:0 1px 3px var(--border)}
-#workbench .workbench-tabs button:hover::before{position:absolute;content:attr(data-hint);animation:desk-hint .15s .42s backwards;z-index:8;inset:auto auto -31px 0;font-size:11px;background:var(--ink-strong);color:var(--canvas);padding:4px 8px;white-space:nowrap;border-radius:6px;pointer-events:none}
+#workbench .workbench-tabs button:not(.is-active):not(:active):hover::before{position:absolute;content:attr(data-hint);animation:desk-hint .15s .42s backwards;z-index:8;inset:auto auto -32px 0;font-size:11px;font-weight:500;background:var(--ink-strong);color:var(--canvas);padding:4px 9px;white-space:nowrap;border-radius:7px;box-shadow:0 6px 16px rgba(28,22,16,.18);pointer-events:none}
 /* The native rail owns module selection. Keep the tablist reachable by keyboard. */
 .app-shell.has-desk-rail #tasksButton,#workbench.has-desk-rail .workbench-header>.icon-button{display:none}
 #workbench.has-desk-rail .workbench-header{position:absolute;inset:0 0 auto;z-index:5;background:var(--sidebar)}
@@ -185,10 +185,9 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #shellPorts>.desk-button:hover{background:var(--surface-hover)}
 .message.assistant .rich-text code[role=button]{color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .message.assistant .rich-text code[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@container (min-width:390px) {
+@container (min-width:356px) {
   #workbench .workbench-tabs .inspector-tab.is-active{flex:0 0 auto;padding-inline:8px;gap:5px}
   #workbench .workbench-tabs .is-active::after{display:block;position:static;height:auto;background:none;content:attr(data-hint);font-size:11.5px;font-weight:550;white-space:nowrap}
-  #workbench .workbench-tabs .is-active:hover::before{display:none}
 }
 #workbench .desk-open-document{margin-inline:auto;flex:none;font:500 11.5px var(--font-sans,system-ui);color:var(--accent);gap:5px}
 #workbench .desk-open-document :is(span,.ui-icon){color:inherit;font:inherit}

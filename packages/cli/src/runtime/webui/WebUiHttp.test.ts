@@ -3,6 +3,7 @@ import { Readable } from "stream";
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import { WebUiRequestError } from "./WebUiErrors.js";
 import { WORKSPACE_ROUTES } from "../../workspace-protocol/Routes.js";
+import { getWorkspaceAsset, pdfResource } from "../../workspace-ui/index.js";
 import { matchWorkspaceRoute, readBinaryBody, readJsonBody } from "./WebUiHttp.js";
 
 function requestBody(...chunks: Array<string | Buffer>): IncomingMessage {
@@ -36,5 +37,20 @@ describe("WebUiHttp request boundaries", () => {
       code: "attachment_too_large",
       statusCode: 413,
     });
+  });
+
+  it("lazily caches workspace static assets and allowlisted PDF.js buffers", () => {
+    const first = getWorkspaceAsset("/assets/cobun-mark.svg");
+    const second = getWorkspaceAsset("/assets/cobun-mark.svg");
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    expect(first?.body.toString("utf8")).toBe(first?.content);
+    expect(getWorkspaceAsset("/assets/missing.js")).toBeUndefined();
+
+    const pdfFirst = pdfResource("/assets/pdfjs/pdf.min.mjs");
+    const pdfSecond = pdfResource("/assets/pdfjs/pdf.min.mjs");
+    expect(pdfFirst?.script).toBe(true);
+    expect(pdfSecond).toBe(pdfFirst);
+    expect(pdfResource("/assets/pdfjs/../secret.txt")).toBeUndefined();
   });
 });

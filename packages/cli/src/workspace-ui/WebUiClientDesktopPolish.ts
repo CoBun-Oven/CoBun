@@ -324,14 +324,27 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   ).webkit?.messageHandlers;
   const modeBridge = handlers?.cobunDesktopMode;
   if (modeBridge) {
+    let lastDesktopModeSignature = "";
     const syncDesktopMode = () => {
+      const mode = document.body.dataset.mode;
+      const rawTheme = document.documentElement?.getAttribute?.("data-theme");
+      const theme = rawTheme === "dark" || rawTheme === "light" ? rawTheme : "system";
+      const signature = `${mode ?? ""}:${theme}`;
+      if (signature === lastDesktopModeSignature) return;
+      lastDesktopModeSignature = signature;
       try {
-        modeBridge.postMessage({ mode: document.body.dataset.mode })?.catch(() => {});
+        modeBridge.postMessage({ mode, theme })?.catch(() => {});
       } catch {
         // A desktop window can be closing while the workspace switches.
       }
     };
     window.addEventListener("cobun:workspace-mode-changed", syncDesktopMode);
+    if (typeof MutationObserver !== "undefined" && document.documentElement) {
+      trackObserver(new MutationObserver(syncDesktopMode)).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+    }
     syncDesktopMode();
   }
   const notifyBridge = handlers?.cobunDesktopNotify;

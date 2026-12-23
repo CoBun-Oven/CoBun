@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync } from "fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { tmpdir } from "os";
@@ -29,6 +29,12 @@ describe("FleetFilePersistence", () => {
         updatedAt: "2026-08-16T00:00:00.000Z",
       };
       persistence.save([record]);
+      expect(persistence.load()).toEqual([record]);
+      const past = new Date(Date.now() - 5_000);
+      utimesSync(join(root, "fleet", "jobs.json"), past, past);
+      const cached = persistence.load();
+      expect(cached).toEqual([record]);
+      cached[0].prompt = "mutated-caller-copy";
       expect(persistence.load()).toEqual([record]);
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -101,15 +101,17 @@ export function sendHtml(
 export function sendAsset(
   res: ServerResponse,
   contentType: "text/css" | "text/javascript" | "image/svg+xml",
-  body: string,
+  body: string | Buffer,
 ): void {
+  const payload = typeof body === "string" ? Buffer.from(body, "utf8") : body;
   res.writeHead(200, {
     "Content-Type": `${contentType}; charset=utf-8`,
+    "Content-Length": payload.byteLength,
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
   });
-  res.end(body);
+  res.end(payload);
 }
 
 /** Exchange the URL-fragment bearer secret for an HttpOnly session cookie. */

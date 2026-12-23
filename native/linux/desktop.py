@@ -11,6 +11,12 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 HANDOFF = re.compile(r"(http://127\.0\.0\.1:([1-9][0-9]{0,4}))/#token=[A-Za-z0-9_-]{32,128}")
+# Exact Warm Porcelain --canvas (#fcfaf7 light / #191715 dark), matched with macOS and Windows.
+WARM_CANVAS = {
+    False: (252 / 255.0, 250 / 255.0, 247 / 255.0, 1.0),
+    True: (25 / 255.0, 23 / 255.0, 21 / 255.0, 1.0),
+}
+WARM_HEX = {False: "#fcfaf7", True: "#191715"}
 
 
 def workspace_origin(url):
@@ -37,28 +43,145 @@ def destination(url, origin, clicked):
     return "deny"
 
 
+def prefers_dark_from_settings(prefer_dark_prop, theme_name, portal_scheme=None):
+    """Resolve system dark mode from freedesktop portal color-scheme and GTK settings."""
+    if portal_scheme == 1:
+        return True
+    if portal_scheme == 2:
+        return False
+    if prefer_dark_prop:
+        return True
+    return isinstance(theme_name, str) and "dark" in theme_name.lower()
+
+
+def resolve_desktop_theme(theme, system_dark):
+    if theme == "dark":
+        return True
+    if theme == "light":
+        return False
+    return bool(system_dark)
+
+
+def parse_desktop_mode_theme(payload):
+    """Extract a validated theme preference ('dark', 'light', 'system') from WebUI messages."""
+    data = payload
+    if isinstance(payload, str):
+        try:
+            data = json.loads(payload)
+        except (ValueError, RecursionError):
+            return None
+    if not isinstance(data, dict):
+        return None
+    theme = data.get("theme")
+    return theme if theme in ("dark", "light", "system") else None
+
+
+def canvas_css(dark):
+    return f"window.cobun-desktop {{ background-color: {WARM_HEX[bool(dark)]}; }}"
+
+
+def _read_portal_color_scheme(Gio, GLib):
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        result = bus.call_sync(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+            "Read",
+            GLib.Variant("(ss)", ("org.freedesktop.appearance", "color-scheme")),
+            GLib.VariantType("(v)"),
+            Gio.DBusCallFlags.NONE,
+            150,
+            None,
+        )
+        inner = result.get_child_value(0).get_variant()
+        if inner.get_type_string() == "v":
+            inner = inner.get_variant()
+        return int(inner.unpack())
+    except Exception:
+        return None
+
+
 def launch(smoke):
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("WebKit", "6.0")
-    from gi.repository import Gio, GLib, Gtk, WebKit
+    from gi.repository import Gdk, Gio, GLib, Gtk, WebKit
 
     class Desktop(Gtk.Application):
         def __init__(self):
             super().__init__(application_id="cool.cnb.cobun.Desktop",
                              flags=Gio.ApplicationFlags.NON_UNIQUE if smoke else Gio.ApplicationFlags.FLAGS_NONE)
-            self.service = self.origin = self.window = None
+            self.service = self.origin = self.window = self.view = None
+            self.css_provider = None
+            self.system_dark = False
+            self.initial_gtk_prefer_dark = None
+            self.theme_preference = "system"
             self.failed = self.checked = False
             self.buffer = bytearray()
             self.restarts = 0
+
+        def _detect_system_dark(self):
+            settings = Gtk.Settings.get_default()
+            prefer_dark = False
+            theme_name = ""
+            if settings is not None:
+                try:
+                    prefer_dark = bool(settings.get_property("gtk-application-prefer-dark-theme"))
+                    self.initial_gtk_prefer_dark = prefer_dark
+                except Exception:
+                    pass
+                try:
+                    theme_name = settings.get_property("gtk-theme-name") or ""
+                except Exception:
+                    pass
+            portal_scheme = None if smoke else _read_portal_color_scheme(Gio, GLib)
+            return prefers_dark_from_settings(prefer_dark, theme_name, portal_scheme)
+
+        def _apply_appearance(self):
+            dark = resolve_desktop_theme(self.theme_preference, self.system_dark)
+            if self.css_provider is not None:
+                css = canvas_css(dark)
+                try:
+                    if hasattr(self.css_provider, "load_from_string"):
+                        self.css_provider.load_from_string(css)
+                    else:
+                        self.css_provider.load_from_data(css.encode("utf-8"))
+                except Exception:
+                    pass
+            if self.view is not None:
+                rgba = Gdk.RGBA()
+                rgba.red, rgba.green, rgba.blue, rgba.alpha = WARM_CANVAS[dark]
+                try:
+                    self.view.set_background_color(rgba)
+                except Exception:
+                    pass
+            settings = Gtk.Settings.get_default()
+            if settings is not None:
+                try:
+                    if self.theme_preference in ("dark", "light"):
+                        settings.set_property("gtk-application-prefer-dark-theme", dark)
+                    elif self.initial_gtk_prefer_dark is not None:
+                        settings.set_property("gtk-application-prefer-dark-theme", self.initial_gtk_prefer_dark)
+                except Exception:
+                    pass
 
         def do_activate(self):
             if self.window:
                 self.window.present()
                 return
+            self.system_dark = self._detect_system_dark()
             self.window = Gtk.ApplicationWindow(application=self, title="CoBun")
             self.window.set_default_size(1180, 780)
+            self.window.set_size_request(680, 460)
             self.window.set_icon_name("cobun-desktop")
+            self.window.add_css_class("cobun-desktop")
+            display = self.window.get_display()
+            if display is not None:
+                self.css_provider = Gtk.CssProvider()
+                Gtk.StyleContext.add_provider_for_display(
+                    display, self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self._apply_appearance()
             spinner = Gtk.Spinner(spinning=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
             self.window.set_child(spinner)
             self.window.present()
@@ -94,7 +217,7 @@ def launch(smoke):
             if not chunk:
                 return self.fail()
             if self.origin:
-                return True
+                return False
             self.buffer.extend(chunk)
             if len(self.buffer) > 65536:
                 return self.fail()
@@ -107,14 +230,33 @@ def launch(smoke):
                 self.origin = workspace_origin(url)
                 if self.origin:
                     self.buffer.clear()
+                    try:
+                        self.service.stdout.close()
+                    except OSError:
+                        pass
                     self.open_workspace(url)
-                    break
+                    return False
             return True
 
         def open_workspace(self, url):
             view = WebKit.WebView()
-            view.get_settings().set_enable_developer_extras(False)
-            view.get_settings().set_user_agent_with_application_details("CoBunLinux", "1")
+            self.view = view
+            settings = view.get_settings()
+            settings.set_enable_developer_extras(False)
+            settings.set_user_agent_with_application_details("CoBunLinux", "1")
+            if hasattr(settings, "set_enable_back_forward_navigation_gestures"):
+                settings.set_enable_back_forward_navigation_gestures(False)
+            try:
+                ucm = view.get_user_content_manager()
+                if ucm is not None:
+                    try:
+                        ucm.register_script_message_handler("cobunDesktopMode", None)
+                    except TypeError:
+                        ucm.register_script_message_handler("cobunDesktopMode")
+                    ucm.connect("script-message-received::cobunDesktopMode", self.on_desktop_mode)
+            except Exception:
+                pass
+            self._apply_appearance()
             view.connect("decide-policy", self.navigate)
             view.connect("permission-request", self.permission)
             view.connect("web-process-terminated", self.recover)
@@ -122,6 +264,22 @@ def launch(smoke):
                 view.connect("load-changed", self.probe)
             self.window.set_child(view)
             view.load_uri(url)
+
+        def on_desktop_mode(self, manager, value):
+            if not self.view or not self.origin:
+                return
+            current = self.view.get_uri() or ""
+            if not current.startswith(self.origin + "/"):
+                return
+            try:
+                raw = value.to_json(0) if hasattr(value, "to_json") else None
+            except Exception:
+                return
+            theme = parse_desktop_mode_theme(raw)
+            if theme is None:
+                return
+            self.theme_preference = theme
+            self._apply_appearance()
 
         def permission(self, view, request):
             request.deny()
@@ -185,7 +343,8 @@ def launch(smoke):
             child = self.service
             if child is None:
                 return
-            child.stdout.close()
+            if child.stdout and not child.stdout.closed:
+                child.stdout.close()
             if child.poll() is None:
                 child.terminate()
                 try:

@@ -441,6 +441,7 @@ export function renderWebUiPage({
 
   const layoutDataParts: string[] = [];
   if (host === "Windows") layoutDataParts.push('data-windows-desktop="true"');
+  else if (host === "Linux") layoutDataParts.push('data-linux-desktop="true"');
   if (typeof savedLayout?.sidebarWidth === "number") {
     layoutDataParts.push(`data-saved-sidebar-width="${savedLayout.sidebarWidth}"`);
   }

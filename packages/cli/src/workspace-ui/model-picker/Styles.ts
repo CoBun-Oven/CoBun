@@ -6,10 +6,10 @@ export const WEB_UI_PICKER_STYLES = String
 #modelSelectTrigger img {flex:none;width:15px;height:15px;object-fit:contain}
 
 #modelPicker {position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:none;background:none;color:var(--ink);overflow:auto;overscroll-behavior:contain;user-select:none;outline:none;
---glass:rgba(255,255,255,.56);
---shine:linear-gradient(142deg,rgba(255,255,255,.76),rgba(255,255,255,.12) 46%,rgba(255,255,255,.33) 93%);
---glint:inset 0 2px 3px -1px #fffe,inset 1px 5px 12px -7px #fff,inset -2px -5px 12px -6px #fbf7f1a3;
---lift:0 2px 5px -2px #43352719,0 10px 22px -10px #503c2a23,0 18px 44px -20px #4f3d2916;
+--glass:rgba(255,253,250,.76);
+--shine:linear-gradient(142deg,rgba(255,255,255,.82),rgba(255,255,255,.16) 46%,rgba(255,255,255,.36) 93%);
+--glint:inset 0 0 0 .5px rgba(28,22,16,.08),inset 0 2px 3px -1px #fffe,inset 1px 5px 12px -7px #fff,inset -2px -5px 12px -6px #fbf7f1a3;
+--lift:0 2px 6px -2px #43352720,0 12px 26px -10px #503c2a28,0 20px 46px -20px #4f3d291a;
 --tint-mix:36%;--number-base:#2d2119;
 --frost:blur(18px) saturate(1.4);
 --mist:rgb(191 179 160 / .23);
@@ -160,7 +160,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  -webkit-mask-image:linear-gradient(transparent,black var(--fadein),black calc(100% - var(--fadeout)),transparent);
  mask-image:linear-gradient(transparent,black var(--fadein),black calc(100% - var(--fadeout)),transparent)
 }
-#modelPicker .departing {position:absolute;inset:0 -19px;overflow:hidden;pointer-events:none;z-index:1;mask-image:linear-gradient(transparent,#000 24px,#000 calc(100% - 38px),transparent)}
+#modelPicker .departing {position:absolute;inset:0 -19px;overflow:hidden;pointer-events:none;z-index:1;-webkit-mask-image:linear-gradient(transparent,#000 24px,#000 calc(100% - 38px),transparent);mask-image:linear-gradient(transparent,#000 24px,#000 calc(100% - 38px),transparent)}
 #modelPicker .departing .tile {position:absolute;pointer-events:none;transition:none}
 @media(max-width:705px){#modelPicker .departing {inset:0 -14px}}
 #mp-stream.more,#mp-brands.more {--fadeout:46px}
@@ -192,7 +192,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker .tile.wide strong {font-size:15px}
 #modelPicker .tile strong {
  max-width:100%;font-size:16.5px;font-weight:590;line-height:1.2;letter-spacing:-.42px;color:var(--ink-strong);
- text-wrap:balance;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden
+ overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden
 }
 #modelPicker .tile.long strong {font-size:14px;letter-spacing:-.16px}
 #modelPicker .tile em {
@@ -203,9 +203,10 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker .tile::before {
  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--art) right bottom / auto 86% no-repeat;
  opacity:.49;
+ -webkit-mask-image:linear-gradient(111deg,transparent 57%,#0002 64%,#000 86%);
  mask-image:linear-gradient(111deg,transparent 57%,#0002 64%,#000 86%)
 }
-#modelPicker .tile.long::before,#modelPicker .tile.wide::before {mask-image:linear-gradient(137deg,transparent 61%,#0001 71%,#000 91%)}
+#modelPicker .tile.long::before,#modelPicker .tile.wide::before {-webkit-mask-image:linear-gradient(137deg,transparent 61%,#0001 71%,#000 91%);mask-image:linear-gradient(137deg,transparent 61%,#0001 71%,#000 91%)}
 #modelPicker .tile.long::before {opacity:.38}
 #modelPicker .tile.flight {position:fixed;z-index:22;pointer-events:none;transition:none}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
@@ -223,9 +224,9 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker.leaving,#modelPicker.leaving * {pointer-events:none}
 @media(prefers-color-scheme:dark){
  :root:not([data-theme="light"]) #modelPicker {
-  --glass:#393835ac;--tint-mix:30%;--number-base:#fff6ed;--mist:#09080624;
+  --glass:#393835c2;--tint-mix:30%;--number-base:#fff6ed;--mist:#0908062e;
   --shine:linear-gradient(141deg,#fffcf721,#fff8f005 54%,#fff8ee0c);
-  --glint:inset 0 2px 3px -1px #fff6ef31,inset 1px 6px 10px -7px #fff3df27,inset -1px -3px 6px -4px #fff1e117;
+  --glint:inset 0 0 0 .5px rgba(255,248,238,.14),inset 0 2px 3px -1px #fff6ef31,inset 1px 6px 10px -7px #fff3df27,inset -1px -3px 6px -4px #fff1e117;
   --lift:0 2px 5px -2px #100c0930,0 14px 32px -11px #0006;
   --beam:linear-gradient(115deg,transparent 20%,#fffaea39 45%,transparent 66%)
  }
@@ -235,9 +236,9 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 }
 
  :root[data-theme="dark"] #modelPicker {
-  --glass:#393835ac;--tint-mix:30%;--number-base:#fff6ed;--mist:#09080624;
+  --glass:#393835c2;--tint-mix:30%;--number-base:#fff6ed;--mist:#0908062e;
   --shine:linear-gradient(141deg,#fffcf721,#fff8f005 54%,#fff8ee0c);
-  --glint:inset 0 2px 3px -1px #fff6ef31,inset 1px 6px 10px -7px #fff3df27,inset -1px -3px 6px -4px #fff1e117;
+  --glint:inset 0 0 0 .5px rgba(255,248,238,.14),inset 0 2px 3px -1px #fff6ef31,inset 1px 6px 10px -7px #fff3df27,inset -1px -3px 6px -4px #fff1e117;
   --lift:0 2px 5px -2px #100c0930,0 14px 32px -11px #0006;
   --beam:linear-gradient(115deg,transparent 20%,#fffaea39 45%,transparent 66%)
  }
@@ -280,7 +281,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  #modelPicker .tile[aria-current] small {max-width:calc(100% - 18px)}
  #modelPicker .tile strong,#modelPicker .tile.wide strong {font-size:14px}
  #modelPicker .tile.long strong {font-size:12px}
- #modelPicker .tile::before {background-size:auto 74%;opacity:.38;mask-image:linear-gradient(129deg,transparent 47%,#0002 65%,#000 90%)}
+ #modelPicker .tile::before {background-size:auto 74%;opacity:.38;-webkit-mask-image:linear-gradient(129deg,transparent 47%,#0002 65%,#000 90%);mask-image:linear-gradient(129deg,transparent 47%,#0002 65%,#000 90%)}
  #modelPicker .tile .tick {right:9px;top:9px;width:15px;height:15px}
 }
 @media(max-width:360px){
@@ -347,6 +348,12 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 }
 @media(max-width:560px){
  .topbar-actions #permissionSelectTrigger,#composer :is(#effortSelectTrigger,#modelSelectTrigger,.composer-tools .composer-chip) {min-height:40px;min-width:40px}
+}
+@media(max-width:900px){
+ @container composer-toolbar (max-width:660px){
+  body:not([data-mode=chat]) #composer .composer-models {justify-content:flex-start;gap:6px}
+  body:not([data-mode=chat]) #composer .composer-models .effort-control {margin-left:auto}
+ }
 }
 @media(max-width:705px){
  #mp-brands {height:146px;max-height:146px;padding:8px 6px;margin:-8px -6px}

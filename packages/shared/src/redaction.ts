@@ -71,14 +71,22 @@ const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
   },
 ];
 
+const POTENTIAL_SECRET_CLUE =
+  /(?:sk[-_]|rk[-_]|bearer\s|-----BEGIN |:\/\/|A[KS]IA|gh[pousr]_|github_pat_|xox[baprs]-|eyJ|npm_|AIza|AQ\.|(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*\s*[=:])/i;
+const MIN_BUILTIN_SECRET_LENGTH = 8;
+
 const REGISTERED_SECRET_LIMIT = 256;
 const registeredSecrets = new Map<string, number>();
 let sortedRegisteredSecrets: string[] = [];
+let minRegisteredSecretLength = Infinity;
 
 function refreshSortedSecrets(): void {
   sortedRegisteredSecrets = [...registeredSecrets.keys()].sort(
     (left, right) => right.length - left.length,
   );
+  minRegisteredSecretLength = sortedRegisteredSecrets.length > 0
+    ? sortedRegisteredSecrets[sortedRegisteredSecrets.length - 1].length
+    : Infinity;
 }
 
 /** Register an opaque credential so redaction does not depend on its format. */
@@ -114,8 +122,18 @@ export function unregisterSecretForRedaction(secret: string): void {
 export function redactSecrets(text: string): string {
   if (!text) return text;
   let redacted = text;
-  for (const secret of sortedRegisteredSecrets) {
-    redacted = redacted.split(secret).join("***REDACTED***");
+  if (redacted.length >= minRegisteredSecretLength) {
+    for (const secret of sortedRegisteredSecrets) {
+      if (redacted.length >= secret.length && redacted.includes(secret)) {
+        redacted = redacted.replaceAll(secret, "***REDACTED***");
+      }
+    }
+  }
+  if (
+    redacted.length < MIN_BUILTIN_SECRET_LENGTH
+    || !POTENTIAL_SECRET_CLUE.test(redacted)
+  ) {
+    return redacted;
   }
   for (const { pattern, replacement } of SECRET_PATTERNS) {
     redacted = redacted.replace(pattern, replacement);

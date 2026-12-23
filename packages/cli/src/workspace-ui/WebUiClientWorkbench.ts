@@ -27,6 +27,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   const workspace = workbench.parentElement!;
   const shell = get("appShell");
   const conversation = get("conversation");
+  const messageScroll = document.getElementById("messageScroll");
   const focus = get("browserPreviewFocus") as HTMLButtonElement;
   const focusLabel = get("browserPreviewFocusLabel");
   const hide = get("browserPreviewHide");
@@ -90,7 +91,18 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     return low;
   }
 
+  function isConversationNearBottom(): boolean {
+    if (!messageScroll) return false;
+    return messageScroll.scrollHeight - messageScroll.scrollTop - messageScroll.clientHeight <= 48;
+  }
+
+  function pinConversationToBottom(): void {
+    if (!messageScroll) return;
+    messageScroll.scrollTop = messageScroll.scrollHeight;
+  }
+
   function resize(): void {
+    const keepBottom = isConversationNearBottom();
     const sidebarWidth = parseFloat(getComputedStyle(shell).getPropertyValue("--sidebar-width"));
     const widthWithSidebar = window.innerWidth - sidebarWidth - railInset;
     const autoCollapse = !workbench.hidden && window.innerWidth > 900
@@ -149,6 +161,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     divider.setAttribute("aria-valuemin", String(layout.min));
     divider.setAttribute("aria-valuemax", String(layout.max));
     divider.setAttribute("aria-valuenow", String(Math.round(layout.percent)));
+    if (keepBottom && !solo) pinConversationToBottom();
   }
 
   const motionQuery = "(prefers-reduced-motion: no-preference)";
@@ -192,6 +205,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 
   function setWorkbench(tab: WorkbenchTab | null, moveFocus = true): void {
     document.dispatchEvent(new Event("cobun:surface-change"));
+    const keepBottom = isConversationNearBottom();
     const wasHidden = workbench.hidden;
     const previous = wasHidden ? null : active;
     if (tab && wasHidden)
@@ -228,6 +242,10 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     );
     if (tab) runtime.closeSidebar();
     resize();
+    if (keepBottom) {
+      pinConversationToBottom();
+      requestAnimationFrame?.(pinConversationToBottom);
+    }
     workbench.dispatchEvent(
       new CustomEvent("cobun:workbench", { detail: { tab, moveFocus } }),
     );

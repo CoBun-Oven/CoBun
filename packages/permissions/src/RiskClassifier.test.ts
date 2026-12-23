@@ -30,6 +30,9 @@ describe("RiskClassifier command analysis bounds", () => {
       ["rm -rf ./build", "dangerous"],
       ["git push origin main --force", "dangerous"],
       ["git reset --hard", "dangerous"],
+      ["echo remove-item; ls -la", "execute"],
+      ["git status && echo --force", "execute"],
+      ["node scripts/testing/run.mjs packages/core/src", "execute"],
     ] as const,
   )("preserves classification for %s", (command, risk) => {
     expect(RiskClassifier.classifyBashCommand(command)).toBe(risk);

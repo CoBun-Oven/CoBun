@@ -123,9 +123,16 @@ export class BM25Store {
     this.dbPath = dataPath(cwd, "bm25_store.json");
   }
 
-  public async addDocuments(documents: Document[], persist = true): Promise<void> {
+  public async addDocuments(
+    documents: Document[],
+    persist = true,
+    alreadyValidated = false,
+  ): Promise<void> {
     if (!this.loaded) await this.load();
-    for (const doc of z.array(DocumentSchema).parse(documents)) {
+    const validatedDocs = alreadyValidated
+      ? documents
+      : z.array(DocumentSchema).parse(documents);
+    for (const doc of validatedDocs) {
       const previous = this.docs.get(doc.id);
       if (previous) this.unindex(previous);
       const tokens = tokenize(doc.text);

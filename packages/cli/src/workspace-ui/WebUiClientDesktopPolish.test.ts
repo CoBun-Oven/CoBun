@@ -292,4 +292,69 @@ describe("WebUiClientDesktopPolish", () => {
     expect(ui.get("commandPaletteClose").click).toHaveBeenCalledOnce();
     expect(ui.get("commandsButton").click).not.toHaveBeenCalled();
   });
+
+  it("syncs workspace mode and theme changes to cobunDesktopMode without duplicate posts", () => {
+    const posted: Array<Record<string, unknown>> = [];
+    let themeAttr: string | null = null;
+    const observers: Array<() => void> = [];
+    const windowListeners = new Map<string, Array<(event: unknown) => void>>();
+    const body = { dataset: { mode: "task", chatOnly: "false" } };
+    runInNewContext(`(${createDesktopPolishController.toString()})(deps)`, {
+      deps: {
+        bindWorkspaceDivider,
+        readWidth: () => "",
+        saveWidth: vi.fn(),
+        openProjectDialog: vi.fn(),
+        promoteChat: vi.fn(),
+        toggleNavigation: vi.fn(),
+        toggleTaskDetails: vi.fn(),
+      },
+      MutationObserver: class {
+        private readonly cb: () => void;
+        constructor(cb: () => void) {
+          this.cb = cb;
+        }
+        observe() {
+          observers.push(this.cb);
+        }
+        disconnect() {}
+      },
+      document: {
+        body,
+        documentElement: {
+          getAttribute: (name: string) => (name === "data-theme" ? themeAttr : null),
+        },
+        getElementById: () => null,
+      },
+      window: {
+        webkit: {
+          messageHandlers: {
+            cobunDesktopMode: {
+              postMessage: vi.fn(async (msg: Record<string, unknown>) => {
+                posted.push(msg);
+              }),
+            },
+          },
+        },
+        addEventListener: (type: string, listener: (event: unknown) => void) => {
+          const list = windowListeners.get(type) ?? [];
+          list.push(listener);
+          windowListeners.set(type, list);
+        },
+      },
+    });
+
+    expect(posted).toEqual([{ mode: "task", theme: "system" }]);
+    themeAttr = "dark";
+    observers.forEach((cb) => cb());
+    observers.forEach((cb) => cb());
+    expect(posted).toEqual([
+      { mode: "task", theme: "system" },
+      { mode: "task", theme: "dark" },
+    ]);
+    body.dataset.mode = "chat";
+    themeAttr = "light";
+    for (const listener of windowListeners.get("cobun:workspace-mode-changed") ?? []) listener({});
+    expect(posted.at(-1)).toEqual({ mode: "chat", theme: "light" });
+  });
 });

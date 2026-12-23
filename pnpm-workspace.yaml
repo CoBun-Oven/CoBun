@@ -7,6 +7,7 @@ overrides:
   "minimatch@>=11.0.6 <11.0.10": 11.0.10
   "cross-spawn@>=7.0.0 <7.1.1": 7.1.1
   "fast-uri@>=3.0.0 <3.1.9": 3.1.9
+  "domutils@>=4.0.0 <4.1.2": 4.1.2
 packageExtensions:
   "playwright@1.65.1":
     dependencies:

@@ -3,6 +3,7 @@ import { WEB_UI_CLIENT_CONNECTION_SCRIPT } from "./WebUiClientConnection.js";
 import { WEB_UI_CLIENT_SUBMISSION_SCRIPT } from "./WebUiClientSubmission.js";
 import { createMaintenanceClient } from "./WebUiClientMaintenance.js";
 import { renderRuntimeStatus } from "./WebUiClientRuntimeStatus.js";
+import { renderRuntimeSummaryRows } from "./WebUiClientRuntimeSummary.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import { renderReviewResults, verificationSummary } from "./WebUiClientReview.js";
 import { renderArchivedChatsSettings } from "./WebUiProjectArchive.js";
@@ -20,6 +21,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   const renderReviewResults = ${renderReviewResults.toString()};
   const verificationSummary = ${verificationSummary.toString()};
   const renderRuntimeStatus = ${renderRuntimeStatus.toString()};
+  const renderRuntimeSummaryRows = ${renderRuntimeSummaryRows.toString()};
   const fillModelSelectOptions = ${renderModelSelectOptions.toString()};
   const fillProviderSelectOptions = ${renderProviderSelectOptions.toString()};
   const renderArchivedChats = ${renderArchivedChatsSettings.toString()};
@@ -40,56 +42,15 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   }
 
   function fillRuntime(data) {
-    const context = data.context || {};
-    const metric = (value) => Number(value || 0).toLocaleString();
-    const contextUsage = context.maxContextTokens
-      ? metric(context.estimatedHistoryTokens) + ' / ' + metric(context.maxContextTokens)
-        + (context.estimatedLimit ? stageCopy(' (estimated limit)', '（估算上限）', '（估算上限）') : '')
-      : '—';
-    const sessionGoal = data.session && typeof data.session.goal === 'string'
-      ? data.session.goal.trim()
-      : '';
-    const hasMeaningfulGoal = Boolean(sessionGoal) && sessionGoal !== 'REPL Interactive Shell Started';
-    const rows = [
-      [copy.models, (data.modelRouting === 'auto' ? 'Auto · ' : '') + (data.activeModel || '—')],
-      [copy.mode, formatPermissionMode(data.permissions && data.permissions.mode || '') || '—'],
-      ...(hasMeaningfulGoal ? [[copy.goal, sessionGoal]] : []),
-      [copy.contextWindow, contextUsage],
-      ...(context.compactAtTokens ? [[stageCopy('Auto-compact at', '自动压缩阈值', '自動壓縮門檻'),
-        context.autoCompact === false ? stageCopy('Off', '关闭', '關閉') : metric(context.compactAtTokens) + ' tokens']] : []),
-      [copy.tokens, metric(data.session && data.session.inputTokens) + ' / ' + metric(data.session && data.session.outputTokens)],
-      [copy.cost, data.session && data.session.costKnown === false ? (language === 'en' ? 'unknown' : chinese('未知', '未知')) : '$' + Number(data.session && data.session.cost || 0).toFixed(4)],
-      [copy.messages, metric(data.session && data.session.historyMessages)],
-      [copy.cache, metric(data.session && data.session.cacheReadTokens)],
-      [language !== 'en' ? chinese('任务计划', '任務計畫') : 'Task plan', String(data.plan && data.plan.completed || 0) + ' / ' + String(data.plan && data.plan.count || 0)],
-      [language !== 'en' ? chinese('智能体团队', '智慧體團隊') : 'Agent team', data.agentTeam ? data.agentTeam.preset + ' · ' + String(data.agentTeam.maxReviewConcurrency || 1) : '—'],
-    ];
-    const metrics = data.session && data.session.metrics;
-    if (metrics) {
-      rows.push([
-        language !== 'en' ? chinese('工具成功率', '工具成功率') : 'Tool reliability',
-        String(metrics.toolRuns - metrics.toolFailures) + ' / ' + String(metrics.toolRuns),
-      ]);
-      rows.push([
-        language !== 'en' ? chinese('文件 / 压缩', '檔案 / 壓縮') : 'Files / compactions',
-        String(metrics.filesChanged) + ' / ' + String(metrics.compactions),
-      ]);
-      rows.push([
-        language !== 'en' ? chinese('路由 (快 / 质)', '路由 (快 / 質)') : 'Routes (fast / quality)',
-        String(Number(metrics.fastRoutes || 0)) + ' / ' + String(Number(metrics.qualityRoutes || 0)),
-      ]);
-    }
-    elements.runtime.replaceChildren();
-    for (const row of rows) {
-      const wrapper = document.createElement('div');
-      wrapper.className = 'runtime-item';
-      const dt = document.createElement('dt');
-      const dd = document.createElement('dd');
-      dt.textContent = row[0];
-      dd.textContent = String(row[1]);
-      wrapper.append(dt, dd);
-      elements.runtime.append(wrapper);
-    }
+    const contextUsage = renderRuntimeSummaryRows(
+      elements.runtime,
+      data,
+      copy,
+      language,
+      formatPermissionMode,
+      stageCopy,
+      chinese,
+    );
     renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy, maintainRuntime);
     renderWorkspaceState(data);
     renderTaskOverview(data);

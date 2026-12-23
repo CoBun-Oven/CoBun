@@ -285,6 +285,24 @@ final class DeskRail: NSObject {
             : NSColor(srgbRed: 0.05, green: 0.51, blue: 0.44, alpha: 1)
     }
 
+    private static let capsuleFill = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 37 / 255, green: 34 / 255, blue: 30 / 255, alpha: 1)
+            : NSColor(srgbRed: 251 / 255, green: 250 / 255, blue: 247 / 255, alpha: 1)
+    }
+
+    private static let capsuleStroke = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 1, green: 248 / 255, blue: 238 / 255, alpha: 0.14)
+            : NSColor(srgbRed: 28 / 255, green: 22 / 255, blue: 16 / 255, alpha: 0.11)
+    }
+
+    private static let attentionDot = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 226 / 255, green: 177 / 255, blue: 112 / 255, alpha: 1)
+            : NSColor(srgbRed: 184 / 255, green: 118 / 255, blue: 56 / 255, alpha: 1)
+    }
+
     /// Draw badges inside the button so they never intercept module selection.
     // File outline and both edit marks remain legible at the rail's 16 pt optical size.
     private static let diffIcon: NSImage = {
@@ -497,7 +515,7 @@ final class DeskRail: NSObject {
             let height: CGFloat = dot ? 6 : 10
             let rect = NSRect(x: icon.maxX - width + 1, y: isFlipped ? icon.minY - 1 : icon.maxY - height + 1,
                               width: width, height: height)
-            (dot ? NSColor.systemOrange : NSColor(srgbRed: 0.15, green: 0.42, blue: 0.37, alpha: 1)).setFill()
+            (dot ? DeskRail.attentionDot : NSColor(srgbRed: 0.15, green: 0.42, blue: 0.37, alpha: 1)).setFill()
             NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
             guard !dot else { return }
             let text = NSAttributedString(string: marker, attributes: [
@@ -510,12 +528,10 @@ final class DeskRail: NSObject {
 
     private static func drawCapsule(_ bounds: NSRect, opacity: CGFloat = 1) {
         guard opacity > 0 else { return }
-        let base = NSColor.windowBackgroundColor
-        let fill = base.blended(withFraction: 0.4, of: .controlBackgroundColor) ?? base
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: width / 2, yRadius: width / 2)
-        fill.withAlphaComponent(0.97 * opacity).setFill()
+        capsuleFill.withAlphaComponent(0.96 * opacity).setFill()
         path.fill()
-        NSColor.labelColor.withAlphaComponent(0.12 * opacity).setStroke()
+        capsuleStroke.withAlphaComponent(capsuleStroke.alphaComponent * opacity).setStroke()
         path.lineWidth = 0.5
         path.stroke()
     }
@@ -716,9 +732,11 @@ final class DeskRail: NSObject {
 
         func configure(_ state: State, target: DeskRail, only: String? = nil) {
             guard snapshot != state else { return }
+            let themeChanged = snapshot?.dark != state.dark
             snapshot = state
             appearance = state.dark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
             canvas.appearance = appearance
+            if themeChanged { capsule.needsDisplay = true }
             for (id, button) in buttons where !state.tabs.contains(where: { $0.id == id }) {
                 button.removeFromSuperview()
                 buttons[id] = nil

@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import { getCoBunCachePath, withIndexDirectory } from "../cachePaths.js";
-import { JSVectorStore, Document } from "./VectorStore.js";
+import { JSVectorStore, Document, validateVectorDocuments } from "./VectorStore.js";
 import { BM25Store } from "./BM25.js";
 import { createIndexedReferenceSource, type ReferenceSource } from "./IndexedReferenceSource.js";
 
@@ -84,10 +84,11 @@ export class HybridSearch {
    * Add documents to both vector and BM25 stores.
    */
   public async addDocuments(docs: Document[]): Promise<void> {
+    const validatedDocs = validateVectorDocuments(docs);
     const persist = this.batchDepth === 0;
     await this.mutate(async () => {
-      await this.vectorStore.addDocuments(docs, persist);
-      await this.bm25Store.addDocuments(docs, persist);
+      await this.vectorStore.addDocuments(validatedDocs, persist, true);
+      await this.bm25Store.addDocuments(validatedDocs, persist, true);
       if (!persist) this.revision++;
     });
   }

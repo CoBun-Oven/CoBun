@@ -22,6 +22,7 @@ export const WEB_UI_FEEDBACK_STYLES = String.raw`
   background: var(--scrim);
   border: 0;
   backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 .project-dialog-card {
@@ -204,6 +205,7 @@ export const WEB_UI_FEEDBACK_STYLES = String.raw`
   background: var(--scrim);
   border: 0;
   backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 .session-delete-card {
@@ -319,6 +321,7 @@ export const WEB_UI_FEEDBACK_STYLES = String.raw`
   background: var(--scrim);
   border: 0;
   backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
 }
 
 .full-access-card {

@@ -41,7 +41,8 @@ namespace CoBun
             base.OnLoad(e);
             Text = "CoBun";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            BackColor = Color.FromArgb(252, 250, 247);
+            dark = WindowCaption.PrefersDarkMode();
+            BackColor = WindowCaption.CanvasColor(dark);
             var area = Screen.FromHandle(Handle).WorkingArea;
             var placement = WindowPlacement.Load(area, DeviceDpi);
             MinimumSize = WindowPlacement.Minimum(area, DeviceDpi);
@@ -107,7 +108,8 @@ namespace CoBun
                 case "\"caption:dark\"":
                 case "\"caption:light\"":
                     dark = value == "\"caption:dark\"";
-                    BackColor = dark ? Color.FromArgb(25, 23, 21) : Color.FromArgb(252, 250, 247);
+                    BackColor = WindowCaption.CanvasColor(dark);
+                    if (!view.IsDisposed) view.DefaultBackgroundColor = BackColor;
                     WindowCaption.Apply(Handle, dark);
                     break;
                 case "\"window:ready\"" when supportsDrag:
@@ -264,6 +266,13 @@ namespace CoBun
             var ready = service.StandardOutput.ReadLineAsync();
             if (await Task.WhenAny(ready, Task.Delay(45000)) != ready) throw new TimeoutException();
             var line = await ready;
+            if (!closing)
+            {
+                try { service.StandardOutput.Close(); }
+                catch (IOException) { }
+                catch (InvalidOperationException) { }
+                catch (ObjectDisposedException) { }
+            }
             if (line == null || line.Length < 3 || line[0] != '"' || line[line.Length - 1] != '"' ||
                 !Handoff(line.Substring(1, line.Length - 2), out var url)) throw new InvalidDataException();
             return url;

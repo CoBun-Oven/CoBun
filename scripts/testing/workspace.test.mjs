@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 
 import { describe, expect, it } from "./support.mjs";
 
-import { workspaceAliases } from "./workspace.mjs";
+import { testExcludes, workspaceAliases } from "./workspace.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -46,5 +46,6 @@ describe("native test workspace aliases", () => {
     for (const sourcePath of Object.values(workspaceAliases)) {
       expect(existsSync(sourcePath), sourcePath).toBe(true);
     }
+    expect(testExcludes).toContain("output/**");
   });
 });

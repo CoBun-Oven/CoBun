@@ -5,6 +5,12 @@ private struct Runtime: Decodable { let node: String; let cli: String }
 
 @main
 final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
+    // Match CoBun Warm Porcelain --canvas (#fcfaf7 light / #191715 dark) before WebKit paints.
+    private static let warmCanvas = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 25.0 / 255.0, green: 23.0 / 255.0, blue: 21.0 / 255.0, alpha: 1.0)
+            : NSColor(srgbRed: 252.0 / 255.0, green: 250.0 / 255.0, blue: 247.0 / 255.0, alpha: 1.0)
+    }
     private let isChineseLanguage = Locale.preferredLanguages.first?.hasPrefix("zh") == true
     private var window: NSWindow!
     private let rootView = NSView(frame: .zero)
@@ -103,12 +109,14 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         window.title = "CoBun"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.backgroundColor = Self.warmCanvas
         window.toolbar = NSToolbar(identifier: "CoBunDesktopToolbar")
         window.toolbarStyle = .unified
         window.minSize = NSSize(width: 480, height: 400)
         rootView.frame = NSRect(x: 0, y: 0, width: 1180, height: 780)
         web.frame = rootView.bounds
         web.autoresizingMask = [.width, .height]
+        web.underPageBackgroundColor = Self.warmCanvas
         rootView.addSubview(web)
         _ = browserHost
         dragOverlay.pageZoom = { [weak self] in self?.web.pageZoom ?? 1.0 }
@@ -305,6 +313,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                    attributes: [.posixPermissions: 0o700])
             let output = Pipe()
+            defer { try? output.fileHandleForReading.close() }
             let process = Process()
             process.executableURL = node
             process.arguments = [resources.appendingPathComponent("launch.mjs").path, cli.path]
@@ -523,6 +532,18 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             paletteItem?.title = mode == "chat"
                 ? (isChineseLanguage ? "搜索对话…" : "Search Chats…")
                 : (isChineseLanguage ? "命令与 Skills…" : "Commands & Skills…")
+            if let theme = body["theme"] as? String {
+                switch theme {
+                case "dark":
+                    window.appearance = NSAppearance(named: .darkAqua)
+                case "light":
+                    window.appearance = NSAppearance(named: .aqua)
+                case "system":
+                    window.appearance = nil
+                default:
+                    break
+                }
+            }
             replyHandler(["ok": true], nil)
             return
         }

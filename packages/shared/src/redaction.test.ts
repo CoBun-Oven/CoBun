@@ -135,8 +135,29 @@ describe("API keys and secrets redaction", () => {
     expect(
       redactSecrets("postgres://admin:supersecret99@db.example.com:5432/prod"),
     ).toBe("postgres://admin:***REDACTED***@db.example.com:5432/prod");
-    expect(redactSecrets("redis://default:tok12345@cache.internal:6379/0")).toBe(
-      "redis://default:***REDACTED***@cache.internal:6379/0",
+    expect(
+      redactSecrets("redis://default:tok12345@cache.internal:6379/0"),
+    ).toBe("redis://default:***REDACTED***@cache.internal:6379/0");
+  });
+
+  it("handles short streaming deltas, minimum-length bearers, and case-insensitive prefixes", () => {
+    for (const delta of ["", "a", "const ", "\n  ", "1234567"]) {
+      expect(redactSecrets(delta)).toBe(delta);
+    }
+    expect(redactSecrets("bearer\tx")).toBe("Bearer ***REDACTED***");
+    expect(
+      redactSecrets("SK-ANT-SID01-12345678901234567890123456789012345678901234"),
+    ).toBe("sk-ant-***REDACTED***");
+    expect(redactSecrets("SERVICE_CREDENTIALS=supersecret99")).toBe(
+      "SERVICE_CREDENTIALS=***REDACTED***",
     );
+    const shortSecret = "sec6ch";
+    registerSecretForRedaction(shortSecret);
+    try {
+      expect(redactSecrets("sec6c")).toBe("sec6c");
+      expect(redactSecrets("sec6ch")).toBe("***REDACTED***");
+    } finally {
+      unregisterSecretForRedaction(shortSecret);
+    }
   });
 });

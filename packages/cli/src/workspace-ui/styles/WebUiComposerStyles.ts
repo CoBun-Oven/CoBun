@@ -89,6 +89,7 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   border-radius: 14px;
   box-shadow: var(--shadow-sm);
   backdrop-filter: blur(18px) saturate(118%);
+  -webkit-backdrop-filter: blur(18px) saturate(118%);
   transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
@@ -377,21 +378,29 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 .prompt-queue-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   color: var(--muted);
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: 10.5px;
 }
 
 .prompt-queue-header button {
-  padding: 0;
+  min-height: 24px;
+  padding: 2px 8px;
   color: var(--muted);
   background: transparent;
   border: 0;
-  font-size: 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.prompt-queue-header button:hover:not(:disabled),
+.prompt-queue-header button:focus-visible {
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .prompt-queue-list {
@@ -407,33 +416,37 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 3px 4px;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 6px 4px 8px;
   color: var(--ink);
   background: var(--surface-raised);
-  border-radius: 7px;
-  font-size: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11.5px;
 }
 
-.prompt-queue-number { color: var(--faint); text-align: center; }
+.prompt-queue-number { color: var(--faint); text-align: center; font-variant-numeric: tabular-nums; }
 .prompt-queue-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .prompt-queue-actions {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .prompt-queue-actions button {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
   padding: 0;
   color: var(--muted);
   background: transparent;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   font-size: 12px;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .prompt-queue-actions button:hover:not(:disabled),
@@ -443,7 +456,8 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 }
 
 .prompt-queue-actions button:disabled { opacity: 0.28; cursor: not-allowed; }
-.prompt-queue-actions button:last-child:hover:not(:disabled) { color: var(--danger); }
+.prompt-queue-actions button:last-child:hover:not(:disabled),
+.prompt-queue-actions button:last-child:focus-visible { color: var(--danger); background: var(--danger-soft); }
 
 .prompt-queue-row.is-editing {
   align-items: start;

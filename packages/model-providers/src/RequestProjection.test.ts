@@ -62,6 +62,14 @@ describe("shared request projection", () => {
     expect(withTools).toBeGreaterThan(base);
     expect(models).toEqual([input.model, input.model]);
     expect(base).toBeLessThan(4096);
+    const sharedSchema = z.object({ path: z.string(), line: z.number().optional() });
+    const repeatedInput = {
+      ...input,
+      tools: [{ name: "read", description: "Read", inputSchema: sharedSchema }],
+    };
+    expect(projectModelInputTokens(repeatedInput, provider)).toBe(
+      projectModelInputTokens(repeatedInput, provider),
+    );
   });
 });
 

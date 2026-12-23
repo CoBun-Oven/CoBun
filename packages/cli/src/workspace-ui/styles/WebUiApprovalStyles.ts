@@ -132,13 +132,6 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
   max-height: min(56dvh, 36rem);
   font-size: 12px;
 }
-@container review-diff (max-width: 32rem) {
-  #approvalDiffSlot .approval-preview-line {
-    width: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-}
 
 #returnToApproval {
   justify-self: start;
