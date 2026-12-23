@@ -230,6 +230,15 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
     font-size: 10.75px;
   }
 
+  #approvalDiffSlot .approval-preview {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  #approvalDiffSlot .approval-preview-line {
+    width: auto;
+  }
+
   .approval-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;

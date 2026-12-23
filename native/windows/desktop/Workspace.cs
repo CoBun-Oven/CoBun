@@ -271,7 +271,6 @@ namespace CoBun
                 try { service.StandardOutput.Close(); }
                 catch (IOException) { }
                 catch (InvalidOperationException) { }
-                catch (ObjectDisposedException) { }
             }
             if (line == null || line.Length < 3 || line[0] != '"' || line[line.Length - 1] != '"' ||
                 !Handoff(line.Substring(1, line.Length - 2), out var url)) throw new InvalidDataException();
