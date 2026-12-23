@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="128" viewBox="0 0 920 128" role="img" aria-labelledby="prov-title">
+  <title id="prov-title">Supported Model Providers and Multimodal Routing</title>
+  <defs>
+    <linearGradient id="strip-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#201e1b"/>
+      <stop offset="100%" stop-color="#181714"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="904" height="110" rx="16" fill="url(#strip-dark)" stroke="#332f29"/>
+
+  <text x="28" y="38.5" fill="#9f9789" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.8" font-weight="600" letter-spacing="1.05">MULTI-PROVIDER ROUTING · SWITCH MODELS MID-CONVERSATION</text>
+
+  <!-- Multimodal pills -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.8" font-weight="600">
+    <rect x="714" y="23" width="50" height="22" rx="11" fill="#18312b" stroke="#2c574d"/>
+    <text x="739" y="37.5" text-anchor="middle" fill="#8ad0be">Text</text>
+    <rect x="772" y="23" width="58" height="22" rx="11" fill="#2d251a" stroke="#5b492d"/>
+    <text x="801" y="37.5" text-anchor="middle" fill="#ebc888">Image</text>
+    <rect x="838" y="23" width="54" height="22" rx="11" fill="#1b2535" stroke="#314665"/>
+    <text x="865" y="37.5" text-anchor="middle" fill="#9bc0ee">Video</text>
+  </g>
+
+  <line x1="28" y1="56" x2="892" y2="56" stroke="#2d2a25"/>
+
+  <!-- Provider chips (exact 12px dot-to-text spacing, 10px gaps, x=28..892) -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.2" font-weight="500">
+    <rect x="28" y="70" width="122" height="34" rx="10" fill="#1a4e46" stroke="#d5b277"/>
+    <circle cx="44" cy="87" r="3.1" fill="#ffdf9e"/>
+    <text x="55" y="91.2" fill="#fff9ee" font-weight="600">DeepSeek V4</text>
+
+    <rect x="160" y="70" width="88" height="34" rx="10" fill="#23211d" stroke="#38342e"/>
+    <circle cx="176" cy="87" r="2.8" fill="#63baa6"/>
+    <text x="187" y="91.2" fill="#eae4da">OpenAI</text>
+
+    <rect x="258" y="70" width="102" height="34" rx="10" fill="#23211d" stroke="#38342e"/>
+    <circle cx="274" cy="87" r="2.8" fill="#e2a668"/>
+    <text x="285" y="91.2" fill="#eae4da">Anthropic</text>
+
+    <rect x="370" y="70" width="152" height="34" rx="10" fill="#23211d" stroke="#38342e"/>
+    <circle cx="386" cy="87" r="2.8" fill="#7aaef0"/>
+    <text x="397" y="91.2" fill="#eae4da">Google AI / Vertex</text>
+
+    <rect x="532" y="70" width="86" height="34" rx="10" fill="#23211d" stroke="#38342e"/>
+    <circle cx="548" cy="87" r="2.8" fill="#e3ae6c"/>
+    <text x="559" y="91.2" fill="#eae4da">Hearth</text>
+
+    <rect x="628" y="70" width="86" height="34" rx="10" fill="#23211d" stroke="#38342e"/>
+    <circle cx="644" cy="87" r="2.8" fill="#a8a196"/>
+    <text x="655" y="91.2" fill="#eae4da">Ollama</text>
+
+    <rect x="724" y="70" width="168" height="34" rx="10" fill="#23211d" stroke="#38342e"/>
+    <circle cx="740" cy="87" r="2.8" fill="#9a9387"/>
+    <text x="751" y="91.2" fill="#eae4da">OpenAI-Compatible</text>
+  </g>
+</svg>

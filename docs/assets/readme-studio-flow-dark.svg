@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="218" viewBox="0 0 920 218" role="img" aria-labelledby="flow-title">
+  <title id="flow-title">CoBun Studio Workflow: Chat to Task to Verify</title>
+  <defs>
+    <linearGradient id="card-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#201e1b"/>
+      <stop offset="100%" stop-color="#181714"/>
+    </linearGradient>
+    <linearGradient id="card-active-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#192824"/>
+      <stop offset="100%" stop-color="#151f1c"/>
+    </linearGradient>
+    <linearGradient id="arrow-dark-1" gradientUnits="userSpaceOnUse" x1="288" y1="108" x2="316" y2="108">
+      <stop offset="0%" stop-color="#5d5342"/>
+      <stop offset="100%" stop-color="#76b8a7"/>
+    </linearGradient>
+    <linearGradient id="arrow-dark-2" gradientUnits="userSpaceOnUse" x1="603" y1="108" x2="631" y2="108">
+      <stop offset="0%" stop-color="#3c675b"/>
+      <stop offset="100%" stop-color="#76b8a7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Card 01: CHAT -->
+  <rect x="8" y="12" width="274" height="192" rx="16" fill="url(#card-dark)" stroke="#332f29"/>
+  <rect x="30" y="34" width="32" height="32" rx="9" fill="#2b251b" stroke="#57472e"/>
+  <g fill="none" stroke="#e8c37e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M39.5 46.5a6.5 5.6 0 1 1 2.2 4.2L39 52.5l.8-3a5.2 5.2 0 0 1-.3-3Z"/>
+    <path d="M43.2 47.5h5.6"/>
+    <path d="M43.2 50.3h3.6"/>
+  </g>
+  <rect x="72" y="39" width="72" height="22" rx="11" fill="#2d261b"/>
+  <text x="108" y="53.6" text-anchor="middle" fill="#ebc989" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.9">01 · CHAT</text>
+  <text x="30" y="95" fill="#f4efe6" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" letter-spacing="-0.2">Start with a question</text>
+  <line x1="30" y1="110" x2="260" y2="110" stroke="#2d2a25"/>
+  <g fill="#b5aea2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.2">
+    <circle cx="34" cy="130" r="2.2" fill="#d9b26f"/>
+    <text x="44" y="134">Fast local chats &amp; live web search</text>
+    <circle cx="34" cy="154" r="2.2" fill="#d9b26f"/>
+    <text x="44" y="158">Per-chat text, image &amp; video models</text>
+    <circle cx="34" cy="178" r="2.2" fill="#d9b26f"/>
+    <text x="44" y="182">Revise any turn &amp; fork threads</text>
+  </g>
+
+  <!-- Connector 1 -> 2 -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="288" y1="108" x2="315" y2="108" stroke="url(#arrow-dark-1)" stroke-width="1.5"/>
+    <path d="M311 103.5 316 108l-5 4.5" stroke="#76b8a7" stroke-width="1.5"/>
+  </g>
+
+  <!-- Card 02: TASK -->
+  <rect x="323" y="12" width="274" height="192" rx="16" fill="url(#card-active-dark)" stroke="#2f564c"/>
+  <rect x="345" y="34" width="32" height="32" rx="9" fill="#1a3b34" stroke="#31675b"/>
+  <g fill="none" stroke="#8fd3c2" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="353.5" y="43" width="15" height="14" rx="2.5"/>
+    <line x1="358.8" y1="43" x2="358.8" y2="57"/>
+    <line x1="361.8" y1="47.5" x2="365.5" y2="47.5"/>
+    <line x1="361.8" y1="51.5" x2="364.5" y2="51.5"/>
+  </g>
+  <rect x="387" y="39" width="72" height="22" rx="11" fill="#1d4d44" stroke="#3b7769" stroke-width=".75"/>
+  <text x="423" y="53.6" text-anchor="middle" fill="#fff6e3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.9">02 · TASK</text>
+  <text x="345" y="95" fill="#f1f7f5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" letter-spacing="-0.2">Carry into your project</text>
+  <line x1="345" y1="110" x2="575" y2="110" stroke="#253f38"/>
+  <g fill="#b5c6c0" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.2">
+    <circle cx="349" cy="130" r="2.2" fill="#63b5a1"/>
+    <text x="359" y="134">Promote Chat to workspace in 1 click</text>
+    <circle cx="349" cy="154" r="2.2" fill="#63b5a1"/>
+    <text x="359" y="158">Files, diffs, outputs &amp; AI browser</text>
+    <circle cx="349" cy="178" r="2.2" fill="#63b5a1"/>
+    <text x="359" y="182">PageRank index &amp; parallel subagents</text>
+  </g>
+
+  <!-- Connector 2 -> 3 -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="603" y1="108" x2="630" y2="108" stroke="url(#arrow-dark-2)" stroke-width="1.5"/>
+    <path d="M626 103.5 631 108l-5 4.5" stroke="#76b8a7" stroke-width="1.5"/>
+  </g>
+
+  <!-- Card 03: VERIFY -->
+  <rect x="638" y="12" width="274" height="192" rx="16" fill="url(#card-dark)" stroke="#332f29"/>
+  <rect x="660" y="34" width="32" height="32" rx="9" fill="#1b2d28" stroke="#31554b"/>
+  <g fill="none" stroke="#85cbb9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M676 42.75 682.5 45.3v4.4c0 3.7-2.6 6.4-6.5 7.8-3.9-1.4-6.5-4.1-6.5-7.8v-4.4L676 42.75Z"/>
+    <path d="m673.2 50 2 2 3.8-4"/>
+  </g>
+  <rect x="702" y="39" width="82" height="22" rx="11" fill="#1c302b"/>
+  <text x="743" y="53.6" text-anchor="middle" fill="#8ad0be" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.9">03 · VERIFY</text>
+  <text x="660" y="95" fill="#f4efe6" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" letter-spacing="-0.2">Review, verify &amp; own</text>
+  <line x1="660" y1="110" x2="890" y2="110" stroke="#2d2a25"/>
+  <g fill="#b5aea2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.2">
+    <circle cx="664" cy="130" r="2.2" fill="#63b5a1"/>
+    <text x="674" y="134">Per-tool approvals &amp; diff review</text>
+    <circle cx="664" cy="154" r="2.2" fill="#63b5a1"/>
+    <text x="674" y="158">Checkpoints, timeline &amp; rollback</text>
+    <circle cx="664" cy="178" r="2.2" fill="#63b5a1"/>
+    <text x="674" y="182">Local-first data, Skills &amp; MCP</text>
+  </g>
+</svg>

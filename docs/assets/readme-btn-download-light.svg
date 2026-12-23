@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="178" height="38" viewBox="0 0 178 38" role="img" aria-labelledby="t">
+  <title id="t">Download Desktop</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#194c45"/>
+      <stop offset="100%" stop-color="#113631"/>
+    </linearGradient>
+  </defs>
+  <rect x=".5" y=".5" width="177" height="37" rx="18.5" fill="url(#bg)" stroke="#ceaa71"/>
+  <rect x="2" y="2" width="174" height="34" rx="17" fill="none" stroke="#efc98b" stroke-opacity=".28" stroke-width=".75"/>
+  <g fill="none" stroke="#ffda96" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M27 12.75v8.75"/>
+    <path d="M23.5 18.25 27 21.75l3.5-3.5"/>
+    <path d="M21.75 24.5h10.5"/>
+  </g>
+  <text x="41.5" y="23.2" fill="#fff8eb" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="-0.1">Download Desktop</text>
+</svg>
