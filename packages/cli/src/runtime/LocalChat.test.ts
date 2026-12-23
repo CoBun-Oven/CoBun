@@ -7,7 +7,11 @@ import { join } from "node:path";
 import { eventBus } from "@cobun-oven/core";
 import { expect, it } from "../../../../scripts/testing/support.mjs";
 import { createLocalChatOptions } from "./LocalChat.js";
-import { collectWebUiSettings, collectWebUiMessages } from "./webui/WebUiData.js";
+import {
+  collectWebUiStatus,
+  collectWebUiSettings,
+  collectWebUiMessages,
+} from "./webui/WebUiData.js";
 
 it("retains partial assistant text with its actual outcome and request ID across a restart", async () => {
   const root = mkdtempSync(join(tmpdir(), "cobun-partial-chat-"));
@@ -504,6 +508,79 @@ it("routes natural Chat prompts through approval, saving, video polling and hist
   } finally {
     globalThis.fetch = originalFetch;
     process.env = original;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("sends only a supported Chat effort, streams summaries separately and resets on model change", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cobun-chat-effort-"));
+  const previous = process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+  const original = globalThis.fetch;
+  process.env.COBUN_DESKTOP_CHAT_DIRECTORY = root;
+  const events: string[] = [];
+  const capture = (event: { text: string }) => {
+    events.push(event.text);
+  };
+  eventBus.on("thinking_delta", capture);
+  try {
+    const chat = createLocalChatOptions({
+      allowProjects: false,
+      overrides: {
+        provider: { default: "studio" },
+        models: { default: "future" },
+        providers: {
+          studio: {
+            type: "openai-compatible",
+            baseUrl: "https://fixture.invalid/v1",
+            apiKey: "fixture",
+            disablePreheat: true,
+            models: ["future", "basic"],
+            modelCapabilities: {
+              future: {
+                thinking: true,
+                reasoningEfforts: ["low", "high"],
+                vision: true,
+                promptCacheKey: true,
+              },
+            },
+          },
+        },
+        tools: { webSearch: { enabled: false } },
+      },
+    });
+    const status = collectWebUiStatus(chat, undefined);
+    expect(status.reasoningEfforts).toEqual(["low", "high"]);
+    const selection = { provider: "studio", model: status.modelSelection };
+    expect((await chat.updateSettings!({ reasoning: { ...selection, effort: "max" } })).ok).toBe(
+      false,
+    );
+    expect((await chat.updateSettings!({ reasoning: { ...selection, effort: "high" } })).ok).toBe(
+      true,
+    );
+    let body: Record<string, unknown> = {};
+    globalThis.fetch = async (_url, init) => {
+      body = JSON.parse(String(init?.body));
+      return new Response(
+        'data: {"choices":[{"delta":{"reasoning_content":"summary"}}]}\n\ndata: {"choices":[{"delta":{"content":"Answer"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+    await chat.submitPrompt!("Hello", [], "turn_effort");
+    expect(body.reasoning_effort).toBe("high");
+    expect(body.prompt_cache_key).toBeDefined();
+    expect(body.user_id).toBeUndefined();
+    expect(body.thinking).toBeUndefined();
+    expect(events).toEqual(["summary"]);
+    expect((await chat.updateSettings!({ model: "basic" })).ok).toBe(true);
+    expect(chat.loop!.getTaskEffort!()).toBeUndefined();
+    expect((await chat.updateSettings!({ reasoning: { ...selection, effort: "high" } })).ok).toBe(
+      false,
+    );
+  } finally {
+    eventBus.off("thinking_delta", capture);
+    globalThis.fetch = original;
+    if (previous === undefined) delete process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+    else process.env.COBUN_DESKTOP_CHAT_DIRECTORY = previous;
     rmSync(root, { recursive: true, force: true });
   }
 });

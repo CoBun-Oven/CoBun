@@ -96,14 +96,18 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
   margin: 12px 0 0;
   padding: 10px 0;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--faint) 45%, transparent) transparent;
+  scrollbar-width: none;
   color: var(--ink);
   background: color-mix(in srgb, var(--canvas) 76%, var(--surface));
   border: 1px solid var(--border);
   border-radius: 11px;
   font: 11.5px/1.6 var(--font-mono);
   white-space: pre;
+}
+.approval-preview::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* The review pane has room to read the diff. Inline tool previews stay compact. */
@@ -123,8 +127,8 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
 }
 #approvalDiffTitle:focus-visible {
   outline: none;
-  padding-inline-start: 9px;
-  border-inline-start: 3px solid var(--accent);
+  box-shadow: var(--ui-focus-ring, 0 0 0 2px color-mix(in srgb, var(--accent) 42%, transparent));
+  border-radius: 6px;
 }
 #approvalDiffSlot { min-width: 0; container: review-diff / inline-size; }
 #approvalDiffSlot .approval-preview {
@@ -132,14 +136,36 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
   max-height: min(56dvh, 36rem);
   font-size: 12px;
 }
+@container review-diff (max-width: 32rem) {
+  #approvalDiffSlot .approval-preview-line {
+    width: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
 
 #returnToApproval {
   justify-self: start;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px 0 6px;
+  border-radius: 8px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 540;
 }
-#returnToApproval .ui-icon { width: 15px; height: 15px; }
+#returnToApproval:hover {
+  background: light-dark(rgb(28 25 23 / 5%), rgb(255 248 238 / 7.5%));
+  border-color: transparent;
+  color: var(--ink-strong);
+}
+#returnToApproval .ui-icon { width: 14px; height: 14px; }
 
 .approval-preview-line {
   display: block;
@@ -180,10 +206,11 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
   font-size: 11.5px;
   font-weight: 650;
   transition:
-    transform 140ms ease,
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 140ms ease,
     background 140ms ease,
-    border-color 140ms ease;
+    border-color 140ms ease,
+    color 140ms ease;
 }
 
 .approval-button.is-deny {
@@ -198,8 +225,12 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
 }
 
 .approval-button:hover:not(:disabled) {
-  transform: translateY(-1px);
+  transform: translateY(-0.5px);
   box-shadow: var(--shadow-sm);
+}
+
+.approval-button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .approval-button:disabled {
@@ -228,15 +259,6 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
     margin-top: 9px;
     padding-block: 7px;
     font-size: 10.75px;
-  }
-
-  #approvalDiffSlot .approval-preview {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  #approvalDiffSlot .approval-preview-line {
-    width: auto;
   }
 
   .approval-actions {

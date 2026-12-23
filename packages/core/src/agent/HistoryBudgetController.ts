@@ -1,5 +1,5 @@
 import type { CoBunTool } from "@cobun-oven/tools";
-import { configuredModelIds, type CoBunConfig } from "@cobun-oven/config";
+import { configuredModelIds, roleModel, type CoBunConfig } from "@cobun-oven/config";
 import {
   type CoBunMessage,
   type ModelChatInput,
@@ -106,8 +106,8 @@ export async function executeHistoryCompaction(
       const providerModels = configuredModelIds(
         context.config.providers[context.provider.id] ?? {},
       );
-      const preferredSummarizer = context.config.models.summarizer;
-      const fast = context.config.models.fast;
+      const preferredSummarizer = roleModel(context.config, "summarizer");
+      const fast = roleModel(context.config, "fast");
       const summaryModel = restrictedModel(context.config.models.default, context.modelOverride)
         ?? (preferredSummarizer && providerModels.includes(preferredSummarizer)
           ? preferredSummarizer

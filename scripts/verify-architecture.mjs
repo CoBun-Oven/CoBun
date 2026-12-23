@@ -6,6 +6,11 @@ import {
   createSourceFile,
   ScriptTarget,
   isTaggedTemplateExpression,
+  isPropertyAccessExpression,
+  isElementAccessExpression,
+  isStringLiteral,
+  isIdentifier,
+  isParenthesizedExpression,
   isVariableDeclaration,
   forEachChild,
 } from "typescript";
@@ -55,8 +60,8 @@ export const hotspotLineBudgets = Object.freeze({
   "packages/model-providers/src/deepseek/DeepSeekResponsesApi.ts": 125,
   "packages/model-providers/src/deepseek/DeepSeekProvider.ts": 310,
   "packages/cli/src/workspace-ui/WebUiPage.ts": 1459,
-  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1535,
-  "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1670,
+  "packages/cli/src/workspace-ui/WebUiClientSession.ts": 1306,
+  "packages/cli/src/workspace-ui/WebUiClientBindings.ts": 1435,
   "packages/cli/src/workspace-ui/styles/WebUiInspectorStyles.ts": 1477,
   // owner retains authentication, dispatch, instance binding, and shutdown.
   "packages/cli/src/runtime/webui/WebUiRuntime.ts": 1150,
@@ -78,16 +83,30 @@ export const hotspotLineBudgets = Object.freeze({
 /** Existing presentation scripts may shrink; new browser logic must be typed. */
 export const legacyBrowserScriptLineBudgets = Object.freeze({
   "WebUiClient.ts": 6,
-  "WebUiClientBindings.ts": 1670,
+  "WebUiClientBindings.ts": 1423,
   "WebUiClientCapabilities.ts": 345,
   "WebUiClientContext.ts": 256,
-  "WebUiClientFoundation.ts": 1076,
-  "WebUiClientMessages.ts": 980,
-  "WebUiClientPalette.ts": 183,
+  "WebUiClientFoundation.ts": 670,
+  "WebUiClientMessages.ts": 833,
+  "WebUiClientPalette.ts": 146,
   "WebUiClientSelect.ts": 254,
-  "WebUiClientSession.ts": 1525,
+  "WebUiClientSession.ts": 1282,
   "WebUiClientSlashCommands.ts": 280,
 });
+
+/** Recognize String.raw by syntax even if a formatter split or commented the access.
+ * @param {import("typescript").Expression} node
+ */
+function isRawStringTag(node) {
+  while (isParenthesizedExpression(node)) node = node.expression;
+  if (!isPropertyAccessExpression(node) && !isElementAccessExpression(node)) return false;
+  let receiver = node.expression;
+  while (isParenthesizedExpression(receiver)) receiver = receiver.expression;
+  if (!isIdentifier(receiver) || receiver.text !== "String") return false;
+  return isPropertyAccessExpression(node)
+    ? node.name.text === "raw"
+    : isStringLiteral(node.argumentExpression) && node.argumentExpression.text === "raw";
+}
 
 /**
  * Reject new unchecked browser fragments and growth in the remaining legacy shell.
@@ -105,7 +124,7 @@ export function findBrowserScriptBudgetFailures(root) {
     const visit = (node) => {
       if (
         isTaggedTemplateExpression(node)
-        && node.tag.getText(ast) === "String.raw"
+        && isRawStringTag(node.tag)
       ) {
         const style = path.endsWith("Styles.ts") && isVariableDeclaration(node.parent)
           && /^WEB_UI_[A-Z_]+_STYLES$/.test(node.parent.name.getText(ast));

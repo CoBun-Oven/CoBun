@@ -1,7 +1,7 @@
+import { collectWebUiApproval } from "./WebUiApprovalContent.js";
 import { applyPermissionModePreset, ConfigSchema } from "@cobun-oven/config";
 import { describe, expect, it } from "../../../../../scripts/testing/support.mjs";
 import {
-  collectWebUiApproval,
   collectWebUiMessagePage,
   collectWebUiMessages,
   collectWebUiSettings,

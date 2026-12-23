@@ -240,18 +240,19 @@ without the query or fragment. The window uses temporary website data stores.
   machine stops unexpectedly, resuming the chat seals any unfinished tool
   protocol without replaying side effects, returns in-progress plan items to
   pending, and reports the repair once in both the terminal and Web UI.
-- Add project opens one explicit Open or create flow. Browse folders uses the
-  native platform picker to fill the editable path without launching anything.
-  An existing directory is safely registered and opened without changing its
-  contents; an unused absolute path creates only its final directory and still
-  requires an existing parent.
+- **Add project** opens the system folder picker. Select an existing folder
+  or use **New Folder** where available. Confirming the selection opens the
+  project in the same tab. Cancel to stay in the current conversation.
+  In CoBun for macOS, drag a single project folder from Finder onto
+  **Drop a local folder** in the Task sidebar to open it directly.
+  On Linux, the picker requires Zenity and a graphical desktop.
 - Use the search button beside **Projects** to find a project by name or
   folder path, or a chat in the current project by title. Opening a project in
   the current tab resumes its last chat.
   Each project runs in its own local instance. Returning to the same browser
   address restores that project's chat drafts. Draft text stays in the browser.
 - The current page stays visible while the next workspace starts. If opening
-  fails, the dialog keeps the entered path for correction. CoBun asks before
+  fails, your draft stays in the current conversation. CoBun asks before
   switching away from unsent images, including images staged in another chat.
   The previous browser-only process exits after a successful handoff.
 
@@ -610,7 +611,9 @@ Context indexing, checkpoints, rollback, project memory, and Git operations
 remain workspace-scoped by their function; use filesystem or shell tools when
 Full Access work intentionally targets host paths outside the active project.
 
-Choose **Full access** from the WebUI composer or Settings and confirm the
+Hover over the permission mode in the Task header to preview all four modes.
+Click a mode to switch, or use the arrow keys and Enter. Choose
+**Full access** there or in Settings and confirm the
 elevation summary, run `/mode auto` in the terminal, or start a one-shot task
 with `cobun --yes`. Interactive choices are remembered per workspace in
 `.cobun/state.json`; an administrator-managed policy can still require

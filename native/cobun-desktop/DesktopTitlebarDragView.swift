@@ -8,12 +8,15 @@ final class DesktopTitlebarDragView: NSView {
     private var noDragRects: [CGRect] = []
     var pageZoom: () -> CGFloat = { 1.0 }
 
+    var onWorkbenchDoubleClick: (() -> Void)?
+    private var panel: Range<CGFloat>?
     private var secondPress: NSEvent?
 
     override var mouseDownCanMoveWindow: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func update(blocked: Bool, rects: [CGRect]) {
+    func update(blocked: Bool, rects: [CGRect], panel: Range<CGFloat>? = nil) {
+        self.panel = panel
         self.enabled = true
         if blocked { secondPress = nil }
         self.blocked = blocked
@@ -61,6 +64,11 @@ final class DesktopTitlebarDragView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard secondPress != nil, let window else { return }
         secondPress = nil
+        let x = convert(event.locationInWindow, from: nil).x / max(pageZoom(), 0.25)
+        if panel?.contains(x) == true, let onWorkbenchDoubleClick {
+            onWorkbenchDoubleClick()
+            return
+        }
         let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")
         if action == "Minimize" {
             window.performMiniaturize(nil)

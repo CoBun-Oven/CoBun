@@ -121,6 +121,7 @@ export interface ToolExecutionContract<O = unknown> {
 }
 
 export interface CoBunTool<I = unknown, O = unknown> {
+  readonly approvalLabel?: string;
   name: string;
   description: string;
   inputSchema: z.ZodType<I>;

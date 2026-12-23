@@ -34,12 +34,13 @@ import type { HistoryCompactionResult } from "../HistoryBudgetController.js";
 import { generateNativeToolsPrompt, generateXMLToolsPrompt } from "../AgentToolProtocol.js";
 import type { AgentLoopOptions } from "../AgentSessionBootstrap.js";
 import type { AgentTurnContext } from "./AgentRunPorts.js";
-import type { AgentModelPolicy } from "./AgentModelPolicy.js";
+import { turnRoleModel, type AgentModelPolicy } from "./AgentModelPolicy.js";
 
 /** Reuse immutable prompt inputs across model attempts until the workspace context changes. */
 export interface AgentPromptCache {
   context: ContextPack | null;
   instructionId?: string;
+  mediaInstruction?: string;
   earlierEdits?: readonly string[];
   mediaConfig?: AgentTurnContext["config"] & {
     sessionModels?: ReturnType<AgentTurnContext["sessionManager"]["getSessionModels"]>;
@@ -121,8 +122,8 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
   const routingDecision = host.routing.select({
     ...routingContext,
     defaultModel: host.config.models.default,
-    fastModel: host.config.models.fast,
-    qualityModel: host.config.models.coder || host.config.models.default,
+    fastModel: turnRoleModel(host, "fast"),
+    qualityModel: turnRoleModel(host, "coder"),
     lockedModel: host.options?.modelOverride,
   });
   const isComplexTask = classifyTaskComplexity(routingContext) === "complex";
@@ -167,14 +168,18 @@ export async function prepareAgentPrompt(host: PromptContext, runStartedAt: Date
     host.reportSkillContext(pack);
   }
   // Pin the first routed model for this run, including any immediate follow-up polls.
-  if (!host.cache.mediaConfig) {
+  if (!host.cache.mediaConfig || host.cache.mediaInstruction !== instruction?.id) {
+    host.cache.mediaInstruction = instruction?.id;
     host.cache.mediaConfig = {
       ...host.config,
       sessionModels: host.sessionManager.getSessionModels(),
       provider: { ...host.config.provider, default: host.provider.id },
       models: { ...host.config.models, default: activeModel },
     };
-    refreshMediaTools(host.toolRegistry, host.cache.mediaConfig);
+    refreshMediaTools(host.toolRegistry, host.cache.mediaConfig, {
+      content: instruction?.role === "user" ? instruction.content : [],
+      calls: () => host.sessionManager.getToolCalls(),
+    });
   }
   const toolCatalog = new AgentToolCatalog(
     host.toolRegistry,

@@ -1,12 +1,20 @@
 import { PROVIDER_FORM_PRESETS } from "../providers/ProviderTemplates.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { pdfResource, getWorkspaceAsset, renderWebUiPage } from "../../workspace-ui/index.js";
+import { mediaIntent } from "@cobun-oven/tools";
+import {
+  createWebUiClientScript,
+  pdfResource,
+  getWorkspaceAsset,
+  renderWebUiPage,
+} from "../../workspace-ui/index.js";
 import { chatDirectory } from "../ChatWorkspace.js";
 import { readCliVersion } from "../CliVersion.js";
 import { isFreshUiLayoutHandoff, readUiLayoutState } from "../UiLayoutState.js";
 import { supportsCoBunBrowser } from "./WebUiBrowserLauncher.js";
 import type { WebUiOptions } from "./WebUiContracts.js";
 import { sendAsset, sendHtml } from "./WebUiHttp.js";
+
+export const WEB_UI_CLIENT_SCRIPT = createWebUiClientScript(mediaIntent);
 
 /** Serve the local public shell and its static assets before API authorization. */
 export function serveWorkspaceShell(
@@ -30,7 +38,6 @@ export function serveWorkspaceShell(
         providerPresets: PROVIDER_FORM_PRESETS,
         language: options.config.language,
         version: readCliVersion(),
-        platform: process.platform,
         nativeBrowserAvailable: supportsCoBunBrowser(),
         autofocusComposer: !userAgent.includes("CoBunBrowserWorkspace/1"),
         generalChat: options.workspaceMode === "chat" || options.cwd === chatPath,
@@ -45,6 +52,7 @@ export function serveWorkspaceShell(
           : "browser",
         standaloneChat: options.allowProjects === false,
         savedLayout: {
+          ...(layout.chatTextSize !== undefined ? { chatTextSize: layout.chatTextSize } : {}),
           ...(layout.sidebarWidth !== undefined ? { sidebarWidth: layout.sidebarWidth } : {}),
           ...(layout.previewWidth !== undefined ? { previewWidth: layout.previewWidth } : {}),
           ...(freshHandoff && layout.sidebarCollapsed !== undefined
@@ -73,7 +81,7 @@ export function serveWorkspaceShell(
     res.end(pdf.body);
     return true;
   }
-  const asset = getWorkspaceAsset(url.pathname);
+  const asset = getWorkspaceAsset(url.pathname, WEB_UI_CLIENT_SCRIPT);
   if (!asset) return false;
   sendAsset(res, asset.type, asset.body);
   return true;

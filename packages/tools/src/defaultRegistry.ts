@@ -16,6 +16,7 @@ import { SearchSymbolsTool } from "./project/searchSymbols.js";
 import { UpdatePlanTool } from "./session/updatePlan.js";
 import { DocumentInspectorTool } from "./documents/DocumentInspector.js";
 import type { CoBunTool } from "./types.js";
+import type { ImageTurn } from "./documents/ImageReference.js";
 import { configuredImageTool } from "./documents/ImageGeneration.js";
 import { configuredVideoTool } from "./documents/VideoGeneration.js";
 import { AudioTranscriptionTool } from "./documents/AudioTranscription.js";
@@ -53,11 +54,11 @@ export function registerInstalledExtensionTools(
 }
 
 /** Expose only the generation providers explicitly configured by the operator. */
-export function configuredMediaTools(config?: CoBunConfig): CoBunTool[] {
+export function configuredMediaTools(config?: CoBunConfig, turn?: ImageTurn): CoBunTool[] {
   const snapshot = config ? new ProviderProfileStore().read() : undefined;
   const tools: CoBunTool[] = [];
   const video = configuredVideoTool(config, snapshot);
-  const image = configuredImageTool(config, snapshot);
+  const image = configuredImageTool(config, snapshot, turn);
   if (image) tools.push(image);
   if (video) tools.push(video);
   return tools;
@@ -66,10 +67,10 @@ export function configuredMediaTools(config?: CoBunConfig): CoBunTool[] {
 const managedMedia = new WeakMap<ToolRegistry, Map<string, CoBunTool>>();
 
 /** Refresh only our own registrations between runs, preserving restricted or replaced tools. */
-export function refreshMediaTools(registry: ToolRegistry, config: CoBunConfig) {
+export function refreshMediaTools(registry: ToolRegistry, config: CoBunConfig, turn?: ImageTurn) {
   const prior = managedMedia.get(registry);
   if (!prior) return;
-  const next = configuredMediaTools(config);
+  const next = configuredMediaTools(config, turn);
   for (const name of ["generate_image", "generate_video"]) {
     const previous = prior.get(name);
     if (registry.get(name) !== previous) continue;

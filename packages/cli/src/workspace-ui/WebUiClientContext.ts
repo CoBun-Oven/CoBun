@@ -10,6 +10,59 @@ export function contextFileParts(path: unknown, workspace: string) {
   };
 }
 
+/** Format a compact uppercase file-type badge for context picker rows. */
+export function contextFileBadge(name: unknown) {
+  const filename = String(name || "").trim();
+  const dot = filename.lastIndexOf(".");
+  const ext = dot > 0 && dot < filename.length - 1 ? filename.slice(dot + 1) : "";
+  const clean = ext.replace(/[^a-z0-9]/gi, "").toUpperCase();
+  if (clean.length >= 1) return clean.slice(0, 4);
+  return "FILE";
+}
+
+/** Return localized empty-state copy for the context picker result list. */
+export function contextPickerEmptyText(loading: boolean, language: string): string {
+  if (loading) {
+    return language === "zh-TW"
+      ? "正在搜尋工作區…"
+      : language !== "en"
+      ? "正在搜索工作区…"
+      : "Searching workspace…";
+  }
+  return language === "zh-TW"
+    ? "沒有相符的工作區檔案"
+    : language !== "en"
+    ? "没有匹配的工作区文件"
+    : "No matching workspace files";
+}
+
+/** Compute the next selectable index when moving across non-added context rows. */
+export function nextSelectableContextIndex(
+  files: string[],
+  current: number,
+  delta: number,
+  isActive: (path: string) => boolean,
+): number {
+  if (!files.length) return current;
+  let next = current;
+  for (let attempts = 0; attempts < files.length; attempts += 1) {
+    next = (next + delta + files.length) % files.length;
+    if (!isActive(files[next]!)) return next;
+  }
+  return current;
+}
+
+/** Return the first or last non-added context row index, or -1 if none are selectable. */
+export function boundarySelectableContextIndex(
+  files: string[],
+  fromEnd: boolean,
+  isActive: (path: string) => boolean,
+): number {
+  const indices = files.map((_, index) => index);
+  if (fromEnd) indices.reverse();
+  return indices.find(index => !isActive(files[index]!)) ?? -1;
+}
+
 /** Workspace file picker used by the Web UI context controls. */
 export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles = [];
   const positionContextPicker = (${createContextPickerLayout.toString()})(elements);
@@ -17,9 +70,15 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
   let contextPickerRequest = 0;
   let contextPickerTimer = 0;
   let contextPickerReturnFocus = null;
+  let contextPickerLastPointer = '';
 
   const splitContextFilePath = ${contextFileParts.toString()};
+  const contextFileBadge = ${contextFileBadge.toString()};
+  const contextPickerEmptyText = ${contextPickerEmptyText.toString()};
+  const nextSelectableContextIndex = ${nextSelectableContextIndex.toString()};
+  const boundarySelectableContextIndex = ${boundarySelectableContextIndex.toString()};
   const contextFileParts = (path) => splitContextFilePath(path, copy.workspace);
+  elements.contextResults.addEventListener('scroll', () => syncScrollAffordance(elements.contextResults), { passive: true });
 
   function activeContextPathSet() {
     const files = state.status && state.status.context && state.status.context.files;
@@ -49,7 +108,7 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
       const icon = document.createElement('span');
       icon.className = 'context-file-chip-icon';
       icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = file.readOnly ? '◇' : '·';
+      icon.textContent = contextFileBadge(parts.name);
       const body = document.createElement('span');
       body.className = 'context-file-copy';
       const name = document.createElement('strong');
@@ -83,7 +142,7 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
     }
   }
 
-  function renderContextPicker() {
+  function renderContextPicker(loading = false) {
     elements.contextResults.replaceChildren();
     const activePaths = activeContextPathSet();
     for (const [index, path] of contextPickerFiles.entries()) {
@@ -101,7 +160,7 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
       const icon = document.createElement('span');
       icon.className = 'context-result-icon';
       icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = '◇';
+      icon.textContent = contextFileBadge(parts.name);
       const body = document.createElement('span');
       body.className = 'context-result-copy';
       const name = document.createElement('strong');
@@ -113,26 +172,34 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
       action.className = 'context-result-action';
       action.textContent = added ? copy.contextAdded : language !== 'en' ? chinese('添加', '加入') : 'Add';
       button.append(icon, body, action);
-      button.addEventListener('mouseenter', () => {
+      button.addEventListener('pointermove', (event) => {
         if (added) return;
+        const point = event.clientX + ',' + event.clientY;
+        if (point === contextPickerLastPointer) return;
+        contextPickerLastPointer = point;
+        if (contextPickerSelection === index) return;
         contextPickerSelection = index;
-        syncContextPickerSelection();
+        syncContextPickerSelection(false);
       });
       button.addEventListener('click', () => addContextFile(index));
       elements.contextResults.append(button);
     }
     elements.contextEmpty.hidden = contextPickerFiles.length !== 0;
-    syncContextPickerSelection();
+    if (!contextPickerFiles.length) {
+      elements.contextEmpty.textContent = contextPickerEmptyText(loading, language);
+    }
+    syncContextPickerSelection(false);
+    syncScrollAffordance(elements.contextResults);
   }
 
-  function syncContextPickerSelection() {
+  function syncContextPickerSelection(reveal = true) {
     let activeId = '';
     elements.contextResults.querySelectorAll('.context-result').forEach((button, index) => {
       const selected = !button.disabled && index === contextPickerSelection;
       button.setAttribute('aria-selected', selected ? 'true' : 'false');
       if (selected) {
         activeId = button.id;
-        button.scrollIntoView({ block: 'nearest' });
+        if (reveal) button.scrollIntoView({ block: 'nearest' });
       }
     });
     if (activeId) elements.contextSearch.setAttribute('aria-activedescendant', activeId);
@@ -142,16 +209,17 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
   async function refreshContextPicker() {
     const requestId = ++contextPickerRequest;
     elements.contextPicker.classList.add('is-loading');
-    elements.contextEmpty.hidden = false;
-    elements.contextEmpty.textContent = language !== 'en' ? chinese('正在搜索工作区…', '正在搜尋工作區…') : 'Searching workspace…';
+    if (!contextPickerFiles.length) {
+      elements.contextEmpty.hidden = false;
+      elements.contextEmpty.textContent = contextPickerEmptyText(true, language);
+    }
     try {
       const query = elements.contextSearch.value.trim();
       const result = await api('completions', { query: { query } });
       if (requestId !== contextPickerRequest || elements.contextPicker.hidden) return;
       contextPickerFiles = Array.isArray(result.files) ? result.files : [];
       contextPickerSelection = contextPickerFiles.findIndex((path) => !isActiveContextFile(path));
-      elements.contextEmpty.textContent = language !== 'en' ? chinese('没有匹配的工作区文件', '沒有相符的工作區檔案') : 'No matching workspace files';
-      renderContextPicker();
+      renderContextPicker(false);
     } catch (error) {
       if (requestId !== contextPickerRequest || elements.contextPicker.hidden) return;
       contextPickerFiles = [];
@@ -190,7 +258,8 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
     elements.contextSearch.value = '';
     contextPickerFiles = [];
     contextPickerSelection = 0;
-    renderContextPicker();
+    contextPickerLastPointer = '';
+    renderContextPicker(true);
     closeSidebar();
     positionContextPicker();
     requestAnimationFrame(() => elements.contextSearch.focus());
@@ -212,32 +281,20 @@ export const WEB_UI_CLIENT_CONTEXT_SCRIPT = String.raw`  let contextPickerFiles 
   }
 
   function moveContextPickerSelection(delta) {
-    if (!contextPickerFiles.length) return;
-    let next = contextPickerSelection;
-    for (let attempts = 0; attempts < contextPickerFiles.length; attempts += 1) {
-      next = (next + delta + contextPickerFiles.length) % contextPickerFiles.length;
-      if (!isActiveContextFile(contextPickerFiles[next])) {
-        contextPickerSelection = next;
-        syncContextPickerSelection();
-        return;
-      }
-    }
+    const next = nextSelectableContextIndex(contextPickerFiles, contextPickerSelection, delta, isActiveContextFile);
+    if (next === contextPickerSelection) return;
+    contextPickerSelection = next;
+    syncContextPickerSelection();
   }
 
   function setContextPickerBoundary(fromEnd) {
-    const indices = contextPickerFiles.map((_, index) => index);
-    if (fromEnd) indices.reverse();
-    const next = indices.find((index) => !isActiveContextFile(contextPickerFiles[index]));
-    contextPickerSelection = next === undefined ? -1 : next;
+    contextPickerSelection = boundarySelectableContextIndex(contextPickerFiles, fromEnd, isActiveContextFile);
     syncContextPickerSelection();
   }
 
   function addContextFile(index) {
     const path = contextPickerFiles[index];
-    if (!path || state.busy) return;
-    if (isActiveContextFile(path)) {
-      return;
-    }
+    if (!path || state.busy || isActiveContextFile(path)) return;
     const draft = elements.prompt.value;
     closeContextPicker({ skipRestore: true });
     void submitTurn('/add ' + path, { restoreDraft: draft });

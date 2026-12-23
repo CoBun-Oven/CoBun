@@ -178,6 +178,7 @@ export function readCatalogCapabilities(raw: unknown): DiscoveredModelCapabiliti
     const sets = routes.map(r => collectStrings(r.supported_parameters));
     for (const key of sets[0]) if (sets.every(set => set.has(key))) parameters.add(key);
   }
+  if (parameters.has("prompt_cache_key")) capabilities.promptCacheKey = true;
   const tools = commonFlag("supports_tools");
   const structured = commonFlag("supports_structured_output");
   if (tools !== undefined) capabilities.toolCalls = tools;
@@ -220,6 +221,7 @@ export function readCatalogCapabilities(raw: unknown): DiscoveredModelCapabiliti
       ["structured_outputs", "jsonMode"],
       ["web_search", "webSearch"],
       ["prompt_caching", "promptCaching"],
+      ["prompt_cache_key", "promptCacheKey"],
     ] as const
   ) {
     const value = declared[key] ?? declared[field] ?? entry[key] ?? entry[field];

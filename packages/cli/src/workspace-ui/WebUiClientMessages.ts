@@ -1,3 +1,8 @@
+import { createCodeHighlighter, createCodeRenderer } from "./conversation/CodeBlock.js";
+import { createUserMessageEditor } from "./conversation/UserMessageEditor.js";
+import { renderUiIcon } from "./WebUiIcon.js";
+import { createReplyReveal, planReplyReveal } from "./WebUiReplyReveal.js";
+
 /** Consume only a confirmed history prefix, including prefixes spanning several stream frames. */
 export function consumeSavedPrefix(
   streaming: { savedText?: string; savedThinking?: string },
@@ -21,7 +26,7 @@ function findStreamingToolCard(
 ) {
   const previous = tools.get(id);
   if (!previous || previous.isConnected) return previous;
-  const saved = streaming.root.previousElementSibling;
+  const saved = streaming.root.closest("article.message.assistant");
   if (!(saved instanceof HTMLElement) || saved.dataset.messageId !== streaming.savedMessageId)
     return;
   const card = Array.from(saved.querySelectorAll<HTMLElement>(".tool-card")).find(node =>
@@ -31,10 +36,33 @@ function findStreamingToolCard(
   return card;
 }
 
+// WebKit can route a key repeat to the previous scroller after focus moves.
+// Only handle unmodified horizontal keys on the reading region itself.
+function scrollReadingRegion(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey
+    || event.metaKey || event.shiftKey
+    || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+  ) return;
+  const region = event.target;
+  if (
+    !(region instanceof HTMLElement) || !region.matches(".table-scroll, .code-viewport")
+    || region.scrollWidth <= region.clientWidth
+  ) return;
+  event.preventDefault();
+  region.scrollLeft += event.key === "ArrowRight" ? 40 : -40;
+}
+
 /** Rich-text, message history, and streaming response rendering. */
 export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
   .raw`  const consumeSavedPrefix = (${consumeSavedPrefix.toString()});
   const findStreamingToolCard = (${findStreamingToolCard.toString()});
+  const replyReveal = (${createReplyReveal.toString()})(
+    state, (${planReplyReveal.toString()}), renderRichText, () => scrollToBottom(false)
+  );
+  elements.messages.addEventListener('pointerdown', replyReveal.finish, true);
+  elements.messages.addEventListener('keydown', (${scrollReadingRegion.toString()}));
+  document.addEventListener('visibilitychange', replyReveal.finish);
   function appendInline(parent, text) {
     const pattern = /(\u0060[^\u0060\n]+\u0060|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\s][^*\n]*\*|(?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_])|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
     let cursor = 0;
@@ -199,263 +227,9 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     flushList();
   }
 
-  function createCodeBlock(languageName, codeText, streaming) {
-    const info = String(languageName || '').trim().split(/\s+/).filter(Boolean);
-    const language = info.shift() || 'text';
-    const descriptor = info.join(' ');
-    const source = String(codeText || '');
-    const lines = source.split('\n');
-    const isDiff = /^(diff|patch)$/i.test(language);
-    const isCollapsible = !streaming && lines.length > 18;
-    const root = document.createElement('div');
-    root.className = 'code-block' + (isDiff ? ' is-diff' : '') + (isCollapsible ? ' is-collapsed' : '') + (streaming ? ' is-streaming' : '');
-    root.dataset.language = language.toLowerCase();
-    if (/^(?:sh|zsh|bash|shell|shellscript|console|terminal|fish|powershell|pwsh|cmd)$/i.test(language))
-      root.classList.add('is-shell');
-    const header = document.createElement('div');
-    header.className = 'code-header';
-    const identity = document.createElement('div');
-    identity.className = 'code-identity';
-    const languageLabel = document.createElement('span');
-    languageLabel.className = 'code-language';
-    languageLabel.textContent = language;
-    const metadata = document.createElement('span');
-    metadata.className = 'code-metadata';
-    metadata.textContent = (descriptor ? descriptor + ' · ' : '') + lines.length + ' ' + copy.codeLines;
-    identity.append(languageLabel, metadata);
-    const actions = document.createElement('div');
-    actions.className = 'code-actions';
-    if (isCollapsible) {
-      const expandButton = document.createElement('button');
-      expandButton.type = 'button';
-      expandButton.className = 'expand-code';
-      expandButton.textContent = copy.expandCode;
-      expandButton.setAttribute('aria-expanded', 'false');
-      expandButton.addEventListener('click', () => {
-        const collapsed = root.classList.toggle('is-collapsed');
-        expandButton.textContent = collapsed ? copy.expandCode : copy.collapseCode;
-        expandButton.setAttribute('aria-expanded', String(!collapsed));
-      });
-      actions.append(expandButton);
-    }
-    const copyButton = document.createElement('button');
-    copyButton.type = 'button';
-    copyButton.className = 'copy-code';
-    copyButton.textContent = copy.copy;
-    copyButton.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(source);
-        copyButton.textContent = copy.copiedShort;
-        showToast(copy.copied, 'success');
-        window.setTimeout(() => { copyButton.textContent = copy.copy; }, 1600);
-      } catch (error) {
-        showToast(String(error), 'error');
-      }
-    });
-    actions.append(copyButton);
-    const frame = document.createElement('div');
-    frame.className = 'code-frame';
-    const viewport = document.createElement('div');
-    viewport.className = 'code-viewport';
-    viewport.tabIndex = 0;
-    viewport.setAttribute('role', 'region');
-    viewport.setAttribute('aria-label', language + ' · ' + lines.length + ' ' + copy.codeLines);
-    const code = document.createElement('code');
-    code.className = 'code-lines';
-    const highlightState = { blockCommentEnd: '' };
-    lines.forEach((line, index) => {
-      const row = document.createElement('span');
-      row.className = 'code-line';
-      row.dataset.line = String(index + 1);
-      if (isDiff) {
-        if (/^\+\+\+|^---/.test(line)) row.classList.add('is-diff-file');
-        else if (/^\+/.test(line)) row.classList.add('is-addition');
-        else if (/^-/.test(line)) row.classList.add('is-deletion');
-        else if (/^@@/.test(line)) row.classList.add('is-hunk');
-      }
-      const lineText = document.createElement('span');
-      lineText.className = 'code-line-text';
-      if (isDiff) lineText.textContent = line || ' ';
-      else appendHighlightedCodeLine(lineText, line, language, highlightState);
-      row.append(lineText);
-      code.append(row);
-    });
-    viewport.append(code);
-    frame.append(viewport);
-    header.append(identity, actions);
-    root.append(header, frame);
-    return root;
-  }
-
-  const codeKeywordGroups = {
-    javascript: new Set([
-      'as', 'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue',
-      'debugger', 'default', 'delete', 'do', 'else', 'export', 'extends', 'finally',
-      'for', 'from', 'function', 'get', 'if', 'import', 'in', 'instanceof', 'let',
-      'new', 'of', 'return', 'set', 'static', 'switch', 'throw', 'try', 'typeof',
-      'var', 'void', 'while', 'with', 'yield',
-    ]),
-    typescript: new Set([
-      'abstract', 'any', 'as', 'asserts', 'async', 'await', 'boolean', 'break',
-      'case', 'catch', 'class', 'const', 'constructor', 'continue', 'declare',
-      'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'finally',
-      'for', 'from', 'function', 'get', 'if', 'implements', 'import', 'in', 'infer',
-      'instanceof', 'interface', 'is', 'keyof', 'let', 'namespace', 'never', 'new',
-      'number', 'object', 'of', 'private', 'protected', 'public', 'readonly', 'return',
-      'satisfies', 'set', 'static', 'string', 'switch', 'symbol', 'throw', 'try',
-      'type', 'typeof', 'unknown', 'var', 'void', 'while', 'with', 'yield',
-    ]),
-    python: new Set([
-      'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue', 'def',
-      'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if',
-      'import', 'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise',
-      'return', 'try', 'while', 'with', 'yield',
-    ]),
-    shell: new Set([
-      'case', 'do', 'done', 'elif', 'else', 'esac', 'export', 'fi', 'for',
-      'function', 'if', 'in', 'local', 'readonly', 'select', 'then', 'until',
-      'while',
-    ]),
-    sql: new Set([
-      'alter', 'and', 'as', 'asc', 'begin', 'between', 'by', 'case', 'create',
-      'delete', 'desc', 'distinct', 'drop', 'else', 'end', 'exists', 'from',
-      'full', 'group', 'having', 'in', 'inner', 'insert', 'into', 'is', 'join',
-      'left', 'like', 'limit', 'not', 'null', 'on', 'or', 'order', 'outer',
-      'right', 'select', 'set', 'then', 'union', 'update', 'values', 'when',
-      'where', 'with',
-    ]),
-  };
-
-  const codeLiterals = new Set([
-    'false', 'None', 'null', 'NULL', 'true', 'True', 'False', 'undefined',
-  ]);
-
-  function codeLanguageFamily(language) {
-    const normalized = String(language || '').toLowerCase();
-    if (/^(ts|tsx|typescript)$/.test(normalized)) return 'typescript';
-    if (/^(js|jsx|javascript|mjs|cjs)$/.test(normalized)) return 'javascript';
-    if (/^(py|python)$/.test(normalized)) return 'python';
-    if (/^(sh|shell|bash|zsh|powershell|ps1)$/.test(normalized)) return 'shell';
-    if (/^(sql|postgres|mysql|sqlite)$/.test(normalized)) return 'sql';
-    return normalized;
-  }
-
-  function appendCodeToken(parent, text, type) {
-    if (!text) return;
-    if (!type) {
-      parent.append(document.createTextNode(text));
-      return;
-    }
-    const token = document.createElement('span');
-    token.className = 'token-' + type;
-    token.textContent = text;
-    parent.append(token);
-  }
-
-  function readQuotedCodeToken(line, start, quote) {
-    let cursor = start + 1;
-    while (cursor < line.length) {
-      if (line[cursor] === '\\') cursor += 2;
-      else if (line[cursor] === quote) return cursor + 1;
-      else cursor += 1;
-    }
-    return line.length;
-  }
-
-  function appendHighlightedCodeLine(parent, line, language, state) {
-    const family = codeLanguageFamily(language);
-    const keywords = codeKeywordGroups[family] || new Set();
-    const supportsSlashComments = ['javascript', 'typescript', 'java', 'c', 'cpp', 'csharp', 'css', 'go', 'rust', 'swift', 'kotlin'].includes(family);
-    const supportsHashComments = ['python', 'shell', 'yaml', 'yml', 'ruby', 'toml'].includes(family);
-    const supportsSqlComments = family === 'sql';
-    let cursor = 0;
-    if (!line) {
-      parent.textContent = ' ';
-      return;
-    }
-    if (!family || family === 'text' || family === 'plain' || family === 'markdown') {
-      parent.textContent = line;
-      return;
-    }
-    while (cursor < line.length) {
-      if (state.blockCommentEnd) {
-        const end = line.indexOf(state.blockCommentEnd, cursor);
-        const finish = end === -1 ? line.length : end + state.blockCommentEnd.length;
-        appendCodeToken(parent, line.slice(cursor, finish), 'comment');
-        cursor = finish;
-        if (end !== -1) state.blockCommentEnd = '';
-        continue;
-      }
-      if (supportsSlashComments && line.startsWith('//', cursor)) {
-        appendCodeToken(parent, line.slice(cursor), 'comment');
-        break;
-      }
-      if (supportsHashComments && line[cursor] === '#') {
-        appendCodeToken(parent, line.slice(cursor), 'comment');
-        break;
-      }
-      if (supportsSqlComments && line.startsWith('--', cursor)) {
-        appendCodeToken(parent, line.slice(cursor), 'comment');
-        break;
-      }
-      if (supportsSlashComments && line.startsWith('/*', cursor)) {
-        const end = line.indexOf('*/', cursor + 2);
-        const finish = end === -1 ? line.length : end + 2;
-        appendCodeToken(parent, line.slice(cursor, finish), 'comment');
-        cursor = finish;
-        if (end === -1) state.blockCommentEnd = '*/';
-        continue;
-      }
-      if ((family === 'html' || family === 'xml') && line.startsWith('<!--', cursor)) {
-        const end = line.indexOf('-->', cursor + 4);
-        const finish = end === -1 ? line.length : end + 3;
-        appendCodeToken(parent, line.slice(cursor, finish), 'comment');
-        cursor = finish;
-        if (end === -1) state.blockCommentEnd = '-->';
-        continue;
-      }
-      const character = line[cursor];
-      if (character === '"' || character === "'" || character === '\x60') {
-        const finish = readQuotedCodeToken(line, cursor, character);
-        const next = line.slice(finish).trimStart();
-        const type = next.startsWith(':') ? 'property' : 'string';
-        appendCodeToken(parent, line.slice(cursor, finish), type);
-        cursor = finish;
-        continue;
-      }
-      const number = line.slice(cursor).match(/^(?:0x[\da-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)/i);
-      if (number) {
-        appendCodeToken(parent, number[0], 'number');
-        cursor += number[0].length;
-        continue;
-      }
-      const identifier = line.slice(cursor).match(/^[A-Za-z_$][\w$]*/);
-      if (identifier) {
-        const value = identifier[0];
-        const next = line.slice(cursor + value.length).trimStart();
-        const lower = value.toLowerCase();
-        const type = codeLiterals.has(value)
-          ? 'literal'
-          : (family === 'sql' ? keywords.has(lower) : keywords.has(value))
-            ? 'keyword'
-            : next.startsWith('(')
-              ? 'function'
-              : next.startsWith(':')
-                ? 'property'
-                : '';
-        appendCodeToken(parent, value, type);
-        cursor += value.length;
-        continue;
-      }
-      let finish = cursor + 1;
-      while (finish < line.length && !/[A-Za-z_$\d'"#\x60<]/.test(line[finish])) {
-        if (line.startsWith('//', finish) || line.startsWith('/*', finish) || line.startsWith('--', finish)) break;
-        finish += 1;
-      }
-      appendCodeToken(parent, line.slice(cursor, finish), '');
-      cursor = finish;
-    }
-  }
+  const createCodeBlock = (${createCodeRenderer.toString()})(
+    copy, showToast, (${createCodeHighlighter.toString()})()
+  );
 
   function repairStreamingInlineTail(text) {
     const lastBreak = Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r'));
@@ -503,21 +277,6 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
       renderPlainBlocks(output, streaming ? repairStreamingInlineTail(tail) : tail);
     }
     container.replaceChildren(output);
-  }
-
-  function displayToolName(name) {
-    const normalized = String(name || copy.tool).trim();
-    if (normalized === 'generate_image') return stageCopy('Generate image','生成图片','生成圖片');
-    if (normalized === 'generate_video') return stageCopy('Generate video','生成视频','生成影片');
-    if (normalized === 'write_file') return stageCopy('Write file','写入文件','寫入檔案');
-    if (normalized === 'read_file') return stageCopy('Read file','读取文件','讀取檔案');
-    if (normalized === 'edit_file') return stageCopy('Edit file','编辑文件','編輯檔案');
-    if (normalized === 'run_command') return stageCopy('Run command','执行命令','執行命令');
-    if (normalized === 'bash') return 'Shell';
-    if (normalized === 'web_search') return language === 'en' ? 'Web search' : chinese('网页搜索', '網頁搜尋');
-    if (normalized === 'web_fetch') return language === 'en' ? 'Web fetch' : chinese('网页抓取', '網頁擷取');
-    if (normalized === 'run_tests') return language === 'en' ? 'Verification' : chinese('验证', '驗證');
-    return normalized.replace(/_/g, ' ');
   }
 
   function isBatchableTool(block) {
@@ -592,12 +351,23 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     return root;
   }
 
+  function syncToolApproval(root) {
+    const pending = state.pendingApproval;
+    const waiting = pending?.toolCallId && pending.toolCallId === root.dataset.toolId;
+    root.hidden = Boolean(waiting && root.classList.contains('is-running'));
+  }
+
   function updateToolCard(root, block) {
-    const isError = Boolean(block.isError);
+    const isError = Boolean(block.isError || block.status === 'error');
     const isDone = block.status === 'success' || block.type === 'tool_result';
     const isSearch = isWebSearchToolName(block.name);
-    root.className = 'tool-card' + (isSearch ? ' is-search-tool' : '') + (isError ? ' is-error' : isDone ? ' is-success' : '');
+    const detailText = String(block.detail || '').trim();
+    const media = block.name === 'generate_image' || block.name === 'generate_video';
+    const uncertain = isError && media && /^(?:HTTP [0-9]{3}\. )?Generation or saving unconfirmed\. Check the provider before any paid retry\.$/.test(detailText || block.summary);
+    root.className = 'tool-card' + (isSearch ? ' is-search-tool' : '') + (uncertain ? ' is-uncertain' : isError ? ' is-error' : isDone ? ' is-success' : ' is-running');
     root.dataset.toolId = block.id || '';
+    root.toggleAttribute('data-media-request', media);
+    syncToolApproval(root);
     const status = root.querySelector('.tool-status');
     const label = root.querySelector('.tool-name');
     const context = root.querySelector('.tool-context');
@@ -605,22 +375,35 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     const detail = root.querySelector('.tool-detail');
     if (status) status.innerHTML = renderToolStatusIcon(block.name, isError, isDone);
     label.textContent = displayToolName(block.name);
-    const detailText = String(block.detail || '').trim();
-    context.textContent = formatToolRowContext(block);
+    const clean = (value) => value.replace(/^(?:path|pattern|query|url):\s*/i, '').trim();
+    const preview = clean(formatToolRowContext(block));
+    let extra = detailText;
+    if (uncertain) {
+      const code = (detailText || block.summary).match(/^HTTP [0-9]{3}/)?.[0];
+      extra = [code, stageCopy('Generation or saving could not be confirmed. Check the provider before retrying to avoid a second charge.', '无法确认是否已生成或保存。请先向服务商核对结果，避免重试时重复扣费。', '無法確認是否已生成或儲存。請先向服務商核對結果，避免重試時重複扣費。')].filter(Boolean).join(' · ');
+    } else if (!isError && clean(detailText) === preview) {
+      extra = '';
+    }
+    context.textContent = isError ? '' : preview;
+    context.title = context.textContent;
     context.hidden = !context.textContent;
-    outcome.textContent = isError ? copy.error : isDone ? copy.done : copy.running;
-    detail.textContent = detailText;
-    detail.hidden = !detailText;
-    root.classList.toggle('has-detail', Boolean(detailText));
-    root.open = Boolean(detailText) && (isError || (!isDone && !isSearch));
+    outcome.textContent = uncertain ? stageCopy('Result unconfirmed','结果未确认','結果未確認') : isError ? copy.error : isDone ? copy.done : copy.running;
+    // Keep the original error accessible even if only its summary survived a reload.
+    if (isError && !extra) extra = preview;
+    detail.textContent = extra;
+    detail.hidden = !extra;
+    root.classList.toggle('has-detail', Boolean(extra));
+    if (!extra) root.open = false;
     const summary = root.querySelector('summary');
+    summary.tabIndex = extra ? 0 : -1;
     summary.setAttribute('aria-expanded', String(root.open));
-    summary.setAttribute('aria-label', (block.name || copy.tool) + ' · ' + outcome.textContent);
+    summary.setAttribute('aria-label', [label.textContent, context.textContent, outcome.textContent].filter(Boolean).join(' · '));
   }
 
   function upsertStreamingTool(payload, status) {
     if (!state.streaming) return;
     if (state.streaming.progress) state.streaming.progress.hidden = true;
+    state.streaming.thinkingRoot?.classList.remove('is-thinking');
     const id = String(payload.toolCallId || payload.toolName || 'tool');
     const block = { type: 'tool', id, name: payload.toolName || copy.tool, status, detail: payload.error || payload.detail || payload.explanation || '', summary: payload.display || '', isError: status === 'error' };
     desk.tool(block);
@@ -699,46 +482,23 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     const root = document.createElement('article');
     root.className = 'message ' + role;
     root.dataset.messageId = message.id || '';
-    let content;
+    const content = document.createElement('div');
+    content.className = 'message-content';
+    root.append(content);
     let progress = null;
     let progressLabel = null;
-    let modelBadge = null;
     if (role === 'assistant') {
-      const avatar = document.createElement('div');
-      avatar.className = 'message-avatar';
-      const avatarTemplate = document.getElementById('cobunAvatarTemplate');
-      if (avatarTemplate && avatarTemplate.content) {
-        avatar.append(avatarTemplate.content.cloneNode(true));
-      }
-      content = document.createElement('div');
-      content.className = 'message-content';
-      const roleLine = document.createElement('div');
-      roleLine.className = 'message-role';
-      const name = document.createElement('span');
-      name.textContent = copy.assistant;
-      const time = document.createElement('span');
-      time.className = 'message-time';
-      time.textContent = formatTime(message.createdAt);
-      roleLine.append(name);
-      if (message.model) {
-        const model = document.createElement('span');
-        model.className = 'message-model';
-        model.textContent = message.model;
-        modelBadge = model;
-        roleLine.append(model);
-      }
+      root.setAttribute('aria-label', copy.assistant);
       if (['aborted', 'failed', 'interrupted'].includes(message.completionStatus)) {
-        const outcome = document.createElement('span');
-        outcome.className = message.failureMessage ? 'message-time reply-failed' : 'message-time';
+        const outcome = document.createElement('div');
+        outcome.className = message.failureMessage ? 'message-outcome reply-failed' : 'message-outcome';
         outcome.textContent = message.completionStatus === 'interrupted'
           ? (language === 'en' ? 'Reply interrupted' : chinese('回答已中断', '回答已中斷'))
           : message.completionStatus === 'aborted' ? copy.stopped
           : message.failureMessage ? (language === 'en' ? 'Reply failed' : chinese('回复失败', '回覆失敗'))
           : copy.failed;
-        roleLine.append(outcome);
+        content.append(outcome);
       }
-      roleLine.append(time);
-      content.append(roleLine);
       if (streaming) {
         progress = document.createElement('div');
         progress.className = 'message-progress is-running';
@@ -752,11 +512,6 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
         progress.append(indicator, progressLabel);
         content.append(progress);
       }
-      root.append(avatar, content);
-    } else {
-      content = document.createElement('div');
-      content.className = 'message-content';
-      root.append(content);
     }
 
     let textBody = null;
@@ -782,7 +537,10 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
       if (block.type === 'text' && block.text) {
         const body = document.createElement('div');
         body.className = 'rich-text' + (streaming ? ' stream-caret' : '');
-        renderRichText(body, block.text, streaming);
+        const adopted = !streaming && role === 'assistant' && !message.failureMessage &&
+          message.position === state.messageTotal - 1 &&
+          replyReveal.adopt(body, block.text, message.turnId, message.position);
+        if (!adopted) renderRichText(body, block.text, streaming);
         content.append(body);
         textBody = body;
       } else if (block.type === 'thinking') {
@@ -802,73 +560,13 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     if (role === 'assistant' && !streaming && message.failureMessage) {
       content.append(replyFailureNotice(message));
     }
-    if (role === 'assistant' && !streaming) {
-      const responseText = blocks
-        .filter((block) => block.type === 'text' && block.text)
-        .map((block) => block.text)
-        .join('\n\n');
-      if (responseText) {
-        const actions = document.createElement('div');
-        actions.className = 'message-actions';
-        const copyResponse = document.createElement('button');
-        copyResponse.type = 'button';
-        copyResponse.className = 'message-action';
-        copyResponse.setAttribute('aria-label', copy.copyResponse);
-        copyResponse.innerHTML = '<span aria-hidden="true">\u2398</span><span>' + copy.copy + '</span>';
-        copyResponse.addEventListener('click', async () => {
-          try {
-            if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(responseText);
-            else { const a = document.createElement('textarea'); a.value = responseText; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }
-            const lbl = copyResponse.querySelector('span:last-child');
-            if (lbl) { lbl.textContent = language === 'en' ? 'Copied' : chinese('已复制', '已複製'); window.clearTimeout(copyResponse._t); copyResponse._t = window.setTimeout(() => { if (lbl.isConnected) lbl.textContent = copy.copy; }, 1400); }
-          } catch (error) { showToast(String(error), 'error'); }
-        });
-        const regenerateResponse = document.createElement('button');
-        regenerateResponse.type = 'button';
-        regenerateResponse.className = 'message-action';
-        regenerateResponse.setAttribute('aria-label', copy.regenerate);
-        regenerateResponse.innerHTML = '<span aria-hidden="true">\u21BB</span><span>' + copy.regenerate + '</span>';
-        regenerateResponse.addEventListener('click', () => {
-          if (state.busy) return;
-          let cursor = root.previousElementSibling;
-          while (cursor && !cursor.classList.contains('user')) {
-            cursor = cursor.previousElementSibling;
-          }
-          const promptText = cursor && cursor.dataset && cursor.dataset.rawText;
-          if (promptText && typeof submitTurn === 'function') {
-            void submitTurn(promptText);
-          }
-        });
-        actions.append(copyResponse, regenerateResponse);
-        if (typeof forkUi !== 'undefined') forkUi.appendMessageButton(actions, message);
-        content.append(actions);
-      }
-    }
-    if (role === 'user') {
-      const userText = blocks
-        .filter((block) => block.type === 'text' && block.text)
-        .map((block) => block.text)
-        .join('\n\n')
-        .trim();
-      if (userText) {
-        root.dataset.rawText = userText;
-        if (!streaming) {
-          const editButton = document.createElement('button');
-          editButton.type = 'button';
-          editButton.className = 'message-action user-edit-action';
-          editButton.setAttribute('aria-label', copy.editResend);
-          editButton.textContent = '\u270E';
-          editButton.addEventListener('click', () => {
-            if (state.busy) return;
-            elements.prompt.value = userText;
-            drafts.save(userText);
-            autoSizePrompt();
-            updateSendButtonState();
-            elements.prompt.focus();
-          });
-          content.append(editButton);
-        }
-      }
+    const responseText = streaming ? '' : blocks
+      .filter((block) => block.type === 'text' && block.text)
+      .map((block) => block.text)
+      .join('\n\n');
+    if (role === 'user' && responseText.trim()) {
+      root.dataset.rawText = responseText.trim();
+      appendEditAction(content, root, message, root.dataset.rawText);
     }
     if (!textBody && streaming) {
       textBody = document.createElement('div');
@@ -876,7 +574,98 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
       textBody.hidden = true;
       content.append(textBody);
     }
-    return { root, content, textBody, thinkingBody, progress, progressLabel, modelBadge };
+    const reply = role === 'assistant'
+      ? appendReplyFooter(content, root, message, responseText, streaming)
+      : null;
+    return { root, content, textBody, thinkingBody, progress, progressLabel, ...reply };
+  }
+
+  const appendEditAction = (${createUserMessageEditor.toString()})({
+    messagesEl: elements.messages,
+    promptEl: elements.prompt,
+    editIconHtml: '${renderUiIcon("edit")}',
+    isBusy: () => state.busy,
+    copy,
+    updateSession: (...args) => typeof updateSession === 'function' ? updateSession(...args) : true,
+    submitTurn: (...args) => typeof submitTurn === 'function' ? submitTurn(...args) : undefined,
+    showToast,
+    formatError: formatActionableError,
+  });
+
+  function setReplyModel(badge, model) {
+    if (!badge || !model) return;
+    badge.title = model;
+    badge.textContent = modelPicker.displayName(model);
+  }
+
+  // Keep metadata out of the copy payload and after any generated media.
+  function appendReplyFooter(content, root, message, responseText, streaming) {
+    const footer = document.createElement('div');
+    footer.className = 'message-actions';
+    if (!streaming) appendReplyActions(footer, root, message, responseText);
+    let modelBadge = null;
+    if (message.model || streaming) {
+      modelBadge = document.createElement('span');
+      modelBadge.className = 'message-model';
+      setReplyModel(modelBadge, message.model);
+      footer.append(modelBadge);
+    }
+    if (message.createdAt) {
+      const time = document.createElement('time');
+      time.className = 'message-timestamp';
+      time.dateTime = message.createdAt;
+      time.textContent = formatTime(message.createdAt);
+      footer.append(time);
+    }
+    if (footer.childElementCount) content.append(footer);
+    return { footer, modelBadge };
+  }
+
+  function appendReplyActions(actions, root, message, responseText) {
+    const copyResponse = document.createElement('button');
+    copyResponse.type = 'button';
+    copyResponse.className = 'message-action';
+    copyResponse.setAttribute('aria-label', copy.copyResponse);
+    copyResponse.title = copy.copyResponse;
+    copyResponse.innerHTML = '${renderUiIcon("copy")}';
+    copyResponse.addEventListener('click', async () => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(responseText);
+        else { const a = document.createElement('textarea'); a.value = responseText; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }
+        copyResponse.innerHTML = '${renderUiIcon("check")}';
+        copyResponse.title = language === 'en' ? 'Copied' : chinese('已复制', '已複製');
+        copyResponse.setAttribute('aria-label', copyResponse.title);
+        copyResponse.classList.add('is-copied');
+        window.clearTimeout(copyResponse._t);
+        copyResponse._t = window.setTimeout(() => {
+          if (!copyResponse.isConnected) return;
+          copyResponse.title = copy.copyResponse;
+          copyResponse.setAttribute('aria-label', copy.copyResponse);
+          copyResponse.innerHTML = '${renderUiIcon("copy")}';
+          copyResponse.classList.remove('is-copied');
+        }, 1400);
+      } catch (error) { showToast(String(error), 'error'); }
+    });
+    const regenerateResponse = document.createElement('button');
+    regenerateResponse.type = 'button';
+    regenerateResponse.className = 'message-action';
+    regenerateResponse.setAttribute('aria-label', copy.regenerate);
+    regenerateResponse.title = copy.regenerate;
+    regenerateResponse.innerHTML = '${renderUiIcon("retry")}';
+    regenerateResponse.addEventListener('click', () => {
+      if (state.busy) return;
+      let cursor = root.previousElementSibling;
+      while (cursor && !cursor.classList.contains('user')) {
+        cursor = cursor.previousElementSibling;
+      }
+      const promptText = cursor && cursor.dataset && cursor.dataset.rawText;
+      if (promptText && typeof submitTurn === 'function') {
+        void submitTurn(promptText, { restoreDraft: elements.prompt.value });
+      }
+    });
+    if (responseText) actions.append(copyResponse);
+    actions.append(regenerateResponse);
+    if (typeof forkUi !== 'undefined') forkUi.appendMessageButton(actions, message);
   }
 
   function renderControlTurn(entry) {
@@ -925,6 +714,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
   }
 
   function createStreamingTurn(prompt, turnId) {
+    replyReveal.finish();
     cancelScheduledStreamFlush();
     if (prompt) {
       elements.messages.append(createMessage({
@@ -943,6 +733,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     }, true);
     elements.messages.append(streaming.root);
     state.streaming = streaming;
+    renderTurnStatus();
     state.streamingTurnId = turnId;
     state.streamingTools.clear();
     state.streamText = '';
@@ -964,7 +755,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     cancelScheduledStreamFlush();
     flushStream();
     if (!state.streaming) return;
-    if (state.streamText) {
+    if (state.streamText && !replyReveal.adopt(state.streaming.textBody, state.streamText, state.streamingTurnId)) {
       renderRichText(state.streaming.textBody, state.streamText, false);
     }
     if (state.streaming.progress) state.streaming.progress.hidden = true;
@@ -991,8 +782,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
   }
 
   function setStreamingModel(model) {
-    if (!state.streaming || !state.streaming.modelBadge || !model) return;
-    state.streaming.modelBadge.textContent = model;
+    setReplyModel(state.streaming?.modelBadge, model);
   }
 
   function flushStream() {
@@ -1010,7 +800,9 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
       state.streaming.root.querySelectorAll('.thinking-block.is-thinking').forEach((node) => {
         node.classList.remove('is-thinking');
       });
-      renderRichText(state.streaming.textBody, state.streamText, true);
+      if (!replyReveal.start(state.streaming.textBody, state.streamText, state.streamingTurnId)) {
+        renderRichText(state.streaming.textBody, state.streamText, true);
+      }
       state.lastStreamRenderAt = performance.now();
     }
     if (state.pendingThinking) {

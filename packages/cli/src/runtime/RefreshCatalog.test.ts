@@ -1,6 +1,10 @@
+import { ProviderProfileStore } from "@cobun-oven/config";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { it } from "../../../../scripts/testing/support.mjs";
-import { DEFAULT_CONFIG } from "@cobun-oven/config";
+import { DEFAULT_CONFIG, HEARTH_BASE_URL } from "@cobun-oven/config";
 import { createProviderFromConfig } from "./ProviderFactory.js";
 import { refreshCatalog } from "./RefreshCatalog.js";
 import { catalogEfforts, taskEfforts } from "./CatalogEfforts.js";
@@ -178,4 +182,117 @@ it("honors mandatory reasoning in flag-based catalogs", () => {
     }),
     ["high"],
   );
+});
+
+it("restores a refreshed profile after restart without copying runtime overrides or racing logout", async () => {
+  const cobunDir = mkdtempSync(join(tmpdir(), "cobun-discovery-"));
+  try {
+    const store = new ProviderProfileStore({ cobunDir });
+    const config = structuredClone(DEFAULT_CONFIG);
+    const saved = store.upsert(
+      {
+        id: "studio",
+        name: "Studio",
+        config: {
+          type: "openai-compatible",
+          baseUrl: "https://fixture.invalid/v1",
+          apiKeyEnv: "FIXTURE",
+          models: ["old"],
+          manualModels: ["custom"],
+          modelCapabilities: { "custom-*": { vision: true } },
+        },
+      },
+      { activate: true },
+    );
+    const runtime = () => {
+      const profile = config.providers.studio = structuredClone(saved.config);
+      Object.defineProperty(profile, "apiKey", { get: () => "fixture" });
+      return profile;
+    };
+    const request = async () =>
+      Response.json({
+        data: [{
+          id: "new",
+          input_modalities: ["text", "image"],
+          context_length: 200000,
+          supported_reasoning_efforts: ["high"],
+        }],
+      });
+    runtime();
+    assert.equal(await refreshCatalog(config, "studio", 2000, request, store), true);
+    const snapshot = new ProviderProfileStore({ cobunDir }).read();
+    const profile = snapshot.profiles[0].config;
+    assert.equal(snapshot.activeProvider, "studio");
+    assert.deepEqual(profile.models, ["new"]);
+    assert.deepEqual(profile.manualModels, ["custom"]);
+    assert.equal(profile.modelCapabilities?.new.vision, true);
+    assert.deepEqual(profile.modelCapabilities?.new.reasoningEfforts, ["high"]);
+    assert.equal(profile.modelCapabilities?.new.maxContextTokens, 200000);
+    assert.equal(profile.modelCapabilities?.["custom-*"].vision, true);
+    assert.equal(Object.hasOwn(profile, "apiKey"), false);
+    runtime();
+    assert.equal(
+      await refreshCatalog(config, "studio", 2000, async () => {
+        store.delete("studio");
+        return request();
+      }, store),
+      false,
+    );
+    assert.equal(store.get("studio"), undefined);
+  } finally {
+    rmSync(cobunDir, { recursive: true, force: true });
+  }
+});
+
+it("preserves only pending Hearth rows, updates known rows and removes delisted IDs", async () => {
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.providers.hearth = {
+    type: "openai-compatible",
+    baseUrl: HEARTH_BASE_URL,
+    apiKey: "fixture",
+    models: ["missing", "changed", "removed"],
+    modelCapabilities: {
+      missing: { kind: "chat", vision: true, reasoningEfforts: ["high"] },
+      changed: { kind: "chat", vision: true },
+      removed: { kind: "chat" },
+    },
+  };
+  const loaded = await refreshCatalog(config, "hearth", 2000, async () => Response.json({
+    media: { image: ["changed", "unpriced"], video: [] },
+    data: [
+      { id: "missing", capabilities_pending: true },
+      {
+        id: "changed",
+        input_modalities: ["text"],
+        supported_reasoning_efforts: ["persistent", "ultra"],
+      },
+    ],
+  }));
+  assert.equal(loaded, true);
+  const rows = config.providers.hearth.modelCapabilities!;
+  assert.deepEqual(config.providers.hearth.hearthMedia, { image: ["changed"], video: [] });
+  assert.equal(rows.missing.vision, true);
+  assert.deepEqual(rows.missing.reasoningEfforts, ["high"]);
+  assert.equal(rows.changed.vision, false);
+  assert.deepEqual(rows.changed.reasoningEfforts, ["ultra", "persistent"]);
+  assert.equal(rows.removed, undefined);
+});
+
+it("retains the last known capabilities when only the Hearth tariff list is available", async () => {
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.providers.hearth = {
+    type: "openai-compatible",
+    baseUrl: "https://fixture.invalid/v1",
+    apiKey: "fixture",
+    models: ["future"],
+    modelCapabilities: { future: { kind: "chat", vision: true, thinking: true } },
+  };
+  const previous = structuredClone(config.providers.hearth);
+  const loaded = await refreshCatalog(config, "hearth", 2000, async () =>
+    Response.json(
+      { data: [{ id: "future" }] },
+      { headers: { "X-Hearth-Catalog": "partial" } },
+    ));
+  assert.equal(loaded, false);
+  assert.deepEqual(config.providers.hearth, previous);
 });

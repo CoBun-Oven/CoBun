@@ -160,13 +160,49 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     await expect(messages).toContainText("done-two");
     await expect(page.locator("#sendButton")).not.toHaveClass(/is-stop/);
     await send(3);
-    await page.locator("#newProjectButton").click();
-    await page.locator("#projectPathInput").fill(join(root, "missing", "Studio"));
-    await page.locator("#projectDialogCreate").click();
-    await expect(page.locator("#projectPathMessage")).not.toBeEmpty();
+    // Stub only the macOS sheet. Keep validation, drafts and project navigation real.
+    await page.route(
+      "**/api/project",
+      route => route.request().postDataJSON().action === "pick" ? route.abort() : route.continue(),
+    );
+    const selectFolder = async (path: string, drop = false) => {
+      await page.evaluate(({ path, drop }) => {
+        Object.defineProperty(window, "webkit", {
+          configurable: true,
+          value: {
+            messageHandlers: {
+              cobunProjectFolder: {
+                postMessage: async (body: { action?: string }) => {
+                  if (drop !== (body.action === "drop")) throw new Error("Unexpected picker");
+                  return path ? { path } : { invalidDrop: true };
+                },
+              },
+            },
+          },
+        });
+      }, { path, drop });
+      if (!drop) return page.locator("#newProjectButton").click();
+      await page.locator("#dropFolderHint").evaluate(target => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([""], "Studio"));
+        for (const type of ["dragenter", "dragover", "drop"])
+          target.dispatchEvent(
+            new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+          );
+      });
+      await expect(page.locator("#dropFolderHint")).not.toHaveClass(/drag-over/);
+    };
+    await selectFolder(join(root, "missing", "Studio"));
+    await expect(page.locator(".toast.is-error")).toContainText(
+      "The project folder does not exist.",
+    );
     await expect(messages).toContainText("live-3");
-    await page.locator("#projectPathInput").fill(join(root, "Studio"));
-    await page.locator("#projectDialogCreate").click();
+    await selectFolder("", true);
+    await expect(page.locator(".toast.is-error").filter({ hasText: "Drop one folder" }))
+      .toBeVisible();
+    await expect(messages).toContainText("live-3");
+    mkdirSync(join(root, "Studio"));
+    await selectFolder(join(root, "Studio"), true);
     await expect(page.locator("#workspacePath")).toHaveText("Studio", { timeout: 12000 });
     await send(4);
     await expect(page.locator("#standaloneSessions [data-background]")).toHaveCount(1);
@@ -199,9 +235,8 @@ test("Chat and Task continue behind one desktop origin and reconnect without a d
     await expect(messages).toContainText("done-five");
     await expect(page.locator("#recentSessions [data-background]")).toHaveCount(0);
     const createProject = async (name: string) => {
-      await page.locator("#newProjectButton").click();
-      await page.locator("#projectPathInput").fill(join(root, name));
-      await page.locator("#projectDialogCreate").click();
+      mkdirSync(join(root, name));
+      await selectFolder(join(root, name));
       await expect(page.locator("#workspacePath")).toHaveText(name, { timeout: 12000 });
     };
     await createProject("Notes");

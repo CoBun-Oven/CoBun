@@ -81,7 +81,11 @@ export function mediaService(
   };
 }
 
-export const jobToken = z.string().regex(/^[a-zA-Z0-9_-]{1,128}\.(?:[a-f0-9]{24}|[a-f0-9]{32})$/);
+/** Expose only the categories for which an environment fallback has a usable credential. */
+export function environmentMediaKinds() {
+  return (["image", "video"] as const).filter(kind => !!mediaService(kind)?.key()?.trim());
+}
+
 const taskId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const runwayTask = z.object({
   id: taskId,

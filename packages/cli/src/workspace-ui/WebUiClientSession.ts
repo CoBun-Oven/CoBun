@@ -1,9 +1,17 @@
+import { createTranscriptExporter, readTranscript } from "./conversation/Transcript.js";
+import { activityPolicy, bindToolHistory, renderToolHistory } from "./activity/History.js";
+import { createSettingsWriter } from "./settings/SettingsWriter.js";
+import { hasMediaRoute, renderMediaPreferences } from "./model-picker/MediaPreferences.js";
+import { bindPromptQueue } from "./prompt-queue/Controller.js";
 import { WEB_UI_CLIENT_NAVIGATION_SCRIPT } from "./WebUiClientNavigation.js";
 import { WEB_UI_CLIENT_CONNECTION_SCRIPT } from "./WebUiClientConnection.js";
 import { WEB_UI_CLIENT_SUBMISSION_SCRIPT } from "./WebUiClientSubmission.js";
 import { createMaintenanceClient } from "./WebUiClientMaintenance.js";
-import { renderRuntimeStatus } from "./WebUiClientRuntimeStatus.js";
-import { renderRuntimeSummaryRows } from "./WebUiClientRuntimeSummary.js";
+import {
+  contextMeterReading,
+  formatPermissionModeLabel,
+  renderRuntimeStatus,
+} from "./WebUiClientRuntimeStatus.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 import { renderReviewResults, verificationSummary } from "./WebUiClientReview.js";
 import { renderArchivedChatsSettings } from "./WebUiProjectArchive.js";
@@ -18,10 +26,14 @@ const WEB_UI_CONTROL_COMMANDS = JSON.stringify(BUILTIN_SLASH_COMMANDS);
 /** Runtime status, settings mutations, turn lifecycle, and server-sent events. */
 export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   .raw`  const controlCommands = ${WEB_UI_CONTROL_COMMANDS};
+  const renderMediaPreferences = ${renderMediaPreferences.toString()};
+  const hasMediaRoute = ${hasMediaRoute.toString()};
+  const activityPolicy = ${activityPolicy.toString()};
+  const renderToolHistory = (${bindToolHistory.toString()})(${renderToolHistory.toString()});
   const renderReviewResults = ${renderReviewResults.toString()};
   const verificationSummary = ${verificationSummary.toString()};
+  const contextMeterReading = ${contextMeterReading.toString()};
   const renderRuntimeStatus = ${renderRuntimeStatus.toString()};
-  const renderRuntimeSummaryRows = ${renderRuntimeSummaryRows.toString()};
   const fillModelSelectOptions = ${renderModelSelectOptions.toString()};
   const fillProviderSelectOptions = ${renderProviderSelectOptions.toString()};
   const renderArchivedChats = ${renderArchivedChatsSettings.toString()};
@@ -32,69 +44,74 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     refresh: async () => { await Promise.all([loadStatus(), loadSlashCommands()]); },
   });
 
-  function formatPermissionMode(value) {
-    return {
-      strict: copy.modeStrict,
-      normal: copy.modeNormal,
-      auto: copy.modeAuto,
-      plan: copy.modePlan,
-    }[value] || value;
-  }
+  const formatPermissionMode = (value, fullAccess = true) =>
+    (${formatPermissionModeLabel.toString()})(value, fullAccess, copy, stageCopy);
 
   function fillRuntime(data) {
-    const contextUsage = renderRuntimeSummaryRows(
-      elements.runtime,
-      data,
-      copy,
-      language,
-      formatPermissionMode,
-      stageCopy,
-      chinese,
-    );
+    const context = data.context || {};
+    const metric = (value) => Number(value || 0).toLocaleString();
+    const contextUsage = context.maxContextTokens
+      ? metric(context.estimatedHistoryTokens) + ' / ' + metric(context.maxContextTokens)
+        + (context.estimatedLimit ? stageCopy(' (estimated limit)', '（估算上限）', '（估算上限）') : '')
+      : '—';
+    const sessionGoal = data.session && typeof data.session.goal === 'string'
+      ? data.session.goal.trim()
+      : '';
+    const hasMeaningfulGoal = Boolean(sessionGoal) && sessionGoal !== 'REPL Interactive Shell Started';
+    const session = data.session || {};
+    const metrics = session.metrics || {};
+    const team = data.agentTeam;
+    const preset = new Map([
+      ['balanced', stageCopy('Balanced','均衡','均衡')],
+      ['fast', stageCopy('Fast','快速','快速')],
+      ['thorough', stageCopy('Thorough','深入','深入')],
+    ]);
+    const group = (container, rows) => {
+      container.replaceChildren();
+      for (const [name, value] of rows) {
+        if (!value) continue;
+        const wrapper = document.createElement('div');
+        wrapper.className = 'runtime-item';
+        const dt = document.createElement('dt');
+        const dd = document.createElement('dd');
+        dt.textContent = name;
+        dd.textContent = value;
+        wrapper.append(dt, dd);
+        container.append(wrapper);
+      }
+      container.hidden = !container.childElementCount;
+    };
+    group(elements.runtime, [
+      [copy.models, data.activeModel && (data.modelRouting === 'auto' ? stageCopy('Auto','自动','自動') + ' · ' : '') + data.activeModel],
+      [copy.mode, formatPermissionMode(data.permissions?.mode, !!data.permissions?.fullAccess)],
+      [copy.goal, hasMeaningfulGoal && sessionGoal],
+      [stageCopy('Agent team','智能体团队','智慧體團隊'), team && (preset.get(team.preset) || team.preset)
+        + ' · ' + stageCopy('Review concurrency ','审查并发 ','審查並行數 ') + (team.maxReviewConcurrency || 1)],
+    ]);
+    group(byId('runtimeUsage'), [
+      [copy.contextWindow, context.maxContextTokens && contextUsage],
+      [stageCopy('Auto-compact at', '自动压缩阈值', '自動壓縮門檻'), context.autoCompact === false
+        ? stageCopy('Off', '关闭', '關閉') : context.compactAtTokens && metric(context.compactAtTokens) + ' tokens'],
+      [copy.tokens, (session.inputTokens || session.outputTokens) && metric(session.inputTokens) + ' / ' + metric(session.outputTokens)],
+      [copy.cache, session.cacheReadTokens && metric(session.cacheReadTokens)],
+      [copy.messages, session.historyMessages && metric(session.historyMessages)],
+      [copy.cost, session.costKnown !== false && session.cost && formatUsageCost(session.cost)],
+    ]);
+    group(byId('runtimeProgress'), [
+      [stageCopy('Task plan','任务计划','任務計畫'), data.plan?.count && metric(data.plan.completed) + ' / ' + metric(data.plan.count)],
+      [stageCopy('Successful calls','工具调用成功','工具呼叫成功'), metrics.toolRuns && metric(metrics.toolRuns - metrics.toolFailures) + ' / ' + metric(metrics.toolRuns)],
+      [stageCopy('Files changed','文件改动','檔案變更'), metrics.filesChanged && metric(metrics.filesChanged)],
+      [stageCopy('Compactions','上下文压缩次数','上下文壓縮次數'), metrics.compactions && metric(metrics.compactions)],
+      [stageCopy('Routes (fast / quality)','路由（快速 / 质量）','路由（快速 / 品質）'), (metrics.fastRoutes || metrics.qualityRoutes) && metric(metrics.fastRoutes) + ' / ' + metric(metrics.qualityRoutes)],
+    ]);
     renderRuntimeStatus(data, contextUsage, formatPermissionMode, stageCopy, maintainRuntime);
     renderWorkspaceState(data);
     renderTaskOverview(data);
     renderAgentRuns(data.agentRuns);
     renderChangeReview(data.review || {});
-    renderToolHistory(data.review || {});
+    const calls = data.review?.toolCalls;
+    renderToolHistory(elements.toolHistory, elements.toolHistoryCount, Array.isArray(calls) ? calls : [], copy, stageCopy, displayToolName, activityPolicy);
     if (typeof desk !== "undefined") desk.sync(data);
-  }
-
-  function renderToolHistory(review) {
-    const tools = Array.isArray(review.toolCalls) ? review.toolCalls : [];
-    elements.toolHistoryCount.textContent = String(tools.length);
-    elements.toolHistory.replaceChildren();
-    if (tools.length) elements.toolHistory.setAttribute('role', 'list');
-    else elements.toolHistory.removeAttribute('role');
-    if (!tools.length) {
-      const empty = document.createElement('p');
-      empty.className = 'review-empty';
-      empty.textContent = copy.noToolCalls;
-      elements.toolHistory.append(empty);
-      return;
-    }
-    for (const tool of tools) {
-      const row = document.createElement('div');
-      row.className = 'tool-history-row is-' + tool.status;
-      const stateMark = document.createElement('span');
-      stateMark.className = 'tool-history-mark';
-      stateMark.textContent = tool.status === 'success' ? '✓' : tool.status === 'denied' ? '−' : tool.status === 'pending' ? '●' : '×';
-      const title = document.createElement('strong');
-      title.textContent = displayToolName(tool.name);
-      const meta = document.createElement('small');
-      const timing = Number.isFinite(tool.durationMs) ? (tool.durationMs < 1000 ? tool.durationMs + ' ms' : (tool.durationMs / 1000).toFixed(1) + ' s') : '';
-      const result = tool.status === 'success' ? copy.done : tool.status === 'pending' ? copy.running
-        : tool.status === 'denied' ? stageCopy('Denied', '已拒绝', '已拒絕') : copy.error;
-      stateMark.setAttribute('aria-hidden', 'true');
-      meta.textContent = tool.status === 'success' ? timing : result;
-      const time = document.createElement('time');
-      time.textContent = relativeSessionTime(tool.startedAt);
-      row.title = [tool.name, result, timing, tool.risk, tool.decision].filter(Boolean).join(' · ');
-      row.setAttribute('role', 'listitem');
-      row.setAttribute('aria-label', [title.textContent, result, timing, time.textContent].filter(Boolean).join(', '));
-      row.append(stateMark, title, meta, time);
-      elements.toolHistory.append(row);
-    }
   }
 
   function renderWorkspaceState(data) {
@@ -134,7 +151,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const planItems = Array.isArray(plan.items) ? plan.items : [];
     const memoryItems = Array.isArray(memory.entries) ? memory.entries : [];
     elements.planCount.textContent = String(planItems.length);
-    elements.memoryCount.textContent = String(memoryItems.length) + (memory.enabled === false ? (language !== 'en' ? chinese(' · 已暂停', ' · 已暫停') : ' · paused') : '');
+    elements.memoryCount.textContent = [memoryItems.length || '', memory.enabled === false ? stageCopy('Paused','已暂停','已暫停') : ''].filter(Boolean).join(' · ');
+    byId('memorySection').hidden = !memoryItems.length && memory.enabled !== false;
     render(elements.planReview, planItems, language !== 'en' ? chinese('当前对话暂无计划步骤。', '目前對話尚無計畫步驟。') : 'No plan steps for this chat.', 'plan');
     render(elements.memoryReview, memoryItems, language !== 'en' ? chinese('暂无显式项目记忆。', '尚無明確的專案記憶。') : 'No explicit project memory.', 'memory');
   }
@@ -173,9 +191,9 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const changes = query
       ? allChanges.filter((change) => String(change.path || '').toLowerCase().includes(query))
       : allChanges;
-    elements.changeCount.textContent = query
-      ? String(changes.length) + '/' + String(allChanges.length)
-      : String(allChanges.length);
+    const showMatches = !!query && allChanges.length > 0;
+    elements.changeCount.hidden = !showMatches;
+    elements.changeCount.textContent = showMatches ? changes.length + ' / ' + allChanges.length : '';
     if (elements.changeFilter) elements.changeFilter.hidden = allChanges.length < 2 && !query;
     const openPaths = new Set(Array.from(elements.changesList.querySelectorAll('details[open]'), card => card.dataset.path));
     const toggleAllBtn = document.getElementById('toggleAllChanges');
@@ -191,6 +209,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       empty.textContent = query && allChanges.length
         ? (language === 'en' ? 'No matching changed files.' : chinese('没有匹配的变更文件。', '沒有相符的變更檔案。'))
         : copy.noChanges;
+      if (!allChanges.length) empty.prepend(byId('changeTray').content.cloneNode(true));
       elements.changesList.append(empty);
     } else {
       for (const change of changes) {
@@ -226,7 +245,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           meta.append(stat);
         }
         meta.append(document.createTextNode(relativeSessionTime(change.createdAt)));
-        const open = desk.browserButton(change.path);
         const info = document.createElement('div');
         info.className = 'change-file';
         info.title = change.path;
@@ -239,10 +257,8 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         }
         info.append(meta);
         summary.append(info);
-        if (open) {
-          open.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); });
-          summary.append(open);
-        }
+        const open = desk.changePreviewButton(change.path);
+        if (open) summary.append(open);
         const actions = document.createElement('div');
         actions.className = 'change-actions';
         const restore = document.createElement('button');
@@ -400,18 +416,14 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
 
   // Only a composer affordance. The host checks the complete request and requires approval.
   function needsConnectionFor(text) {
-    if (!needsChatModel()) return false;
+    if (!needsChatModel() || localComposerAction(text, document.body.dataset.mode)) return false;
     if (state.attachments.length || state.pastedSnippets.length) return true;
-    const prompt = text.trim();
-    const ready=kind=> {
-      const choice=state.status?.sessionModels?.[kind];
-      return choice?state.mediaModelOptions?.[kind]?.some(item=>item.provider===choice.provider&&item.model===choice.model):state.mediaReady?.includes(kind);
-    };
-    if (/^(?:继续查询|繼續查詢|查一下进度|生成好了吗|生成好了嗎|check progress|is it ready)[?？。!！]?$/i.test(prompt))
-      return !ready('image') && !ready('video');
-    if (/[?？\n]|[吗嗎么麼呢][。！! ]*$/.test(prompt)) return true;
-    if (!/^(?:[请請]\s*)?你?\s*(?:麻[烦煩]\s*)?(?:[帮幫给給替为為]我\s*)?(?:直接\s*)?(?:生成|[画畫]|[绘繪]制|[创創][作建]|做|制作|製作|出|生[图圖]|文生)|^(?:please\s+)?(?:generate|create|make|draw|paint|render)\s/i.test(prompt)) return true;
-    return !ready(/[视視][频頻]|影片|短片|\b(?:video|clip)\b/i.test(prompt) ? 'video' : 'image');
+    if (['strict', 'plan'].includes(state.status?.permissions?.mode)) return true;
+    const intent = mediaIntent(text);
+    if (!intent) return true;
+    return intent.kind === 'progress'
+      ? !hasMediaRoute('image', state) && !hasMediaRoute('video', state)
+      : !hasMediaRoute(intent.kind, state);
   }
 
   function openModelSettings(returnFocus) {
@@ -446,18 +458,19 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     if (action.action === 'new' && state.status?.session?.draft && !state.busy) {
       closeSidebar();
       elements.prompt.focus();
-      return;
+      return true;
     }
     if ((action.action === 'new' || action.action === 'resume') && canNavigateWorkspace() &&
       (state.busy || (action.sessionId && state.status?.backgroundSessions?.includes(action.sessionId)))) {
       const intent = action.action === 'new' ? { newSession: true } : { sessionId: action.sessionId };
       return launchProject(state.status.workspace, elements.newTaskButton, false, false, intent);
     }
-    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return;
+    if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending) return false;
     const target = Array.from(elements.recentSessions.querySelectorAll('[data-session-id]'))
       .find(button => button.dataset.sessionId === action.sessionId && button.classList.contains('recent-session'));
     if (action.action === 'resume' && target) target.setAttribute('aria-busy', 'true');
     const navigates = action.action === 'new' || action.action === 'resume' || action.action === 'fork';
+    let ok = false;
     sessionSync.begin();
     try {
       await flushComposerDraft();
@@ -472,6 +485,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
         discardAttachmentDraft(deleted);
       }
       const snapshot = await sessionSync.refresh();
+      ok = true;
       if (navigates) {
         if (!snapshot) connectEvents();
         closeSidebar();
@@ -484,6 +498,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       target?.removeAttribute('aria-busy');
       await sessionSync.finish();
     }
+    return ok;
   }
 
   async function loadStatus() {
@@ -514,13 +529,16 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       closeContextPicker({ skipRestore: true });
     }
     if (sessionOrWorkspaceChanged) {
+      closeCommandPalette();
+      elements.toolHistory.replaceChildren();
+      replyReveal.finish();
       cancelScheduledStreamFlush();
       state.pendingDelta = state.pendingThinking = state.streamText = '';
       state.currentThinkingRow = null;
       state.toolRows.clear();
       requestedTurn = state.activeTurnId = state.controlTurnId = null;
       state.controlPrompt = '';
-      state.stopping = state.externalTurn = state.observingRemoteTurn = false;
+      state.submitting = state.stopping = state.externalTurn = state.observingRemoteTurn = false;
       renderPendingApproval(null);
       setBusy(false, '');
       clearActivity();
@@ -532,7 +550,12 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     if (data.movedDraft && sessionId) drafts.write(drafts.key(data.workspace, sessionId), data.movedDraft);
     activateComposerDraft(data.workspace || '', sessionId, data.session?.draft, data.composerDraft);
     sidebarOrder.restore(data.sidebarOrder || []);
+    const scopeChanged = state.status && state.status.workspaceScope !== data.workspaceScope;
     state.status = data;
+    if (scopeChanged) {
+      syncPermissionScope();
+      closeSessionDeleteDialog(false);
+    }
     if (state.pendingTaskDraft && data.workspaceMode === 'task' && data.session?.draft &&
         projectPathKey(data.workspace) === projectPathKey(state.pendingTaskDraft.path)) {
       elements.prompt.value = [elements.prompt.value, state.pendingTaskDraft.text].filter(Boolean).join('\n\n');
@@ -626,8 +649,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     const permissions = data.permissions || {};
     const mode = permissions.mode || 'normal';
     const auto = elements.permissionSelect.querySelector('option[value="auto"]');
-    auto.dataset.displayLabel = mode === 'auto' && !permissions.fullAccess
-      ? stageCopy('Auto (limited)', '自动（受限）', '自動（受限）') : auto.textContent;
+    auto.dataset.displayLabel = formatPermissionMode('auto', mode !== 'auto' || !!permissions.fullAccess);
     elements.permissionSelect.value = mode;
     syncSelectControl(elements.permissionSelect);
     elements.permissionSegments.querySelectorAll('[data-mode]').forEach((button) => {
@@ -673,7 +695,8 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     if (!state.skills && document.body.dataset.mode === 'task') await loadSkills();
     elements.cache.textContent = data.cacheDiagnostics || '—';
     const hitTokens = data.session && data.session.cacheReadTokens || 0;
-    elements.cacheSummary.textContent = hitTokens ? String(hitTokens) + ' tokens' : '—';
+    elements.cacheSummary.textContent = hitTokens ? hitTokens.toLocaleString() + ' tokens' : '';
+    elements.cache.closest('details').hidden = !data.cacheDiagnostics;
 
     if (requestedTurn === state.activeTurnId && data.turn && data.turn.active) {
       state.observingRemoteTurn = data.turn.observed === true;
@@ -746,45 +769,10 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       select.value = data.agentProfile || '';
       syncSelectControl(select);
       state.settingsProviders = data.providerProfiles || [];
-      state.mediaModelOptions=data.mediaModelOptions || {};
-      state.mediaReady = [];
-      for (const kind of ['image', 'video']) {
-        const picker = byId(kind + 'Model');
-        const current = data[kind + 'Model'];
-        const choices = data.mediaModelOptions?.[kind] || [];
-        const label = stageCopy('Use environment settings', '使用环境配置', '使用環境設定');
-        picker.replaceChildren(new Option(label, ''));
-        const groups = new Map();
-        for (const {provider, model, region} of choices) {
-          const profile = state.settingsProviders.find(entry => entry.id === provider);
-          if (!groups.has(provider)) {
-            const group = document.createElement('optgroup');
-            group.label = [profile?.name || provider, region].filter(Boolean).join(' · ');
-            groups.set(provider, group);
-            picker.append(group);
-          }
-          const option = new Option(model, JSON.stringify([provider,model]));
-          option.dataset.providerId = provider;
-          option.dataset.modelId = model;
-          groups.get(provider).append(option);
-          if (current?.provider === provider && current.model === model) option.selected = true;
-        }
-        if (current && !picker.value) {
-          const missing = new Option(stageCopy('Unavailable', '已不可用', '已不可用'), 'unavailable');
-          missing.disabled = true;
-          picker.add(missing);
-          missing.selected = true;
-        }
-        if (picker.selectedOptions[0]?.dataset.providerId) state.mediaReady.push(kind);
-        picker.disabled = state.busy || (!choices.length && !current);
-        syncSelectControl(picker);
-        picker.title = picker.selectedOptions[0]?.textContent || '';
-        picker.closest('.settings-row').querySelector('.settings-row-desc').textContent = current
-          ? groups.get(current.provider)?.label || stageCopy('Check your API connection', '请检查 API 连接', '請檢查 API 連線')
-          : picker.disabled
-          ? stageCopy('Connect a compatible API above','在上方添加支持生成的 API','在上方新增支援生成的 API')
-          : stageCopy('Used when the chat model lacks this output', '对话模型不支持时使用', '對話模型不支援時使用');
-      }
+      state.mediaModelOptions = data.mediaModelOptions || {};
+      state.mediaReady = renderMediaPreferences(data, {
+        busy: state.busy, copy: stageCopy, sync: syncSelectControl,
+      });
       providerAuth.render(state.settingsProviders);
       state.settingsCatalogLoaded = true;
       if (state.status) { modelPicker.sync(state.status); updateSendButtonState(); }
@@ -881,10 +869,13 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
         : state.activityFilter === 'running' ? kind !== 'running' : false;
       if (!row.hidden) visibleCount += 1;
     });
+    if (!visibleCount) elements.activityEmpty.textContent = state.activityRows
+      ? stageCopy('No matching activity.', '没有符合筛选条件的活动。', '沒有符合篩選條件的活動。') : copy.noActivity;
     elements.activityEmpty.hidden = visibleCount > 0;
   }
 
   function clearActivity() {
+    elements.activityEmpty.textContent = copy.noActivity;
     elements.events.querySelectorAll('.activity-row').forEach((row) => row.remove());
     elements.activityEmpty.hidden = false;
     state.activityRows = 0;
@@ -893,40 +884,10 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     syncActivityControls();
   }
 
-  async function applySettings(patch, quiet) {
-    const previousRequest = state.settingsPromise;
-    const touchesSkills = Object.keys(patch).some((key) => key.startsWith('skills'));
-    if (touchesSkills) changeSkillSettingsPending(1);
-    const request = (async () => {
-      if (previousRequest) await previousRequest.catch(() => {});
-      let settingsSaved = false;
-      try {
-        await api('saveSettings', {
-          json: patch,
-        });
-        settingsSaved = true;
-        await loadStatus();
-        if (!patch.sessionId && ('imageModel' in patch || 'videoModel' in patch || 'agentProfile' in patch)) {
-          await loadSettingsCatalog(true);
-        }
-        if (touchesSkills) await loadSkills(true);
-      } catch (error) {
-        error.settingsSaved = settingsSaved;
-        const recovery = [loadStatus().catch(() => {})];
-        if (touchesSkills) recovery.push(loadSkills(true).catch(() => {}));
-        await Promise.all(recovery);
-        showToast(error.message || String(error), 'error');
-        throw error;
-      }
-    })();
-    state.settingsPromise = request;
-    try {
-      await request;
-    } finally {
-      if (state.settingsPromise === request) state.settingsPromise = null;
-      if (touchesSkills) changeSkillSettingsPending(-1);
-    }
-  }
+  const applySettings = (${createSettingsWriter.toString()})({
+    state, api, loadStatus, loadSkills, loadSettingsCatalog, changeSkillSettingsPending, showToast,
+    scopeChanged: stageCopy('Conversation changed. Setting not saved.', '对话已切换，未保存这项设置。', '對話已切換，未儲存這項設定。'),
+  });
 
   function isControlCommand(value) {
     if (value.startsWith('!')) return true;
@@ -934,97 +895,20 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     return controlCommands.includes(name);
   }
 
-  function renderPromptQueue() {
-    const activeEditor = document.activeElement && document.activeElement.closest
-      ? document.activeElement.closest('[data-queue-editor]')
-      : null;
-    const restoreEditorFocus = Boolean(
-      activeEditor && activeEditor.dataset.queueEditor === state.queueEditingId,
-    );
-    const selectionStart = restoreEditorFocus ? activeEditor.selectionStart : null;
-    const selectionEnd = restoreEditorFocus ? activeEditor.selectionEnd : null;
-    elements.promptQueueList.replaceChildren();
-    elements.promptQueue.hidden = state.promptQueue.length === 0;
-    byId('queueCount').textContent = String(state.promptQueue.length);
-    if (!state.promptQueue.length) elements.promptQueue.open = false;
-    if (!state.promptQueue.some((item) => item.id === state.queueEditingId)) {
-      state.queueEditingId = null;
-      state.queueEditDraft = '';
-    }
-    for (let index = 0; index < state.promptQueue.length; index += 1) {
-      const row = document.createElement('div');
-      row.className = 'prompt-queue-row';
-      row.dataset.queueId = state.promptQueue[index].id;
-      const number = document.createElement('span');
-      number.className = 'prompt-queue-number';
-      number.textContent = String(index + 1);
-      const item = state.promptQueue[index];
-      if (state.queueEditingId === item.id) {
-        row.classList.add('is-editing');
-        const editor = document.createElement('textarea');
-        editor.className = 'prompt-queue-editor';
-        editor.dataset.queueEditor = item.id;
-        editor.value = state.queueEditDraft;
-        editor.maxLength = 100000;
-        editor.rows = 2;
-        editor.setAttribute('aria-label', copy.editQueued);
-        const editActions = document.createElement('div');
-        editActions.className = 'prompt-queue-edit-actions';
-        const save = document.createElement('button');
-        save.type = 'button';
-        save.dataset.queueAction = 'save';
-        save.dataset.queueId = item.id;
-        save.textContent = copy.saveQueued;
-        const cancel = document.createElement('button');
-        cancel.type = 'button';
-        cancel.dataset.queueAction = 'cancel-edit';
-        cancel.dataset.queueId = item.id;
-        cancel.textContent = copy.cancelQueueEdit;
-        editActions.append(save, cancel);
-        row.append(number, editor, editActions);
-        elements.promptQueueList.append(row);
-        continue;
-      }
-      const text = document.createElement('span');
-      text.className = 'prompt-queue-text';
-      text.textContent = item.text + (item.attachmentCount ? ' · 📎 ' + item.attachmentCount : '') + (item.mode === 'steer' ? ' · ↯' : '');
-      const actions = document.createElement('div');
-      actions.className = 'prompt-queue-actions';
-      actions.setAttribute('aria-label', copy.queueActions);
-      const addAction = (action, label, glyph, disabled) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.dataset.queueAction = action;
-        button.dataset.queueId = item.id;
-        button.textContent = glyph;
-        button.setAttribute('aria-label', label);
-        button.disabled = Boolean(disabled);
-        actions.append(button);
-      };
-      addAction('edit', copy.editQueued, '✎', false);
-      addAction('move-up', copy.moveQueuedEarlier, '↑', index === 0);
-      addAction('move-down', copy.moveQueuedLater, '↓', index === state.promptQueue.length - 1);
-      addAction('steer', copy.steerQueued, '↯', item.mode === 'steer' || !state.busy);
-      addAction('remove', copy.removeQueued, '×', false);
-      row.append(number, text, actions);
-      elements.promptQueueList.append(row);
-    }
-    if (restoreEditorFocus && state.queueEditingId) {
-      const editor = elements.promptQueueList.querySelector(
-        '[data-queue-editor="' + CSS.escape(state.queueEditingId) + '"]',
-      );
-      if (editor) {
-        editor.focus();
-        if (selectionStart !== null && selectionEnd !== null) {
-          editor.setSelectionRange(selectionStart, selectionEnd);
-        }
-      }
-    }
-  }
-
-  function changeInputQueue(action) {
-    return api('inputQueue', { json: { ...action, sessionId: state.status?.session?.activeId || undefined } });
-  }
+  const { renderPromptQueue, changeInputQueue, syncQueueAvailability } = (${bindPromptQueue.toString()})({
+    state, copy, elements, api, onShortcutKeydown, loadStatus,
+    failure: message => showToast(formatActionableError(message), 'error'),
+    icons: ${
+      JSON.stringify({
+        edit: renderUiIcon("edit"),
+        "move-up": renderUiIcon("up"),
+        "move-down": renderUiIcon("down"),
+        remove: renderUiIcon("close"),
+        steer: renderUiIcon("steer"),
+        attachment: renderUiIcon("attachment"),
+      })
+    },
+  });
 
   function confirmQueuedDraft(scope, attachments, attachmentIds, composer) {
     consumeAttachments(attachmentIds, attachments);
@@ -1125,83 +1009,6 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     }
   }
 
-  async function removeQueuedPrompt(inputId) {
-    if (!inputId) return;
-    try {
-      await changeInputQueue({ action: 'remove', inputId });
-      await loadStatus();
-    } catch (error) {
-      showToast(error.message || String(error), 'error');
-    }
-  }
-
-  let queueEditorRequest = 0;
-  async function openQueueEditor(inputId) {
-    const serial = ++queueEditorRequest;
-    const sessionId = state.status?.session?.activeId;
-    const item = state.promptQueue.find(entry => entry.id === inputId);
-    if (!item) return;
-    try {
-      const detail = state.status?.queueEditor
-        ? await changeInputQueue({ action: 'read', inputId })
-        : { prompt: item.text, inputId, sessionId };
-      if (serial !== queueEditorRequest || sessionId !== state.status?.session?.activeId ||
-        !state.promptQueue.some(entry => entry.id === inputId)) return;
-      if (detail.inputId !== inputId || detail.sessionId !== sessionId || typeof detail.prompt !== 'string' ||
-        (state.status?.queueEditor && !/^[a-f0-9]{64}$/.test(detail.revision))) {
-        throw new Error('CoBun returned an invalid queued message.');
-      }
-      state.queueEditingId = inputId;
-      state.queueEditSession = sessionId;
-      state.queueEditRevision = detail.revision;
-      state.queueEditDraft = detail.prompt;
-      renderPromptQueue();
-      const editor = elements.promptQueueList.querySelector('[data-queue-editor]');
-      if (editor) {
-        editor.focus();
-        editor.setSelectionRange(editor.value.length, editor.value.length);
-      }
-    } catch (error) {
-      if (serial === queueEditorRequest && sessionId === state.status?.session?.activeId)
-        showToast(formatActionableError(error.message || String(error)), 'error');
-    }
-  }
-
-  async function updateQueuedPrompt(inputId, patch) {
-    if (!inputId) return false;
-    try {
-      await changeInputQueue({ action: 'update', inputId, ...patch });
-      state.queueEditingId = null;
-      state.queueEditDraft = '';
-      await loadStatus();
-      return true;
-    } catch (error) {
-      showToast(error.message || String(error), 'error');
-      return false;
-    }
-  }
-
-  async function moveQueuedPrompt(inputId, direction) {
-    if (!inputId) return false;
-    try {
-      await changeInputQueue({ action: 'move', inputId, direction });
-      await loadStatus();
-      return true;
-    } catch (error) {
-      showToast(error.message || String(error), 'error');
-      return false;
-    }
-  }
-
-  async function clearPromptQueue() {
-    try {
-      await changeInputQueue({ action: 'clear' });
-      await loadStatus();
-    } catch (error) {
-      showToast(error.message || String(error), 'error');
-    }
-  }
-
   function formatActionableError(raw) {
     const text = String(raw || '').trim() || copy.failed;
     if (/is already open in another Task instance/i.test(text)) {
@@ -1218,28 +1025,9 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     return text;
   }
 
-  function exportConversationMarkdown() {
-    const active = state.status && state.status.session || {};
-    const title = active.title || copy.untitledTask || 'CoBun Session';
-    const rows = ['# ' + title, '', '- Session: ' + (active.activeId || 'local'), '- Exported: ' + new Date().toISOString(), ''];
-    for (const msgEl of elements.messages.querySelectorAll('.message')) {
-      if (msgEl.classList.contains('is-control')) continue;
-      const role = msgEl.classList.contains('user') ? 'User' : 'CoBun';
-      const text = (msgEl.querySelector('.message-content')?.textContent || '').trim();
-      if (!text) continue;
-      rows.push('## ' + role, '', text, '');
-    }
-    const blob = new Blob([rows.join('\n').trimEnd() + '\n'], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = (title.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'cobun-session') + '.md';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(language !== 'en' ? chinese('已导出 Markdown 对话记录', '已匯出 Markdown 對話記錄') : 'Exported Markdown transcript', 'success');
-  }
+  const exportConversationMarkdown = (${createTranscriptExporter.toString()})({
+    api, state, fallback: copy.untitledTask || "CoBun Session", notify: showToast, t: stageCopy,
+  }, ${readTranscript.toString()});
 
 ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
 
@@ -1292,13 +1080,7 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
       completeStreamingTurnVisual();
       addActivity((language === 'en' ? 'Queued follow-up' : chinese('排队后续', '佇列後續')) + ' · ' + (payload.status === 'completed' ? copy.done : copy.error), payload.status === 'completed' ? 'success' : 'error', 'queued-turn');
     } else if (event.type === 'model_delta' && state.streaming) {
-      if (payload.reset === true) {
-        state.pendingDelta = state.streamText = '';
-        delete state.streaming.savedText;
-        state.streaming.textBody.replaceChildren();
-        state.streaming.textBody.hidden = true;
-      }
-      state.pendingDelta += payload.text || '';
+      replyReveal.receive(payload.text || '', payload.reset === true);
       scheduleStreamFlush();
     } else if (event.type === 'thinking_delta' && state.streaming) {
       state.pendingThinking += payload.text || '';
@@ -1308,18 +1090,21 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
     } else if (event.type === 'model_routing') {
       const lane = payload.lane || 'balanced';
       addActivity((payload.model || copy.models) + ' · ' + lane + ' · ' + (payload.reason || ''), '', 'routing');
+    } else if (event.type === 'model_output_started' && state.streaming) {
+      replyReveal.announce();
+      setStreamingProgress(language === 'en' ? 'Writing answer…' : chinese('正在生成回答…', '正在產生回答…'), 'running');
     } else if (event.type === 'model_request') {
+      replyReveal.finish();
       setStreamingModel(payload.model || '');
       addActivity((payload.model || copy.models) + ' · ' + copy.running, '', 'model');
-      setStreamingProgress(document.body.dataset.mode === 'chat'
-        ? progressThinkingLabel() : (payload.model || copy.models) + ' · ' + copy.running, 'running');
+      setStreamingProgress(progressThinkingLabel(), 'running');
       setBusy(true, copy.thinking);
     } else if (event.type === 'model_response') {
       addActivity((payload.model || copy.models) + ' · ' + copy.done, 'success', 'model');
       setStreamingProgress((payload.model || copy.models) + ' · ' + copy.done, 'success');
     } else if (event.type === 'tool_proposal') {
       const key = 'tool-' + (payload.toolCallId || payload.toolName || Date.now());
-      addActivity((payload.toolName || copy.tool) + ' · ' + copy.running, '', key);
+      addActivity(displayToolName(payload.toolName) + ' · ' + copy.running, '', key);
       upsertStreamingTool(payload, 'running');
     } else if (event.type === 'file_diff') {
       appendStreamingDiff(payload);
@@ -1338,7 +1123,7 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
       if (state.ready) void loadStatus().catch(error => showToast(error.message, 'error'));
     } else if (event.type === 'tool_result') {
       const key = 'tool-' + (payload.toolCallId || payload.toolName || '');
-      addActivity((payload.toolName || copy.tool) + ' · ' + (payload.error ? copy.error : copy.done), payload.error ? 'error' : 'success', key);
+      addActivity(displayToolName(payload.toolName) + ' · ' + (payload.error ? copy.error : copy.done), payload.error ? 'error' : 'success', key);
       upsertStreamingTool(payload, payload.error ? 'error' : 'success');
     } else if (event.type === 'background_task_started') {
       void reconcileStatus();
@@ -1398,6 +1183,7 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
     const status = event.status || (event.ok === false ? 'failed' : 'completed');
     const failed = status === 'failed' || status === 'interrupted';
     const aborted = status === 'aborted';
+    if (failed || aborted) replyReveal.finish();
     const activeModel = state.status && state.status.activeModel || copy.models;
     const resultKind = aborted ? 'warning' : failed ? 'error' : 'success';
     const resultLabel = aborted ? copy.stopped : failed ? copy.error : copy.done;
@@ -1473,7 +1259,7 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
       const sameTurn = saved?.role === 'assistant' && (saved.turnId === turn.id ||
         (!saved.turnId && turn.tools?.some(tool => tool.toolCallId && cards.has(tool.toolCallId))));
       if (sameTurn) {
-        state.streaming.savedMessageId = saved.id;
+        resumeSavedReply(state.streaming, previous, saved.id);
         const blocks = saved.blocks || [];
         for (const [type, key] of [['text', 'savedText'], ['thinking', 'savedThinking']]) {
           state.streaming[key] = blocks.filter(block => block.type === type).map(block => block.text).join('');
@@ -1485,7 +1271,7 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
       flushStream();
       for (const tool of turn.tools || []) {
         const card = state.streamingTools.get(tool.toolCallId);
-        if (tool.status === 'running' && card?.matches('.is-success,.is-error')) continue;
+        if (tool.status === 'running' && card?.matches('.is-success,.is-error,.is-uncertain')) continue;
         upsertStreamingTool(tool, tool.status);
       }
     },

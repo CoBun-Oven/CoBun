@@ -57,6 +57,16 @@ struct DesktopTitlebarDragTests {
         bar.mouseUp(with: event(.leftMouseUp, 2))
         let disabled = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") == "None"
         precondition(window.doubleClicks == (disabled ? 0 : 1) && !window.isVisible)
+        var toggles = 0
+        bar.onWorkbenchDoubleClick = { toggles += 1 }
+        bar.update(blocked: false, rects: [], panel: 300..<640)
+        bar.mouseDown(with: event(.leftMouseDown, 2, 120))
+        bar.mouseUp(with: event(.leftMouseUp, 2, 120))
+        precondition(toggles == 1 && window.doubleClicks == (disabled ? 0 : 1))
+        bar.mouseDown(with: event(.leftMouseDown, 2, 120))
+        bar.mouseDragged(with: event(.leftMouseDragged, 2, 130))
+        bar.mouseUp(with: event(.leftMouseUp, 2, 130))
+        precondition(toggles == 1 && window.drags.count == 3)
         print("Title bar hit tests, zoom, first press, repeated drag and double click passed")
     }
 }

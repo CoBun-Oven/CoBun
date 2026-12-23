@@ -68,14 +68,13 @@ export const WEB_UI_PROVIDER_MODEL_STYLES = String.raw`
 .model-discovery > svg {
   position: absolute; right: 0; top: 0; height: 100%; z-index: -1;
   color: var(--accent); opacity: .24; pointer-events: none;
-  -webkit-mask-image: linear-gradient(100deg, transparent, black 84%);
   mask-image: linear-gradient(100deg, transparent, black 84%);
 }
 .model-discovery:not(:has(:checked)) { background: var(--surface-subtle); }
 .model-discovery:not(:has(:checked)) > svg, #providerCatalog:disabled small svg { display:none; }
 #providerCatalog { flex: 1; flex-direction: column; justify-content: center; gap: 4px; height: 100%; }
 #providerAuthAdvanced #providerCatalog { align-items: flex-start; opacity: 1; }
-#providerCatalog strong { font-size: 14px; font-weight: 560; color: var(--ink-strong); }
+#providerCatalog strong { font-size: 14px; font-weight: 500; color: var(--ink-strong); }
 #providerCatalog small { display:flex; align-items:center; gap: 3px; color:var(--accent); font-size:12px; }
 #providerCatalog:disabled small { color:var(--muted); }
 #providerCatalog:hover:enabled small { color:var(--accent-strong); }
@@ -131,7 +130,6 @@ export const WEB_UI_PROVIDER_MODEL_STYLES = String.raw`
 .model-motif[data-pattern="0"] span { inset:0 5px; transform:rotate(calc(60deg * var(--n) + 20deg)); }
 .model-motif[data-pattern="2"] {
   color:color-mix(in srgb,#ba834e 86%,var(--ink));
-  -webkit-mask-image:radial-gradient(circle,transparent 24%,black 27%,black 33%,transparent 36%,transparent 45%,black 48%);
   mask-image:radial-gradient(circle,transparent 24%,black 27%,black 33%,transparent 36%,transparent 45%,black 48%);
   background:radial-gradient(circle,currentColor 39%,transparent 41%);
 }

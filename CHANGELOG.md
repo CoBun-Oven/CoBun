@@ -2,15 +2,16 @@
 
 <a name="release-3-5-8"></a>
 
-## 3.5.8 - 2026-12-23
+## 3.5.8 - 2026-12-24
 
 [![CoBun 3.5.8 · Release Notes](docs/assets/release-3.5.8.svg)](README.md)
 
-A comprehensive polish pass across the runtime engine, WebUI studio craft, and native macOS, Windows, and Linux desktop apps.
+A comprehensive polish pass across the desktop UI, interaction craft, cross-platform native shells, and runtime engine.
 
-- **Unified macOS, Windows & Linux desktop parity**: Aligned all three native desktop hosts to the exact Warm Porcelain canvas (`#fcfaf7` light / `#191715` dark), synchronized startup and live Settings light/dark appearance (macOS `NSWindow` & DeskRail, Windows DWM caption & WebView2 `DefaultBackgroundColor` via `AppsUseLightTheme`, Linux GTK4 CSS & WebKitGTK 6.0 `cobunDesktopMode`), fixed Linux sidebar header inset spacing, polished Windows integrated titlebar interactions, and cleaned up handoff stdout pipes on all platforms.
-- **WebUI visual craft & micro-interactions**: Added frosted modal depth behind dialogs and Settings with reduced-motion and reduced-transparency fallbacks, fixed inline approval and workbench split-view scrolling and diff indentation, refined Workbench active-tab tooltips, Context Picker and Slash Menu layout, Prompt Queue touch targets, Settings scroll cues, left-gutter conversation outline hover preview with arrow-key navigation, and smooth entrance/press micro-motion.
-- **Runtime performance & hardening**: Added fast-path secret redaction, `WeakMap` token projection caching, single-pass retrieval validation with parallel clone-on-write index publication, lazy terminal loading, a bounded 16 MiB LRU PDF cache, ReDoS-hardened command risk classification, and cached fleet persistence reads.
+- **Studio-grade WebUI & typography**: Modularized the desktop stylesheet into 11 focused layout layers, refined the three-column visual hierarchy (translucent warm sidebar, pure white `#ffffff` center canvas, clean alabaster workbench), calibrated a crisp 3-tier weight hierarchy (`400` / `500` / `600`) for macOS `PingFang SC` & SF Pro across Settings, Sidebar, Topbar, Composer, and Workbench, and removed visual noise (heavy drop shadows, focus borders, accidental album drag selections, and link underlines).
+- **Fluid interaction & editing polish**: Added tactile Liquid Glass spring dividers with smooth edge snap/collapse, inline user message edit-and-regenerate from any turn, a redesigned opaque Context Picker with zero layout jump and symmetric row metrics, aligned vector sidebar project actions (`+`, pin, archive) with clean pointer-mode dismissal, and left-gutter conversation outline hover preview with arrow-key navigation.
+- **Unified macOS, Windows & Linux desktop parity**: Aligned macOS (`NSWindow`, translucent `SidebarMaterial`, `DeskRail`, native project folder drop), Windows (DWM caption, `AppsUseLightTheme` detection, WebView2 `DefaultBackgroundColor`), Linux (GTK4 CSS & WebKitGTK 6.0 `cobunDesktopMode`), and `CoBun Browser` to the unified `#fffefb` / `#191715` startup canvas with live Settings light/dark appearance sync and clean handoff pipe closure.
+- **Runtime performance & hardening**: Added fast-path secret redaction, `WeakMap` token projection caching, single-pass retrieval validation with parallel clone-on-write index publication, pre-buffered static WebUI assets with `Content-Length`, a cached allowlisted PDF.js buffer loader, ReDoS-hardened command risk classification, and cached fleet persistence reads.
 
 <a name="first-edition"></a>
 

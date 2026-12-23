@@ -85,7 +85,7 @@ function createHarness(initialStatus: TaskWorkspaceStatus) {
 
   let status = initialStatus;
   const launchProject = vi.fn();
-  const openProjectDialog = vi.fn();
+  const pickProjectFolder = vi.fn();
   const showWorkspaceMode = vi.fn();
   const windowListeners = new Map<string, Array<() => void>>();
 
@@ -97,7 +97,7 @@ function createHarness(initialStatus: TaskWorkspaceStatus) {
     projectPathKey: (value) => value.replace(/\\/g, "/").replace(/\/+$/, ""),
     launchProject,
     createTask: vi.fn(),
-    openProjectDialog,
+    pickProjectFolder,
     showWorkspaceMode,
     folderIconSvg: "<svg></svg>",
     noProjectLabel: "Work without a project",
@@ -132,7 +132,7 @@ function createHarness(initialStatus: TaskWorkspaceStatus) {
     openFolder,
     noneButton,
     launchProject,
-    openProjectDialog,
+    pickProjectFolder,
     showWorkspaceMode,
     setStatus(next: TaskWorkspaceStatus) {
       status = next;
@@ -203,7 +203,7 @@ describe("WebUiClientWorkspacePicker", () => {
     ui.trigger.emit("click");
     ui.openFolder.emit("click");
     expect(ui.menu.hidden).toBe(true);
-    expect(ui.openProjectDialog).toHaveBeenCalledTimes(1);
+    expect(ui.pickProjectFolder).toHaveBeenCalledWith(ui.trigger, false);
 
     ui.trigger.emit("click");
     ui.noneButton.emit("click");

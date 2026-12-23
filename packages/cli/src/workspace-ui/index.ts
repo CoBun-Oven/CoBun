@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { WEB_UI_FAVICON_SVG } from "./WebUiBrand.js";
-import { WEB_UI_CLIENT_SCRIPT } from "./WebUiClient.js";
+export { createWebUiClientScript } from "./WebUiClient.js";
 import { WEB_UI_STYLES } from "./WebUiStyles.js";
 
 export { renderWebUiPage, type WebUiPageOptions } from "./WebUiPage.js";
@@ -16,47 +16,44 @@ function terminalScript() {
       `Object.assign(${expression},{nonce:document.querySelector('link[href="/assets/cobun.css"]').nonce})`,
   );
 }
-type AssetContentType = "text/css" | "text/javascript" | "image/svg+xml";
+type StaticWorkspaceAsset = {
+  type: "text/css" | "text/javascript" | "image/svg+xml";
+  content: string;
+  body: Buffer;
+};
 
-export interface WorkspaceStaticAsset {
-  readonly type: AssetContentType;
-  readonly content: string;
-  readonly body: Buffer;
+function makeAsset(
+  type: StaticWorkspaceAsset["type"],
+  content: string,
+): StaticWorkspaceAsset {
+  return { type, content, body: Buffer.from(content, "utf8") };
 }
 
-const workspaceAssetLoaders = new Map<
-  string,
-  { type: AssetContentType; load: () => string }
->([
-  ["/assets/terminal.js", { type: "text/javascript", load: terminalScript }],
-  ["/assets/terminal.css", {
-    type: "text/css",
-    load: () => readFileSync(resolveAsset("@xterm/xterm/css/xterm.css"), "utf8"),
-  }],
-  ["/assets/cobun.css", { type: "text/css", load: () => WEB_UI_STYLES }],
-  ["/assets/cobun.js", { type: "text/javascript", load: () => WEB_UI_CLIENT_SCRIPT }],
-  ["/assets/cobun-mark.svg", { type: "image/svg+xml", load: () => WEB_UI_FAVICON_SVG }],
+const workspaceAssets = new Map<string, StaticWorkspaceAsset>([
+  ["/assets/terminal.js", makeAsset("text/javascript", terminalScript())],
+  [
+    "/assets/terminal.css",
+    makeAsset("text/css", readFileSync(resolveAsset("@xterm/xterm/css/xterm.css"), "utf8")),
+  ],
+  ["/assets/cobun.css", makeAsset("text/css", WEB_UI_STYLES)],
+  ["/assets/cobun-mark.svg", makeAsset("image/svg+xml", WEB_UI_FAVICON_SVG)],
 ]);
 
-const workspaceAssetCache = new Map<string, WorkspaceStaticAsset>();
-const PDF_RESOURCE_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+let cachedClientScript = "";
+let cachedClientAsset: StaticWorkspaceAsset | undefined;
 const pdfResourceCache = new Map<string, { script: boolean; body: Buffer }>();
-let pdfResourceCacheBytes = 0;
 
 /** Resolve a public asset from the same UI used by the native app and the browser. */
-export function getWorkspaceAsset(pathname: string): WorkspaceStaticAsset | undefined {
-  const cached = workspaceAssetCache.get(pathname);
-  if (cached) return cached;
-  const loader = workspaceAssetLoaders.get(pathname);
-  if (!loader) return undefined;
-  const content = loader.load();
-  const asset: WorkspaceStaticAsset = {
-    type: loader.type,
-    content,
-    body: Buffer.from(content, "utf8"),
-  };
-  workspaceAssetCache.set(pathname, asset);
-  return asset;
+export function getWorkspaceAsset(pathname: string, script?: string) {
+  if (pathname === "/assets/cobun.js") {
+    if (script === undefined) return undefined;
+    if (!cachedClientAsset || cachedClientScript !== script) {
+      cachedClientScript = script;
+      cachedClientAsset = makeAsset("text/javascript", script);
+    }
+    return cachedClientAsset;
+  }
+  return workspaceAssets.get(pathname);
 }
 
 /** Only serve fixed PDF.js resources. PDF documents never select filesystem paths. */
@@ -66,33 +63,15 @@ export function pdfResource(pathname: string) {
       .exec(pathname);
   if (!match) return;
   const cached = pdfResourceCache.get(pathname);
-  if (cached) {
-    pdfResourceCache.delete(pathname);
-    pdfResourceCache.set(pathname, cached);
-    return cached;
-  }
+  if (cached) return cached;
   const file = match[1];
   const script = file.endsWith(".mjs");
   try {
     const path = import.meta.url.endsWith(".ts")
       ? resolveAsset("pdfjs-dist/" + (script ? "legacy/build/" : "") + file)
       : new URL("./pdfjs/" + file, import.meta.url);
-    const body = readFileSync(path);
-    const entry = { script, body };
-    if (body.byteLength <= PDF_RESOURCE_CACHE_MAX_BYTES) {
-      while (
-        pdfResourceCache.size > 0
-        && pdfResourceCacheBytes + body.byteLength > PDF_RESOURCE_CACHE_MAX_BYTES
-      ) {
-        const oldestKey = pdfResourceCache.keys().next().value;
-        if (!oldestKey) break;
-        const oldest = pdfResourceCache.get(oldestKey);
-        pdfResourceCache.delete(oldestKey);
-        pdfResourceCacheBytes -= oldest?.body.byteLength ?? 0;
-      }
-      pdfResourceCache.set(pathname, entry);
-      pdfResourceCacheBytes += body.byteLength;
-    }
+    const entry = { script, body: readFileSync(path) };
+    pdfResourceCache.set(pathname, entry);
     return entry;
   } catch {
     return;

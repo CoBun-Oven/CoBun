@@ -10,7 +10,7 @@ private func adaptive(_ light: UInt32, _ dark: UInt32) -> NSColor {
   }
 }
 let browserAccent = adaptive(0x2F6B5F, 0x62B29F)
-private let paper = adaptive(0xFCFAF7, 0x191715)
+private let paper = adaptive(0xFFFEFB, 0x191715)
 
 // A small compass face for the start view. It scales in points at every display density.
 final class BrowserCompass: NSView {

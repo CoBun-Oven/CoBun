@@ -114,7 +114,7 @@ export function createAuthenticatedApi(
         headers: requestHeaders,
         // A small preference write may still be in flight when a window closes.
         keepalive: !!json
-          && ((name === "changeProject" && "sidebarOrder" in json)
+          && ((name === "changeProject" && ("sidebarOrder" in json || "chatTextSize" in json))
             || (name === "workbench" && "action" in json && json.action === "layout"))
           && typeof body === "string" && body.length < 60000,
         body,

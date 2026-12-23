@@ -1,7 +1,8 @@
+import type { WebUiSettingsPatch } from "./webui/WebUiContracts.js";
 import type { ModelProvider, ReasoningEffort } from "@cobun-oven/model-providers";
+import { REASONING_EFFORTS as levels } from "@cobun-oven/shared";
 import { z } from "zod";
 
-const levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export const effortSchema = z.enum(levels);
 const flag = z.union([
   z.boolean(),
@@ -56,4 +57,28 @@ export function taskEfforts(
   if (!provider || !model || provider.id.startsWith("oauth-minimax")) return [];
   const capabilities = provider.getModelCapabilities?.(model) ?? provider.capabilities;
   return capabilities?.thinking ? [...new Set(capabilities.reasoningEfforts ?? [])] : [];
+}
+
+/** A stale picker must never change another model's effort, even in automatic mode. */
+export function applyModelEffort(
+  patch: WebUiSettingsPatch,
+  providerId: string,
+  selection: string,
+  activeModel: string,
+  instance: ModelProvider,
+  set: (value: ReasoningEffort | undefined) => void,
+) {
+  const request = patch.reasoning;
+  if (
+    !request || Object.keys(patch).length !== 1 || request.provider !== providerId
+    || request.model !== selection
+    || (request.effort !== "auto" && !taskEfforts(instance, activeModel).includes(request.effort))
+  ) {
+    return {
+      ok: false,
+      message: "The model or supported effort levels changed. Select the model again.",
+    };
+  }
+  set(request.effort === "auto" ? undefined : request.effort);
+  return { ok: true };
 }

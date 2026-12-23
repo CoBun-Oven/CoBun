@@ -67,8 +67,7 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   }
 
   .command-trigger span,
-  .command-trigger kbd,
-  .context-meter-copy small {
+  .command-trigger kbd {
     display: none;
   }
 
@@ -76,10 +75,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
     width: 34px;
     justify-content: center;
     padding: 0;
-  }
-
-  .context-meter {
-    justify-content: center;
   }
 }
 
@@ -98,9 +93,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
     display: none;
   }
 
-  .context-meter {
-    display: none;
-  }
 
   .provider-select-trigger {
     width: 112px;
@@ -117,14 +109,8 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
 }
 
 @media (max-width: 1100px) {
-  .connection-state span:last-child,
-  .context-meter-copy {
+  .connection-state span:last-child {
     display: none;
-  }
-
-  .context-meter {
-    width: 34px;
-    padding: 0;
   }
 }
 
@@ -194,7 +180,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   .suggestion-card {
     min-height: 60px;
   }
-
 }
 
 @media (min-width: 1680px) {
@@ -261,19 +246,11 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   .approval-actions {
     margin-top: 10px;
   }
-
-  .prompt-queue-list {
-    max-height: 76px;
-  }
 }
 
 @media (max-height: 640px) {
   .approval-preview {
     max-height: min(80px, 14dvh);
-  }
-
-  .prompt-queue-list {
-    max-height: 60px;
   }
 }
 
@@ -296,23 +273,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
     display: none;
   }
 
-  .project-dialog-card {
-    padding: 17px;
-  }
-
-  .project-dialog-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .project-path-control {
-    grid-template-columns: 1fr;
-  }
-
-  .project-dialog-browse {
-    width: 100%;
-  }
-
   .workspace-view {
     grid-template-rows: calc(54px + env(safe-area-inset-top)) auto minmax(0, 1fr);
   }
@@ -324,7 +284,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   }
 
   .command-trigger,
-  .context-meter,
   .brand-version {
     display: none;
   }
@@ -366,21 +325,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
     margin-top: 4px;
     opacity: 1;
     transform: none;
-  }
-
-  .message {
-    grid-template-columns: 28px minmax(0, 1fr);
-    gap: 9px;
-  }
-
-  .message-avatar {
-    width: 28px;
-    height: 24px;
-  }
-
-  .message-avatar .message-mark {
-    width: 20px;
-    height: 20px;
   }
 
   .message.user .message-content {
@@ -448,26 +392,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   .composer {
     padding: 10px 9px 8px;
     border-radius: 16px;
-  }
-
-  .prompt-queue {
-    gap: 4px;
-    margin-inline: 4px;
-    padding: 6px;
-  }
-
-  .prompt-queue-list {
-    max-height: 76px;
-  }
-
-  .prompt-queue-row {
-    min-height: 27px;
-    font-size: 10.5px;
-  }
-
-  .prompt-queue-actions button {
-    width: 24px;
-    height: 24px;
   }
 
   .composer-chip {
@@ -565,14 +489,8 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   }
 
   .command-results {
-    max-height: min(520px, 66vh);
+    --result-limit: min(514px, calc(100vh - 124px));
   }
-}
-
-@container composer-toolbar (max-width: 660px) {
-  .composer-models { flex-basis: 100%; }
-  .composer-models .composer-select-control { margin-left: auto; }
-  .composer-tools { flex: 1 1 0; }
 }
 
 @media (max-width: 420px) {
@@ -593,7 +511,6 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
   .empty-state h1 {
     font-size: 29px;
   }
-
 }
 
 @media (max-height: 360px) and (max-width: 939px) and (pointer: fine) {
@@ -624,12 +541,30 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+
+  .message-action:active:not(:disabled),
+  .copy-code:active:not(:disabled),
+  .expand-code:active:not(:disabled),
+  .jump-bottom:active:not(:disabled),
+  .jump-earlier:active:not(:disabled),
+  .composer-chip:active:not(:disabled),
+  .composer-select-trigger:active:not(:disabled),
+  .slash-command-option:active:not(:disabled),
+  .queue-button:active:not(:disabled),
+  .send-button:active:not(:disabled),
+  .attachment-card button:active {
+    transform: none !important;
+  }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  :root { --desk-toolbar: var(--desk-surface); }
+}
 @media (prefers-contrast: more) {
   :root {
     --border: color-mix(in srgb, var(--ink-strong) 24%, transparent);
     --border-strong: color-mix(in srgb, var(--ink-strong) 38%, transparent);
+    --paper-edge: var(--border-strong);
   }
 
   button:focus-visible,
@@ -644,12 +579,16 @@ export const WEB_UI_RESPONSIVE_STYLES = String.raw`
 
   .topbar,
   .composer {
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
 @media (forced-colors: active) {
+  #workbench .workbench-run > .inspector-tabs button.is-active {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px;
+  }
   button,
   input,
   select,

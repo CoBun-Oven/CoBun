@@ -210,8 +210,11 @@ for (const requiredPath of [
   "dist/gitCommitPublisher.mjs",
   "dist/commandLifecycle.mjs",
   "dist/layout/desktop.html",
-  "dist/layout/desktop.css",
+  ...readdirSync(join(cliRoot, "src/workspace-ui/layout"))
+    .filter(file => file.endsWith(".css")).map(file => "dist/layout/" + file),
   "dist/marks/cobun.png",
+  "dist/marks/hearth.png",
+  "dist/marks/hearth-dark.png",
   "dist/marks/huggingface.svg",
   "dist/marks/openai-dark.svg",
   "dist/marks/openai.svg",

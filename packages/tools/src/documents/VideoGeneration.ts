@@ -1,19 +1,23 @@
+import { videoPath, jobToken } from "./MediaReceipts.js";
 import type { FileHandle } from "node:fs/promises";
-import type { CoBunConfig, ProviderProfilesSnapshot } from "@cobun-oven/config";
+import {
+  HEARTH_BASE_URL,
+  type CoBunConfig,
+  type ProviderProfilesSnapshot,
+} from "@cobun-oven/config";
 import { z } from "zod";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { mediaTransport, request, type Transport } from "./MediaTransport.js";
 import {
   geminiOutput,
   generateMedia,
-  jobToken,
   mediaService,
   type Generation,
   type MediaService,
 } from "./MediaGeneration.js";
 
 const inputSchema = z.strictObject({
-  path: z.string().regex(/^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.mp4$/u),
+  path: videoPath,
   prompt: z.string().trim().min(1).max(5000).optional(),
   duration: z.number().int().min(2).max(15).optional(),
   ratio: z.enum(["16:9", "9:16", "1:1", "4:3", "3:4"]).optional(),
@@ -174,6 +178,7 @@ async function saveVideo(file: FileHandle, response: Response, signal: AbortSign
 export class VideoGenerationTool implements CoBunTool<VideoInput> {
   name = "generate_video";
   risk = "network" as const;
+  readonly approvalLabel: string;
   readonly description: string;
   readonly inputSchema: (typeof schemas)[Provider];
   execution = {
@@ -192,11 +197,13 @@ export class VideoGenerationTool implements CoBunTool<VideoInput> {
     private readonly model?: string,
   ) {
     this.inputSchema = schemas[provider];
+    this.approvalLabel = (base === HEARTH_BASE_URL ? "Hearth · " : "")
+      + (model ?? labels[provider]);
     this.description = "Generate a real MP4 with " + (model ?? labels[provider])
       + " only on explicit request. Paid service. Send a prompt and a new root-level path (e.g. lake.mp4). "
       + (provider === "gemini"
         ? ""
-        : "Then call with only the same path and returned job until saved. ")
+        : "For pending results, pass only the same path and include job only when returned. ")
       + "Never resubmit a prompt on failure. Mention the saved filename in inline code.";
   }
   async execute(value: VideoInput, ctx: ToolContext): Promise<ToolResult> {

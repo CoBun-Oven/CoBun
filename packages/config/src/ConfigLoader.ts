@@ -8,6 +8,7 @@ import {
   bindProviderCredential,
   HEARTH_CREDENTIAL_SLOT,
 } from "./credentials/ProviderCredential.js";
+import { isChatModelCandidate } from "./ModelRoles.js";
 import { configuredModelIds, ProviderProfileStore } from "./credentials/ProviderProfiles.js";
 import { applyManagedPolicy } from "./ManagedPolicy.js";
 import {
@@ -74,7 +75,9 @@ export class ConfigLoader {
     if (profiles.activeProvider && Object.hasOwn(config.providers, profiles.activeProvider)) {
       config.provider.default = profiles.activeProvider;
       const selected = config.providers[profiles.activeProvider];
-      const models = configuredModelIds(selected);
+      const models = configuredModelIds(selected).filter(model =>
+        isChatModelCandidate(config, profiles.activeProvider, model)
+      );
       if (
         (selected.oauth || selected.apiKeyEnv === HEARTH_CREDENTIAL_SLOT
           || selected.type === "openai-compatible" || selected.type === "anthropic-compatible")

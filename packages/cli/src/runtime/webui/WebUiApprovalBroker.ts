@@ -1,6 +1,6 @@
-import { randomUUID } from "crypto";
+import { randomUUID } from "node:crypto";
 import { eventBus } from "@cobun-oven/core";
-import { redactSecrets } from "@cobun-oven/shared";
+import { collectWebUiApproval, mediaApprovalPreview } from "./WebUiApprovalContent.js";
 import type { WebUiApprovalDecision, WebUiApprovalSnapshot } from "./WebUiContracts.js";
 
 const WEB_APPROVAL_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -20,6 +20,58 @@ export type WebUiApprovalRequest = Omit<
   "id" | "requestedAt"
 >;
 
+/** Localize known media requests without dropping custom policy reasons or previews. */
+export function toolApprovalCopy(
+  language: string,
+  toolName: string,
+  reason: string,
+  preview?: string,
+): Pick<WebUiApprovalRequest, "title" | "reason" | "preview" | "media"> {
+  const t = (en: string, zh: string, tw: string) =>
+    language === "en" ? en : language === "zh-TW" ? tw : zh;
+  const image = toolName === "generate_image";
+  const media = image || toolName === "generate_video";
+  const content = mediaApprovalPreview(toolName, preview);
+  const title = image
+    ? t("Allow image generation?", "允许生成图片吗？", "允許生成圖片嗎？")
+    : media
+    ? t("Allow video generation?", "允许生成视频吗？", "允許生成影片嗎？")
+    : t(
+      `Allow CoBun to use ${toolName}?`,
+      `允许 CoBun 使用 ${toolName}？`,
+      `允許 CoBun 使用 ${toolName}？`,
+    );
+  const fee = media ? t("This may incur charges.", "可能产生费用", "可能產生費用") : "";
+  if (
+    media
+    && reason.endsWith(
+      " · Send this prompt to the configured media service? Additional charges may apply.",
+    )
+  ) {
+    return { title, reason: reason.slice(0, reason.lastIndexOf(" · ")) + " · " + fee, ...content };
+  }
+  // Only combine the two fields when the entire policy message matches and the
+  // destination fits the shorter reason limit without normalization or truncation.
+  if (
+    preview && preview.length <= 512 && !/[\u0000-\u001f\u007f]|\s{2}/u.test(preview)
+    && reason === `Tool requested access to protected path "${preview}".`
+  ) {
+    const message = media
+      ? t(
+        `Save to protected path “${preview}”.`,
+        `保存至受保护路径「${preview}」`,
+        `儲存至受保護路徑「${preview}」`,
+      )
+      : t(
+        `Access protected path “${preview}”.`,
+        `请求访问受保护路径「${preview}」`,
+        `請求存取受保護路徑「${preview}」`,
+      );
+    return { title, reason: [message, fee].filter(Boolean).join(language === "en" ? " " : " · ") };
+  }
+  return { title, reason: [fee, reason].filter(Boolean).join(" "), ...content };
+}
+
 /** Bridges one blocking agent confirmation to an authenticated Web UI. */
 export class WebUiApprovalBroker {
   private pending: PendingApproval | undefined;
@@ -34,7 +86,12 @@ export class WebUiApprovalBroker {
     if (this.queued.length >= MAX_QUEUED_APPROVALS) {
       throw new Error("Web UI approval queue capacity was reached.");
     }
-    const snapshot = sanitizeApprovalRequest(request);
+    const snapshot = collectWebUiApproval({
+      ...request,
+      id: randomUUID(),
+      requestedAt: new Date().toISOString(),
+    });
+    if (!snapshot) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
       const onAbort = () => {
         if (this.pending?.snapshot.id === snapshot.id) this.settle(false);
@@ -110,46 +167,4 @@ export class WebUiApprovalBroker {
       agentRole: snapshot.agentRole,
     });
   }
-}
-
-function sanitizeApprovalRequest(
-  request: WebUiApprovalRequest,
-): WebUiApprovalSnapshot {
-  return {
-    id: randomUUID(),
-    kind: request.kind,
-    title: safeApprovalText(request.title, 200, false),
-    reason: safeApprovalText(request.reason, 1_500, false),
-    preview: request.preview
-      ? safeApprovalText(request.preview, 24_000, true)
-      : undefined,
-    toolCallId: request.toolCallId
-      ? safeApprovalText(request.toolCallId, 200, false)
-      : undefined,
-    agentId: request.agentId && /^agent_[a-z0-9-]+$/.test(request.agentId)
-      ? request.agentId.slice(0, 128)
-      : undefined,
-    agentRole: request.agentRole
-      ? safeApprovalText(request.agentRole, 80, false)
-      : undefined,
-    requestedAt: new Date().toISOString(),
-  };
-}
-
-function safeApprovalText(
-  value: string,
-  maxLength: number,
-  preserveLines: boolean,
-): string {
-  const redacted = redactSecrets(value)
-    .replace(/\u001b\[[0-9;]*m/g, "")
-    .replace(
-      preserveLines
-        ? /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g
-        : /[\u0000-\u001f\u007f]/g,
-      " ",
-    );
-  return (preserveLines ? redacted : redacted.replace(/\s+/g, " "))
-    .trim()
-    .slice(0, maxLength);
 }

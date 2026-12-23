@@ -65,6 +65,27 @@ export const WEB_UI_BROWSER_PREVIEW_STYLES = String.raw`
 .browser-footer a .ui-icon { width: 13px; height: 13px; }
 .browser-footer button { padding: 0 6px; }
 .browser-footer button .ui-icon { width: 14px; height: 14px; }
+
+/* Miniature embedded document thumbnail mode inside 2D Artboard / Album tiles */
+.output-board.is-overview .output-pane:not(.is-media) .desk-document :is(.desk-office-bar, .desk-view-mode, .desk-pager) { display: none; }
+.output-board.is-overview .output-pane:not(.is-media) .desk-document .desk-office { margin-top: 0; overflow: hidden; }
+.output-board.is-overview .output-pane:not(.is-media) .desk-document .desk-table { border: 0; border-radius: 0; box-shadow: none; max-height: none; overflow: hidden; }
+.output-board.is-overview .output-pane:not(.is-media) .desk-document .desk-table table { font-size: 10px; line-height: 1.35; }
+.output-board.is-overview .output-pane:not(.is-media) .desk-document .desk-table :is(th, td) { min-width: 0; padding: 4px 7px; }
+.output-board.is-overview .output-pane:not(.is-media) .desk-document .desk-markdown,
+.output-board.is-overview .output-pane:not(.is-media) .desk-document .desk-prose { border: 0; border-radius: 0; box-shadow: none; padding: 8px 10px; font-size: 10.5px; line-height: 1.45; }
+.output-board.is-overview .output-pane:not(.is-media) .desk-document .desk-pdf { margin-top: 0; overflow: hidden; }
+
+/* Full local document preview editorial refinements */
+.desk-browser-document .desk-markdown { max-width: 68ch; padding: 18px 20px; line-height: 1.78; font-size: 13.5px; }
+.desk-browser-document .desk-markdown :is(h1, h2, h3) { color: var(--ink-strong); letter-spacing: -0.015em; margin: 1.15em 0 0.45em; }
+.desk-browser-document .desk-markdown :is(h1, h2, h3):first-child { margin-top: 0; }
+.desk-browser-document .desk-markdown p { margin: 0.65em 0; }
+.desk-browser-document .desk-markdown code:not(pre code) { padding: 1.5px 5px; border-radius: 5px; background: var(--surface-subtle); border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); font: 12px/1.4 var(--font-mono); }
+.desk-browser-document .desk-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-subtle) 42%, transparent); }
+.desk-browser-document .desk-table tbody tr:hover td { background: var(--surface-hover); }
+.desk-browser-document .desk-pager { padding: 4px 6px; gap: 2px; border-radius: var(--ui-radius-pill, 999px); width: fit-content; margin: 0 auto; background: color-mix(in srgb, var(--desk-card, var(--surface-raised)) 90%, transparent); border: 1px solid var(--desk-card-border, var(--border)); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--desk-card-shadow, 0 2px 8px color-mix(in srgb, #000 5%, transparent)), var(--ui-specular, inset 0 1px 0 rgba(255, 255, 255, .6)); }
+
 @media (max-width: 540px) {
   .browser-navigation { gap: 4px; padding: 6px; }
   .browser-footer { padding: 4px 8px; }

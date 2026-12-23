@@ -274,40 +274,93 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
   background: var(--danger-soft);
 }
 
-.review-launcher > p {
-  margin: -4px 0 11px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.review-preset-grid {
+#reviewPresets {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 6px;
+  container-type: inline-size;
 }
 
-.review-preset-grid button {
-  min-height: 34px;
-  padding: 7px 9px;
+#reviewPresets button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 2px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  transition: color 150ms ease;
+}
+
+#reviewPresets button:not([data-review-preset="comprehensive"]):hover {
+  background: transparent;
   color: var(--ink-strong);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 10px;
-  font-weight: 650;
-  text-align: left;
 }
+#reviewPresets .ui-icon { width: 19px; height: 19px; stroke-width: 1.6; color: var(--ink); }
 
-.review-preset-grid button:first-child {
-  grid-column: 1 / -1;
+#reviewPresets button:not([data-review-preset="comprehensive"]) > .ui-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: 50%;
+  background: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 6%));
+  border: 1px solid light-dark(rgb(0 0 0 / 6.5%), rgb(255 255 255 / 8.5%));
+  box-shadow: none;
+  color: var(--ink);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 170ms var(--ui-ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+#reviewPresets button:not([data-review-preset="comprehensive"]):enabled:hover > .ui-icon {
+  background: light-dark(rgb(0 0 0 / 8.5%), rgb(255 255 255 / 12%));
+  border-color: light-dark(rgb(0 0 0 / 15%), rgb(255 255 255 / 18%));
   color: var(--accent-strong);
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  box-shadow: none;
+  transform: scale(1.08);
+}
+#reviewPresets button:not([data-review-preset="comprehensive"]):enabled:active > .ui-icon {
+  background: light-dark(rgb(0 0 0 / 11%), rgb(255 255 255 / 15%));
+  transform: scale(0.95);
+}
+#reviewPresets [data-review-preset="comprehensive"] {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 0 6px 0 18px;
+  min-height: 76px;
+  color: var(--ink-strong);
+  font-size: 14.5px;
+  font-weight: 600;
+  border-radius: 14px;
 }
 
-.review-preset-grid button:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+#reviewPresets span { display: inline-flex; align-items: center; gap: 5px; }
+#reviewPresets span .ui-icon { width: 15px; height: 15px; color: inherit; }
+.review-illustration { width: min(45%, 124px); flex: none; }
+
+/* The four short Chinese labels fit in one row. English needs room for Accessibility. */
+@container (max-width: 495px) {
+  :root:lang(en) #reviewPresets button:not([data-review-preset="comprehensive"]) {
+    grid-column: span 2;
+    flex-direction: row;
+    justify-content: start;
+    padding-inline: 9px;
+  }
+}
+
+@container (max-width: 234px) {
+  #reviewPresets button:not([data-review-preset="comprehensive"]) {
+    grid-column: span 2;
+    flex-direction: row;
+    justify-content: start;
+    padding-inline: 9px;
+  }
 }
 
 .agent-run-list {
@@ -509,23 +562,6 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
     ),
     var(--surface-subtle);
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-}
-
-.task-action-icon {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
-  border-radius: 9px;
-  place-items: center;
-}
-
-.task-action-card > span:last-child {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
 }
 
 .task-action-card strong {
@@ -1018,10 +1054,10 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
 .switch-track {
   position: absolute;
   inset: 0;
-  background: var(--surface-hover);
-  border: 1px solid var(--border-strong);
+  background: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 13%));
+  border: 1px solid light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 12%));
   border-radius: 999px;
-  transition: background 150ms ease;
+  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
 }
 
 .switch-track::after {
@@ -1031,10 +1067,11 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
   left: 2px;
   width: 14px;
   height: 14px;
-  background: var(--surface-raised);
+  background: #ffffff;
+  border: 0.5px solid light-dark(rgb(0 0 0 / 10%), transparent);
   border-radius: 50%;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-  transition: transform 150ms ease;
+  box-shadow: none;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .switch input:checked + .switch-track {
@@ -1074,32 +1111,6 @@ export const WEB_UI_INSPECTOR_STYLES = String.raw`
   font-size: 11px;
 }
 
-.tool-history-list {
-  padding-inline: 12px;
-  border-radius: 12px;
-  background: var(--sidebar-active);
-}
-.tool-history-row {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.tool-history-row + .tool-history-row { border-top: 1px solid var(--border); }
-.tool-history-row strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font: 550 12px/1.4 var(--font-sans, system-ui);
-}
-.tool-history-row small,
-.tool-history-row time { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.tool-history-row time { min-width: 5em; font-size: 10.5px; text-align: right; }
-.tool-history-mark { color: var(--accent); font-weight: 700; }
-.tool-history-row.is-failed :is(.tool-history-mark, small) { color: var(--danger); }
-.tool-history-row.is-denied :is(.tool-history-mark, small) { color: var(--warning); }
 
 .change-card {
   overflow: hidden;

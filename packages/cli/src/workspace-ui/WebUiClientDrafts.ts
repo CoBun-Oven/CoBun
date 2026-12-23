@@ -1,3 +1,5 @@
+import type { WebUiDraftSnapshot } from "../workspace-protocol/Snapshots.js";
+
 type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /** Keep unsent text with its workspace and chat, including when Safari storage is unavailable. */
@@ -72,79 +74,159 @@ export function createConversationDrafts(storage: () => DraftStorage, changed?: 
   };
 }
 
-/** Bind draft ownership only after the authenticated status identifies a workspace and chat. */
-export const WEB_UI_CLIENT_DRAFTS_SCRIPT = String
-  .raw`  let changingComposer = false;
-  let draftTimer, pendingDraft, writingDraft, savedRevision;
-  const drafts = (${createConversationDrafts.toString()})(() => localStorage, scheduleDraft);
+type Snippets = WebUiDraftSnapshot["snippets"];
+type DraftOwner = { scope: string; key: string };
+interface ComposerDraftHost {
+  state: {
+    busy?: boolean;
+    submitting?: boolean;
+    pastedSnippets: Snippets;
+    status?: {
+      composerDraft?: WebUiDraftSnapshot;
+      workspaceScope: string;
+      workspace: string;
+      session?: { draft?: boolean; activeId?: string };
+    };
+  };
+  prompt: Pick<HTMLTextAreaElement, "value" | "dataset">;
+  storage(): DraftStorage;
+  save(
+    content: Pick<WebUiDraftSnapshot, "text" | "snippets" | "revision">,
+  ): Promise<{ revision: string }>;
+  warn(): void;
+  snippets(scope: string): Snippets;
+  writeSnippets(scope: string, snippets: Snippets): void;
+  attachments(
+    previous: string | null,
+    next: string,
+    published: boolean,
+    images?: WebUiDraftSnapshot["images"],
+  ): void;
+  closePastePreview(): void;
+  onRestore(): void;
+}
+
+/** Serialize desktop saves, keeping text and pasted snippets bound to the same revision. */
+export function createComposerDrafts(
+  host: ComposerDraftHost,
+  createDrafts: typeof createConversationDrafts,
+) {
+  const { state, prompt } = host;
+  const drafts = createDrafts(host.storage, scheduleDraft);
+  let switching = false;
+  let pending: DraftOwner | undefined;
+  let saving: Promise<void> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let revision = "";
+  let target = 0;
+
+  function isCurrent(owner: DraftOwner) {
+    return owner.scope === state.status?.workspaceScope && owner.key === drafts.active
+      && Boolean(state.status.composerDraft);
+  }
+
   function scheduleDraft() {
-    if (changingComposer || !state.status?.composerDraft || state.submitting || state.busy) return;
-    if (!pendingDraft && savedRevision) drafts.write(drafts.active + '.unsynced', savedRevision);
-    pendingDraft = { scope: state.status.workspaceScope, key: drafts.active };
-    clearTimeout(draftTimer);
-    draftTimer = setTimeout(flushComposerDraft, 160);
+    const key = drafts.active;
+    if (switching || !key || !state.status?.composerDraft || state.submitting || state.busy) return;
+    if (!pending && revision) drafts.write(key + ".unsynced", revision);
+    pending = { scope: state.status.workspaceScope, key };
+    clearTimeout(timer);
+    timer = setTimeout(flushComposerDraft, 160);
   }
-  async function flushComposerDraft() {
-    clearTimeout(draftTimer);
-    if (writingDraft) await writingDraft;
-    const pending = pendingDraft;
-    pendingDraft = undefined;
-    if (!pending || pending.scope !== state.status?.workspaceScope ||
-      pending.key !== drafts.active || !state.status?.composerDraft) return;
-    const json = { text: drafts.read(pending.key), snippets: readPastedSnippets(pending.key), revision: savedRevision };
-    writingDraft = api('saveDraft', { json }).then(receipt => {
-      if (pending.scope !== state.status?.workspaceScope || pending.key !== drafts.active) return;
-      savedRevision = receipt.revision;
-      drafts.write(pending.key + '.unsynced', pendingDraft && savedRevision || '');
-    }).catch(() => {
-      if (pending.scope === state.status?.workspaceScope && !state.busy)
-        showToast(stageCopy('Draft saved in this window only', '草稿仅保存在当前窗口', '草稿僅儲存在目前視窗'), 'warning');
-    }).finally(() => { writingDraft = undefined; });
-    await writingDraft;
-  }
-  window.addEventListener('pagehide', () => void flushComposerDraft());
-  let draftRevision = 0;
-  function activateComposerDraft(workspace, session, draft, saved) {
-    changingComposer = true;
+
+  async function persist(owner: DraftOwner) {
     try {
-      bindComposerDraft(workspace, session, draft, saved);
+      const text = drafts.read(owner.key);
+      const receipt = await host.save({ text, snippets: host.snippets(owner.key), revision });
+      if (!isCurrent(owner)) return;
+      revision = receipt.revision;
+      drafts.write(owner.key + ".unsynced", pending && isCurrent(pending) ? revision : "");
+    } catch {
+      if (isCurrent(owner) && !state.busy) host.warn();
+    }
+  }
+
+  async function flushComposerDraft() {
+    clearTimeout(timer);
+    // A submit and a timer may both be waiting for the same write. Recheck the lock
+    // after each wake-up so neither returns before a newer queued edit is saved.
+    while (saving) await saving;
+    const owner = pending;
+    pending = undefined;
+    if (!owner || !isCurrent(owner)) return;
+    saving = persist(owner).finally(() => {
+      saving = undefined;
+    });
+    await saving;
+  }
+
+  function activateComposerDraft(
+    workspace: string,
+    session: string,
+    draft = false,
+    saved?: WebUiDraftSnapshot,
+  ) {
+    switching = true;
+    try {
+      const previous = drafts.active;
+      const blank = drafts.key(workspace, "");
+      if (saved && previous !== blank) {
+        revision = saved.revision;
+        const restored = drafts.restore(
+          blank,
+          revision,
+          saved.text,
+          saved.snippets.length ? JSON.stringify(saved.snippets) : "",
+        );
+        if (!restored)
+          queueMicrotask(() => {
+            if (drafts.active === blank) scheduleDraft();
+          });
+      }
+      const published = !draft && Boolean(
+        previous && state.status?.session?.draft
+          && state.status.workspace === workspace && state.status.session.activeId === session,
+      );
+      if (published && previous) {
+        const next = drafts.key(workspace, session);
+        drafts.write(next, prompt.value);
+        drafts.write(previous, "");
+        host.writeSnippets(next, state.pastedSnippets);
+        drafts.write(previous + ".pasted", "");
+        drafts.write(previous + ".unsynced", "");
+      }
+      const value = drafts.activate(workspace, session, prompt.value, draft);
+      const active = drafts.active;
+      if (value === undefined || !active) return;
+      pending = undefined;
+      clearTimeout(timer);
+      prompt.dataset.cobunDraftTarget = String(++target);
+      host.attachments(previous, active, published, saved?.images);
+      host.closePastePreview();
+      const snippets = host.snippets(active);
+      host.writeSnippets(
+        active,
+        previous === null ? [...snippets, ...state.pastedSnippets] : snippets,
+      );
+      prompt.value = value;
+      host.onRestore();
     } finally {
-      changingComposer = false;
+      switching = false;
     }
   }
-  function bindComposerDraft(workspace, session, draft, saved) {
-    const previousScope = drafts.active;
-    const blank = drafts.key(workspace, '');
-    if (saved && previousScope !== blank) {
-      savedRevision = saved.revision;
-      const restored = drafts.restore(blank, saved.revision, saved.text,
-        saved.snippets.length ? JSON.stringify(saved.snippets) : '');
-      if (!restored) queueMicrotask(() => {
-        if (drafts.active === blank) scheduleDraft();
-      });
-    }
-    const published = !draft && state.status?.session?.draft &&
-      state.status.workspace === workspace && state.status.session.activeId === session;
-    if (published) {
-      const next = drafts.key(workspace, session);
-      drafts.write(next, elements.prompt.value);
-      drafts.write(previousScope, '');
-      writePastedSnippets(next, state.pastedSnippets);
-      drafts.write(previousScope + '.pasted', '');
-      drafts.write(previousScope + '.unsynced', '');
-    }
-    const value = drafts.activate(workspace, session, elements.prompt.value, draft);
-    if (value !== undefined) {
-      elements.prompt.dataset.cobunDraftTarget = String(++draftRevision);
-      switchAttachmentDraft(previousScope, drafts.active, published, saved?.images);
-      closePastePreview();
-      writePastedSnippets(drafts.active, previousScope === null
-        ? [...readPastedSnippets(drafts.active), ...state.pastedSnippets]
-        : readPastedSnippets(drafts.active));
-      elements.prompt.value = value;
-      autoSizePrompt();
-      updateSendButtonState();
-      closeSlashCommands();
-    }
-  }
+  return { drafts, activateComposerDraft, flushComposerDraft };
+}
+
+export const WEB_UI_CLIENT_DRAFTS_SCRIPT =
+  `const { drafts, activateComposerDraft, flushComposerDraft } = (${createComposerDrafts.toString()})({
+    state, prompt: elements.prompt, storage: () => localStorage,
+    save: json => api("saveDraft", { json }),
+    warn: () => showToast(stageCopy("Draft saved in this window only", "草稿仅保存在当前窗口", "草稿僅儲存在目前視窗"), "warning"),
+    snippets: key => readPastedSnippets(key),
+    writeSnippets: (key, values) => writePastedSnippets(key, values),
+    attachments: (...args) => switchAttachmentDraft(...args),
+    closePastePreview: () => closePastePreview(),
+    onRestore() { autoSizePrompt(); updateSendButtonState(); closeSlashCommands(); },
+  }, ${createConversationDrafts.toString()});
+  window.addEventListener("pagehide", () => void flushComposerDraft());
 `;

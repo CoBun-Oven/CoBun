@@ -1,0 +1,225 @@
+/* --- Apple Craft Overhaul: Borderless Controls, Liquid Glass Modals & Restrained Chrome --- */
+.message-action,
+.message-action:hover,
+.copy-code,
+.expand-code {
+  border-color: transparent;
+}
+.message-action:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-strong);
+}
+.copy-code:hover,
+.expand-code:hover {
+  background: var(--surface-hover);
+  color: var(--ink-strong);
+  border-color: transparent;
+}
+/* === Workbench, Queue, Attachment & Dark-Mode Polish === */
+.workbench-tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.workbench-tabs::-webkit-scrollbar {
+  display: none;
+}
+#attachmentButton:has(#attachmentCount:not([hidden])) {
+  width: auto !important;
+  min-width: 30px;
+  padding-inline: 7px !important;
+}
+.composer-dock > .prompt-queue {
+  border-radius: var(--ui-radius-md, 12px);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-raised) 86%, var(--surface-subtle));
+  box-shadow: 0 1px 2px rgba(28, 22, 16, 0.04), var(--ui-specular);
+}
+:root[data-theme="dark"] .composer-dock > .prompt-queue {
+  background: color-mix(in srgb, var(--surface-raised) 88%, var(--surface-subtle));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22), var(--ui-specular);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .composer-dock > .prompt-queue {
+    background: color-mix(in srgb, var(--surface-raised) 88%, var(--surface-subtle));
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22), var(--ui-specular);
+  }
+}
+@media (min-width: 901px) {
+  .conversation > .composer-dock::before {
+    left: -12px;
+    right: -12px;
+  }
+}
+.queue-button.is-secondary {
+  background: var(--surface-subtle);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+.queue-button.is-secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink-strong);
+}
+.queue-button.is-steer {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.queue-button.is-steer:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.empty-composer-slot .paste-preview-popover {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+.agent-status { font-size: 10px; }
+.agent-meta, .activity-time, .cache-section summary span {
+  font-size: 10.5px;
+}
+.agent-card-heading strong, .agent-card p, .change-restore, .change-copy, .checkpoint-rewind {
+  font-size: 11px;
+}
+@media (hover: none), (pointer: coarse) {
+  .user-edit-action {
+    opacity: 0.85;
+    pointer-events: auto;
+  }
+}
+:root[data-theme="dark"] .workspace-tool-badge {
+  color: #1c1917;
+}
+:root[data-theme="dark"] .conversation::-webkit-scrollbar-thumb:hover,
+:root[data-theme="dark"] .workbench .inspector-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 248, 238, 0.26);
+}
+:root[data-theme="dark"] .chip-pasted:hover {
+  background: rgba(226, 177, 112, 0.22);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .workspace-tool-badge {
+    color: #1c1917;
+  }
+  :root:not([data-theme="light"]) .conversation::-webkit-scrollbar-thumb:hover,
+  :root:not([data-theme="light"]) .workbench .inspector-content::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 248, 238, 0.26);
+  }
+  :root:not([data-theme="light"]) .chip-pasted:hover {
+    background: rgba(226, 177, 112, 0.22);
+  }
+}
+.workbench-tabs .inspector-tab,
+.workbench-tabs .inspector-tab.is-active {
+  border: 0;
+}
+.workbench-tabs .inspector-tab.is-active {
+  background: rgba(28, 25, 23, 0.065);
+}
+.browser-navigation button,
+.browser-address button {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.browser-navigation button:hover:not(:disabled),
+.browser-address button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.browser-navigation button.browser-inspect-btn.is-active,
+.browser-navigation button.browser-inspect-btn.is-active:hover:not(:disabled) {
+  background: rgba(63, 125, 112, 0.15);
+  color: #2f695d;
+}
+.browser-navigation button.browser-viewport-btn.is-active,
+.browser-navigation button.browser-viewport-btn.is-active:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+:root[data-theme="dark"] .browser-navigation button.browser-inspect-btn.is-active,
+:root[data-theme="dark"] .browser-navigation button.browser-inspect-btn.is-active:hover:not(:disabled) {
+  background: rgba(122, 179, 167, 0.2);
+  color: #9ed0c5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .browser-navigation button.browser-inspect-btn.is-active,
+  :root:not([data-theme="light"]) .browser-navigation button.browser-inspect-btn.is-active:hover:not(:disabled) {
+    background: rgba(122, 179, 167, 0.2);
+    color: #9ed0c5;
+  }
+}
+.browser-add-bookmark-trigger {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+}
+.browser-add-bookmark-trigger:hover {
+  border: 0;
+  background: rgba(28, 25, 23, 0.045);
+  color: var(--ink-strong);
+}
+.drop-folder-hint.drag-over {
+  border: 1px dashed var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.browser-shortcuts button.browser-shortcut {
+  border: 0;
+  background: rgba(28, 25, 23, 0.048);
+  box-shadow: none;
+}
+.browser-shortcuts button.browser-shortcut:hover {
+  border: 0;
+  background: rgba(28, 25, 23, 0.085);
+}
+.browser-hero-search {
+  border: 1px solid light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  background: light-dark(rgb(255 255 255 / 86%), rgb(34 31 28 / 78%));
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: none;
+}
+:is(.command-palette-dialog, .session-delete-card, .full-access-card, .project-archive-dialog) {
+  background: light-dark(rgb(255 255 255 / 96%), rgb(30 28 26 / 96%));
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--ui-elev-modal);
+}
+.toast-region {
+  top: calc(62px + env(safe-area-inset-top));
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 36px));
+  justify-items: center;
+}
+.toast {
+  padding: 9px 11px 9px 14px;
+  border-radius: 14px;
+  background: var(--surface-glass);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid rgba(28, 22, 16, 0.1);
+  box-shadow: var(--ui-elev-popover);
+}
+.toast.is-error {
+  border-color: rgba(28, 22, 16, 0.1);
+}
+.toast button {
+  border: 0;
+  background: transparent;
+}
+.toast button:hover {
+  background: var(--surface-hover);
+}
+#runtimeContextUsage.is-empty {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 11.5px;
+}
+:root[data-input-mode="pointer"] :is(button, summary, input, select, textarea, a, [tabindex], .select-trigger, .task-action-card):focus-visible,
+:root[data-input-mode="pointer"] .switch input:focus-visible + .switch-track {
+  outline: none !important;
+}

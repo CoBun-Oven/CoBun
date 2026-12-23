@@ -1,6 +1,7 @@
+import { roleModel } from "@cobun-oven/config";
 import { prepareTaskSettings } from "./TaskSettings.js";
 import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
-import { taskEfforts } from "./CatalogEfforts.js";
+import { applyModelEffort } from "./CatalogEfforts.js";
 import {
   AgentLoop,
   eventBus,
@@ -52,7 +53,7 @@ import {
 import { createLocalChatOptions } from "./LocalChat.js";
 import type { SettledWebTurn } from "./webui/WebUiContracts.js";
 import { recoverWebAgent } from "./webui/WebUiAgentRecovery.js";
-import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
+import { toolApprovalCopy, WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import {
   parseMission,
   teamObjective,
@@ -1257,7 +1258,7 @@ export class CommandRouter {
           let finalMsg = commitMsg;
           if (!finalMsg) {
             this.printOutput("Generating commit message via LLM...");
-            const fastModel = config.models.fast || config.models.default;
+            const fastModel = this.loop.getModelOverride() || roleModel(config, "fast");
             const stream = this.providerInstance.chat({
               model: fastModel,
               messages: [
@@ -2011,11 +2012,7 @@ export class CommandRouter {
       }, signal) =>
         this.webApprovalBroker.request({
           kind: "tool",
-          title: isZh
-            ? `允许 CoBun 使用 ${toolName}？`
-            : `Allow CoBun to use ${toolName}?`,
-          reason,
-          preview,
+          ...toolApprovalCopy(this.config.language, toolName, reason, preview),
           toolCallId,
           agentId,
           agentRole,
@@ -2072,23 +2069,15 @@ export class CommandRouter {
     patch: WebUiSettingsPatch,
   ): Promise<{ ok: boolean; message?: string }> {
     if (patch.reasoning) {
-      const { model, provider, effort } = patch.reasoning;
       const active = this.loop.getModelOverride();
-      if (
-        Object.keys(patch).length !== 1 || provider !== this.config.provider.default
-        || model !== (active || "__auto__")
-        || (effort !== "auto"
-          && !taskEfforts(this.providerInstance, active || this.config.models.default).includes(
-            effort,
-          ))
-      ) {
-        return {
-          ok: false,
-          message: "The model or supported effort levels changed. Select the model again.",
-        };
-      }
-      this.loop.setTaskEffort(effort === "auto" ? undefined : effort);
-      return { ok: true };
+      return applyModelEffort(
+        patch,
+        this.config.provider.default,
+        active || "__auto__",
+        active || this.config.models.default,
+        this.providerInstance,
+        value => this.loop.setTaskEffort(value),
+      );
     }
     let resolvedProfile = this.activeAgentProfile;
     if (patch.agentProfile !== undefined) {

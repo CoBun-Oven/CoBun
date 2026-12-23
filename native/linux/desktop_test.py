@@ -26,9 +26,9 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(destination("https://example.org", origin, True), "external")
 
     def test_warm_porcelain_theme_resolution(self):
-        self.assertEqual(WARM_HEX[False], "#fcfaf7")
+        self.assertEqual(WARM_HEX[False], "#fffefb")
         self.assertEqual(WARM_HEX[True], "#191715")
-        self.assertAlmostEqual(WARM_CANVAS[False][0], 252 / 255.0)
+        self.assertAlmostEqual(WARM_CANVAS[False][0], 255 / 255.0)
         self.assertAlmostEqual(WARM_CANVAS[True][0], 25 / 255.0)
         self.assertTrue(prefers_dark_from_settings(False, "Adwaita", portal_scheme=1))
         self.assertFalse(prefers_dark_from_settings(True, "Yaru-dark", portal_scheme=2))
@@ -45,7 +45,7 @@ class TestHandoff(unittest.TestCase):
         self.assertIsNone(parse_desktop_mode_theme('{"theme":"invalid"}'))
         self.assertIsNone(parse_desktop_mode_theme("not-json"))
         self.assertIn("#191715", canvas_css(True))
-        self.assertIn("#fcfaf7", canvas_css(False))
+        self.assertIn("#fffefb", canvas_css(False))
 
 
 if __name__ == "__main__":

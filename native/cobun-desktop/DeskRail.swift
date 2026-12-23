@@ -47,28 +47,19 @@ final class DeskRail: NSObject {
     private var transitioning = false
     private var external = false
     enum Action: Equatable {
-        case layout, select(String), toggleFocus(String)
+        case layout, select(String)
     }
     var onChange: ((Action) -> Void)?
 
-    // Send every first release immediately, even if it closes the current tool.
-    // AppKit reports the matching second click without a timer of our own.
+    // Act on the first release, ignoring the second press of a double-click on the same icon.
     struct Clicks {
         private var last: String?
-        mutating func action(_ id: String, count: Int) -> Action {
-            if count.isMultiple(of: 2), last == id {
-                last = nil
-                return .toggleFocus(id)
-            }
-            last = count.isMultiple(of: 2) ? nil : id
-            return .select(id)
+        mutating func action(_ id: String, count: Int) -> Action? {
+            defer { last = id }
+            return count.isMultiple(of: 2) && last == id ? nil : .select(id)
         }
     }
     private var clicks = Clicks()
-
-    private func cancelClick() {
-        clicks = Clicks()
-    }
 
     static func parse(_ body: [String: Any]) -> State? {
         guard let raw = body["tabs"] as? [Any], (1...symbols.count).contains(raw.count),
@@ -119,7 +110,7 @@ final class DeskRail: NSObject {
             return
         case NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification:
             // A transient focus change must not swap the native controls for a web tab strip.
-            cancelClick()
+            clicks = Clicks()
             cancelDrag()
             if !inset { panel?.orderOut(nil) }
             return
@@ -188,7 +179,7 @@ final class DeskRail: NSObject {
         }
         if dragging == nil {
             guard !done else { return }
-            cancelClick()
+            clicks = Clicks()
             dragging = id
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard event.keyCode == 53 else { return event }
@@ -228,19 +219,18 @@ final class DeskRail: NSObject {
               let state, state.tabs.contains(where: { $0.id == id }) else { return }
         (sender as? ModuleButton)?.feedback(press: false)
         sender.state = state.open != false && state.active == id ? .on : .off
-        cancelClick()
+        clicks = Clicks()
         onChange?(.select(id))
     }
 
     private func click(_ id: String, count: Int) {
         guard external, host?.isKeyWindow == true, let state,
               state.tabs.contains(where: { $0.id == id }) else { return }
-        let action = clicks.action(id, count: count)
-        onChange?(action)
+        if let action = clicks.action(id, count: count) { onChange?(action) }
     }
 
     private func hide() {
-        cancelClick()
+        clicks = Clicks()
         cancelDrag()
         panel?.dismiss()
         inset = false
@@ -264,43 +254,27 @@ final class DeskRail: NSObject {
     }
 
     private static let idle = NSColor(name: nil) { appearance in
-        NSColor(white: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0.83 : 0.2, alpha: 1)
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.89, green: 0.86, blue: 0.81, alpha: 1)
+            : NSColor(srgbRed: 0.25, green: 0.22, blue: 0.19, alpha: 1)
     }
 
     private static let pressedInk = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.39, green: 0.74, blue: 0.66, alpha: 1)
-            : NSColor(srgbRed: 0.08, green: 0.31, blue: 0.27, alpha: 1)
+            ? NSColor(srgbRed: 0.22, green: 0.54, blue: 0.94, alpha: 1)
+            : NSColor(srgbRed: 0.00, green: 0.36, blue: 0.84, alpha: 1)
     }
 
     private static let accent = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 86 / 255, green: 172 / 255, blue: 1, alpha: 1)
-            : NSColor(srgbRed: 241 / 255, green: 61 / 255, blue: 71 / 255, alpha: 1)
+            ? NSColor(srgbRed: 0.30, green: 0.64, blue: 1.0, alpha: 1)
+            : NSColor(srgbRed: 0.04, green: 0.48, blue: 1.0, alpha: 1)
     }
 
     private static let contact = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.39, green: 0.90, blue: 0.79, alpha: 1)
-            : NSColor(srgbRed: 0.05, green: 0.51, blue: 0.44, alpha: 1)
-    }
-
-    private static let capsuleFill = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 37 / 255, green: 34 / 255, blue: 30 / 255, alpha: 1)
-            : NSColor(srgbRed: 251 / 255, green: 250 / 255, blue: 247 / 255, alpha: 1)
-    }
-
-    private static let capsuleStroke = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 1, green: 248 / 255, blue: 238 / 255, alpha: 0.14)
-            : NSColor(srgbRed: 28 / 255, green: 22 / 255, blue: 16 / 255, alpha: 0.11)
-    }
-
-    private static let attentionDot = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 226 / 255, green: 177 / 255, blue: 112 / 255, alpha: 1)
-            : NSColor(srgbRed: 184 / 255, green: 118 / 255, blue: 56 / 255, alpha: 1)
+            ? NSColor(srgbRed: 0.44, green: 0.74, blue: 1.0, alpha: 1)
+            : NSColor(srgbRed: 0.14, green: 0.56, blue: 1.0, alpha: 1)
     }
 
     /// Draw badges inside the button so they never intercept module selection.
@@ -506,16 +480,17 @@ final class DeskRail: NSObject {
 
         override func draw(_ dirtyRect: NSRect) {
             // A detached module paints its own disc, so the two can never reorder independently.
-            if separate { DeskRail.drawCapsule(bounds, opacity: backingOpacity) }
+            if separate { DeskRail.drawCapsule(in: self, opacity: backingOpacity) }
             // The image view draws the symbol independently of the button cell.
             guard let marker else { return }
             let icon = NSRect(x: bounds.midX - 18, y: bounds.midY - 18, width: 36, height: 36)
             let dot = marker == "•"
-            let width = dot ? 6 : CGFloat(marker.count * 6 + 5)
-            let height: CGFloat = dot ? 6 : 10
-            let rect = NSRect(x: icon.maxX - width + 1, y: isFlipped ? icon.minY - 1 : icon.maxY - height + 1,
+            let width = dot ? 5 : CGFloat(marker.count * 6 + 5)
+            let height: CGFloat = dot ? 5 : 10
+            let inset: CGFloat = dot ? 5 : -1
+            let rect = NSRect(x: icon.maxX - width - inset, y: isFlipped ? icon.minY + inset : icon.maxY - height - inset,
                               width: width, height: height)
-            (dot ? DeskRail.attentionDot : NSColor(srgbRed: 0.15, green: 0.42, blue: 0.37, alpha: 1)).setFill()
+            (dot ? NSColor.systemOrange : NSColor(srgbRed: 0.04, green: 0.48, blue: 1.0, alpha: 1)).setFill()
             NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
             guard !dot else { return }
             let text = NSAttributedString(string: marker, attributes: [
@@ -526,12 +501,25 @@ final class DeskRail: NSObject {
         }
     }
 
-    private static func drawCapsule(_ bounds: NSRect, opacity: CGFloat = 1) {
+    /// Keep the rail legible over arbitrary desktop content, including when a button detaches.
+    private static func drawCapsule(in view: NSView, opacity: CGFloat = 1) {
         guard opacity > 0 else { return }
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: width / 2, yRadius: width / 2)
-        capsuleFill.withAlphaComponent(0.96 * opacity).setFill()
-        path.fill()
-        capsuleStroke.withAlphaComponent(capsuleStroke.alphaComponent * opacity).setStroke()
+        let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let top = dark
+            ? NSColor(srgbRed: 0.17, green: 0.165, blue: 0.16, alpha: opacity)
+            : NSColor(srgbRed: 0.997, green: 0.996, blue: 0.994, alpha: opacity)
+        let bottom = dark
+            ? NSColor(srgbRed: 0.135, green: 0.13, blue: 0.125, alpha: opacity)
+            : NSColor(srgbRed: 0.978, green: 0.977, blue: 0.974, alpha: opacity)
+        let path = NSBezierPath(roundedRect: view.bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: width / 2, yRadius: width / 2)
+        if let gradient = NSGradient(starting: top, ending: bottom) {
+            gradient.draw(in: path, angle: view.isFlipped ? 90 : -90)
+        } else {
+            top.setFill()
+            path.fill()
+        }
+        let edge: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.48 : (dark ? 0.15 : 0.10)
+        NSColor.labelColor.withAlphaComponent(edge * opacity).setStroke()
         path.lineWidth = 0.5
         path.stroke()
     }
@@ -574,7 +562,7 @@ final class DeskRail: NSObject {
 
         /// The same radius makes a single tool a disc and the main group a capsule.
         private final class Backdrop: NSView {
-            override func draw(_ dirtyRect: NSRect) { DeskRail.drawCapsule(bounds) }
+            override func draw(_ dirtyRect: NSRect) { DeskRail.drawCapsule(in: self) }
         }
 
         // A fully clear panel can pass clicks through the spaces inside a glyph.
@@ -732,11 +720,9 @@ final class DeskRail: NSObject {
 
         func configure(_ state: State, target: DeskRail, only: String? = nil) {
             guard snapshot != state else { return }
-            let themeChanged = snapshot?.dark != state.dark
             snapshot = state
             appearance = state.dark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
             canvas.appearance = appearance
-            if themeChanged { capsule.needsDisplay = true }
             for (id, button) in buttons where !state.tabs.contains(where: { $0.id == id }) {
                 button.removeFromSuperview()
                 buttons[id] = nil
@@ -764,9 +750,7 @@ final class DeskRail: NSObject {
                 button.updateSymbol()
                 button.marker = tab.marker
                 let label = tab.label + (tab.marker.map { " " + $0 } ?? "")
-                let hint = state.language == "zh-CN" ? "双击放大或还原" :
-                    state.language == "zh-TW" ? "按兩下放大或還原" : "Double-click to expand or restore"
-                button.toolTip = label + " · " + hint
+                button.toolTip = label
                 button.setAccessibilityLabel(label)
             }
         }

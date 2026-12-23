@@ -16,18 +16,20 @@ existing bootstrap path, preserving the saved draft.
 
 ## File map
 
-| Area              | Files                 | Responsibility                                                     |
-| ----------------- | --------------------- | ------------------------------------------------------------------ |
-| Public surface    | `index.ts`            | Stable imports used by the terminal runtime.                       |
-| Process facade    | `WebUiServer.ts`      | Public start/stop/argument API and current-instance pointer.       |
-| Server lifecycle  | `WebUiRuntime.ts`     | Per-instance HTTP routing, authentication, turns, and shutdown.    |
-| Event stream      | `WebUiEventStream.ts` | Per-instance SSE clients, heartbeat, and event-bus bridge.         |
-| Server contracts  | `WebUiContracts.ts`   | Shared loop, settings, handle, and active-turn types.              |
-| Browser-safe data | `WebUiData.ts`        | Status, settings, and message serialization.                       |
-| HTTP boundary     | `WebUiHttp.ts`        | Response headers, bootstrap cookie, and bounded JSON bodies.       |
-| Security boundary | `WebUiSecurity.ts`    | Authentication, event allowlisting, and redaction.                 |
-| Presentation host | `WebUiShell.ts`       | Supplies launch metadata and serves the workspace HTML and assets. |
-| Regression tests  | `*.test.ts`           | Assembly order, syntax, API, lifecycle, data, and security.        |
+| Area                 | Files                     | Responsibility                                                         |
+| -------------------- | ------------------------- | ---------------------------------------------------------------------- |
+| Public surface       | `index.ts`                | Stable imports used by the terminal runtime.                           |
+| Process facade       | `WebUiServer.ts`          | Public start/stop/argument API and current-instance pointer.           |
+| Server lifecycle     | `WebUiRuntime.ts`         | Per-instance HTTP routing, authentication, turns, and shutdown.        |
+| Event stream         | `WebUiEventStream.ts`     | Per-instance SSE clients, heartbeat, and event-bus bridge.             |
+| Server contracts     | `WebUiContracts.ts`       | Shared loop, settings, handle, and active-turn types.                  |
+| Browser-safe data    | `WebUiData.ts`            | Status, settings, and message serialization.                           |
+| Activity and outputs | `WebUiReview.ts`          | Bounded history, safe file paths and successful media receipts.        |
+| Confirmations        | `WebUiApprovalContent.ts` | Validated, redacted previews shared by pending requests and snapshots. |
+| HTTP boundary        | `WebUiHttp.ts`            | Response headers, bootstrap cookie, and bounded JSON bodies.           |
+| Security boundary    | `WebUiSecurity.ts`        | Authentication, event allowlisting, and redaction.                     |
+| Presentation host    | `WebUiShell.ts`           | Supplies launch metadata and serves the workspace HTML and assets.     |
+| Regression tests     | `*.test.ts`               | Assembly order, syntax, API, lifecycle, data, and security.            |
 
 ## Change boundaries
 
@@ -65,8 +67,8 @@ existing bootstrap path, preserving the saved draft.
 - One-click Skill prompts retain explicit invocation. Draft policies never become
   actionable through the UI, and activation feedback identifies truncated resources
   using the active `skill://` namespace.
-- Keep browser-safe serialization in `WebUiData.ts` and authentication or
-  redaction in `WebUiSecurity.ts`; route handlers should only orchestrate them.
+- `WebUiData.ts` assembles browser-safe snapshots. `WebUiReview.ts` keeps 100 recent tool calls and 80 file changes. It builds `review.outputs` before truncating the activity lists, retaining up to 300 distinct media paths and 300 deliverables. Recent deletions take precedence over older generation receipts.
+- `WebUiSecurity.ts` owns authentication and redaction. Route handlers delegate projection and validation to those modules.
 - Runtime instances are single-use. Never move token, turn, SSE client, or
   event-bridge state back to module globals; late work from a stopped instance
   must remain unable to affect its replacement.

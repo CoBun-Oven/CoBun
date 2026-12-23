@@ -1,9 +1,6 @@
-interface PastedSnippet {
-  id: string;
-  label: string;
-  meta: string;
-  text: string;
-}
+import type { WebUiDraftSnapshot } from "../workspace-protocol/Snapshots.js";
+
+type PastedSnippet = WebUiDraftSnapshot["snippets"][number];
 
 interface ComposerInteractionRuntime {
   elements: { composer: HTMLFormElement; prompt: HTMLTextAreaElement };
@@ -47,6 +44,7 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
   const pastePreviewRestore = document.getElementById("pastePreviewRestore");
   const pastePreviewClose = document.getElementById("pastePreviewClose");
   let activePastePreviewId: string | null = null;
+  let lastPasteTrigger: HTMLElement | null = null;
   let pastedSnippetSeq = 0;
 
   function readPastedSnippets(scope: string | null): PastedSnippet[] {
@@ -99,9 +97,16 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
     autoSizePrompt();
   }
 
-  function closePastePreview() {
+  function closePastePreview(restoreFocus = false) {
     activePastePreviewId = null;
     if (pastePreviewPopover) pastePreviewPopover.hidden = true;
+    for (const button of pastedChips?.querySelectorAll<HTMLElement>(".chip-pasted-trigger") ?? []) {
+      button.setAttribute("aria-expanded", "false");
+    }
+    if (restoreFocus && lastPasteTrigger?.isConnected) {
+      lastPasteTrigger.focus();
+    }
+    lastPasteTrigger = null;
   }
 
   function renderPastedSnippets() {
@@ -122,6 +127,9 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
       const trigger = document.createElement("button");
       trigger.type = "button";
       trigger.className = "chip-pasted-trigger";
+      trigger.setAttribute("aria-haspopup", "dialog");
+      trigger.setAttribute("aria-controls", "pastePreviewPopover");
+      trigger.setAttribute("aria-expanded", String(activePastePreviewId === snippet.id));
       trigger.setAttribute(
         "aria-description",
         stageCopy(
@@ -151,10 +159,13 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
         if (
           activePastePreviewId === snippet.id && pastePreviewPopover && !pastePreviewPopover.hidden
         ) {
-          closePastePreview();
+          closePastePreview(true);
           return;
         }
+        closePastePreview();
         activePastePreviewId = snippet.id;
+        lastPasteTrigger = trigger;
+        trigger.setAttribute("aria-expanded", "true");
         if (pastePreviewTitle)
           pastePreviewTitle.textContent = stageCopy(
             displayLabel + " (" + snippet.meta + ")",
@@ -208,7 +219,7 @@ function bindComposerInteractions(runtime: ComposerInteractionRuntime) {
     setComposerExpanded(!elements.composer.classList.contains("is-expanded"));
     elements.prompt.focus();
   });
-  pastePreviewClose?.addEventListener("click", closePastePreview);
+  pastePreviewClose?.addEventListener("click", () => closePastePreview(true));
   pastePreviewRestore?.addEventListener("click", () => {
     if (!activePastePreviewId) return;
     const snippet = state.pastedSnippets.find((item) => item.id === activePastePreviewId);

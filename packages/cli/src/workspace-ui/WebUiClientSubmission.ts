@@ -1,246 +1,299 @@
 import { taskFromDataset, taskIdentity } from "../workspace-protocol/TaskActions.js";
-import { createTurnIntents } from "./WebUiClientTurnIntents.js";
+import type { WebUiDraftSnapshot } from "../workspace-protocol/Snapshots.js";
+import type { BrowserAttachment } from "./WebUiClientAttachments.js";
+import type { createConversationDrafts } from "./WebUiClientDrafts.js";
+import { createTurnIntents, createTurnSender, type TurnIntent } from "./WebUiClientTurnIntents.js";
 
-/** Chat and Task submissions share tab-scoped retry identity and receipt confirmation. */
-export const WEB_UI_CLIENT_SUBMISSION_SCRIPT = String
-  .raw`  const prepareTurnIntent = (${createTurnIntents.toString()})(() => sessionStorage, crypto);
-  const taskFromDataset = ${taskFromDataset.toString()};
-  const taskIdentity = ${taskIdentity.toString()};
-  let preparingTurn = false;
-  const submissionReceipts = new Map();
+type Snippets = WebUiDraftSnapshot["snippets"];
+type SubmissionOptions = { snippets?: Snippets; restoreDraft?: string; attachmentIds?: string[] };
 
-  async function prepareSubmission(sessionId, identity) {
-    if (preparingTurn || state.busy) return;
-    const scope = drafts.active || '';
-    preparingTurn = true;
+/** These commands run entirely in the workspace, even when no model account is connected. */
+export function localComposerAction(text: string, mode?: string) {
+  const value = text.trim();
+  if (mode === "task" && /^\/diff$/i.test(value)) return { action: "diff" } as const;
+  if (/^\/export(?:\s+(?:md|markdown))?$/i.test(value)) return { action: "export" } as const;
+  const fork = value.match(/^\/fork(?:\s+(.*))?$/i);
+  if (fork) return { action: "fork", title: fork[1]?.trim() || undefined } as const;
+}
+
+interface SubmissionHost {
+  localAction: typeof localComposerAction;
+  prompt: HTMLTextAreaElement;
+  state: {
+    status?: { session?: { activeId?: string }; workspaceScope?: string; queueReceipts?: boolean };
+    busy: boolean;
+    ready: boolean;
+    sessionChanging: boolean;
+    projectLaunchPending: boolean;
+    submitting: boolean;
+    settingsPromise?: Promise<unknown>;
+    attachments: BrowserAttachment[];
+    activeTurnId: string | null;
+    controlTurnId: string | null;
+    controlPrompt: string;
+    externalTurn: boolean;
+    streaming: { root: HTMLElement } | null;
+    streamingTurnId: string | null;
+  };
+  drafts: ReturnType<typeof createConversationDrafts>;
+  copy: Record<"waitForConnection" | "settingsSaving" | "thinking" | "running" | "working", string>;
+  prepareTurnIntent: ReturnType<typeof createTurnIntents>;
+  send: ReturnType<typeof createTurnSender>["send"];
+  taskFromDataset: typeof taskFromDataset;
+  taskIdentity: typeof taskIdentity;
+  uploadingImages(): boolean;
+  flushComposerDraft(): Promise<void>;
+  resolvePendingQueue(
+    value: string,
+    composer: { rawText: string; snippets: Snippets },
+  ): Promise<boolean>;
+  closeSlashCommands(): void;
+  autoSizePrompt(): void;
+  updateSendButtonState(): void;
+  setWorkbench(tab: "changes", expand: boolean): void;
+  exportConversationMarkdown(): void;
+  updateSession(action: { action: "fork"; title?: string }): Promise<unknown>;
+  showToast(text: string, kind: "warning" | "error"): void;
+  setBusy(busy: boolean, label: string): void;
+  needsConnectionFor(text: string): boolean;
+  openPicker(): void;
+  closeContextPicker(options: { skipRestore: boolean }): void;
+  isControlCommand(text: string): boolean;
+  upsertControlTurn(id: string, text: string, kind: "running" | "failed", reveal: boolean): void;
+  addActivity(text: string, detail: string, key: string): void;
+  createStreamingTurn(text: string, id: string): void;
+  setStreamingProgress(text: string, status: string): void;
+  changeSubmittedSnippets(scope: string | null, snippets: Snippets, restore?: boolean): void;
+  setComposerExpanded(expanded: boolean): void;
+  closeSidebar(): void;
+  consumeAttachments(ids: string[], attachments: BrowserAttachment[]): void;
+  finishTurn(result: Record<string, unknown>): Promise<void>;
+  reconcileStatus(): void;
+  renderMessages(): Promise<unknown>;
+  formatActionableError(message: string): string;
+}
+
+/** Bind a submission to the initiating workspace, conversation and composer before the first await. */
+function createSubmissions(host: SubmissionHost) {
+  const { prompt, state, drafts, copy } = host;
+  let preparing = false;
+  const session = () => state.status?.session?.activeId || undefined;
+  const blocked = () =>
+    state.busy || state.sessionChanging || state.projectLaunchPending || state.submitting;
+  function capture() {
+    const workspace = state.status?.workspaceScope;
+    const sessionId = session();
+    const scope = drafts.active;
+    const current = () =>
+      sessionId === session() && state.status?.workspaceScope === workspace
+      && drafts.active === scope;
+    return { sessionId, scope, current };
+  }
+
+  async function prepare(
+    owner: ReturnType<typeof capture>,
+    identity: readonly unknown[],
+    chatText?: string,
+  ) {
+    if (preparing || blocked() || !owner.current()) return;
+    if (!state.ready) {
+      host.showToast(copy.waitForConnection, "warning");
+      if (chatText) prompt.focus();
+      return;
+    }
+    preparing = true;
     try {
-      if (uploadingImages()) return;
-      await flushComposerDraft();
-      const intent = await prepareTurnIntent(scope, [sessionId || '', ...identity]);
-      if (!state.ready || state.busy || state.sessionChanging || state.projectLaunchPending
-        || scope !== (drafts.active || '') || sessionId !== (state.status?.session?.activeId || undefined)) {
+      if (state.settingsPromise) {
+        host.setBusy(true, copy.settingsSaving);
+        try {
+          await state.settingsPromise;
+        } catch {
+          if (owner.current() && chatText) prompt.focus();
+          return;
+        } finally {
+          if (owner.current() && !state.activeTurnId) host.setBusy(false, "");
+        }
+      }
+      if (!owner.current() || blocked() || !state.ready || host.uploadingImages()) return;
+      if (chatText && host.needsConnectionFor(chatText)) {
+        host.openPicker();
+        return;
+      }
+      await host.flushComposerDraft();
+      if (!owner.current() || blocked()) return;
+      const intent = await host.prepareTurnIntent(owner.scope || "", [
+        owner.sessionId || "",
+        ...identity,
+      ]);
+      if (!state.ready || blocked() || !owner.current() || host.uploadingImages()) {
         if (!intent.retry) intent.clear();
         return;
       }
       return intent;
     } finally {
-      preparingTurn = false;
+      preparing = false;
     }
   }
 
-  async function sendSubmission(route, intent, json) {
-    const transport = new AbortController();
-    const fromStream = new Promise(resolve => {
-      submissionReceipts.set(intent.id, {
-        sessionId: json.sessionId,
-        confirm(receipt) {
-          resolve(receipt);
-          transport.abort();
-        },
-      });
-    });
-    try {
-      const result = await Promise.race([
-        api(route, { json: { ...json, turnId: intent.id }, signal: transport.signal }),
-        fromStream,
-      ]);
-      intent.clear();
-      return result;
-    } catch (error) {
-      // A rejection of a retry says nothing about the earlier attempt.
-      if (!intent.retry && [400, 401, 403, 404, 409, 413, 422, 429].includes(error.status)) intent.clear();
-      throw error;
-    } finally {
-      submissionReceipts.delete(intent.id);
-    }
-  }
-
-  async function submitTurn(prompt, options) {
-    const value = String(prompt || '').trim();
-    if (!value || state.busy || state.sessionChanging || state.projectLaunchPending) return;
-    if (options?.snippets && state.status?.queueReceipts &&
-      await resolvePendingQueue(value, { rawText: elements.prompt.value, snippets: options.snippets })) return;
-    if (/^\/diff$/i.test(value) && document.body.dataset.mode === 'task') {
-      closeSlashCommands();
-      elements.prompt.value = '';
-      drafts.save('');
-      autoSizePrompt();
-      updateSendButtonState();
-      setWorkbench('changes', false);
-      return;
-    }
-    if (/^\/export(?:\s+(?:md|markdown))?$/i.test(value)) {
-      closeSlashCommands();
-      elements.prompt.value = '';
-      drafts.save('');
-      autoSizePrompt();
-      updateSendButtonState();
-      exportConversationMarkdown();
-      return;
-    }
-    const forkMatch = value.match(/^\/fork(?:\s+(.*))?$/i);
-    if (forkMatch) {
-      closeSlashCommands();
-      elements.prompt.value = '';
-      drafts.save('');
-      autoSizePrompt();
-      updateSendButtonState();
-      const titleArg = forkMatch[1] ? forkMatch[1].trim() : '';
-      await updateSession(titleArg ? { action: 'fork', title: titleArg } : { action: 'fork' });
-      return;
-    }
-    if (!state.ready) {
-      showToast(copy.waitForConnection, 'warning');
-      elements.prompt.focus();
-      return;
-    }
-    const sessionId = state.status?.session?.activeId || undefined;
-    if (state.settingsPromise) {
-      setBusy(true, copy.settingsSaving);
-      try {
-        await state.settingsPromise;
-      } catch {
-        setBusy(false, '');
-        elements.prompt.focus();
-        return;
-      }
-      setBusy(false, '');
-    }
-    if (sessionId !== (state.status?.session?.activeId || undefined)) return;
-    if (needsConnectionFor(value)) {
-      modelPicker.open();
-      return;
-    }
-    closeContextPicker({ skipRestore: true });
-    closeSlashCommands();
-    const previousDraft = elements.prompt.value;
-    const snippets = options?.snippets || [];
-    const preserveDraft = options && typeof options.restoreDraft === 'string';
-    const scope = drafts.active;
-    const attachments = state.attachments;
-    const attachmentIds = Array.isArray(options && options.attachmentIds)
-      ? options.attachmentIds.slice(0, 4)
-      : preserveDraft ? [] : attachments.map((attachment) => attachment.id);
-    const intent = await prepareSubmission(sessionId, ['chat', value, attachmentIds]);
-    if (!intent) return;
-    const turnId = intent.id;
-    const controlCommand = isControlCommand(value);
+  function begin(intent: TurnIntent, label: string, control = "") {
     state.submitting = true;
-    state.activeTurnId = turnId;
-    state.controlTurnId = controlCommand ? turnId : null;
-    state.controlPrompt = controlCommand ? value : '';
+    state.activeTurnId = intent.id;
+    state.controlTurnId = control ? intent.id : null;
+    state.controlPrompt = control;
     state.externalTurn = false;
-    setBusy(true, copy.thinking);
-    if (controlCommand) {
-      upsertControlTurn(turnId, value, 'running', true);
-      addActivity(value + ' · ' + copy.running, '', 'control');
+    host.setBusy(true, label);
+  }
+
+  function acknowledge(intent: TurnIntent, result: Record<string, unknown>) {
+    if (state.activeTurnId && state.activeTurnId !== intent.id) return;
+    state.submitting = false;
+    host.updateSendButtonState();
+    if (result.replayed && result.status !== "running" && state.activeTurnId === result.turnId) {
+      void host.finishTurn(result);
     } else {
-      createStreamingTurn(value, turnId);
+      host.reconcileStatus();
+    }
+  }
+
+  function reset() {
+    state.submitting = false;
+    host.setBusy(false, "");
+    state.activeTurnId = null;
+    state.controlTurnId = null;
+    state.controlPrompt = "";
+  }
+
+  async function report(error: unknown, current: () => boolean) {
+    await host.renderMessages().catch(() => {});
+    if (current())
+      host.showToast(
+        host.formatActionableError(error instanceof Error ? error.message : String(error)),
+        "error",
+      );
+  }
+
+  function clearCommand() {
+    host.closeSlashCommands();
+    prompt.value = "";
+    drafts.save("");
+    host.autoSizePrompt();
+    host.updateSendButtonState();
+  }
+
+  async function submitTurn(text: string, options?: SubmissionOptions) {
+    const value = String(text || "").trim();
+    if (!value || preparing || blocked()) return;
+    const owner = capture();
+    const { scope, sessionId } = owner;
+    const previousDraft = prompt.value;
+    if (
+      options?.snippets && state.status?.queueReceipts
+      && await host.resolvePendingQueue(value, {
+        rawText: previousDraft,
+        snippets: options.snippets,
+      })
+    ) return;
+    if (!owner.current() || blocked()) return;
+    const action = host.localAction(value, document.body.dataset.mode);
+    if (action) {
+      clearCommand();
+      if (action.action === "diff") host.setWorkbench("changes", false);
+      else if (action.action === "export") host.exportConversationMarkdown();
+      else await host.updateSession(action);
+      return;
+    }
+
+    const snippets = options?.snippets || [];
+    const preserveDraft = typeof options?.restoreDraft === "string";
+    const attachments = state.attachments;
+    const ids = options?.attachmentIds?.slice(0, 4)
+      ?? (preserveDraft ? [] : attachments.map(item => item.id));
+    const intent = await prepare(owner, ["chat", value, ids], value);
+    if (!intent) return;
+    host.closeContextPicker({ skipRestore: true });
+    host.closeSlashCommands();
+    const control = host.isControlCommand(value);
+    begin(intent, copy.thinking, control ? value : "");
+    if (control) {
+      host.upsertControlTurn(intent.id, value, "running", true);
+      host.addActivity(value + " · " + copy.running, "", "control");
+    } else {
+      host.createStreamingTurn(value, intent.id);
     }
     if (!preserveDraft) {
-      changeSubmittedSnippets(scope, snippets);
-      if (options?.snippets) setComposerExpanded(false);
-      if (elements.prompt.value === previousDraft) {
-        elements.prompt.value = '';
-        drafts.save('');
+      host.changeSubmittedSnippets(scope, snippets);
+      if (options?.snippets) host.setComposerExpanded(false);
+      if (prompt.value === previousDraft) {
+        prompt.value = "";
+        drafts.save("");
       }
-      autoSizePrompt();
-      updateSendButtonState();
+      host.autoSizePrompt();
+      host.updateSendButtonState();
     }
-    closeSidebar();
+    host.closeSidebar();
     try {
-      const result = await sendSubmission('sendChat', intent, { prompt: value, sessionId, attachmentIds });
-      consumeAttachments(attachmentIds, attachments);
-      state.submitting = false;
-      updateSendButtonState();
-      if (result.replayed && result.status !== 'running' && state.activeTurnId === result.turnId) {
-        void finishTurn(result);
-      } else {
-        void reconcileStatus();
-      }
+      const result = await host.send(intent, { prompt: value, sessionId, attachmentIds: ids });
+      host.consumeAttachments(ids, attachments);
+      acknowledge(intent, result);
     } catch (error) {
-      state.submitting = false;
-      setBusy(false, '');
-      state.activeTurnId = null;
-      state.controlTurnId = null;
-      state.controlPrompt = '';
-      if (controlCommand) upsertControlTurn(turnId, value, 'failed', false);
-      if (!preserveDraft) changeSubmittedSnippets(scope, snippets, true);
+      const current = state.activeTurnId === intent.id && owner.current();
+      if (current) {
+        reset();
+        if (control) host.upsertControlTurn(intent.id, value, "failed", false);
+      }
+      if (!preserveDraft) host.changeSubmittedSnippets(scope, snippets, true);
       if (!preserveDraft && scope && (previousDraft || !snippets.length)) {
-        const recovered = drafts.recover(scope, previousDraft || value, elements.prompt.value);
+        const recovered = drafts.recover(scope, previousDraft || value, prompt.value);
         if (recovered !== undefined) {
-          elements.prompt.value = recovered;
-          autoSizePrompt();
-          updateSendButtonState();
+          prompt.value = recovered;
+          host.autoSizePrompt();
+          host.updateSendButtonState();
         }
       }
-      await renderMessages().catch(() => {});
-      showToast(formatActionableError(error.message || String(error)), 'error');
+      if (current) await report(error, owner.current);
     }
   }
 
-  async function startTaskAction(button) {
-    if (state.busy) return;
-    if (!state.ready) {
-      showToast(copy.waitForConnection, 'warning');
-      return;
-    }
-    const sessionId = state.status?.session?.activeId || undefined;
-    const task = button && taskFromDataset(button.dataset);
+  async function startTaskAction(button: { dataset: DOMStringMap }) {
+    const task = button && host.taskFromDataset(button.dataset);
     if (!task) return;
+    const owner = capture();
     const label = button.dataset.taskLabel || copy.working;
-    if (state.settingsPromise) {
-      setBusy(true, copy.settingsSaving);
-      try {
-        await state.settingsPromise;
-      } catch {
-        setBusy(false, '');
-        return;
-      }
-      setBusy(false, '');
-    }
-    const intent = await prepareSubmission(sessionId, taskIdentity(task));
+    const intent = await prepare(owner, host.taskIdentity(task));
     if (!intent) return;
-    const turnId = intent.id;
-    state.submitting = true;
-    state.activeTurnId = turnId;
-    state.controlTurnId = null;
-    state.controlPrompt = '';
-    state.externalTurn = false;
-    setBusy(true, label);
-    createStreamingTurn('', turnId);
-    setStreamingProgress(label, 'running');
-    addActivity(label + ' · ' + copy.running, '', 'task-action');
-    closeSidebar();
+    begin(intent, label);
+    host.createStreamingTurn("", intent.id);
+    host.setStreamingProgress(label, "running");
+    host.addActivity(label + " · " + copy.running, "", "task-action");
+    host.closeSidebar();
     try {
-      const result = await sendSubmission('startTask', intent, { ...task, sessionId });
-      state.submitting = false;
-      updateSendButtonState();
-      if (result.replayed && result.status !== 'running' && state.activeTurnId === result.turnId) {
-        void finishTurn(result);
-      } else {
-        void reconcileStatus();
-      }
+      acknowledge(intent, await host.send(intent, { ...task, sessionId: owner.sessionId }));
     } catch (error) {
-      state.submitting = false;
-      setBusy(false, '');
-      state.activeTurnId = null;
-      state.controlTurnId = null;
-      state.controlPrompt = '';
-      if (state.streaming) state.streaming.root.remove();
+      if (state.activeTurnId !== intent.id || !owner.current()) return;
+      reset();
+      state.streaming?.root.remove();
       state.streaming = null;
       state.streamingTurnId = null;
-      await renderMessages().catch(() => {});
-      showToast(formatActionableError(error.message || String(error)), 'error');
+      await report(error, owner.current);
     }
   }
 
-  function confirmSubmissionFromEvent(event) {
-    if (event.kind !== 'turn_started' && event.kind !== 'turn_done') return;
-    const pending = submissionReceipts.get(event.turnId);
-    if (pending && (pending.sessionId || '') === event.sessionId) {
-      pending.confirm({ ok: true, turnId: event.turnId, sessionId: event.sessionId,
-        status: event.kind === 'turn_started' ? 'running' : event.status, message: event.message });
-    }
-  }
+  return { submitTurn, startTaskAction };
+}
+
+export const WEB_UI_CLIENT_SUBMISSION_SCRIPT =
+  `const prepareTurnIntent = (${createTurnIntents.toString()})(() => sessionStorage, crypto);
+  const localComposerAction = ${localComposerAction.toString()};
+  const { send: sendTurn, confirmSubmissionFromEvent } = (${createTurnSender.toString()})(api);
+  const { submitTurn, startTaskAction } = (${createSubmissions.toString()})({
+    prompt: elements.prompt, state, drafts, copy, prepareTurnIntent, send: sendTurn, localAction: localComposerAction,
+    taskFromDataset: ${taskFromDataset.toString()}, taskIdentity: ${taskIdentity.toString()},
+    uploadingImages, flushComposerDraft, resolvePendingQueue, closeSlashCommands,
+    autoSizePrompt, updateSendButtonState, setWorkbench, exportConversationMarkdown, updateSession,
+    showToast, setBusy, needsConnectionFor, openPicker: () => modelPicker.open(), closeContextPicker,
+    isControlCommand, upsertControlTurn, addActivity, createStreamingTurn, setStreamingProgress,
+    changeSubmittedSnippets: (...args) => changeSubmittedSnippets(...args),
+    setComposerExpanded: expanded => setComposerExpanded(expanded),
+    closeSidebar, consumeAttachments, finishTurn, reconcileStatus, renderMessages, formatActionableError,
+  });
 `;

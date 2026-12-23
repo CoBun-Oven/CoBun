@@ -214,3 +214,161 @@ test("edits the full queued text and preserves a newer concurrent edit", async (
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+for (const mode of ["chat", "task"] as const) {
+  test("keeps the " + mode + " queue compact as messages are removed", async ({ page }) => {
+    const cwd = mkdtempSync(join(tmpdir(), "cb-queue-"));
+    const items = ["Review tests", "Review changes"].map((text, i) => ({
+      id: "input_pending_" + i,
+      text,
+      source: "web" as const,
+      mode: "follow_up" as const,
+      attachmentCount: 0,
+      createdAt: new Date().toISOString(),
+    }));
+    try {
+      const { url } = await startCoBunWebUi({
+        cwd,
+        port: 0,
+        open: false,
+        workspaceMode: mode,
+        config: { ...DEFAULT_CONFIG, language: mode === "chat" ? "zh" : "en" },
+        loop: {
+          getSessionId: () => "queue-" + mode,
+          getHistory: () => [
+            { id: "question", role: "user", content: "Review this" },
+            { id: "reply", role: "assistant", content: "A detailed answer. ".repeat(95) },
+          ],
+          getQueuedInputHeaders: () => items,
+        },
+        updateInputQueue: action => {
+          if (action.action !== "remove" || action.inputId !== items[0]?.id) return { ok: false };
+          items.shift();
+          return { ok: true };
+        },
+      });
+      await page.goto(url);
+      const queue = page.locator("#promptQueue");
+      const summary = queue.locator("summary");
+      const clear = queue.locator("#clearQueueButton");
+      await expect(summary).toBeVisible();
+      await expect(clear).toBeHidden();
+      await page.setViewportSize({ width: 390, height: 740 });
+      const actions = page.locator(".message.assistant .message-actions").last();
+      await expect(actions).toBeInViewport({ ratio: 1 });
+      await expect.poll(async () => {
+        const row = await actions.boundingBox();
+        const panel = await queue.boundingBox();
+        return panel && row ? panel.y - row.y - row.height : -1;
+      }).toBeGreaterThanOrEqual(8);
+      // A reader reviewing a previous turn must not be sent to the bottom on resize.
+      await page.locator("#messageScroll").evaluate(el => el.scrollTop = 0);
+      await expect(page.locator("#jumpBottom")).toHaveClass(/is-visible/);
+      await page.setViewportSize({ width: 360, height: 740 });
+      await expect(page.locator(".message.user").first()).toBeInViewport();
+      await expect(actions).not.toBeInViewport();
+      await summary.press("Enter");
+      await expect(clear).toBeVisible();
+      for (const width of [1170, 360]) {
+        await page.setViewportSize({ width, height: 754 });
+        const title = (await summary.boundingBox())!;
+        const button = (await clear.boundingBox())!;
+        const count = (await queue.locator("#queueCount").boundingBox())!;
+        expect(title.height).toBeLessThanOrEqual(30);
+        expect(Math.abs(title.y + title.height / 2 - button.y - button.height / 2)).toBeLessThan(1);
+        expect(button.x).toBeGreaterThan(count.x + count.width);
+        expect(button.x + button.width).toBeLessThan(title.x + title.width - 14);
+      }
+      const first = queue.locator(".prompt-queue-row").first();
+      const last = queue.locator(".prompt-queue-row").last();
+      const edit = 'button[data-queue-action="edit"]';
+      await first.locator(edit).click();
+      await first.locator("textarea").fill("Unsaved first correction");
+      await last.locator(edit).click();
+      await last.locator("textarea").fill("Unsaved second correction");
+      await first.locator(edit).click();
+      await expect(first.locator("textarea")).toHaveValue("Unsaved first correction");
+      await first.locator("textarea").press("Escape");
+      await expect(first.locator(edit)).toBeFocused();
+      await last.locator(edit).click();
+      await expect(last.locator("textarea")).toHaveValue("Unsaved second correction");
+      await last.locator("textarea").press("Escape");
+      const staleButton = last.locator('button[data-queue-action="remove"]');
+      const stale = page.waitForResponse(response => response.url().endsWith("/api/input-queue"));
+      await staleButton.click();
+      expect((await stale).ok()).toBe(false);
+      await expect(staleButton).toBeEnabled();
+      await expect(queue.locator(".prompt-queue-row")).toHaveCount(2);
+      const remove = queue.locator('[data-queue-action="remove"]').first();
+      await remove.click();
+      await expect(queue.locator(".prompt-queue-row")).toHaveCount(1);
+      await expect(clear).toBeHidden();
+      await expect(
+        queue.locator("#queueCount, .prompt-queue-number, [data-queue-action^=move-]").filter({
+          visible: true,
+        }),
+      ).toHaveCount(0);
+      await expect(queue.locator(".prompt-queue-text")).toHaveText("Review changes");
+      await remove.click();
+      await expect(queue).toBeHidden();
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const workspaceMode of ["chat", "task"] as const) {
+  test(
+    workspaceMode + " sends once and keeps text typed while a preference is saving",
+    async ({ page }) => {
+      const cwd = mkdtempSync(join(tmpdir(), "cobun-pending-send-"));
+      const config = structuredClone(DEFAULT_CONFIG);
+      config.providers.deepseek.apiKey = "fixture-only";
+      const sent: string[] = [];
+      const handle = await startCoBunWebUi({
+        cwd,
+        workspaceMode,
+        config,
+        port: 0,
+        open: false,
+        loop: { getHistory: () => [], getSessionId: () => "sess-pending-send" },
+        async submitPrompt(text) {
+          sent.push(text);
+          return { ok: true };
+        },
+      });
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => release = resolve);
+      try {
+        await page.route("**/api/settings", async route => {
+          if (route.request().method() !== "POST") return route.continue();
+          await gate;
+          await route.fulfill({ json: { ok: true } });
+        });
+        await page.goto(handle.url);
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        const prompt = page.locator("#prompt");
+        await prompt.fill("first draft");
+        const saving = page.waitForRequest(r =>
+          r.url().endsWith("/api/settings") && r.method() === "POST"
+        );
+        await page.locator("#searchToggle").click();
+        await saving;
+        await prompt.press("Enter");
+        await expect(page.locator("#sendButton")).toHaveClass(/is-stop/);
+        await prompt.fill("keep this next message");
+        expect(sent).toEqual([]);
+        release();
+        await expect.poll(() => sent).toEqual(["first draft"]);
+        await expect(page.locator("#sendButton")).not.toHaveClass(/is-stop/);
+        await expect(prompt).toHaveValue("keep this next message");
+        expect(sent).toEqual(["first draft"]);
+      } finally {
+        release();
+        await stopCoBunWebUi();
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
+}

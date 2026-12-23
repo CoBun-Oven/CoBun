@@ -1,10 +1,43 @@
 import type { WebUiRuntimeStatusSnapshot } from "../workspace-protocol/Snapshots.js";
 
+/** Format a permission mode label for topbar and runtime summary surfaces. */
+export function formatPermissionModeLabel(
+  value: string,
+  fullAccess: boolean,
+  copy: { modeStrict: string; modeNormal: string; modeAuto: string; modePlan: string },
+  translate: (en: string, zh: string, tw: string) => string,
+): string {
+  const labels: Record<string, string> = {
+    strict: copy.modeStrict,
+    normal: copy.modeNormal,
+    auto: fullAccess ? copy.modeAuto : translate("Auto (limited)", "自动（受限）", "自動（受限）"),
+    plan: copy.modePlan,
+  };
+  return labels[value] || value;
+}
+
+/** Include cents and up to four more decimals without rounding a positive charge to zero. */
+export function formatUsageCost(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return "";
+  if (value > 0 && value < 0.000001) return "<$0.000001";
+  return "$" + value.toFixed(6).replace(/(\.\d{2}\d*?)0+$/, "$1");
+}
+
+/** Keep the actual percentage for text and cap the graphical fill at 100%. */
+export function contextMeterReading(estimated: number, limit: number) {
+  if (!Number.isFinite(limit) || limit <= 0) return { text: "—", fill: 0, tone: "normal" };
+  const ratio = Math.max(0, estimated) / limit * 100;
+  const percent = Number.isFinite(ratio) ? ratio : 0;
+  const text = percent > 0 && percent < 1 ? "<1%" : Math.round(percent) + "%";
+  const tone = percent >= 90 ? "hot" : percent >= 72 ? "warm" : "normal";
+  return { text, fill: Math.min(100, percent), tone };
+}
+
 /** Render the titlebar meter and the settings rows that report runtime state. */
 export function renderRuntimeStatus(
   data: WebUiRuntimeStatusSnapshot,
   contextUsage: string,
-  formatPermissionMode: (value: string) => string,
+  formatPermissionMode: (value: string, fullAccess: boolean) => string,
   translate: (en: string, zh: string, tw: string) => string,
   maintain?: (snapshot: WebUiRuntimeStatusSnapshot, server: string) => Promise<void>,
 ): void {
@@ -112,31 +145,19 @@ export function renderRuntimeStatus(
   if (meter && percent) {
     const estimated = Number(data.context?.estimatedHistoryTokens || 0);
     const limit = Number(data.context?.maxContextTokens || 0);
-    const usage = limit > 0 ? Math.max(0, estimated / limit * 100) : 0;
-    meter.style.setProperty("--context-pct", Math.min(100, usage) + "%");
-    if (limit) {
-      percent.textContent = Math.round(usage) + "%";
-      if (percent.parentElement) percent.parentElement.hidden = false;
-    } else {
-      percent.textContent = "";
-      if (percent.parentElement) percent.parentElement.hidden = true;
-    }
-    meter.classList.toggle("is-warm", usage >= 72 && usage < 90);
-    meter.classList.toggle("is-hot", usage >= 90);
-    const ticks = document.getElementById("runtimeHeatTicks");
-    const lit = usage <= 0 ? 1 : Math.min(5, Math.max(1, Math.ceil(usage / 20)));
-    if (ticks) {
-      ticks.classList.toggle("warm", usage >= 72 && usage < 90);
-      ticks.classList.toggle("hot", usage >= 90);
-      Array.from(ticks.children).forEach((bar, index) => {
-        bar.classList.toggle("on", index < lit);
-      });
-    }
+    const { text, fill: usage, tone } = contextMeterReading(estimated, limit);
+    percent.hidden = usage === 0;
+    percent.textContent = usage ? text : "";
+    meter.style.setProperty("--context-fill", (usage > 0 && usage < 1 ? 4 : usage) + "%");
+    meter.dataset.subOne = usage > 0 && usage < 1 ? "true" : "false";
+    meter.classList.toggle("is-warm", tone === "warm");
+    meter.classList.toggle("is-hot", tone === "hot");
+    const lit = Math.min(5, Math.ceil(usage / 20));
     const ovenMeter = document.getElementById("runtimeOvenMeter");
     if (ovenMeter) {
-      const tone = usage >= 90 ? "hot" : usage >= 72 ? "crust" : "sage";
+      const barTone = tone === "hot" ? "hot" : tone === "warm" ? "crust" : "sage";
       Array.from(ovenMeter.children).forEach((bar, index) => {
-        bar.className = index < lit ? `lit ${tone}` : "";
+        bar.className = index < lit ? `lit ${barTone}` : "";
       });
     }
     const label = limit
@@ -145,7 +166,7 @@ export function renderRuntimeStatus(
           ? translate(" (estimated limit)", "（上限为估算值）", "（上限為估算值）")
           : "")
       : translate("Limit unavailable", "暂无上限数据", "暫無上限資料");
-    meter.setAttribute("aria-label", label);
+    meter.setAttribute("aria-label", translate("Context", "上下文", "上下文") + " · " + label);
     meter.removeAttribute("title");
   }
 
@@ -203,7 +224,9 @@ export function renderRuntimeStatus(
   }
   const permission = document.getElementById("runtimePermission");
   if (permission)
-    permission.textContent = formatPermissionMode(data.permissions?.mode || "") || "—";
+    permission.textContent =
+      formatPermissionMode(data.permissions?.mode || "", Boolean(data.permissions?.fullAccess))
+      || "—";
   const usage = document.getElementById("runtimeContextUsage");
   if (usage) {
     const hasUsage = Boolean(contextUsage && contextUsage !== "—");
@@ -229,15 +252,19 @@ export function renderRuntimeStatus(
         : translate("Index stale", "索引已过期", "索引已過期");
       if (indexStatus.degradedReason)
         indexPill.setAttribute("aria-label", indexStatus.degradedReason);
+      else indexPill.removeAttribute("aria-label");
+      meter?.setAttribute("aria-describedby", indexPill.id);
     } else {
       indexPill.textContent = "";
       indexPill.removeAttribute("aria-label");
+      meter?.removeAttribute("aria-describedby");
     }
   }
   const indexRow = document.getElementById("runtimeIndexRow");
   const indexState = document.getElementById("runtimeIndexState");
   if (indexRow && indexState) {
-    indexRow.hidden = !indexStatus || indexStatus.state === "idle";
+    indexRow.hidden = !indexStatus || indexStatus.state === "idle"
+      || (document.body.dataset.mode === "chat" && !isDegradedIndex);
     if (indexStatus && indexStatus.state !== "idle") {
       indexState.textContent = indexStatus.state === "unavailable"
         ? translate("Unavailable", "不可用", "不可用")

@@ -37,6 +37,8 @@ export function sanitizeWebEventPayload(
           : "completed",
         message: safeWebText(payload.message, 2_000),
       };
+    case "model_output_started":
+      return {};
     case "model_request":
       return { model: safeWebText(payload.model, 200) };
     case "model_routing":
@@ -546,6 +548,25 @@ function sanitizeTokenUsage(
 
 function safeNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** Normalize a relative path from a context entry, completion or stored change. */
+export function normalizeSafeWebUiPath(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const path = value
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\.\/+/, "");
+  if (
+    !path
+    || /[\u0000-\u001f\u007f]/.test(path)
+    || path.startsWith("/")
+    || /^[a-zA-Z]:\//.test(path)
+    || path.split("/").some((segment) => segment === "..")
+  ) {
+    return undefined;
+  }
+  return path;
 }
 
 /** Present a bounded label on one line after removing provider credentials and control characters. */

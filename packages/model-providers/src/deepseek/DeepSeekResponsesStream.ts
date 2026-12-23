@@ -27,7 +27,8 @@ function projectResponsesEvent(
   event: z.infer<typeof ResponsesStreamEventSchema>,
   trackTool: (item: ResponsesItemSlot, length: number | undefined, append?: boolean) => void,
 ): boolean {
-  const partIndex = event.content_index ?? 0;
+  const summary = type.startsWith("response.reasoning_summary_");
+  const partIndex = (summary ? event.summary_index : event.content_index) ?? 0;
   const at = (kind: string, fallback = false) =>
     output.item(
       event.output_index ?? (fallback && !event.item_id ? 0 : undefined),
@@ -35,11 +36,12 @@ function projectResponsesEvent(
       kind,
     );
   switch (type) {
+    case "response.reasoning_summary_text.delta":
     case "response.reasoning_text.delta":
     case "response.output_text.delta":
     case "response.refusal.delta": {
       if (!event.delta) return false;
-      const reasoning = type === "response.reasoning_text.delta";
+      const reasoning = summary || type === "response.reasoning_text.delta";
       output.delta(
         at(reasoning ? "reasoning" : "message", true),
         partIndex,
@@ -48,12 +50,13 @@ function projectResponsesEvent(
       );
       return true;
     }
+    case "response.reasoning_summary_text.done":
     case "response.reasoning_text.done":
     case "response.output_text.done":
     case "response.refusal.done": {
       const text = event.text ?? event.refusal;
       if (text === undefined) return false;
-      const reasoning = type === "response.reasoning_text.done";
+      const reasoning = summary || type === "response.reasoning_text.done";
       output.completePart(
         at(reasoning ? "reasoning" : "message", true),
         partIndex,
@@ -62,10 +65,11 @@ function projectResponsesEvent(
       );
       return Boolean(text);
     }
+    case "response.reasoning_summary_part.done":
     case "response.content_part.done": {
       if (!event.part) return false;
       const content = ResponsesContentPartSchema.parse(event.part);
-      const kind = content.type === "reasoning_text" ? "reasoning" : "message";
+      const kind = summary || content.type === "reasoning_text" ? "reasoning" : "message";
       const part = responsesDisplayPart(kind, content);
       if (!part) return false;
       output.completePart(at(kind, true), partIndex, part.type, part.text);
@@ -102,6 +106,7 @@ export async function* parseStreamingResponse(
   let terminal = false;
   let metadataEmitted = false;
   let emittedOutput = false;
+  let outputStarted = false;
   let sawOutput = false;
   let projectionError: unknown;
   let responseId: string | undefined;
@@ -264,6 +269,13 @@ export async function* parseStreamingResponse(
         terminal = true;
         break;
       } else if (!projectionError) {
+        if (
+          !outputStarted && !emittedOutput && eventType === "response.content_part.added"
+          && ResponsesContentPartSchema.safeParse(event.part).data?.type === "output_text"
+        ) {
+          outputStarted = true;
+          yield { type: "output_started" };
+        }
         try {
           if (projectResponsesEvent(output, eventType, event, trackTool)) sawOutput = true;
           for (const delta of output.drain()) {

@@ -42,7 +42,7 @@ namespace CoBun
             Text = "CoBun";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             dark = WindowCaption.PrefersDarkMode();
-            BackColor = WindowCaption.CanvasColor(dark);
+            BackColor = WindowCaption.Canvas(dark);
             var area = Screen.FromHandle(Handle).WorkingArea;
             var placement = WindowPlacement.Load(area, DeviceDpi);
             MinimumSize = WindowPlacement.Minimum(area, DeviceDpi);
@@ -108,7 +108,7 @@ namespace CoBun
                 case "\"caption:dark\"":
                 case "\"caption:light\"":
                     dark = value == "\"caption:dark\"";
-                    BackColor = WindowCaption.CanvasColor(dark);
+                    BackColor = WindowCaption.Canvas(dark);
                     if (!view.IsDisposed) view.DefaultBackgroundColor = BackColor;
                     WindowCaption.Apply(Handle, dark);
                     break;

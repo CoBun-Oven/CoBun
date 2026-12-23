@@ -15,6 +15,7 @@ import type { CoBunConfig, CoBunLanguage } from "@cobun-oven/config";
 import type {
   WebUiApprovalSnapshot,
   WebUiBackgroundTaskSnapshot,
+  WebUiQueuedInputSnapshot,
   WebUiVerificationCheck,
   WebUiMissionControlSnapshot,
 } from "../../workspace-protocol/Snapshots.js";
@@ -22,6 +23,7 @@ import type {
 export type {
   WebUiAgentRunSnapshot,
   WebUiBackgroundTaskSnapshot,
+  WebUiQueuedInputSnapshot,
   WebUiMissionControlSnapshot,
   WebUiTaskStatus,
   WebUiApprovalSnapshot,
@@ -33,15 +35,6 @@ export interface WebUiImageAttachment {
   mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp";
   data: string;
   size: number;
-}
-
-export interface WebUiQueuedInputSnapshot {
-  id: string;
-  mode: "follow_up" | "steer";
-  source: "terminal" | "web" | "api";
-  text: string;
-  attachmentCount: number;
-  createdAt: string;
 }
 
 /** Read-only AgentLoop surface exposed to the local Web UI. */
@@ -165,6 +158,7 @@ export interface WebUiLoopSnapshot {
       risk: string;
       permissionDecision: string;
       status: "pending" | "success" | "failed" | "denied";
+      outputJson?: string;
       startedAt: string;
       endedAt?: string;
     }>;

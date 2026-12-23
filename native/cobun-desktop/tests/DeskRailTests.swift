@@ -56,7 +56,7 @@ struct DeskRailTests {
         select(true)
         let selected = tint()
         let rgb = [selected.redComponent, selected.greenComponent, selected.blueComponent].map { Int(($0 * 255).rounded()) }
-        precondition(button.state == .on && rgb == (dark ? [86, 172, 255] : [241, 61, 71]))
+        precondition(button.state == .on && rgb == (dark ? [77, 163, 255] : [10, 122, 255]))
         button.mouseEntered(with: down)
         precondition(tint() == selected && selected != hover && fill() == base && button.frame == frame)
         button.mouseExited(with: down)
@@ -89,12 +89,10 @@ struct DeskRailTests {
 
         for id in ids {
             var clicks = DeskRail.Clicks()
-            // Both opening and closing must return an action on the first release.
             precondition(clicks.action(id, count: 1) == .select(id))
-            precondition(clicks.action(id, count: 1) == .select(id))
-            precondition(clicks.action(id, count: 2) == .toggleFocus(id))
+            precondition(clicks.action(id, count: 2) == nil)
             precondition(clicks.action(id, count: 3) == .select(id))
-            precondition(clicks.action(id, count: 4) == .toggleFocus(id))
+            precondition(clicks.action(id, count: 4) == nil)
             precondition(clicks.action(id, count: 1) == .select(id))
             let other = id == "files" ? "browser" : "files"
             precondition(clicks.action(other, count: 2) == .select(other))
@@ -160,11 +158,21 @@ struct DeskRailTests {
         precondition(!panel.isVisible && !panel.hasShadow && !panel.canBecomeKey && !panel.canBecomeMain)
         precondition(panel.appearance?.name == .darkAqua && panel.frame.size == frame.size)
         let canvas = panel.contentView!.subviews.first!
+        func checkSurface(dark: Bool) {
+            let backdrop = canvas.subviews.first { !($0 is NSButton) }!
+            let bitmap = backdrop.bitmapImageRepForCachingDisplay(in: backdrop.bounds)!
+            backdrop.cacheDisplay(in: backdrop.bounds, to: bitmap)
+            let center = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
+            precondition(center.alphaComponent > 0.99 && center.redComponent > center.blueComponent)
+            precondition(dark ? center.greenComponent < 0.3 : center.greenComponent > 0.9)
+            precondition(bitmap.colorAt(x: 0, y: 0)!.alphaComponent == 0)
+        }
+        checkSurface(dark: true)
         let buttons = canvas.subviews.compactMap { $0 as? NSButton }
         precondition(buttons.compactMap { $0.identifier?.rawValue } == ids)
         precondition(buttons.allSatisfy { $0.image != nil && panel.contentView!.bounds.contains($0.frame) })
-        precondition(buttons[1].toolTip == "工具 run • · Double-click to expand or restore" && buttons[2].toolTip == "工具 changes 123 · Double-click to expand or restore")
-        precondition(buttons[3].toolTip == "工具 terminal · Double-click to expand or restore")
+        precondition(buttons[1].toolTip == "工具 run •" && buttons[2].toolTip == "工具 changes 123")
+        precondition(buttons[3].toolTip == "工具 terminal")
         precondition(buttons.filter { $0.state == .on } == [buttons[3]])
         func selectFiles(_ selected: Bool) {
             var next = body
@@ -176,12 +184,7 @@ struct DeskRailTests {
         body["dark"] = false
         panel.configure(DeskRail.parse(body)!, target: controller)
         precondition(panel.appearance?.name == .aqua && buttons[6].state == .on && buttons[3].state == .off)
-        let backdrop = canvas.subviews.first { !($0 is NSButton) }!
-        precondition(backdrop.needsDisplay)
-        let lightRep = backdrop.bitmapImageRepForCachingDisplay(in: backdrop.bounds)!
-        backdrop.cacheDisplay(in: backdrop.bounds, to: lightRep)
-        let lightFill = lightRep.colorAt(x: lightRep.pixelsWide / 2, y: lightRep.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
-        precondition(lightFill.redComponent > 0.9 && lightFill.greenComponent > 0.9 && lightFill.blueComponent > 0.9)
+        checkSurface(dark: false)
         body["open"] = false
         panel.configure(DeskRail.parse(body)!, target: controller)
         precondition(buttons.allSatisfy { $0.state == .off })

@@ -57,7 +57,7 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 
 .context-file-list {
   min-width: 0;
-  max-height: 118px;
+  max-height: 132px;
   display: grid;
   gap: 3px;
   overflow-y: auto;
@@ -85,12 +85,6 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 }
 
 .context-file-chip-icon {
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  background: var(--accent-soft);
   color: var(--accent-strong);
   font: 700 11px/1 var(--font-mono);
 }
@@ -185,18 +179,17 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 12px 10px;
-  overflow: hidden;
+  padding: 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   color: var(--ink);
   background: var(--surface-raised);
   border: 1px solid var(--border-strong);
   border-radius: 16px;
   box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(24px) saturate(112%);
-  -webkit-backdrop-filter: blur(24px) saturate(112%);
   transform-origin: 20% 100%;
-  animation: context-picker-in 165ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+  animation: context-picker-in 150ms ease-out both;
 }
 
 .context-picker[hidden] {
@@ -368,19 +361,19 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 
 .context-result-copy strong {
   color: inherit;
-  font-size: 11.5px;
-  font-weight: 640;
+  font-size: 12.5px;
+  font-weight: 560;
 }
 
 .context-result-copy small {
   color: var(--faint);
-  font: 9px/1.35 var(--font-mono);
+  font: 11px/1.35 var(--font-sans);
 }
 
 .context-result-action {
   color: var(--faint);
-  font-size: 9px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 560;
   opacity: 0;
 }
 
@@ -392,11 +385,11 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 
 .context-empty {
   flex: 0 0 auto;
-  min-height: 54px;
+  min-height: 84px;
   display: grid;
   place-items: center;
   margin: 0;
-  padding: 12px;
+  padding: 18px;
   color: var(--faint);
   font-size: 11px;
   text-align: center;
@@ -423,7 +416,7 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
   margin: 0;
   padding: 0;
   color: var(--faint);
-  font: 9px/1.45 var(--font-mono);
+  font: 11px/1.45 var(--font-sans);
 }
 
 #browserPreviewButton {
@@ -469,7 +462,7 @@ export const WEB_UI_CONTEXT_STYLES = String.raw`
 }
 
 @keyframes context-picker-in {
-  from { opacity: 0; transform: translateY(6px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { transform: translateY(5px) scale(0.985); }
+  to { transform: translateY(0) scale(1); }
 }
 `;

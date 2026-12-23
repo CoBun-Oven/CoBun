@@ -38,9 +38,8 @@ export function createForkUi(host: ForkUiHost) {
     button.type = "button";
     button.className = "message-action message-fork-action";
     button.setAttribute("aria-label", text.fromHere);
-    button.innerHTML = `${forkSvg}<span></span>`;
-    const span = button.querySelector("span:last-child");
-    if (span) span.textContent = text.short;
+    button.title = text.fromHere;
+    button.innerHTML = forkSvg;
     const historyIndex = message.historyIndex;
     button.addEventListener("click", () => {
       if (host.isBusy()) return;

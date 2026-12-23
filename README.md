@@ -34,8 +34,8 @@ Chat with AI, run tasks and review code in one local workspace.
 
 ## Highlights
 
-- **Chat to Task in one workspace** · Start with a quick question in **Chat**, promote it into a project **Task**, and keep files, diffs, verification checks, terminal and browser preview alongside the conversation.
-- **Native desktop apps for macOS, Windows & Linux** · Standalone installers for macOS 26+ (Apple silicon), Windows 11 25H2+ (x64 / ARM64) and Ubuntu 24.04+ (amd64 / arm64) with synchronized light/dark appearance and zero cold-start flash.
+- **Chat to Task in one studio workspace** · Start with a quick question in **Chat**, promote it into a project **Task**, revise and regenerate from any prior turn, and keep files, diffs, outputs album, terminal, activity and AI browser preview right beside the conversation.
+- **Native desktop apps for macOS, Windows & Linux** · Standalone installers for macOS 26+ (Apple silicon, with native translucent sidebar material, floating DeskRail and project folder drag-and-drop), Windows 11 25H2+ (x64 / ARM64) and Ubuntu 24.04+ (amd64 / arm64) with synchronized light/dark appearance and zero cold-start flash.
 - **Multi-provider & local-first** · Connect DeepSeek, OpenAI, Anthropic, Google AI Studio / Vertex AI, Hearth, OpenAI-compatible gateways or local Ollama. Switch chat, image and video models per conversation without losing context.
 - **Auditable edits & safe automation** · Diff review, per-tool approvals, checkpoints and rollback, Skills & staged prompt workflows, MCP servers and a synchronized CLI/TUI runtime.
 

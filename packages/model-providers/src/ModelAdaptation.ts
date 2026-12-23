@@ -86,6 +86,8 @@ function budgetForEffort(effort: ReasoningEffort): number {
       return 4_096;
     case "xhigh":
     case "max":
+    case "ultra":
+    case "persistent":
       return 8_192;
   }
 }

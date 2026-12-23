@@ -5,7 +5,7 @@ export interface DesktopPolishDeps {
   bindWorkspaceDivider: typeof bindWorkspaceDivider;
   readWidth: () => string;
   saveWidth: (value: string) => void;
-  openProjectDialog: () => void;
+  dropProjectFolder: (trigger: HTMLElement) => void;
   promoteChat: (trigger: HTMLElement) => void;
   toggleNavigation: () => void;
   toggleTaskDetails: () => void;
@@ -36,6 +36,9 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   const DEFAULT_SIDEBAR_WIDTH = 228;
   const MIN_SIDEBAR_WIDTH = 196;
   const MAX_SIDEBAR_WIDTH = 320;
+  const SNAP_DEAD_ZONE = 20;
+  const SNAP_ARM_THRESHOLD = 82;
+  const SNAP_DISARM_THRESHOLD = 62;
 
   const clampWidth = (width: number) =>
     Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)));
@@ -44,8 +47,9 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
   const appShell = document.getElementById("appShell");
   const resizer = document.getElementById("sidebarResizer");
 
-  const applySidebarWidth = (width: number, persist: boolean) => {
-    const limit = Number(resizer?.getAttribute("aria-valuemax")) || MAX_SIDEBAR_WIDTH;
+  const applySidebarWidth = (width: number, persist: boolean, limitOverride?: number) => {
+    const limit = limitOverride
+      ?? (Number(resizer?.getAttribute("aria-valuemax")) || MAX_SIDEBAR_WIDTH);
     currentWidth = clampWidth(Math.min(limit, width));
     if (appShell) appShell.style.setProperty("--sidebar-width", `${currentWidth}px`);
     if (resizer) resizer.setAttribute("aria-valuenow", String(currentWidth));
@@ -60,15 +64,79 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     if (Number.isFinite(saved) && saved > 0) {
       applySidebarWidth(saved, false);
     }
+    let sidebarDrag: {
+      left: number;
+      limit: number;
+      restoreWidth: number;
+      moved: boolean;
+      armed: boolean;
+      jelly: Parameters<Parameters<typeof deps.bindWorkspaceDivider>[3]>[2] | null;
+    } | null = null;
+    const clearSidebarPull = (committed = false) => {
+      resizer.removeAttribute?.("data-snap");
+      sidebarDrag?.jelly?.hide(committed);
+    };
     deps.bindWorkspaceDivider(
       resizer,
       appShell,
       "is-sidebar-resizing",
-      x => applySidebarWidth(x - appShell.getBoundingClientRect().left, false),
-      () => applySidebarWidth(currentWidth, true),
+      (x, y, jelly) => {
+        if (!sidebarDrag) {
+          sidebarDrag = {
+            left: appShell.getBoundingClientRect().left,
+            limit: Number(resizer.getAttribute("aria-valuemax")) || MAX_SIDEBAR_WIDTH,
+            restoreWidth: currentWidth,
+            moved: false,
+            armed: false,
+            jelly,
+          };
+        }
+        sidebarDrag.moved = true;
+        const rawWidth = x - sidebarDrag.left;
+        const overshoot = MIN_SIDEBAR_WIDTH - rawWidth;
+        if (overshoot > SNAP_DEAD_ZONE) {
+          applySidebarWidth(MIN_SIDEBAR_WIDTH, false, sidebarDrag.limit);
+          if (overshoot >= SNAP_ARM_THRESHOLD) sidebarDrag.armed = true;
+          else if (overshoot < SNAP_DISARM_THRESHOLD) sidebarDrag.armed = false;
+          const tension = Math.min(
+            1,
+            (overshoot - SNAP_DEAD_ZONE) / (SNAP_ARM_THRESHOLD - SNAP_DEAD_ZONE),
+          );
+          resizer.setAttribute?.("data-snap", sidebarDrag.armed ? "collapse-ready" : "collapse");
+          jelly.pull({
+            edgeX: sidebarDrag.left + MIN_SIDEBAR_WIDTH,
+            clientX: x,
+            clientY: y,
+            dir: -1,
+            progress: tension,
+            detached: sidebarDrag.armed,
+            tone: "collapse",
+            icon: "left",
+          });
+          return;
+        }
+        sidebarDrag.armed = false;
+        clearSidebarPull(false);
+        applySidebarWidth(rawWidth, false, sidebarDrag.limit);
+      },
+      () => {
+        const dragState = sidebarDrag;
+        const shouldCollapse = Boolean(
+          dragState?.moved && dragState.armed && !appShell.classList.contains("sidebar-collapsed"),
+        );
+        clearSidebarPull(shouldCollapse);
+        sidebarDrag = null;
+        if (!dragState?.moved) return;
+        if (shouldCollapse) {
+          applySidebarWidth(dragState.restoreWidth, false);
+          deps.toggleNavigation();
+          return;
+        }
+        applySidebarWidth(currentWidth, true);
+      },
     );
     resizer.addEventListener("dblclick", () => {
-      applySidebarWidth(DEFAULT_SIDEBAR_WIDTH, true);
+      if (!appShell.classList.contains("sidebar-collapsed")) deps.toggleNavigation();
     });
     resizer.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.key === "ArrowLeft") {
@@ -209,14 +277,14 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
 
   const dropFolderHint = document.getElementById("dropFolderHint");
   if (dropFolderHint) {
-    dropFolderHint.addEventListener("dragenter", (event: DragEvent) => {
+    const markFolderTarget = (event: DragEvent) => {
+      if (!hasFileDrag(event) || dropFolderHint.matches(":disabled")) return;
       event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
       dropFolderHint.classList.add("drag-over");
-    });
-    dropFolderHint.addEventListener("dragover", (event: DragEvent) => {
-      event.preventDefault();
-      dropFolderHint.classList.add("drag-over");
-    });
+    };
+    dropFolderHint.addEventListener("dragenter", markFolderTarget);
+    dropFolderHint.addEventListener("dragover", markFolderTarget);
     dropFolderHint.addEventListener("dragleave", (event: DragEvent) => {
       if (!(event.relatedTarget instanceof Node && dropFolderHint.contains(event.relatedTarget))) {
         dropFolderHint.classList.remove("drag-over");
@@ -225,12 +293,34 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
     dropFolderHint.addEventListener("drop", (event: DragEvent) => {
       event.preventDefault();
       dropFolderHint.classList.remove("drag-over");
-      deps.openProjectDialog();
+      if (hasFileDrag(event) && !dropFolderHint.matches(":disabled"))
+        deps.dropProjectFolder(dropFolderHint);
     });
   }
 
   const approvalPanel = document.getElementById("approvalPanel");
   const approveApprovalButton = document.getElementById("approveApprovalButton");
+
+  const composerDock = document.getElementById("composerDock");
+  const messageScroll = document.getElementById("messageScroll");
+  if (composerDock && messageScroll && typeof ResizeObserver !== "undefined") {
+    let lastDockHeight = composerDock.getBoundingClientRect?.().height || 0;
+    trackObserver(
+      new ResizeObserver(() => {
+        const nextHeight = composerDock.getBoundingClientRect?.().height || 0;
+        const prevHeight = lastDockHeight;
+        lastDockHeight = nextHeight;
+        const delta = nextHeight - prevHeight;
+        if (prevHeight <= 0 || delta <= 1) return;
+        const maxTop = Math.max(0, messageScroll.scrollHeight - messageScroll.clientHeight);
+        if (maxTop <= 0) return;
+        const prevGap = maxTop - messageScroll.scrollTop - delta;
+        if (prevGap <= 24) {
+          messageScroll.scrollTop = messageScroll.scrollHeight;
+        }
+      }),
+    ).observe(composerDock);
+  }
   approveApprovalButton?.addEventListener("click", () => {
     if (!approvalPanel) return;
     approvalPanel.classList.remove("baked-gleam");
@@ -253,7 +343,6 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
           "#commandPalette:not([hidden])",
           "#sessionDeleteDialog:not([hidden])",
           "#fullAccessDialog:not([hidden])",
-          "#projectDialog:not([hidden])",
         ].join(", "),
       ),
     );
@@ -411,7 +500,6 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       "#contextPicker:not([hidden])",
       "#sessionDeleteDialog:not([hidden])",
       "#fullAccessDialog:not([hidden])",
-      "#projectDialog:not([hidden])",
     ].join(", ");
     const blocked = Boolean(document.querySelector?.(blockingSelector));
     const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
@@ -425,6 +513,8 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
         `:is(.brand-row, .topbar, .workbench-header) ${controls}`,
         `#workbench.has-desk-rail ${moduleBars} ${controls}`,
         "#workbench.has-desk-rail .browser-address",
+        ".desk-expand",
+        ".desk-close",
         ".sidebar-resizer",
         ".browser-preview-divider",
         ".runtime-popover",
@@ -436,9 +526,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
         const el = nodes[i] as HTMLElement;
         if (
           el.checkVisibility?.({ visibilityProperty: true }) === false
-          || el.closest(
-            "[hidden], #workbench.has-desk-rail .workbench-header:not(:has(:focus-visible))",
-          )
+          || el.closest("[hidden], #workbench.has-desk-rail .workbench-header")
         ) continue;
         const rect = el.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0 || rect.top >= 56 || rect.bottom <= 0) continue;
@@ -454,20 +542,31 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
         rects.push({ x, y: top, width, height: bottom - top });
       }
     }
-    const signature = JSON.stringify({ blocked, rects });
+    const panel = blocked ? undefined : document.querySelector?.(
+      "#workbench:not([hidden]):has(#browserPreviewFocus:enabled)",
+    )?.getBoundingClientRect();
+    const regions = panel
+      ? { blocked, rects, panelLeft: panel.left, panelRight: panel.right }
+      : { blocked, rects };
+    const signature = JSON.stringify(regions);
     if (signature === lastDragSignature) return;
     lastDragSignature = signature;
     const invalidate = () => {
       if (lastDragSignature === signature) lastDragSignature = "";
     };
     try {
-      void Promise.resolve(dragBridge.postMessage({ blocked, rects })).catch(invalidate);
+      void Promise.resolve(dragBridge.postMessage(regions)).catch(invalidate);
     } catch {
       invalidate();
     }
   };
+  const isDividerResizing = () =>
+    Boolean(
+      appShell?.classList.contains("is-sidebar-resizing")
+        || document.querySelector?.(".workspace-view.is-preview-resizing"),
+    );
   const scheduleDragRegionsSync = () => {
-    if (!dragBridge) return;
+    if (!dragBridge || isDividerResizing()) return;
     if (typeof requestAnimationFrame === "function") {
       if (dragRaf) return;
       dragRaf = requestAnimationFrame(syncWindowDragRegions);
@@ -498,6 +597,7 @@ export function createDesktopPolishController(deps: DesktopPolishDeps) {
       // Docking moves the title bar controls even when the workbench is hidden.
       // ResizeObserver already runs after layout, so publish before the next paint.
       const ro = trackObserver(new ResizeObserver(() => {
+        if (isDividerResizing()) return;
         if (dragRaf) cancelAnimationFrame(dragRaf);
         syncWindowDragRegions();
       }));
@@ -667,7 +767,7 @@ export const WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT =
         void api('changeProject', { json: { action: 'layout', sidebarWidth: w } }).catch(() => {});
       }
     },
-    openProjectDialog,
+    dropProjectFolder: trigger => pickProjectFolder(trigger, false, 'drop'),
     promoteChat: trigger => {
       const sessionId = state.status?.session?.activeId;
       const path = state.status?.defaultTaskPath;

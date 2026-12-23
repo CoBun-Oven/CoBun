@@ -1,5 +1,7 @@
+export { mediaModelKind } from "@cobun-oven/config";
 import {
   configuredModelIds,
+  mediaModelKind,
   HEARTH_BASE_URL,
   HEARTH_CREDENTIAL_SLOT,
   validateManagedRuntimeChange,
@@ -80,23 +82,17 @@ function route(url: string, kind: Kind): Route | undefined {
   return { provider: "openai-compatible", base };
 }
 
-/** Identify explicit media outputs, keeping ordinary vision input models in Chat. */
-export function mediaModelKind(id: string): Kind | undefined {
-  if (
-    /(?:^|\/)(?:nano-banana|gpt-image|hearth-image|grok-imagine-image|gemini-.*(?:-image|-banana)|imagen-|seedream|wan[\w.-]*-t2i)[\w.-]*$/i
-      .test(id)
-  ) return "image";
-  if (
-    /(?:^|\/)(?:hearth-video|grok-imagine-video|veo-|gemini-omni-|seedance|sora-|wan[\w.-]*-t2v)[\w.-]*$/i
-      .test(id)
-  ) return "video";
-}
-
 function supportsOutput(active: ProviderConfig, model: string, kind: Kind) {
+  // Hearth exposes native generation as a tool on chat models. Its account-scoped
+  // list is authoritative even for a text-only output_modalities declaration.
+  if (active.baseUrl?.replace(/\/+$/, "") === HEARTH_BASE_URL && active.hearthMedia)
+    return active.hearthMedia[kind].some(id => id === model);
   const info = active.modelCapabilities?.[model];
-  const outputs = info?.outputModalities ?? active.capabilities?.outputModalities;
+  const outputs = info?.outputModalities;
   if (outputs?.length) return outputs.some(output => output.toLowerCase() === kind);
   if (info?.kind && info.kind !== "unknown") return info.kind === kind;
+  const defaults = active.capabilities?.outputModalities;
+  if (defaults?.length) return defaults.some(output => output.toLowerCase() === kind);
   return mediaModelKind(model) === kind;
 }
 
@@ -129,14 +125,16 @@ export function mediaModelOptions(config: CoBunConfig, snapshot: ProviderProfile
       if (target.provider === "openai" && kind === "video") continue;
       // A discovered AI Studio catalog takes precedence over legacy manual defaults.
       const candidates = new Set(
-        provider === "google-ai-studio" && target.provider === "gemini" ? [] : target[kind],
+        target.base === HEARTH_BASE_URL && active.hearthMedia
+          ? active.hearthMedia[kind]
+          : provider === "google-ai-studio" && target.provider === "gemini"
+          ? []
+          : target[kind],
       );
-      for (const model of models) {
-        if (target.provider === "vertex" && !/^[\w.-]+$/.test(model)) continue;
-        if (supportsOutput(active, model, kind)) candidates.add(model);
-      }
+      for (const model of models) candidates.add(model);
       for (const model of candidates) {
-        if (!allowed(config, provider, model)) continue;
+        if (target.provider === "vertex" && !/^[\w.-]+$/.test(model)) continue;
+        if (!supportsOutput(active, model, kind) || !allowed(config, provider, model)) continue;
         options[kind].push({
           provider,
           model,
@@ -189,13 +187,20 @@ export function selectedMediaService(
   const active = config.providers[choice.provider];
   const endpoint = active.baseUrl!;
   const slot = active.apiKeyEnv;
+  const credential = active.apiKey;
+  const accountType = active.type;
   const { provider, base } = route(endpoint, kind)!;
   return {
     config: { provider, base, model: choice.model },
+    // An approval belongs to one account and one model, even if the account
+    // is edited or its capabilities change while the prompt is visible.
     key: () =>
       config.providers[choice.provider] === active
-        && active.baseUrl === endpoint && active.apiKeyEnv === slot
-        ? active.apiKey
+        && active.baseUrl === endpoint && active.apiKeyEnv === slot && !active.oauth
+        && active.type === accountType && active.apiKey === credential
+        && allowed(config, choice.provider, choice.model)
+        && supportsOutput(active, choice.model, kind)
+        ? credential
         : undefined,
   };
 }

@@ -22,6 +22,10 @@ function textFromItem(item: ResponsesOutputItem): string {
 }
 
 function reasoningFromItem(item: ResponsesOutputItem): string {
+  const summary = item.summary?.filter(part => part.type === "summary_text").map(part =>
+    part.text ?? ""
+  ).join("");
+  if (summary) return summary;
   if (typeof item.content === "string") return item.content;
   return (item.content ?? [])
     .filter((part) => part.type === "reasoning_text")

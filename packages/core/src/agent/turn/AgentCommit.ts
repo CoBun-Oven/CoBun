@@ -1,3 +1,4 @@
+import { roleModel } from "@cobun-oven/config";
 import type { ToolInvocation } from "../../tool-runtime/ToolInvocation.js";
 import type { AgentToolTurn } from "../AgentToolTurn.js";
 import { safeAgentLoopErrorMessage, type AgentRunReceipt } from "../AgentRunOutcome.js";
@@ -27,7 +28,7 @@ interface CommitToolContext
     Pick<AgentTurnContext, "sessionManager" | "state">,
     Pick<VerificationPorts, "executeProjectCommand">
 {
-  options: Pick<AgentLoopOptions, "nonInteractive">;
+  options: Pick<AgentLoopOptions, "nonInteractive" | "modelOverride">;
   askSelect(
     message: string,
     options: Array<{ value: string; label: string }>,
@@ -66,12 +67,14 @@ function buildCommitContextForModel(diff: string): string {
 
 /** Share the same redacted change summary and output normalization across both commit paths. */
 export async function generateCommitMessage(
-  host: Pick<CommitContext, "config" | "chatModel" | "signal">,
+  host: Pick<CommitContext, "config" | "chatModel" | "signal"> & {
+    options?: Pick<AgentLoopOptions, "modelOverride">;
+  },
   diff: string,
   source: "commit" | "auto_commit",
 ) {
   host.signal?.throwIfAborted();
-  const fastModel = host.config.models.fast || host.config.models.default;
+  const fastModel = host.options?.modelOverride || roleModel(host.config, "fast");
   const stream = host.chatModel({
     model: fastModel,
     messages: [

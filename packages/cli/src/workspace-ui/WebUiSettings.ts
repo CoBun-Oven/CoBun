@@ -4,7 +4,7 @@ import {
   type ProviderFormPreset,
 } from "../workspace-protocol/ProviderAuth.js";
 import { renderCoBunMark } from "./WebUiBrand.js";
-import { renderUiIcon } from "./WebUiIcon.js";
+import { renderUiIcon, type UiIcon } from "./WebUiIcon.js";
 import type { WebUiCopy, WebUiLanguage } from "./WebUiCopy.js";
 import { renderWorkflowForm } from "./WebUiWorkflowForm.js";
 
@@ -66,9 +66,10 @@ export function renderWebUiSettings(
     title: string,
     description: string,
     control: string,
-    taskOnly = false,
+    { taskOnly, icon }: { taskOnly?: boolean; icon?: UiIcon } = {},
   ) => `<div class="settings-row${taskOnly ? " task-label" : ""}">
       <div class="settings-row-info">
+        ${icon ? `<span class="settings-symbol">${renderUiIcon(icon)}</span>` : ""}
         <h3 class="settings-row-title">${title}</h3>${
           description ? `<p class="settings-row-desc">${description}</p>` : ""
         }
@@ -123,22 +124,31 @@ export function renderWebUiSettings(
     }</section>`
     : "";
 
+  const chatSize = t("Chat text size", "聊天字号", "聊天字號");
+  const smaller = t("Decrease text size", "减小字号", "縮小字號");
+  const larger = t("Increase text size", "增大字号", "放大字號");
   const appearance = card(
     t("Theme & Surface", "主题与界面", "主題與介面"),
     row(
-      t("Theme", "主题色温", "主題色溫"),
-      t(
-        "Warm porcelain light and warm rock dark, applied to the entire interface and specimen boxes",
-        "暖瓷浅色与暖岩深色，实时同步全界面与标本盒",
-        "暖瓷淺色與暖岩深色，即時同步整個介面與標本盒",
-      ),
+      t("Theme", "界面主题", "介面主題"),
+      "",
       `<div class="settings-segmented segmented" id="themeOptions" role="group" aria-label="${copy.theme}">
         <button type="button" data-theme-value="system" aria-pressed="false">${copy.system}</button>
         <button type="button" data-theme-value="light" aria-pressed="false">${copy.light}</button>
         <button type="button" data-theme-value="dark" aria-pressed="false">${copy.dark}</button>
       </div>`,
+      { icon: "appearance" },
     ) + row(
-      t("Window chrome", "窗口外壳样式", "視窗外殼樣式"),
+      chatSize,
+      "",
+      `<div id="chatTextSize" role="group" aria-label="${chatSize}">
+        <button type="button" id="chatTextSmaller" aria-label="${smaller}" title="${smaller}">−</button>
+        <output id="chatTextValue" aria-live="polite">14 px</output>
+        <button type="button" id="chatTextLarger" aria-label="${larger}" title="${larger}">+</button>
+      </div>`,
+      { icon: "textSize" },
+    ) + row(
+      t("Window controls", "窗口控件", "視窗控制項"),
       desktop
         ? t(
           "Uses the native macOS window controls",
@@ -163,6 +173,7 @@ export function renderWebUiSettings(
           "由目前的瀏覽器提供視窗控制項",
         ),
       badge(host === "browser" ? t("Browser", "浏览器", "瀏覽器") : host),
+      { icon: "viewport" },
     ),
   );
 
@@ -179,6 +190,7 @@ export function renderWebUiSettings(
         <button type="button" data-language-value="zh-TW" aria-pressed="false">${copy.languageTraditional}</button>
         <button type="button" data-language-value="en" aria-pressed="false">${copy.languageEnglish}</button>
       </div>`,
+      { icon: "language" },
     ) + row(
       t("Default startup view", "默认启动视图", "預設啟動檢視"),
       modeText(
@@ -199,6 +211,7 @@ export function renderWebUiSettings(
         <button type="button" data-startup-view="task" aria-pressed="false">Task</button>
         <button type="button" data-startup-view="chat" aria-pressed="true">Chat</button>
       </div>`,
+      { icon: "home" },
     ) + row(
       t("3D specimen entrance", "标本盒 3D 入场动效", "標本盒 3D 進場動效"),
       modeText(
@@ -213,6 +226,7 @@ export function renderWebUiSettings(
         "settingsSpecimenMotion",
         t("3D specimen entrance", "标本盒 3D 入场动效", "標本盒 3D 進場動效"),
       ),
+      { icon: "package" },
     ),
   ) + updates;
 
@@ -581,7 +595,7 @@ export function renderWebUiSettings(
           copy.agentProfile,
           `<option value="">${copy.agentProfileAutomatic}</option>`,
         ),
-        true,
+        { taskOnly: true },
       ),
   ) + card(
     t("Web Search", "联网搜索", "網路搜尋"),
@@ -794,7 +808,7 @@ export function renderWebUiSettings(
       label,
       "",
       `<kbd class="settings-key" data-primary-key="${key}">Ctrl ${key}</kbd>`,
-      taskOnly,
+      { taskOnly },
     );
   const about = card(
     t("Global Shortcuts", "全局快捷键", "全域快速鍵"),

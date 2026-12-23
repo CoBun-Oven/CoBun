@@ -6,6 +6,7 @@ import {
   copyFileSync,
   cpSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -86,8 +87,10 @@ if (cli) {
   chmodSync("dist/index.js", 0o755);
   cpSync("src/runtime/oauth/marks", "dist/marks", { recursive: true });
   mkdirSync("dist/layout", { recursive: true });
-  for (const asset of ["desktop.html", "desktop.css"]) {
-    copyFileSync("src/workspace-ui/layout/" + asset, "dist/layout/" + asset);
+  const layout = "src/workspace-ui/layout/";
+  for (const asset of readdirSync(layout)) {
+    if (asset === "desktop.html" || asset.endsWith(".css"))
+      copyFileSync(layout + asset, "dist/layout/" + asset);
   }
   mkdirSync("dist/safari-extension", { recursive: true });
   for (const name of ["manifest.json", "page.js", "popup.js", "popup.html", "popup.css"]) {

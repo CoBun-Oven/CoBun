@@ -11,6 +11,7 @@ import { bindProviderModels } from "./ProviderModels.js";
 import { createForkUi } from "./WebUiForkUi.js";
 import { bindMessageOutline } from "./WebUiMessageOutline.js";
 import {
+  createToolNameFormatter,
   formatToolRowContext,
   isBatchableToolBlock,
   isWebSearchToolName,
@@ -64,9 +65,7 @@ const WEB_UI_CLIENT_PREAMBLE = String.raw`(() => {
 const WEB_UI_CLIENT_EPILOGUE = String.raw`})();
 `;
 
-/** Browser-side controller served as a same-origin static asset. */
-export const WEB_UI_CLIENT_SCRIPT = [
-  WEB_UI_CLIENT_PREAMBLE,
+const clientBody = [
   `const workspaceRoutes = ${JSON.stringify(WORKSPACE_ROUTES)};`,
   `const onShortcutKeydown = ${onShortcutKeydown.toString()};`,
   `document.addEventListener("mousedown", ${focusActivatedButton.toString()});`,
@@ -77,6 +76,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_DRAFTS_SCRIPT,
   WEB_UI_CLIENT_WORKBENCH_SCRIPT,
   WEB_UI_CLIENT_INSPECTOR_SCRIPT,
+  `const createHover = (${bindHoverCards.toString()})();`,
   WEB_UI_CLIENT_SELECT_SCRIPT,
   WEB_UI_CLIENT_APPROVAL_SCRIPT,
   WEB_UI_CLIENT_ATTACHMENTS_SCRIPT,
@@ -92,6 +92,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_HISTORY_SCRIPT,
   WEB_UI_CLIENT_CAPABILITIES_SCRIPT,
   WEB_UI_CLIENT_WORKFLOW_SCRIPT,
+  `const displayToolName = (${createToolNameFormatter.toString()})(stageCopy, copy.tool);`,
   WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT,
   WEB_UI_CLIENT_EVENT_ROUTING_SCRIPT,
   WEB_UI_CLIENT_STREAM_PARSER_SCRIPT,
@@ -111,7 +112,7 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT,
   WEB_UI_CLIENT_PALETTE_SCRIPT,
   WEB_UI_CLIENT_AUTHENTICATION_SCRIPT,
-  `const createHover = (${bindHoverCards.toString()})(); (${bindMessageOutline.toString()})();`,
+  `(${bindMessageOutline.toString()})(createHover);`,
   WEB_UI_CLIENT_BROWSER_SCRIPT,
   WEB_UI_CLIENT_SPECIMENS_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT,
@@ -123,3 +124,11 @@ export const WEB_UI_CLIENT_SCRIPT = [
   WEB_UI_CLIENT_BINDINGS_SCRIPT,
   WEB_UI_CLIENT_EPILOGUE,
 ].join("");
+
+/** Inject a static, dependency-free classifier once when assembling the browser bundle. */
+export function createWebUiClientScript(
+  mediaIntent: (text: string) => { kind: "image" | "video" | "progress" } | undefined,
+) {
+  return WEB_UI_CLIENT_PREAMBLE + "const mediaIntent = " + mediaIntent.toString() + ";\n"
+    + clientBody;
+}

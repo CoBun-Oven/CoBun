@@ -283,6 +283,36 @@ describe("ProcessSandbox", () => {
     expect(wrapped.args.slice(2, 4)).toEqual(["--", "/bin/bash"]);
   });
 
+  it("limits runtime grants to normalized toolchain directories, including bin links", () => {
+    if (process.platform === "win32") return;
+    const base = realpathSync(temporaryDirectory("cobun-path-grants-"));
+    const bin = join(base, "version", "bin");
+    mkdirSync(bin, { recursive: true });
+    symlinkSync(bin, join(base, "current"));
+    symlinkSync(base, join(base, "home-link"));
+    const profile = createMacOsSeatbeltProfile({
+      invocation: { file: "node", args: [] },
+      cwd: join(base, "project"),
+      writableRoots: [],
+      readOnlyRoots: [],
+      network: "deny",
+      environment: {
+        HOME: base,
+        PATH: [
+          "/",
+          base,
+          join(base, "home-link"),
+          base + "/version/..",
+          join(base, "current"),
+          "relative",
+        ].join(":"),
+      },
+    });
+    expect(profile).toContain('(allow file-map-executable (subpath "' + bin + '"))');
+    for (const denied of ["/", base, join(base, "home-link")])
+      expect(profile).not.toContain('(allow file-map-executable (subpath "' + denied + '"))');
+  });
+
   it("admits macOS toolchain search paths as read-only runtime roots", () => {
     const cwd = temporaryDirectory("cobun-sandbox-paths-");
     const wrapped = sandboxInvocation(

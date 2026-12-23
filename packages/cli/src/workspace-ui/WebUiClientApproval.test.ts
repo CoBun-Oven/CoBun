@@ -14,6 +14,7 @@ function harness() {
     approvalPanel: element(),
     approvalTitle: element(),
     approvalReason: element(),
+    approvalDetails: element(),
     approvalPreview: element(),
     denyApprovalButton: element() as HTMLButtonElement,
     approveApprovalButton: element() as HTMLButtonElement,

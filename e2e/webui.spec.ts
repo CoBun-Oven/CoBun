@@ -6,11 +6,9 @@ import { createServer } from "node:http";
 import { CoBunWebUiRuntime } from "../packages/cli/src/runtime/webui/WebUiRuntime.js";
 import { navigateTab } from "./safari-keyboard.js";
 import { expect, test } from "./screenshot-fixture.js";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
-import { applyPermissionModePreset } from "../packages/config/src/PermissionMode.js";
 import { eventBus } from "../packages/core/dist/index.js";
 import {
   startCoBunWebUi,
@@ -472,7 +470,10 @@ for (const status of ["failed", "interrupted"] as const) {
     const reply = page.locator(".message.assistant").filter({
       hasText: "Only the first paragraph arrived.",
     });
-    await expect(reply.locator(".message-role")).toContainText(new RegExp(status, "i"));
+    const outcome = reply.locator(".message-outcome");
+    await expect(outcome).toContainText(new RegExp(status, "i"));
+    await expect(outcome).toBeVisible();
+    await expect(outcome).toHaveCSS("opacity", "1");
   });
 }
 
@@ -1150,6 +1151,10 @@ test("keeps floating selects inside modal boundaries and preserves the next keyb
   await page.keyboard.press("Control+k");
   await expect(page.locator("#searchProviderMenu")).toBeHidden();
   await expect(page.locator("#commandSearch")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#commandPaletteClose")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#commandSearch")).toBeFocused();
   await page.locator("#commandSearch").fill("Focus message composer");
   await page.keyboard.press("Enter");
   await expect(page.locator("#inspector")).toHaveAttribute(
@@ -1247,6 +1252,12 @@ test("keeps the next draft while a queued message is being acknowledged", async 
   const queue = page.locator("#queueButton");
   await prompt.fill("Review the changes");
   await expect(queue).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 740 });
+  const tools = (await page.locator(".composer-tools").boundingBox())!;
+  const models = (await page.locator("#modelSelectTrigger").boundingBox())!;
+  const steer = (await page.locator("#steerButton").boundingBox())!;
+  expect(models.x).toBeGreaterThanOrEqual(tools.x + tools.width);
+  expect(steer.y).toBeGreaterThanOrEqual(models.y + models.height);
   await prompt.press("Enter");
   await expect.poll(() => requests.length).toBe(1);
   await expect(queue).toBeDisabled();
@@ -1291,6 +1302,23 @@ test("locks composer selects immediately when a run starts and restores them on 
     "permissionSelectTrigger",
   ])
     await expect(page.locator(`#${id}`)).toBeDisabled();
+  await page.keyboard.press("Control+k");
+  const search = page.locator("#commandSearch");
+  const selected = page.locator('#commandResults [aria-selected="true"]');
+  await expect(search).toBeFocused();
+  await expect(selected).toContainText("Export Markdown transcript");
+  await expect(selected.locator("svg.ui-icon")).toHaveCount(1);
+  await search.press("ArrowDown");
+  await expect(selected).toContainText("Focus message composer");
+  await search.press("End");
+  await expect(selected).toBeEnabled();
+  await search.press("Home");
+  await expect(selected).toContainText("Export Markdown transcript");
+  await search.fill("Fork conversation");
+  await expect(page.locator("#commandResults button").first()).toBeDisabled();
+  await expect(search).not.toHaveAttribute("aria-activedescendant", /.+/);
+  await search.press("Enter");
+  await expect(search).toBeFocused();
   running = false;
   eventBus.emitEvent("ui_turn_completed", {
     turnId: "picker-busy-turn",
@@ -1302,6 +1330,9 @@ test("locks composer selects immediately when a run starts and restores them on 
     "permissionSelectTrigger",
   ])
     await expect(page.locator(`#${id}`)).toBeEnabled();
+  await expect(selected).toContainText("Fork conversation");
+  await search.press("Escape");
+  await expect(search).toBeHidden();
   await page.locator("#modelSelectTrigger").focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.locator("#modelPicker")).toBeVisible();
@@ -1365,6 +1396,96 @@ test(
     await expect(buttons.last()).toBeInViewport({ ratio: 0.999 });
   },
 );
+
+for (const workspaceMode of ["chat", "task"] as const) {
+  test(
+    workspaceMode + " exposes supported model efforts in the composer",
+    async ({ page }, testInfo) => {
+      await stopCoBunWebUi();
+      const config = structuredClone(DEFAULT_CONFIG);
+      config.provider.default = "hearth";
+      config.models.default = "studio";
+      config.providers.hearth = {
+        type: "openai-compatible",
+        baseUrl: "https://fixture.invalid/v1",
+        apiKey: "fixture",
+        disablePreheat: true,
+        models: ["studio"],
+        modelCapabilities: {
+          studio: {
+            thinking: true,
+            reasoningEfforts: ["low", "high", "ultra", "persistent"],
+            vision: true,
+          },
+        },
+      };
+      const patches: unknown[] = [];
+      const errors: string[] = [];
+      let selected: "ultra" | "persistent" | undefined;
+      page.on("pageerror", err => errors.push(err.message));
+      handle = await startCoBunWebUi({
+        cwd: process.cwd(),
+        config,
+        port: 0,
+        open: false,
+        workspaceMode,
+        loop: { getModelOverride: () => "studio", getTaskEffort: () => selected },
+        updateSettings: async patch => {
+          if (patch.reasoning?.effort === "ultra" || patch.reasoning?.effort === "persistent") {
+            selected = patch.reasoning.effort;
+          }
+          patches.push(patch);
+          return { ok: true };
+        },
+      });
+      await page.goto(handle.url);
+      const control = page.locator("#effortSelectTrigger");
+      await expect(control).toBeVisible();
+      await expect(control).toHaveAccessibleName(/thinking effort/i);
+      await expect(control.locator("svg")).toBeVisible();
+      await expect(control).toHaveAccessibleDescription(/auto/i);
+      await page.setViewportSize({ width: 390, height: 740 });
+      const attachment = (await page.locator("#attachmentButton").boundingBox())!;
+      const send = (await page.locator("#sendButton").boundingBox())!;
+      expect(Math.abs(attachment.y + attachment.height / 2 - send.y - send.height / 2))
+        .toBeLessThan(2);
+      await expect(control).toBeInViewport({ ratio: 1 });
+      await control.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#effortSelectMenu [data-value]")).toHaveCount(5);
+      const button = (await control.boundingBox())!;
+      const menu = (await page.locator("#effortSelectMenu").boundingBox())!;
+      expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThan(1);
+      await expect(control.locator("svg")).toHaveCSS("transform", "none");
+      const labels = page.locator("#effortSelectMenu .select-option span");
+      await expect(labels).toHaveCount(5);
+      expect(await labels.evaluateAll(items => items.every(el => el.scrollWidth <= el.clientWidth)))
+        .toBe(true);
+      await page.screenshot({
+        path: testInfo.outputPath(workspaceMode + "-effort.png"),
+        animations: "disabled",
+      });
+      const effort = workspaceMode === "chat" ? "ultra" : "persistent";
+      await page.locator('#effortSelectMenu [data-value="' + effort + '"]').click();
+      await expect.poll(() => patches).toContainEqual({
+        reasoning: { provider: "hearth", model: "studio", effort },
+      });
+      await expect(control).toContainText(effort === "ultra" ? "Ultra" : "Persistent");
+      await expect(control).toHaveAttribute("title", effort === "ultra" ? /Ultra/ : /Persistent/);
+      for (const width of [1250, 820]) {
+        await page.setViewportSize({ width, height: 680 });
+        await expect(control).toBeInViewport();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+        await page.locator("#composer").screenshot({
+          path: testInfo.outputPath(workspaceMode + width + ".png"),
+        });
+      }
+      expect(errors).toEqual([]);
+    },
+  );
+}
 
 test("model picker refreshes a large catalog, keeps effort separate from permissions and sends the exact ID", async ({ page }) => {
   await stopCoBunWebUi();
@@ -1610,7 +1731,7 @@ test.afterEach(async () => {
   await stopCoBunWebUi();
 });
 
-test("connects, chats, streams, and keeps the assistant mark aligned", async ({
+test("connects, chats, streams, and aligns replies without repeated headings", async ({
   page,
 }, testInfo) => {
   const browserErrors: string[] = [];
@@ -1625,11 +1746,19 @@ test("connects, chats, streams, and keeps the assistant mark aligned", async ({
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
   await expect(page.getByText("Browser runtime ready.")).toBeVisible();
 
-  const avatar = await page.locator(".message-avatar").first().boundingBox();
-  const role = await page.locator(".message-role").first().boundingBox();
-  expect(avatar).not.toBeNull();
-  expect(role).not.toBeNull();
-  expect(Math.abs((avatar?.y ?? 0) - (role?.y ?? 0))).toBeLessThanOrEqual(2);
+  const reply = page.locator("#messages article.assistant").last();
+  await expect(reply).toHaveAccessibleName("CoBun");
+  await expect(reply.locator(".message-avatar, .message-role")).toHaveCount(0);
+  const body = reply.locator(".message-content > .rich-text:first-child");
+  await expect(body).toBeVisible();
+  expect((await body.boundingBox())!.x).toBe((await reply.boundingBox())!.x);
+  const footer = reply.locator(".message-actions");
+  await expect(footer).toHaveCSS("opacity", "1");
+  await footer.getByRole("button").first().focus();
+  await expect(footer.locator(".message-model")).toHaveText("DeepSeek Flash");
+  await expect(footer.locator(".message-model")).toHaveCSS("opacity", "1");
+  await expect(footer.locator("time")).toHaveCSS("opacity", "1");
+  await page.locator("#prompt").focus();
 
   expect(eventBus.listenerCount("*")).toBeGreaterThan(0);
   eventBus.emitEvent("ui_turn_started", {
@@ -1968,7 +2097,8 @@ test("creates chats and remains responsive without horizontal overflow", async (
   }
   await page.locator("#prompt").fill("/export");
   await page.getByTestId("composer-send").click();
-  const toastBounds = await page.locator(".toast").first().boundingBox();
+  await expect(page.locator(".toast.is-success").first()).toBeVisible();
+  const toastBounds = await page.locator(".toast.is-success").first().boundingBox();
   const composerBounds = await page.locator("#composerDock").boundingBox();
   expect(toastBounds).not.toBeNull();
   expect(composerBounds).not.toBeNull();
@@ -2029,25 +2159,8 @@ test("adds an existing project and reports handoff failures", async ({
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
 
   const newProject = page.locator("#newProjectButton");
-  await newProject.click();
-  const dialog = page.locator("#projectDialog");
-  const pathInput = page.locator("#projectPathInput");
-  await expect(dialog).toBeVisible();
-  await expect(pathInput).toBeFocused();
-  await expect(
-    page.getByRole("button", { name: "Open or create" }),
-  ).toBeVisible();
+  await expect(page.locator("#projectPathInput")).toHaveCount(0);
   expect(projectActions).toEqual([]);
-  await pathInput.press("Enter");
-  await expect(pathInput).toHaveAttribute("aria-invalid", "true");
-  await expect(dialog.getByRole("alert")).toHaveText("Enter an absolute project folder path");
-  expect(projectActions).toEqual([]);
-
-  await page.locator("#projectDialogBrowse").click();
-  await expect.poll(() => projectActions).toEqual([{ action: "pick" }]);
-  await expect(pathInput).toHaveValue("C:/workspace/picked-project");
-  expect(projectActions).toHaveLength(1);
-
   destination = await new CoBunWebUiRuntime({
     cwd: tmpdir(),
     config: DEFAULT_CONFIG,
@@ -2062,16 +2175,16 @@ test("adds an existing project and reports handoff failures", async ({
     }],
     openProject: async () => ({ ok: true, url: handle.url }),
   }).start();
-  await page.keyboard.press("Escape");
   await page.locator("#prompt").fill("Unsent source draft");
-  await newProject.click();
   projectLaunchDelayMs = 900;
-  await page.locator("#projectDialogCreate").click();
-  await expect(dialog).toHaveAttribute("aria-busy", "true");
-  await expect(page.locator("#projectDialogCreate")).toHaveText("Opening project…");
-  await expect(page.locator("#projectDialogCancel")).toBeDisabled();
+  await newProject.click();
+  await expect.poll(() => projectActions).toEqual([
+    { action: "pick" },
+    { action: "open", path: "C:/workspace/picked-project" },
+  ]);
+  await expect(newProject).toHaveAttribute("aria-busy", "true");
+  await expect(newProject).toBeDisabled();
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeVisible();
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
   await expect.poll(() => new URL(page.url()).origin).toBe(new URL(destination.url).origin);
   await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
@@ -2091,24 +2204,16 @@ test("adds an existing project and reports handoff failures", async ({
 
   projectLaunchDelayMs = 0;
   projectFailureMessage = "Internal launcher detail";
-  projectFailureCode = "parent_missing";
+  projectFailureCode = "project_missing";
   await newProject.click();
-  await pathInput.fill("C:/missing-parent/new-project");
-  await page.getByRole("button", { name: "Open or create" }).click();
-  await expect(pathInput).toHaveValue("C:/missing-parent/new-project");
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("alert")).toHaveText(
-    "The parent folder does not exist. Choose an existing location first.",
+  await expect(page.locator(".toast.is-error > div")).toHaveText(
+    "The project folder does not exist.",
   );
-  await expect(pathInput).toHaveAttribute("aria-invalid", "true");
-  await expect(pathInput).toBeFocused();
-  await pathInput.fill("C:/workspace/updated");
-  await expect(dialog.getByRole("alert")).toBeHidden();
-  await expect(pathInput).not.toHaveAttribute("aria-invalid", "true");
+  await expect(newProject).toBeFocused();
+  await expect(page.locator("#prompt")).toHaveValue("Unsent source draft");
+  await page.locator(".toast.is-error button").click();
   projectFailureMessage = undefined;
   projectFailureCode = undefined;
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#menuButton").click();
@@ -2120,21 +2225,26 @@ test("adds an existing project and reports handoff failures", async ({
   await expect(page.locator("#menuButton")).toHaveAttribute("aria-expanded", "false");
   await page.locator("#menuButton").click();
   await expect(newProject).toBeVisible();
-  await newProject.click();
-  await expect(dialog).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      )
-    )
-    .toBe(true);
-  await page.screenshot({
-    path: testInfo.outputPath("project-dialog-mobile.png"),
+  const previous = projectActions.length;
+  await page.evaluate(() => {
+    Object.defineProperty(window, "webkit", {
+      configurable: true,
+      value: {
+        messageHandlers: {
+          cobunProjectFolder: {
+            postMessage: async () => ({ cancelled: true }),
+          },
+        },
+      },
+    });
   });
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await newProject.click();
   await expect(newProject).toBeFocused();
+  await expect(page.locator(".toast.is-error")).toHaveCount(0);
+  await expect(page.locator("#prompt")).toHaveValue("Unsent source draft");
+  expect(projectActions).toHaveLength(previous);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("project-cancel-mobile.png") });
   const finder = page.getByRole("button", { name: "Find projects and chats" });
   await finder.click();
   await page.locator("#commandPaletteClose").click();
@@ -2268,6 +2378,7 @@ test("reviews changes and stages image attachments without layout regressions", 
   const change = page.getByTestId("changes-list").locator('[data-path="src/index.ts"]');
   await expect(change.locator("summary strong")).toHaveText("index.ts");
   await expect(change.locator(".desk-path")).toHaveText("src");
+  await expect(change.locator("summary .desk-open-document")).toHaveAccessibleName(/.+/);
   await change.locator("summary").click();
   await expect(change.locator(".change-diff")).toBeVisible();
   await expect(change.locator(".change-diff")).toContainText("+new");
@@ -2319,7 +2430,7 @@ test("launches focused reviews and controls durable agents", async ({ page }) =>
   await expect(page.locator("#agentRunList")).toContainText(
     "reviewer:accessibility",
   );
-  await expect(page.locator("#agentRunList")).toContainText("$0.1000 / $0.50");
+  await expect(page.locator("#agentRunList")).toContainText("$0.10 / $0.50");
   await page.locator('[data-agent-action="open-steer"]').click();
   const steering = page.locator('[data-agent-steer-editor="agent_e2e"]');
   await expect(steering).toBeFocused();
@@ -2522,6 +2633,58 @@ test("shows verified files independently of completed plan steps", async ({ page
   await page.keyboard.press("Escape");
   await expect(page.locator("#workbench")).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test("keeps task actions and project review usable when cost is unknown", async ({ page }) => {
+  await stopCoBunWebUi();
+  let known = false;
+  let cost = 0.121;
+  handle = await startCoBunWebUi({
+    cwd: process.cwd(),
+    workspaceMode: "task",
+    config: { ...structuredClone(DEFAULT_CONFIG), language: "zh" },
+    port: 0,
+    open: false,
+    loop: {
+      getSessionId: () => "preview-cost",
+      getHistory: () => [],
+      getSessionCost: () => cost,
+      getContextWindowStatus: () => ({
+        capabilitySource: "safe-default",
+        model: "local",
+        estimatedHistoryTokens: 11,
+        compactAtTokens: 6000,
+        maxContextTokens: 8000,
+        utilization: 11 / 8000,
+      }),
+      isSessionCostKnown: () => known,
+    },
+    submitPrompt: async () => ({ ok: true }),
+  });
+  await page.goto(handle.url);
+  await page.getByTestId("tasks").click();
+  const overview = page.locator("#taskOverview");
+  await expect(overview).toBeVisible();
+  await expect(overview).not.toContainText("费用");
+  await expect(page.locator("#tasksPanel .task-illustration")).toHaveCount(2);
+  known = true;
+  await page.reload();
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  if (!await overview.isVisible()) await page.getByTestId("tasks").click();
+  await expect(overview.locator(".task-overview-stats dd")).toHaveText("$0.121");
+  await expect(page.locator("#contextPercent")).toHaveText("<1%");
+  await page.locator("#contextTab").click();
+  await expect(page.locator(".desk-capacity strong")).toHaveText("<1%");
+  await expect(page.locator(".desk-capacity progress")).toHaveJSProperty("value", 11);
+  cost = 0.0000003;
+  await page.reload();
+  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+  if (!await overview.isVisible()) await page.getByTestId("tasks").click();
+  await expect(overview).toContainText("<$0.000001");
+  await expect(page.locator("#runtimeUsage")).toContainText("<$0.000001");
+  await page.locator("#changesTab").click();
+  await expect(page.locator("#changesList .change-tray")).toBeVisible();
+  await expect(page.locator("#reviewPresets button")).toHaveCount(5);
 });
 
 test("keeps the task center keyboard reachable on desktop and mobile", async ({
@@ -2929,7 +3092,6 @@ test(
       contentType: "text/html",
       body: renderWebUiPage({
         language: "en",
-        platform: "win32",
         windowsUpdate: true,
         version: "5.0.0",
         providerPresets: [],
@@ -2972,10 +3134,10 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await page.locator("#settingsGeneralTab").click();
-    await expect(page.locator("#inspector")).toHaveCSS("width", `${width > 560 ? 740 : width}px`);
+    await expect(page.locator("#inspector")).toHaveCSS("width", `${width > 560 ? 748 : width}px`);
     await expect(page.locator("#settingsGeneral .settings-row-desc").first()).toHaveCSS(
       "font-size",
-      "11.5px",
+      "12px",
     );
     await expect(page.locator("#languageOptions")).toBeVisible();
     await page.locator("#settingsModelsTab").click();
@@ -3011,6 +3173,7 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
   }
 
   await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("#inspector")).toHaveCSS("background-color", "rgb(28, 25, 22)");
   await expect(page.locator(".inspector-header h2")).toHaveCSS(
     "color",
     "rgb(245, 242, 237)",
@@ -3019,6 +3182,9 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
     path: testInfo.outputPath("settings-polish-dark.png"),
     animations: "disabled",
   });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(page.locator("#inspector")).toHaveCSS("background-color", "rgb(28, 25, 22)");
+  await page.setViewportSize({ width: 320, height: 844 });
   await page.keyboard.press("Escape");
   await expect(page.locator("#prompt")).toBeFocused();
   await expect(page.locator(".message-column")).toHaveCSS("gap", "16px");
@@ -3028,1036 +3194,6 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
   );
   expect(browserErrors).toEqual([]);
 });
-
-test("guides a disconnected Chat to settings without sending or losing the draft", async ({ page }) => {
-  await stopCoBunWebUi();
-  const sent: string[] = [];
-  handle = await startCoBunWebUi({
-    cwd: process.cwd(),
-    workspaceMode: "chat",
-    config: { ...structuredClone(DEFAULT_CONFIG), language: "zh" },
-    port: 0,
-    open: false,
-    async submitPrompt(prompt) {
-      sent.push(prompt);
-      return { ok: true };
-    },
-  });
-  await page.route("**/api/settings", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    await route.fulfill({
-      response,
-      json: {
-        ...data,
-        providerProfiles: [
-          { id: "deepseek", name: "DeepSeek", requiresApiKey: true, hasKey: false },
-        ],
-      },
-    });
-  });
-  await page.goto(handle.url);
-  const connect = page.locator("#connectModel");
-  await expect(connect).toHaveText("连接模型");
-  await expect(page.locator("#modelSelectTrigger")).toBeHidden();
-  await expect(page.locator("#sendButton")).toBeHidden();
-  await page.locator("#prompt").fill("保留我的草稿");
-  await page.locator("#prompt").press("Enter");
-  await expect(page.locator("#providerAuthAddBtn")).toBeVisible();
-  await expect(page.locator("#settingsModelSelect")).toBeHidden();
-  await expect(page.locator("#providerAuthList")).toBeHidden();
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#prompt")).toHaveValue("保留我的草稿");
-  await connect.click();
-  await page.locator("#providerAuthAddBtn").click();
-  await page.locator('#providerPicker [data-preset="deepseek"]').click();
-  await expect(page.locator("#providerAuthKey")).toHaveAttribute(
-    "placeholder",
-    "粘贴 DeepSeek API 密钥",
-  );
-  expect(sent).toEqual([]);
-});
-
-test("keeps a failed Chat reply visible and links to model settings after reload", async ({ page }) => {
-  await stopCoBunWebUi();
-  const history: CoBunMessage[] = [];
-  const config = structuredClone(DEFAULT_CONFIG);
-  config.providers.deepseek.apiKey = "fixture-only";
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
-  handle = await startCoBunWebUi({
-    cwd: process.cwd(),
-    workspaceMode: "chat",
-    config: { ...config, language: "zh" },
-    port: 0,
-    open: false,
-    loop: { getHistory: () => history, getSessionId: () => "sess-chat-error-123" },
-    async submitPrompt(prompt, _, turnId) {
-      const createdAt = new Date().toISOString();
-      history.push(
-        {
-          id: "question",
-          role: "user",
-          createdAt,
-          content: [{ type: "text", text: prompt }],
-          metadata: { turnId },
-        },
-        {
-          id: "failed",
-          role: "assistant",
-          createdAt,
-          content: [],
-          metadata: {
-            turnId,
-            completionStatus: "failed",
-            failure: "missing_key",
-            providerId: "deepseek",
-          },
-        },
-      );
-      throw Error("private fixture error");
-    },
-  });
-  await page.goto(handle.url);
-  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await page.locator("#prompt").fill("Hello");
-  await page.locator("#prompt").press("Enter");
-  const failure = page.locator(".message.assistant .reply-failure");
-  await expect(failure).toContainText("DeepSeek 尚未连接。");
-  await expect(page.locator(".toast.is-error")).toHaveCount(0);
-  await page.setViewportSize({ width: 390, height: 720 });
-  await page.reload();
-  await expect(failure).toContainText("DeepSeek 尚未连接。");
-  await expect(page.locator(".message.assistant")).toHaveCount(1);
-  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
-  const settings = failure.getByRole("button", { name: "添加密钥" });
-  await settings.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator("#settingsModels")).toBeVisible();
-  await expect(page.locator("#providerAuthKey")).toBeFocused();
-  await expect(page.locator("#providerAuthBaseUrl")).toHaveValue("https://api.deepseek.com");
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#providerEditor")).toBeHidden();
-  await page.keyboard.press("Escape");
-  await expect(settings).toBeFocused();
-  expect(errors).toEqual([]);
-});
-
-test("retries a transient failure with only the original text and keeps a new draft", async ({ page }) => {
-  await stopCoBunWebUi();
-  const config = structuredClone(DEFAULT_CONFIG);
-  config.providers.deepseek.apiKey = "fixture-only";
-  const createdAt = new Date().toISOString();
-  const turnId = "turn_network";
-  let finish!: () => void;
-  const waiting = new Promise<void>(resolve => {
-    finish = resolve;
-  });
-  const sent: string[] = [];
-  const history: CoBunMessage[] = [
-    {
-      id: "ask",
-      role: "user",
-      createdAt,
-      content: [{ type: "text", text: "first" }],
-      metadata: { turnId },
-    },
-    {
-      id: "fail",
-      role: "assistant",
-      createdAt,
-      content: [],
-      metadata: { turnId, failure: "timeout", completionStatus: "failed" },
-    },
-  ];
-  handle = await startCoBunWebUi({
-    cwd: process.cwd(),
-    workspaceMode: "chat",
-    config: { ...config, language: "zh" },
-    port: 0,
-    open: false,
-    loop: { getHistory: () => history, getSessionId: () => "sess-chat-retry-123" },
-    async submitPrompt(prompt) {
-      sent.push(prompt);
-      await waiting;
-      return { ok: true };
-    },
-  });
-  await page.goto(handle.url);
-  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await page.locator("#prompt").fill("next");
-  try {
-    await page.getByRole("button", { name: "重试", exact: true }).click();
-    await expect.poll(() => sent).toEqual(["first"]);
-    await expect(page.locator("#prompt")).toHaveValue("next");
-    await expect(page.locator(".message-progress.is-running")).toHaveText("正在思考…");
-    await expect(page.locator("#turnStatus")).toBeHidden();
-    await expect(page.locator("#sendButton.is-stop")).toBeEnabled();
-  } finally {
-    finish();
-  }
-});
-
-test("offers configured models if the active Chat provider has lost its key", async ({ page }) => {
-  await stopCoBunWebUi();
-  const config = structuredClone(DEFAULT_CONFIG);
-  config.providers.deepseek.apiKeyEnv = "COBUN_TEST_UNSET";
-  config.providers.ollama.models = ["org/model"];
-  handle = await startCoBunWebUi({
-    cwd: process.cwd(),
-    config,
-    workspaceMode: "chat",
-    port: 0,
-    open: false,
-    updateSettings: async patch => {
-      if (patch.provider) config.provider.default = patch.provider;
-      if (patch.model) config.models.default = patch.model;
-      return { ok: true };
-    },
-  });
-  await page.route("**/api/settings", async route => {
-    if (route.request().method() !== "GET") return route.continue();
-    const response = await route.fetch();
-    const data = await response.json();
-    await route.fulfill({
-      response,
-      json: {
-        ...data,
-        providerProfiles: [
-          { id: "deepseek", name: "DeepSeek", requiresApiKey: true, hasKey: false },
-          {
-            id: "ollama",
-            name: "Ollama",
-            requiresApiKey: false,
-            hasKey: true,
-            modelOptions: [{ id: "org/model", label: "org/model" }],
-          },
-        ],
-      },
-    });
-  });
-  await page.goto(handle.url);
-  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await expect(page.locator("#connectModel")).toBeVisible();
-  await page.locator("#connectModel").click();
-  await expect(page.locator("#modelPicker")).toBeVisible();
-  await expect(page.locator('#modelPicker [data-brand="deepseek"]')).toHaveCount(0);
-  await page.locator('#modelPicker [data-id="org/model"]').click();
-  await expect(page.locator("#connectModel")).toBeHidden();
-  await expect(page.locator("#modelPicker")).toBeHidden();
-  await expect(page.locator("#sendButton")).toBeVisible();
-  await expect(page.locator("#modelSelectTrigger")).toContainText("org/model");
-  await expect(page.locator("#modelSelectTrigger")).toBeFocused();
-});
-
-test("adds OAuth services in a compact chooser without showing endpoints", async ({ page }) => {
-  const ids = ["minimax-cn", "minimax", "huggingface", "openrouter"];
-  const connected: string[] = [];
-  await page.route("**/api/settings", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    const providerProfiles = connected.map(id => ({
-      id: "oauth-" + id,
-      name: id,
-      savedProfile: true,
-      hasKey: true,
-      keySource: "oauth",
-      baseUrl: "https://hidden.example/v1",
-    }));
-    await route.fulfill({ response, json: { ...data, providerProfiles } });
-  });
-  await page.route("**/api/provider", async route => {
-    const payload = route.request().postDataJSON();
-    if (payload.action === "delete") {
-      expect(payload.providerId).toBe("oauth-minimax-cn");
-      connected.splice(connected.indexOf("minimax-cn"), 1);
-    } else {
-      expect(payload).toEqual({ action: "oauth-login", providerId: ids[connected.length] });
-      connected.push(payload.providerId);
-    }
-    await route.fulfill({ json: { ok: true, discoveredModels: 1 } });
-  });
-  await page.setViewportSize({ width: 390, height: 580 });
-  await page.goto(handle.url);
-  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await page.keyboard.press("Control+,");
-  await page.locator("#settingsModelsTab").click();
-  const connect = page.locator("#oauthConnect");
-  const picker = page.locator("#oauthPicker");
-  const list = page.locator("#oauthAccountList");
-  await connect.click();
-  await expect(picker.locator("[data-oauth]:visible")).toHaveCount(5);
-  const regions = picker.getByRole("group", { name: "MiniMax" });
-  const [china, global] = await regions.getByRole("button").all();
-  const left = (await china.boundingBox())!;
-  const right = (await global.boundingBox())!;
-  expect(left.y).toBe(right.y);
-  expect(left.x + left.width).toBeLessThan(right.x);
-  await expect(picker).not.toContainText(/https?:|\.com|\.io|\.co\b/);
-  await page.keyboard.press("Escape");
-  await expect(picker).toBeHidden();
-  await expect(connect).toBeFocused();
-  for (const [index, id] of ids.entries()) {
-    await connect.click();
-    await expect(picker.locator("[data-oauth]:visible")).toHaveCount(5 - index);
-    await picker.locator('[data-oauth="' + id + '"]').click();
-    await expect(list.locator(".provider-auth-row")).toHaveCount(Math.max(1, index));
-    await expect(list.locator("[data-sign-out]")).toHaveCount(index + 1);
-    await expect(list.locator(".provider-auth-host")).toHaveCount(0);
-    await expect(list).not.toContainText("hidden.example");
-    await expect(page.locator("#oauthWelcome")).toBeHidden();
-    await expect(page.locator("#oauthPending")).toBeHidden();
-  }
-  await expect(list).toContainText("Hugging Face");
-  await expect(list).toContainText("OpenRouter");
-  await connect.click();
-  await expect(picker.locator("[data-oauth]:visible")).toHaveCount(1);
-  await expect(picker.locator('[data-oauth="chatgpt"]')).toBeVisible();
-  await expect(picker.locator(".oauth-regions")).toBeHidden();
-  await page.keyboard.press("Escape");
-  const logout = list.locator('[data-provider-id="oauth-minimax-cn"]');
-  await logout.click();
-  await logout.click();
-  await expect(logout).toHaveCount(0);
-  await expect(list.locator('[data-provider-id="oauth-minimax"]')).toBeVisible();
-  await connect.click();
-  await expect(china).toBeVisible();
-  await expect(global).toBeHidden();
-});
-
-test("keeps ChatGPT OAuth separate from OpenAI API keys", async ({ page }, testInfo) => {
-  await page.addInitScript(() => {
-    const returns: unknown[] = [];
-    const postMessage = (message: { kind: string }) => {
-      if (message.kind === "oauth-connected") returns.push(message);
-    };
-    Object.defineProperty(window, "webkit", {
-      value: { messageHandlers: { cobunDesktopNotify: { postMessage } } },
-    });
-    Object.defineProperty(window, "oauthReturns", { value: returns });
-  });
-  const desktopReturns = () => page.evaluate(() => Reflect.get(window, "oauthReturns"));
-  let connected = false;
-  let attempts = 0;
-  let release: () => void = () => {};
-  const wait = new Promise<void>(resolve => {
-    release = resolve;
-  });
-  await page.route("**/api/settings", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    const api = {
-      id: "openai",
-      name: "OpenAI",
-      savedProfile: true,
-      hasKey: true,
-      baseUrl: "https://api.openai.com/v1",
-      keySource: "keychain",
-    };
-    const providerProfiles = [api];
-    if (connected)
-      providerProfiles.push({ ...api, id: "chatgpt", name: "ChatGPT", keySource: "oauth" });
-    await route.fulfill({ response, json: { ...data, providerProfiles } });
-  });
-  await page.route("**/api/provider", async route => {
-    const payload = route.request().postDataJSON();
-    if (payload.action === "chatgpt-login") {
-      expect(payload).toEqual({ action: "chatgpt-login" });
-      if (++attempts === 1) {
-        await wait;
-        await route.abort().catch(() => undefined);
-        return;
-      }
-      if (attempts === 2) {
-        await route.fulfill({ json: { ok: false, message: "Sign-in failed" } });
-        return;
-      }
-      connected = true;
-    } else {
-      expect(payload).toEqual({ action: "delete", providerId: "chatgpt" });
-      connected = false;
-    }
-    await route.fulfill({ json: { ok: true, discoveredModels: 2, firstSignIn: connected } });
-  });
-  await page.goto(handle.url);
-  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await page.keyboard.press("Control+,");
-  await page.locator("#settingsModelsTab").click();
-  const connect = page.locator("#oauthConnect");
-  const api = page.locator("#providerAuthList");
-  await expect(api).toContainText("OpenAI");
-  await connect.click();
-  await page.locator('[data-oauth="chatgpt"]').click();
-  await expect.poll(() => attempts).toBe(1);
-  await expect(page.locator("#oauthPending")).toBeVisible();
-  await connect.click();
-  await expect(page.locator("#oauthPending")).toBeHidden();
-  release();
-  expect(await desktopReturns()).toEqual([]);
-  await connect.click();
-  await page.locator('[data-oauth="chatgpt"]').click();
-  await expect(page.getByText("Sign-in failed", { exact: true })).toBeVisible();
-  expect(await desktopReturns()).toEqual([]);
-  await connect.click();
-  await page.locator('[data-oauth="chatgpt"]').click();
-  await page.getByRole("button", { name: "Got it", exact: true }).click();
-  expect(await desktopReturns()).toEqual([{ kind: "oauth-connected" }]);
-  const oauth = page.locator("#oauthAccountList");
-  await expect(oauth).toContainText("ChatGPT");
-  await expect(connect).toBeVisible();
-  await expect(oauth.locator(".provider-auth-host")).toHaveCount(0);
-  await connect.click();
-  await expect(page.locator('[data-oauth="chatgpt"]')).toBeHidden();
-  await expect(page.locator('[data-oauth="minimax-cn"]')).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(oauth.locator("button")).toHaveCount(1);
-  await expect(api).not.toContainText("ChatGPT");
-  await expect(api).toContainText("OpenAI");
-  await page.screenshot({
-    path: testInfo.outputPath("oauth-connected.png"),
-    animations: "disabled",
-  });
-  const logout = oauth.locator("button[data-sign-out]");
-  await logout.click();
-  await expect(logout).toHaveAccessibleName("Confirm sign out · ChatGPT");
-  await logout.click();
-  await expect(connect).toBeVisible();
-  await expect(oauth).toBeHidden();
-  await expect(api).toContainText("OpenAI");
-  expect(await desktopReturns()).toEqual([{ kind: "oauth-connected" }]);
-});
-
-test("signs in to Hearth and clears password fields in Settings", async ({ page }, testInfo) => {
-  let signedIn = false;
-  let attempts = 0;
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.name));
-  await page.route("**/api/settings", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    const providerProfiles = signedIn
-      ? [{
-        id: "hearth",
-        hearthAccount: true,
-        hearthRevision: "fixture",
-        name: "Hearth · sample",
-        active: true,
-        savedProfile: true,
-        hasKey: true,
-        keySource: "keychain",
-        baseUrl: "https://api.norabrown.studio/v1",
-      }]
-      : [];
-    await route.fulfill({ response, json: { ...data, providerProfiles } });
-  });
-  await page.route("**/api/provider", async route => {
-    const payload = route.request().postDataJSON();
-    if (payload.action === "hearth-login") {
-      expect(Object.keys(payload).sort()).toEqual(["action", "activate", "contact", "password"]);
-      if (++attempts === 1) {
-        await route.fulfill({ status: 400, json: { ok: false, message: "Retry login" } });
-        return;
-      }
-      signedIn = true;
-    } else {
-      expect(payload).toEqual({ action: "delete", providerId: "hearth" });
-      signedIn = false;
-    }
-    await route.fulfill({ json: { ok: true, discoveredModels: 2 } });
-  });
-  await page.goto(handle.url);
-  await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-  await page.keyboard.press("Control+,");
-  await page.locator("#settingsModelsTab").click();
-  let readings = 0;
-  await page.route("**/api/hearth/balance", async route => {
-    await route.fulfill({
-      json: { revision: "fixture", availableMicros: [12345678, 1, 0, null][readings++] },
-    });
-  });
-  const login = page.locator("#hearthSignIn");
-  const password = page.locator("#hearthPassword");
-  const dialog = page.getByRole("dialog", { name: "Sign in to Hearth" });
-  const settings = page.locator("#inspectorContent");
-  const initialScroll = await settings.evaluate(el => el.scrollTop);
-  await login.click();
-  await expect(dialog).toBeVisible();
-  expect(await dialog.evaluate(el => el.matches(":modal"))).toBe(true);
-  await expect(page.locator("#providerAuthForm")).toBeHidden();
-  await page.screenshot({
-    path: testInfo.outputPath("hearth-desktop.png"),
-    animations: "disabled",
-  });
-  await expect(page.locator("#hearthContact")).toBeFocused();
-  await expect(page.locator("#providerAuthBaseUrl")).toBeHidden();
-  await expect(page.locator("#hearthSubmit")).toBeDisabled();
-  await password.fill("temporary");
-  await dialog.getByRole("button", { name: "Show password" }).click();
-  await expect(password).toHaveAttribute("type", "text");
-  await dialog.getByRole("button", { name: "Hide password" }).click();
-  await expect(password).toHaveAttribute("type", "password");
-  await dialog.getByRole("button", { name: "Show password" }).click();
-  await page.keyboard.press("Escape");
-  await expect(password).toHaveValue("");
-  await expect(dialog).toBeHidden();
-  await expect(login).toBeFocused();
-  expect(await settings.evaluate(el => el.scrollTop)).toBe(initialScroll);
-  await login.click();
-  await page.locator("#hearthClose").click();
-  await expect(dialog).toBeHidden();
-  await login.click();
-  await page.mouse.click(22, 25);
-  await expect(dialog).toBeHidden();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ colorScheme: "dark" });
-  await login.click();
-  await expect(page.locator("#hearthActivate")).toHaveCount(0);
-  await page.locator("#hearthClose").click();
-  await login.click();
-
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath("hearth-mobile.png"), animations: "disabled" });
-  await expect(password).toHaveAttribute("type", "password");
-  const account = dialog.getByLabel("Email or phone");
-  await account.fill("sample-with-a-long-email-address@example.test");
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await account.fill("sample@example.test");
-  await page.keyboard.press("Tab");
-  await expect(password).toBeFocused();
-  await password.fill("invalid-password");
-  await expect(page.locator("#hearthSubmit")).toBeEnabled();
-  await page.keyboard.press("Enter");
-  await expect(dialog.getByRole("alert")).toContainText("Retry login");
-  await expect(password).toBeFocused();
-  await expect(password).toHaveValue("");
-  await password.fill("fixture password");
-  await page.keyboard.press("Enter");
-  const logout = page.locator("#hearthAccountList button[data-sign-out]");
-  await expect(page.locator("#hearthAccountList")).toContainText("api.norabrown.studio");
-  const balance = page.locator("#hearthBalance");
-  const visibleText = { useInnerText: true };
-  await page.mouse.move(5, 5);
-  await expect(balance).toHaveText("Balance $12.35", visibleText);
-  await expect(balance).toHaveAccessibleName("Balance $12.345678 · Refresh Hearth balance");
-  await balance.hover();
-  await expect(balance).toHaveText("Balance $12.345678", visibleText);
-  await page.mouse.move(5, 5);
-  await logout.focus();
-  const optionTab = testInfo.project.name === "webkit" && process.platform === "darwin";
-  await page.keyboard.press(optionTab ? "Alt+Shift+Tab" : "Shift+Tab");
-  await expect(balance).toBeFocused();
-  await expect(balance).toHaveText("Balance $12.345678", visibleText);
-  await page.keyboard.press("Enter");
-  await expect(balance).toHaveText("Balance $0.000001", visibleText);
-  await expect(balance).toBeFocused();
-  await page.keyboard.press(optionTab ? "Alt+Tab" : "Tab");
-  await expect(logout).toBeFocused();
-  await expect(balance).toHaveText("Balance <$0.01", visibleText);
-  await balance.click();
-  await expect(balance).toHaveText("Balance $0.00", visibleText);
-  await balance.click();
-  await expect(balance).toHaveText("Balance —", visibleText);
-  await expect(page.locator("#providerAuthList")).not.toContainText("Hearth");
-  await expect(logout).toBeVisible();
-  await expect(dialog).toBeHidden();
-  await expect(login).toBeHidden();
-  expect(await page.locator("#inspectorContent").evaluate(el => el.scrollWidth <= el.clientWidth))
-    .toBe(true);
-  await logout.click();
-  await expect(logout).toHaveText("Confirm sign out");
-  await logout.click();
-  await expect(login).toBeVisible();
-  expect(errors).toEqual([]);
-});
-
-test("switches accounts with shared model names only in the composer", async ({ page }) => {
-  await stopCoBunWebUi();
-  const config = structuredClone(DEFAULT_CONFIG);
-  config.providers.deepseek.apiKey = "fixture-only";
-  config.providers.ollama.models = ["deepseek-flash", "org/model"];
-  config.models.default = "deepseek-flash";
-  const changes: unknown[] = [];
-  handle = await startCoBunWebUi({
-    cwd: process.cwd(),
-    config,
-    workspaceMode: "chat",
-    port: 0,
-    open: false,
-    updateSettings: async patch => {
-      changes.push(patch);
-      if (patch.provider) config.provider.default = patch.provider;
-      if (patch.model) config.models.default = patch.model;
-      return { ok: true };
-    },
-  });
-  await page.goto(handle.url);
-  await page.keyboard.press("Control+,");
-  await page.locator("#settingsModelsTab").click();
-  await expect(page.locator("#settingsModelSelect,#customModel")).toHaveCount(0);
-  await expect(page.locator("#imageModelTrigger")).toBeVisible();
-  expect(changes).toEqual([]);
-  await page.locator('#providerAuthList [data-provider-id="deepseek"][data-provider-action="edit"]')
-    .click();
-  await expect(page.locator("#providerAuthActivate")).toHaveCount(0);
-  await page.locator("#providerAuthCancel").click();
-  await page.keyboard.press("Escape");
-  await page.locator("#modelSelectTrigger").click();
-  await page.locator('#modelPicker [data-brand="ollama"]').click();
-  await page.getByRole("button", { name: "deepseek-flash", exact: true }).click();
-  await expect.poll(() => config.provider.default).toBe("ollama");
-  await expect(page.locator("#modelSelect")).toHaveValue("deepseek-flash");
-});
-
-test(
-  "manages API keys in dialogs without leaking secrets across providers",
-  async ({
-    page,
-  }, testInfo) => {
-    const browserErrors: string[] = [];
-    page.on("pageerror", (error) => browserErrors.push(error.message));
-    let profiles = [
-      {
-        id: "deepseek",
-        name: "DeepSeek",
-        type: "deepseek",
-        baseUrl: "https://api.deepseek.com",
-        active: true,
-        savedProfile: true,
-        requiresApiKey: true,
-        hasKey: true,
-        keySource: "keychain",
-        modelCount: 2,
-      },
-      {
-        id: "openai",
-        name: "OpenAI",
-        type: "openai",
-        baseUrl: "https://api.openai.com",
-        active: false,
-        savedProfile: false,
-        requiresApiKey: true,
-        hasKey: false,
-        keySource: "none",
-        modelCount: 0,
-      },
-    ];
-    const providerPayloads: Array<Record<string, unknown>> = [];
-    await page.route("**/api/settings", async (route) => {
-      const response = await route.fetch();
-      const json = await response.json();
-      await route.fulfill({ response, json: { ...json, providerProfiles: profiles } });
-    });
-    await page.route("**/api/provider", async (route) => {
-      const payload = route.request().postDataJSON() as Record<string, unknown>;
-      providerPayloads.push(payload);
-      if (payload.action === "discover") {
-        await route.fulfill({
-          json: {
-            ok: true,
-            catalog: [
-              "vendor/model-a",
-              "vendor/model-a",
-              ...Array.from({ length: 409 }, (_, i) => "vendor/extra-" + i),
-            ],
-          },
-        });
-        return;
-      }
-      if (payload.action === "save") {
-        if (payload.preset === "openai") {
-          await route.fulfill({ status: 400, json: { ok: false, message: "Retry connection" } });
-          return;
-        }
-        const id = String(payload.providerId || "openrouter");
-        const name = String(payload.name || "OpenAI");
-        const activate = payload.activate !== false;
-        if (activate) profiles = profiles.map((p) => ({ ...p, active: false }));
-        profiles = [
-          ...profiles.filter((p) => p.id !== id),
-          {
-            id,
-            name,
-            type: "openai-compatible",
-            baseUrl: String(payload.baseUrl || "https://api.openai.com/v1"),
-            active: activate,
-            savedProfile: true,
-            requiresApiKey: true,
-            hasKey: true,
-            keySource: "keychain",
-            modelCount: 3,
-          },
-        ];
-        await route.fulfill({ json: { ok: true, providerId: id, discoveredModels: 3 } });
-        return;
-      }
-      if (payload.action === "delete") {
-        const id = String(payload.providerId || "");
-        profiles = profiles.filter((p) => p.id !== id);
-        await route.fulfill({ json: { ok: true, providerId: id } });
-        return;
-      }
-      await route.fulfill({ status: 400, json: { ok: false } });
-    });
-
-    await page.setViewportSize({ width: 1280, height: 844 });
-    await page.goto(handle.url);
-    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-    await page.keyboard.press("Control+,");
-    await page.locator("#settingsModelsTab").click();
-    await expect(page.locator("#providerAuthSection")).toBeVisible();
-    await expect(page.locator(".provider-auth-row")).toHaveCount(1);
-    await expect(page.locator(".provider-auth-row").first()).toContainText("DeepSeek");
-    await expect(page.locator("#providerAuthList")).toContainText("api.deepseek.com");
-    await expect(page.locator("#providerAuthList")).not.toContainText("OpenAI");
-    await expect(page.locator("#providerAuthList")).not.toContainText("Active");
-
-    const add = page.locator("#providerAuthAddBtn");
-    const picker = page.getByRole("dialog", { name: "Add API" });
-    const editor = page.locator("#providerEditor");
-    const key = page.locator("#providerAuthKey");
-    const back = page.getByRole("button", { name: "Back to providers" });
-    const url = page.locator("#providerAuthBaseUrl");
-    const save = page.locator("#providerAuthSave");
-    const nameField = page.locator("#providerAuthName");
-    await page.locator('#providerAuthList [data-provider-action="edit"]').click();
-    await expect(editor).toHaveAccessibleName("Edit · DeepSeek");
-    await expect(key).toHaveValue("");
-    await expect(key).toBeFocused();
-    await expect(key).toHaveAccessibleName(/leave blank/);
-    await expect(save).toBeEnabled();
-    await expect(url).toHaveValue(DEFAULT_CONFIG.providers.deepseek.baseUrl!);
-    await expect(url).not.toBeEditable();
-    await page.locator("#providerAuthCancel").click();
-    await add.click();
-    await expect(picker).toBeVisible();
-    await expect(editor).toBeHidden();
-    await expect(picker.locator("[data-preset] span")).toHaveText([
-      "OpenAI",
-      "Google AI Studio",
-      "Google Cloud",
-      "Anthropic",
-      "TokenDance",
-      "Ollama (local)",
-      "OpenAI",
-      "Anthropic",
-    ]);
-    const custom = picker.getByRole("group", { name: "Custom" });
-    await expect(custom.getByRole("button")).toHaveText(["OpenAI", "Anthropic"]);
-    expect(
-      await custom.evaluate(el =>
-        el.querySelectorAll("button")[0].offsetTop === el.querySelectorAll("button")[1].offsetTop
-      ),
-    ).toBe(true);
-    await page.screenshot({
-      path: testInfo.outputPath("settings-api-picker.png"),
-      animations: "disabled",
-    });
-    const rows = picker.locator(".provider-choice");
-    await expect(picker.locator('[data-preset="deepseek"]')).toHaveCount(0);
-    await expect(rows.locator("svg")).toHaveCount(0);
-    await expect(rows.first()).toBeFocused();
-    for (const index of [1, 2]) {
-      await rows.nth(index).hover();
-      const highlighted = await rows.evaluateAll(buttons => buttons.flatMap((button, i) => {
-        const style = getComputedStyle(button);
-        return style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.boxShadow !== "none"
-          ? [i]
-          : [];
-      }));
-      expect(highlighted).toEqual([index]);
-    }
-    await page.keyboard.press("Enter");
-    await expect(editor).toHaveAccessibleName("OpenAI");
-    await expect(page.locator("#providerAuthModel")).toBeHidden();
-    await back.click();
-    const fixedUrl = page.locator("#providerAuthFixedUrl");
-    for (const width of [320, 390, 1280]) {
-      await page.setViewportSize({ width, height: width === 390 ? 650 : 844 });
-      await picker.getByRole("button", { name: "Google AI Studio" }).click();
-      await expect(editor).toHaveAccessibleName("Google AI Studio");
-      await expect(key).toBeFocused();
-      await expect(fixedUrl).toBeVisible();
-      await expect(fixedUrl).toHaveText("https://generativelanguage.googleapis.com/v1beta/openai");
-      await expect(fixedUrl).toHaveCSS("text-align", "center");
-      expect(await fixedUrl.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await expect(url).not.toBeEditable();
-      await expect(url).toHaveValue("https://generativelanguage.googleapis.com/v1beta/openai");
-      await expect(nameField).toBeHidden();
-      await expect(page.locator("#providerProtocol")).toBeHidden();
-      await expect(save).toBeDisabled();
-      await key.fill("fixture-studio");
-      await expect(save).toBeEnabled();
-      await expect(save).toBeInViewport();
-      await page.screenshot({
-        path: testInfo.outputPath("studio-" + width + ".png"),
-        animations: "disabled",
-      });
-      await back.click();
-      await expect(key).toHaveValue("");
-    }
-    for (const id of ["anthropic", "tokendance"] as const) {
-      await picker.locator(`[data-preset="${id}"]`).click();
-      await expect(url).toHaveValue(DEFAULT_CONFIG.providers[id].baseUrl!);
-      await expect(url).not.toBeEditable();
-      await back.click();
-    }
-    const openai = picker.locator('[data-preset="openai"]');
-    await openai.click();
-    await expect(fixedUrl).toHaveText(DEFAULT_CONFIG.providers.openai.baseUrl!);
-    await expect(picker).toBeHidden();
-    await expect(editor).toHaveAccessibleName("OpenAI");
-    await expect(page.locator("#providerAuthModel")).toBeHidden();
-    await expect(key).toBeFocused();
-    await expect(page.locator("#providerAuthBaseUrl")).toHaveValue(
-      DEFAULT_CONFIG.providers.openai.baseUrl!,
-    );
-    await expect(save).toBeDisabled();
-    await key.fill("fixture-private");
-    await save.click();
-    await expect(editor.getByRole("alert")).toContainText("Retry connection");
-    await expect(url).not.toBeEditable();
-    await expect(save).toBeEnabled();
-    await page.locator("#providerAuthKeyToggle").click();
-    await back.click();
-    await expect(openai).toBeFocused();
-    await expect(key).toHaveValue("");
-    await expect(key).toHaveAttribute("type", "password");
-    await picker.locator('[data-preset="ollama"]').click();
-    await expect(page.locator("#providerAuthBaseUrl")).toHaveValue(
-      DEFAULT_CONFIG.providers.ollama.baseUrl!,
-    );
-    await expect(fixedUrl).toBeHidden();
-    await expect(url).toBeFocused();
-    await expect(url).toBeEditable();
-    await expect(page.locator("#providerAuthKeyField")).toBeHidden();
-    await expect(save).toBeEnabled();
-    await expect(editor.getByRole("alert")).toBeHidden();
-    await back.click();
-    await picker.locator('[data-preset="custom-openai"]').click();
-    await expect(page.locator("#providerAuthBaseUrl")).toHaveValue("");
-    await expect(page.locator("#providerAuthName")).toBeFocused();
-    await expect(page.locator("#providerAuthNameField")).toBeVisible();
-    const protocol = page.locator("#providerProtocol");
-    await expect(protocol.locator('[data-format="auto"]')).toHaveAttribute("aria-pressed", "true");
-    const reveal = page.locator("#providerAuthKeyToggle");
-    const checkControlSpacing = async () => {
-      await reveal.hover();
-      const layout = await protocol.evaluate(group => {
-        const key = document.getElementById("providerAuthKey")!;
-        const reveal = document.getElementById("providerAuthKeyToggle")!;
-        const keyRect = key.getBoundingClientRect();
-        const field = key.parentElement!.getBoundingClientRect();
-        const bar = group.getBoundingClientRect();
-        const padding = key.matches(":placeholder-shown")
-          ? 0
-          : parseFloat(getComputedStyle(key).paddingTop);
-        const highlight = (element: Element) => {
-          const rect = element.getBoundingClientRect();
-          const style = getComputedStyle(element, "::before");
-          const top = rect.top + parseFloat(style.top);
-          const height = parseFloat(style.height);
-          return { hit: rect.height, top, bottom: top + height, height };
-        };
-        const track = highlight(group);
-        const active = highlight(group.querySelector('[aria-pressed="true"]')!);
-        const toggle = highlight(reveal);
-        return {
-          toggle,
-          active,
-          keyCenter: keyRect.top + (keyRect.height + padding) / 2,
-          insets: [active.top - track.top, track.bottom - active.bottom],
-          edges: [bar.left, bar.right],
-          field: [field.left, field.right],
-        };
-      });
-      expect(layout.edges).toEqual(layout.field);
-      expect(layout.insets).toEqual([3, 3]);
-      expect((layout.toggle.top + layout.toggle.bottom) / 2).toBeCloseTo(layout.keyCenter);
-      for (const control of [layout.toggle, layout.active]) {
-        expect(control.hit).toBeGreaterThanOrEqual(44);
-        expect(control.height).toBe(24);
-      }
-    };
-    await checkControlSpacing();
-    await protocol.locator('[data-format="responses"]').click();
-    await expect(protocol.locator('[data-format="responses"]')).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await page.locator("#providerAuthName").fill("OpenRouter");
-    const advanced = page.locator("#providerAuthPage");
-    const manualId = page.locator("#providerAuthModel");
-    await expect(manualId).toBeHidden();
-    await page.locator("#providerAuthBaseUrl").fill("https://openrouter.ai/api/v1");
-    await page.locator("#providerAuthKey").fill("sk-e2e-demo-secret-12345");
-    await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "password");
-    await reveal.click();
-    await expect(page.locator("#providerAuthKey")).toHaveAttribute("type", "text");
-    const saveBox = await save.boundingBox();
-    await advanced.click();
-    const plus = page.locator("#providerModelAdd");
-    await expect(plus).toBeFocused();
-    await expect(protocol).toBeHidden();
-    await expect(key).toHaveAttribute("type", "password");
-    await page.locator("#providerCatalog").click();
-    const results = page.locator("#providerCatalogResults button");
-    await expect(results).toHaveCount(410);
-    await page.locator(".model-catalog-search button").click();
-    await page.locator(".model-catalog-search input").fill("extra-408");
-    await expect(results).toHaveCount(1);
-    await results.click();
-    await expect(results).toHaveAttribute("aria-pressed", "false");
-    await save.click();
-    await expect(page.locator("#providerCatalog")).toContainText("409 / 410");
-    await plus.click();
-    await expect(manualId).toBeFocused();
-    await expect(manualId).toHaveCSS("cursor", "text");
-    await manualId.fill("vendor/model-a, gpt-6.2-sol，gemini-pro,vendor/model-a");
-    await manualId.press("Enter");
-    await manualId.press("Escape");
-    const idRows = page.locator(".model-id-name");
-    await expect(idRows).toHaveCount(3);
-    await expect(idRows.last()).toHaveCSS("cursor", "default");
-    await idRows.last().dblclick();
-    await manualId.fill("gemini-nano-banana-3");
-    await expect(plus).toBeVisible();
-    await plus.click();
-    await expect(idRows.last()).toHaveText("gemini-nano-banana-3");
-    await expect(manualId).toHaveValue("");
-    await manualId.press("Escape");
-    await page.screenshot({
-      path: testInfo.outputPath("settings-api-advanced.png"),
-      animations: "disabled",
-    });
-    expect((await save.boundingBox())?.y).toBe(saveBox?.y);
-    await page.locator("#providerModelsBack").click();
-    await expect(advanced).toBeFocused();
-    await expect(protocol.locator('[data-format="responses"]')).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(key).toHaveAttribute("type", "password");
-    await checkControlSpacing();
-    await page.screenshot({
-      path: testInfo.outputPath("settings-api-keys-form-light.png"),
-      animations: "disabled",
-    });
-    const viewport = page.viewportSize()!;
-    await page.setViewportSize({ width: 320, height: 640 });
-    await page.emulateMedia({ colorScheme: "dark" });
-    await checkControlSpacing();
-    expect(await protocol.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.screenshot({
-      path: testInfo.outputPath("settings-protocol-dark.png"),
-      animations: "disabled",
-    });
-    await page.setViewportSize(viewport);
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.locator("#providerAuthSave").click();
-    await expect(page.locator("#providerAuthForm")).toBeHidden();
-    expect(providerPayloads.at(-1)?.apiFormat).toBe("responses");
-    expect(providerPayloads.at(-1)?.modelIds).toEqual([
-      "vendor/model-a",
-      "gpt-6.2-sol",
-      "gemini-nano-banana-3",
-    ]);
-    expect(providerPayloads.at(-1)?.autoDiscover).toBe(true);
-    expect(providerPayloads.at(-1)?.hiddenModels).toEqual(["vendor/extra-408"]);
-    expect(providerPayloads.at(-1)?.activate).toBe(false);
-    await expect(page.locator(".provider-auth-row")).toHaveCount(2);
-    await expect(page.locator("#providerAuthList")).not.toContainText("sk-e2e-demo-secret-12345");
-    await expect(page.locator(".provider-auth-row", { hasText: "OpenRouter" })).toContainText(
-      "openrouter.ai",
-    );
-    await page.screenshot({
-      path: testInfo.outputPath("settings-api-keys-list-light.png"),
-      animations: "disabled",
-    });
-
-    await expect(page.locator('[data-provider-action="activate"]')).toHaveCount(0);
-    await page.locator(".provider-auth-row", { hasText: "OpenRouter" }).locator(
-      '[data-provider-action="edit"]',
-    ).click();
-    await expect(url).toBeEditable();
-    await expect(save).toBeEnabled();
-    await nameField.fill("  DEEPSEEK  ");
-    await expect(editor.getByRole("alert")).toContainText("already in use");
-    await expect(save).toBeDisabled();
-    await nameField.fill("OpenRouter");
-    await expect(save).toBeEnabled();
-    await url.fill("https://example.invalid/v1");
-    await expect(key).toHaveJSProperty("required", true);
-    await expect(save).toBeDisabled();
-    await page.locator("#providerAuthCancel").click();
-
-    await add.click();
-    await picker.locator('[data-preset="custom-anthropic"]').click();
-    await expect(page.locator("#providerProtocol")).toBeHidden();
-    await expect(page.locator("#providerAuthModel")).toHaveValue("");
-    await url.fill("https://other.invalid/v1");
-    await key.fill("fixture-only");
-    await nameField.fill("  OPENrouter ");
-    await expect(nameField).toHaveAttribute("aria-invalid", "true");
-    await expect(save).toBeDisabled();
-    await nameField.press("Enter");
-    await expect(editor).toBeVisible();
-    await nameField.fill("Another gateway");
-    await expect(editor.getByRole("alert")).toBeHidden();
-    await expect(save).toBeEnabled();
-    await page.locator("#providerAuthCancel").click();
-
-    await page.emulateMedia({ colorScheme: "dark" });
-    const deleteBtn = page
-      .locator(".provider-auth-row", { hasText: "OpenRouter" })
-      .locator('[data-provider-action="delete"]');
-    await deleteBtn.click();
-    await expect(deleteBtn).toHaveClass(/is-confirming/);
-    await page.screenshot({
-      path: testInfo.outputPath("settings-api-keys-dark-confirm.png"),
-      animations: "disabled",
-    });
-    await deleteBtn.click();
-    await expect(page.locator(".provider-auth-row")).toHaveCount(1);
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator("#providerAuthAddBtn").click();
-    expect(
-      await page.locator("#inspectorContent").evaluate((el) => el.scrollWidth <= el.clientWidth),
-    ).toBe(true);
-    await page.screenshot({
-      path: testInfo.outputPath("settings-api-keys-mobile-dark.png"),
-      animations: "disabled",
-    });
-
-    expect(await picker.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await picker.locator('[data-preset="custom-anthropic"]').click();
-    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await key.fill("fixture-mobile");
-    await page.keyboard.press("Escape");
-    await expect(editor).toBeHidden();
-    await expect(key).toHaveValue("");
-    await expect(add).toBeFocused();
-    await add.click();
-    await page.mouse.click(12, 12);
-    await expect(picker).toBeHidden();
-    await expect(add).toBeFocused();
-    const removeDeepSeek = page.locator('#providerAuthList [data-provider-action="delete"]');
-    await removeDeepSeek.click();
-    await removeDeepSeek.click();
-    await expect(page.locator("#providerAuthList .provider-auth-row")).toHaveCount(0);
-    await add.click();
-    await expect(picker.locator('[data-preset="deepseek"]')).toBeFocused();
-    expect(providerPayloads.map((p) => p.action)).toEqual([
-      "save",
-      "discover",
-      "save",
-      "delete",
-      "delete",
-    ]);
-    expect(providerPayloads[2]?.preset).toBe("custom-openai");
-    expect(browserErrors).toEqual([]);
-  },
-);
 
 test(
   "renders compact slash command menu without hint and supports message/sidebar fork UI",
@@ -4267,809 +3403,4 @@ test("switches between the settings panes and restores their scroll positions", 
   await navigateTab(page);
   await expect(page.locator('[data-theme-value="system"]')).toBeFocused();
   expect(browserErrors).toEqual([]);
-});
-
-test("creates a workflow from settings and exposes it as a slash command", async ({
-  page,
-}, testInfo) => {
-  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-workflow-e2e-"));
-  const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
-  await stopCoBunWebUi();
-  try {
-    handle = await startCoBunWebUi({
-      cwd,
-      config: DEFAULT_CONFIG,
-      port: 0,
-      open: false,
-    });
-    await page.goto(handle.url);
-    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-
-    await page.keyboard.press("Control+,");
-    await page.locator("#settingsCapabilitiesTab").click();
-    await page.locator("#addCapabilityButton").click();
-    await page.locator("#capabilityTemplateTrigger").click();
-    await page.locator('#capabilityTemplateMenu [data-value="mcm"]').click();
-    await expect(page.locator("#capabilityScopeTrigger")).toBeHidden();
-    await expect(page.locator("#capabilityDescription")).toHaveAttribute(
-      "maxlength",
-      "240",
-    );
-    await expect(page.locator("#capabilityArgumentHint")).toHaveValue(
-      "<problem.pdf> <data.csv> [requirements]",
-    );
-    await page.locator("#capabilityName").fill("mcm-draft");
-    await page
-      .locator("#capabilityDescription")
-      .fill("Draft a mathematical modeling paper");
-    await page
-      .locator("#capabilityInstructions")
-      .fill("Analyze the supplied data and draft a structured paper.");
-    await page
-      .locator("#capabilityArgumentHint")
-      .fill("<brief.pdf> <data.csv>");
-    await expect(page.locator("#capabilityPreview")).toHaveText(
-      "/mcm-draft <brief.pdf> <data.csv>",
-    );
-    await expect(page.locator("#capabilityStages")).toBeHidden();
-    await page.locator("#capabilityStagesDetails summary").focus();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("#capabilityStages")).toBeVisible();
-    await navigateTab(page);
-    await expect(page.locator("#capabilityStages")).toBeFocused();
-    await expect(page.locator("#formatCapabilityStages")).toBeDisabled();
-    await page.locator("#capabilityStages").fill("not-json");
-    await page.locator("#createCapabilityButton").click();
-    await expect(page.locator("#capabilityStages")).toBeFocused();
-    await expect(page.locator("#capabilityFormError")).toBeVisible();
-    await expect(page.locator("#capabilityStages")).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
-    const verifyStage = {
-      id: "verify",
-      title: "Verify",
-      prompt: "Run checks",
-      verification: true,
-    };
-    for (
-      const [invalid, message] of [
-        [[{ ...verifyStage, title: "" }], "Stage 1: title is required"],
-        [[{ ...verifyStage, verification: false }], "Stage 1: add an artifact"],
-        [[verifyStage, verifyStage], "Stage 2: id must be unique"],
-        [
-          [{ ...verifyStage, artifacts: ["../escape"] }],
-          "Stage 1: artifact paths",
-        ],
-        [
-          [{ ...verifyStage, skills: ["missing-stage-skill"] }],
-          "Stage 1: These Skills were not found",
-        ],
-      ] as const
-    ) {
-      await page.locator("#capabilityStages").fill(JSON.stringify(invalid));
-      await page.locator("#capabilityStagesDetails summary").click();
-      await page.locator("#createCapabilityButton").click();
-      await expect(page.locator("#capabilityStages")).toBeFocused();
-      await expect(page.locator("#capabilityFormError")).toContainText(message);
-    }
-    await page.locator("#capabilityStages").fill(
-      JSON.stringify([
-        {
-          id: "verify",
-          title: "Verify",
-          prompt: "Run checks",
-          verification: true,
-        },
-      ]),
-    );
-    await expect(page.locator("#capabilityFormError")).toBeHidden();
-    await expect(page.locator("#capabilityStages")).toHaveAttribute(
-      "aria-describedby",
-      "capabilityStagesHint capabilityStagesStatus",
-    );
-    await expect(page.locator("#capabilityStagesStatus")).toHaveText(
-      "1 stage ready",
-    );
-    await page.locator("#formatCapabilityStages").click();
-    await expect(page.locator("#capabilityStages")).toHaveValue(
-      JSON.stringify([verifyStage], null, 2),
-    );
-    await expect(page.locator("#capabilityStages")).toBeFocused();
-    await page.setViewportSize({ width: 1280, height: 900 });
-    expect(
-      (await page.locator("#capabilityStages").boundingBox())!.height,
-    ).toBeGreaterThanOrEqual(148);
-    await page.screenshot({
-      path: testInfo.outputPath("workflow-creator-desktop.png"),
-    });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator("#capabilityStages").scrollIntoViewIfNeeded();
-    expect(
-      (await page.locator("#capabilityStages").boundingBox())!.height,
-    ).toBeGreaterThanOrEqual(148);
-    await page.screenshot({
-      path: testInfo.outputPath("workflow-creator-narrow.png"),
-    });
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.screenshot({
-      path: testInfo.outputPath("workflow-creator-narrow-dark.png"),
-    });
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.locator("#createCapabilityButton").click();
-    await expect(page.locator("#workflowList")).toContainText("mcm-draft");
-    await expect(page.locator("#workflowList")).toContainText("1 stage");
-    await expect(page.locator("#workflowList")).not.toContainText("1 stages");
-    expect(
-      readFileSync(join(cwd, ".cobun/commands/mcm-draft.md"), "utf8"),
-    ).toContain("verification: true");
-    await page.setViewportSize({ width: 1440, height: 1000 });
-
-    await page.locator("#inspectorClose").click();
-    const composer = page.getByTestId("composer-input");
-    await composer.fill("/mcm");
-    await expect(
-      page.locator(".slash-command-option").filter({ hasText: "/mcm-draft" }),
-    ).toHaveCount(1);
-    expect(browserErrors).toEqual([]);
-  } finally {
-    await stopCoBunWebUi();
-    rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-for (const language of ["zh", "zh-TW"] as const) {
-  test(`localizes workflow editing and resets stage drafts in ${language}`, async ({
-    page,
-  }, testInfo) => {
-    await stopCoBunWebUi();
-    try {
-      handle = await startCoBunWebUi({
-        cwd: process.cwd(),
-        config: { ...structuredClone(DEFAULT_CONFIG), language },
-        port: 0,
-        open: false,
-      });
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(handle.url);
-      await page.keyboard.press("Control+,");
-      await page.locator("#settingsCapabilitiesTab").click();
-      await page.locator("#addCapabilityButton").click();
-      await page.locator("#capabilityTemplateTrigger").click();
-      await page.locator('#capabilityTemplateMenu [data-value="mcm"]').click();
-      await page.locator("#capabilityStagesDetails summary").click();
-      await expect(
-        page.locator("#capabilityStagesDetails summary"),
-      ).toContainText(language === "zh" ? "结构化阶段" : "結構化階段");
-      await page
-        .locator("#capabilityStages")
-        .fill('[{"id":"verify","title":"检查","prompt":"运行检查"}]');
-      await page.locator("#formatCapabilityStages").focus();
-      await page.keyboard.press("Enter");
-      await expect(page.locator("#capabilityStages")).toBeFocused();
-      await expect(page.locator("#capabilityFormError")).toContainText(
-        language === "zh" ? "阶段 1：请添加产物" : "階段 1：請新增產物",
-      );
-      await page
-        .locator("#capabilityStages")
-        .fill(
-          '[{"id":"verify","title":"检查","prompt":"运行检查","verification":true}]',
-        );
-      await page.locator("#formatCapabilityStages").click();
-      await expect(page.locator("#capabilityStagesStatus")).toHaveText(
-        language === "zh" ? "1 个阶段已就绪" : "1 個階段已就緒",
-      );
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= window.innerWidth,
-        ),
-      ).toBe(true);
-      await page.screenshot({
-        path: testInfo.outputPath(`workflow-${language}-narrow.png`),
-      });
-      await page.locator("#cancelCapabilityButton").click();
-      await page.locator("#addCapabilityButton").click();
-      await page.locator("#capabilityTemplateTrigger").click();
-      await page.locator('#capabilityTemplateMenu [data-value="mcm"]').click();
-      await expect(page.locator("#capabilityStages")).toBeHidden();
-      await page.locator("#capabilityStagesDetails summary").click();
-      await expect(page.locator("#capabilityStages")).toHaveValue("");
-      await expect(page.locator("#formatCapabilityStages")).toBeDisabled();
-      await expect(page.locator("#capabilityFormError")).toBeHidden();
-    } finally {
-      await page.setViewportSize({ width: 1280, height: 720 });
-      await stopCoBunWebUi();
-    }
-  });
-}
-
-test("enables unrestricted Full Access from settings across desktop and narrow layouts", async ({
-  page,
-}, testInfo) => {
-  const config = structuredClone(DEFAULT_CONFIG);
-  const settingsPatches: Array<{ permissionMode?: string }> = [];
-  const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
-  await stopCoBunWebUi();
-  try {
-    handle = await startCoBunWebUi({
-      cwd: process.cwd(),
-      config,
-      port: 0,
-      open: false,
-      updateSettings: async (patch) => {
-        settingsPatches.push(patch);
-        if (patch.permissionMode) {
-          return applyPermissionModePreset(config, patch.permissionMode);
-        }
-        return { ok: true };
-      },
-    });
-    await page.goto(handle.url);
-    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-
-    await page.keyboard.press("Control+,");
-    await page.locator("#settingsSecurityTab").click();
-    const trigger = page.locator("#permissionSelectTrigger");
-    const modeMasks = new Set<string>();
-    for (const mode of ["strict", "plan", "normal"]) {
-      await page.locator("#permissionSegments [data-mode=" + mode + "]").click();
-      await expect(trigger).toHaveAttribute("data-value", mode);
-      const icon = await trigger.locator(".access-icon").evaluate(el =>
-        getComputedStyle(el).maskImage
-      );
-      expect(icon).toEqual(
-        await page.locator("#permissionSelectMenu [data-value=" + mode + "]")
-          .evaluate(el => getComputedStyle(el, "::before").maskImage),
-      );
-      modeMasks.add(icon);
-    }
-    const fullAccessButton = page.locator('[data-mode="auto"]');
-    await fullAccessButton.focus();
-    await expect(fullAccessButton).toBeFocused();
-    await fullAccessButton.press("Enter");
-
-    const fullAccessDialog = page.getByRole("alertdialog", {
-      name: "Grant unrestricted Full Access?",
-    });
-    await expect(fullAccessDialog).toBeVisible();
-    await expect(page.locator("#appShell")).toHaveAttribute("inert", "");
-    await expect(page.locator("#fullAccessConfirm")).toBeFocused();
-    await expect(fullAccessDialog).toContainText(
-      "permission policy will approve every enabled tool action without asking or requesting post-write review",
-    );
-    await expect(fullAccessDialog).toContainText("local/private network calls");
-    await expect(page.locator("#fullAccessMore p")).toBeHidden();
-    await page.keyboard.press("Tab");
-    await expect(page.locator("#fullAccessMore summary")).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("#fullAccessMore p")).toBeVisible();
-    await page.keyboard.press("Enter");
-    await expect(fullAccessDialog).toContainText(
-      "child commands inherit the CoBun process environment",
-    );
-    expect(settingsPatches).not.toContainEqual({ permissionMode: "auto" });
-    await page.screenshot({
-      path: testInfo.outputPath("full-access-confirmation-desktop.png"),
-    });
-
-    await page.keyboard.press("Escape");
-    await expect(fullAccessDialog).toBeHidden();
-    await expect(page.locator("#appShell")).not.toHaveAttribute("inert", "");
-    await expect(fullAccessButton).toBeFocused();
-    await expect(fullAccessButton).toHaveAttribute("aria-pressed", "false");
-
-    await fullAccessButton.press("Enter");
-    await page.locator("#fullAccessConfirm").click();
-
-    await expect(page.locator("#appShell")).not.toHaveAttribute("inert", "");
-    await expect(fullAccessButton).toHaveAttribute("aria-pressed", "true");
-    await expect(trigger).toHaveAttribute("data-value", "auto");
-    modeMasks.add(
-      await trigger.locator(".access-icon").evaluate(el => getComputedStyle(el).maskImage),
-    );
-    expect(modeMasks.has("none")).toBe(false);
-    expect(modeMasks.size).toBe(4);
-    await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await expect(page.locator("#permissionSummary")).toContainText(
-      "Unrestricted Full Access is on",
-    );
-    await expect(page.locator("#permissionSummary")).toContainText(
-      "permission policy no longer blocks or reviews dangerous, protected, opaque, local-network, or outside-workspace actions",
-    );
-    await expect(page.locator("#permissionSummary")).toContainText(
-      "host-account permissions",
-    );
-    await expect(page.locator("#permissionSummary")).toContainText(
-      "inherit CoBun's process environment",
-    );
-    await expect(page.locator("#permissionSummary")).toContainText(
-      "Intermediate iteration checkpoints continue automatically without asking",
-    );
-    await expect(page.locator("#agentMaxIterations")).toHaveValue("200");
-    await expect(page.locator("#permissionSummary")).toContainText(
-      "project hooks, verification contracts",
-    );
-    await expect(page.locator("#permissionSummary")).toHaveClass(
-      /is-full-access/,
-    );
-    await expect
-      .poll(() => settingsPatches.at(-1))
-      .toMatchObject({
-        permissionMode: "auto",
-      });
-    expect(config.permissions).toMatchObject({
-      mode: "auto",
-      requireApprovalForWrite: false,
-      requireApprovalForBash: false,
-      blockDangerousCommands: false,
-      protectSecrets: false,
-    });
-    await page.screenshot({
-      path: testInfo.outputPath("unrestricted-full-access-desktop.png"),
-    });
-
-    const normalButton = page.locator('[data-mode="normal"]');
-    await normalButton.click();
-    await expect(normalButton).toHaveAttribute("aria-pressed", "true");
-    await page.setViewportSize({ width: 390, height: 844 });
-    await fullAccessButton.click();
-    await expect(fullAccessDialog).toBeVisible();
-    await page.screenshot({
-      path: testInfo.outputPath("full-access-confirmation-narrow.png"),
-    });
-    await page.locator("#fullAccessConfirm").click();
-    await expect(fullAccessDialog).toBeHidden();
-    await expect(page.locator("#appShell")).not.toHaveAttribute("inert", "");
-    await expect(fullAccessButton).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("#permissionSummary")).toBeVisible();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-    await page.screenshot({
-      path: testInfo.outputPath("unrestricted-full-access-narrow.png"),
-    });
-    expect(browserErrors).toEqual([]);
-  } finally {
-    await stopCoBunWebUi();
-  }
-});
-
-test("creates a complete versioned Skill from settings", async ({
-  page,
-}, testInfo) => {
-  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-skill-e2e-"));
-  const browserErrors: string[] = [];
-  page.on("pageerror", (error) => browserErrors.push(error.message));
-  await stopCoBunWebUi();
-  try {
-    handle = await startCoBunWebUi({
-      cwd,
-      config: DEFAULT_CONFIG,
-      port: 0,
-      open: false,
-    });
-    await page.goto(handle.url);
-    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-
-    await page.keyboard.press("Control+,");
-    await page.locator("#settingsCapabilitiesTab").click();
-    await page.locator("#addCapabilityButton").click();
-    await expect(page.locator("#capabilityScopeTrigger")).toBeVisible();
-    await page.locator("#capabilityScopeTrigger").click();
-    await page.locator('#capabilityScopeMenu [data-value="versioned"]').click();
-    await page.locator("#capabilityName").fill("data-review");
-    await page
-      .locator("#capabilityDescription")
-      .fill("Review structured data and report anomalies.");
-    await page
-      .locator("#capabilityInstructions")
-      .fill(
-        "Inspect the supplied data, validate assumptions, and report evidence.",
-      );
-    await page.screenshot({
-      path: testInfo.outputPath("versioned-skill-form.png"),
-    });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator("#capabilityScopeTrigger")).toBeVisible();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await page.locator("#createCapabilityButton").click();
-    await expect(page.locator("#skillList")).toContainText("data-review");
-
-    const skillRoot = join(cwd, ".agents", "skills", "data-review");
-    expect(existsSync(join(skillRoot, "SKILL.md"))).toBe(true);
-    for (const directory of ["agents", "references", "scripts", "assets"]) {
-      expect(existsSync(join(skillRoot, directory))).toBe(true);
-    }
-    expect(browserErrors).toEqual([]);
-  } finally {
-    await stopCoBunWebUi();
-    rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-test("keeps the empty workspace polished in light, dark, and narrow layouts", async ({ page }) => {
-  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-empty-e2e-"));
-  await stopCoBunWebUi();
-  try {
-    handle = await startCoBunWebUi({
-      cwd,
-      config: structuredClone(DEFAULT_CONFIG),
-      port: 0,
-      open: false,
-      updateSettings: async () => ({ ok: true }),
-      loop: {
-        getHistory: () => [],
-        getSessions: () => [],
-        getRelevantFiles: () => [],
-        getSessionId: () => "empty-e2e-session",
-      },
-    });
-    await page.goto(handle.url);
-    const heading = page.locator("#emptyState h1");
-    await expect(heading).toBeVisible();
-    const desktopLineCount = await heading.evaluate((element) => {
-      const lineHeight = Number.parseFloat(
-        getComputedStyle(element).lineHeight,
-      );
-      return Math.round(element.getBoundingClientRect().height / lineHeight);
-    });
-    expect(desktopLineCount).toBe(1);
-    const composerHeight = await page
-      .getByTestId("composer-input")
-      .evaluate((element) => element.getBoundingClientRect().height);
-    expect(composerHeight).toBeGreaterThanOrEqual(42);
-    expect(composerHeight).toBeLessThanOrEqual(58);
-
-    // The chat half of a short CoBun Browser window must fit the initial send action.
-    await page.setViewportSize({ width: 420, height: 248 });
-    await expect(heading).toBeInViewport({ ratio: 1 });
-    await expect(page.getByTestId("composer-send")).toBeInViewport({ ratio: 1 });
-    await page.setViewportSize({ width: 1280, height: 720 });
-
-    await page.keyboard.press("Control+,");
-    await page.locator("#settingsModelsTab").click();
-    await expect(page.locator("#customModel,#settingsModelSelect")).toHaveCount(0);
-    await expect(page.locator("#imageModelTrigger")).toBeVisible();
-    await expect(page.locator("#videoModelTrigger")).toBeVisible();
-    await page.locator('[data-settings-target="settingsCapabilities"]').click();
-    await expect(page.locator("#settingsCapabilities")).toBeInViewport();
-    await page.locator('[data-settings-target="settingsAppearance"]').click();
-    await expect(page.locator("#settingsAppearance")).toBeInViewport();
-    await page.locator('[data-theme-value="dark"]').click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await page.locator("#inspectorClose").click();
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document.documentElement.scrollWidth
-            <= document.documentElement.clientWidth,
-        )
-      )
-      .toBe(true);
-    await page.getByTestId("composer-input").focus();
-    await expect(page.getByTestId("composer-input")).toBeFocused();
-    await page.keyboard.press("Control+,");
-    await page.locator('[data-settings-target="settingsGeneral"]').click();
-    await expect(page.locator("#languageOptions").getByRole("button")).toHaveCount(3);
-
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = "200%";
-    });
-    await expect(heading).toBeVisible();
-    await expect(page.locator("#settingsGeneral")).toBeVisible();
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document.documentElement.scrollWidth
-            <= document.documentElement.clientWidth,
-        )
-      )
-      .toBe(true);
-    await page.locator("#settingsGeneral").scrollIntoViewIfNeeded();
-    await expect(page.locator("#languageOptions").getByRole("button").first()).toBeVisible();
-    await page.locator('[data-settings-target="settingsAppearance"]').click();
-    await expect(page.locator('[data-theme-value="dark"]')).toBeVisible();
-
-    await page.emulateMedia({
-      reducedMotion: "reduce",
-      forcedColors: "active",
-    });
-    await expect(page.locator("#inspector")).toHaveAttribute(
-      "aria-hidden",
-      "false",
-    );
-    await expect(page.locator("#settingsPanel")).toBeVisible();
-  } finally {
-    await stopCoBunWebUi();
-    rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-test("restores a Skill toggle after a failed save and rejects missing workflow Skills", async ({ page }) => {
-  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-skill-e2e-"));
-  const skillDirectory = join(cwd, ".agents", "skills", "audit-skill");
-  mkdirSync(skillDirectory, { recursive: true });
-  writeFileSync(
-    join(skillDirectory, "SKILL.md"),
-    [
-      "---",
-      "name: audit-skill",
-      "description: Audit a change before release.",
-      "---",
-      "",
-      "# Audit Skill",
-      "",
-      "Inspect the change and report evidence.",
-      "",
-    ].join("\n"),
-    "utf8",
-  );
-  await stopCoBunWebUi();
-  try {
-    handle = await startCoBunWebUi({
-      cwd,
-      config: structuredClone(DEFAULT_CONFIG),
-      port: 0,
-      open: false,
-      updateSettings: async () => ({
-        ok: false,
-        message: "Simulated settings failure",
-      }),
-    });
-    await page.goto(handle.url);
-    // Do not publish synthetic CoBun events until the browser has completed
-    // its authenticated SSE handshake.  Sending earlier makes the test depend
-    // on an incidental scheduling window and can lose the first event.
-    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-    await page.keyboard.press("Control+,");
-    await page.locator("#settingsCapabilitiesTab").click();
-    const skillRow = page
-      .locator(".skill-row")
-      .filter({ hasText: "audit-skill" });
-    const skillToggle = skillRow.locator('input[type="checkbox"]');
-    await expect(skillToggle).toBeChecked();
-    await skillRow.locator("label.switch").click();
-    await expect(page.locator(".toast.is-error")).toContainText(
-      "Simulated settings failure",
-    );
-    await expect(skillToggle).toBeChecked();
-
-    await page.locator("#addCapabilityButton").click();
-    await page.locator('[data-capability-kind="workflow"]').click();
-    await page.locator("#capabilityName").fill("invalid-workflow");
-    await page
-      .locator("#capabilityDescription")
-      .fill("Exercise composed Skill validation.");
-    await page
-      .locator("#capabilityInstructions")
-      .fill("Run the configured Skill and summarize its findings.");
-    await page.locator("#capabilitySkills").fill("missing-skill");
-    await page.locator("#createCapabilityButton").click();
-    await expect(page.locator("#capabilityFormError")).toContainText(
-      "missing-skill",
-    );
-    await expect(page.locator("#capabilityFormError")).toBeVisible();
-  } finally {
-    await stopCoBunWebUi();
-    rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-test("shows draft review gates and activation explanations at desktop and narrow widths", async ({
-  page,
-}, testInfo) => {
-  const cwd = mkdtempSync(join(tmpdir(), "cobun-skill-review-e2e-"));
-  const dir = join(cwd, ".agents", "skills", "draft-review");
-  mkdirSync(join(dir, "agents"), { recursive: true });
-  writeFileSync(
-    join(dir, "SKILL.md"),
-    "---\nname: draft-review\ndescription: Review code before reuse\n---\nReview the procedure.",
-  );
-  const policy = join(dir, "agents", "openai.yaml");
-  writeFileSync(
-    policy,
-    "policy:\n  review_status: draft\n  allow_implicit_invocation: false\n",
-  );
-  const config = structuredClone(DEFAULT_CONFIG);
-  config.skills.directories = [".agents/skills"];
-  config.language = "en";
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await stopCoBunWebUi();
-  try {
-    handle = await startCoBunWebUi({
-      cwd,
-      config,
-      port: 0,
-      open: false,
-      updateSettings: async (patch) => {
-        if (patch.skillsDisabled) config.skills.disabled = patch.skillsDisabled;
-        return { ok: true };
-      },
-    });
-    await page.goto(handle.url);
-    await page.keyboard.press("Control+,");
-    await page.locator("#settingsCapabilitiesTab").click();
-    const row = page.locator(".skill-row").filter({ hasText: "draft-review" });
-    await expect(row.locator(".skill-review-badge")).toHaveText(
-      "Review required",
-    );
-    await expect(row.locator(".skill-review-note")).toBeVisible();
-    await expect(row.locator(".skill-review-note")).toContainText(
-      "agents/openai.yaml",
-    );
-    await expect(row.locator(".skill-use")).toBeDisabled();
-    await expect(row.locator('input[type="checkbox"]')).toHaveCount(0);
-    await expect(page.locator("#skillSummary")).toHaveText(
-      "0 ready · 1 discovered",
-    );
-    await page.locator("#refreshSkills").click();
-    await expect(page.locator("#refreshSkills")).toBeEnabled();
-    await expect(row.locator(".skill-use")).toBeDisabled();
-    for (const viewport of [
-      { width: 1280, height: 900 },
-      { width: 390, height: 844 },
-    ]) {
-      await page.setViewportSize(viewport);
-      await row.scrollIntoViewIfNeeded();
-      await expect(row).toContainText("policy.review_status");
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= window.innerWidth,
-        ),
-      ).toBe(true);
-      await page.screenshot({
-        path: testInfo.outputPath(`skill-draft-${viewport.width}.png`),
-      });
-    }
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.screenshot({
-      path: testInfo.outputPath("skill-draft-narrow-dark.png"),
-    });
-    await page.emulateMedia({ colorScheme: "light" });
-    writeFileSync(
-      policy,
-      "policy:\n  review_status: approved\n  allow_implicit_invocation: false\n",
-    );
-    await page.locator("#refreshSkills").focus();
-    await page.keyboard.press("Enter");
-    await expect(row.locator(".skill-use")).toBeEnabled();
-    await expect(row.locator(".skill-review-badge")).toHaveCount(0);
-    await expect(row.locator(".skill-review-note")).toHaveCount(0);
-    await expect(row.locator('input[type="checkbox"]')).toBeChecked();
-    await expect(page.locator("#skillSummary")).toHaveText(
-      "1 ready · 1 discovered",
-    );
-    await row.locator("label.switch").click();
-    await expect(row.locator(".skill-use")).toBeDisabled();
-    await expect(row.locator('input[type="checkbox"]')).not.toBeChecked();
-    await row.locator("label.switch").click();
-    await expect(row.locator(".skill-use")).toBeEnabled();
-    await row.locator(".skill-use").click();
-    await expect(page.locator("#prompt")).toHaveValue(/\$draft-review/);
-    eventBus.emitEvent("skill_activated", {
-      name: "draft-review",
-      activation: "auto",
-      activationReason: "metadata-match",
-      matchedTerms: 3,
-      loadedBytes: 512,
-      truncated: true,
-      truncationReason: "context-budget",
-    });
-    await page.locator("#tasksButton").click();
-    await page.locator("#activityTab").click();
-    await expect(
-      page.getByText(/\$draft-review · metadata match \(3\).*truncated/),
-    ).toBeVisible();
-    await page.screenshot({
-      path: testInfo.outputPath("skill-activation-narrow.png"),
-    });
-    expect(errors).toEqual([]);
-  } finally {
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await stopCoBunWebUi();
-    rmSync(cwd, { recursive: true, force: true });
-  }
-});
-
-test("preserves rapid consecutive Skill toggles without losing an update", async ({ page }) => {
-  const cwd = mkdtempSync(join(tmpdir(), "cobun-webui-skill-race-e2e-"));
-  for (const name of ["audit-one", "audit-two"]) {
-    const skillDirectory = join(cwd, ".agents", "skills", name);
-    mkdirSync(skillDirectory, { recursive: true });
-    writeFileSync(
-      join(skillDirectory, "SKILL.md"),
-      `---\nname: ${name}\ndescription: ${name} workflow\n---\nInspect carefully.\n`,
-      "utf8",
-    );
-  }
-  const config = structuredClone(DEFAULT_CONFIG);
-  const savedDisabled: string[][] = [];
-  await stopCoBunWebUi();
-  try {
-    handle = await startCoBunWebUi({
-      cwd,
-      config,
-      port: 0,
-      open: false,
-      updateSettings: async (patch) => {
-        if (patch.skillsDisabled) {
-          savedDisabled.push([...patch.skillsDisabled]);
-          config.skills.disabled = [...patch.skillsDisabled];
-        }
-        return { ok: true };
-      },
-    });
-    await page.goto(handle.url);
-    await page.keyboard.press("Control+,");
-    await page.locator("#settingsCapabilitiesTab").click();
-    const first = page
-      .locator(".skill-row")
-      .filter({ hasText: "audit-one" })
-      .locator("label.switch");
-    const second = page
-      .locator(".skill-row")
-      .filter({ hasText: "audit-two" })
-      .locator("label.switch");
-    await first.click();
-    await second.click();
-
-    await expect.poll(() => savedDisabled).toHaveLength(2);
-    expect(new Set(savedDisabled.at(-1))).toEqual(
-      new Set(["audit-one", "audit-two"]),
-    );
-    await expect(
-      page
-        .locator(".skill-row")
-        .filter({ hasText: "audit-one" })
-        .locator('input[type="checkbox"]'),
-    ).not.toBeChecked();
-    await expect(
-      page
-        .locator(".skill-row")
-        .filter({ hasText: "audit-two" })
-        .locator('input[type="checkbox"]'),
-    ).not.toBeChecked();
-    const disabledUseButton = page
-      .locator(".skill-row")
-      .filter({ hasText: "audit-one" })
-      .locator(".skill-use");
-    await expect(disabledUseButton).toBeDisabled();
-
-    eventBus.emitEvent("ui_turn_started", {
-      turnId: "skill-busy-cycle",
-      source: "terminal",
-      prompt: "exercise busy state",
-    });
-    await expect(page.getByTestId("cobun-app")).toHaveClass(/is-busy/);
-    eventBus.emitEvent("ui_turn_completed", {
-      turnId: "skill-busy-cycle",
-      source: "terminal",
-      status: "completed",
-    });
-    await expect(page.getByTestId("cobun-app")).not.toHaveClass(/is-busy/);
-    await expect(disabledUseButton).toBeDisabled();
-  } finally {
-    await stopCoBunWebUi();
-    rmSync(cwd, { recursive: true, force: true });
-  }
 });

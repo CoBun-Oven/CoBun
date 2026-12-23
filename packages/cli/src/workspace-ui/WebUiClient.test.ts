@@ -1,8 +1,12 @@
+import { contextMeterReading, formatUsageCost } from "./WebUiClientRuntimeStatus.js";
+import { createTurnSender } from "./WebUiClientTurnIntents.js";
+import { createToolNameFormatter } from "./WebUiToolTimeline.js";
+import { clientCopy } from "./WebUiClientCopy.js";
 import { Linter } from "eslint";
 import globals from "globals";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 
-import { WEB_UI_CLIENT_SCRIPT } from "./WebUiClient.js";
+import { WEB_UI_CLIENT_SCRIPT } from "../runtime/webui/WebUiShell.js";
 import { WEB_UI_CLIENT_BINDINGS_SCRIPT } from "./WebUiClientBindings.js";
 import { WEB_UI_CLIENT_APPROVAL_SCRIPT } from "./WebUiClientApproval.js";
 import { WEB_UI_CLIENT_ATTACHMENTS_SCRIPT } from "./WebUiClientAttachments.js";
@@ -23,6 +27,21 @@ import { WORKSPACE_ROUTES } from "../workspace-protocol/Routes.js";
 import { WEB_UI_PROJECT_ERROR_CODES } from "../runtime/webui/WebUiContracts.js";
 
 describe("WEB_UI_CLIENT_SCRIPT", () => {
+  it("shares localized tool names and keeps unknown and missing labels readable", () => {
+    const zh = createToolNameFormatter((_, text) => text, "工具");
+    const tw = createToolNameFormatter((_, __, text) => text, "工具");
+    const en = createToolNameFormatter(text => text, "Tool");
+    expect(zh("  inspect_project ")).toBe("检查项目");
+    expect(zh("git_diff")).toBe("查看 Git 差异");
+    expect(zh("bash")).toBe(zh("run_command"));
+    expect(tw("list_files")).toBe("列出檔案");
+    expect(en("web_fetch")).toBe("Web fetch");
+    expect(en("external_tool")).toBe("external tool");
+    expect(en("constructor")).toBe("constructor");
+    expect(en(" ")).toBe("Tool");
+    expect(zh()).toBe("工具");
+  });
+
   it("routes every browser API call through the shared workspace contract", () => {
     const calls = [...WEB_UI_CLIENT_SCRIPT.matchAll(/\bapi\(\s*["']([^"']+)["']/g)];
     expect(calls).not.toHaveLength(0);
@@ -64,15 +83,13 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toMatch(
       /api\("messages", \{ query: \{ limit: "60" \} \}\)/,
     );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("sendSubmission('sendChat'");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain(createTurnSender.toString());
     expect(WEB_UI_CLIENT_SCRIPT).toMatch(/api\(["']decision["']/);
     expect(WEB_UI_CLIENT_SCRIPT).toContain("copy.permissionFullAccess");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("permissions.fullAccess");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("requestPermissionMode(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("elements.fullAccessDialog");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "applySettings({ permissionMode: 'auto', fullAccessConfirmed: true }",
-    );
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("fullAccessConfirmed: true");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "renderPendingApproval(data.approval)",
     );
@@ -123,13 +140,13 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("message-progress");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("message-model");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("setStreamingModel(");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("cobunAvatarTemplate");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("cloneNode(true)");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("message-actions");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("message-outcome");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("code-lines");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("is-addition");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("expand-code");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("appendHighlightedCodeLine");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("'token-' + type");
+    expect(WEB_UI_CLIENT_SCRIPT).toMatch(/["']token-["'] \+ type/);
     expect(WEB_UI_CLIENT_SCRIPT).toContain("setStreamingProgress(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("createMarkdownTable(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("isMarkdownTableDivider(");
@@ -158,7 +175,8 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "summary.setAttribute('aria-expanded', String(root.open))",
     );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("contextWindow: 'Context'");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain(clientCopy.toString());
+    expect(clientCopy("en").copy.contextWindow).toBe("Context");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("copy.contextWindow");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "Number(value || 0).toLocaleString()",
@@ -197,19 +215,16 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).not.toContain("projectArchiveDialog");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("item.available === true");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("action: 'pick'");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("const pickProjectFolder");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "elements.projectPathInput.value = result.path",
-    );
-    expect(WEB_UI_CLIENT_SCRIPT).not.toContain("pickAndOpenProject");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("cobunProjectFolder");
+    expect(WEB_UI_CLIENT_SCRIPT).not.toContain("projectPathInput");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "function setDesktopSidebarCollapsed(collapsed)",
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function toggleNavigation()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("'Toggle navigation'");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("const desktopCollapsed = !mobile");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "createSessionButton(session, standalone, session.title || copy.untitledTask",
+    expect(WEB_UI_CLIENT_SCRIPT).toMatch(
+      /createSessionButton\d*\(\s*session,\s*standalone\d*,\s*session\.title \|\| copy\.untitledTask/,
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("data-session-menu");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("startInlineSessionRename");
@@ -238,9 +253,10 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("openCommandPalette()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("label + '. ' + copy.retry");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("retry: 'Retry now'");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("retry: '立即重试'");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("buildPaletteActions()");
+    expect(clientCopy("en").copy.retry).toBe("Retry now");
+    expect(clientCopy("zh").copy.retry).toBe("立即重试");
+    expect(clientCopy("zh-TW").copy.retry).toBe("立即重試");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("buildPaletteActions(navigationPalette)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function renderSlashCommands()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function loadSlashCommands()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("slash-command-option-");
@@ -259,9 +275,7 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "elements.commandPalette.addEventListener('keydown', trapCommandPaletteFocus)",
     );
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled)',
-    );
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("syncPaletteAvailability()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "elements.sidebar.addEventListener('keydown', trapSidebarFocus)",
     );
@@ -343,18 +357,16 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     expect(WEB_UI_CLIENT_SCRIPT).toContain("document.body.append(menu)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("closeOpenSelectControls(true)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("aria-activedescendant");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("'command-result-' + index");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("event.key === 'End'");
+    expect(WEB_UI_CLIENT_SCRIPT).toMatch(/["']command-result-["'] \+ index/);
+    expect(WEB_UI_CLIENT_SCRIPT).toMatch(/event.key === ["']End["']/);
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function openContextPicker()");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function addContextFile(index)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function renderContextShelf(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function removeContextFile(path)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("submitTurn('/drop ' + path");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("submitTurn('/drop all'");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("sendSubmission('startTask'");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "prepareSubmission(sessionId, taskIdentity(task))",
-    );
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("function startTaskAction(");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("host.taskIdentity(task)");
     expect(WEB_UI_CLIENT_SCRIPT).toContain(
       "['agent_start', 'agent_spawn', 'agent_status', 'agent_completed']",
     );
@@ -363,10 +375,8 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     );
     expect(WEB_UI_CLIENT_SCRIPT).toContain("copy.contextAdded");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("async function uploadAttachment(");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain("restoreEditorFocus");
-    expect(WEB_UI_CLIENT_SCRIPT).toContain(
-      "editor.setSelectionRange(selectionStart, selectionEnd)",
-    );
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("function bindPromptQueue(");
+    expect(WEB_UI_CLIENT_SCRIPT).toContain("expectedTextRevision");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function queuePrompt(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function updateQueuedPrompt(");
     expect(WEB_UI_CLIENT_SCRIPT).toContain("function moveQueuedPrompt(");
@@ -435,21 +445,37 @@ describe("WEB_UI_CLIENT_SCRIPT", () => {
     ).toEqual([]);
   });
 
+  it("distinguishes sparse, empty and over-budget context in both meters", () => {
+    expect(contextMeterReading(10, 8000)).toEqual({ text: "<1%", fill: 0.125, tone: "normal" });
+    expect(contextMeterReading(1, 100).text).toBe("1%");
+    expect(contextMeterReading(0, 8000).text).toBe("0%");
+    expect(contextMeterReading(11, 0)).toEqual({ text: "—", fill: 0, tone: "normal" });
+    expect(contextMeterReading(72, 100).tone).toBe("warm");
+    expect(contextMeterReading(90, 100).tone).toBe("hot");
+    expect(contextMeterReading(8400, 8000)).toEqual({ text: "105%", fill: 100, tone: "hot" });
+  });
+
+  it("keeps small nonzero charges distinct from free and unavailable usage", () => {
+    expect(formatUsageCost(0.0000004)).toBe("<$0.000001");
+    expect(formatUsageCost(0.000001)).toBe("$0.000001");
+    expect(formatUsageCost(0.121)).toBe("$0.121");
+    expect(formatUsageCost(10.015)).toBe("$10.015");
+    expect(formatUsageCost(10.1)).toBe("$10.10");
+    expect(formatUsageCost(0)).toBe("$0.00");
+    expect(formatUsageCost(NaN)).toBe("");
+  });
+
   it("defines every localized copy key referenced by the browser controller", () => {
     const referencedKeys = new Set(
       [
         ...WEB_UI_CLIENT_SCRIPT.matchAll(/\bcopy\.([A-Za-z][A-Za-z0-9_]*)/g),
       ].map(([, key]) => key),
     );
-    const definedKeys = new Set(
-      [
-        ...WEB_UI_CLIENT_SCRIPT.matchAll(/^\s{8}([A-Za-z][A-Za-z0-9_]*):/gm),
-      ].map(([, key]) => key),
-    );
-
-    expect([...referencedKeys].filter((key) => !definedKeys.has(key))).toEqual(
-      [],
-    );
+    for (const language of ["en", "zh", "zh-TW"] as const) {
+      const copy: Record<string, string> = clientCopy(language).copy;
+      const missing = [...referencedKeys].filter((key) => !key || !copy[key]?.trim());
+      expect(missing).toEqual([]);
+    }
   });
 
   it("keeps settings and empty-state controls synchronized with their data", () => {

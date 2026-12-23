@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { createTurnIntents } from "./WebUiClientTurnIntents.js";
+import { createTurnIntents, createTurnSender } from "./WebUiClientTurnIntents.js";
 
 function tab() {
   const saved = new Map<string, string>();
@@ -56,5 +56,63 @@ describe("unconfirmed browser submissions", () => {
     b.clear();
     expect(next.id).not.toBe(a.id);
     expect((await prepare("workspace", input)).id).toBe(next.id);
+  });
+});
+
+describe("chat and task submission receipts", () => {
+  it("accepts only the matching stream and stops waiting on HTTP", async () => {
+    const prepare = tab().reopen();
+    const intent = await prepare("scope", ["task", "plan"]);
+    let signal!: AbortSignal;
+    const sender = createTurnSender((route, options) => {
+      expect(route).toBe("startTask");
+      signal = options.signal;
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("Already confirmed")));
+      });
+    });
+    const result = sender.send(intent, { sessionId: "active", action: "plan" });
+    sender.confirmSubmissionFromEvent({
+      kind: "turn_started",
+      turnId: intent.id,
+      sessionId: "other",
+    });
+    sender.confirmSubmissionFromEvent({
+      kind: "turn_done",
+      turnId: "unrelated",
+      sessionId: "active",
+    });
+    expect(signal.aborted).toBe(false);
+    sender.confirmSubmissionFromEvent({
+      kind: "turn_started",
+      turnId: intent.id,
+      sessionId: "active",
+    });
+    expect(signal.aborted).toBe(true);
+    expect((await result).status).toBe("running");
+    expect(await prepare.find("scope", ["task", "plan"])).toBeUndefined();
+  });
+
+  it("clears definitive first rejections but preserves ambiguous chat retries", async () => {
+    const prepare = tab().reopen();
+    const payload = { prompt: "original", attachmentIds: [] };
+    const rejected = createTurnSender(async route => {
+      expect(route).toBe("sendChat");
+      throw Object.assign(new Error("conflict"), { status: 409 });
+    });
+    const lost = createTurnSender(async () => {
+      throw new Error("lost connection");
+    });
+    const key = ["chat", "original"];
+    const intent = await prepare("scope", key);
+    const message = (err: Error) => err.message;
+    expect(await rejected.send(intent, payload).catch(message)).toBe("conflict");
+    expect(await prepare.find("scope", key)).toBeUndefined();
+    const first = await prepare("scope", key);
+    expect(await lost.send(first, payload).catch(message)).toBe("lost connection");
+    const retry = await prepare("scope", key);
+    expect(retry.retry).toBe(true);
+    expect(await rejected.send(retry, payload).catch(message)).toBe("conflict");
+    expect((await prepare.find("scope", key))?.id).toBe(first.id);
   });
 });

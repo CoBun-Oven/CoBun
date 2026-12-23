@@ -71,13 +71,20 @@ describe("selectCoBunProjectFolder", () => {
     ]);
   });
 
-  it("provides a manual-path fallback message when no picker exists", async () => {
+  it("treats a localized macOS cancellation as an empty selection", async () => {
+    const run = async () => {
+      throw Object.assign(new Error("cancelled"), { code: 1, stderr: "用户已取消。 (-128)\n" });
+    };
+    await expect(selectCoBunProjectFolder({ platform: "darwin", run })).resolves.toBeNull();
+  });
+
+  it("suggests installing the missing system picker on Linux", async () => {
     const run = vi.fn(async () => {
       throw Object.assign(new Error("missing"), { code: "ENOENT" });
     });
 
     await expect(
       selectCoBunProjectFolder({ platform: "linux", run }),
-    ).rejects.toThrow("enter the path manually");
+    ).rejects.toThrow("Install zenity");
   });
 });

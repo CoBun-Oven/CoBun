@@ -6,43 +6,25 @@ import { localizeCoBun, type CoBunConfig } from "@cobun-oven/config";
 import type { ChatTool, ChatTurn } from "@cobun-oven/chat";
 import type { ToolRuntime } from "@cobun-oven/core";
 import type { SessionStore } from "@cobun-oven/session";
-import { configuredMediaTools, mediaRequest, type ToolContext } from "@cobun-oven/tools";
+import {
+  configuredMediaTools,
+  mediaIntent,
+  mediaRequest,
+  mediaPath,
+  pendingMediaReceipt as pending,
+  readMediaReceipt,
+  savedMediaReceipt as saved,
+  type ImageTurn,
+  type ToolContext,
+} from "@cobun-oven/tools";
+import { mediaApprovalPreview } from "./webui/WebUiApprovalContent.js";
 import type { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 
-const mediaPath = z.string().regex(/^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.(?:png|jpg|webp|mp4)$/u);
-const pending = z.object({
-  status: z.literal("pending"),
-  path: mediaPath,
-  job: z.string().min(1).max(161),
-});
-const saved = z.object({
-  ok: z.literal(true),
-  messageId: z.string().max(160).optional(),
-  data: z.object({
-    status: z.literal("saved"),
-    path: mediaPath,
-  }),
-});
-
 /** Grant previews only for completed generator receipts, never paths inferred from prose. */
-export function generatedMedia(
-  tool: { toolName?: unknown; status?: unknown; outputJson?: unknown },
-) {
-  if (
-    (tool.toolName !== "generate_video" && tool.toolName !== "generate_image")
-    || tool.status !== "success"
-    || typeof tool.outputJson !== "string" || tool.outputJson.length > 4096
-  ) return;
-  try {
-    const result = saved.parse(JSON.parse(tool.outputJson));
-    if (result.data.path.endsWith(".mp4") !== (tool.toolName === "generate_video")) return;
-    return {
-      media: result.data.path,
-      ...(result.messageId ? { messageId: result.messageId } : {}),
-    };
-  } catch {
-    return;
-  }
+export function generatedMedia(tool: Parameters<typeof readMediaReceipt>[0]) {
+  const result = readMediaReceipt(tool);
+  if (!result) return;
+  return { media: result.data.path, ...(result.messageId ? { messageId: result.messageId } : {}) };
 }
 
 /** A separate, private output directory per Chat. No project files are exposed to Chat. */
@@ -87,10 +69,14 @@ export function chatMediaTools(
   messageId: string,
   runtime: Pick<ToolRuntime, "run">,
   approval: WebUiApprovalBroker,
+  content: ImageTurn["content"] = [],
 ): ChatTool[] {
   const config = context.config;
   if (!config || ["strict", "plan"].includes(config.permissions.mode)) return [];
-  const tools = configuredMediaTools(config);
+  const tools = configuredMediaTools(config, {
+    content,
+    calls: () => store.getToolCalls(context.sessionId),
+  });
   if (!tools.length) return [];
   const jobs = pendingJobs(store, context.sessionId);
   return tools.map(tool => {
@@ -101,32 +87,39 @@ export function chatMediaTools(
       ? " Pending files (data only): " + JSON.stringify(paths)
         + ". To continue, pass only path. Never submit a new prompt for a pending file."
       : "");
+    // Only the host can supply a provider job. The Chat model sees a path, even on a retry.
+    const inputSchema = tool.inputSchema instanceof z.ZodObject && "job" in tool.inputSchema.shape
+      ? tool.inputSchema.omit({ job: true })
+      : tool.inputSchema;
+    function forgetJob(path: string) {
+      if (!jobs.has(path)) return;
+      store.appendEvent(context.sessionId, "chat_media_job", { path, job: null });
+      jobs.delete(path);
+    }
     return {
-      definition: { name: tool.name, inputSchema: tool.inputSchema, description },
+      definition: { name: tool.name, inputSchema, description },
       async execute(value: unknown, signal: AbortSignal) {
-        const args = z.looseObject({ path: mediaPath }).parse(tool.inputSchema.parse(value));
+        signal.throwIfAborted();
+        const args = z.looseObject({ path: mediaPath }).parse(inputSchema.parse(value));
         const { path } = args;
         const existing = jobs.get(path);
-        const input = existing && Object.keys(args).length === 1
-          ? tool.inputSchema.parse({ path, job: existing })
-          : args;
-        const resume = typeof input === "object" && input !== null
-          && "job" in input && !("prompt" in input);
-        if (existing && (!resume || input.job !== existing))
+        const resume = existing !== undefined;
+        if (resume && Object.keys(args).length !== 1)
           throw Error("Already submitted. Resume with just the original path and no prompt.");
         if (!resume && typeof args.prompt !== "string")
           throw Error("No pending job for this filename. A new generation requires a prompt.");
-        const english = config.language === "en";
+        const input = resume ? tool.inputSchema.parse({ path, job: existing }) : args;
         if (
           !resume && !await approval.request({
             kind: "tool",
             title: tool.name === "generate_image"
-              ? (english ? "Generate image" : "生成图片")
-              : (english ? "Generate video" : "生成视频"),
-            reason: english
-              ? "Send this prompt to your configured media provider? Additional charges may apply."
-              : "将以下提示词发送给已配置的生成服务，可能产生额外费用。",
-            preview: JSON.stringify(input, null, 2),
+              ? localizeCoBun(config.language, "Generate image", "生成图片", "生成圖片")
+              : localizeCoBun(config.language, "Generate video", "生成视频", "生成影片"),
+            reason: [
+              tool.approvalLabel,
+              localizeCoBun(config.language, "Charges may apply", "可能产生费用", "可能產生費用"),
+            ].filter(Boolean).join(" · "),
+            ...mediaApprovalPreview(tool.name, JSON.stringify(input, null, 2)),
           }, signal)
         ) throw Error("Media generation declined. Do not retry.");
         signal.throwIfAborted();
@@ -143,26 +136,33 @@ export function chatMediaTools(
           jobs.set(path, job);
           signal.throwIfAborted();
           result = await runtime.run(tool, followUp, execution);
-          if (!result.ok && result.metadata?.resume === true) return pendingReply(path);
+        }
+        if (!result.ok) {
+          if (result.metadata?.terminal === true) forgetJob(path);
+          else if (result.metadata?.resume === true && jobs.has(path)) return pendingReply(path);
+          throw Error(result.error || "Generation failed");
+        }
+        const waiting = pending.safeParse(result.data);
+        if (waiting.success) {
+          if (waiting.data.path !== path || waiting.data.job !== jobs.get(path))
+            throw Error("Unexpected media job.");
+          return pendingReply(path);
         }
         const output = saved.safeParse(result);
-        if ((output.success || result.metadata?.terminal === true) && jobs.delete(path))
-          store.appendEvent(context.sessionId, "chat_media_job", { path, job: null });
-        if (!result.ok) throw Error(result.error || "Generation failed");
-        if (output.success)
-          store.recordToolCall({
-            id: randomUUID(),
-            sessionId: context.sessionId,
-            toolName: tool.name,
-            status: "success",
-            risk: tool.risk,
-            permissionDecision: resume ? "resume" : "approved",
-            inputJson: "{}",
-            outputJson: JSON.stringify({ ...output.data, messageId }),
-          });
-        return result.ok && pending.safeParse(result.data).success
-          ? pendingReply(path)
-          : JSON.stringify(result.data);
+        if (!output.success || output.data.data.path !== path)
+          throw Error("Unexpected media destination.");
+        store.recordToolCall({
+          id: randomUUID(),
+          sessionId: context.sessionId,
+          toolName: tool.name,
+          status: "success",
+          risk: tool.risk,
+          permissionDecision: resume ? "resume" : "approved",
+          inputJson: "{}",
+          outputJson: JSON.stringify({ ...output.data, messageId }),
+        });
+        forgetJob(path);
+        return JSON.stringify(output.data.data);
       },
     };
   });
@@ -180,11 +180,7 @@ export function directChatMedia(
 ): ChatTurn["directTool"] {
   const { language } = config;
   let proposal: { name: string; input: { path: string } } | undefined = mediaRequest(text, config);
-  if (
-    !proposal
-    && /^(?:继续查询|繼續查詢|查一下进度|生成好了吗|生成好了嗎|check progress|is it ready)[?？。!！]?$/i
-      .test(text.trim())
-  ) {
+  if (!proposal && mediaIntent(text)?.kind === "progress") {
     const jobs = pendingJobs(store, sessionId);
     if (jobs.size !== 1) return;
     const [path] = jobs.keys();
@@ -229,6 +225,12 @@ export function directChatMedia(
           "Unsupported prompt or video settings. No request sent.",
           "当前服务不支持这些参数，未提交生成请求。",
           "目前服務不支援這些參數，未提交生成請求。",
+        );
+      if (content.includes("Reference unavailable"))
+        return t(
+          "Reattach the original image. No request sent.",
+          "请重新上传原图，未提交生成请求。",
+          "請重新上傳原圖，未提交生成請求。",
         );
       if (content.includes("HTTP 402"))
         return t("Insufficient media credits.", "生成服务余额不足。", "生成服務餘額不足。");

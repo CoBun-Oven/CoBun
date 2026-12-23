@@ -1,4 +1,4 @@
-import type { CoBunConfig } from "@cobun-oven/config";
+import { HEARTH_BASE_URL, HEARTH_CREDENTIAL_SLOT, type CoBunConfig } from "@cobun-oven/config";
 import {
   ChatGPTProvider,
   AnthropicProvider,
@@ -47,6 +47,17 @@ export function createProviderFromConfig(config: CoBunConfig): ModelProvider {
 
   const providerOptions = providerRuntimeOptions(providerName, pConfig);
   const baseUrl = pConfig.baseUrl;
+  // Include existing account profiles without rewriting them or overriding a manual protocol.
+  if (
+    providerName === "hearth" && baseUrl === HEARTH_BASE_URL
+    && pConfig.apiKeyEnv === HEARTH_CREDENTIAL_SLOT && pConfig.type === "openai-compatible"
+  ) {
+    providerOptions.apiFormat ??= "auto";
+    providerOptions.capabilities = {
+      apiFormats: ["responses", "chat-completions"],
+      ...providerOptions.capabilities,
+    };
+  }
 
   if (
     pConfig.type === "deepseek"

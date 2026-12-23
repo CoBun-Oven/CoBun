@@ -13,7 +13,9 @@ export const WEB_UI_WORKBENCH_STYLES = String.raw`
 .workspace-view.is-preview-focus > .workbench { grid-column: 1; margin-left: 0; border-left: 0; }
 .workbench-header { display: flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 44px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .workbench-tabs { display: flex; align-items: center; gap: 22px; flex: 1; min-width: 0; }
-.workbench-header .icon-button { width: 28px; height: 28px; min-height: 28px; }
+.workbench-header .icon-button { width: var(--ui-h-sm, 28px); height: var(--ui-h-sm, 28px); min-height: var(--ui-h-sm, 28px); border-radius: var(--ui-radius-xs, 7px); }
+:root:not([data-input-mode="pointer"]) .workbench-header .icon-button:focus-visible { outline: none; box-shadow: var(--ui-focus-ring, 0 0 0 1.5px var(--accent-glow)); }
+:root[data-input-mode="pointer"] .workbench-header .icon-button:focus-visible { outline: none; box-shadow: none; }
 .workbench-header .workbench-focus-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: auto; min-width: 64px; padding: 0 7px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .workbench-header .workbench-focus-button[hidden] { display: none; }
 .workbench-header .workbench-focus-button[aria-pressed="true"] { color: var(--accent-strong); background: var(--accent-soft); }

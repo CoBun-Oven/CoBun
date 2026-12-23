@@ -1,5 +1,5 @@
 import type { WorkspaceApi } from "./WebUiClientTransport.js";
-interface BrowserAttachment {
+export interface BrowserAttachment {
   id: string;
   name: string;
   mediaType: string;

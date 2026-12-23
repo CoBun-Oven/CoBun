@@ -13,7 +13,6 @@ interface DesktopLayoutSlots {
   sidebarWidthValue: string;
   closeLabel: string;
   detailsLabel: string;
-  avatar: string;
   sidebar: string;
   windowControls: string;
   titlebar: string;

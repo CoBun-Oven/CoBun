@@ -10,6 +10,35 @@ export interface ToolTimelineBlock {
   isError?: boolean;
 }
 
+/** Build one set of localized labels for the transcript, tool stream, history and terminal. */
+export function createToolNameFormatter(
+  label: (english: string, simplified: string, traditional: string) => string,
+  fallback: string,
+): (name?: string) => string {
+  const names = new Map([
+    ["generate_image", label("Generate image", "生成图片", "生成圖片")],
+    ["generate_video", label("Generate video", "生成视频", "生成影片")],
+    ["write_file", label("Write file", "写入文件", "寫入檔案")],
+    ["read_file", label("Read file", "读取文件", "讀取檔案")],
+    ["edit_file", label("Edit file", "编辑文件", "編輯檔案")],
+    ["run_command", label("Run command", "执行命令", "執行命令")],
+    ["glob", label("Find files", "查找文件", "尋找檔案")],
+    ["grep", label("Search contents", "搜索内容", "搜尋內容")],
+    ["list_files", label("List files", "列出文件", "列出檔案")],
+    ["inspect_project", label("Inspect project", "检查项目", "檢查專案")],
+    ["git_diff", label("Git diff", "查看 Git 差异", "查看 Git 差異")],
+    ["git_status", label("Git status", "查看 Git 状态", "查看 Git 狀態")],
+    ["bash", label("Shell", "执行命令", "執行命令")],
+    ["web_search", label("Web search", "网页搜索", "網頁搜尋")],
+    ["web_fetch", label("Web fetch", "网页抓取", "網頁擷取")],
+    ["run_tests", label("Verification", "验证", "驗證")],
+  ]);
+  return name => {
+    const key = String(name ?? "").trim();
+    return key ? names.get(key) ?? key.replace(/_/g, " ") : fallback;
+  };
+}
+
 /** Whether a tool is a web search / web fetch call that should stack compactly. */
 export function isWebSearchToolName(name?: string): boolean {
   return name === "web_search" || name === "web_fetch";

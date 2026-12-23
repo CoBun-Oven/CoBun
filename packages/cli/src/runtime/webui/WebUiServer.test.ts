@@ -22,7 +22,7 @@ import {
   stopCoBunWebUi,
   updateCoBunWebUiOptions,
 } from "./WebUiServer.js";
-import { WEB_UI_CLIENT_SCRIPT } from "../../workspace-ui/WebUiClient.js";
+import { WEB_UI_CLIENT_SCRIPT } from "./WebUiShell.js";
 import { renderWebUiPage } from "../../workspace-ui/WebUiPage.js";
 import { sanitizeWebEventPayload } from "./WebUiSecurity.js";
 import { WEB_UI_STYLES } from "../../workspace-ui/WebUiStyles.js";
@@ -172,7 +172,6 @@ describe("WebUiServer", () => {
         providerPresets: PROVIDER_FORM_PRESETS,
         language: "en",
         version: "4.0.1",
-        platform: "darwin",
         nativeBrowserAvailable: true,
       }),
     ).toMatch(/<textarea id="prompt"[^>]* autofocus/);
@@ -181,7 +180,6 @@ describe("WebUiServer", () => {
         providerPresets: PROVIDER_FORM_PRESETS,
         language: "en",
         version: "4.0.1",
-        platform: "darwin",
         nativeBrowserAvailable: true,
         autofocusComposer: false,
       }),
@@ -197,7 +195,6 @@ describe("WebUiServer", () => {
       savedLayout: { sidebarWidth: 280 },
       language: "zh",
       version: "4.0.1",
-      platform: "darwin",
       nativeBrowserAvailable: true,
     });
     expect(localizedPage).toContain('data-saved-sidebar-width="280"');
@@ -210,7 +207,6 @@ describe("WebUiServer", () => {
       providerPresets: PROVIDER_FORM_PRESETS,
       language: "zh-TW",
       version: "4.0.1",
-      platform: "darwin",
       nativeBrowserAvailable: true,
     });
     expect(traditionalPage).toContain('lang="zh-TW"');
@@ -219,8 +215,8 @@ describe("WebUiServer", () => {
     expect(traditionalPage).toContain('data-language-value="zh-TW"');
     expect(localizedPage).toContain('class="cobun-mark workspace-mark"');
     expect(localizedPage).toContain('class="cobun-bun-dome"');
-    expect(localizedPage).toContain('id="cobunAvatarTemplate"');
-    expect(localizedPage).toContain('class="cobun-mark message-mark"');
+    expect(localizedPage).not.toContain('id="cobunAvatarTemplate"');
+    expect(localizedPage).not.toContain('class="cobun-mark message-mark"');
     expect(localizedPage).toContain(
       'id="sidebarCollapseButton" type="button" aria-label="收起导航"',
     );
@@ -234,17 +230,11 @@ describe("WebUiServer", () => {
       'id="projectChatBody" role="region" aria-label="对话" tabindex="0"',
     );
     expect(localizedPage).toContain('id="newProjectButton"');
-    expect(localizedPage).toContain('id="projectDialog"');
-    expect(localizedPage).toContain('id="projectPathInput"');
-    expect(localizedPage).toContain(
-      'id="projectDialogCreate" type="button">打开或创建</button>',
-    );
-    expect(localizedPage).not.toContain('id="projectDialogOpen"');
+    expect(localizedPage).not.toContain('id="projectDialog"');
+    expect(localizedPage).not.toContain('id="projectPathInput"');
     expect(localizedPage).toContain(
       'class="project-list" id="projectList" role="region" aria-label="最近项目" tabindex="0"',
     );
-    expect(localizedPage).toContain("项目聊天将在当前标签页打开");
-    expect(localizedPage).toContain("上级目录须已存在");
     expect(localizedPage).toContain('id="providerSelect"');
     expect(localizedPage).toContain('id="modelSelectTrigger"');
     expect(localizedPage).toContain('id="modelPicker"');
@@ -330,21 +320,21 @@ describe("WebUiServer", () => {
       'id="clearActivity" type="button" disabled',
     );
     expect(localizedPage).toContain("当前对话还没有工具调用。");
-    expect(localizedPage).toContain('<option value="normal">标准</option>');
+    expect(localizedPage).toContain(
+      '<option value="normal" selected aria-description="写入和执行前询问">标准</option>',
+    );
     expect(localizedPage).toContain('aria-label="滚动到最新消息"');
     expect(localizedPage).toContain('class="ui-icon"');
     const englishPage = renderWebUiPage({
       providerPresets: PROVIDER_FORM_PRESETS,
       language: "en",
       version: "4.0.1",
-      platform: "darwin",
       nativeBrowserAvailable: true,
     });
     const windowsPage = renderWebUiPage({
       providerPresets: PROVIDER_FORM_PRESETS,
       language: "en",
       version: "1.1.1",
-      platform: "win32",
       nativeBrowserAvailable: false,
       host: "Windows",
       generalChat: true,
@@ -353,7 +343,6 @@ describe("WebUiServer", () => {
       providerPresets: PROVIDER_FORM_PRESETS,
       language: "en",
       version: "1.2.0",
-      platform: "linux",
       nativeBrowserAvailable: false,
       host: "Linux",
     });
@@ -969,7 +958,7 @@ describe("WebUiServer", () => {
     expect(html).toContain('id="emptyState"');
     expect(html).toContain('id="projectList"');
     expect(html).toContain('id="recentProjectsShell"');
-    expect(html).toContain('id="projectDialogBrowse"');
+    expect(html).toContain('id="taskWorkspaceOpenFolder"');
     expect(html).toContain('data-testid="composer-input"');
     expect(html).toContain('data-testid="active-project"');
     expect(html).toContain('id="skillList"');

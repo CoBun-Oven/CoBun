@@ -1,5 +1,17 @@
 import { expect, it } from "../../../../scripts/testing/support.mjs";
-import { mediaRequest } from "./MediaRequest.js";
+import { mediaIntent, mediaRequest } from "./MediaRequest.js";
+
+it("shares only the intent with the composer and never submits a progress check as a new job", () => {
+  for (const text of ["check progress", "繼續查詢", "生成好了吗？"]) {
+    expect(mediaIntent(text)).toEqual({ kind: "progress" });
+    expect(mediaRequest(text)).toBeUndefined();
+  }
+  expect(mediaIntent("请画一幅森林")).toEqual({ kind: "image" });
+  expect(mediaIntent("Create a 4-second portrait video")).toEqual({
+    kind: "video",
+    options: { ratio: "9:16", duration: 4 },
+  });
+});
 
 it("recognizes standalone requests and preserves the user's prompt and video settings", () => {
   for (const prompt of [

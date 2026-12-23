@@ -5,16 +5,17 @@ private struct Runtime: Decodable { let node: String; let cli: String }
 
 @main
 final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
-    // Match CoBun Warm Porcelain --canvas (#fcfaf7 light / #191715 dark) before WebKit paints.
+    // Match CoBun canvas (#fffefb light / #191715 dark) before WebKit paints.
     private static let warmCanvas = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 25.0 / 255.0, green: 23.0 / 255.0, blue: 21.0 / 255.0, alpha: 1.0)
-            : NSColor(srgbRed: 252.0 / 255.0, green: 250.0 / 255.0, blue: 247.0 / 255.0, alpha: 1.0)
+            : NSColor(srgbRed: 255.0 / 255.0, green: 254.0 / 255.0, blue: 251.0 / 255.0, alpha: 1.0)
     }
     private let isChineseLanguage = Locale.preferredLanguages.first?.hasPrefix("zh") == true
     private var window: NSWindow!
     private let rootView = NSView(frame: .zero)
-    private let web = WKWebView()
+    private let web = WorkspaceWebView()
+    private let sidebarMaterial = SidebarMaterial()
     private let sidebarDrag = SidebarDragOverlay()
     private let deskRail = DeskRail()
     private var browserEscapeMonitor: Any?
@@ -99,6 +100,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopSidebarDrag")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopNotify")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopMode")
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunProjectFolder")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDeskRail")
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -118,9 +120,14 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.autoresizingMask = [.width, .height]
         web.underPageBackgroundColor = Self.warmCanvas
         rootView.addSubview(web)
+        sidebarMaterial.install(behind: web)
         _ = browserHost
         dragOverlay.pageZoom = { [weak self] in self?.web.pageZoom ?? 1.0 }
         updateDragOverlayFrame()
+        dragOverlay.onWorkbenchDoubleClick = { [weak self] in
+            guard let self, !shuttingDown, isWorkspaceURL(web.url), web.url?.port == workspacePort else { return }
+            web.evaluateJavaScript("window.dispatchEvent(new Event('cobun:workbench-focus'))")
+        }
         dragOverlay.autoresizingMask = [.width, .minYMargin]
         rootView.addSubview(dragOverlay, positioned: .above, relativeTo: nil)
         window.contentView = rootView
@@ -131,9 +138,6 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             switch action {
             case .layout: break
             case .select(let id): detail["select"] = id
-            case .toggleFocus(let id):
-                detail["select"] = id
-                detail["toggleFocus"] = true
             }
             web.callAsyncJavaScript(
                 "window.dispatchEvent(new CustomEvent('cobun:rail', { detail }));",
@@ -402,6 +406,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     @MainActor private func setPageZoom(_ value: CGFloat) {
         let clamped = min(2.0, max(0.6, (value * 10).rounded() / 10))
         web.pageZoom = clamped
+        sidebarMaterial.zoomChanged()
         deskRail.zoomChanged()
         updateDragOverlayFrame()
     }
@@ -469,6 +474,38 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             replyHandler(nil, "Invalid CoBun desktop request.")
             return
         }
+        if message.name == "cobunProjectFolder" {
+            guard !shuttingDown, workspaceReady, let port = workspacePort,
+                  message.frameInfo.request.url?.port == port, web.url?.port == port,
+                  window.attachedSheet == nil else {
+                replyHandler(nil, "Folder picker unavailable.")
+                return
+            }
+            if body["action"] as? String == "drop" {
+                guard let folder = web.takeDroppedFolder() else {
+                    replyHandler(["invalidDrop": true], nil)
+                    return
+                }
+                replyHandler(["path": folder.path], nil)
+                return
+            }
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.message = isChineseLanguage ? "选择或新建项目文件夹" : "Choose or create a project folder"
+            panel.beginSheetModal(for: window) { [weak self] response in
+                guard response == .OK, let url = panel.url, url.isFileURL,
+                      let self, !self.shuttingDown, self.workspacePort == port,
+                      self.web.url?.port == port, self.isWorkspaceURL(self.web.url) else {
+                    replyHandler(["cancelled": true], nil)
+                    return
+                }
+                replyHandler(["path": url.path], nil)
+            }
+            return
+        }
         if message.name == "cobunDesktopTerminal" {
             guard message.frameInfo.request.url?.port == workspacePort, web.url?.port == workspacePort else {
                 replyHandler(nil, "Workspace changed.")
@@ -520,7 +557,13 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                       w > 0, h > 0 else { return nil }
                 return CGRect(x: x, y: y, width: w, height: h)
             }
-            dragOverlay.update(blocked: blocked, rects: rects)
+            let left = (body["panelLeft"] as? NSNumber)?.doubleValue
+            let right = (body["panelRight"] as? NSNumber)?.doubleValue
+            var panel: Range<CGFloat>?
+            if let left, let right, left >= 0, left < right, right.isFinite {
+                panel = CGFloat(left)..<CGFloat(right)
+            }
+            dragOverlay.update(blocked: blocked, rects: rects, panel: panel)
             replyHandler(["ok": true], nil)
             return
         }
@@ -543,6 +586,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                 default:
                     break
                 }
+                sidebarMaterial.refresh()
             }
             replyHandler(["ok": true], nil)
             return
@@ -651,7 +695,9 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private var needsHealthCheck = CommandLine.arguments.contains("--confirm-update")
 
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
-        guard needsHealthCheck, view === web, isWorkspaceURL(view.url) else { return }
+        guard view === web, isWorkspaceURL(view.url) else { return }
+        sidebarMaterial.refresh()
+        guard needsHealthCheck else { return }
         needsHealthCheck = false
         Task { @MainActor in
             for _ in 0..<240 {
@@ -866,10 +912,12 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopUpdate", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopBrowser", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopWindowDrag", contentWorld: .page)
+        sidebarMaterial.stop()
         sidebarDrag.hide()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopSidebarDrag", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopNotify", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopMode", contentWorld: .page)
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunProjectFolder", contentWorld: .page)
         if let service, service.isRunning { service.terminate() }
     }
 }

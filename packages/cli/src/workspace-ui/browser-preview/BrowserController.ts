@@ -242,7 +242,6 @@ export function bindBrowserPreview(
       "#sessionPopoverMenu:not([hidden])",
       "#sessionDeleteDialog:not([hidden])",
       "#fullAccessDialog:not([hidden])",
-      "#projectDialog:not([hidden])",
       "#appShell.sidebar-open",
       ".toast",
       ".context-picker:not([hidden])",

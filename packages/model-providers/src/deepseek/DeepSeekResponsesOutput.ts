@@ -28,6 +28,7 @@ interface OutputItem {
   id?: string;
   type: string;
   content?: string | OutputContent[];
+  summary?: Array<{ type?: string; text?: string }>;
 }
 interface DisplayDelta {
   type: DisplayType;
@@ -182,7 +183,9 @@ export function responsesDisplayPart(
   kind: OutputKind,
   content: OutputContent,
 ): DisplayDelta | undefined {
-  if (kind === "reasoning" && content.type === "reasoning_text") {
+  if (
+    kind === "reasoning" && (content.type === "reasoning_text" || content.type === "summary_text")
+  ) {
     return { type: "thinking_delta", text: content.text ?? "" };
   }
   if (kind === "message" && (content.type === "output_text" || content.type === "refusal")) {
@@ -194,6 +197,11 @@ export function responsesDisplayPart(
 function displayParts(item: OutputItem): Array<DisplayDelta | undefined> {
   if (item.type !== "message" && item.type !== "reasoning") return [];
   const kind = item.type;
+  if (kind === "reasoning" && item.summary?.some(part => part.type === "summary_text")) {
+    return item.summary.map(part =>
+      part.type === "summary_text" ? { type: "thinking_delta", text: part.text ?? "" } : undefined
+    );
+  }
   if (typeof item.content === "string") {
     return [{ type: kind === "message" ? "text_delta" : "thinking_delta", text: item.content }];
   }

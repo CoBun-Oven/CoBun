@@ -31,6 +31,13 @@ function isResponsesEndpointUnavailable(
   status: number,
   detail: string,
 ): boolean {
+  // A model lookup failure does not mean the gateway lacks Responses support.
+  if (
+    status === 404
+    && /model[_ -]not[_ -]found|model has no published rate|unknown model/i.test(detail)
+  ) {
+    return false;
+  }
   if ([404, 405, 501].includes(status)) return true;
   if (status !== 400) return false;
   const normalized = detail.toLowerCase();

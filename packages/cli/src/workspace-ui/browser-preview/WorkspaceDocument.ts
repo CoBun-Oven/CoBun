@@ -234,11 +234,15 @@ export function createWorkspacePreview(
     }
     body.append(article);
   }
+  const numericCell = /^[+-]?(?:[$€£¥₩₹]\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?$/;
+  const isNumeric = (value: string) => numericCell.test(value.trim());
   function styleSheet(table: HTMLTableElement, layout: OfficeLayout) {
+    const aligned = new Set<HTMLTableCellElement>();
     for (const [r, c, style] of layout.cells || []) {
       const cell = table.rows[r]?.cells[c];
       if (!cell) continue;
       applyStyle(cell, style);
+      if (style.align) aligned.add(cell);
       // A workbook may specify ink alone and rely on the paper underneath it.
       if (style.color && !style.fill) {
         cell.classList.add("desk-sheet-ink");
@@ -250,10 +254,7 @@ export function createWorkspacePreview(
         const brightness = (hex >> 16) * 299 + ((hex >> 8) & 255) * 587 + (hex & 255) * 114;
         cell.style.color = brightness < 128000 ? "#fff" : "#222";
       }
-      if (style.display !== undefined) {
-        cell.textContent = style.display;
-        if (!style.align) cell.style.textAlign = "right";
-      }
+      if (style.display !== undefined) cell.textContent = style.display;
     }
     if (layout.columns) {
       const group = node("colgroup");
@@ -286,11 +287,51 @@ export function createWorkspacePreview(
       anchor.colSpan = width;
       for (const cell of covered) cell.hidden = true;
     }
+    return aligned;
+  }
+  function alignTable(table: HTMLTableElement, aligned: Set<HTMLTableCellElement>) {
+    const rows = Array.from(table.rows);
+    if (rows.length < 2) return;
+    let headerRow = 0;
+    while (headerRow < rows.length - 1) {
+      const visible = Array.from(rows[headerRow].cells).filter(cell => !cell.hidden);
+      if (visible.length === 1 && visible[0].colSpan > 1) headerRow++;
+      else break;
+    }
+    if (headerRow > 0 && headerRow < rows.length)
+      rows[headerRow].classList.add("desk-table-subhead");
+    if (headerRow >= rows.length - 1) return;
+    const cols = rows.reduce((n, row) => Math.max(n, row.cells.length), 0);
+    for (let c = 0; c < cols; c++) {
+      let dataCount = 0;
+      let allNumeric = true;
+      for (let r = headerRow + 1; r < rows.length; r++) {
+        const cell = rows[r].cells[c];
+        if (!cell || cell.hidden || cell.colSpan > 1) continue;
+        const text = cell.textContent?.trim() || "";
+        if (!text) continue;
+        dataCount++;
+        if (!isNumeric(text)) {
+          allNumeric = false;
+          break;
+        }
+      }
+      if (!dataCount || !allNumeric) continue;
+      const head = rows[headerRow]?.cells[c];
+      if (head && !head.hidden && head.colSpan === 1 && !aligned.has(head))
+        head.classList.add("is-numeric");
+      for (let r = headerRow + 1; r < rows.length; r++) {
+        const cell = rows[r].cells[c];
+        if (cell && !cell.hidden && cell.colSpan === 1 && !aligned.has(cell))
+          cell.classList.add("is-numeric");
+      }
+    }
   }
   function drawDocument(
     holder: HTMLElement,
     path: string,
     result: FilePreview,
+    modesHost?: HTMLElement,
   ) {
     holder.replaceChildren();
     const unavailable = () =>
@@ -306,6 +347,7 @@ export function createWorkspacePreview(
       return;
     }
     if (result.streamUrl && result.mime === "application/pdf") {
+      holder.dataset.docKind = "pdf";
       void showPdf(holder, result.streamUrl, path).catch(() =>
         holder.replaceChildren(unavailable())
       );
@@ -335,24 +377,31 @@ export function createWorkspacePreview(
     if (result.pages?.length) {
       const pages = result.pages;
       const sheet = result.kind === "sheet";
+      holder.dataset.docKind = result.kind || "document";
       const label = sheet ? t("Sheet", "工作表", "工作表") : t("Slide", "幻灯片", "投影片");
-      const control = line(
+      const picker = node("div", null, "desk-sheet-picker");
+      picker.append(
         hint(
           sheet
             ? (pages.length === 1 && result.labels?.[0] || label)
             : t("Preview", "预览", "預覽"),
         ),
       );
+      const control = node("div", null, "desk-line desk-office-bar");
+      control.append(picker);
+      const modesSlot = sheet ? node("div", null, "desk-office-modes") : undefined;
+      if (modesSlot) control.append(modesSlot);
       const body = node("div", null, "desk-office");
       function show(index: number) {
         body.replaceChildren();
+        modesSlot?.replaceChildren();
         body.scrollTop = 0;
         const layout = result.layouts?.[index];
         if (sheet) {
           drawDocument(body, "table.tsv", {
             text: pages[index],
             layouts: result.layouts?.slice(index, index + 1),
-          });
+          }, modesSlot);
         } else if (layout?.shapes.some(shape => shape.blocks.some(block => block.runs.length))) {
           typeset(body, pages[index], layout, result.kind === "slide");
         } else
@@ -371,7 +420,7 @@ export function createWorkspacePreview(
           select.add(new Option(result.labels?.[i] || label + " " + (i + 1), String(i)))
         );
         select.onchange = () => show(select.selectedIndex);
-        control.append(select);
+        picker.append(select);
       }
       holder.append(control, body);
       show(0);
@@ -386,6 +435,10 @@ export function createWorkspacePreview(
     const dataView = parseData(path, text);
     const visual = /\.(?:html?|svg)$/i.test(path);
     const markdown = /\.(?:md|mdown|mdx|markdown|mkd|mkdn)$/i.test(path);
+    if (markdown) holder.dataset.docKind = "markdown";
+    else if (dataView?.rows) holder.dataset.docKind = "table";
+    else if (visual) holder.dataset.docKind = "visual";
+    else if (dataView?.formatted) holder.dataset.docKind = "data";
     if (!visual && !markdown && !dataView) return renderText(holder, path, text);
     const stage = node("div", null, "desk-visual");
     const view = button(previewLabel, () => draw(true));
@@ -416,7 +469,10 @@ export function createWorkspacePreview(
           for (const cell of row) tr.append(node(i ? "td" : "th", cell));
           table.append(tr);
         });
-        if (result.layouts?.[0]) styleSheet(table, result.layouts[0]);
+        const aligned = result.layouts?.[0]
+          ? styleSheet(table, result.layouts[0])
+          : new Set<HTMLTableCellElement>();
+        alignTable(table, aligned);
         wrap.append(table);
         stage.append(wrap);
         if (dataView.limited)
@@ -445,7 +501,12 @@ export function createWorkspacePreview(
       });
       stage.append(doc);
     }
-    holder.append(modes, stage);
+    if (modesHost) {
+      modesHost.replaceChildren(modes);
+      holder.append(stage);
+    } else {
+      holder.append(modes, stage);
+    }
     draw(true);
   }
   return drawDocument;

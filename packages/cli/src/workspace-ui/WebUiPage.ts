@@ -13,7 +13,6 @@ import { renderWorkbench } from "./WebUiWorkbench.js";
 export interface WebUiPageOptions {
   language: WebUiLanguage;
   version: string;
-  platform: NodeJS.Platform;
   nativeBrowserAvailable: boolean;
   autofocusComposer?: boolean;
   generalChat?: boolean;
@@ -23,6 +22,7 @@ export interface WebUiPageOptions {
   standaloneChat?: boolean;
   providerPresets: readonly ProviderFormPreset[];
   savedLayout?: {
+    chatTextSize?: number;
     sidebarWidth?: number;
     previewWidth?: number;
     handoffSidebarCollapsed?: boolean;
@@ -35,7 +35,6 @@ export interface WebUiPageOptions {
 export function renderWebUiPage({
   language,
   version,
-  platform,
   nativeBrowserAvailable,
   autofocusComposer = true,
   generalChat = false,
@@ -76,8 +75,8 @@ export function renderWebUiPage({
       </div>
 
       <nav class="mode-switch" aria-label="${t("Mode", "模式", "模式")}">
-        <button type="button" id="chatMode" aria-pressed="${generalChat}">Chat</button>
-        <button type="button" id="taskMode" aria-pressed="${!generalChat}">Task</button>
+        <button type="button" id="chatMode" disabled aria-pressed="${generalChat}">Chat</button>
+        <button type="button" id="taskMode" disabled aria-pressed="${!generalChat}">Task</button>
       </nav>
 
       <section class="pinned-section" id="pinnedSection" aria-label="${
@@ -113,7 +112,7 @@ export function renderWebUiPage({
         <button class="new-project-button" id="findConversation" data-chat-title="${copy.searchChats}" type="button" aria-label="${copy.findConversation}" aria-haspopup="dialog" aria-controls="commandPalette">${
           renderUiIcon("search")
         }</button>
-        <button class="new-project-button" id="newProjectButton" type="button" aria-label="${copy.newProject}" aria-haspopup="dialog" aria-controls="projectDialog">${
+        <button class="new-project-button" id="newProjectButton" type="button" aria-label="${copy.newProject}" aria-haspopup="dialog">${
           renderUiIcon("add")
         }</button>
       </div>
@@ -129,7 +128,9 @@ export function renderWebUiPage({
             <strong id="sidebarWorkspace">—</strong>
           </span>
         </button>
-        <button type="button" class="sidebar-new-chat" id="addCurrentChat" aria-label="${copy.newTask}">+</button>
+        <button type="button" class="sidebar-new-chat" id="addCurrentChat" aria-label="${copy.newTask}">${
+          renderUiIcon("add")
+        }<span class="sr-only">+</span></button>
         <button type="button" id="pinCurrentProject" class="registered-project-pin" hidden>${
           renderUiIcon("pin")
         }</button>${projectArchive.currentAction}</div>
@@ -200,9 +201,9 @@ export function renderWebUiPage({
               renderCoBunMark("workspace-mark")
             }<strong>CoBun</strong></span>
             <details class="workspace-location" id="workspaceLocation">
-              <summary aria-label="${copy.projectPath}"><span id="workspacePath">CoBun</span>${
-                renderUiIcon("down")
-              }</summary>
+              <summary aria-label="${copy.projectPath}"><span class="project-glyph">${
+                renderUiIcon("folder")
+              }</span><span id="workspacePath">CoBun</span></summary>
               <div class="workspace-location-detail"><strong>${copy.projectPath}</strong><code id="workspaceFolder" dir="auto"></code></div>
             </details>
             <span class="task-label crumb-separator" aria-hidden="true">/</span>
@@ -221,12 +222,20 @@ export function renderWebUiPage({
             t("Move to Task", "转为 Task", "轉為 Task")
           }</span><span aria-hidden="true">→</span></button>
           <span class="runtime-pill index-freshness-pill" id="indexFreshnessPill" role="status" aria-live="polite" hidden></span>
-          <div class="select-control access-control task-label" data-select-control>
+          <div class="select-control access-control task-label" data-select-control data-select-align="end">
             <select class="native-select-proxy" id="permissionSelect" aria-label="${copy.permission}" tabindex="-1" aria-hidden="true" hidden>
-              <option value="strict">${copy.modeStrict}</option>
-              <option value="normal">${copy.modeNormal}</option>
-              <option value="auto">${copy.modeAuto}</option>
-              <option value="plan">${copy.modePlan}</option>
+              <option value="plan" aria-description="${
+                t("Read only, no edits", "只读分析，不改文件", "唯讀分析，不改檔案")
+              }">${copy.modePlan}</option>
+              <option value="strict" aria-description="${
+                t("Block network, ask to edit", "禁止联网，修改前确认", "禁止連網，修改前確認")
+              }">${copy.modeStrict}</option>
+              <option value="normal" selected aria-description="${
+                t("Ask before edits and commands", "写入和执行前询问", "寫入和執行前詢問")
+              }">${copy.modeNormal}</option>
+              <option value="auto" aria-description="${
+                t("Can edit outside the project", "可修改项目外的文件", "可修改專案外的檔案")
+              }">${copy.modeAuto}</option>
             </select>
             <button class="select-trigger" id="permissionSelectTrigger" type="button" aria-label="${copy.permission}" aria-haspopup="listbox" aria-controls="permissionSelectMenu" aria-expanded="false">
               <span class="access-icon" aria-hidden="true"></span>
@@ -236,30 +245,36 @@ export function renderWebUiPage({
           </div>
           <details class="runtime-status" id="runtimeStatus">
             <summary class="context-meter" id="contextMeter">
-              <span class="heat-ticks" id="runtimeHeatTicks" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></span>
-              <span class="runtime-context"><strong id="contextPercent">0%</strong></span>
+              <span id="contextPercent" hidden></span>
+              ${renderUiIcon("layers")}
             </summary>
             <div class="runtime-popover">
-              <p><span>${copy.model}</span><strong id="runtimeModel">—</strong></p>
-              <p class="task-label"><span>${copy.permission}</span><strong id="runtimePermission">—</strong></p>
-              <p><span>${copy.context}</span><span class="oven-meter-wrap"><strong id="runtimeContextUsage" class="is-empty"></strong><span class="oven-meter" id="runtimeOvenMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></span></p>
-              <div id="runtimeSpecs" hidden></div>
-              <p class="task-label" id="runtimeIndexRow" hidden><span>${
-                t("Index", "索引", "索引")
-              }</span><strong id="runtimeIndexState">—</strong></p>
-              <button class="text-button" id="openContextDesk" type="button" aria-controls="workbench">${
-                t("Manage context", "管理上下文", "管理上下文")
-              }</button>
-              <button class="text-button task-label" id="openRuntimeActivity" type="button">${copy.activity}</button>
+              <div class="runtime-readout">
+                <p><span>${copy.model}</span><strong id="runtimeModel">—</strong></p>
+                <p class="task-label"><span>${copy.permission}</span><strong id="runtimePermission">—</strong></p>
+                <p><span>${copy.context}</span><span class="oven-meter-wrap"><strong id="runtimeContextUsage" class="is-empty"></strong><span class="oven-meter" id="runtimeOvenMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></span></p>
+                <div id="runtimeSpecs" hidden></div>
+                <p id="runtimeIndexRow" hidden><span>${
+                  t("Index", "索引", "索引")
+                }</span><strong id="runtimeIndexState">—</strong></p>
+              </div>
+              <div class="runtime-actions">
+                <button class="text-button" id="openContextDesk" type="button" aria-controls="workbench">${
+                  t("Manage context", "管理上下文", "管理上下文")
+                }</button>
+                <button class="text-button task-label" id="openRuntimeActivity" type="button">${copy.activity}</button>
+              </div>
             </div>
           </details>
           <button class="connection-state" id="connectionState" type="button" aria-label="${copy.connected}. ${copy.retry}">
             <span class="connection-dot"></span>
             <span id="connectionLabel" role="status" aria-live="polite">${copy.connected}</span>
           </button>
-    <button class="approval-jump" id="jumpApproval" aria-controls="approvalPanel" type="button" aria-label="${
-      t("Review pending request", "查看待确认事项", "查看待確認事項")
-    }" hidden>${t("Pending review", "待确认", "待確認")}</button>
+          <button class="approval-jump" id="jumpApproval" aria-controls="approvalPanel" type="button" aria-label="${
+            t("Review pending request", "查看待确认事项", "查看待確認事項")
+          }" hidden>${renderUiIcon("pending")}<span>${
+            t("Pending review", "待确认", "待確認")
+          }</span></button>
           <nav class="workspace-tools" aria-label="${copy.details}">
             <button class="workspace-tool" id="tasksButton" aria-label="${copy.inspectorTitle}" data-testid="tasks" type="button" aria-expanded="false" aria-controls="workbench">${
               renderUiIcon("panel")
@@ -304,9 +319,11 @@ export function renderWebUiPage({
 
   const conversation = `        <div class="message-scroll" id="messageScroll">
           <div class="message-column" id="messages" role="log" aria-live="off" aria-relevant="additions" aria-label="${copy.messages}"></div>
-    <section class="approval-panel" id="approvalPanel" tabindex="-1" role="region" aria-labelledby="approvalTitle" hidden>
+    <section class="approval-panel" id="approvalPanel" tabindex="-1" role="region" aria-labelledby="approvalTitle" aria-describedby="approvalReason" hidden>
       <div class="approval-panel-head">
-        <span class="approval-mark" aria-hidden="true">!</span>
+        <span class="approval-mark" aria-hidden="true"><span>!</span>${renderUiIcon("image")}${
+          renderUiIcon("video")
+        }</span>
         <div>
           <span class="approval-eyebrow" id="approvalEyebrow" role="status">${copy.approvalEyebrow}</span>
           <strong id="approvalTitle"></strong>
@@ -315,8 +332,10 @@ export function renderWebUiPage({
           t("View diff", "查看差异", "查看差異")
         }</button>
       </div>
-      <p class="approval-reason" id="approvalReason"></p>
-      <div id="approvalInlinePreview"><pre class="approval-preview" id="approvalPreview" role="region" aria-labelledby="approvalTitle" tabindex="0" hidden></pre></div>
+      <div class="approval-details" id="approvalDetails" role="region" aria-labelledby="approvalTitle" tabindex="0">
+        <p class="approval-reason" id="approvalReason"></p>
+        <div id="approvalInlinePreview"><pre class="approval-preview" id="approvalPreview" role="region" aria-labelledby="approvalTitle" tabindex="0" hidden></pre></div>
+      </div>
       <div class="approval-actions">
         <button class="approval-button is-deny" id="denyApprovalButton" type="button">${copy.approvalDeny}</button>
         <button class="approval-button is-approve" id="approveApprovalButton" type="button">${copy.approvalApprove}</button>
@@ -407,41 +426,14 @@ export function renderWebUiPage({
         <button class="full-access-confirm" id="fullAccessConfirm" type="button">${copy.fullAccessConfirmAction}</button>
       </div>
     </section>
-  </div>
-  <div class="project-dialog" id="projectDialog" aria-hidden="true" hidden>
-    <button class="project-dialog-backdrop" id="projectDialogBackdrop" type="button" aria-label="${copy.cancel}" tabindex="-1"></button>
-    <section class="project-dialog-card" role="dialog" aria-modal="true" aria-labelledby="projectDialogTitle" aria-describedby="projectDialogBody">
-      <div class="project-dialog-heading">
-        <span class="project-dialog-mark">${renderUiIcon("folder")}</span>
-        <div>
-          <h2 id="projectDialogTitle">${copy.projectDialogTitle}</h2>
-          <p id="projectDialogBody">${copy.projectDialogBody}</p>
-        </div>
-      </div>
-      <div class="project-path-field">
-        <label for="projectPathInput">${copy.projectPath}</label>
-        <div class="project-path-control">
-          <input id="projectPathInput" aria-describedby="projectPathMessage" type="text" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="${
-            platform === "win32"
-              ? copy.projectPathPlaceholder
-              : platform === "darwin"
-              ? "/Users/me/Projects/cobun"
-              : "/home/me/projects/cobun"
-          }" />
-          <button class="project-dialog-browse" id="projectDialogBrowse" type="button">${copy.browseProject}</button>
-        </div>
-      </div>
-      <p id="projectPathMessage" class="project-path-message" role="alert"></p>
-      <div class="project-dialog-actions">
-        <button class="project-dialog-cancel" id="projectDialogCancel" type="button">${copy.cancel}</button>
-        <button class="project-dialog-create" id="projectDialogCreate" type="button">${copy.createProject}</button>
-      </div>
-    </section>
   </div>`;
 
   const layoutDataParts: string[] = [];
   if (host === "Windows") layoutDataParts.push('data-windows-desktop="true"');
   else if (host === "Linux") layoutDataParts.push('data-linux-desktop="true"');
+  if (typeof savedLayout?.chatTextSize === "number") {
+    layoutDataParts.push(`data-saved-chat-text-size="${savedLayout.chatTextSize}"`);
+  }
   if (typeof savedLayout?.sidebarWidth === "number") {
     layoutDataParts.push(`data-saved-sidebar-width="${savedLayout.sidebarWidth}"`);
   }
@@ -480,7 +472,6 @@ export function renderWebUiPage({
     sidebarWidthValue,
     closeLabel: copy.close,
     detailsLabel: copy.details,
-    avatar: renderCoBunMark("message-mark"),
     sidebar,
     windowControls: host === "Windows"
       ? `<div id="windowControls" hidden>

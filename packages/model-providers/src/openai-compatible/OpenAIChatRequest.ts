@@ -102,14 +102,15 @@ export function buildChatRequest(
     stream: input.stream !== false && capabilities.streaming,
   };
 
-  if (input.userId) {
+  if (input.userId && isOfficialDeepSeek) {
     body.user_id = input.userId;
   } else {
     delete body.user_id;
   }
 
-  if (providerId === "openai" && !isOfficialDeepSeek) {
-    const cacheKey = (input.promptCacheKey || input.userId)?.trim();
+  if (!isOfficialDeepSeek && (capabilities.promptCacheKey ?? (providerId === "openai"))) {
+    const cacheKey = (input.promptCacheKey || (providerId === "openai" ? input.userId : undefined))
+      ?.trim();
     if (cacheKey) {
       body.prompt_cache_key = cacheKey.slice(0, 64);
     } else {
@@ -161,14 +162,6 @@ export function buildChatRequest(
     if (effort && capabilities.reasoningEfforts.includes(effort)) {
       if (openRouter) body.reasoning = { effort };
       else body.reasoning_effort = effort;
-    }
-  } else if (input.thinking?.enabled) {
-    if (!isOpenAIReasoner) {
-      body.thinking = {
-        type: "enabled",
-        budget_tokens: input.thinking.budgetTokens || 1024,
-      };
-      body.temperature = 1.0;
     }
   } else if (isReasoner) {
     body.temperature = 1.0;

@@ -13,7 +13,7 @@ import {
 } from "../../../../scripts/testing/support.mjs";
 import { ImageGenerationTool } from "./ImageGeneration.js";
 import { configuredVideoTool, VideoGenerationTool } from "./VideoGeneration.js";
-import { mediaService } from "./MediaGeneration.js";
+import { environmentMediaKinds, mediaService } from "./MediaGeneration.js";
 import { MediaHttpError, type Transport } from "./MediaTransport.js";
 
 const base = "https://example.test/v1";
@@ -151,10 +151,14 @@ describe("Shared media flow", () => {
     vi.stubEnv("COBUN_IMAGE_API_KEY", "dedicated");
     expect(mediaService("image")?.config.provider).toBe("openai");
     expect(mediaService("image")?.key()).toBe("dedicated");
+    expect(environmentMediaKinds()).toEqual(["image", "video"]);
+    vi.stubEnv("COBUN_IMAGE_API_KEY", "  ");
+    expect(environmentMediaKinds()).toEqual(["video"]);
     vi.stubEnv("COBUN_IMAGE_BASE_URL", "http://example.test");
     expect(mediaService("image")).toBeUndefined();
     vi.stubEnv("COBUN_MEDIA_PROVIDER", "openai-compatible");
     expect(mediaService("video")).toBeUndefined();
+    expect(environmentMediaKinds()).toEqual([]);
     vi.stubEnv("COBUN_VIDEO_MODEL", "relay-movie");
     expect(mediaService("video")?.config.model).toBe("relay-movie");
     vi.stubEnv("COBUN_MEDIA_BASE_URL", "https://api.openai.com/v1");

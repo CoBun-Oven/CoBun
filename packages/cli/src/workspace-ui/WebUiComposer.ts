@@ -12,7 +12,7 @@ export function renderComposer(
     <div class="turn-status" id="turnStatus" role="status" aria-live="polite"></div>
 
     <details class="prompt-queue" id="promptQueue" aria-label="${copy.queuedMessages}" hidden>
-      <summary>${copy.queuedMessages} · <span id="queueCount">0</span></summary>
+      <summary><span>${copy.queuedMessages}</span><span id="queueCount">0</span></summary>
       <div class="prompt-queue-header"><button id="clearQueueButton" type="button">${copy.clearQueue}</button></div>
       <div class="prompt-queue-list" id="promptQueueList"></div>
     </details>
@@ -102,14 +102,14 @@ export function renderComposer(
           <select id="providerSelect" aria-label="${copy.provider}" hidden></select>
           <select id="modelSelect" aria-label="${copy.model}" hidden></select>
           <button type="button" id="modelSelectTrigger" aria-label="${copy.model}" aria-haspopup="dialog" aria-controls="modelPicker" aria-expanded="false">—</button>
-          <div class="select-control effort-control" data-select-control data-select-placement="top" hidden>
+          <div class="select-control effort-control" data-select-control data-select-placement="top" data-select-align="end" hidden>
             <select id="effortSelect" aria-label="${
               t("Thinking effort", "思考强度", "思考強度")
             }" hidden></select>
             <button type="button" class="select-trigger" id="effortSelectTrigger" aria-label="${
               t("Thinking effort", "思考强度", "思考強度")
             }" aria-haspopup="listbox" aria-controls="effortSelectMenu" aria-expanded="false">
-              <span class="select-value"></span>
+              ${renderUiIcon("effort")}<span class="select-value"></span>
             </button>
             <div id="effortSelectMenu" class="select-menu" role="listbox" aria-label="${
               t("Thinking effort", "思考强度", "思考強度")
@@ -166,7 +166,9 @@ export function renderComposer(
         </section>
         <label class="sr-only" for="contextSearch">${copy.contextPickerSearch}</label>
         <div class="context-picker-search">
-          <span aria-hidden="true">⌕</span>
+          <span class="context-picker-search-icon" aria-hidden="true">${
+            renderUiIcon("search")
+          }</span>
           <input id="contextSearch" type="search" maxlength="200" autocomplete="off" placeholder="${copy.contextPickerSearch}" aria-controls="contextResults" aria-autocomplete="list" />
           <kbd>Esc</kbd>
         </div>

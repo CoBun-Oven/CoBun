@@ -4,7 +4,10 @@ import { describe, expect, it, mockTools as vi } from "../../../../scripts/testi
 import { createWorkbenchController } from "./WebUiClientWorkbench.js";
 import { createPreviewGeometry } from "./browser-preview/PreviewLayout.js";
 
-function harness(width = 1440, bodyInit?: { desktop?: string; mode?: string; classes?: string[] }) {
+function harness(
+  width = 1440,
+  bodyInit?: { desktop?: string; mode?: string; classes?: string[]; endGap?: number },
+) {
   const nodes = new Map<string, ElementStub>();
   let activeElement: ElementStub | null = null;
   const windowListeners = new Map<string, Array<() => void>>();
@@ -100,7 +103,13 @@ function harness(width = 1440, bodyInit?: { desktop?: string; mode?: string; cla
           windowListeners.set(type, list);
         },
       },
-      getComputedStyle: () => ({ getPropertyValue: () => "244px" }),
+      getComputedStyle: () => ({
+        getPropertyValue: (property: string) => {
+          if (property === "--sidebar-width") return "244px";
+          if (property === "--workbench-end-gap" && bodyInit?.endGap) return bodyInit.endGap + "px";
+          return "";
+        },
+      }),
       Event: class {
         constructor(public type: string) {}
       },
@@ -267,6 +276,15 @@ describe("nonmodal workbench", () => {
     );
   });
 
+  it("reserves the floating panel margin when setting the minimum split", () => {
+    const ui = harness(1152, { desktop: "true", mode: "task", endGap: 10 });
+    ui.controller.setWorkbench("run");
+    const minimum = Number(ui.get("browserPreviewDivider").attributes.get("aria-valuemin"));
+    const available = ui.get("workspace").clientWidth;
+    expect(available * minimum / 100 - 16).toBeGreaterThanOrEqual(360);
+    expect(available * (minimum - 1) / 100 - 16).toBeLessThan(360);
+  });
+
   it("clamps a resized workspace to desktop pane minima and saves only explicit resizing", () => {
     const ui = harness();
     ui.controller.setWorkbench("browser");
@@ -305,5 +323,13 @@ describe("nonmodal workbench", () => {
     expect(ui.get("appShell").classes.has("sidebar-workbench-collapsed")).toBe(false);
     expect(ui.get("conversation").inert).toBe(false);
     expect(ui.get("workbench").hidden).toBe(false);
+  });
+
+  it("hides the workbench on divider double-click", () => {
+    const ui = harness(1280, { desktop: "true", mode: "task" });
+    ui.controller.setWorkbench("run");
+    expect(ui.get("workbench").hidden).toBe(false);
+    ui.get("browserPreviewDivider").events.get("dblclick")!({});
+    expect(ui.get("workbench").hidden).toBe(true);
   });
 });

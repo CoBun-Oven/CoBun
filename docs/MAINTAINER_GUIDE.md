@@ -96,9 +96,11 @@
 
 - 窗口侧边工具条由 `native/cobun-desktop/DeskRail.swift` 管理交互与绘制。`DeskRailLayout.swift` 负责排序、拆分、位置计算和旧布局迁移。标题栏拖动区域由 `DesktopTitlebarDragView.swift` 和 `WebUiClientDesktopPolish.ts` 共同维护。
 - 左右分隔线共用 `packages/cli/src/workspace-ui/WebUiDivider.ts` 的指针处理。左栏保存像素宽度，工作台保存占比。修改布局下限时，同时验证窄窗口的三栏布局和收起状态。
-- 活动列表从 `runtime/webui/WebUiData.ts` 获取脱敏后的工具记录。`workspace-ui/WebUiClientSession.ts` 生成行内容，`styles/WebUiInspectorStyles.ts` 统一控制间距和截断。验证记录归入改动面板，有数据时才显示。
+- 活动列表从 `runtime/webui/WebUiReview.ts` 获取脱敏后的工具记录。`workspace-ui/activity/History.ts` 处理日期分组和刷新时的滚动位置，`activity/Styles.ts` 控制时间线和文件名截断。改动面板的验证记录由 `WebUiClientReview.ts` 渲染。
+- 产物区从 `review.outputs` 读取文件和媒体索引。`tools/src/documents/MediaReceipts.ts` 校验生成结果，`ImageReference.ts` 区分参考图与输出路径，`workspace-ui/outputs/OutputCatalog.ts` 负责消息关联。排查产物消失时，先确认成功记录和最后一次文件变更，再检查前端预览读取。
 - 新会话的聊天模型由 `runtime/ConversationModels.ts` 读取最近一次有效选择。已有会话恢复自己的模型。图片和视频在 `packages/tools/src/documents/MediaModels.ts` 分别判断输出能力，依次检查会话指定项、当前模型和默认配置。输入能力不代表可生成。切换服务商时必须同时核对账号与模型。
-- 调整上述交互后运行 `pnpm exec playwright test e2e/workbench-desk.spec.ts e2e/webui-modes.spec.ts --project=webkit`。在 Mac 上运行 `pnpm test:desktop-controls` 检查原生工具条、标题栏和侧栏拖动。
+- 调整上述交互后运行 `pnpm exec playwright test e2e/workbench- e2e/webui-modes.spec.ts e2e/provider-models.spec.ts --project=webkit`。在 Mac 上运行 `pnpm test:desktop-controls` 检查原生工具条、标题栏和侧栏拖动。
+- 模型账号和权限变更分别由 `e2e/webui-accounts.spec.ts` 和 `e2e/webui-settings.spec.ts` 覆盖。交互与样式入口见[工作区界面索引](../packages/cli/src/workspace-ui/README.md)。
 
 ## 验证命令
 

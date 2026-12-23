@@ -23,6 +23,39 @@ const action = {
 const apiKey = "rk-" + randomBytes(32).toString("base64url");
 
 describe("Hearth account connection", () => {
+  it("keeps pending model details only on re-login to the same account", async () => {
+    const login = (username: string, partial: boolean): typeof fetch => async (_url, init) =>
+      init?.method === "POST"
+        ? Response.json({ username, apiKey })
+        : Response.json(
+          {
+            media: { image: ["studio"], video: partial ? [] : ["hearth-video"] },
+            data: [{
+              id: "studio",
+              ...(partial
+                ? {}
+                : {
+                  input_modalities: ["text", "image"],
+                  supported_reasoning_efforts: ["ultra", "persistent"],
+                }),
+            }],
+          },
+          { headers: partial ? { "X-Hearth-Catalog": "partial" } : {} },
+        );
+    const first = await connectHearth(action, undefined, login("sample", false));
+    if (!first.ok) throw Error("fixture login failed");
+    expect(first.profile.config.hearthMedia?.video).toEqual(["hearth-video"]);
+    for (const name of ["sample", "other"]) {
+      const next = await connectHearth(action, undefined, login(name, true), "en", first.profile);
+      if (!next.ok) throw Error("fixture re-login failed");
+      expect(next.profile.config.hearthMedia?.video).toEqual([]);
+      const row = next.profile.config.modelCapabilities?.studio;
+      expect(row?.vision).toBe(name === "sample" ? true : undefined);
+      expect(row?.reasoningEfforts).toEqual(
+        name === "sample" ? ["ultra", "persistent"] : undefined,
+      );
+    }
+  });
   it("checks both endpoints, restores the correct model and signs out without disclosing secrets", async () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-hearth-"));
     try {

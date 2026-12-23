@@ -1,28 +1,38 @@
 /** Shared Chat and Task model chooser. */
 export const WEB_UI_PICKER_STYLES = String
-  .raw`#modelSelectTrigger {pointer-events:auto;display:flex;align-items:center;gap:7px;max-width:100%;min-width:0;border:0;background:none;box-shadow:none;color:var(--muted);font:500 12px var(--font-sans);height:30px;padding:0 10px 0 8px;border-radius:9px;cursor:pointer;white-space:nowrap}
-#modelSelectTrigger:hover, #modelSelectTrigger[aria-expanded=true] {background:var(--surface-subtle);color:var(--ink)}
+  .raw`#modelSelectTrigger {
+  display:flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;max-width:min(310px,100%);
+  margin:0;border:0;background:transparent;box-shadow:none;color:var(--muted);
+  font:400 12px/1 var(--font-sans);height:var(--ui-h-sm,28px);padding:0 8px;
+  border-radius:var(--ui-radius-sm);cursor:pointer;pointer-events:auto;white-space:nowrap;overflow:hidden;
+  transition:background-color 140ms ease,color 140ms ease,transform 140ms var(--ui-ease-spring,ease);
+}
+#modelSelectTrigger:hover:enabled,#modelSelectTrigger[aria-expanded=true] {
+  background:var(--selection-tint);color:var(--accent-strong)
+}
+#modelSelectTrigger:active:not(:disabled) {transform:scale(0.98)}
 #modelSelectTrigger span {overflow:hidden;text-overflow:ellipsis}
 #modelSelectTrigger img {flex:none;width:15px;height:15px;object-fit:contain}
 
 #modelPicker {position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:none;background:none;color:var(--ink);overflow:auto;overscroll-behavior:contain;user-select:none;outline:none;
---glass:rgba(255,253,250,.76);
---shine:linear-gradient(142deg,rgba(255,255,255,.82),rgba(255,255,255,.16) 46%,rgba(255,255,255,.36) 93%);
---glint:inset 0 0 0 .5px rgba(28,22,16,.08),inset 0 2px 3px -1px #fffe,inset 1px 5px 12px -7px #fff,inset -2px -5px 12px -6px #fbf7f1a3;
---lift:0 2px 6px -2px #43352720,0 12px 26px -10px #503c2a28,0 20px 46px -20px #4f3d291a;
---tint-mix:36%;--number-base:#2d2119;
---frost:blur(18px) saturate(1.4);
---mist:rgb(191 179 160 / .23);
+--glass:rgba(255,255,255,.92);
+--shine:linear-gradient(145deg,rgba(255,255,255,.72),rgba(255,255,255,.08) 54%,rgba(255,255,255,.24) 94%);
+--glint:inset 0 0 0 1px rgba(0,0,0,.085);
+--lift:0 0 0 0 transparent;
+--tint-mix:22%;--number-base:#22201e;
+--frost:blur(22px) saturate(1.55);
+--mist:rgb(20 22 26 / .15);
 --beam:linear-gradient(115deg,transparent 20%,#fff6 45%,#fff0 66%);
 --row:104px;--gap:17px;--ball:38px;--visible:calc(var(--row)*3 + var(--gap)*2 + 64px);scrollbar-width:none;
---ease:cubic-bezier(.2,.78,.18,1)}
+--ease:cubic-bezier(.22,1,.36,1)}
 #modelPicker::backdrop {background:none}
+/* A native dialog is in the top layer. Frost the app once, beneath the modal. */
 #mp-veil {position:fixed;inset:0;background:var(--mist);pointer-events:none}
-.app-window {transition:filter 200ms ease}
+.app-window {transition:filter 180ms ease}
 body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelSelectTrigger:focus {outline:none}
 :root[data-input-mode="keyboard"] #modelSelectTrigger:focus {
- outline:2px solid var(--muted);outline-offset:-2px;
+ outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:-1px;
 }
 #modelSelectTrigger img[data-mark=openai] {transform:scale(1.65)}
 
@@ -46,11 +56,13 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 }
 #modelPicker .tile:not([aria-current]) .tick {opacity:0;scale:.55}
 #modelPicker .tile:not([aria-current]) .tick path {stroke-dashoffset:22}
-#modelPicker #mp-media button[aria-pressed=true] {background:var(--shine),color-mix(in srgb,var(--accent) 16%,var(--glass));color:var(--accent-strong)}
+#modelPicker .tile .follow {position:absolute;right:12px;top:11px;width:18px;height:18px;color:var(--accent-strong);stroke-width:1.9}
+#modelPicker #mp-media button[aria-pressed=true] {background:var(--shine),color-mix(in srgb,var(--accent) 12%,var(--glass));color:var(--accent-strong);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 34%,transparent)}
 #modelPicker #mp-media button[aria-pressed=true] svg{stroke-width:2.15}
-#modelPicker #mp-media button.pinned::after {content:"";position:absolute;right:1px;top:2px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
-#modelPicker #mp-media button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-@media(hover:hover){#modelPicker #mp-media button:hover{color:var(--accent-strong)}}
+#modelPicker #mp-media button.pinned::after {content:"";position:absolute;right:1px;top:2px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface-raised)}
+:root:not([data-input-mode="pointer"]) #modelPicker #mp-media button:focus-visible {outline:none;box-shadow:var(--glint),var(--ui-focus-ring,0 0 0 1.5px color-mix(in srgb,var(--accent) 44%,transparent))}
+:root[data-input-mode="pointer"] #modelPicker #mp-media button:focus-visible {outline:none}
+@media(hover:hover){#modelPicker #mp-media button:hover{color:var(--accent-strong);background:var(--shine),color-mix(in srgb,var(--ink) 5%,var(--glass));box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 16%),rgb(255 255 255 / 22%));transform:scale(1.07)}}
 @media(min-width:706px){
  /* The provider list can be taller than the deck. Keep the deck and its controls on one axis. */
  #mp-space {width:min(744px,calc(100vw - 108px));translate:-24px 0;grid-template-rows:var(--visible)}
@@ -92,50 +104,57 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  #modelPicker .brand:hover::after{background-position:-20% 0}
 }
 #mp-brands {display:grid;gap:11px;align-content:safe center;grid-template-columns:minmax(0,1fr);margin-bottom:17px}
-@property --wash {syntax:"<percentage>";inherits:false;initial-value:0%}
+@property --mp-wash {syntax:"<percentage>";inherits:false;initial-value:0%}
 #modelPicker .brand {
- --wash:0%;
- transition-property:transform,box-shadow,background-color,--wash,translate;
+ --mp-wash:0%;
+ transition-property:transform,box-shadow,background-color,--mp-wash,translate;
  transition-duration:.29s,.24s,.24s,.26s;
- background:var(--shine),linear-gradient(118deg,transparent,color-mix(in srgb,var(--tone) var(--wash),transparent) 88%),var(--glass);
+ background:var(--shine),linear-gradient(118deg,transparent,color-mix(in srgb,var(--tone) var(--mp-wash),transparent) 88%),var(--glass);
  display:flex;align-items:center;position:relative;white-space:nowrap;gap:11px;padding-inline:15px;
- height:51px;border-radius:18px;font-size:13.5px;letter-spacing:-.18px;font-weight:530;
+ height:51px;border-radius:18px;font-size:13.5px;letter-spacing:-.18px;font-weight:400;
  transform:translateX(var(--bend));color:var(--ink-strong)
 }
 #modelPicker .brand img {width:21px;height:21px;object-fit:contain;flex:none}
 #modelPicker .brand img[data-mark=openai] {transform:scale(1.7)}
 #modelPicker .brand img[data-mark=huggingface] {transform:scale(1.2)}
-#modelPicker .brand small {font-variant-numeric:tabular-nums;margin-left:auto;font-size:11.5px;letter-spacing:0;font-weight:460;color:var(--muted)}
+#modelPicker .brand small {font-variant-numeric:tabular-nums;margin-left:auto;font-size:11.5px;letter-spacing:0;font-weight:400;color:var(--muted)}
 #mp-brands [data-brand="deepseek"] {--tone:#537dff}
 #mp-brands [data-brand="openrouter"] {--tone:#ea9838}
 #mp-brands [data-brand="vertex"] {--tone:#9381dc}
 #mp-brands [data-brand="huggingface"] {--tone:#eab719}
 #mp-brands [data-brand="openai"] {--tone:#7993a3}
-#mp-brands [data-brand="hearth"] {--tone:#dc7353}
-#modelPicker .brand:hover {transform:translateX(calc(var(--bend) + 4px));background-color:color-mix(in srgb,var(--glass),var(--surface-raised) 25%)}
-#modelPicker .brand[aria-pressed=true] {
- transform:translateX(calc(var(--bend) + 9px));
- --wash:var(--tint-mix);
- font-weight:625;box-shadow:var(--glint),var(--lift),0 9px 22px -12px color-mix(in srgb,var(--tone) 20%,transparent)
+#mp-brands [data-brand="hearth"] {--tone:#198d9f}
+:is(#modelPicker,#modelSelectTrigger) .hearth-dark {display:none}
+:root[data-theme="dark"] :is(#modelPicker,#modelSelectTrigger) .hearth-light {display:none}
+:root[data-theme="dark"] :is(#modelPicker,#modelSelectTrigger) .hearth-dark {display:block}
+@media(prefers-color-scheme:dark){
+ :root:not([data-theme="light"]) :is(#modelPicker,#modelSelectTrigger) .hearth-light {display:none}
+ :root:not([data-theme="light"]) :is(#modelPicker,#modelSelectTrigger) .hearth-dark {display:block}
 }
-#modelPicker .brand[aria-pressed=true] small {color:color-mix(in srgb,var(--tone) 38%,var(--number-base));font-weight:555}
+#modelPicker .brand:hover {transform:translateX(calc(var(--bend) + 4px)) scale(1.015);box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 15%),rgb(255 255 255 / 20%))}
+#modelPicker .brand[aria-pressed=true] {
+ transform:translateX(calc(var(--bend) + 8px));
+ --mp-wash:var(--tint-mix);
+ font-weight:625;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 32%,light-dark(rgb(0 0 0 / 10%),rgb(255 255 255 / 14%)))
+}
+#modelPicker .brand[aria-pressed=true] small {color:color-mix(in srgb,var(--tone) 42%,var(--number-base));font-weight:555}
 #modelPicker .brand[aria-pressed=true]::before {opacity:1;scale:1}
 #modelPicker .brand::before {
  opacity:0;scale:.4;transition:opacity .18s,scale .22s var(--ease);
  content:'';position:absolute;right:42px;top:calc(50% - 3px);width:6px;height:6px;border-radius:50%;
- background:radial-gradient(circle at 32% 22%,color-mix(in srgb,var(--tone),white),var(--tone) 40%,color-mix(in srgb,var(--tone) 60%,black));
- box-shadow:0 1px 3px #35291324,0 0 8px color-mix(in srgb,var(--tone) 45%,transparent)
+ background:var(--tone);
+ box-shadow:none
 }
 #mp-deck {position:relative;min-width:0}
 #modelPicker #mp-finder {
  position:absolute;z-index:5;top:calc(5px - var(--ball));right:3px;pointer-events:auto;cursor:text;
  display:flex;align-items:center;justify-content:flex-end;overflow:hidden;
  height:var(--ball);width:var(--ball);border-radius:30px;color:var(--ink);border:0;
- box-shadow:var(--glint),var(--lift);
- transition:width 310ms cubic-bezier(.2,.82,.16,1),box-shadow .2s
+ box-shadow:var(--glint);
+ transition:width 310ms cubic-bezier(.2,.82,.16,1),box-shadow .16s
 }
 #modelPicker #mp-finder.expanded {width:min(296px,100%)}
-#modelPicker #mp-finder:focus-within {box-shadow:var(--glint),var(--lift),0 4px 16px -7px #9c7b5638}
+#modelPicker #mp-finder:focus-within {box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 22%),rgb(255 255 255 / 28%))}
 #modelPicker #mp-lens {width:var(--ball);height:var(--ball);display:grid;place-items:center;border-radius:50%;flex:none}
 #modelPicker #mp-lens:focus-visible {outline-offset:-3px}
 #modelPicker #mp-lens svg {height:18px;width:18px}
@@ -181,10 +200,10 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #mp-cards .tile[data-pose="4"]{--tilt:.65deg;--dx:5px}
 #mp-cards .tile[data-pose="5"]{--tilt:1.45deg;--dx:2px}
 #mp-cards .tile[data-pose="0"]{--tilt:-1.15deg;--dx:-1px}
-#modelPicker .tile[aria-current=true] {--tint:18%;box-shadow:var(--glint),var(--lift),0 6px 18px -14px var(--dye)}
+#modelPicker .tile[aria-current=true] {--tint:18%;box-shadow:inset 0 0 0 1.25px color-mix(in srgb,var(--dye) 42%,light-dark(rgb(0 0 0 / 12%),rgb(255 255 255 / 16%)))}
 #modelPicker .tile > * {pointer-events:none}
 #modelPicker .tile small {
- display:flex;gap:7px;align-items:center;font-size:11.5px;font-weight:520;letter-spacing:.08px;color:var(--muted);
+ display:flex;gap:7px;align-items:center;font-size:11.5px;font-weight:400;letter-spacing:.08px;color:var(--muted);
  max-width:90%;white-space:nowrap;overflow:hidden
 }
 #modelPicker .tile small span {min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -210,9 +229,9 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker .tile.long::before {opacity:.38}
 #modelPicker .tile.flight {position:fixed;z-index:22;pointer-events:none;transition:none}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
- #modelPicker #mp-cards .tile {transition:scale .21s var(--ease),box-shadow .21s var(--ease)}
- #modelPicker #mp-cards .tile:hover {z-index:2;scale:1.022;box-shadow:var(--glint),0 4px 8px -3px #311b0f13,0 16px 28px -12px #4326102e}
- #modelPicker #mp-cards .tile:active {scale:1;box-shadow:var(--glint),var(--lift);transition-duration:70ms}
+ #modelPicker #mp-cards .tile {transition:scale .18s var(--ease),box-shadow .16s var(--ease),background-color .16s ease}
+ #modelPicker #mp-cards .tile:hover {z-index:2;scale:1.028;box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 18%),rgb(255 255 255 / 24%))}
+ #modelPicker #mp-cards .tile:active {scale:.98;box-shadow:var(--glint);transition-duration:70ms}
  #modelPicker :where(#mp-cards) .tile::after {
   background:radial-gradient(ellipse 55% 92% at var(--light-x,50%) var(--light-y,50%),color-mix(in srgb,var(--dye) 11%,transparent),transparent);
   opacity:0;transition:opacity .18s var(--ease)
@@ -224,11 +243,11 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker.leaving,#modelPicker.leaving * {pointer-events:none}
 @media(prefers-color-scheme:dark){
  :root:not([data-theme="light"]) #modelPicker {
-  --glass:#393835c2;--tint-mix:30%;--number-base:#fff6ed;--mist:#0908062e;
-  --shine:linear-gradient(141deg,#fffcf721,#fff8f005 54%,#fff8ee0c);
-  --glint:inset 0 0 0 .5px rgba(255,248,238,.14),inset 0 2px 3px -1px #fff6ef31,inset 1px 6px 10px -7px #fff3df27,inset -1px -3px 6px -4px #fff1e117;
-  --lift:0 2px 5px -2px #100c0930,0 14px 32px -11px #0006;
-  --beam:linear-gradient(115deg,transparent 20%,#fffaea39 45%,transparent 66%)
+  --glass:rgba(36,34,32,.92);--tint-mix:26%;--number-base:#f5f2ed;--mist:rgb(6 6 8 / .44);
+  --shine:linear-gradient(142deg,rgba(255,255,255,.08),rgba(255,255,255,.015) 54%,rgba(255,255,255,.04));
+  --glint:inset 0 0 0 1px rgba(255,255,255,.11);
+  --lift:0 0 0 0 transparent;
+  --beam:linear-gradient(115deg,transparent 20%,#ffffff24 45%,transparent 66%)
  }
  :root:not([data-theme="light"]) #modelPicker .brand img.mono,:root:not([data-theme="light"]) #modelSelectTrigger img.mono{filter:invert(1)}
  :root:not([data-theme="light"]) #modelPicker .tile::before{filter:brightness(1.4)}
@@ -236,11 +255,11 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 }
 
  :root[data-theme="dark"] #modelPicker {
-  --glass:#393835c2;--tint-mix:30%;--number-base:#fff6ed;--mist:#0908062e;
-  --shine:linear-gradient(141deg,#fffcf721,#fff8f005 54%,#fff8ee0c);
-  --glint:inset 0 0 0 .5px rgba(255,248,238,.14),inset 0 2px 3px -1px #fff6ef31,inset 1px 6px 10px -7px #fff3df27,inset -1px -3px 6px -4px #fff1e117;
-  --lift:0 2px 5px -2px #100c0930,0 14px 32px -11px #0006;
-  --beam:linear-gradient(115deg,transparent 20%,#fffaea39 45%,transparent 66%)
+  --glass:rgba(36,34,32,.92);--tint-mix:26%;--number-base:#f5f2ed;--mist:rgb(6 6 8 / .44);
+  --shine:linear-gradient(142deg,rgba(255,255,255,.08),rgba(255,255,255,.015) 54%,rgba(255,255,255,.04));
+  --glint:inset 0 0 0 1px rgba(255,255,255,.11);
+  --lift:0 0 0 0 transparent;
+  --beam:linear-gradient(115deg,transparent 20%,#ffffff24 45%,transparent 66%)
  }
  :root[data-theme="dark"] #modelPicker .brand img.mono,:root[data-theme="dark"] #modelSelectTrigger img.mono{filter:invert(1)}
  :root[data-theme="dark"] #modelPicker .tile::before{filter:brightness(1.4)}
@@ -250,6 +269,8 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 }
 @media(prefers-reduced-transparency:reduce) {
  #modelPicker {--glass:var(--surface-raised);--frost:none;--tint-mix:24%}
+ #mp-veil {background:var(--canvas)}
+ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:none}
 }
 @media(forced-colors:active){
  #modelPicker .brand[aria-pressed=true],#modelPicker .tile[aria-current=true] {text-decoration:underline}
@@ -263,26 +284,28 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 }
 @media(max-width:705px) {
  #modelPicker {--ball:35px;--row:91px;--gap:12px}
- #mp-space {width:min(466px,calc(100% - 32px));grid-template-columns:100%;gap:11px;margin:max(12px,calc(50dvh - 274px)) auto 0}
- #mp-brands {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+ #mp-space {width:min(466px,calc(100% - 32px));grid-template-columns:100%;gap:12px;margin:max(16px,min(100dvh - 526px,50dvh - 212px)) auto 16px}
+ #mp-brands {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-content:start;margin:0}
  #modelPicker #mp-brands .brand {height:61px;transform:none;flex-direction:column;justify-content:center;gap:4px;padding:0;font-size:11.5px;letter-spacing:-.2px;border-radius:15px}
  #modelPicker .brand img {width:19px;height:19px}
  #modelPicker .brand small {display:none}
  #modelPicker .brand[aria-pressed=true]::before {right:11px;top:11px}
- #mp-deck {margin-right:50px;padding-top:40px;--visible:clamp(166px,calc(100dvh - 194px),358px)}
- #mp-media {left:calc(100% + 12px);top:calc(50% + 10px);gap:16px}
+ #mp-deck {margin-right:50px;padding-top:0;height:var(--visible);--visible:clamp(166px,calc(100dvh - 194px),358px)}
+ #mp-deck:has(#mp-finder:not([hidden])) {padding-top:40px}
+ #mp-media {left:calc(100% + 12px);top:56px;gap:16px}
+ #mp-deck:has(#mp-finder:not([hidden])) #mp-stream {max-height:calc(var(--visible) - 40px)}
  #modelPicker #mp-media button:before {content:"";position:absolute;inset:-3px}
  #modelPicker #mp-finder {right:0;top:3px}
- #mp-stream {margin-inline:-14px;padding:13px 14px 31px;scroll-padding-block:24px 36px}
+ #mp-stream {height:auto;max-height:var(--visible);margin-inline:-14px;padding:10px 14px 20px;scroll-padding-block:20px 28px}
  #mp-cards {column-gap:12px}
- #mp-cards.few {align-content:safe center}
+ #mp-cards.few {align-content:start;min-height:0}
  #modelPicker .tile {height:var(--row);gap:7px;transform:none;border-radius:16px;padding-inline:12px}
  #modelPicker .tile small {font-size:10.5px;gap:4px;max-width:100%}
- #modelPicker .tile[aria-current] small {max-width:calc(100% - 18px)}
+ #modelPicker .tile:is([aria-current],:has(.follow)) small {max-width:calc(100% - 18px)}
  #modelPicker .tile strong,#modelPicker .tile.wide strong {font-size:14px}
  #modelPicker .tile.long strong {font-size:12px}
  #modelPicker .tile::before {background-size:auto 74%;opacity:.38;-webkit-mask-image:linear-gradient(129deg,transparent 47%,#0002 65%,#000 90%);mask-image:linear-gradient(129deg,transparent 47%,#0002 65%,#000 90%)}
- #modelPicker .tile .tick {right:9px;top:9px;width:15px;height:15px}
+ #modelPicker .tile :is(.tick,.follow) {right:9px;top:9px;width:15px;height:15px}
 }
 @media(max-width:360px){
  #modelPicker .tile {padding:10px;gap:4px}
@@ -297,7 +320,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  #mp-brands {gap:7px;margin:0}
  #modelPicker .brand {height:clamp(36px,calc((100dvh - 92px)/6),45px)}
 }
-@media(prefers-reduced-motion:reduce) {#modelPicker *, .app-window {transition:none!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce) {#modelPicker *, .app-window {transition:none!important;animation:none!important}#modelSelectTrigger:active:not(:disabled),#composer #effortSelectTrigger:active:not(:disabled),:is(#permissionSelectMenu,#effortSelectMenu) .select-option:active:not(:disabled){transform:none!important}}
 
 #modelPicker {--tone:#8c839b}
 #modelPicker .brand-name {font:inherit;letter-spacing:inherit;overflow:hidden;text-overflow:ellipsis}
@@ -309,16 +332,15 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  #modelPicker .brand[aria-pressed=true] small::before {content:'';position:absolute;left:0;top:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:var(--tone);box-shadow:0 1px 4px color-mix(in srgb,var(--tone),transparent 48%)}
 }
 #mp-brands {max-height:min(435px,calc(100dvh - 94px));overflow:auto;overscroll-behavior:contain;scroll-padding-block:36px 48px;scrollbar-width:none;padding:16px 21px;margin-inline:-21px;pointer-events:auto}
-#mp-brands::-webkit-scrollbar {display:none}
+#mp-brands::-webkit-scrollbar {display:none;width:0;height:0}
 #modelPicker .brand {width:100%;min-width:0}
 #modelPicker .brand .mark-fallback,#modelSelectTrigger .mark-fallback {flex:none;display:grid;place-items:center;border-radius:6px;width:19px;height:19px;background:var(--surface-subtle);font-size:11px;font-weight:650}
 #modelSelectTrigger .mark-fallback {width:16px;height:16px}
-#modelSelectTrigger {flex:0 1 auto;margin:0;min-width:0;max-width:min(310px,100%);overflow:hidden}
 #modelSelectTrigger:disabled {opacity:.6;cursor:default}
-#composer .composer-models {min-width:0;gap:3px;flex-wrap:nowrap;align-items:center;justify-content:flex-end}
+#composer .composer-models {gap:6px;flex-wrap:nowrap;align-items:center;justify-content:flex-end}
 #composer .effort-control {flex:none}
 #composer .effort-control[hidden],body[data-mode=chat] .topbar-actions .access-control {display:none!important}
-.topbar-actions #permissionSelectTrigger,#composer #effortSelectTrigger {display:inline-flex;gap:5px;align-items:center;padding:0 7px;height:29px;min-height:0;border:none;box-shadow:none;border-radius:9px;font-size:12px;color:var(--muted);background:none;white-space:nowrap}
+.topbar-actions #permissionSelectTrigger,#composer #effortSelectTrigger {display:inline-flex;gap:5px;align-items:center;padding:0 8px;height:var(--ui-h-sm,28px);min-height:0;border:none;box-shadow:none;border-radius:var(--ui-radius-sm,10px);font-size:12px;line-height:1;color:var(--muted);background:none;white-space:nowrap;transition:background-color 140ms var(--ui-ease-spring,ease),color 140ms ease,transform 140ms var(--ui-ease-spring,ease)}
 .topbar-actions #permissionSelectTrigger {position:relative;isolation:isolate;background:transparent}
 .topbar-actions #permissionSelectTrigger.danger-mode {color:var(--danger,#c64d3c)}
 .topbar-actions #permissionSelectTrigger::before {content:"";position:absolute;inset:50% 0 auto;height:23px;transform:translateY(-50%);border-radius:7px;z-index:-1;pointer-events:none}
@@ -326,38 +348,109 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  .topbar-actions #permissionSelectTrigger:hover::before {background:color-mix(in srgb,currentColor 8%,transparent)}
 }
 .topbar-actions #permissionSelectTrigger:active::before {background:color-mix(in srgb,currentColor 12%,transparent)}
-#composer #effortSelectTrigger:is(:hover,[aria-expanded=true]) {background-color:var(--surface-subtle)}
-#permissionSelectMenu,#effortSelectMenu {min-width:142px;padding:5px;border-radius:14px;background:var(--surface-raised);box-shadow:0 2px 6px #28180909,0 10px 30px #28180915}
-:is(#permissionSelectMenu,#effortSelectMenu) .select-option {min-height:32px;border-radius:9px;gap:9px}
-.topbar-actions .access-icon,#permissionSelectMenu .select-option::before {width:15px;height:15px}
+#composer #effortSelectTrigger:hover {background-color:var(--surface-subtle);color:var(--ink-strong)}
+#composer #effortSelectTrigger[aria-expanded=true] {background-color:color-mix(in srgb,var(--accent-soft) 65%,transparent);color:var(--accent-strong)}
+:root:not([data-input-mode="pointer"]) #composer #effortSelectTrigger:focus-visible {outline:1.5px solid var(--accent);outline-offset:1px}
+#composer #effortSelectTrigger:active:not(:disabled) {transform:scale(0.98)}
+#permissionSelectMenu,#effortSelectMenu {min-width:152px;padding:6px;border-radius:var(--ui-radius-md,14px);animation:popover-settle 160ms var(--ui-ease-spring,cubic-bezier(0.22,1,0.36,1)) both}
+:is(#permissionSelectMenu,#effortSelectMenu)[data-placement=bottom] {--menu-offset:-3px;transform-origin:top left}
+@keyframes popover-settle {from{opacity:0;transform:translateY(var(--menu-offset,3px)) scale(.985)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce) {
+  #permissionSelectMenu,#effortSelectMenu {animation:none}
+}
+:is(#permissionSelectMenu,#effortSelectMenu) .select-option {min-height:var(--ui-h-md,30px);padding-inline:10px 26px;border-radius:var(--ui-radius-sm,10px);gap:9px;transition:background-color 140ms var(--ui-ease-spring,ease),color 140ms ease,transform 140ms var(--ui-ease-spring,ease)}
+:is(#permissionSelectMenu,#effortSelectMenu) .select-option:active:not(:disabled) {transform:scale(0.98)}
+#effortSelectMenu {min-width:0;padding:5px;border-radius:13px;transform-origin:bottom right}
+#effortSelectMenu[data-placement=bottom] {transform-origin:top right}
+#effortSelectMenu .select-option {border-radius:8px}
+#effortSelectMenu .select-option[aria-selected=true] {background:transparent;color:var(--accent-strong);font-weight:500}
+#effortSelectMenu .select-option:is(:hover,:focus-visible) {background:var(--selection-tint)}
+#effortSelectMenu .select-option[aria-selected=true]::after {color:currentColor}
+:root[data-input-mode="pointer"] :is(#permissionSelectTrigger,#effortSelectTrigger,#modelSelectTrigger):focus-visible,
+:root[data-input-mode="pointer"] :is(#permissionSelectMenu,#effortSelectMenu) .select-option:focus-visible {outline:none;box-shadow:none}
+.topbar-actions .access-icon,#permissionSelectMenu .select-option::before {width:16px;height:16px}
 .topbar-actions .access-icon, .full-access-copy .full-access-mark, #permissionSelectMenu .select-option::before {content:"";flex:none;background:currentColor;mask:var(--access-symbol) center/contain no-repeat;-webkit-mask:var(--access-symbol) center/contain no-repeat}
 :is(#permissionSelectMenu [data-value],#permissionSelectTrigger,.full-access-mark)[data-value="strict"] {--access-symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2'/%3E%3C/svg%3E")}
 :is(#permissionSelectMenu [data-value],#permissionSelectTrigger,.full-access-mark)[data-value="normal"] {--access-symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6Z M8.5 12l2.5 2.5 4.5-5'/%3E%3C/svg%3E")}
 :is(#permissionSelectMenu [data-value],#permissionSelectTrigger,.full-access-mark)[data-value="auto"] {--access-symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0M12 15v2'/%3E%3C/svg%3E")}
 :is(#permissionSelectMenu [data-value],#permissionSelectTrigger,.full-access-mark)[data-value="plan"] {--access-symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4H5v17h14V4h-3M9 2h6v5H9zM9 11h6m-6 5h4'/%3E%3C/svg%3E")}
 
-#permissionSelectMenu [data-value=auto] {color:var(--danger,#c64d3c)}
+#permissionSelectMenu {
+  grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;
+  gap:4px;min-width:0;max-width:none;padding:6px;border-radius:14px;
+  background:light-dark(rgba(255,255,255,.96),rgba(32,29,26,.96));
+  -webkit-backdrop-filter:blur(22px) saturate(140%);
+  backdrop-filter:blur(22px) saturate(140%);
+  border:1px solid light-dark(rgb(28 25 23 / 8.5%),rgb(255 248 238 / 11%));
+  box-shadow:0 4px 14px -4px light-dark(rgb(0 0 0 / 7%),rgb(0 0 0 / 34%)),0 14px 32px -10px light-dark(rgb(0 0 0 / 10%),rgb(0 0 0 / 48%));
+}
+#permissionSelectMenu[data-placement=bottom] {transform-origin:top right}
+#permissionSelectMenu .select-option {
+  --tone:var(--accent-strong);
+  display:grid;grid-template-columns:16px minmax(0,1fr);align-content:start;align-items:center;
+  padding:10px 11px;gap:4px 7px;border-radius:9.5px;min-height:54px;
+  background:transparent;color:var(--ink-strong);font-size:12.5px;font-weight:500;
+}
+#permissionSelectMenu [data-value=auto] {--tone:var(--danger,#c64d3c)}
+#permissionSelectMenu .select-option::before {width:15px;height:15px;color:var(--tone)}
+#permissionSelectMenu .select-option span {white-space:normal;overflow-wrap:anywhere;padding-right:14px;line-height:1.3}
+#permissionSelectMenu .select-option small {
+  grid-column:1/-1;font-size:11px;line-height:1.38;color:var(--muted);font-weight:400;
+  text-wrap:pretty;overflow-wrap:anywhere;
+}
+#permissionSelectMenu .select-option:hover:not(:disabled) {background:light-dark(rgb(28 25 23 / 4.2%),rgb(255 248 238 / 6.5%))}
+#permissionSelectMenu .select-option[aria-selected=true] {
+  background:light-dark(color-mix(in srgb,var(--tone) 7.5%,transparent),color-mix(in srgb,var(--tone) 14%,transparent));
+  box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--tone) 20%,transparent);
+  color:var(--tone);
+}
+#permissionSelectMenu .select-option[aria-selected=true]::after {top:15px;right:10px;color:currentColor}
+:root:not([data-input-mode="pointer"]) #permissionSelectMenu .select-option:focus-visible {
+  outline:2px solid var(--tone);outline-offset:-2px;
+}
+@media(max-width:350px) {
+  #permissionSelectMenu .select-option {padding-inline:8px;column-gap:4px}
+}
 #composer {container-type:inline-size}
-@container(max-width:465px){
+#composer .composer-toolbar {flex-wrap:wrap;align-items:center}
+#composer .composer-tools,#composer .composer-actions {flex:none;flex-wrap:nowrap}
+#composer .composer-models {flex:1 1 100px;min-width:0}
+#composer #effortSelectTrigger {justify-content:center;gap:3px;min-width:28px;padding-inline:6px}
+#composer #effortSelectTrigger .ui-icon {color:inherit;width:18px;height:18px;flex:none;display:block;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+#composer #effortSelectTrigger[data-value=auto] .select-value {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#composer #effortSelectTrigger[data-value=auto] {color:var(--accent)}
+#composer #effortSelectTrigger:not([data-value=auto]) {color:var(--accent-strong)}
+.topbar-actions #permissionSelectTrigger[data-value=normal] .access-icon {color:var(--accent-strong)}
+/* Keep room for the model and effort controls even when both queue actions appear. */
+@container (max-width:430px) {
+ #composer .composer-toolbar:has(.queue-button:not([hidden])) .composer-actions {flex-basis:100%;justify-content:flex-end}
+}
+@container (max-width:530px) {
+ #composer .composer-toolbar {gap:4px}
+ #composer #effortSelectTrigger .select-value {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  #composer .composer-tools .composer-chip > span:not(.context-chip-count){display:none}
- #composer .composer-tools {gap:3px}
+ #composer .composer-tools,#composer .composer-models {gap:3px}
  #composer .composer-tools .composer-chip {padding-inline:5px}
 }
 @container(max-width:390px){
  #modelSelectTrigger {padding-inline:5px}
 }
-@media(max-width:560px){
- .topbar-actions #permissionSelectTrigger,#composer :is(#effortSelectTrigger,#modelSelectTrigger,.composer-tools .composer-chip) {min-height:40px;min-width:40px}
-}
-@media(max-width:900px){
- @container composer-toolbar (max-width:660px){
-  body:not([data-mode=chat]) #composer .composer-models {justify-content:flex-start;gap:6px}
-  body:not([data-mode=chat]) #composer .composer-models .effort-control {margin-left:auto}
- }
+@media(max-width:560px), (pointer:coarse){
+ #composer #effortSelectTrigger,.topbar-actions #permissionSelectTrigger,#composer :is(#modelSelectTrigger,.composer-tools .composer-chip) {min-height:40px;min-width:40px}
+ #composer :is(#modelSelectTrigger,#effortSelectTrigger,.composer-chip) .ui-icon {width:16px;height:16px}
+ #composer :is(.send-button,.stop-button)::before {content:"";position:absolute;inset:-5px}
+ #composer :is(.send-button,.stop-button) {position:relative}
+ :is(#permissionSelectMenu,#effortSelectMenu) .select-option {min-height:40px}
 }
 @media(max-width:705px){
- #mp-brands {height:146px;max-height:146px;padding:8px 6px;margin:-8px -6px}
+ #mp-brands {height:146px;max-height:146px;align-content:safe end;padding:8px 6px;margin:-8px -6px}
+ #mp-brands:has(>.brand:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+ #mp-brands .brand:only-child {grid-column:1/-1;justify-self:center;width:min(180px,60%)}
  #modelPicker .brand-name {max-width:95%}
+}
+@media(max-width:705px) and (max-height:440px){
+ #mp-brands {height:77px;max-height:77px}
+ #mp-deck {--visible:clamp(130px,calc(100dvh - 116px),324px)}
 }
 @media(forced-colors:active){
  #modelPicker .brand[aria-pressed=true],#modelPicker .tile[aria-current=true] {outline:1px solid Highlight}

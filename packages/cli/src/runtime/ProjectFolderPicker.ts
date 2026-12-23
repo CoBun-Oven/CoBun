@@ -107,7 +107,7 @@ public static class CoBunFolderPicker
                 FileOpenOptions.ForceFileSystem |
                 FileOpenOptions.PathMustExist |
                 FileOpenOptions.DontAddToRecent);
-            dialog.SetTitle("Open an CoBun project folder");
+            dialog.SetTitle("Open a CoBun project folder");
             dialog.SetOkButtonLabel("Open folder");
 
             int showResult = dialog.Show(owner);
@@ -184,8 +184,8 @@ export async function selectCoBunProjectFolder(
     if (isPickerCancellation(error, platform)) return null;
     throw new Error(
       platform === "linux"
-        ? "The system folder picker is unavailable. Install zenity or enter the path manually."
-        : "The system folder picker could not be opened. Enter the path manually.",
+        ? "The system folder picker is unavailable. Install zenity and try again."
+        : "The system folder picker could not be opened.",
       { cause: error },
     );
   }
@@ -212,7 +212,7 @@ function projectPickerCommand(platform: NodeJS.Platform): {
       executable: "osascript",
       args: [
         "-e",
-        'POSIX path of (choose folder with prompt "Select an CoBun project folder")',
+        'POSIX path of (choose folder with prompt "Select a CoBun project folder")',
       ],
     };
   }
@@ -221,7 +221,7 @@ function projectPickerCommand(platform: NodeJS.Platform): {
     args: [
       "--file-selection",
       "--directory",
-      "--title=Select an CoBun project folder",
+      "--title=Select a CoBun project folder",
     ],
   };
 }
@@ -234,7 +234,8 @@ function isPickerCancellation(
   const candidate = error as { code?: unknown; stderr?: unknown };
   const stderr = typeof candidate.stderr === "string" ? candidate.stderr.trim() : "";
   return (
-    stderr.includes("User canceled")
+    (platform === "darwin" && /\(-128\)\s*$/.test(stderr))
+    || stderr.includes("User canceled")
     || (platform === "linux" && candidate.code === 1 && stderr.length === 0)
   );
 }

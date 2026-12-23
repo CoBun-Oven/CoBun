@@ -99,6 +99,7 @@ export const ResponsesStreamEventSchema = z
     sequence_number: CollectionIndexSchema.optional(),
     output_index: CollectionIndexSchema.optional(),
     content_index: CollectionIndexSchema.optional(),
+    summary_index: CollectionIndexSchema.optional(),
     item_id: z.string().optional(),
     delta: z.string().optional(),
     text: z.string().optional(),

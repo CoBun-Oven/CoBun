@@ -91,7 +91,7 @@ function createPolishHarness(options?: {
     saveWidth: vi.fn((val: string) => {
       savedWidth = val;
     }),
-    openProjectDialog: vi.fn(),
+    dropProjectFolder: vi.fn(),
     promoteChat: vi.fn(),
     toggleNavigation: vi.fn(),
     toggleTaskDetails: vi.fn(),
@@ -145,8 +145,14 @@ describe("WebUiClientDesktopPolish", () => {
     ui.controller.applySidebarWidth(120, true);
     expect(ui.get("appShell").props.get("--sidebar-width")).toBe("196px");
 
-    ui.get("sidebarResizer").dispatch("dblclick");
+    ui.get("sidebarResizer").dispatch("keydown", {
+      key: "Home",
+      preventDefault: vi.fn(),
+    });
     expect(ui.get("appShell").props.get("--sidebar-width")).toBe("228px");
+
+    ui.get("sidebarResizer").dispatch("dblclick");
+    expect(ui.deps.toggleNavigation).toHaveBeenCalledOnce();
   });
 
   it("keeps the Task shortcut visible in empty and active chats when Task is available", () => {
@@ -235,7 +241,7 @@ describe("WebUiClientDesktopPolish", () => {
         deps: {
           readWidth: () => "",
           saveWidth: vi.fn(),
-          openProjectDialog: vi.fn(),
+          dropProjectFolder: vi.fn(),
           promoteChat: vi.fn(),
           toggleNavigation: vi.fn(),
           toggleTaskDetails: vi.fn(),
@@ -243,7 +249,10 @@ describe("WebUiClientDesktopPolish", () => {
         document: {
           body: { dataset: { mode: "task", chatOnly: "false" } },
           getElementById: () => null,
-          querySelector: () => (modalOpen ? {} : null),
+          querySelector: (selector: string) =>
+            selector.startsWith("#workbench")
+              ? { getBoundingClientRect: () => ({ left: 712, right: 1210 }) }
+              : (modalOpen ? {} : null),
           querySelectorAll: () => [
             headerButton,
             { ...headerButton, checkVisibility: () => false },
@@ -271,6 +280,8 @@ describe("WebUiClientDesktopPolish", () => {
     expect(posted).toEqual([
       {
         blocked: false,
+        panelLeft: 712,
+        panelRight: 1210,
         rects: [
           { x: 192, y: 11, width: 30, height: 30 },
           { x: 500, y: 14, width: 40, height: 24 },
@@ -293,68 +304,56 @@ describe("WebUiClientDesktopPolish", () => {
     expect(ui.get("commandsButton").click).not.toHaveBeenCalled();
   });
 
-  it("syncs workspace mode and theme changes to cobunDesktopMode without duplicate posts", () => {
-    const posted: Array<Record<string, unknown>> = [];
-    let themeAttr: string | null = null;
-    const observers: Array<() => void> = [];
-    const windowListeners = new Map<string, Array<(event: unknown) => void>>();
-    const body = { dataset: { mode: "task", chatOnly: "false" } };
+  it("keeps messageScroll pinned to the bottom when composerDock grows (e.g. prompt queue opens)", () => {
+    let dockHeight = 112;
+    const resizeCallbacks: Array<() => void> = [];
+    const composerDock = {
+      getBoundingClientRect: () => ({ left: 0, top: 600, width: 640, height: dockHeight }),
+    };
+    const messageScroll = {
+      scrollHeight: 1000,
+      clientHeight: 500,
+      scrollTop: 500,
+    };
+    class MockResizeObserver {
+      constructor(cb: () => void) {
+        resizeCallbacks.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+    }
     runInNewContext(`(${createDesktopPolishController.toString()})(deps)`, {
       deps: {
         bindWorkspaceDivider,
         readWidth: () => "",
         saveWidth: vi.fn(),
-        openProjectDialog: vi.fn(),
+        dropProjectFolder: vi.fn(),
         promoteChat: vi.fn(),
         toggleNavigation: vi.fn(),
         toggleTaskDetails: vi.fn(),
       },
-      MutationObserver: class {
-        private readonly cb: () => void;
-        constructor(cb: () => void) {
-          this.cb = cb;
-        }
-        observe() {
-          observers.push(this.cb);
-        }
-        disconnect() {}
-      },
+      ResizeObserver: MockResizeObserver,
       document: {
-        body,
-        documentElement: {
-          getAttribute: (name: string) => (name === "data-theme" ? themeAttr : null),
-        },
-        getElementById: () => null,
+        body: { dataset: { mode: "task", chatOnly: "false" } },
+        getElementById: (id: string) =>
+          id === "composerDock" ? composerDock : id === "messageScroll" ? messageScroll : null,
       },
       window: {
-        webkit: {
-          messageHandlers: {
-            cobunDesktopMode: {
-              postMessage: vi.fn(async (msg: Record<string, unknown>) => {
-                posted.push(msg);
-              }),
-            },
-          },
-        },
-        addEventListener: (type: string, listener: (event: unknown) => void) => {
-          const list = windowListeners.get(type) ?? [];
-          list.push(listener);
-          windowListeners.set(type, list);
-        },
+        addEventListener: vi.fn(),
       },
     });
 
-    expect(posted).toEqual([{ mode: "task", theme: "system" }]);
-    themeAttr = "dark";
-    observers.forEach((cb) => cb());
-    observers.forEach((cb) => cb());
-    expect(posted).toEqual([
-      { mode: "task", theme: "system" },
-      { mode: "task", theme: "dark" },
-    ]);
-    body.dataset.mode = "chat";
-    themeAttr = "light";
-    for (const listener of windowListeners.get("cobun:workspace-mode-changed") ?? []) listener({});
-    expect(posted.at(-1)).toEqual({ mode: "chat", theme: "light" });
+    // Queue opens: dock grows by 56px, shrinking messageScroll clientHeight by 56px.
+    dockHeight = 168;
+    messageScroll.clientHeight = 444;
+    for (const cb of resizeCallbacks) cb();
+    expect(messageScroll.scrollTop).toBe(1000);
+
+    // User scrolled up manually: further dock growth must not yank scrollTop to bottom.
+    messageScroll.scrollTop = 200;
+    dockHeight = 260;
+    messageScroll.clientHeight = 352;
+    for (const cb of resizeCallbacks) cb();
+    expect(messageScroll.scrollTop).toBe(200);
   });
 });

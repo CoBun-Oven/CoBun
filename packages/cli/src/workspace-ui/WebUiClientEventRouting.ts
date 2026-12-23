@@ -22,6 +22,7 @@ export function shouldHandleCoBunEvent(
       "model_delta",
       "thinking_delta",
       "model_request",
+      "model_output_started",
       "model_response",
       "tool_proposal",
       "tool_result",

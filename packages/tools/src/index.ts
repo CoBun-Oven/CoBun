@@ -44,8 +44,17 @@ export * from "./project/findReferences.js";
 export * from "./session/updatePlan.js";
 export * from "./documents/DocumentInspector.js";
 export { mediaModelOptions, mediaModelKind } from "./documents/MediaModels.js";
-export { mediaGuidance, mediaRequest } from "./documents/MediaRequest.js";
+export { environmentMediaKinds } from "./documents/MediaGeneration.js";
+export { mediaGuidance, mediaIntent, mediaRequest } from "./documents/MediaRequest.js";
 export * from "./documents/AudioTranscription.js";
 export * from "./screen/ScreenshotCapture.js";
 export * from "./screen/AudioCapture.js";
 export * from "./screen/AccessibilityTree.js";
+
+export type { ImageTurn } from "./documents/ImageReference.js";
+export {
+  mediaPath,
+  pendingMediaReceipt,
+  savedMediaReceipt,
+  readMediaReceipt,
+} from "./documents/MediaReceipts.js";

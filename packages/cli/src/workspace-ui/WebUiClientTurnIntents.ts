@@ -1,3 +1,6 @@
+import type { WebUiTaskAction } from "../workspace-protocol/TaskActions.js";
+import type { WebUiStreamEvent } from "./WebUiClientEventRouting.js";
+
 type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /** Keep one ID per unconfirmed submission, scoped to this browser tab and workspace. */
@@ -51,4 +54,70 @@ export function createTurnIntents(storage: () => TabStorage, crypto: Crypto) {
     async (scope: string, identity: readonly unknown[]) => (await match(scope, identity, true))!,
     { find: (scope: string, identity: readonly unknown[]) => match(scope, identity, false) },
   );
+}
+
+export type TurnIntent = Awaited<ReturnType<ReturnType<typeof createTurnIntents>>>;
+type TurnPayload =
+  & { sessionId?: string }
+  & (
+    | { prompt: string; attachmentIds: string[] }
+    | WebUiTaskAction
+  );
+type Receipt = Record<string, unknown>;
+
+/** Accept the first positive acknowledgement from HTTP or the matching event stream. */
+export function createTurnSender(
+  request: (
+    route: "sendChat" | "startTask",
+    options: { json: TurnPayload & { turnId: string }; signal: AbortSignal },
+  ) => Promise<Receipt>,
+) {
+  const pending = new Map<string, { sessionId: string; confirm(receipt: Receipt): void }>();
+  function confirmSubmissionFromEvent(event: WebUiStreamEvent) {
+    if (!event.turnId || (event.kind !== "turn_started" && event.kind !== "turn_done")) return;
+    const owner = pending.get(event.turnId);
+    if (!owner || owner.sessionId !== event.sessionId) return;
+    owner.confirm({
+      ok: true,
+      turnId: event.turnId,
+      sessionId: event.sessionId,
+      status: event.kind === "turn_started" ? "running" : event.status,
+      message: event.message,
+    });
+  }
+
+  async function send(intent: TurnIntent, payload: TurnPayload) {
+    const transport = new AbortController();
+    const fromStream = new Promise<Receipt>(resolve => {
+      pending.set(intent.id, {
+        sessionId: payload.sessionId || "",
+        confirm(receipt) {
+          resolve(receipt);
+          transport.abort();
+        },
+      });
+    });
+    try {
+      const route = "prompt" in payload ? "sendChat" : "startTask";
+      const result = await Promise.race([
+        request(route, { json: { ...payload, turnId: intent.id }, signal: transport.signal }),
+        fromStream,
+      ]);
+      intent.clear();
+      return result;
+    } catch (error) {
+      // A rejection of a retry says nothing about the earlier attempt.
+      if (
+        !intent.retry && error && typeof error === "object" && "status" in error
+        && typeof error.status === "number"
+        && [400, 401, 403, 404, 409, 413, 422, 429].includes(error.status)
+      ) {
+        intent.clear();
+      }
+      throw error;
+    } finally {
+      pending.delete(intent.id);
+    }
+  }
+  return { send, confirmSubmissionFromEvent };
 }

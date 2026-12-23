@@ -27,8 +27,9 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   const workspace = workbench.parentElement!;
   const shell = get("appShell");
   const conversation = get("conversation");
-  const messageScroll = document.getElementById("messageScroll");
   const focus = get("browserPreviewFocus") as HTMLButtonElement;
+  let expand: HTMLButtonElement | undefined;
+  let close: HTMLButtonElement | undefined;
   const focusLabel = get("browserPreviewFocusLabel");
   const hide = get("browserPreviewHide");
   const divider = get("browserPreviewDivider");
@@ -60,6 +61,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
   let openedOnBrowser = false;
   let focused = false;
   let railInset = 0;
+  let workbenchEndGap = 0;
   let railOrder: number[] = [];
   let returnFocus: HTMLElement | null = null;
   let layout = runtime.geometry.dock(workspace.clientWidth, preferred);
@@ -68,12 +70,19 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     if (document.body?.dataset?.desktop === "true") {
       return 360;
     }
-    return active === "browser" ? 740 : 320;
+    if (active === "browser") return 740;
+    // Seven touch tabs and the two split-view actions share one header.
+    return window.matchMedia?.("(pointer: coarse)").matches ? 364 : 320;
   }
 
   function split(width: number, percent: number) {
     const task = document.body?.dataset?.desktop === "true" && active !== "browser";
-    return runtime.geometry.dock(width, percent, minimumWorkbenchWidth(), task ? 480 : 420);
+    return runtime.geometry.dock(
+      width,
+      percent,
+      minimumWorkbenchWidth() + workbenchEndGap,
+      task ? 480 : 420,
+    );
   }
 
   // Stop at the last width that fits all three panes. The split rounds to whole
@@ -91,19 +100,11 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     return low;
   }
 
-  function isConversationNearBottom(): boolean {
-    if (!messageScroll) return false;
-    return messageScroll.scrollHeight - messageScroll.scrollTop - messageScroll.clientHeight <= 48;
-  }
-
-  function pinConversationToBottom(): void {
-    if (!messageScroll) return;
-    messageScroll.scrollTop = messageScroll.scrollHeight;
-  }
-
   function resize(): void {
-    const keepBottom = isConversationNearBottom();
-    const sidebarWidth = parseFloat(getComputedStyle(shell).getPropertyValue("--sidebar-width"));
+    const shellStyle = getComputedStyle(shell);
+    const sidebarWidth = parseFloat(shellStyle.getPropertyValue("--sidebar-width"));
+    // Count the floating panel margin even when measuring whether to exit focus mode.
+    workbenchEndGap = parseFloat(shellStyle.getPropertyValue("--workbench-end-gap")) || 0;
     const widthWithSidebar = window.innerWidth - sidebarWidth - railInset;
     const autoCollapse = !workbench.hidden && window.innerWidth > 900
       && split(widthWithSidebar, preferred).narrow;
@@ -157,11 +158,21 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       : focus.dataset.focusLabel || "Expand";
     focus.hidden = layout.narrow;
     focus.disabled = layout.narrow;
+    if (expand) {
+      expand.hidden = layout.narrow;
+      expand.title = focusLabel.textContent;
+      expand.setAttribute("aria-label", expand.title);
+      expand.setAttribute("aria-pressed", String(solo));
+    }
+    if (close) {
+      close.hidden = !layout.narrow;
+      close.title = hide.getAttribute("aria-label") || "Back to chat";
+      close.setAttribute("aria-label", close.title);
+    }
     divider.hidden = solo;
     divider.setAttribute("aria-valuemin", String(layout.min));
     divider.setAttribute("aria-valuemax", String(layout.max));
     divider.setAttribute("aria-valuenow", String(Math.round(layout.percent)));
-    if (keepBottom && !solo) pinConversationToBottom();
   }
 
   const motionQuery = "(prefers-reduced-motion: no-preference)";
@@ -183,16 +194,16 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     const direction = previous
       ? Math.sign(order.indexOf(index) - order.indexOf(tabs.indexOf(previous)))
       : 0;
-    const start = direction ? "translateY(" + direction * 7 + "px)" : "translateX(10px)";
+    const start = direction ? "translateY(" + direction * 5 + "px)" : "translateY(4px)";
     const body = panel.querySelectorAll<HTMLElement>(
-      ":scope > :is(.desk-tree,.desk-capacity-summary,.desk-strip,#runContent,#shellAgent,#shellPorts), #changesList, .browser-split-stage, .browser-oven-stage",
+      ":scope > :is(.desk-shelf,.desk-tree,.desk-capacity-summary,.output-board,#runContent,#shellAgent,#shellPorts), #changesList, .browser-split-stage, .browser-oven-stage",
     );
     for (const element of body) {
       const entrance = element.animate?.([
-        { transform: start, opacity: .35 },
+        { transform: start, opacity: .5 },
         { transform: "none", opacity: 1 },
       ], {
-        duration: 220,
+        duration: 180,
         easing: "cubic-bezier(.22,1,.36,1)",
         id: "desk-entrance",
       });
@@ -205,7 +216,6 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 
   function setWorkbench(tab: WorkbenchTab | null, moveFocus = true): void {
     document.dispatchEvent(new Event("cobun:surface-change"));
-    const keepBottom = isConversationNearBottom();
     const wasHidden = workbench.hidden;
     const previous = wasHidden ? null : active;
     if (tab && wasHidden)
@@ -242,10 +252,6 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     );
     if (tab) runtime.closeSidebar();
     resize();
-    if (keepBottom) {
-      pinConversationToBottom();
-      requestAnimationFrame?.(pinConversationToBottom);
-    }
     workbench.dispatchEvent(
       new CustomEvent("cobun:workbench", { detail: { tab, moveFocus } }),
     );
@@ -254,8 +260,10 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       if (tab) revealPanel(tab, previous);
     }
     if (verification) group.scrollIntoView?.({ block: "nearest" });
-    if (moveFocus && tab)
-      buttons[tabs.indexOf(tab)].focus();
+    // A click on the native rail does not move WebKit focus. Keep keyboard
+    // navigation on the selected tab without taking focus from the composer.
+    const tabFocused = rail && buttons.some(button => button === document.activeElement);
+    if (tab && (moveFocus || tabFocused)) buttons[tabs.indexOf(tab)].focus();
     if (!tab && !wasHidden && moveFocus) {
       const target = returnFocus?.isConnected && !returnFocus.closest("[inert], [hidden]")
         ? returnFocus
@@ -265,15 +273,56 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     }
   }
 
-  function toggleFocus(tab: WorkbenchTab) {
+  function animateFocusTransition(expanding: boolean, fromLeft: number) {
+    if (
+      !window.matchMedia?.(motionQuery).matches
+      || typeof workbench.animate !== "function"
+      || typeof workbench.getBoundingClientRect !== "function"
+    ) return;
+    const afterRect = workbench.getBoundingClientRect();
+    if (expanding) {
+      const deltaLeft = Math.max(0, Math.round(fromLeft - afterRect.left));
+      if (deltaLeft > 4) {
+        workbench.animate([
+          {
+            clipPath: `inset(0px 0px 0px ${deltaLeft}px)`,
+            transform: `translateX(${Math.min(20, Math.round(deltaLeft * 0.045))}px)`,
+          },
+          {
+            clipPath: "inset(0px 0px 0px 0px)",
+            transform: "translateX(0px)",
+          },
+        ], {
+          duration: 290,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        });
+      }
+    } else if (typeof conversation.animate === "function") {
+      conversation.animate([
+        { opacity: 0.35, transform: "translateX(-14px)" },
+        { opacity: 1, transform: "translateX(0px)" },
+      ], {
+        duration: 240,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      });
+    }
+  }
+
+  function toggleFocus(tab: WorkbenchTab, fromLeftOverride?: number) {
     if (workbench.hidden || active !== tab) {
       focused = false;
       setWorkbench(tab, false);
     }
     if (layout.narrow) return;
+    const beforeLeft = typeof fromLeftOverride === "number"
+      ? fromLeftOverride
+      : typeof workbench.getBoundingClientRect === "function"
+      ? workbench.getBoundingClientRect().left
+      : 0;
     document.dispatchEvent(new Event("cobun:surface-change"));
     focused = !focused;
     resize();
+    animateFocusTransition(focused, beforeLeft);
   }
 
   function resizeTo(percent: number): void {
@@ -294,7 +343,35 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
       };
     };
   }).webkit?.messageHandlers?.cobunDeskRail;
+  const togglePanel = () => {
+    if (!workbench.hidden && !layout.narrow) toggleFocus(active);
+  };
+  workbench.addEventListener("dblclick", event => {
+    const target = event.target as Element;
+    if (target.closest("button,input,a,select,textarea,summary,[role=tab],.browser-address"))
+      return;
+    if (
+      target.closest(
+        ".workbench-header,.desk-bar,.inspector-tabs,.browser-tab-bar,.browser-navigation,.desk-browser-document>.desk-line:first-child,.changes-summary-section>.section-heading",
+      )
+    )
+      togglePanel();
+  });
+  window.addEventListener("cobun:workbench-focus", togglePanel);
   if (rail) {
+    expand = focus.cloneNode(true) as HTMLButtonElement;
+    expand.removeAttribute("id");
+    expand.querySelector("span")?.remove();
+    expand.className = "icon-button desk-expand";
+    expand.onclick = togglePanel;
+    close = hide.cloneNode(true) as HTMLButtonElement;
+    close.removeAttribute("id");
+    const closeSvg = close.querySelector(".workbench-hide-close svg");
+    if (closeSvg) close.replaceChildren(closeSvg);
+    close.className = "icon-button desk-close";
+    close.hidden = true;
+    close.onclick = () => hide.click();
+    workbench.append(expand, close);
     const group = workbench.querySelector<HTMLElement>(".workbench-tabs")!;
     let last = "";
     let revision = 0;
@@ -371,8 +448,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
           ...(node === shell ? ["class"] : []),
         ],
       });
-    // The first release closes immediately. A second release on an expanded
-    // tool must restore its split view even if the close has already rendered.
+    // Older desktop hosts emit a select before the double-click. Keep their split state.
     let closedExpanded: WorkbenchTab | null = null;
     window.addEventListener("cobun:rail", event => {
       const detail = (event as CustomEvent<
@@ -415,7 +491,8 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 
   buttons.forEach((button, index) => {
     button.addEventListener("click", event => {
-      if (event.detail !== 2) setWorkbench(tabs[index], false);
+      if (event.detail !== 2 && (workbench.hidden || active !== tabs[index]))
+        setWorkbench(tabs[index], false);
     });
     button.addEventListener("dblclick", () => toggleFocus(tabs[index]));
     button.addEventListener("keydown", (event) => {
@@ -434,20 +511,20 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
           : (visible.indexOf(index) + (event.key === prev ? -1 : 1) + visible.length)
             % visible.length
       ];
-      setWorkbench(tabs[next], false);
-      buttons[next].focus();
+      setWorkbench(tabs[next]);
     });
   });
   get("browserPreviewButton").addEventListener(
     "click",
     () => setWorkbench(!workbench.hidden && active === "browser" ? null : "browser"),
   );
-  hide.addEventListener("click", () => {
+  const closeWorkbench = () => {
     const returnToDraft = conversation.inert
       && !returnFocus?.closest("#approvalPanel, #reviewResults");
     setWorkbench(null, !returnToDraft);
     if (returnToDraft) get("prompt").focus();
-  });
+  };
+  hide.addEventListener("click", closeWorkbench);
   focus.addEventListener("click", () => toggleFocus(active));
   window.addEventListener("cobun:browser-escape", () => {
     if (active === "browser" && focused && !layout.narrow) toggleFocus(active);
@@ -463,12 +540,156 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
         : layout.percent + (event.key === "ArrowLeft" ? 2 : -2),
     );
   });
-  runtime.bindWorkspaceDivider(divider, workspace, "is-preview-resizing", x => {
-    const rect = workspace.getBoundingClientRect();
-    if (rect.width > 0) resizeTo(((rect.right - x) / rect.width) * 100);
+  const SNAP_DEAD_ZONE = 20;
+  const SNAP_ARM_PX = 82;
+  const SNAP_DISARM_PX = 62;
+  let previewDrag: {
+    right: number;
+    width: number;
+    edgeOffset: number;
+    min: number;
+    max: number;
+    narrow: boolean;
+    restorePreferred: number;
+    moved: boolean;
+    armed: "collapse" | "expand" | null;
+    jelly: Parameters<Parameters<typeof runtime.bindWorkspaceDivider>[3]>[2] | null;
+  } | null = null;
+  const clearPreviewPull = (committed = false) => {
+    divider.removeAttribute?.("data-snap");
+    previewDrag?.jelly?.hide(committed);
+  };
+  runtime.bindWorkspaceDivider(
+    divider,
+    workspace,
+    "is-preview-resizing",
+    (x, y, jelly) => {
+      if (!previewDrag) {
+        const rect = workspace.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const trackLeft = rect.right - (layout.percent / 100) * rect.width;
+        const wbLeft = typeof workbench.getBoundingClientRect === "function"
+          ? workbench.getBoundingClientRect().left
+          : trackLeft;
+        previewDrag = {
+          right: rect.right,
+          width: rect.width,
+          edgeOffset: wbLeft - trackLeft,
+          min: layout.min,
+          max: layout.max,
+          narrow: layout.narrow,
+          restorePreferred: preferred,
+          moved: false,
+          armed: null,
+          jelly,
+        };
+      }
+      previewDrag.moved = true;
+      const trackX = x - previewDrag.edgeOffset;
+      const minEdgeX = previewDrag.right - (previewDrag.min / 100) * previewDrag.width;
+      const maxEdgeX = previewDrag.right - (previewDrag.max / 100) * previewDrag.width;
+      const rightOvershoot = trackX - minEdgeX;
+      if (rightOvershoot > SNAP_DEAD_ZONE) {
+        preferred = previewDrag.min;
+        layout = { ...layout, percent: preferred };
+        workspace.style.setProperty("--preview-width", preferred + "%");
+        divider.setAttribute("aria-valuenow", String(Math.round(preferred)));
+        if (rightOvershoot >= SNAP_ARM_PX) previewDrag.armed = "collapse";
+        else if (rightOvershoot < SNAP_DISARM_PX || previewDrag.armed !== "collapse") {
+          previewDrag.armed = null;
+        }
+        const tension = Math.min(
+          1,
+          (rightOvershoot - SNAP_DEAD_ZONE) / (SNAP_ARM_PX - SNAP_DEAD_ZONE),
+        );
+        divider.setAttribute?.(
+          "data-snap",
+          previewDrag.armed === "collapse" ? "collapse-ready" : "collapse",
+        );
+        jelly.pull({
+          edgeX: minEdgeX + previewDrag.edgeOffset,
+          clientX: x,
+          clientY: y,
+          dir: 1,
+          progress: tension,
+          detached: previewDrag.armed === "collapse",
+          tone: "collapse",
+          icon: "right",
+        });
+        return;
+      }
+      const leftOvershoot = maxEdgeX - trackX;
+      if (!previewDrag.narrow && !focused && leftOvershoot > SNAP_DEAD_ZONE) {
+        preferred = previewDrag.max;
+        layout = { ...layout, percent: preferred };
+        workspace.style.setProperty("--preview-width", preferred + "%");
+        divider.setAttribute("aria-valuenow", String(Math.round(preferred)));
+        if (leftOvershoot >= SNAP_ARM_PX) previewDrag.armed = "expand";
+        else if (leftOvershoot < SNAP_DISARM_PX || previewDrag.armed !== "expand") {
+          previewDrag.armed = null;
+        }
+        const tension = Math.min(
+          1,
+          (leftOvershoot - SNAP_DEAD_ZONE) / (SNAP_ARM_PX - SNAP_DEAD_ZONE),
+        );
+        divider.setAttribute?.(
+          "data-snap",
+          previewDrag.armed === "expand" ? "expand-ready" : "expand",
+        );
+        jelly.pull({
+          edgeX: maxEdgeX + previewDrag.edgeOffset,
+          clientX: x,
+          clientY: y,
+          dir: -1,
+          progress: tension,
+          detached: previewDrag.armed === "expand",
+          tone: "expand",
+          icon: "expand",
+        });
+        return;
+      }
+      previewDrag.armed = null;
+      clearPreviewPull(false);
+      const rawPercent = ((previewDrag.right - trackX) / previewDrag.width) * 100;
+      const clamped = Math.max(previewDrag.min, Math.min(previewDrag.max, rawPercent));
+      preferred = Number(clamped.toFixed(2));
+      layout = { ...layout, percent: preferred };
+      workspace.style.setProperty("--preview-width", preferred + "%");
+      divider.setAttribute("aria-valuenow", String(Math.round(preferred)));
+    },
+    () => {
+      const dragState = previewDrag;
+      const visualLeft =
+        dragState?.armed === "expand" && typeof workbench.getBoundingClientRect === "function"
+          ? workbench.getBoundingClientRect().left
+          : undefined;
+      const committed = Boolean(dragState?.moved && dragState.armed);
+      clearPreviewPull(committed);
+      previewDrag = null;
+      if (!dragState?.moved) return;
+      if (dragState.armed === "collapse") {
+        preferred = dragState.restorePreferred;
+        closeWorkbench();
+        return;
+      }
+      if (dragState.armed === "expand") {
+        preferred = dragState.restorePreferred;
+        toggleFocus(active, visualLeft);
+        return;
+      }
+      resizeTo(preferred);
+    },
+  );
+  divider.addEventListener("dblclick", () => {
+    if (!workbench.hidden) closeWorkbench();
   });
-  divider.addEventListener("dblclick", () => resizeTo(54));
-  const observer = new ResizeObserver(resize);
+  const observer = new ResizeObserver(() => {
+    if (
+      shell.classList.contains("is-sidebar-resizing")
+      || workspace.classList.contains("is-preview-resizing")
+    ) return;
+    resize();
+  });
   observer.observe(workspace);
   window.addEventListener("resize", resize, { passive: true });
   window.addEventListener("beforeunload", () => observer.disconnect());

@@ -164,6 +164,11 @@ export const LoopStartEventSchema = z.object({
 });
 
 // --- Streaming Delta Events ---
+export const ModelOutputStartedEventSchema = z.object({
+  type: z.literal("model_output_started"),
+  payload: z.object({}),
+});
+
 export const ModelDeltaEventSchema = z.object({
   type: z.literal("model_delta"),
   payload: z.object({
@@ -433,6 +438,7 @@ export const CoBunEventSchema = z.discriminatedUnion("type", [
   AgentInputMovedEventSchema,
   AgentInputQueueClearedEventSchema,
   LoopStartEventSchema,
+  ModelOutputStartedEventSchema,
   ModelDeltaEventSchema,
   ThinkingDeltaEventSchema,
   CostUpdateEventSchema,

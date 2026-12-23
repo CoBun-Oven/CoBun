@@ -240,7 +240,11 @@ export function createProviderAuthController(deps: {
     });
   };
   bindDialog(dialog, hearthClose, closeHearth);
-  bindDialog(oauthPicker, document.getElementById("oauthPickerClose"), () => oauthPicker?.close());
+  bindDialog(oauthPicker, document.getElementById("oauthPickerClose"), () => {
+    if (!oauthPicker?.open) return;
+    oauthPicker.close();
+    if (!connect?.hidden) connect?.focus({ preventScroll: true });
+  });
   bindDialog(picker, document.getElementById("providerPickerClose"), closeForm);
   bindDialog(editor, cancelBtn, closeForm);
 

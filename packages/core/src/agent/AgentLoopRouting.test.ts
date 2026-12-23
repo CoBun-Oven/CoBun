@@ -9,7 +9,7 @@ import {
 } from "../../../../scripts/testing/support.mjs";
 import { buildCompactionSummary } from "./ContextWindowManager.js";
 import { eventBus } from "../events/EventBus.js";
-import { DEFAULT_CONFIG, type CoBunConfig } from "@cobun-oven/config";
+import { DEFAULT_CONFIG, HEARTH_BASE_URL, type CoBunConfig } from "@cobun-oven/config";
 import { ModelProvider } from "@cobun-oven/model-providers";
 import { createDefaultToolRegistry } from "@cobun-oven/tools";
 import { Prompt } from "@cobun-oven/tui";
@@ -92,6 +92,46 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     }
   });
 
+  it("uses the current gateway and supported effort on simple and complex automatic Task turns", async () => {
+    const config = structuredClone(dummyConfig);
+    config.provider.default = "hearth";
+    config.providers.hearth = { type: "openai-compatible", models: ["studio", "lite"] };
+    config.models.fast = "lite";
+    config.models.default = "studio";
+    const seen: string[] = [];
+    const provider: ModelProvider = {
+      id: "hearth",
+      type: "openai-compatible",
+      capabilities: {
+        ...capableProviderDefaults(),
+        thinking: true,
+        reasoningEfforts: ["high"],
+        vision: true,
+      },
+      getModelCapabilities(model) {
+        return model === "studio"
+          ? this.capabilities
+          : { ...this.capabilities, vision: false, reasoningEfforts: ["low"] };
+      },
+      async *chat(input) {
+        seen.push(input.model + "/" + input.thinking?.effort);
+        yield { type: "text_delta", text: "Done" };
+        yield { type: "done" };
+      },
+    };
+    const loop = agentLoops.initialize(testDir, config, provider, "hi", dummyInteraction, {
+      disableStatusBar: true,
+    });
+    loop.setTaskEffort("high");
+    await loop.run();
+    loop.prepareUserTurn("refactor the architecture");
+    await loop.run();
+    loop.setTaskEffort(undefined);
+    loop.prepareUserTurn("hi", [{ type: "image", mediaType: "image/png", data: "AQ==" }]);
+    await loop.run();
+    expect(seen).toEqual(["studio/high", "studio/high", "studio/undefined"]);
+  });
+
   it("binds generation to the routed Task override and refreshes it on the next run", async () => {
     const registry = createDefaultToolRegistry();
     const config = structuredClone(dummyConfig);
@@ -133,6 +173,55 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     await loop.run();
     expect(registry.get("generate_video")?.description ?? "").not.toContain(model);
     expect(config.models.default).toBe(dummyConfig.models.default);
+  });
+
+  it("discloses the routed Hearth chat model on a Task image request before submission", async () => {
+    const config = structuredClone(dummyConfig);
+    config.provider.default = "hearth";
+    const model = "creative-chat";
+    config.models.default = model;
+    config.providers.hearth = {
+      type: "openai-compatible",
+      baseUrl: HEARTH_BASE_URL,
+      apiKey: "fixture",
+      models: [model],
+      hearthMedia: { image: [model], video: [] },
+      modelCapabilities: { [model]: { kind: "chat" } },
+    };
+    const registry = createDefaultToolRegistry();
+    const provider: ModelProvider = {
+      id: "hearth",
+      type: "openai-compatible",
+      capabilities: capableProviderDefaults(),
+      async *chat() {
+        yield { type: "text_delta", text: "Done" };
+        yield { type: "done" };
+      },
+    };
+    const approvals: string[] = [];
+    const loop = agentLoops.initialize(
+      testDir,
+      config,
+      provider,
+      "画一张猫咪图",
+      {
+        ...dummyInteraction,
+        async askToolApproval(request) {
+          approvals.push(request.reason);
+          return false;
+        },
+      },
+      { disableStatusBar: true, toolRegistry: registry, modelOverride: model },
+    );
+    await loop.run();
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toContain("Hearth · " + model);
+    loop.prepareUserTurn("请描述这张图", [{ type: "image", mediaType: "image/png", data: "AQ==" }]);
+    await loop.run();
+    expect(registry.get("generate_image")?.approvalLabel).toContain("× 1");
+    loop.prepareUserTurn("Hello");
+    await loop.run();
+    expect(registry.get("generate_image")?.approvalLabel).toBe("Hearth · " + model);
   });
 
   it("routes an explicit image request to the admitted Task tool before model narration", async () => {

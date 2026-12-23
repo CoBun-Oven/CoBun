@@ -1,5 +1,7 @@
-import { mediaModelOptions } from "@cobun-oven/tools";
-import { generatedMedia } from "../GeneratedMedia.js";
+import { collectWebUiApproval } from "./WebUiApprovalContent.js";
+import { environmentMediaKinds, mediaModelOptions } from "@cobun-oven/tools";
+import { summarizeWebUiReview } from "./WebUiReview.js";
+export { summarizeWebUiReview } from "./WebUiReview.js";
 import { workbenchLayout } from "./WorkbenchFiles.js";
 import { createHash } from "node:crypto";
 import { sidebarPinKey, sidebarPinOwner } from "../../workspace-protocol/SidebarOrder.js";
@@ -57,13 +59,17 @@ import {
 import type {
   ActiveWebTurn,
   WebUiBackgroundTaskSnapshot,
-  WebUiApprovalSnapshot,
   WebUiMissionControlSnapshot,
   WebUiOptions,
   WebUiQueuedInputSnapshot,
   WebUiTaskStatus,
 } from "./WebUiContracts.js";
-import { safeWebLabel as safeLabel, safeWebText, sanitizeBaseUrl } from "./WebUiSecurity.js";
+import {
+  normalizeSafeWebUiPath,
+  safeWebLabel as safeLabel,
+  safeWebText,
+  sanitizeBaseUrl,
+} from "./WebUiSecurity.js";
 import { summarizeWebUiAgentRuns } from "./WebUiAgentData.js";
 import { loadCustomCommands } from "../../commands/customCommands.js";
 import { BUILTIN_SLASH_COMMANDS } from "../../workspace-input/SlashCommandCatalog.js";
@@ -137,24 +143,6 @@ export function summarizeWebUiContextFiles(
     total: files.length,
     truncated: files.length > safeLimit,
   };
-}
-
-function normalizeSafeWebUiPath(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const path = value
-    .trim()
-    .replace(/\\/g, "/")
-    .replace(/^\.\/+/, "");
-  if (
-    !path
-    || /[\u0000-\u001f\u007f]/.test(path)
-    || path.startsWith("/")
-    || /^[a-zA-Z]:\//.test(path)
-    || path.split("/").some((segment) => segment === "..")
-  ) {
-    return undefined;
-  }
-  return path;
 }
 
 function completionFileScore(file: string, query: string): number {
@@ -255,6 +243,7 @@ export function collectWebUiStatus(
   const recoveryReport = safeCall(() => loop?.getRecoveryReport?.());
   const review = summarizeWebUiReview(
     safeCall(() => loop?.getSessionReview?.()),
+    delivery?.confirmed,
   );
   const approval = collectWebUiApproval(
     safeCall(() => options.getPendingApproval?.()),
@@ -314,7 +303,7 @@ export function collectWebUiStatus(
       .filter((entry) => entry && typeof entry.path === "string")
       .map((entry) => [String(entry.id || "").slice(0, 64), entry.path]),
   );
-  const projectExpansion = readUiLayoutState().projectExpansion ?? [];
+  const { projectExpansion = [], chatTextSize } = readUiLayoutState();
   const sidebarScope = options.workspaceMode === "chat"
     ? "chat"
     : cwd === defaultTaskPath
@@ -472,6 +461,7 @@ export function collectWebUiStatus(
     canSwitchWorkspaceMode: Boolean(options.switchWorkspaceMode),
     ...project,
     projectExpansion,
+    chatTextSize,
     sidebarScope,
     workbenchLayout: workbenchLayout(options),
     sidebarOrder,
@@ -544,10 +534,8 @@ export function collectWebUiStatus(
       : options.workspaceMode === "chat"
       ? (modelOverride || activeModel)
       : (modelOverride || "__auto__"),
-    ...(options.workspaceMode === "chat" ? {} : {
-      reasoningEfforts: providerCaps.efforts ?? [],
-      reasoningEffort: safeCall(() => loop?.getTaskEffort?.()) ?? "auto",
-    }),
+    reasoningEfforts: providerCaps.efforts ?? [],
+    reasoningEffort: safeCall(() => loop?.getTaskEffort?.()) ?? "auto",
     modelRouting: options.workspaceMode === "chat" || modelOverride ? "locked" : "auto",
     canRefreshCatalog: Boolean(options.refreshCatalog),
     modelOptions: buildModelOptions(options, activeModel),
@@ -791,179 +779,6 @@ export function summarizeWebUiInputQueue(
     .filter((item) => item.id && item.text);
 }
 
-/** Bound and redact persisted diffs before they cross the browser boundary. */
-export function summarizeWebUiReview(value: unknown) {
-  const record = isRecord(value) ? value : {};
-  const rawChanges = Array.isArray(record.fileChanges)
-    ? record.fileChanges
-    : [];
-  const rawToolCalls = Array.isArray(record.toolCalls) ? record.toolCalls : [];
-  const rawCheckpoints = Array.isArray(record.checkpoints)
-    ? record.checkpoints
-    : [];
-  const rawVerification = Array.isArray(record.verification)
-    ? record.verification
-    : [];
-
-  const fileChanges = rawChanges
-    .filter(isRecord)
-    .slice(-80)
-    .reverse()
-    .map((change) => ({
-      id: safeLabel(typeof change.id === "string" ? change.id : "", 200),
-      path: normalizeSafeWebUiPath(change.path) || "unknown",
-      diff: redactSecrets(stripAnsi(String(change.diff || ""))).slice(
-        0,
-        100_000,
-      ),
-      createdAt: safeLabel(
-        typeof change.createdAt === "string" ? change.createdAt : "",
-        100,
-      ),
-    }))
-    .filter((change) => change.id && change.path !== "unknown");
-
-  const checkpoints = rawCheckpoints
-    .filter(isRecord)
-    .slice(-40)
-    .reverse()
-    .map((checkpoint) => ({
-      id: safeLabel(
-        typeof checkpoint.id === "string" ? checkpoint.id : "",
-        200,
-      ),
-      timestamp: safeLabel(
-        typeof checkpoint.timestamp === "string" ? checkpoint.timestamp : "",
-        100,
-      ),
-      toolCallId: safeLabel(
-        typeof checkpoint.toolCallId === "string" ? checkpoint.toolCallId : "",
-        200,
-      ),
-      files: (Array.isArray(checkpoint.files) ? checkpoint.files : [])
-        .map((path) => normalizeSafeWebUiPath(path))
-        .filter((path): path is string => Boolean(path))
-        .slice(0, 50),
-    }))
-    .filter((checkpoint) => checkpoint.id);
-
-  const verification = rawVerification
-    .filter(isRecord)
-    .slice(-20)
-    .reverse()
-    .map((entry) => ({
-      timestamp: safeLabel(
-        typeof entry.timestamp === "string" ? entry.timestamp : "",
-        100,
-      ),
-      success: typeof entry.success === "boolean" ? entry.success : undefined,
-      detail: typeof entry.detail === "string"
-        ? redactSecrets(stripAnsi(entry.detail)).slice(0, 2_000)
-        : undefined,
-    }));
-
-  const toolCalls = rawToolCalls
-    .filter(isRecord)
-    .slice(-100)
-    .reverse()
-    .map((tool) => {
-      const startedAt = safeLabel(
-        typeof tool.startedAt === "string" ? tool.startedAt : "",
-        100,
-      );
-      const endedAt = safeLabel(
-        typeof tool.endedAt === "string" ? tool.endedAt : "",
-        100,
-      );
-      const media = generatedMedia(tool);
-      const startMs = Date.parse(startedAt);
-      const endMs = Date.parse(endedAt);
-      return {
-        ...media,
-        id: safeLabel(typeof tool.id === "string" ? tool.id : "", 200),
-        name: safeLabel(
-          typeof tool.toolName === "string" ? tool.toolName : "tool",
-          200,
-        ),
-        risk: safeLabel(typeof tool.risk === "string" ? tool.risk : "", 40),
-        decision: safeLabel(
-          typeof tool.permissionDecision === "string"
-            ? tool.permissionDecision
-            : "",
-          80,
-        ),
-        status: ["pending", "success", "failed", "denied"].includes(
-            String(tool.status),
-          )
-          ? String(tool.status)
-          : "failed",
-        startedAt,
-        endedAt,
-        durationMs: Number.isFinite(startMs) && Number.isFinite(endMs)
-          ? Math.max(0, endMs - startMs)
-          : undefined,
-      };
-    })
-    .filter((tool) => tool.id);
-
-  return { fileChanges, toolCalls, checkpoints, verification };
-}
-
-/** Normalize a pending confirmation before exposing it to the browser. */
-export function collectWebUiApproval(
-  value: unknown,
-): WebUiApprovalSnapshot | undefined {
-  if (!isRecord(value)) return undefined;
-  if (
-    typeof value.id !== "string"
-    || !["tool", "change", "action"].includes(String(value.kind))
-  ) {
-    return undefined;
-  }
-  const title = safeApprovalText(value.title, 200, false);
-  const reason = safeApprovalText(value.reason, 1_500, false);
-  if (!title || !reason) return undefined;
-  return {
-    id: safeApprovalText(value.id, 200, false),
-    kind: value.kind as WebUiApprovalSnapshot["kind"],
-    title,
-    reason,
-    preview: value.preview
-      ? safeApprovalText(value.preview, 24_000, true)
-      : undefined,
-    toolCallId: value.toolCallId
-      ? safeApprovalText(value.toolCallId, 200, false)
-      : undefined,
-    agentId: typeof value.agentId === "string"
-        && /^agent_[a-z0-9-]+$/.test(value.agentId)
-      ? value.agentId.slice(0, 128)
-      : undefined,
-    agentRole: value.agentRole
-      ? safeApprovalText(value.agentRole, 80, false)
-      : undefined,
-    requestedAt: typeof value.requestedAt === "string"
-      ? safeApprovalText(value.requestedAt, 100, false)
-      : "",
-  };
-}
-
-function safeApprovalText(
-  value: unknown,
-  maxLength: number,
-  preserveLines: boolean,
-): string {
-  if (typeof value !== "string") return "";
-  const safe = redactSecrets(stripAnsi(value)).replace(
-    preserveLines
-      ? /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g
-      : /[\u0000-\u001f\u007f]/g,
-    " ",
-  );
-  return (preserveLines ? safe : safe.replace(/\s+/g, " "))
-    .trim()
-    .slice(0, maxLength);
-}
-
 function normalizeSessions(
   sessions: unknown,
   activeId: string,
@@ -1052,6 +867,7 @@ export function collectWebUiSettings(options: WebUiOptions) {
         model: redactSecrets(snapshot.videoModel.model),
       }
       : null,
+    environmentMediaKinds: environmentMediaKinds(),
     mediaModelOptions: {
       image: media.image.filter(available),
       video: media.video.filter(available),

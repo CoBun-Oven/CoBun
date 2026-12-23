@@ -1,10 +1,11 @@
+import type { REASONING_EFFORTS } from "@cobun-oven/shared";
 import { z } from "zod";
 
 export type CoBunRole = "system" | "user" | "assistant" | "tool";
 
 export type ModelApiFormat = "chat-completions" | "responses" | "anthropic";
 export type ProviderApiFormat = "auto" | ModelApiFormat;
-export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type ReasoningEffort = typeof REASONING_EFFORTS[number];
 export type ToolChoice = "none" | "auto" | "required" | { type: "tool"; name: string };
 
 /** Functional model family used to prevent incompatible API routing. */
@@ -66,6 +67,8 @@ export interface ModelCapabilities {
   /** Provider/model-specific per-image byte ceiling when known. */
   maxImageBytes?: number;
   promptCaching: boolean;
+  /** Explicit support for the Chat Completions prompt_cache_key field. */
+  promptCacheKey?: boolean;
   maxContextTokens?: number;
   maxInputTokens?: number;
   webSearch?: boolean;
@@ -169,6 +172,7 @@ export type ModelEvent =
     apiFormatFallback?: { from: ModelApiFormat; status: number };
     anthropicPrefixRecovery?: ClaudeThinkingPrefixRecovery;
   }
+  | { type: "output_started" }
   | { type: "text_delta"; text: string; blockIndex?: number }
   | { type: "thinking_delta"; text: string; signature?: string; blockIndex?: number }
   | { type: "tool_call"; toolCall: CoBunToolCall; blockIndex?: number }

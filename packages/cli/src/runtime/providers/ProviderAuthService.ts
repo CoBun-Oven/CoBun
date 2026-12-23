@@ -367,6 +367,7 @@ async function changeProvider(
       existing?.createdAt,
       deps.hearthFetch,
       config.language,
+      existing,
     );
     if (!login.ok) return login;
     const activate = action.activate !== false || config.provider.default === "hearth";

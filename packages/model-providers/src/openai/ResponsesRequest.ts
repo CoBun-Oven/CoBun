@@ -6,7 +6,27 @@ export function buildResponsesRequest(input: ModelChatInput, plan: boolean) {
   const instructions = [input.system];
   const history: Record<string, unknown>[] = [];
   for (const { role, content } of input.messages) {
+    // Preserve one ordered multimodal message and never join across tool boundaries.
+    const multimodal = role === "user" && content.some(part => part.type === "image");
+    let parts: Record<string, string>[] | undefined;
     for (const block of content) {
+      if (multimodal && (block.type === "text" || block.type === "image")) {
+        if (block.type === "text" && !block.text) continue;
+        if (!parts) {
+          parts = [];
+          history.push({ role, content: parts });
+        }
+        parts.push(
+          block.type === "text"
+            ? { type: "input_text", text: block.text }
+            : {
+              type: "input_image",
+              image_url: "data:" + block.mediaType + ";base64," + block.data,
+            },
+        );
+        continue;
+      }
+      parts = undefined;
       if (block.type === "text") {
         if (role === "system") instructions.push(block.text);
         else if (block.text)

@@ -255,10 +255,17 @@ describe("browser type migration budget", () => {
       mkdirSync(directory, { recursive: true });
       writeFileSync(
         join(directory, "PanelStyles.ts"),
-        "export const SCRIPT = String.raw`function unchecked(value) { return value.missing; }`;\n",
+        [
+          "export const SCRIPT = String.raw`function unchecked(value) { return value.missing; }`;",
+          "const formatted = String\n  .raw`code`;",
+          "const computed = (String['raw'])`code`;",
+          "const commented = String /* editor */ .raw`code`;",
+          "const ignored = other.raw`code`;",
+          "const WEB_UI_PANEL_STYLES = String\n  .raw`.class { display:flex; }`;",
+        ].join("\n"),
       );
       expect(findBrowserScriptBudgetFailures(root)).toEqual([
-        expect.stringContaining("strictly typed browser controller"),
+        expect.stringContaining("PanelStyles.ts: 4 unchecked browser-script lines"),
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });

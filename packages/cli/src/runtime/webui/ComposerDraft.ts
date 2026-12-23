@@ -7,6 +7,7 @@ import {
   replacePrivateFileAtomically,
   resolveSafePath,
 } from "@cobun-oven/shared";
+import type { WebUiDraftSnapshot } from "../../workspace-protocol/Snapshots.js";
 import { projectPathKey } from "../../workspace-protocol/ProjectHandoff.js";
 import type { WebUiImageAttachment } from "./WebUiContracts.js";
 
@@ -88,7 +89,7 @@ export class ComposerDraft {
     return createHash("sha256").update(JSON.stringify(this.content)).digest("hex");
   }
 
-  public snapshot() {
+  public snapshot(): WebUiDraftSnapshot {
     return {
       ...this.content,
       revision: this.revision,

@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { posix } from "path";
 import type { ProcessInvocation, ProcessSandboxNetwork } from "./ProcessSandbox.js";
 
@@ -227,13 +229,38 @@ function macOsRuntimeReadOnlyRoots(
   command: string,
   environment: NodeJS.ProcessEnv,
 ): string[] {
-  const roots: string[] = [];
-  if (posix.isAbsolute(command)) roots.push(posix.dirname(command));
-  for (const candidate of (environment.PATH ?? "").split(":")) {
-    if (!candidate || !posix.isAbsolute(candidate)) continue;
-    if (!roots.includes(candidate)) roots.push(candidate);
+  const roots = new Set<string>();
+  const homes = new Set<string>();
+  for (const home of [homedir(), environment.HOME]) {
+    if (!home || !posix.isAbsolute(home)) continue;
+    homes.add(posix.resolve(home));
+    try {
+      homes.add(realpathSync.native(home));
+    } catch { /* Not mounted. */ }
   }
-  return roots;
+  const forbidden = [...homes].map(home => home.toLowerCase());
+  const narrow = (path: string) =>
+    (path === "/bin" || path === "/sbin" || path.split("/").length > 2)
+    && !/^\/(Users|home)\/[^/]+$/i.test(path)
+    && !forbidden.some(home =>
+      home === path.toLowerCase() || home.startsWith(path.toLowerCase() + "/")
+    );
+  for (const candidate of [posix.dirname(command), ...(environment.PATH ?? "").split(":")]) {
+    if (!posix.isAbsolute(candidate) || /[\u0000-\u001f\u007f]/.test(candidate)) continue;
+    const path = posix.resolve(candidate);
+    if (!narrow(path)) continue;
+    try {
+      const target = realpathSync.native(path);
+      // Follow version-manager bin links, never turn a link to a broad root into a grant.
+      if (!narrow(target) || /[\u0000-\u001f\u007f]/.test(target)) continue;
+      roots.add(target);
+    } catch (error) {
+      // A not-yet-installed toolchain can still have a conventional bin entry.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" && posix.basename(path) === "bin")
+        roots.add(path);
+    }
+  }
+  return [...roots];
 }
 
 function profileString(value: string): string {

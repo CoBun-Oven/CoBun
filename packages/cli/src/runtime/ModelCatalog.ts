@@ -1,5 +1,9 @@
-import { mediaModelKind } from "@cobun-oven/tools";
-import { configuredModelIds } from "@cobun-oven/config";
+import { configuredModelIds, isChatModelCandidate } from "@cobun-oven/config";
+export {
+  inferProviderCatalogKind,
+  isChatModelCandidate,
+  isChatModelKind,
+} from "@cobun-oven/config";
 import {
   DEEPSEEK_FLASH,
   DEEPSEEK_V4_PRO,
@@ -77,83 +81,6 @@ function normalizeOfficialDeepSeekModels(models: string[]): string[] {
     if (profile) available.add(profile.canonicalModel);
   }
   return DEEPSEEK_MODELS.filter((model) => available.has(model));
-}
-
-const NON_CHAT_MODEL_KINDS = new Set([
-  "embedding",
-  "image",
-  "video",
-  "audio",
-  "search",
-  "rerank",
-]);
-
-type NonChatModelKind = "embedding" | "image" | "video" | "audio" | "search" | "rerank";
-
-/**
- * Apply narrow provider-catalog fallbacks when an OpenAI-compatible endpoint
- * returns only opaque IDs. These rules are intentionally provider-specific:
- * generic gateways keep unknown models available until metadata says otherwise.
- */
-export function inferProviderCatalogKind(
-  providerId: string | undefined,
-  model: string,
-): NonChatModelKind | undefined {
-  if (providerId?.trim().toLowerCase() !== "tokendance") return undefined;
-
-  const id = model.trim().toLowerCase();
-  if (/(?:^|[-_.\/])(?:embedding|embed)(?:$|[-_.\/])/.test(id)) {
-    return "embedding";
-  }
-  if (/(?:^|[-_.\/])rerank(?:$|[-_.\/])/.test(id)) return "rerank";
-  if (
-    /^(?:happyhorse|seedance|kling)(?:$|[-_.\/])/.test(id)
-    || /(?:^|[-_.\/])(?:text-to-video|image-to-video)(?:$|[-_.\/])/.test(id)
-  ) {
-    return "video";
-  }
-  if (
-    /(?:^|[-_.\/])(?:tts|speech|voiceclone|voice-design|voicedesign)(?:$|[-_.\/])/.test(
-      id,
-    )
-  ) {
-    return "audio";
-  }
-  if (
-    /^(?:seedream)(?:$|[-_.\/])/.test(id)
-    || /(?:^|[-_.\/])(?:text-to-image|image-generation)(?:$|[-_.\/])/.test(id)
-  ) {
-    return "image";
-  }
-  if (
-    /^(?:bocha-web-search|web-search|web-reader|unifuncs-web-search|unifuncs-web-reader)(?:$|[-_.\/])/
-      .test(
-        id,
-      )
-  ) {
-    return "search";
-  }
-  return undefined;
-}
-
-/** Keep unknown models available, but never route a known non-chat endpoint. */
-export function isChatModelCandidate(
-  config: ConfigLike | undefined,
-  providerId: string | undefined,
-  model: string,
-): boolean {
-  const kind = providerId
-    ? config?.providers?.[providerId]?.modelCapabilities?.[model]?.kind
-    : undefined;
-  const resolvedKind = kind && kind !== "unknown"
-    ? kind
-    : inferProviderCatalogKind(providerId, model) ?? mediaModelKind(model);
-  return isChatModelKind(resolvedKind);
-}
-
-/** Missing or unrecognized capability metadata does not rule out chat. */
-export function isChatModelKind(kind?: string): boolean {
-  return !kind || !NON_CHAT_MODEL_KINDS.has(kind);
 }
 
 export function getProviderModelCandidates(

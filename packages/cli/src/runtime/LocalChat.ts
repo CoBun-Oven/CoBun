@@ -2,6 +2,7 @@ import { chatMediaTools, directChatMedia } from "./GeneratedMedia.js";
 import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import { ConversationSelection } from "./desktop/ConversationSelection.js";
 import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
+import { applyModelEffort, taskEfforts } from "./CatalogEfforts.js";
 import { refreshCatalog } from "./RefreshCatalog.js";
 import { hostShutdown, withRuntimeScope } from "./RuntimeScope.js";
 import { getExplicitModelOverride, restoreModelSelection } from "./RuntimeSelection.js";
@@ -11,6 +12,8 @@ import { runChatTurn } from "@cobun-oven/chat";
 import { type CoBunConfig, ConfigLoader, validateManagedRuntimeChange } from "@cobun-oven/config";
 import { eventBus, isVolatileContextMessage, resolveContextWindowStatus } from "@cobun-oven/core";
 import {
+  type ReasoningEffort,
+  resolveModelThinkingPolicy,
   type CoBunContentBlock,
   type CoBunMessage,
   ProviderError,
@@ -108,6 +111,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
   if (handoff.sessionId && (!active || active.archivedAt)) throw Error("Conversation unavailable.");
   let session = active && !active.archivedAt ? active : createConversation();
   let tokenCache: { key: string; tokens: number } | undefined;
+  let effort: ReasoningEffort | undefined;
   const sessionModels = () => ({
     imageModel: session.imageModel,
     videoModel: session.videoModel,
@@ -162,11 +166,13 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         : {}),
     });
     if (candidate !== session) draft = false;
+    if (session.id !== candidate.id) effort = undefined;
     session = candidate;
     return true;
   }
   function selectDraft(provider?: string, model?: string) {
     if (draft) return session.id;
+    effort = undefined;
     session = provider && model ? store.prepareDraft(provider, model) : createConversation();
     draft = true;
     select(session.id);
@@ -279,6 +285,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       },
       readTranscript: indices => draft ? [] : store.getTranscript(session.id, indices),
       getSessionModels: sessionModels,
+      getTaskEffort: () => effort,
       setSessionMedia(id, key, choice) {
         if (session.id !== id || controller) return false;
         if (draft) session = { ...session, [key]: choice };
@@ -398,6 +405,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
             assistant.id,
             requests.toolRuntime,
             mediaApproval,
+            content,
           );
           const directTool = attachments.length ? undefined : directChatMedia(
             text,
@@ -411,6 +419,21 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
           await eventBus.runWithRunContext({ sessionId, runId: turnId }, () => runChatTurn({
             model,
             provider: requests.provider,
+            ...(effort && taskEfforts(provider, model).includes(effort)
+              ? {
+                thinking: resolveModelThinkingPolicy(model, {
+                  isComplexTask: false,
+                  isRepairTurn: false,
+                  requestedEffort: effort,
+                }),
+              }
+              : {}),
+            onOutputStart() {
+              eventBus.emitEvent("model_output_started", {});
+            },
+            onThinking(text) {
+              eventBus.emitEvent("thinking_delta", { text });
+            },
             history: [...transcript, message],
             budget: {
               inputTokens: limits.maxInputTokens
@@ -573,8 +596,21 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       return { ok: true };
     },
     async updateSettings(patch) {
-      if (patch.reasoning)
-        return { ok: false, message: "Reasoning effort is only available in Task." };
+      if (patch.reasoning) {
+        if (needsModel || controller)
+          return { ok: false, message: "Select a model while Chat is idle." };
+        const active = config.models.default;
+        return applyModelEffort(
+          patch,
+          config.provider.default,
+          session.autoModel ? "__auto__" : active,
+          active,
+          createProviderFromConfig(config),
+          value => {
+            effort = value;
+          },
+        );
+      }
       const automatic = patch.model === "__auto__";
       const forbidden = validateManagedRuntimeChange(
         config,
@@ -622,6 +658,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         const metadata = { provider, model, autoModel: automatic };
         if (draft) session = { ...session, ...metadata };
         else session = store.updateMetadata(session.id, metadata) ?? session;
+        effort = undefined;
         config.provider.default = provider;
         config.models.default = model;
         needsModel = false;
@@ -650,6 +687,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       }));
       if (!draft) store.updateMetadata(session.id, { provider: providerId, model });
       needsModel = false;
+      effort = undefined;
       config.provider.default = providerId;
       config.models.default = model;
       return { ok: true };

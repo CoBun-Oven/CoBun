@@ -26,9 +26,19 @@ type Approval = {
 
 /** Collect one decision. The caller validates edited arguments again before admitting the tool. */
 export async function requestAgentToolApproval(options: ApprovalOptions): Promise<Approval> {
-  const { call, tool, reason, preview, reusable, nonInteractive, agent, signal, interaction } =
-    options;
-  const detail = preview || call.arguments;
+  const {
+    call,
+    tool,
+    reason: policy,
+    preview,
+    reusable,
+    nonInteractive,
+    agent,
+    signal,
+    interaction,
+  } = options;
+  const reason = tool.approvalLabel ? tool.approvalLabel + " · " + policy : policy;
+  const detail = tool.approvalLabel ? call.arguments : preview || call.arguments;
   if (interaction.askToolApproval) {
     const approved = await waitForAgentAnswer(signal, () =>
       interaction.askToolApproval!({

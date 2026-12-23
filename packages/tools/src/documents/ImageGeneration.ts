@@ -1,11 +1,24 @@
-import type { CoBunConfig, ProviderProfilesSnapshot } from "@cobun-oven/config";
+import { imagePath, jobToken } from "./MediaReceipts.js";
+import { createHash } from "node:crypto";
+import {
+  imageReference,
+  matchesFormat,
+  type ImageReference,
+  type ImageTurn,
+} from "./ImageReference.js";
+import { hearthImageEdit } from "./HearthImage.js";
+import {
+  HEARTH_BASE_URL,
+  localizeCoBun,
+  type CoBunConfig,
+  type ProviderProfilesSnapshot,
+} from "@cobun-oven/config";
 import { z } from "zod";
 import type { CoBunTool, ToolContext, ToolResult } from "../types.js";
 import { mediaTransport, request, type Transport } from "./MediaTransport.js";
 import {
   geminiOutput,
   generateMedia,
-  jobToken,
   mediaService,
   type MediaService,
   type Generation,
@@ -13,7 +26,7 @@ import {
 
 const maxBytes = 16 * 1024 ** 2;
 const inputSchema = z.strictObject({
-  path: z.string().regex(/^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.(?:png|jpg|webp)$/u),
+  path: imagePath,
   prompt: z.string().trim().min(1).max(5000),
 });
 const runwayInput = inputSchema.extend({
@@ -131,23 +144,12 @@ async function downloadImage(response: Response, signal: AbortSignal) {
   return Buffer.concat(chunks, size);
 }
 
-function matchesFormat(bytes: Buffer, format: string) {
-  if (bytes.length < 24) return false;
-  if (format === "png")
-    return bytes.toString("hex", 0, 16) === "89504e470d0a1a0a0000000d49484452"
-      && bytes.subarray(-12).toString("hex") === "0000000049454e44ae426082";
-  if (format === "jpeg")
-    return bytes.toString("hex", 0, 3) === "ffd8ff"
-      && bytes.readUInt16BE(bytes.length - 2) === 0xffd9;
-  return bytes.toString("latin1", 0, 4) === "RIFF" && bytes.readUInt32LE(4) === bytes.length - 8
-    && /^WEBPVP8[ XL]$/.test(bytes.toString("latin1", 8, 16));
-}
-
 /** Generate one image through the explicitly configured media endpoint. */
 export class ImageGenerationTool implements CoBunTool<ImageInput> {
   name = "generate_image";
   risk = "network" as const;
   readonly description: string;
+  readonly approvalLabel: string;
   readonly inputSchema: typeof inputSchema | typeof runwayInput;
   execution = {
     version: 2,
@@ -161,13 +163,31 @@ export class ImageGenerationTool implements CoBunTool<ImageInput> {
     private readonly config: MediaService,
     private readonly key: () => string | undefined,
     private readonly send: Transport = request,
+    private readonly reference?: ImageReference,
+    language: CoBunConfig["language"] = "en",
   ) {
     const { provider } = config;
+    const label = config.base === HEARTH_BASE_URL
+      ? "Hearth · " + (config.model ?? "hearth-image")
+      : config.model ?? provider;
+    const source = reference?.kind === "attachment"
+      ? localizeCoBun(language, "Attachments", "附件", "附件") + " × " + reference.images.length
+      : reference?.kind === "saved"
+      ? localizeCoBun(language, "Reference", "参考图", "參考圖") + " " + reference.path
+      : "";
+    this.approvalLabel = source ? label + " · " + source : label;
     this.inputSchema = provider === "runway" ? runwayInput : inputSchema;
     this.description = "Generate one image with " + (config.model ?? provider)
       + " only on explicit request. Paid service. Send a prompt and a new root-level path ("
       + (provider === "xai" ? "lake.jpg" : "lake.png") + "). "
-      + (provider === "runway" ? "Then use only the same path and job until saved. " : "")
+      + (provider === "runway"
+        ? "For pending results, pass only the same path and include job only when returned. "
+        : "")
+      + (reference?.kind === "unavailable"
+        ? "Original unavailable. Ask the user to reattach it instead of generating. "
+        : reference
+        ? "The host includes the original image as a reference for this edit. Describe the requested changes. "
+        : "")
       + "Never resubmit automatically. Mention the saved filename in inline code.";
   }
 
@@ -183,7 +203,25 @@ export class ImageGenerationTool implements CoBunTool<ImageInput> {
       return { ok: false, error: "Use .png for Wan images." };
     if (format === "webp" && provider !== "openai" && provider !== "openai-compatible")
       return { ok: false, error: "Use .png or .jpg for this service." };
-    return generateMedia({
+    if (this.config.base === HEARTH_BASE_URL && format !== "png")
+      return { ok: false, error: "Use .png for Hearth images." };
+    let spec = imageRequest(this.config, prompt, format);
+    if (this.reference) {
+      try {
+        if (this.config.base !== HEARTH_BASE_URL || !this.config.model || !prompt)
+          throw Error("Invalid service");
+        spec = await hearthImageEdit(this.reference, this.config.model, prompt, ctx);
+      } catch {
+        ctx.abortSignal?.throwIfAborted();
+        return {
+          ok: false,
+          error:
+            "Reference unavailable, changed or too large. Reattach a smaller original. No request sent.",
+        };
+      }
+    }
+    let imageSha256: string | undefined;
+    const result = await generateMedia({
       kind: "image",
       service: this.config,
       key: this.key,
@@ -191,24 +229,37 @@ export class ImageGenerationTool implements CoBunTool<ImageInput> {
       path,
       prompt,
       job,
-      ...imageRequest(this.config, prompt, format),
+      ...spec,
       async write(file, response, signal) {
         const bytes = await downloadImage(response, signal);
         if (!matchesFormat(bytes, format)) throw Error("Invalid image");
         await file.writeFile(bytes, { signal });
+        imageSha256 = createHash("sha256").update(bytes).digest("hex");
         return bytes.length;
       },
     }, ctx);
+    return result.ok && imageSha256
+      ? { ...result, metadata: { ...result.metadata, imageSha256 } }
+      : result;
   }
 }
 
 /** Enable generation only with explicit media configuration. */
-export function configuredImageTool(config?: CoBunConfig, snapshot?: ProviderProfilesSnapshot) {
+export function configuredImageTool(
+  config?: CoBunConfig,
+  snapshot?: ProviderProfilesSnapshot,
+  turn?: ImageTurn,
+) {
   const service = mediaService("image", config, snapshot);
   if (service)
     return new ImageGenerationTool(
       service.config,
       service.key,
       mediaTransport(service.config.base),
+      service.config.base === HEARTH_BASE_URL && service.config.provider === "openai-compatible"
+        && service.config.model
+        ? imageReference(turn)
+        : undefined,
+      config?.language,
     );
 }

@@ -10,6 +10,8 @@ try {
     ["DeskRailTests", "DeskRail", "DeskRailLayout"],
     ["DesktopTitlebarDragTests", "DesktopTitlebarDragView"],
     ["SidebarDragOverlayTests", "SidebarDragOverlay"],
+    ["SidebarMaterialTests", "SidebarMaterial"],
+    ["ProjectFolderDropTests", "WorkspaceWebView"],
   ]) {
     const binary = join(scratch, test);
     execFileSync("xcrun", [

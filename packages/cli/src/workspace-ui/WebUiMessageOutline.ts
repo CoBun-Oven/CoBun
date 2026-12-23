@@ -1,6 +1,7 @@
-/** Minimal left-gutter vertical segment rail for jump-to-prompt navigation. */
+import type { bindHoverCards } from "./WebUiHoverCards.js";
 
-export function bindMessageOutline(): void {
+/** Preview and jump to prompts from the left margin of the conversation. */
+export function bindMessageOutline(createHover: ReturnType<typeof bindHoverCards>): void {
   const messagesEl = document.getElementById("messages");
   const scrollEl = document.getElementById("messageScroll");
   const conversationEl = scrollEl?.parentElement;
@@ -21,49 +22,63 @@ export function bindMessageOutline(): void {
 
   const rail = document.createElement("div");
   rail.className = "message-outline-rail";
-  rail.setAttribute("role", "list");
 
+  // Keep the preview outside the scrolling, masked ticks.
   const preview = document.createElement("div");
   preview.className = "message-outline-preview";
   preview.setAttribute("role", "tooltip");
+  preview.dir = "auto";
   preview.hidden = true;
-  const previewIndex = document.createElement("span");
-  previewIndex.className = "message-outline-preview-index";
-  const previewText = document.createElement("span");
-  previewText.className = "message-outline-preview-text";
-  preview.append(previewIndex, previewText);
-
+  const hover = createHover(() => hidePreview());
+  function hidePreview() {
+    hover.clear();
+    preview.hidden = true;
+    preview.textContent = "";
+  }
+  function showPreview(tick: HTMLElement, entry: { el: HTMLElement; prompt: string }) {
+    hover.enter();
+    const question = document.createElement("div");
+    question.textContent = entry.prompt;
+    preview.replaceChildren(question);
+    // Read only rendered answers in this turn, excluding thought and tool disclosures.
+    for (
+      let el = entry.el.nextElementSibling;
+      el && !el.matches(".message.user");
+      el = el.nextElementSibling
+    ) {
+      if (!el.matches(".message.assistant")) continue;
+      const answer = Array.from(
+        el.querySelectorAll<HTMLElement>(
+          ".message-content > .rich-text:not([hidden]), .message-continuation > .rich-text:not([hidden])",
+        ),
+        body => body.innerText,
+      ).join(" ").trim();
+      if (!answer) continue;
+      const excerpt = document.createElement("small");
+      excerpt.textContent = compactText(answer, 110);
+      preview.append(excerpt);
+      break;
+    }
+    preview.hidden = false;
+    const rect = tick.getBoundingClientRect();
+    const top = rect.top + (rect.height - preview.offsetHeight) / 2;
+    const y = Math.max(8, Math.min(top, window.innerHeight - preview.offsetHeight - 8));
+    preview.style.top = Math.round(y - nav.getBoundingClientRect().top) + "px";
+  }
+  rail.addEventListener("scroll", hidePreview, { passive: true });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !preview.hidden) hidePreview();
+  });
   nav.append(rail, preview);
   conversationEl.append(nav);
+
+  const MIN_OUTLINE_TURNS = 4;
+  const MIN_SCROLL_OVERFLOW_PX = 48;
 
   let entries: Array<{ el: HTMLElement; prompt: string }> = [];
   let activeIndex = -1;
   let scrollRaf = 0;
-  let flashTimer: number | undefined;
-  let flashedEl: HTMLElement | null = null;
-
-  const hidePreview = () => {
-    preview.hidden = true;
-    preview.classList.remove("is-visible");
-  };
-
-  const showPreview = (index: number, tick: HTMLElement) => {
-    const entry = entries[index];
-    if (!entry) {
-      hidePreview();
-      return;
-    }
-    previewIndex.textContent = String(index + 1).padStart(2, "0");
-    previewText.textContent = entry.prompt;
-    preview.hidden = false;
-    const navRect = nav.getBoundingClientRect();
-    const tickRect = tick.getBoundingClientRect();
-    const centerY = tickRect.top + tickRect.height / 2 - navRect.top;
-    const maxTop = Math.max(4, navRect.height - preview.offsetHeight - 4);
-    const clampedTop = Math.max(4, Math.min(centerY - preview.offsetHeight / 2, maxTop));
-    preview.style.top = `${Math.round(clampedTop)}px`;
-    preview.classList.add("is-visible");
-  };
+  let visibilityRaf = 0;
 
   const compactText = (raw: string, maxLen: number): string => {
     const clean = raw.replace(/\s+/g, " ").trim();
@@ -88,29 +103,41 @@ export function bindMessageOutline(): void {
       ticks[i]?.setAttribute("aria-current", isCurrent ? "true" : "false");
     }
     const activeTick = ticks[activeIndex] as HTMLElement | undefined;
-    if (activeTick) activeTick.scrollIntoView({ block: "nearest" });
+    if (activeTick && typeof activeTick.scrollIntoView === "function") {
+      activeTick.scrollIntoView({ block: "nearest" });
+    }
+  };
+
+  const shouldShowOutline = (): boolean => {
+    if (entries.length < MIN_OUTLINE_TURNS) return false;
+    const clientHeight = scrollEl.clientHeight;
+    if (clientHeight > 0 && scrollEl.scrollHeight <= clientHeight + MIN_SCROLL_OVERFLOW_PX) {
+      return false;
+    }
+    return true;
   };
 
   const jumpTo = (index: number) => {
+    hidePreview();
     const entry = entries[index];
     if (!entry || !entry.el.isConnected) return;
-    hidePreview();
     entry.el.scrollIntoView({ behavior: "smooth", block: "start" });
     setActive(index);
-    if (flashedEl) flashedEl.classList.remove("is-outline-target");
-    if (flashTimer) window.clearTimeout(flashTimer);
-    flashedEl = entry.el;
-    entry.el.classList.add("is-outline-target");
-    flashTimer = window.setTimeout(() => {
-      entry.el.classList.remove("is-outline-target");
-      if (flashedEl === entry.el) flashedEl = null;
-    }, 950);
   };
 
   const syncActiveFromScroll = () => {
     scrollRaf = 0;
-    if (entries.length < 2) return;
-    const viewportTop = scrollEl.getBoundingClientRect().top + 88;
+    if (entries.length < MIN_OUTLINE_TURNS || nav.hidden) return;
+    const clientHeight = scrollEl.clientHeight;
+    if (
+      clientHeight > 0
+      && scrollEl.scrollHeight > clientHeight + MIN_SCROLL_OVERFLOW_PX
+      && scrollEl.scrollTop + clientHeight >= scrollEl.scrollHeight - 24
+    ) {
+      setActive(entries.length - 1);
+      return;
+    }
+    const viewportTop = scrollEl.getBoundingClientRect().top + 132;
     let current = 0;
     for (let i = 0; i < entries.length; i += 1) {
       const rect = entries[i].el.getBoundingClientRect();
@@ -124,9 +151,29 @@ export function bindMessageOutline(): void {
   };
 
   const scheduleScrollSync = () => {
-    hidePreview();
     if (scrollRaf) return;
     scrollRaf = window.requestAnimationFrame(syncActiveFromScroll);
+  };
+
+  const syncVisibility = () => {
+    visibilityRaf = 0;
+    if (!shouldShowOutline()) {
+      hidePreview();
+      nav.hidden = true;
+      return;
+    }
+    const wasHidden = nav.hidden;
+    nav.hidden = false;
+    if (wasHidden || activeIndex < 0) syncActiveFromScroll();
+  };
+
+  const scheduleVisibilitySync = () => {
+    if (visibilityRaf) return;
+    if (typeof window.requestAnimationFrame === "function") {
+      visibilityRaf = window.requestAnimationFrame(syncVisibility);
+    } else {
+      syncVisibility();
+    }
   };
 
   const rebuild = () => {
@@ -137,7 +184,7 @@ export function bindMessageOutline(): void {
       .filter((entry) => Boolean(entry.prompt));
     entries = nextEntries;
     activeIndex = -1;
-    if (entries.length < 2) {
+    if (entries.length < MIN_OUTLINE_TURNS) {
       nav.hidden = true;
       rail.replaceChildren();
       return;
@@ -147,43 +194,30 @@ export function bindMessageOutline(): void {
       const tick = document.createElement("button");
       tick.type = "button";
       tick.className = "message-outline-tick";
-      tick.setAttribute("role", "listitem");
+      tick.addEventListener("pointerenter", event => {
+        if (event.pointerType === "mouse" && !event.buttons) showPreview(tick, entry);
+      });
+      tick.addEventListener("pointerleave", hover.leave);
+      tick.addEventListener("focus", () => showPreview(tick, entry));
+      tick.addEventListener("blur", hidePreview);
       tick.setAttribute("aria-label", entry.prompt);
       tick.addEventListener("click", () => jumpTo(index));
-      tick.addEventListener("pointerenter", (event) => {
-        if (event.pointerType === "mouse") showPreview(index, tick);
-      });
-      tick.addEventListener("focus", () => showPreview(index, tick));
-      tick.addEventListener("keydown", (event) => {
-        let next: number;
-        if (event.key === "ArrowUp") next = Math.max(0, index - 1);
-        else if (event.key === "ArrowDown") next = Math.min(entries.length - 1, index + 1);
-        else if (event.key === "Home") next = 0;
-        else if (event.key === "End") next = entries.length - 1;
-        else if (event.key === "Escape") {
-          hidePreview();
-          return;
-        } else {
-          return;
-        }
-        event.preventDefault();
-        (rail.children[next] as HTMLElement | undefined)?.focus();
-      });
       tickNodes.push(tick);
     });
     rail.replaceChildren(...tickNodes);
     nav.classList.toggle("is-compact", entries.length >= 8 && entries.length < 16);
     nav.classList.toggle("is-dense", entries.length >= 16);
-    nav.hidden = false;
-    syncActiveFromScroll();
+    syncVisibility();
   };
 
-  nav.addEventListener("pointerleave", hidePreview);
-  nav.addEventListener("focusout", (event) => {
-    if (!(event.relatedTarget instanceof Node) || !nav.contains(event.relatedTarget)) hidePreview();
-  });
   const observer = new MutationObserver(() => rebuild());
   observer.observe(messagesEl, { childList: true });
+  if (typeof ResizeObserver !== "undefined") {
+    const resizeObserver = new ResizeObserver(() => scheduleVisibilitySync());
+    resizeObserver.observe(scrollEl);
+    resizeObserver.observe(messagesEl);
+  }
+  window.addEventListener("resize", scheduleVisibilitySync, { passive: true });
   scrollEl.addEventListener("scroll", scheduleScrollSync, { passive: true });
   rebuild();
 }

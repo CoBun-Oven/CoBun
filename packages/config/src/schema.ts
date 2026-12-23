@@ -1,4 +1,4 @@
-import { MAX_INDEXED_FILES } from "@cobun-oven/shared";
+import { MAX_INDEXED_FILES, REASONING_EFFORTS } from "@cobun-oven/shared";
 import { z } from "zod";
 import { CoBunLanguageSchema } from "./language.js";
 import { AgentProfileSettingsSchema } from "./AgentProfiles.js";
@@ -71,6 +71,7 @@ const ModelCapabilitiesConfigSchema = z.object({
     .max(50 * 1024 * 1024)
     .optional(),
   promptCaching: z.boolean().optional(),
+  promptCacheKey: z.boolean().optional(),
   maxContextTokens: z.number().int().positive().max(10_000_000).optional(),
   maxInputTokens: z.number().int().positive().max(10_000_000).optional(),
   webSearch: z.boolean().optional(),
@@ -83,8 +84,8 @@ const ModelCapabilitiesConfigSchema = z.object({
     .max(4)
     .optional(),
   reasoningEfforts: z
-    .array(z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]))
-    .max(7)
+    .array(z.enum(REASONING_EFFORTS))
+    .max(REASONING_EFFORTS.length)
     .optional(),
   parallelToolCalls: z.boolean().optional(),
   modelVersion: z.string().min(1).max(256).optional(),
@@ -111,7 +112,14 @@ const ExtraBodySchema = z
     }
   });
 
+/** Account-specific media permissions returned by the prepaid Hearth gateway. */
+export const HearthMediaSchema = z.object({
+  image: z.array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)).max(1000),
+  video: z.array(z.literal("hearth-video")).max(1),
+});
+
 export const ProviderConfigSchema = z.object({
+  hearthMedia: HearthMediaSchema.optional(),
   oauth: z.enum(["chatgpt", "minimax-cn", "minimax", "huggingface", "openrouter"]).optional(),
   type: z.enum([
     "openai",

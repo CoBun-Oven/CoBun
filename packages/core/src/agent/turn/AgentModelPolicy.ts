@@ -1,8 +1,13 @@
+import { roleModel } from "@cobun-oven/config";
 import { restrictedModel, routeModel, type ModelRoutingInput } from "../ModelRouter.js";
 import type { AgentReplyDraft } from "../AgentReplyDraft.js";
 import { wasModelRequestRejected } from "../AgentModelRequest.js";
 import { AgentLoopExecutionError, safeAgentLoopErrorMessage } from "../AgentRunOutcome.js";
-import { isProviderError, type ModelProvider } from "@cobun-oven/model-providers";
+import {
+  isProviderError,
+  resolveModelCapabilities,
+  type ModelProvider,
+} from "@cobun-oven/model-providers";
 import type { UserInteraction } from "../AgentInteraction.js";
 import picocolors from "picocolors";
 import {
@@ -17,8 +22,8 @@ import type { AgentTurnContext } from "./AgentRunPorts.js";
 export interface RecoveryContext
   extends Pick<AgentTurnContext, "state" | "config" | "interaction" | "sessionManager">
 {
-  provider: Pick<ModelProvider, "id">;
-  options: Pick<AgentLoopOptions, "modelOverride">;
+  provider: ModelProvider;
+  options: Pick<AgentLoopOptions, "modelOverride" | "taskEffort">;
   getContextWindowStatus(model: string): ContextWindowStatus;
   compactHistory(
     mode: "automatic",
@@ -26,6 +31,27 @@ export interface RecoveryContext
     model: string,
   ): Promise<HistoryCompactionResult>;
   showAutomaticCompactionResult(result: HistoryCompactionResult): void;
+}
+
+/** Automatic lanes and recovery must retain the capabilities the user selected. */
+export function turnRoleModel(
+  host: Pick<RecoveryContext, "provider" | "config" | "state" | "options">,
+  role: "fast" | "coder",
+) {
+  const model = roleModel(host.config, role);
+  const fallback = host.config.models.default;
+  if (model === fallback) return model;
+  const effort = host.options?.taskEffort;
+  const images = host.state.history.some(message =>
+    message.role === "user" && message.content.some(part => part.type === "image")
+  );
+  if (!effort && !images) return model;
+  const caps = resolveModelCapabilities(host.provider, model);
+  if (
+    (images && !caps.vision)
+    || (effort && (!caps.thinking || !caps.reasoningEfforts?.includes(effort)))
+  ) return fallback;
+  return model;
 }
 
 interface AttemptEvidence {
@@ -76,6 +102,12 @@ export class AgentModelPolicy {
 
   /** Keep the current lane between steps without persisting explicit overrides. */
   public select(input: Omit<ModelRoutingInput, "fallbackModel" | "activeModel">) {
+    // A live catalog refresh may retire a lane between two steps.
+    if (this.fallbackModel && this.fallbackModel !== input.fastModel) this.fallbackModel = null;
+    if (
+      this.selectedModel
+      && ![input.fastModel, input.qualityModel, input.defaultModel].includes(this.selectedModel)
+    ) this.selectedModel = null;
     const decision = routeModel({
       ...input,
       activeModel: this.selectedModel ?? undefined,
@@ -227,10 +259,11 @@ export class AgentModelPolicy {
         return;
       }
     }
-    const canFallbackToFlash = !this.fallbackModel
+    const fastModel = turnRoleModel(host, "fast");
+    const canFallbackToFastModel = !this.fallbackModel
       && !restrictedModel(host.config.models.default, host.options?.modelOverride)
-      && activeModel !== host.config.models.fast
-      && Boolean(host.config.models.fast)
+      && activeModel !== fastModel
+      && Boolean(fastModel)
       && providerFailure && safeToRepeat && [
       "RATE_LIMIT",
       "SERVER",
@@ -239,15 +272,15 @@ export class AgentModelPolicy {
       "TRANSPORT",
       "STREAM_CLOSED",
     ].includes(providerFailure.code);
-    if (canFallbackToFlash) {
-      this.fallbackModel = host.config.models.fast;
+    if (canFallbackToFastModel) {
+      this.fallbackModel = fastModel;
       // Degradation is temporary: hold the fast lane for two more
       // attempts, then let routing try the quality lane again.
       this.fallbackExpiresAfterAttempt = host.state.attemptCount + 2;
-      this.selectedModel = host.config.models.fast;
+      this.selectedModel = fastModel;
       host.interaction.showText(
         picocolors.yellow(
-          `⚠ ${activeModel} is temporarily unavailable; retrying this turn with ${host.config.models.fast}.`,
+          `⚠ ${activeModel} is temporarily unavailable; retrying this turn with ${fastModel}.`,
         ),
       );
       return;

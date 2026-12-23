@@ -1,4 +1,5 @@
 import { selectMenuLayout } from "./WebUiSelectLayout.js";
+import type { bindHoverCards } from "./WebUiHoverCards.js";
 
 /** Expose the selected value alongside the control's stable accessible name. */
 function syncSelectedValue(
@@ -9,7 +10,10 @@ function syncSelectedValue(
   const option = select.selectedOptions[0] ?? select.options[0];
   const label = option?.dataset.displayLabel || option?.textContent || "—";
   if (value.textContent !== label) value.textContent = label;
-  if (select.id === "permissionSelect") trigger.dataset.value = select.value;
+  if (select.id === "permissionSelect" || select.id === "effortSelect")
+    trigger.dataset.value = select.value;
+  if (select.id === "effortSelect")
+    trigger.title = trigger.getAttribute("aria-label") + " · " + label;
   value.id = select.id + "SelectedValue";
   trigger.setAttribute("aria-describedby", value.id);
 }
@@ -21,7 +25,12 @@ function prepareOptions(menu: HTMLElement) {
     const parent = option.parentElement;
     const description = option.getAttribute("aria-description");
     if (description) button.setAttribute("aria-description", description);
-    button.title = option.label;
+    if (description && menu.id === "permissionSelectMenu") {
+      const caption = document.createElement("small");
+      caption.textContent = description;
+      caption.setAttribute("aria-hidden", "true");
+      button.append(caption);
+    } else button.title = option.label;
     button.disabled = option.disabled;
     if (!(parent instanceof HTMLOptGroupElement)) {
       menu.append(button);
@@ -59,13 +68,99 @@ function selectOptionKey(option: HTMLOptionElement) {
   ];
 }
 
+function selectMinimumWidth(control: HTMLElement): number {
+  if (control.classList.contains("access-control")) return 292;
+  if (control.classList.contains("model-control")) return 250;
+  return control.classList.contains("effort-control") ? 132 : 164;
+}
+
 function focusMenuButton(button: HTMLButtonElement) {
   button.focus({ preventScroll: true });
   button.scrollIntoView({ block: "nearest" });
 }
 
+/** A hover preview shares dismissal with the usage meter and never takes typing focus. */
+function bindPermissionPreview(
+  trigger: HTMLButtonElement,
+  menu: HTMLElement,
+  createHover: ReturnType<typeof bindHoverCards>,
+  open: () => void,
+  close: () => void,
+) {
+  let preview = false;
+  const hover = createHover(close);
+  trigger.addEventListener("pointerenter", event => {
+    if (event.pointerType !== "mouse" || event.buttons || trigger.disabled) return;
+    if (menu.hidden) {
+      if (document.querySelector(".select-menu:not([hidden]):focus-within")) return;
+      open();
+    } else if (preview) hover.enter();
+  });
+  const leave = () => {
+    if (preview) hover.leave();
+  };
+  trigger.addEventListener("pointerleave", leave);
+  menu.addEventListener("pointerenter", () => {
+    if (preview) hover.enter();
+  });
+  menu.addEventListener("pointerleave", leave);
+  document.addEventListener("focusin", event => {
+    if (!menu.hidden && event.target !== trigger && !menu.contains(event.target as Node)) close();
+  });
+  return {
+    get preview() {
+      return preview;
+    },
+    show(pinned: boolean) {
+      preview = !pinned;
+      hover.enter();
+    },
+    clear() {
+      hover.clear();
+      preview = false;
+    },
+  };
+}
+
+function handleOptionKey(
+  event: KeyboardEvent,
+  menu: HTMLElement,
+  move: (offset: number) => void,
+  close: () => void,
+) {
+  const grid = menu.id === "permissionSelectMenu";
+  if (event.key === "Escape") {
+    event.preventDefault();
+    close();
+    return;
+  }
+  const steps: Record<string, number> = {
+    ArrowDown: grid ? 2 : 1,
+    ArrowUp: grid ? -2 : -1,
+    Home: -Infinity,
+    End: Infinity,
+  };
+  if (grid) {
+    steps.ArrowLeft = -1;
+    steps.ArrowRight = 1;
+  }
+  const step = steps[event.key];
+  if (typeof step !== "number") return;
+  event.preventDefault();
+  if (grid && event.key.startsWith("Arrow")) {
+    const buttons = Array.from(menu.querySelectorAll(".select-option:not(:disabled)"));
+    const index = buttons.indexOf(document.activeElement!);
+    if (
+      !buttons[index + step] || (Math.abs(step) === 1
+        && Math.floor(index / 2) !== Math.floor((index + step) / 2))
+    ) return;
+  }
+  move(step);
+}
+
 /** Custom select controls with consistent geometry and keyboard behavior. */
 export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = new Map();
+  const selectMinimumWidth = ${selectMinimumWidth.toString()};
   const fitSelectMenu = ${selectMenuLayout.toString()};
   let selectScrollSettleTimer = 0;
 
@@ -75,7 +170,7 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
   function positionSelectMenu(entry) {
     const rect = entry.trigger.getBoundingClientRect();
     const layout = fitSelectMenu({ trigger: rect, bounds: entry.control.closest("#inspectorContent")?.getBoundingClientRect(), viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
-      contentHeight: entry.menu.scrollHeight + 2, minimumWidth: entry.control.classList.contains('model-control') ? 250 : 164,
+      contentHeight: entry.menu.scrollHeight + 2, minimumWidth: selectMinimumWidth(entry.control), align: entry.control.dataset.selectAlign,
       preferTop: entry.control.dataset.selectPlacement === 'top', placement: entry.openPlacement });
     for (const property of ['width', 'left', 'top', 'maxHeight']) entry.menu.style[property] = layout[property] + 'px';
     entry.menu.dataset.placement = layout.placement;
@@ -95,7 +190,9 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     entry.control.classList.remove('is-open');
     entry.trigger.setAttribute('aria-expanded', 'false');
     entry.trigger.removeAttribute('aria-activedescendant');
-    if (restoreFocus) entry.trigger.focus();
+    const wasPreview = entry.permission?.preview;
+    entry.permission?.clear();
+    if (restoreFocus && !wasPreview) entry.trigger.focus({preventScroll:true});
     return true;
   }
 
@@ -118,6 +215,7 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
 
   function openSelectControl(entry, focusSelected) {
     if (entry.trigger.disabled || entry.select.disabled) return;
+    entry.permission?.show(focusSelected);
     closeOpenSelectControls(false, entry);
     entry.menu.hidden = false;
     entry.control.classList.add('is-open');
@@ -139,6 +237,11 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
 
   function chooseSelectOption(entry, value) {
     if (entry.select.disabled) { closeSelectControl(entry, false); return; }
+    // Full Access needs a stable return target before its confirmation dialog opens.
+    if (entry.permission) {
+      closeSelectControl(entry, false);
+      entry.trigger.focus({ preventScroll: true });
+    }
     if (entry.select.value !== value) {
       entry.select.value = value;
       entry.select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -152,7 +255,7 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     if (!entry) return;
     syncSelectedValue(select, entry.trigger, entry.value);
     entry.trigger.disabled = select.disabled;
-    if (select.title) entry.trigger.title = select.title;
+    if (select.title && (select.id !== "effortSelect" || select.disabled)) entry.trigger.title = select.title;
     if (select.disabled) closeSelectControl(entry, false);
     const optionsKey = JSON.stringify([...select.options].map(${selectOptionKey.toString()}));
     if (entry.optionsKey === optionsKey) {
@@ -198,23 +301,8 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
       button.append(label);
       optionButtons.push(button);
       button.addEventListener('click', () => chooseSelectOption(entry, option.value));
-      button.addEventListener('keydown', (event) => {
-        if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          focusSelectOption(entry, 1);
-        } else if (event.key === 'ArrowUp') {
-          event.preventDefault();
-          focusSelectOption(entry, -1);
-        } else if (event.key === 'Home' || event.key === 'End') {
-          event.preventDefault();
-          const options = [...entry.menu.querySelectorAll('.select-option:not(:disabled):not([hidden])')];
-          const target = event.key === 'Home' ? options[0] : options[options.length - 1];
-          if (target) focusMenuButton(target);
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          closeSelectControl(entry, true);
-        }
-      });
+      button.addEventListener('keydown', (event) => handleOptionKey(event, entry.menu,
+        offset => focusSelectOption(entry, offset), () => closeSelectControl(entry, true)));
       appendOption(option, button);
     });
     if (searchInput) {
@@ -258,6 +346,7 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     entry.rebuilding = false;
   }
 
+  const handleOptionKey = ${handleOptionKey.toString()};
   function initializeSelectControl(control) {
     const select = control.querySelector('select');
     const trigger = control.querySelector('.select-trigger');
@@ -266,6 +355,8 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
     if (!select || !trigger || !value || !menu) return;
     document.body.append(menu);
     const entry = { control, select, trigger, value, menu };
+    if (select.id === 'permissionSelect') entry.permission = (${bindPermissionPreview.toString()})(
+      trigger, menu, createHover, () => openSelectControl(entry, false), () => closeSelectControl(entry, false));
     selectControls.set(select, entry);
     onShortcutKeydown(menu, (event) => {
       if (event.key === 'Tab') {
@@ -277,14 +368,14 @@ export const WEB_UI_CLIENT_SELECT_SCRIPT = String.raw`  const selectControls = n
       if (!entry.rebuilding && !menu.contains(event.relatedTarget) && event.relatedTarget !== trigger) closeSelectControl(entry, false);
     });
     trigger.addEventListener('click', () => {
-      if (menu.hidden) openSelectControl(entry, menu.classList.contains('settings-menu'));
+      if (menu.hidden || entry.permission?.preview) openSelectControl(entry, !!entry.permission || menu.classList.contains('settings-menu'));
       else closeSelectControl(entry, false);
     });
     trigger.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         openSelectControl(entry, true);
-        if (event.key === 'ArrowUp') focusSelectOption(entry, -1);
+        if (event.key === 'ArrowUp' && !entry.permission) focusSelectOption(entry, -1);
       } else if (event.key === 'Escape') {
         event.preventDefault();
         closeSelectControl(entry, false);

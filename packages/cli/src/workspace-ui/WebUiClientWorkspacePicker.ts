@@ -22,7 +22,7 @@ export interface TaskWorkspacePickerDeps {
   getChatPath: () => string;
   projectPathKey: (path: string) => string;
   launchProject: (path: string, trigger: HTMLElement, create?: boolean) => Promise<void> | void;
-  openProjectDialog: (event?: Event) => void;
+  pickProjectFolder: (trigger: HTMLElement, newTask: boolean) => void;
   createTask: (path: string, trigger: HTMLElement) => void;
   showWorkspaceMode: (mode: string, landing: boolean, moveFocus?: boolean) => void;
   folderIconSvg: string;
@@ -260,8 +260,9 @@ export function bindTaskWorkspacePicker(deps: TaskWorkspacePickerDeps): TaskWork
 
   openFolder.addEventListener("click", () => {
     if (!deps.isReady()) return;
+    const anchor = newTaskAnchor;
     close();
-    deps.openProjectDialog();
+    deps.pickProjectFolder(anchor || trigger, !!anchor);
   });
 
   noneButton.addEventListener("click", () => {
@@ -307,7 +308,7 @@ export function bindTaskWorkspacePicker(deps: TaskWorkspacePickerDeps): TaskWork
     if (newTaskAnchor && ["ArrowDown", "ArrowUp", "Home", "End", "Tab"].includes(event.key)) {
       event.preventDefault();
       event.stopPropagation();
-      const items = [...list.querySelectorAll("button"), noneButton];
+      const items = [...list.querySelectorAll("button"), openFolder, noneButton];
       const index = items.findIndex(item => item === document.activeElement);
       const backwards = event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey);
       const next = event.key === "Home" ? 0 : event.key === "End"
@@ -345,6 +346,63 @@ export function bindTaskWorkspacePicker(deps: TaskWorkspacePickerDeps): TaskWork
 }
 
 type WorkspaceMode = "chat" | "task";
+
+/** The visible controls must follow the same readiness rules as their actions. */
+export function createWorkspaceNavigation(
+  state: {
+    ready: boolean;
+    busy: boolean;
+    sessionChanging: boolean;
+    projectLaunchPending: boolean;
+    activeTurnId?: string | null;
+    submitting: boolean;
+    stopping: boolean;
+    externalTurn: boolean;
+    observingRemoteTurn: boolean;
+    status?: { composerDraft?: boolean; canBackground?: boolean; projectArchivedAt?: string };
+  },
+  elements: {
+    sidebar: HTMLElement;
+    newProjectButton: HTMLButtonElement;
+    newTaskButton: HTMLButtonElement;
+  },
+  button: (id: string) => HTMLButtonElement,
+  uploadingImages: () => boolean,
+  setArchiveBusy: (busy: boolean) => void,
+) {
+  function canNavigateWorkspace() {
+    // A new desktop draft must finish saving its file before the worker can be replaced.
+    return state.ready && !state.sessionChanging && !state.projectLaunchPending
+      && !(state.status?.composerDraft && uploadingImages())
+      && (!state.busy || (!!state.status?.canBackground && !!state.activeTurnId
+        && !state.submitting && !state.stopping && !state.externalTurn
+        && !state.observingRemoteTurn));
+  }
+  const chat = button("chatMode");
+  const task = button("taskMode");
+  const promote = button("promoteTaskButton");
+  let lastMode: string | undefined;
+  function syncNavigationControls(refreshRows = false) {
+    const disabled = !canNavigateWorkspace();
+    const mode = disabled ? "locked" : state.busy ? "navigating" : "idle";
+    elements.newProjectButton.disabled = disabled;
+    promote.disabled = state.busy || elements.newProjectButton.disabled;
+    chat.disabled = task.disabled = elements.newProjectButton.disabled;
+    if (lastMode === mode && !refreshRows) return;
+    lastMode = mode;
+    elements.newTaskButton.disabled = disabled || !!state.status?.projectArchivedAt;
+    setArchiveBusy(disabled || state.busy);
+    const rows = elements.sidebar.querySelectorAll<HTMLButtonElement>(
+      ".session-row button, .pinned-chat-row button, .pinned-chat-preview, "
+        + ".registered-project > button:not(.project-disclosure, #projectToggle)",
+    );
+    for (const row of rows) {
+      row.disabled = disabled || (state.busy
+        && !row.matches(".recent-session, [data-project-path], #addCurrentChat"));
+    }
+  }
+  return { canNavigateWorkspace, syncNavigationControls };
+}
 
 /** Keep sidebar shortcuts, settings and the workspace in sync across Chat and Task. */
 export function bindWorkspaceModes(deps: {
@@ -562,7 +620,7 @@ export const WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT =
   projectPathKey,
   launchProject,
   createTask: createTaskInWorkspace,
-  openProjectDialog,
+  pickProjectFolder,
   showWorkspaceMode,
   folderIconSvg: ${JSON.stringify(renderUiIcon("folder"))},
   noProjectLabel: stageCopy("Work without a project", "不在项目中工作", "不在專案中工作"),

@@ -39,6 +39,9 @@ export interface ChatTurn {
   signal: AbortSignal;
   userId?: string;
   promptCacheKey?: string;
+  thinking?: ModelChatInput["thinking"];
+  onThinking?(text: string): void;
+  onOutputStart?(): void;
   onText(text: string): void;
   /** Discard interim narration from the displayed answer, keeping the provider transcript intact. */
   onToolRound?(): void;
@@ -117,6 +120,7 @@ export async function runChatTurn(turn: ChatTurn): Promise<void> {
       messages: [...messages],
       tools: round < MAX_TOOL_ROUNDS ? definitions : [],
       abortSignal: turn.signal,
+      ...(turn.thinking ? { thinking: turn.thinking } : {}),
       ...(turn.userId ? { userId: turn.userId } : {}),
       ...(turn.promptCacheKey ? { promptCacheKey: turn.promptCacheKey } : {}),
       stream: true,
@@ -134,11 +138,14 @@ export async function runChatTurn(turn: ChatTurn): Promise<void> {
           }
         }
         turn.signal.throwIfAborted();
-        if (event.type === "response_metadata" && event.anthropicPrefixRecovery) {
+        if (event.type === "output_started") {
+          turn.onOutputStart?.();
+        } else if (event.type === "response_metadata" && event.anthropicPrefixRecovery) {
           prefixRecovery = event.anthropicPrefixRecovery;
         } else if (event.type === "text_delta" || event.type === "thinking_delta") {
           appendReplyDelta(event, content, indexed);
           if (event.type === "text_delta") turn.onText(event.text);
+          else if (event.text) turn.onThinking?.(event.text);
         } else if (event.type === "redacted_thinking") {
           indexed.set(event.blockIndex, { type: "redacted_thinking", data: event.data });
         } else if (event.type === "tool_call") {

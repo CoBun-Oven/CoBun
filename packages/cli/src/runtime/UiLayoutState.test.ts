@@ -9,15 +9,23 @@ describe("UiLayoutState", () => {
     const root = mkdtempSync(join(tmpdir(), "cobun-ui-layout-"));
     try {
       expect(readUiLayoutState(root)).toEqual({});
-      const first = writeUiLayoutState({ sidebarWidth: 268, previewWidth: 48.5 }, root);
-      expect(first).toEqual({ sidebarWidth: 268, previewWidth: 48.5 });
+      const first = writeUiLayoutState(
+        { sidebarWidth: 268, previewWidth: 48.5, chatTextSize: 18 },
+        root,
+      );
+      expect(first).toEqual({ sidebarWidth: 268, previewWidth: 48.5, chatTextSize: 18 });
 
+      for (const chatTextSize of [11, 22.5, 23]) {
+        expect(() => writeUiLayoutState({ chatTextSize }, root)).toThrow();
+      }
+      expect(readUiLayoutState(root)).toEqual(first);
       const handoffAt = new Date().toISOString();
       const merged = writeUiLayoutState(
         { sidebarCollapsed: false, projectExpanded: true, workbenchTab: "changes", handoffAt },
         root,
       );
       expect(merged).toEqual({
+        chatTextSize: 18,
         sidebarWidth: 268,
         previewWidth: 48.5,
         sidebarCollapsed: false,

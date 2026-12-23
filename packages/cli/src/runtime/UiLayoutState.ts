@@ -19,6 +19,7 @@ export const UiWorkbenchTabSchema = z.enum([
 ]);
 
 export const UiLayoutPatchFieldsSchema = z.object({
+  chatTextSize: z.number().int().min(12).max(22).optional(),
   sidebarWidth: z.number().int().min(196).max(320).optional(),
   previewWidth: z.number().min(20).max(80).optional(),
   sidebarCollapsed: z.boolean().optional(),

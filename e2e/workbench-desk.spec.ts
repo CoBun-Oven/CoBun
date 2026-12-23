@@ -119,6 +119,12 @@ test(
       await panel.getByRole("button", { name: "src", exact: true }).click();
       await expect(panel).toContainText("index.ts");
       await page.screenshot({ path: info.outputPath("files.png") });
+      await panel.locator('[data-path="README.md"]').click();
+      await expect(panel.getByRole("button", { name: "移出上下文" })).toHaveAttribute(
+        "title",
+        "移出上下文",
+      );
+      await panel.getByRole("button", { name: "返回" }).click();
       const input = panel.locator("input");
       await input.fill("index");
       await expect(panel.locator(".desk-path")).toHaveText("src");
@@ -127,7 +133,13 @@ test(
       await expect.poll(() => prompts).toEqual(["/add ./src/index.ts"]);
       await page.locator("#contextTab").click();
       await expect(page.locator("#contextPanel")).toContainText("8,000");
+      await expect(page.locator("#contextPanel .desk-count")).toHaveText("2");
       await expect(page.locator(".desk-capacity strong")).toHaveText("25%");
+      await expect(page.locator(".desk-capacity-summary")).toHaveText(/2,000 \/ 8,000 tokens/);
+      const usageText = await page.locator(".desk-capacity-summary").innerText();
+      expect(usageText.match(/2,000/g)).toHaveLength(1);
+      expect(usageText.match(/8,000/g)).toHaveLength(1);
+      await expect(page.locator(".desk-capacity progress")).toHaveJSProperty("value", 2000);
       await expect(page.locator(".desk-threshold")).toHaveCSS("rotate", "270deg");
       const nested = page.locator('.desk-context-row [aria-label="src/note.md"]');
       await expect(nested.locator(".desk-path")).toHaveText("src");
@@ -148,14 +160,20 @@ test(
         ),
       ).toBe("50%");
       await expect(change.locator("summary .desk-open-document")).toBeVisible();
+      await change.locator("summary").click();
+      await expect(change).toContainText("+new");
       await page.locator("#verificationTab").click();
       await expect(page.locator("#verificationPanel")).toBeVisible();
       await expect(page.locator("#reviewPresets")).toBeVisible();
+      await expect(page.locator("#reviewPresets button")).toHaveCount(5);
+      await expect(page.locator('#reviewPresets [data-review-preset="comprehensive"]'))
+        .not.toHaveCSS("background-image", "none");
+      await expect(page.locator("#reviewPresets .review-illustration")).toBeVisible();
+      await page.locator(".review-launcher").screenshot({ path: info.outputPath("review.png") });
       await page.locator("#artifactsTab").click();
-      await page.locator("#artifactsPanel").getByText("README.md").click();
+      await page.locator('#artifactsPanel .output-pane[data-path="README.md"]').click();
       await expect(page.locator("#artifactsPanel h1")).toHaveText("CoBun");
-      await page.locator("#artifactsPanel summary").first().click();
-      await expect(page.locator("#artifactsPanel details")).toContainText("+new");
+      await expect(page.locator("#artifactsPanel details")).toHaveCount(0);
       await page.locator("#terminalTab").click();
       await expect(page.locator("#shellActions")).toContainText("Mac");
       await expect(page.locator("#shellAgent .desk-command")).toHaveText("验证");
@@ -289,7 +307,7 @@ test(
       await page.mouse.move(200, 400);
       await expect(page.locator("#shellPorts")).toContainText("暂无预览");
       const shell = page.locator("#shellView>div:visible .xterm-viewport");
-      await expect(shell).toHaveCSS("background-color", "rgb(252, 250, 247)");
+      await expect(shell).toHaveCSS("background-color", "rgb(255, 254, 251)");
       await expect(page.getByText("无法连接终端", { exact: true })).toBeHidden();
       await page.screenshot({ path: info.outputPath("shell.png") });
       await page.emulateMedia({ colorScheme: "dark" });
@@ -319,7 +337,66 @@ test(
   },
 );
 
-test("keeps Chat focused on context, answer outputs and browser", async ({ page }, info) => {
+test("keeps the actual context percentage when the progress bar reaches its limit", async ({ page }) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cb-context-"));
+  try {
+    let limit = 8000;
+    const { url } = await startCoBunWebUi({
+      cwd,
+      workspaceMode: "task",
+      port: 0,
+      open: false,
+      config: { ...DEFAULT_CONFIG, language: "zh" },
+      loop: {
+        getSessionId: () => "capacity",
+        getHistory: () => [{
+          id: "reply",
+          role: "assistant",
+          createdAt: new Date().toISOString(),
+          content: [{ type: "text", text: "任务已完成" }],
+        }],
+        getContextWindowStatus: () => ({
+          model: "local",
+          estimatedHistoryTokens: 8400,
+          maxContextTokens: limit,
+          compactAtTokens: limit * 0.75,
+          utilization: limit ? 8400 / limit : 0,
+        }),
+      },
+    });
+    await page.goto(url);
+    await expect(page.locator("#contextPercent")).toHaveText("105%");
+    await expect(page.locator("#contextPercent")).toBeVisible();
+    await expect(page.locator("#contextMeter .ui-icon")).toBeHidden();
+    await expect(page.locator("#contextMeter")).toHaveCSS("box-shadow", "none");
+    await page.locator("#contextMeter").press("Enter");
+    await expect(page.locator(".runtime-popover")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#contextMeter")).toBeFocused();
+    await page.locator("#contextMeter").click();
+    await page.locator("#openContextDesk").click();
+    const dial = page.locator(".desk-capacity");
+    await expect(dial.locator("strong")).toHaveText("105%");
+    await expect(dial.locator("progress")).toHaveAttribute("aria-valuetext", "105%");
+    await expect(dial.locator("progress")).toHaveJSProperty("value", 8000);
+    await expect(dial).toHaveCSS("--desk-used", "360deg");
+    limit = 0;
+    await page.reload();
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    if (!await page.locator("#contextPanel").isVisible()) {
+      await page.locator("#contextMeter").click();
+      await page.locator("#openContextDesk").click();
+    }
+    await expect(page.locator("#contextPanel")).toContainText("暂无上限数据");
+    await expect(dial).toHaveCount(0);
+    await expect(page.locator("#contextPercent")).toBeHidden();
+  } finally {
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("keeps inline code in Chat without creating a deliverable", async ({ page }, info) => {
   const cwd = mkdtempSync(join(tmpdir(), "cb-chat-"));
   try {
     const { url } = await startCoBunWebUi({
@@ -365,12 +442,11 @@ test("keeps Chat focused on context, answer outputs and browser", async ({ page 
     await page.locator("#openContextDesk").click();
     await expect(page.locator("#contextPanel")).toBeVisible();
     await expect(page.locator("#contextPanel")).toContainText("附件");
-    await expect(page.locator("#workbench .workbench-tabs button:visible")).toHaveCount(3);
+    await expect(page.locator("#workbench .workbench-tabs button:visible")).toHaveCount(2);
     await expect(page.locator("#terminalTab")).toBeHidden();
     await page.screenshot({ path: info.outputPath("chat-context.png"), animations: "disabled" });
-    await page.locator("#artifactsTab").click();
-    await page.locator("#artifactsPanel summary").first().click();
-    await expect(page.locator("#artifactsPanel .code-lines")).toContainText(
+    await expect(page.locator("#artifactsTab")).toBeHidden();
+    await expect(page.locator(".message.assistant")).toContainText(
       "const percent = Math.round(used / limit * 100);",
     );
   } finally {
@@ -454,7 +530,7 @@ test(
       await expect(page.locator("#changesTab")).toHaveAttribute("aria-selected", "true");
       await page.locator("#artifactsTab").click();
       const outputs = page.locator("#artifactsPanel");
-      await outputs.getByText(path).click();
+      await outputs.locator(".desk-output-title").getByText(path).click();
       await expect(outputs.locator("img")).toBeVisible();
       await outputs.getByText("源码").click();
       await expect(outputs.locator(".desk-visual")).toContainText("<svg");
@@ -469,6 +545,13 @@ test(
       await page.locator('#filesPanel [data-path="index.html"]').click();
       await page.locator("#filesPanel .desk-open-document").click();
       const frame = sheet.frameLocator("iframe");
+      await expect(frame.locator("h1")).toHaveText("Local preview");
+      const opened = await sheet.locator("iframe").elementHandle();
+      await page.locator("#browserTab").dblclick();
+      await expect(page.locator("#conversation")).toBeHidden();
+      await page.locator("#browserTab").dblclick();
+      await expect(page.locator("#conversation")).toBeVisible();
+      expect(await opened!.evaluate(el => el.isConnected)).toBe(true);
       await expect(frame.locator("h1")).toHaveText("Local preview");
       await expect(frame.locator("h1")).toHaveCSS("color", "rgb(42, 98, 76)");
       await expect(frame.locator("a[href],iframe,script")).toHaveCount(0);
@@ -593,20 +676,42 @@ test("renders local data, sheets, media and source in the same browser", async (
     await page.locator("#tasksButton").click();
     await page.locator("#artifactsTab").click();
     const gallery = page.locator("#artifactsPanel");
-    await expect(gallery.locator(".desk-strip button")).toHaveCount(paths.length);
-    await gallery.locator(".desk-strip button").first().focus();
+    const tiles = gallery.locator(".output-pane:visible");
+    await expect(tiles).toHaveCount(paths.length - 2);
+    await expect(gallery.locator(".desk-strip")).toHaveCount(0);
+    await expect(gallery.locator('[data-path="code.ts"],[data-path="map.json"]')).toHaveCount(0);
+    const outputTitle = gallery.locator(".desk-output-title");
+    await expect(outputTitle.locator("h3")).toHaveText("产物6");
+    await expect(outputTitle.locator(".desk-output-file-actions")).toHaveCount(0);
+    const filter = gallery.getByRole("searchbox");
+    await filter.fill("missing-file");
+    await expect(tiles).toHaveCount(0);
+    await expect(gallery.getByText("没有匹配的文件")).toBeVisible();
+    await filter.fill("PNG");
+    await expect(tiles).toHaveCount(1);
+    await expect(outputTitle.locator("h3")).toHaveText("产物1 / 6");
+    await tiles.first().click();
+    await expect(outputTitle.locator("h3")).toHaveText("dot.png");
+    await page.keyboard.press("Escape");
+    await filter.press("Enter");
+    await expect(outputTitle.locator("h3")).toHaveText("dot.png");
+    await expect(outputTitle.getByRole("button", { name: /导出/ })).toBeVisible();
+    await expect(gallery.locator(".output-pane img")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await filter.fill("");
+    await expect(outputTitle.locator("h3")).toHaveText("产物6");
+    await tiles.first().focus();
     await page.keyboard.press("ArrowRight");
-    await expect(gallery.locator(".desk-strip button").nth(1)).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    const tile = gallery.locator(".desk-strip button").filter({ hasText: "dot.png" });
-    await tile.click();
-    await expect(tile.locator("canvas")).toBeVisible();
-    await gallery.locator(".desk-strip button").filter({ hasText: "行程.csv" }).click();
-    await expect(tile.locator("canvas")).toHaveCount(1);
-    await expect(gallery.locator("table")).toBeVisible();
+    await expect(tiles.nth(1)).toBeFocused();
+    const tile = gallery.locator('.output-pane[data-path="行程.csv"]');
+    await tile.focus();
+    await expect(tile.locator("table")).toBeVisible();
     await page.locator("#workbench").screenshot({ path: info.outputPath("gallery.png") });
+    await tile.press("Space");
+    await expect(tiles).toHaveCount(1);
+    await expect(tile.locator("table")).toBeVisible();
+    await tile.press("Escape");
+    await expect(tiles).toHaveCount(paths.length - 2);
     await page.locator("#tasksButton").click();
     await open("行程.csv");
     await expect(sheet.locator("tbody tr, table > tr")).toHaveCount(4);
@@ -681,217 +786,13 @@ test("renders local data, sheets, media and source in the same browser", async (
 });
 
 test(
-  "shows only completed generator results in their own Chat replies after reload",
-  async ({ page }, info) => {
-    const root = mkdtempSync(join(tmpdir(), "cb-gallery-"));
-    const { chatMediaRoot } = await import("../packages/cli/src/runtime/GeneratedMedia.js");
-    const session = "media-session";
-    const dir = await chatMediaRoot(root, session, true);
-    const timestamp = new Date().toISOString();
-    const paths = ["lake.png", "clip.mp4"];
-    const errors: string[] = [];
-    page.on("pageerror", err => errors.push(err.message));
-    try {
-      const files = await page.evaluate(async () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = 480;
-        canvas.height = 280;
-        const context = canvas.getContext("2d")!;
-        function draw(frame: number) {
-          context.fillStyle = "#f2b181";
-          context.fillRect(0, 0, 480, 280);
-          context.fillStyle = "#ffedb1";
-          context.beginPath();
-          context.arc(298, 113 + frame, 44, 0, Math.PI * 2);
-          context.fill();
-          context.fillStyle = "#305b56";
-          context.beginPath();
-          context.moveTo(0, 175);
-          context.lineTo(128, 80);
-          context.lineTo(330, 212);
-          context.lineTo(480, 103);
-          context.lineTo(480, 280);
-          context.lineTo(0, 280);
-          context.fill();
-          context.fillStyle = "#73a09a";
-          context.fillRect(0, 192, 480, 88);
-        }
-        draw(0);
-        const png = canvas.toDataURL().split(",")[1];
-        if (!MediaRecorder.isTypeSupported("video/mp4")) return { png };
-        const stream = canvas.captureStream(20);
-        const recorder = new MediaRecorder(stream, { mimeType: "video/mp4" });
-        const chunks: Blob[] = [];
-        recorder.ondataavailable = e => chunks.push(e.data);
-        const finished = new Promise<void>(done => recorder.onstop = () => done());
-        recorder.start();
-        for (let i = 0; i < 16; i++) {
-          draw(i);
-          await new Promise(r => setTimeout(r, 60));
-        }
-        recorder.stop();
-        await finished;
-        stream.getTracks().forEach(track => track.stop());
-        return { png, mp4: Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer())) };
-      });
-      writeFileSync(join(dir, paths[0]), Buffer.from(files.png, "base64"));
-      if (files.mp4) writeFileSync(join(dir, paths[1]), Buffer.from(files.mp4));
-      else paths.pop();
-      const { url } = await startCoBunWebUi({
-        cwd: root,
-        workspaceMode: "chat",
-        open: false,
-        port: 0,
-        config: { ...DEFAULT_CONFIG, language: "zh" },
-        loop: {
-          getSessionId: () => session,
-          getSessions: () => [],
-          getHistory: () => [
-            { id: "question", role: "user", content: "画一张暮色山湖" },
-            { id: "result-0", role: "assistant", content: "暮色山湖" },
-            { id: "request", role: "user", content: "让太阳慢慢落山" },
-            { id: "result-1", role: "assistant", content: "夕阳落下的短片" },
-          ],
-          getSessionReview: () => ({
-            fileChanges: [],
-            verification: [],
-            checkpoints: [],
-            toolCalls: paths.map((path, i) => ({
-              id: "call-" + i,
-              toolName: i ? "generate_video" : "generate_image",
-              status: "success" as const,
-              startedAt: timestamp,
-              risk: "network",
-              permissionDecision: "approved",
-              outputJson: JSON.stringify({
-                messageId: "result-" + i,
-                ok: true,
-                data: { status: "saved", path },
-              }),
-            })),
-          }),
-        },
-        submitPrompt: async () => ({ ok: true }),
-      });
-      await page.goto(url);
-      const image = page.locator('[data-message-id="result-0"] .reply-media img');
-      await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(480);
-      if (files.mp4) {
-        const video = page.locator('[data-message-id="result-1"] .reply-media video[controls]');
-        await expect(video).toBeVisible();
-        await video.evaluate(async (el: HTMLVideoElement) => {
-          el.muted = true;
-          await el.play();
-        });
-        await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime))
-          .toBeGreaterThan(0);
-      }
-      await page.reload();
-      await expect(image).toBeVisible();
-      await expect(page.locator(".reply-media")).toHaveCount(paths.length);
-      await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(480);
-      await image.evaluate(async (el: HTMLImageElement) => el.decode());
-      await image.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: info.outputPath("generated.png"), animations: "disabled" });
-      if (files.mp4) {
-        const video = page.locator('[data-message-id="result-1"] .reply-media video');
-        await video.scrollIntoViewIfNeeded();
-        await video.evaluate(async (el: HTMLVideoElement) => {
-          el.muted = true;
-          await el.play();
-          el.pause();
-        });
-        await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth)).toBe(480);
-        await page.screenshot({ path: info.outputPath("playback.png"), animations: "disabled" });
-      }
-      await stopCoBunWebUi();
-      const task = await startCoBunWebUi({
-        cwd: dir,
-        workspaceMode: "task",
-        open: false,
-        port: 0,
-        config: { ...DEFAULT_CONFIG, language: "zh" },
-        loop: {
-          getSessionId: () => session,
-          getSessions: () => [],
-          getHistory: () => [
-            { id: "q", role: "user", content: "生成一张湖景" },
-            {
-              id: "a",
-              role: "assistant",
-              content: [{
-                type: "tool_call",
-                toolCall: {
-                  id: "native-image",
-                  name: "generate_image",
-                  arguments: JSON.stringify({ path: paths[0], prompt: "lake" }),
-                },
-              }],
-            },
-            {
-              id: "t",
-              role: "tool",
-              content: [{
-                type: "tool_result",
-                toolResult: {
-                  toolCallId: "native-image",
-                  name: "generate_image",
-                  content: "saved",
-                  isError: false,
-                },
-              }],
-            },
-            { id: "done", role: "assistant", content: "已保存图片。" },
-          ],
-          getSessionReview: () => ({
-            fileChanges: [],
-            checkpoints: [],
-            verification: [],
-            toolCalls: [{
-              id: "native-image",
-              toolName: "generate_image",
-              status: "success",
-              startedAt: timestamp,
-              risk: "network",
-              permissionDecision: "approved",
-              outputJson: JSON.stringify({ ok: true, data: { status: "saved", path: paths[0] } }),
-            }],
-          }),
-        },
-        submitPrompt: async () => ({ ok: true }),
-      });
-      await page.goto(task.url);
-      await expect(page.locator(".reply-media img")).toBeVisible();
-      await expect.poll(() =>
-        page.locator(".reply-media img").evaluate((el: HTMLImageElement) => el.naturalWidth)
-      ).toBe(480);
-      const taskImage = page.locator(".reply-media img");
-      await taskImage.evaluate(async (el: HTMLImageElement) => el.decode());
-      await expect(taskImage).toBeInViewport();
-      await expect.poll(async () => (await taskImage.boundingBox())?.height ?? 0).toBeGreaterThan(
-        200,
-      );
-      await page.screenshot({
-        path: info.outputPath("generated-task.png"),
-        animations: "disabled",
-      });
-      await expect(taskImage).toBeInViewport();
-      expect(errors).toEqual([]);
-    } finally {
-      await stopCoBunWebUi();
-      rmSync(root, { recursive: true, force: true });
-    }
-  },
-);
-
-test(
   "keeps Task tools available while closed, toggles modules and restores the web fallback",
   async ({ page }, info) => {
     const root = mkdtempSync(join(tmpdir(), "cb-rail-"));
     const writes: { id: string; path: string; diff: string; createdAt: string }[] = [];
     const errors: string[] = [];
     page.on("pageerror", e => errors.push(e.message));
-    writeFileSync(join(root, "example.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    writeFileSync(join(root, "healing-cat-2.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
     await page.route("**/api/browser/ports*", route => route.fulfill({
       json: { ports: [{ label: "localhost:6018", port: 6018, url: "http://localhost:6018/" }] },
     }));
@@ -942,7 +843,7 @@ test(
           getSessionReview: () => ({
             fileChanges: [{
               id: "sample",
-              path: "example.svg",
+              path: "healing-cat-2.svg",
               diff: "@@ -0,0 +1 @@\n+<svg/>",
               createdAt: new Date().toISOString(),
             }, ...writes],
@@ -1005,9 +906,10 @@ test(
               x >= r.x - 2 && x < r.x + r.width + 2 && y >= r.y - 2 && y < r.y + r.height + 2
             );
           const bounds = bar.getBoundingClientRect();
-          const controls = Array.from(
-            bar.querySelectorAll("button, input, a, [role=tab], .browser-address"),
-          )
+          const controls = [
+            ...bar.querySelectorAll("button, input, a, [role=tab], .browser-address"),
+            ...document.querySelectorAll("#workbench>.desk-expand"),
+          ]
             .map(el => el.getBoundingClientRect())
             .filter(r => r.width && r.height && r.top < 54 && r.bottom > 0);
           // Test both the thin band above dense controls and open space between them.
@@ -1047,6 +949,39 @@ test(
       await expect(outputTitle.getByRole("button", { name: "在浏览器中打开" })).toBeVisible();
       await expect(outputTitle.getByRole("button", { name: /导出/ })).toBeVisible();
       await checkDragRegions("#artifactsPanel .desk-output-title");
+      const checkOutputHeader = async (collapsed = false) => {
+        await panel.hover();
+        await expect.poll(() =>
+          panel.evaluate((el, compact) => {
+            const buttons = Array.from(
+              el.querySelectorAll(".desk-output-actions button,.desk-expand"),
+              b => b.getBoundingClientRect(),
+            );
+            const title = el.querySelector(".desk-output-title h3")!.getBoundingClientRect();
+            return buttons.length >= 3
+              && buttons.every((b, i) =>
+                Math.abs(b.y + b.height / 2 - 26) < 1 && (!i || b.left - buttons[i - 1].right >= 1)
+              ) && (!compact || title.left >= 90) && Math.abs(title.y + title.height / 2 - 26) < 2;
+          }, collapsed)
+        ).toBe(true);
+      };
+      await checkOutputHeader();
+      await panel.locator(".desk-expand").click();
+      await expect(page.locator("#conversation")).toBeHidden();
+      await checkOutputHeader();
+      await page.setViewportSize({ width: 1320, height: 810 });
+      await page.locator("#sidebarCollapseButton").click();
+      await expect(page.locator("#appShell")).toHaveClass(/sidebar-collapsed/);
+      await checkOutputHeader(true);
+      await page.screenshot({
+        path: info.outputPath("collapsed-artifacts.png"),
+        animations: "disabled",
+      });
+      await page.keyboard.press("Meta+b");
+      await expect(page.locator("#appShell")).not.toHaveClass(/sidebar-collapsed/);
+      await page.setViewportSize({ width: 1092, height: 710 });
+      await panel.locator(".desk-expand").click();
+      await expect(page.locator("#conversation")).toBeVisible();
       await page.screenshot({ path: info.outputPath("inset-output.png"), animations: "disabled" });
       await placement(true, "artifacts", 46);
       await expect(panel).toBeHidden();
@@ -1059,10 +994,15 @@ test(
         const header = page.locator(selector);
         await expect(header).toBeVisible();
         await checkDragRegions(selector);
-        await placement(true, tab, 0, true);
+        await expect.poll(() =>
+          page.evaluate(() => JSON.parse(document.documentElement.dataset.windowDrag!).panelLeft)
+        ).toBeGreaterThan(0);
+        await page.evaluate(() => {
+          window.dispatchEvent(new Event("cobun:workbench-focus"));
+        });
         await expect(page.locator("#conversation")).toBeHidden();
         await checkDragRegions(selector);
-        await placement(true, tab, 0, true);
+        await panel.locator(".desk-expand").click();
         await expect(page.locator("#conversation")).toBeVisible();
         if (tab === "terminal") {
           await expect(page.locator("#shellPorts .desk-port")).toHaveText("localhost:6018");
@@ -1072,6 +1012,11 @@ test(
           const start = page.locator("#browserStart");
           await expect(start).not.toContainText(/网页预览|输入网址/);
           const bounds = (await start.boundingBox())!;
+          await expect(start.locator(".browser-intro")).toHaveCSS(
+            "background-color",
+            "rgba(0, 0, 0, 0)",
+          );
+          await expect(start.locator(".browser-shortcuts")).toHaveCSS("justify-content", "center");
           const intro = (await start.locator(".browser-intro").boundingBox())!;
           expect(intro.x + intro.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0);
           expect(intro.y + intro.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
@@ -1185,7 +1130,7 @@ test(
       const divider = page.locator("#browserPreviewDivider");
       await divider.press("ArrowLeft");
       const width = await divider.getAttribute("aria-valuenow");
-      // Replay both AppKit releases. Closing must complete in the same turn.
+      // Older hosts can still send a second release. Closing must complete in the same turn.
       await placement(true, "files");
       expect(await panel.evaluate(el => el.hidden)).toBe(true);
       await placement(true, "files", 0, true);
@@ -1204,6 +1149,23 @@ test(
       await expect(chat).toBeVisible();
       await expect(divider).toHaveAttribute("aria-valuenow", width!);
       await expect(search).toHaveValue("abc");
+      await placement(true, "artifacts", 46);
+      await expect(panel.locator(".is-album .output-pane:visible")).toHaveCount(1);
+      await expect(outputTitle.locator(".desk-hint")).toHaveCount(0);
+      await expect(outputTitle.getByRole("button")).toHaveCount(2);
+      await expect(outputTitle.locator("h3")).toHaveText("healing-cat-2.svg");
+      await checkOutputHeader();
+      await panel.screenshot({ path: info.outputPath("outputs-toolbar.png") });
+      await placement(true, "changes", 46);
+      const matches = page.locator("#changeCount");
+      const filter = page.locator("#changeFilter");
+      await expect(matches).toBeHidden();
+      await filter.fill("abc");
+      await expect(matches).toHaveText("1 / 2");
+      await filter.fill("not-present");
+      await expect(matches).toHaveText("0 / 2");
+      await filter.clear();
+      await expect(matches).toBeHidden();
       await placement(true, "browser");
       await placement(true, "browser", 0, true);
       await expect(chat).toBeHidden();
@@ -1239,8 +1201,31 @@ test(
       );
       expect(reduced).toBeLessThan(0.001);
       await page.emulateMedia({ reducedMotion: "no-preference" });
+      // The native rail and the web tabs share keyboard state. Focusing a tab
+      // must never put the fallback strip over the module's own title bar.
+      await divider.focus();
+      await page.keyboard.press("Tab");
+      await expect(page.locator("#contextTab")).toBeFocused();
+      const headerReachable = (selector: string) =>
+        panel.locator(selector).evaluate(el => {
+          const { left, top, width, height } = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        });
+      const checkContextActions = async () => {
+        await expect.poll(() => headerReachable("#contextPanel .desk-bar button")).toBe(true);
+        await expect.poll(() => headerReachable(".desk-expand")).toBe(true);
+        await checkDragRegions(headers.context);
+      };
+      await checkContextActions();
       await page.locator("#contextTab").press("ArrowDown");
       await expect(page.locator("#filesPanel")).toBeVisible();
+      await expect(page.locator("#filesTab")).toBeFocused();
+      await expect.poll(() => headerReachable(".desk-expand")).toBe(true);
+      await placement(true, "context", 46);
+      await expect(page.locator("#contextTab")).toBeFocused();
+      await checkContextActions();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.locator("#filesTab")).toBeFocused();
       await placement(false);
       await expect(page.locator("#runTab")).toBeVisible();
       await checkDragRegions("#workbench .workbench-header");
@@ -1264,6 +1249,113 @@ test(
     } finally {
       await stopCoBunWebUi();
       rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "keeps empty desk headers quiet and preview actions intact at minimum width",
+  async ({ page }, info) => {
+    const cwd = mkdtempSync(join(tmpdir(), "cb-header-"));
+    const name = "healing-cat-2.svg";
+    const errors: string[] = [];
+    page.on("pageerror", e => errors.push(e.message));
+    try {
+      writeFileSync(
+        join(cwd, name),
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60"/>',
+      );
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "webkit", {
+          configurable: true,
+          value: {
+            messageHandlers: {
+              cobunDeskRail: { postMessage: async () => ({ external: true, inset: 46 }) },
+            },
+          },
+        });
+      });
+      const { url } = await startCoBunWebUi({
+        cwd,
+        workspaceMode: "task",
+        port: 0,
+        open: false,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: {
+          getSessionId: () => "header",
+          getHistory: () => [],
+          getSessions: () => [],
+          getSessionReview: () => ({ fileChanges: [], checkpoints: [], verification: [] }),
+        },
+      });
+      await page.setViewportSize({ width: 1180, height: 740 });
+      await page.goto(url);
+      const panel = page.locator("#workbench");
+      const select = (select: string) =>
+        page.evaluate(select => {
+          window.dispatchEvent(
+            new CustomEvent("cobun:rail", { detail: { external: true, inset: 46, select } }),
+          );
+        }, select);
+      await expect(panel).toHaveClass(/has-desk-rail/);
+      await select("changes");
+      await expect(panel.locator(".changes-summary-section .section-heading h3")).toHaveText(
+        "文件改动",
+      );
+      await expect(panel.locator("#changeCount")).toBeHidden();
+      await expect(panel.locator("#changesList")).toContainText("没有");
+      const divider = page.locator("#browserPreviewDivider");
+      for (let i = 0; i < 6; i++) await divider.press("ArrowRight");
+      await panel.hover();
+      await panel.locator(".changes-summary-section .section-heading").screenshot({
+        path: info.outputPath("empty-changes.png"),
+        animations: "disabled",
+      });
+      await select("context");
+      await expect(panel.locator("#contextPanel .desk-bar h3")).toHaveText("活动上下文");
+      await expect(panel.locator(".desk-capacity-summary")).not.toContainText("已压缩 0");
+      await panel.locator("#contextPanel .desk-bar").screenshot({
+        path: info.outputPath("empty-context.png"),
+        animations: "disabled",
+      });
+      await select("files");
+      const file = panel.locator('[data-path="' + name + '"]');
+      await file.click();
+      const bar = panel.locator("#filesPanel .desk-bar");
+      await expect(bar.getByRole("heading")).toHaveText(name);
+      await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThan(390);
+      for (const label of ["返回", "在浏览器中打开", "导出", "加入上下文"]) {
+        const action = bar.getByRole("button", { name: label, exact: true });
+        await expect(action).toHaveAttribute("title", label);
+        await expect(action.locator("svg")).toBeVisible();
+        await expect(action.locator("span")).toBeHidden();
+      }
+      await panel.hover();
+      const check = () => panel.evaluate(el => {
+        const row = el.querySelector("#filesPanel .desk-bar")!;
+        const items = Array.from(
+          el.querySelectorAll("#filesPanel .desk-bar :is(button,h3),.desk-expand"),
+          b => b.getBoundingClientRect(),
+        );
+        return row.scrollWidth <= row.clientWidth && items.length === 6
+          && items.every((r, i) =>
+            r.width >= 28 && Math.abs(r.top + r.height / 2 - 26) < 2
+            && (!i || r.left >= items[i - 1].right)
+          );
+      });
+      await expect.poll(check).toBe(true);
+      await bar.screenshot({ path: info.outputPath("narrow-file.png"), animations: "disabled" });
+      await panel.locator(".desk-expand").click();
+      await expect(page.locator("#conversation")).toBeHidden();
+      await expect.poll(check).toBe(true);
+      await page.emulateMedia({ colorScheme: "dark" });
+      await panel.screenshot({ path: info.outputPath("wide-file.png"), animations: "disabled" });
+      await bar.getByRole("button", { name: "返回" }).press("Enter");
+      await expect(file).toBeFocused();
+      expect(errors).toEqual([]);
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(cwd, { recursive: true, force: true });
     }
   },
 );
@@ -1346,80 +1438,6 @@ test(
       await page.setViewportSize({ width: 700, height: 740 });
       await expect(page.locator("#sidebarResizer")).toBeHidden();
       await expect(page.locator("#browserPreviewDivider")).toBeHidden();
-      expect(errors).toEqual([]);
-    } finally {
-      await stopCoBunWebUi();
-      rmSync(root, { recursive: true, force: true });
-    }
-  },
-);
-
-test(
-  "tool history keeps outcomes and timing on one line in split and expanded views",
-  async ({ page }, info) => {
-    const root = mkdtempSync(join(tmpdir(), "cb-history-"));
-    const errors: string[] = [];
-    page.on("pageerror", e => errors.push(e.message));
-    const start = Date.now() - 18 * 3600_000;
-    const statuses = ["success", "failed", "denied", "pending"] as const;
-    try {
-      const { url } = await startCoBunWebUi({
-        cwd: root,
-        workspaceMode: "task",
-        open: false,
-        port: 0,
-        config: { ...DEFAULT_CONFIG, language: "zh" },
-        loop: {
-          getSessionId: () => "tool-history",
-          getHistory: () => [],
-          getSessions: () => [],
-          getSessionReview: () => ({
-            fileChanges: [],
-            checkpoints: [],
-            verification: [],
-            toolCalls: statuses.map((status, i) => ({
-              id: status,
-              status,
-              toolName: i === 1 ? "demo_tool_".repeat(15) : "run_tests",
-              risk: "execute",
-              permissionDecision: status === "denied" ? "denied" : "approved",
-              startedAt: new Date(start).toISOString(),
-              endedAt: i < 2 ? new Date(start + 3000).toISOString() : undefined,
-            })),
-          }),
-        },
-        submitPrompt: async () => ({ ok: true }),
-      });
-      await page.setViewportSize({ width: 1120, height: 710 });
-      await page.goto(url);
-      await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-      await page.locator("#tasksButton").click();
-      await page.locator("#activityTab").click();
-      const rows = page.locator("#toolHistory [role=listitem]");
-      await expect(rows).toHaveCount(4);
-      await expect(page.locator(".tool-history-row.is-success small")).toHaveText("3.0 s");
-      await expect(page.locator(".tool-history-row.is-success")).toHaveAccessibleName(/完成/);
-      await expect(page.locator(".tool-history-row.is-denied small")).toHaveText("已拒绝");
-      for (const id of ["failed", "pending"])
-        await expect(page.locator(".tool-history-row.is-" + id + " small")).toHaveText(/[^—\s]/);
-      for (const mode of ["split", "expanded"]) {
-        if (mode === "expanded") await page.locator("#browserPreviewFocus").click();
-        await expect(rows.first()).toBeVisible();
-        const rect = await rows.first().boundingBox();
-        if (mode === "split") expect(rect!.width).toBeLessThan(500);
-        else expect(rect!.width).toBeGreaterThan(500);
-        expect(
-          await rows.evaluateAll(items => items.every(row => {
-            const centers = Array.from(row.children, child => {
-              const box = child.getBoundingClientRect();
-              return box.y + box.height / 2;
-            });
-            return row.clientHeight <= 36 && row.scrollWidth <= row.clientWidth
-              && Math.max(...centers) - Math.min(...centers) < 2;
-          })),
-        ).toBe(true);
-        await page.locator("#toolHistory").screenshot({ path: info.outputPath(mode + ".png") });
-      }
       expect(errors).toEqual([]);
     } finally {
       await stopCoBunWebUi();

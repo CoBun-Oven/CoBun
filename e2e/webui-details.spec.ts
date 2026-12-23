@@ -169,7 +169,7 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         : language === "zh"
         ? "自动"
         : "自動";
-      for (const width of [390, 320, 600]) {
+      for (const width of [390, 320, 560, 561, 600]) {
         await touchPage.setViewportSize({ width, height: 844 });
         await touchPage.evaluate(
           () =>
@@ -202,17 +202,35 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
           const box = await control.boundingBox();
           expect(box!.x).toBeGreaterThanOrEqual(0);
           expect(box!.x + box!.width).toBeLessThanOrEqual(width);
-          expect(box!.height).toBeGreaterThanOrEqual(width <= 560 ? 40 : 29);
+          expect(box!.height).toBeGreaterThanOrEqual(40);
+          expect(box!.width).toBeGreaterThanOrEqual(40);
           expect(
             await label.evaluate(
               (node) => node.scrollWidth <= node.clientWidth,
             ),
           ).toBe(true);
         }
+        const location = touchPage.locator("#workspaceLocation");
+        const header = (await touchPage.locator(".topbar").boundingBox())!;
+        const messages = (await touchPage.locator("#messageScroll").boundingBox())!;
+        expect(header.y + header.height).toBeLessThanOrEqual(messages.y);
+        if (width <= 560) {
+          await expect(location.locator(".project-glyph svg")).toBeVisible();
+          await expect(touchPage.locator(".crumb-separator")).toBeHidden();
+          await location.locator("summary").tap();
+          const detail = location.locator(".workspace-location-detail");
+          await expect(detail).toBeVisible();
+          const rect = (await detail.boundingBox())!;
+          expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+          await location.locator("summary").tap();
+          await expect(detail).toBeHidden();
+        } else await expect(location.locator("#workspacePath")).toBeVisible();
         await expect(touchPage.locator("#connectionState")).toBeHidden();
         for (const id of ["menuButton", "tasksButton"]) {
           const control = touchPage.locator(`#${id}`);
           const box = await control.boundingBox();
+          expect(box!.width).toBeGreaterThanOrEqual(40);
+          expect(box!.height).toBeGreaterThanOrEqual(40);
           expect(box!.x).toBeGreaterThanOrEqual(0);
           expect(box!.x + box!.width).toBeLessThanOrEqual(width);
           expect(
@@ -267,6 +285,148 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       await stopCoBunWebUi(handle.id);
     }
   });
+}
+
+for (const mode of ["chat", "task"] as const) {
+  test(
+    mode + " puts reply attribution below the text without moving or copying it",
+    async ({ page }) => {
+      const model = "example-" + "long-model-name-".repeat(5);
+      const metadata = { model };
+      const createdAt = "2026-10-01T09:00:00.000Z";
+      const handle = await startCoBunWebUi({
+        cwd: process.cwd(),
+        workspaceMode: mode,
+        config: DEFAULT_CONFIG,
+        port: 0,
+        open: false,
+        loop: {
+          getSessionId: () => mode + "-reply",
+          getHistory: () => [
+            { id: "q1", role: "user", content: "Hello" },
+            { id: "a1", role: "assistant", content: "First answer", metadata, createdAt },
+            { id: "q2", role: "user", content: "Continue" },
+            { id: "a2", role: "assistant", content: "Second answer", metadata, createdAt },
+          ],
+        },
+      });
+      try {
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, "clipboard", {
+            value: {
+              writeText: async (value: string) => {
+                document.body.dataset.copied = value;
+              },
+            },
+          });
+        });
+        await page.setViewportSize({ width: 1092, height: 710 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(handle.url);
+        await expect(page.locator("body")).toHaveAttribute("data-mode", mode);
+        const replies = page.locator("#messages article.assistant");
+        await expect(replies).toHaveCount(2);
+        const first = replies.first().locator(".message-actions");
+        const last = replies.last().locator(".message-actions");
+        const modelLabel = last.locator(".message-model");
+        await expect(last).toHaveCSS("opacity", "1");
+        await expect(modelLabel).toHaveAttribute("title", model);
+        const hover = await page.evaluate(() =>
+          matchMedia("(hover: hover) and (pointer: fine)").matches
+        );
+        if (hover) {
+          await page.locator("#prompt").hover();
+          await expect(first).toHaveCSS("opacity", "0");
+          await expect(modelLabel).toHaveCSS("opacity", "0");
+          const bounds = await last.boundingBox();
+          await replies.first().hover();
+          await expect(first).toHaveCSS("opacity", "1");
+          await expect(first.locator(".message-model")).toHaveCSS("opacity", "1");
+          expect(await last.boundingBox()).toEqual(bounds);
+          await page.locator("#prompt").hover();
+        }
+        const copy = first.getByRole("button").first();
+        await copy.focus();
+        await expect(first).toHaveCSS("opacity", "1");
+        await copy.press("Enter");
+        await expect(page.locator("body")).toHaveAttribute("data-copied", "First answer");
+        const user = page.locator("#messages article.user").first();
+        await user.locator(".rich-text").hover();
+        const edit = user.locator(".user-edit-action");
+        await expect(edit).toHaveCSS("opacity", "1");
+        // Holding the button must not move its hit area away from the pointer.
+        await edit.click({ position: { x: 12, y: 8 }, delay: 100 });
+        const editInput = user.locator(".user-edit-input");
+        await expect(editInput).toHaveValue("Hello");
+        await expect(editInput).toBeFocused();
+        await editInput.press("Escape");
+        await expect(editInput).toHaveCount(0);
+        await page.setViewportSize({ width: 320, height: 710 });
+        await expect(modelLabel).toHaveCSS("opacity", "1");
+        await expect(last.locator("time")).toBeVisible();
+        await expect.poll(() => last.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await expect.poll(() =>
+          modelLabel.evaluate(el => el.clientWidth > 0 && el.clientWidth < el.scrollWidth)
+        ).toBe(true);
+      } finally {
+        await stopCoBunWebUi();
+      }
+    },
+  );
+
+  test(
+    mode + " regenerates a reply without sending the next draft or its image",
+    async ({ page }) => {
+      const config = structuredClone(DEFAULT_CONFIG);
+      config.language = "en";
+      config.providers.deepseek.apiKey = "fixture-only";
+      const submitted: string[] = [];
+      const handle = await startCoBunWebUi({
+        cwd: process.cwd(),
+        workspaceMode: mode,
+        config,
+        port: 0,
+        open: false,
+        loop: {
+          getSessionId: () => mode + "-regenerate",
+          getHistory: () => [
+            { id: "q1", role: "user", content: "Original question" },
+            { id: "a1", role: "assistant", content: "Original answer" },
+          ],
+        },
+        submitPrompt: async prompt => {
+          submitted.push(prompt);
+          return { ok: true };
+        },
+      });
+      try {
+        await page.goto(handle.url);
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        const prompt = page.locator("#prompt");
+        await prompt.fill("Next draft");
+        await page.getByTestId("attachment-input").setInputFiles({
+          name: "next.png",
+          mimeType: "image/png",
+          buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        });
+        await expect(page.locator(".attachment-card")).toContainText("next.png");
+        await expect(page.locator("#sendButton")).toBeEnabled();
+        const request = page.waitForRequest("**/api/chat");
+        await page.getByRole("button", { name: "Regenerate", exact: true }).click();
+        expect((await request).postDataJSON()).toMatchObject({
+          prompt: "Original question",
+          attachmentIds: [],
+        });
+        await expect.poll(() => submitted).toEqual(["Original question"]);
+        await expect(page.locator("#sendButton")).not.toHaveClass(/is-stop/);
+        await expect(page.locator("#sendButton")).toBeEnabled();
+        await expect(prompt).toHaveValue("Next draft");
+        await expect(page.locator(".attachment-card")).toContainText("next.png");
+      } finally {
+        await stopCoBunWebUi();
+      }
+    },
+  );
 }
 
 test("switches drafts and in-flight images with the active chat", async ({ page }) => {

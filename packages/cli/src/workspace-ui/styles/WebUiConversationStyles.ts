@@ -18,21 +18,6 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   scrollbar-width: thin;
 }
 
-.conversation::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 42% -16%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 36%),
-    radial-gradient(circle at 92% 12%, color-mix(in srgb, var(--brand-coral) 3%, transparent), transparent 26%),
-    linear-gradient(color-mix(in srgb, var(--border) 14%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--border) 10%, transparent) 1px, transparent 1px);
-  background-size: auto, auto, 56px 56px, 56px 56px;
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.34), transparent 44%);
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.34), transparent 44%);
-  pointer-events: none;
-}
-
 .message-scroll {
   min-height: 0;
   overflow-x: hidden;
@@ -132,7 +117,7 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 21px;
   margin: 0 auto;
   padding: 34px 0 40px;
 }
@@ -145,33 +130,8 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   position: relative;
   width: 100%;
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: 14px;
-  animation: message-in 220ms ease-out both;
-}
-
-.message.user {
   grid-template-columns: minmax(0, 1fr);
-}
-
-.message-avatar {
-  position: relative;
-  width: 34px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  align-self: start;
-  margin-top: 0;
-  color: var(--accent-strong);
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.message-avatar .message-mark {
-  width: 24px;
-  height: 24px;
+  animation: message-in 220ms ease-out both;
 }
 
 .message-content {
@@ -182,36 +142,15 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   max-width: min(100%, 800px);
 }
 
-.message-role {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
+.message-outcome {
   margin-bottom: 6px;
-  color: var(--ink-strong);
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-.message-time {
-  color: var(--faint);
-  font-size: 10.5px;
-  font-weight: 450;
-}
-
-.message-model {
-  max-width: min(38vw, 260px);
-  min-width: 0;
-  padding: 2px 0;
-  overflow: hidden;
   color: var(--muted);
-  background: transparent;
-  font-size: 10.5px;
-  font-weight: 450;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
 }
+
+.message-outcome.reply-failed { color: var(--danger); }
 
 .message-attachment {
   display: inline-flex;
@@ -230,7 +169,6 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 }
 
 .message.user .message-content {
-  grid-column: 1;
   justify-self: end;
   width: fit-content;
   max-width: min(680px, 78%);
@@ -240,10 +178,6 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
   border-radius: 16px 16px 5px 16px;
   box-shadow: var(--shadow-sm);
-}
-
-.message.user .message-role {
-  display: none;
 }
 
 .rich-text {
@@ -298,36 +232,62 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   padding-left: 0.2em;
 }
 
+.rich-text li::marker {
+  color: var(--brand-ink);
+  font-variant-numeric: tabular-nums;
+}
+
 .rich-text blockquote {
   margin: 0.9em 0;
-  padding: 2px 0 2px 14px;
+  padding: .54em .88em;
   color: var(--muted);
-  border-left: 3px solid var(--border-strong);
+  border-left: 3px solid color-mix(in srgb, var(--brand-crust) 60%, var(--border));
+  border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
+  background: color-mix(in srgb, var(--brand-crust) 5%, transparent);
 }
 
 .rich-text a {
   color: var(--accent-strong);
-  text-decoration-color: color-mix(in srgb, var(--accent) 42%, transparent);
-  text-underline-offset: 3px;
+  text-decoration: none;
+  padding: 1px 4px;
+  margin-inline: -4px;
+  border-radius: 5px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.rich-text a:hover {
+  text-decoration: none;
+  background: light-dark(rgb(47 107 95 / 10%), rgb(122 179 167 / 15%));
+}
+
+.rich-text a:active {
+  background: light-dark(rgb(47 107 95 / 16%), rgb(122 179 167 / 22%));
+}
+
+:root[data-input-mode="pointer"] .rich-text a:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .rich-text code:not(.code-block code) {
-  padding: 2px 5px;
+  padding: 1.5px 5.5px;
   color: var(--ink-strong);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
+  background: light-dark(rgb(28 25 23 / 4.8%), rgb(255 248 238 / 8%));
+  border: 0;
   border-radius: 5px;
-  font: 0.88em/1.5 var(--font-mono);
+  font: 0.86em/1.45 var(--font-mono);
 }
 
 .table-scroll {
   width: 100%;
   margin: 14px 0;
   overflow-x: auto;
-  background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  box-shadow: var(--shadow-sm);
+  --scroll-paper: var(--surface-raised);
+  border: 1px solid var(--paper-edge);
+  border-radius: var(--ui-radius-md);
+  box-shadow: var(--desk-card-shadow);
   scrollbar-width: thin;
 }
 
@@ -341,23 +301,18 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   min-width: 100%;
   border-collapse: collapse;
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.5;
 }
 
 .rich-table th,
 .rich-table td {
-  min-width: 108px;
-  padding: 9px 12px;
+  min-width: 5em;
+  padding: 9px clamp(10px, 1.3vw, 14px);
   text-align: left;
   vertical-align: top;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-
-.rich-table th:last-child,
-.rich-table td:last-child {
-  border-right: 0;
+  border-bottom: 1px solid var(--paper-edge);
 }
 
 .rich-table tbody tr:last-child td {
@@ -366,30 +321,61 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 
 .rich-table th {
   color: var(--ink-strong);
-  background: var(--surface-subtle);
-  font-size: 11.5px;
-  font-weight: 680;
+  background: color-mix(in srgb, var(--paper-tint) 76%, transparent);
+  font-size: 12px;
+  font-weight: 620;
 }
 
 .rich-table tbody tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--surface-subtle) 52%, transparent);
+  background: color-mix(in srgb, var(--surface-subtle) 24%, transparent);
+}
+
+@media (hover: hover) {
+  .rich-table tbody tr:hover td {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
 }
 
 .message-actions {
-  min-height: 27px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 7px;
-  opacity: 0;
-  transform: translateY(-2px);
-  transition: opacity 140ms ease, transform 140ms ease;
+  gap: 1px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
-.message:hover .message-actions,
-.message:focus-within .message-actions {
-  opacity: 1;
-  transform: translateY(0);
+.message-model {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-model:empty { display: none; }
+.message-timestamp {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.message-actions :is(.message-model, .message-timestamp):not(:first-child) {
+  margin-inline-start: 6px;
+}
+
+/* Keep conversation surfaces clean. Reveal message actions smoothly on pointer hover or keyboard focus. */
+@media (hover: hover) and (pointer: fine) and (min-width: 561px) {
+  .message:not(:hover, :focus-within) :is(.message-model, .message-timestamp),
+  .message:not(:hover, :focus-within) .message-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .message-actions, .message-model, .message-timestamp {
+    transition: opacity 120ms ease;
+  }
 }
 
 .message-action {
@@ -413,34 +399,27 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   border-color: var(--border);
 }
 
-@media (hover: none), (pointer: coarse) {
-  .message-actions {
-    opacity: 0.82;
-    transform: none;
-  }
-}
-
 .code-block {
   position: relative;
   margin: 14px 0;
   overflow: hidden;
   color: var(--code-ink);
-  background: var(--code);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: light-dark(#f7f7f6, #1c1b1a);
+  border: 1px solid light-dark(rgb(0 0 0 / 7.5%), rgb(255 255 255 / 9%));
+  border-radius: var(--ui-radius-md);
   box-shadow: none;
 }
 
 .code-header {
-  min-height: 36px;
+  min-height: 35px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 7px 0 15px;
+  padding: 0 8px 0 14px;
   color: var(--muted);
-  background: transparent;
-  border-bottom: 1px solid var(--border);
+  background: light-dark(#f2f2f0, #22201e);
+  border-bottom: 1px solid light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 7.5%));
   font: 11px/1 var(--font-mono);
 }
 
@@ -453,10 +432,15 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 }
 
 .code-language {
-  color: var(--ink);
-  font-weight: 650;
-  text-transform: lowercase;
+  color: var(--ink-strong);
+  font: 580 12px/1.25 var(--font-sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.code-actions { flex: none; }
+.code-identity { overflow: hidden; }
 
 .code-metadata {
   min-width: 0;
@@ -468,19 +452,36 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 
 .copy-code,
 .expand-code {
-  height: 25px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 9px;
   color: var(--muted);
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 6px;
-  font: 11px/1 var(--font-sans);
+  font: 500 11px/1 var(--font-sans);
+  box-shadow: none;
+  transition: background-color 140ms ease, color 140ms ease, transform 130ms var(--ui-ease-spring, ease);
+}
+
+.copy-code {
+  background: transparent;
+  box-shadow: none;
+}
+
+.copy-code.is-copied {
+  background: light-dark(rgb(0 0 0 / 5.5%), rgb(255 255 255 / 9%));
+  color: var(--accent-strong);
 }
 
 .copy-code:hover,
 .expand-code:hover {
   color: var(--ink-strong);
-  background: var(--surface-hover);
+  background: light-dark(rgb(0 0 0 / 5.5%), rgb(255 255 255 / 8%));
+}
+
+.copy-code:active:not(:disabled),
+.expand-code:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .code-frame {
@@ -488,11 +489,23 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 }
 
 .code-viewport {
+  --scroll-paper: light-dark(#f7f7f6, #1c1b1a);
   max-height: 620px;
   overflow: auto;
   scrollbar-color: var(--border-strong) transparent;
   scrollbar-width: thin;
   transition: max-height 180ms ease;
+}
+
+/* Each local cover masks its stationary shadow at the corresponding scroll limit. */
+.table-scroll, .code-viewport {
+  --scroll-shade: light-dark(rgb(65 43 17 / 10%), rgb(0 0 0 / 36%));
+  background:
+    linear-gradient(to right, var(--scroll-paper) 50%, transparent) left / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--scroll-paper) 50%, transparent) right / 24px 100% no-repeat local,
+    linear-gradient(to right, var(--scroll-shade), transparent) left / 12px 100% no-repeat scroll,
+    linear-gradient(to left, var(--scroll-shade), transparent) right / 12px 100% no-repeat scroll,
+    var(--scroll-paper);
 }
 
 .code-viewport:focus-visible {

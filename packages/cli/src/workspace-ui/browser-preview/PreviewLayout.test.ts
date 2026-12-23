@@ -60,7 +60,6 @@ describe("desktop browser preview", () => {
         providerPresets: [],
         language,
         version: "4.0.1",
-        platform: "darwin",
         nativeBrowserAvailable: true,
       });
       expect(page).toContain('role="separator"');

@@ -1,5 +1,5 @@
-type PreviewChat = { id: string; updatedAt?: string; title?: string; pinned?: boolean };
-type SidebarProject = {
+export type PreviewChat = { id: string; updatedAt?: string; title?: string; pinned?: boolean };
+export type SidebarProject = {
   id: string;
   name?: string;
   path: string;
@@ -48,6 +48,8 @@ export function createPinnedSidebar(deps: {
     '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.8 4.7 19.3 9.2"/><path class="pin-body" d="M15.5 5.4 12.5 8.4q-2.3-.2-4.3 1.4l6 6q1.6-2 1.4-4.3l3-3"/><path d="m11.2 12.8-6 6"/></svg>';
   const archiveSvg =
     '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.42" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.75" y="4.75" width="16.5" height="3.75" rx="1.3"/><path d="M5.25 8.5v8.45A2.05 2.05 0 0 0 7.3 19h9.4a2.05 2.05 0 0 0 2.05-2.05V8.5"/><path d="M9.6 12.6h4.8" stroke-opacity="0.48"/></svg>';
+  const addSvg =
+    '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>';
 
   const label = (key: string, fallback: string) => section?.dataset?.[key] || fallback;
   const isChatMode = () =>
@@ -206,7 +208,7 @@ export function createPinnedSidebar(deps: {
     add.dataset.projectPath = project.path;
     add.dataset.newChat = "true";
     add.setAttribute("aria-label", label("newChat", "New chat") + ": " + name);
-    add.textContent = "+";
+    add.innerHTML = addSvg + '<span class="sr-only">+</span>';
     row.append(add, pin, archive);
     const group = document.createElement("div");
     group.className = project.pinnedAt ? "pinned-project-group" : "sidebar-project-group";

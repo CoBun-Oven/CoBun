@@ -6,7 +6,7 @@ import {
 import { mediaModelKind } from "@cobun-oven/tools";
 import { vertexOpenAIBase } from "@cobun-oven/model-providers";
 import { z } from "zod";
-import type { CoBunConfig } from "@cobun-oven/config";
+import { HEARTH_BASE_URL, HearthMediaSchema, type CoBunConfig } from "@cobun-oven/config";
 import { isChatModelKind } from "./ModelCatalog.js";
 import {
   AI_STUDIO_BASE,
@@ -30,6 +30,9 @@ const DiscoveryUrlSchema = z
 export interface DiscoveredProviderModels {
   baseUrl: string;
   modelsEndpoint: string;
+  capabilitiesPending?: boolean;
+  pendingModels?: string[];
+  hearthMedia?: z.infer<typeof HearthMediaSchema>;
   models: string[];
   modelCapabilities: Record<string, DiscoveredModelCapabilities>;
 }
@@ -178,6 +181,31 @@ export async function discoverProviderModels(
       ? parsed.data.data
       : parsed.data.models;
     const normalized = normalizeModelEntries(entries, "api", options.apiKey);
+    const pendingModels: string[] = [];
+    let hearthMedia: DiscoveredProviderModels["hearthMedia"];
+    if (normalizedBaseUrl === HEARTH_BASE_URL) {
+      const row = z.object({ id: z.string(), capabilities_pending: z.boolean().optional() })
+        .passthrough();
+      const accepted = new Set(normalized.models);
+      const declared = z.object({ media: z.unknown() }).safeParse(json).data?.media;
+      if (declared !== undefined) {
+        const media = HearthMediaSchema.safeParse(declared).data;
+        hearthMedia = {
+          image: media?.image.filter(id => accepted.has(id)) ?? [],
+          video: media?.video ?? [],
+        };
+      }
+      for (const raw of entries) {
+        const item = row.safeParse(raw).data;
+        if (!item || !accepted.has(item.id)) continue;
+        // Older gateways publish tariff-only IDs without an explicit pending flag.
+        if (
+          item.capabilities_pending || (item.owned_by === "relay"
+            && item.context_length == null && item.input_modalities == null
+            && item.supported_reasoning_efforts == null)
+        ) pendingModels.push(item.id);
+      }
+    }
     if (normalized.models.length === 0) {
       throw new Error("Model catalog is empty.");
     }
@@ -207,6 +235,11 @@ export async function discoverProviderModels(
     return {
       baseUrl: normalizedBaseUrl,
       modelsEndpoint: endpoint.toString(),
+      ...(pendingModels.length ? { pendingModels } : {}),
+      ...(hearthMedia ? { hearthMedia } : {}),
+      ...(response.headers.get("X-Hearth-Catalog") === "partial"
+        ? { capabilitiesPending: true }
+        : {}),
       ...normalized,
     };
   } catch (error: unknown) {

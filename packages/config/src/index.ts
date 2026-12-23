@@ -15,3 +15,4 @@ export * from "./PermissionMode.js";
 export * from "./extensions/InstalledExtensions.js";
 export * from "./AgentProfiles.js";
 export * from "./credentials/ProviderCredential.js";
+export * from "./ModelRoles.js";

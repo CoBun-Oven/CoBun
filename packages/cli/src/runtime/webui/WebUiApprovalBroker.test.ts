@@ -1,5 +1,5 @@
 import { describe, expect, it, mockTools as vi } from "../../../../../scripts/testing/support.mjs";
-import { WebUiApprovalBroker } from "./WebUiApprovalBroker.js";
+import { toolApprovalCopy, WebUiApprovalBroker } from "./WebUiApprovalBroker.js";
 
 describe("WebUiApprovalBroker", () => {
   it("holds one sanitized approval and resolves the matching decision", async () => {
@@ -164,4 +164,63 @@ describe("WebUiApprovalBroker", () => {
       Array.from({ length: 17 }, () => false),
     );
   });
+});
+
+describe("tool approval copy", () => {
+  it("shows one protected destination and retains the billing warning", () => {
+    const request = toolApprovalCopy(
+      "zh",
+      "generate_image",
+      'Tool requested access to protected path "雪山.png".',
+      "雪山.png",
+    );
+    expect(request.title).toBe("允许生成图片吗？");
+    expect(request.reason).toBe("保存至受保护路径「雪山.png」 · 可能产生费用");
+    expect(request.preview).toBeUndefined();
+  });
+
+  it("keeps a different preview and the complete policy warning", () => {
+    const policy = 'Tool requested access to protected path "original.png".';
+    const request = toolApprovalCopy("en", "generate_video", policy, "output.mp4");
+    expect(request.reason).toContain(policy);
+    expect(request.reason).toContain("charges");
+    expect(request.preview).toBe("output.mp4");
+    const command = toolApprovalCopy("zh-TW", "bash", "Review command", "pnpm build");
+    expect(command.reason).toBe("Review command");
+    expect(command.preview).toBe("pnpm build");
+    expect(command.title).toContain("bash");
+  });
+});
+
+it("presents every media option and keeps unknown fields visible in the original preview", () => {
+  const reason =
+    "Hearth · video-model · Send this prompt to the configured media service? Additional charges may apply.";
+  const input = {
+    path: "雪山.mp4",
+    prompt: "飘落的雪花\n+ 灯光",
+    duration: 6,
+    resolution: "720P",
+    ratio: "16:9",
+  };
+  const copy = (name: string, value: unknown) =>
+    toolApprovalCopy("zh-TW", name, reason, JSON.stringify(value));
+  expect(copy("generate_video", input)).toEqual({
+    title: "允許生成影片嗎？",
+    reason: "Hearth · video-model · 可能產生費用",
+    media: "video",
+    preview: "雪山.mp4  ·  6 s  ·  16:9  ·  720P\n" + input.prompt,
+  });
+  expect(copy("generate_image", { path: "冬天.png", prompt: input.prompt }).preview).toBe(
+    "冬天.png\n" + input.prompt,
+  );
+  for (const raw of [
+    { ...input, seed: 42 },
+    { ...input, path: "not.mp4.png" },
+    { ...input, duration: -1 },
+  ]) {
+    const alternate = copy("generate_video", raw);
+    expect(alternate.preview).toBe(JSON.stringify(raw));
+    expect(alternate.media).toBeUndefined();
+  }
+  expect(copy("shell", input).preview).toBe(JSON.stringify(input));
 });

@@ -101,10 +101,41 @@ export interface WebUiMissionControlSnapshot {
   turn: { active: boolean };
 }
 
+/** Durable file identities are independent of the recent activity and diff windows. */
+export interface WebUiOutputSnapshot {
+  media: { id: string; path: string; createdAt: string; messageId?: string }[];
+  files: {
+    id: string;
+    path: string;
+    createdAt: string;
+    toolCallId?: string;
+    deliverable: boolean;
+  }[];
+}
+
+/** Persistent composer content. Draft images cross the UI boundary by reference only. */
+export interface WebUiDraftSnapshot {
+  revision: string;
+  text: string;
+  snippets: { id: string; text: string; label: string; meta: string }[];
+  images: { id: string; name: string; mediaType: string; size: number }[];
+}
+
+/** One editable item in the current workspace's pending queue. */
+export interface WebUiQueuedInputSnapshot {
+  id: string;
+  mode: "follow_up" | "steer";
+  source: "terminal" | "web" | "api";
+  text: string;
+  attachmentCount: number;
+  createdAt: string;
+}
+
 /** A bounded approval request that may be rendered by the local Web UI. */
 export interface WebUiApprovalSnapshot {
   id: string;
   kind: "tool" | "change" | "action";
+  media?: "image" | "video";
   title: string;
   reason: string;
   preview?: string;
@@ -144,9 +175,10 @@ export interface WebUiIndexStatusSnapshot {
 
 /** The runtime status fields displayed by the title bar and settings. */
 export interface WebUiRuntimeStatusSnapshot {
+  chatTextSize?: number;
   modelSpecs?: ModelSpecs;
   activeModel: string;
-  permissions: { mode: string; shellSandbox: "off" | "auto" | "required" };
+  permissions: { mode: string; fullAccess?: boolean; shellSandbox: "off" | "auto" | "required" };
   tools: {
     mcp: { enabled: boolean; servers: WebUiMcpServerSnapshot[] };
   };

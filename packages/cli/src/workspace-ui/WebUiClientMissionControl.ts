@@ -1,3 +1,4 @@
+import { formatUsageCost } from "./WebUiClientRuntimeStatus.js";
 import type { WebUiMissionControlSnapshot } from "../workspace-protocol/Snapshots.js";
 
 interface MissionControlCopy {
@@ -29,6 +30,8 @@ interface MissionControlState {
 }
 
 interface MissionControlRuntime {
+  cost: (value: number) => string;
+  displayName: (id: string) => string;
   candidate: (request: { action: "candidate"; runId: string; revision: string }) => Promise<{
     changes: Array<{ file: string; patch: string | null }>;
     checkedFiles?: string[];
@@ -384,7 +387,8 @@ function createMissionControl(runtime: MissionControlRuntime) {
     goal.hidden = !nextFiles && !verifiedFiles && !meaningfulGoal && !(workActive && plan.active);
     const model = document.createElement("small");
     model.className = "desk-model";
-    model.textContent = data.activeModel || "";
+    model.textContent = runtime.displayName(data.activeModel || "");
+    model.title = data.activeModel || "";
     heading.append(model);
     const meaningfulReason =
       data.task.reason && data.task.reason !== "REPL Interactive Shell Started"
@@ -421,19 +425,24 @@ function createMissionControl(runtime: MissionControlRuntime) {
         `${activeBackgroundTasks} / ${backgroundTasks.length}`,
         taskDetails || copy.ready,
       ],
-      [
-        copy.cost,
-        session.costKnown === false
-          ? (language === "en" ? "Unknown" : chinese("未知", "未知"))
-          : `$${Number(session.cost).toFixed(4)}`,
-        team
-          ? (language === "en" ? "Team " : chinese("团队 ", "團隊 ")) + teamCost(team)
-          : data.activeModel || "—",
-      ],
     ];
+    // An unpriced session can still have a known team charge or a pending amount.
+    const teamCharge = team && (team.pendingCostUsd || team.costKnown !== false)
+      ? teamCost(team)
+      : "";
+    const teamLabel = language === "en" ? "Team" : chinese("团队", "團隊");
+    if (session.costKnown !== false && session.cost > 0) {
+      rows.push([
+        copy.cost,
+        runtime.cost(session.cost),
+        teamCharge ? teamLabel + " " + teamCharge : "",
+      ]);
+    } else if (teamCharge) {
+      rows.push([teamLabel, teamCharge, ""]);
+    }
     for (const [label, value, detail] of rows) {
       if (preview) break;
-      if (value === "0 / 0" || (label === copy.cost && !team && !session.cost)) continue;
+      if (value === "0 / 0") continue;
       const item = document.createElement("div");
       const term = document.createElement("dt");
       const description = document.createElement("dd");
@@ -441,7 +450,8 @@ function createMissionControl(runtime: MissionControlRuntime) {
       term.textContent = label;
       description.textContent = value;
       small.textContent = detail;
-      item.append(term, description, small);
+      item.append(term, description);
+      if (detail) item.append(small);
       if (label === rows[0][0] && plan.count > 0) {
         const bar = document.createElement("progress");
         if (plan.count > 1 && plan.count <= 24) {
@@ -480,10 +490,10 @@ function createMissionControl(runtime: MissionControlRuntime) {
 
   function teamCost(run: WebUiMissionControlSnapshot["agentRuns"][number]): string {
     if (run.pendingCostUsd)
-      return (language === "en" ? "Pending " : chinese("待结算 ", "待結算 ")) + "$"
-        + run.pendingCostUsd.toFixed(4);
+      return (language === "en" ? "Pending " : chinese("待结算 ", "待結算 "))
+        + runtime.cost(run.pendingCostUsd);
     if (run.costKnown === false) return language === "en" ? "Unknown" : "未知";
-    return "$" + run.costUsd.toFixed(4) + " / $" + run.budgetUsd.toFixed(2);
+    return runtime.cost(run.costUsd) + " / " + runtime.cost(run.budgetUsd);
   }
 
   function renderTeam(run: WebUiMissionControlSnapshot["agentRuns"][number]): HTMLElement {
@@ -620,7 +630,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
         agent.model,
         agent.access,
         durationLabel,
-        `$${Number(agent.costUsd).toFixed(4)} / $${Number(agent.budgetUsd).toFixed(2)}`,
+        runtime.cost(agent.costUsd) + " / " + runtime.cost(agent.budgetUsd),
         agent.steeringCount > 0
           ? `${copy.steeringCount} ${agent.steeringCount}`
           : "",
@@ -762,5 +772,6 @@ function createMissionControl(runtime: MissionControlRuntime) {
 
 /** Mission Control task summary and durable child-agent controls. */
 export const WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT =
-  `  const { renderTaskOverview, renderAgentRuns, backgroundControls } = `
-  + `(${createMissionControl.toString()})({ copy, elements, state, language, chinese, diff: text => renderDiff(text), candidate: json => api("workbench",{json}), submit: button => startTaskAction(button), inspect: json => api("backgroundTask",{json}), refresh: () => loadStatus() });\n\n`;
+  `  const formatUsageCost = ${formatUsageCost.toString()};\n`
+  + `  const { renderTaskOverview, renderAgentRuns, backgroundControls } = `
+  + `(${createMissionControl.toString()})({ cost: formatUsageCost, copy, elements, state, language, chinese, displayName: id => modelPicker.displayName(id), diff: text => renderDiff(text), candidate: json => api("workbench",{json}), submit: button => startTaskAction(button), inspect: json => api("backgroundTask",{json}), refresh: () => loadStatus() });\n\n`;

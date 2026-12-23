@@ -11,12 +11,12 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 HANDOFF = re.compile(r"(http://127\.0\.0\.1:([1-9][0-9]{0,4}))/#token=[A-Za-z0-9_-]{32,128}")
-# Exact Warm Porcelain --canvas (#fcfaf7 light / #191715 dark), matched with macOS and Windows.
+# Exact canvas (#fffefb light / #191715 dark), matched with macOS and Windows.
 WARM_CANVAS = {
-    False: (252 / 255.0, 250 / 255.0, 247 / 255.0, 1.0),
+    False: (255 / 255.0, 254 / 255.0, 251 / 255.0, 1.0),
     True: (25 / 255.0, 23 / 255.0, 21 / 255.0, 1.0),
 }
-WARM_HEX = {False: "#fcfaf7", True: "#191715"}
+WARM_HEX = {False: "#fffefb", True: "#191715"}
 
 
 def workspace_origin(url):

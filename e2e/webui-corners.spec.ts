@@ -135,7 +135,33 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         await reachable(page.locator("#sendButton"));
         await expect(page.locator("#promptQueue")).not.toHaveAttribute("open", "");
         await expect(page.locator("#queueCount")).toHaveText("4");
-        await page.locator("#jumpApproval").click();
+        const jump = page.locator("#jumpApproval");
+        await reachable(jump);
+        await expect(jump).toHaveAccessibleName(/.+/);
+        if (width! <= 390) {
+          await expect(jump.locator("svg")).toBeVisible();
+          await expect(jump.locator("span")).toBeHidden();
+          expect((await page.locator("#workspaceName").boundingBox())!.width)
+            .toBeGreaterThanOrEqual(40);
+        }
+        await jump.click();
+        await reachable(page.locator("#approvalTitle"));
+        await reachable(page.locator("#approvalDetails"));
+        await reachable(page.locator("#approveApprovalButton"));
+        await expect(page.locator("#prompt")).toHaveValue(
+          "Preserve my multiline draft.\n".repeat(15),
+        );
+        const detail = page.locator("#approvalDetails");
+        await expect(detail).toHaveAttribute("tabindex", "0");
+        await detail.focus();
+        await detail.press("End");
+        await expect(detail).toHaveClass(/has-before/);
+        await expect(detail).not.toHaveClass(/has-more/);
+        await reachable(page.locator("#approvalTitle"));
+        await reachable(page.locator("#denyApprovalButton"));
+        await detail.press("Home");
+        await expect(detail).not.toHaveClass(/has-before/);
+        await expect(detail).toHaveClass(/has-more/);
         await page.locator("#prompt").focus();
         await page.locator("#denyApprovalButton").focus();
         await page.locator("#denyApprovalButton").scrollIntoViewIfNeeded();
@@ -156,6 +182,8 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
       expect(decisions).toBe(1);
       await page.locator("#contextPickerButton").click();
       await expect(page.locator("#contextSearch")).toBeFocused();
+      // The picker crosses chat text on short screens. Its base layer must stay opaque.
+      await expect(page.locator("#contextPicker")).toHaveCSS("background-color", /^rgb\(/);
       await contained(page.locator("#contextPicker"));
       await reachable(page.locator("#contextPickerClose"));
       await page.screenshot({
@@ -189,22 +217,17 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
         await page.keyboard.press("Escape");
         await page.locator("#menuButton").click();
         await page.locator("#newProjectButton").click();
-        await contained(page.locator(".project-dialog-card"));
-        await page.locator("#projectPathInput").fill("/missing/project");
-        await page.locator("#projectDialogCreate").focus();
-        await reachable(page.locator("#projectDialogCreate"));
-        await page.keyboard.press("Enter");
-        await expect(page.locator("#projectPathMessage")).toBeVisible();
-        await expect(page.locator("#projectPathInput")).toHaveValue(
-          "/missing/project",
+        const error = page.locator(".toast.is-error");
+        await expect(error.locator("div")).toHaveText(
+          {
+            en: "Couldn’t open the folder picker. Try again.",
+            zh: "无法打开文件夹选择器，请重试。",
+            "zh-TW": "無法開啟資料夾選擇器，請重試。",
+          }[language],
         );
-        await expect(page.locator("#projectDialogCreate")).toBeEnabled();
-        expect(
-          await page
-            .locator("#projectPathMessage")
-            .evaluate((node) => node.scrollWidth <= node.clientWidth),
-        ).toBe(true);
-        await page.keyboard.press("Escape");
+        await contained(error);
+        await expect(page.locator("#newProjectButton")).toBeEnabled();
+        await error.locator("button").click();
         const menuButton = page.locator(
           '[data-session-menu][data-session-id="previous"]',
         );
@@ -271,3 +294,116 @@ for (const language of ["en", "zh", "zh-TW"] as const) {
     }
   });
 }
+
+test.describe("compact workspace header", () => {
+  test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+  for (const workspaceMode of ["chat", "task"] as const) {
+    test(`keeps branch, index and pending actions reachable in ${workspaceMode}`, async ({ page }) => {
+      const handle = await startCoBunWebUi({
+        cwd: process.cwd(),
+        config: { ...structuredClone(DEFAULT_CONFIG), language: "en" },
+        port: 0,
+        open: false,
+        workspaceMode,
+        loop: {
+          getSessionId: () => "active",
+          getSessions: () => [{
+            id: "active",
+            title: "A long title in a branch",
+            model: "test",
+            updatedAt: new Date().toISOString(),
+          }],
+          getHistory: () => [{
+            id: "ready",
+            role: "assistant",
+            content: [{ type: "text", text: "Please check." }],
+          }],
+          getQueuedInputs: () => [{
+            id: "queued",
+            mode: "follow_up",
+            source: "web",
+            text: "One more.",
+            attachments: [],
+            createdAt: new Date().toISOString(),
+          }],
+        },
+        getPendingApproval: () => ({
+          id: "b2a4c5ce-0000-4000-8000-000000000095",
+          kind: "tool",
+          title: "Review a request",
+          reason: "Review these details before proceeding. ".repeat(30),
+          requestedAt: new Date().toISOString(),
+        }),
+      });
+      try {
+        await page.route("**/api/{status,bootstrap}", async route => {
+          const response = await route.fetch();
+          const json = await response.json();
+          const status = json.status ?? json;
+          status.session = {
+            ...status.session,
+            forkedFrom: { sessionId: "parent", title: "Original" },
+          };
+          status.context = {
+            ...status.context,
+            maxContextTokens: 128000,
+            estimatedHistoryTokens: 127986,
+          };
+          status.permissions = { ...status.permissions, mode: "auto", fullAccess: false };
+          status.indexStatus = { state: "unavailable", consecutiveFailures: 2 };
+          await route.fulfill({ response, json });
+        });
+        await page.goto(handle.url);
+        await expect(page.locator("#forkedFromPill")).toHaveAccessibleName(/Original/);
+        await page.locator("#prompt").fill("One long draft.\n".repeat(15));
+        for (const width of [320, 400, 561, 700, 925]) {
+          await page.setViewportSize({ width, height: width === 320 ? 360 : 660 });
+          await page.emulateMedia({ colorScheme: width === 320 ? "dark" : "light" });
+          const controls = [
+            "#forkedFromPill",
+            "#jumpApproval",
+            "#contextMeter",
+            ...(workspaceMode === "task"
+              ? ["#permissionSelectTrigger", "#workspaceLocation summary", "#tasksButton"]
+              : ["#promoteTaskButton"]),
+          ];
+          const title = page.locator(
+            workspaceMode === "task" ? "#workspaceName" : ".chat-brand strong",
+          );
+          await expect.poll(async () => (await title.boundingBox())?.width).toBeGreaterThanOrEqual(
+            30,
+          );
+          for (const selector of controls) {
+            const control = page.locator(selector);
+            await reachable(control);
+            const bounds = await control.boundingBox();
+            expect(bounds!.height).toBeGreaterThanOrEqual(40);
+            expect(bounds!.width).toBeGreaterThanOrEqual(40);
+          }
+          const meter = page.locator("#contextMeter");
+          await meter.tap();
+          const popover = page.locator(".runtime-popover");
+          await contained(popover);
+          expect(await popover.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(
+            /^rgb\(/,
+          );
+          await expect(page.locator("#runtimeIndexState")).toHaveText("Unavailable");
+          if (workspaceMode === "task") {
+            await expect(page.locator("#runtimePermission")).toHaveText("Auto (limited)");
+            await reachable(page.locator("#openRuntimeActivity"));
+          }
+          await reachable(page.locator("#openContextDesk"));
+          await meter.tap();
+          await page.locator("#jumpApproval").tap();
+          await reachable(page.locator("#approvalDetails"));
+          await reachable(page.locator("#approveApprovalButton"));
+          await reachable(page.locator("#prompt"));
+        }
+      } finally {
+        await page.close();
+        await stopCoBunWebUi(handle.id);
+      }
+    });
+  }
+});

@@ -1,3 +1,16 @@
+/** Ordered catalog vocabulary. Individual models expose only their advertised subset. */
+export const REASONING_EFFORTS = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+  "persistent",
+] as const;
+
 /** AI Studio has a single global endpoint, independent of Vertex AI projects. */
 export const AI_STUDIO_BASE = "https://generativelanguage.googleapis.com/v1beta";
 export const AI_STUDIO_OPENAI_BASE = AI_STUDIO_BASE + "/openai";

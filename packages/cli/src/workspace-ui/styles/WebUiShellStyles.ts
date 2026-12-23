@@ -41,7 +41,6 @@ export const WEB_UI_SHELL_STYLES = String.raw`
   border: 0;
   background: var(--scrim);
   backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
 }
 
 .brand-row {
@@ -78,15 +77,15 @@ export const WEB_UI_SHELL_STYLES = String.raw`
 }
 
 .cobun-bun-dome {
-  fill: color-mix(in srgb, var(--accent) 8%, transparent);
-  stroke: var(--accent-strong);
-  stroke-width: 1.9;
+  fill: light-dark(#e4ab63, #d89b52);
+  stroke: light-dark(rgb(142 84 30 / 46%), rgb(255 224 176 / 34%));
+  stroke-width: 1.15;
 }
 
 .cobun-bun-score {
   fill: none;
-  stroke: var(--brand-crust, #b87638);
-  stroke-width: 1.75;
+  stroke: light-dark(#fffaf0, #fff4e0);
+  stroke-width: 1.45;
 }
 
 .brand-name {
@@ -690,7 +689,7 @@ body:not(.task-no-project) .project-section:has(.project-toggle[aria-expanded="f
   flex: 1 0 4px;
 }
 
-.sidebar-footer { flex-shrink: 0; display: grid; gap: 2px; padding-top: 8px; border-top: 1px solid var(--sidebar-border); }
+.sidebar-footer { flex-shrink: 0; display: grid; gap: 2px; padding-top: 2px; }
 .sidebar-footer .nav-button { min-height: 36px; font-size: 12px; }
 .workspace-tools { display: flex; gap: 3px; align-items: center; }
 .workspace-tool { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font: 12px var(--font-sans); white-space: nowrap; }
@@ -724,7 +723,6 @@ body:not(.task-no-project) .project-section:has(.project-toggle[aria-expanded="f
   background: color-mix(in srgb, var(--surface-glass) 97%, white);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--surface-raised) 68%, transparent);
   backdrop-filter: blur(24px) saturate(125%);
-  -webkit-backdrop-filter: blur(24px) saturate(125%);
   z-index: 15;
 }
 
@@ -745,69 +743,6 @@ body:not(.task-no-project) .project-section:has(.project-toggle[aria-expanded="f
   gap: 8px;
 }
 
-.context-meter {
-  --context-pct: 0%;
-  height: 34px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 9px;
-}
-
-.context-meter:hover {
-  color: var(--ink-strong);
-  background: color-mix(in srgb, var(--surface-raised) 64%, transparent);
-  border-color: var(--border);
-}
-
-.context-ring {
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  background: conic-gradient(var(--accent) var(--context-pct), var(--surface-hover) 0);
-  border-radius: 50%;
-}
-
-.context-ring i {
-  width: 12px;
-  height: 12px;
-  background: var(--surface-glass);
-  border-radius: 50%;
-}
-
-.context-meter.is-warm .context-ring {
-  background: conic-gradient(var(--warning) var(--context-pct), var(--surface-hover) 0);
-}
-
-.context-meter.is-hot .context-ring {
-  background: conic-gradient(var(--danger) var(--context-pct), var(--surface-hover) 0);
-}
-
-.context-meter-copy {
-  display: grid;
-  line-height: 1.05;
-  text-align: left;
-}
-
-.context-meter-copy small {
-  color: var(--faint);
-  font-size: 8.5px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.context-meter-copy strong {
-  color: inherit;
-  font: 600 10px/1.2 var(--font-mono);
-}
-
 .workspace-heading {
   min-width: 0;
   display: grid;
@@ -817,8 +752,6 @@ body:not(.task-no-project) .project-section:has(.project-toggle[aria-expanded="f
 .workspace-location { position: relative; width: fit-content; max-width: 100%; }
 .workspace-location summary { display: flex; align-items: center; gap: 4px; min-height: 18px; cursor: pointer; list-style: none; }
 .workspace-location summary::-webkit-details-marker { display: none; }
-.workspace-location .ui-icon { width: 10px; height: 10px; color: var(--faint); }
-.workspace-location[open] .ui-icon { transform: rotate(180deg); }
 .workspace-location-detail {
   position: absolute; z-index: 2; inset: calc(100% + 5px) auto auto 0;
   width: max-content; max-width: min(380px, 74vw); padding: 10px 12px;

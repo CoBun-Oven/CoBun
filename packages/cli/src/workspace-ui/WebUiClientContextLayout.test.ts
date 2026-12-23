@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, mockTools as vi } from "../../../../scripts/testing/support.mjs";
 import { createContextPickerLayout } from "./WebUiClientContextLayout.js";
-import { contextFileParts } from "./WebUiClientContext.js";
+import { contextFileBadge, contextFileParts } from "./WebUiClientContext.js";
 
 function layoutHarness() {
   const events = new Map<string, (event: { target: unknown }) => void>();
@@ -71,6 +71,58 @@ describe("context picker layout", () => {
       name: "index.ts",
       directory: "src/runtime",
     });
+    expect(contextFileBadge("tokens.ts")).toBe("TS");
+    expect(contextFileBadge("README.md")).toBe("MD");
+    expect(contextFileBadge("report.pdf")).toBe("PDF");
+    expect(contextFileBadge("Makefile")).toBe("FILE");
+    expect(contextFileBadge(".env")).toBe("FILE");
+  });
+  it("anchors cleanly above the composer card without overlapping the textarea", () => {
+    const panel = {
+      hidden: false,
+      style: {} as Record<string, string>,
+      offsetWidth: 520,
+      offsetHeight: 360,
+      contains: () => false,
+    };
+    const composer = {
+      getBoundingClientRect: () => ({ top: 700, bottom: 820, left: 320 }),
+      closest: () => null,
+    };
+    const position = runInNewContext(
+      `(${createContextPickerLayout.toString()})(elements)`,
+      {
+        elements: {
+          contextPicker: panel,
+          contextPickerButton: {
+            getBoundingClientRect: () => ({ top: 775, bottom: 805, left: 410 }),
+            closest: (selector: string) => (selector === ".composer" ? composer : null),
+          },
+        },
+        window: {
+          visualViewport: {
+            width: 1280,
+            height: 860,
+            offsetTop: 0,
+            offsetLeft: 0,
+            addEventListener: () => {},
+          },
+          addEventListener: () => {},
+        },
+        document: {
+          body: { append: () => {} },
+          addEventListener: () => {},
+        },
+        ResizeObserver: class {
+          observe() {}
+        },
+        Node: Object,
+      },
+    ) as () => void;
+    position();
+    expect(panel.style.left).toBe("320px");
+    expect(panel.style.top).toBe("330px");
+    expect(Number.parseFloat(panel.style.top) + panel.offsetHeight).toBeLessThanOrEqual(690);
   });
   it("escapes the clipped composer and fits a short viewport", () => {
     const ui = layoutHarness();

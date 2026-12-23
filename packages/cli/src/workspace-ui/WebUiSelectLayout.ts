@@ -5,6 +5,7 @@ interface SelectMenuLayoutInput {
   contentHeight: number;
   minimumWidth: number;
   preferTop: boolean;
+  align?: "start" | "end";
   bounds?: { top: number; bottom: number };
   placement?: "top" | "bottom";
 }
@@ -33,10 +34,11 @@ export function selectMenuLayout(input: SelectMenuLayoutInput) {
       viewportWidth - edge * 2,
     ),
   );
+  const left = input.align === "end" ? trigger.left + trigger.width - width : trigger.left;
   return {
     width,
     maxHeight,
-    left: Math.max(edge, Math.min(trigger.left, viewportWidth - width - edge)),
+    left: Math.max(edge, Math.min(left, viewportWidth - width - edge)),
     top: openAbove ? trigger.top - gap - height : trigger.bottom + gap,
     placement: openAbove ? "top" : "bottom",
   };

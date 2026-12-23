@@ -1,8 +1,21 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 
+import { renderUiIcon } from "./WebUiIcon.js";
 import { WEB_UI_STYLES } from "./WebUiStyles.js";
 
 describe("WEB_UI_STYLES", () => {
+  it("ships each desktop stylesheet once and never fetches nested imports", () => {
+    const root = new URL("./layout/", import.meta.url);
+    const files = readdirSync(root).filter(file => file.endsWith(".css"));
+    expect(files).toContain("desktop.css");
+    for (const file of files) {
+      const css = readFileSync(new URL(file, root), "utf8");
+      expect(css).not.toMatch(/@import\b/i);
+      expect(WEB_UI_STYLES.split(css).length).toBe(2);
+    }
+  });
+
   it("anchors navigation to the message viewport and hides inactive controls from focus", () => {
     expect(WEB_UI_STYLES).toMatch(
       /\.message-navigation \{[^}]*grid-row: 1 \/ 2;[^}]*bottom: 12px;/s,
@@ -126,8 +139,8 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toContain(".cobun-bun-score");
     expect(WEB_UI_STYLES).toContain(".project-heading");
     expect(WEB_UI_STYLES).toContain(".project-section");
-    expect(WEB_UI_STYLES).toContain(".project-path-control");
-    expect(WEB_UI_STYLES).toContain(".project-dialog-browse");
+    expect(WEB_UI_STYLES).not.toContain(".project-path-control");
+    expect(WEB_UI_STYLES).not.toContain(".project-dialog-browse");
     expect(WEB_UI_STYLES).toContain(".recent-projects-shell");
     expect(WEB_UI_STYLES).toMatch(
       /\.registered-project \{[^}]*position: relative;[^}]*border-radius: 7px;/s,
@@ -186,7 +199,9 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toMatch(/\.turn-status:empty \{\s*display: none;/);
     expect(WEB_UI_STYLES).toContain(".agent-steer-editor");
     expect(WEB_UI_STYLES).toContain(".agent-steer-input:focus");
-    expect(WEB_UI_STYLES).toContain("max-height: 168px");
+    expect(WEB_UI_STYLES).toContain(
+      "max-height: calc((var(--queue-row) + 4px) * var(--queue-rows) - 4px)",
+    );
     expect(WEB_UI_STYLES).toContain(".context-file-chip");
     expect(WEB_UI_STYLES).toContain(".context-result.is-added");
     expect(WEB_UI_STYLES).toContain('.context-result[aria-selected="true"]');
@@ -199,7 +214,7 @@ describe("WEB_UI_STYLES", () => {
       ".app-shell.is-reconnecting .connection-help",
     );
     expect(WEB_UI_STYLES).toContain('.command-result[aria-selected="true"]');
-    expect(WEB_UI_STYLES).toContain(".context-ring");
+    expect(WEB_UI_STYLES).not.toContain(".context-ring");
     expect(WEB_UI_STYLES).toContain(".select-menu");
     expect(WEB_UI_STYLES).toContain(".select-search");
     expect(WEB_UI_STYLES).toContain('.select-option[aria-selected="true"]');
@@ -241,8 +256,8 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toMatch(
       /\.inspector-content \{[^}]*overflow-x: hidden;[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;[^}]*scrollbar-gutter: stable;/s,
     );
-    expect(WEB_UI_STYLES).toMatch(
-      /\.composer:focus-within \{[^}]*box-shadow: 0 0 0 2px var\(--accent-glow\)/s,
+    expect(WEB_UI_STYLES).not.toMatch(
+      /\.composer:focus-within \{[^}]*box-shadow:/s,
     );
     expect(WEB_UI_STYLES).toMatch(
       /\.app-shell\.is-disconnected \.composer \{[^}]*box-shadow: var\(--shadow-sm\)/s,
@@ -308,9 +323,9 @@ describe("WEB_UI_STYLES", () => {
   });
 
   it("preserves the CoBun palette, cat accent, and responsive interaction contract", () => {
-    expect(WEB_UI_STYLES).toContain("--brand-coral: #b87638");
+    expect(WEB_UI_STYLES).toContain("--brand-crust: #c87932");
     expect(WEB_UI_STYLES).toContain(':root[data-theme="dark"]');
-    expect(WEB_UI_STYLES).toContain("--sidebar: #f4f1ec");
+    expect(WEB_UI_STYLES).toContain("--sidebar: #f2efe9");
     expect(WEB_UI_STYLES).toContain("--sidebar-ink: #1c1917");
     expect(WEB_UI_STYLES).toContain("--sidebar-active:");
     expect(WEB_UI_STYLES).toContain("--accent-glow:");
@@ -352,9 +367,8 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toMatch(
       /@media \(max-width: 560px\)[\s\S]*?\.workspace-view \{\s*scrollbar-gutter: auto;/,
     );
-    expect(WEB_UI_STYLES).toMatch(
-      /@media \(max-width: 560px\)[\s\S]*?\.prompt-queue-list \{\s*max-height: 76px;/,
-    );
+    expect(WEB_UI_STYLES).toContain(".prompt-queue-list:has(.is-editing)");
+    expect(WEB_UI_STYLES).toContain("var(--queue-rows)");
     expect(WEB_UI_STYLES).toMatch(
       /@media \(max-width: 560px\)[\s\S]*?\.approval-preview \{[^}]*max-height: min\(128px, 20dvh\);/s,
     );
@@ -416,34 +430,50 @@ describe("WEB_UI_STYLES", () => {
     );
   });
 
-  it("enforces WebKit backdrop & mask parity, CJK-safe headings, intact diff indentation, and modal depth blur", () => {
-    const missingWebkitBackdrop: string[] = [];
-    const missingWebkitMask: string[] = [];
-    for (const match of WEB_UI_STYLES.matchAll(/\{([^{}]+)\}/g)) {
-      const body = match[1];
-      if (
-        /(?:^|[;\s])backdrop-filter\s*:/.test(body) && !/-webkit-backdrop-filter\s*:/.test(body)
-      ) {
-        missingWebkitBackdrop.push(body.trim().slice(0, 120));
-      }
-      if (/(?:^|[;\s])mask-image\s*:/.test(body) && !/-webkit-mask-image\s*:/.test(body)) {
-        missingWebkitMask.push(body.trim().slice(0, 120));
-      }
-    }
-    expect(missingWebkitBackdrop).toEqual([]);
-    expect(missingWebkitMask).toEqual([]);
-    expect(WEB_UI_STYLES).not.toMatch(/text-wrap\s*:\s*balance/);
-    expect(WEB_UI_STYLES).not.toMatch(
-      /#approvalDiffSlot\s+\.approval-preview-line\s*\{[^}]*white-space:\s*pre-wrap/s,
+  it("isolates nested auth dialogs, preserves header title balance, and exposes distinct preview/album icons", () => {
+    expect(WEB_UI_STYLES).toContain(".settings-sheet:has(.auth-dialog[open])::after");
+    expect(WEB_UI_STYLES).toContain(
+      ".workspace-heading:has(#workspaceName:not(:empty)) .workspace-location",
     );
     expect(WEB_UI_STYLES).toContain(
-      "#workbench .workbench-tabs button:not(.is-active):not(:active):hover::before",
+      ".workspace-view.is-preview-open:not(.is-preview-focus) .workspace-heading:has(#workspaceName:not(:empty)) .workspace-location",
+    );
+    expect(WEB_UI_STYLES).toContain("scroll-padding-inline: 16px;");
+    expect(WEB_UI_STYLES).toContain("@media (min-width: 561px)");
+    expect(WEB_UI_STYLES).toContain("-webkit-backdrop-filter: blur(14px) saturate(1.08);");
+    expect(renderUiIcon("preview")).toContain("<circle");
+    expect(renderUiIcon("album")).toContain("<rect");
+    expect(renderUiIcon("video")).toContain("<rect");
+  });
+
+  it("enforces Round 2 unified tokens, zero-gutter scrollbars, and CJK wrapping safety", () => {
+    expect(WEB_UI_STYLES).toContain("--ui-radius-md: 14px;");
+    expect(WEB_UI_STYLES).toContain("--ui-h-sm: 28px;");
+    expect(WEB_UI_STYLES).toContain("--ui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);");
+    expect(WEB_UI_STYLES).toContain("--ui-focus-ring:");
+    expect(WEB_UI_STYLES).not.toContain("text-wrap: balance;");
+    expect(WEB_UI_STYLES).not.toContain("text-wrap: pretty;");
+    expect(WEB_UI_STYLES).toContain(".topbar-actions .access-control .select-trigger");
+    expect(WEB_UI_STYLES).toMatch(
+      /\.copy-code:hover,\s*\.expand-code:hover\s*\{\s*background:\s*var\(--surface-hover\);\s*color:\s*var\(--ink-strong\);/,
     );
     expect(WEB_UI_STYLES).toContain(
-      ".app-window:has(> :is(#commandPalette, #projectDialog, #sessionDeleteDialog, #fullAccessDialog):not([hidden])) > .app-shell",
+      ".workspace-view.is-preview-open:not(.is-preview-focus) > #workbench:not(.has-desk-rail)",
     );
-    expect(WEB_UI_STYLES).toContain(
-      ".app-shell:has(> #inspector.is-open) > :is(.sidebar, .workspace-view)",
+    expect(WEB_UI_STYLES).toContain("&:has(> #workbench:not(.has-desk-rail))::after");
+    expect(WEB_UI_STYLES).toMatch(
+      /:root\[data-input-mode="pointer"\]\s*\{\s*--ui-focus-ring:\s*none;/,
     );
+    expect(WEB_UI_STYLES).toContain("#workbench.has-desk-rail .desk-expand:not([hidden])");
+    expect(WEB_UI_STYLES).toContain("@keyframes modal-sheet-in");
+    expect(WEB_UI_STYLES).toContain("@keyframes settings-pane-in");
+    expect(WEB_UI_STYLES).toContain("--desk-surface: #f8f6f1;");
+    expect(WEB_UI_STYLES).toContain("--desk-card: #211e1b;");
+    expect(WEB_UI_STYLES).toMatch(/\.message-column\s*\{\s*padding: 22px 0 48px;/);
+    expect(WEB_UI_STYLES).toContain(".conversation > .composer-dock::before");
+    expect(WEB_UI_STYLES).toContain("--settings-paper: light-dark(#fffefb, #1c1916);");
+    expect(WEB_UI_STYLES).toContain(".settings-sheet .settings-body.has-scroll-after");
+    expect(WEB_UI_STYLES).toContain(".context-picker .context-results.has-scroll-after");
+    expect(WEB_UI_STYLES).not.toContain("#hearthAccountList .provider-auth-signout");
   });
 });

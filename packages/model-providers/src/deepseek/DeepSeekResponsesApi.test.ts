@@ -1,3 +1,4 @@
+import { buildResponsesRequest } from "../openai/ResponsesRequest.js";
 import {
   afterEach,
   describe,
@@ -107,6 +108,24 @@ function responsesStream(frames: unknown[]) {
 }
 
 describe("DeepSeek Responses API", () => {
+  it("announces the output phase once before validated text arrives", async () => {
+    const part = { type: "response.content_part.added", part: { type: "output_text", text: "" } };
+    const events = await collect(responsesStream([
+      part,
+      part,
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "hello" },
+      {
+        type: "response.completed",
+        response: {
+          status: "completed",
+          output: [{ type: "message", content: [{ type: "output_text", text: "hello" }] }],
+        },
+      },
+    ]));
+    expect(events.filter(e => e.type !== "response_metadata").map(e => e.type))
+      .toEqual(["output_started", "text_delta", "done"]);
+  });
+
   it("preserves content order when different parts and items arrive interleaved", async () => {
     const events = await collect(responsesStream([
       { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "first" },
@@ -1147,3 +1166,85 @@ describe("DeepSeek Responses API", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 });
+
+it("keeps consecutive image and text blocks together for each Responses user message", () => {
+  const message = {
+    id: "u",
+    role: "user" as const,
+    createdAt: "2026-07-31T00:00:00.000Z",
+    content: [
+      { type: "text" as const, text: "before" },
+      { type: "image" as const, mediaType: "image/png" as const, data: "AQ==" },
+      { type: "text" as const, text: "after" },
+    ],
+  };
+  const request = buildResponsesRequest(
+    input({ messages: [message, { ...message, id: "u2" }] }),
+    false,
+  );
+  expect(request.input).toHaveLength(2);
+  expect(request.input[0]).toEqual({
+    role: "user",
+    content: [
+      { type: "input_text", text: "before" },
+      { type: "input_image", image_url: "data:image/png;base64,AQ==" },
+      { type: "input_text", text: "after" },
+    ],
+  });
+});
+
+it.each([true, false])(
+  "emits each public Responses summary exactly once, streaming %s",
+  async stream => {
+    const response = {
+      status: "completed",
+      output: [
+        {
+          type: "reasoning",
+          summary: [
+            { type: "summary_text", text: "first" },
+            { type: "summary_text", text: "second" },
+          ],
+        },
+        { type: "message", content: [{ type: "output_text", text: "answer" }] },
+      ],
+    };
+    const frames = [
+      {
+        type: "response.reasoning_summary_text.delta",
+        output_index: 0,
+        summary_index: 0,
+        delta: "fir",
+      },
+      {
+        type: "response.reasoning_summary_text.done",
+        output_index: 0,
+        summary_index: 0,
+        text: "first",
+      },
+      {
+        type: "response.reasoning_summary_part.done",
+        output_index: 0,
+        summary_index: 1,
+        part: { type: "summary_text", text: "second" },
+      },
+      { type: "response.completed", response },
+    ];
+    global.fetch = vi.fn().mockResolvedValue(
+      stream
+        ? new Response(frames.map(frame => "data: " + JSON.stringify(frame) + "\n\n").join(""))
+        : Response.json(response),
+    );
+    const events = await collect(chatWithDeepSeekResponses(input({ stream, messages: [] }), {
+      endpoint: "https://fixture.invalid/v1/responses",
+      headers: {},
+      apiKey: "test-key",
+      runtime: { maxRetries: 0 },
+      profile: profile(),
+    }));
+    expect(events.filter(e => e.type === "thinking_delta").map(e => e.text).join("")).toBe(
+      "firstsecond",
+    );
+    expect(events.filter(e => e.type === "text_delta").map(e => e.text).join("")).toBe("answer");
+  },
+);

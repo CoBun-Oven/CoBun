@@ -16,6 +16,32 @@ import { expect, test } from "./screenshot-fixture.js";
 for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 }]) {
   test(`keeps Chat and Task distinct at ${viewport.width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: "light" });
+    async function checkComposerFocus() {
+      const composer = page.locator("#composer");
+      const prompt = page.locator("#prompt");
+      await prompt.blur();
+      const shadow = await composer.evaluate(node => getComputedStyle(node).boxShadow);
+      await prompt.click();
+      await expect(prompt).toBeFocused();
+      await expect(composer).toHaveCSS("border-top-color", "rgba(85, 72, 54, 0.28)");
+      await expect(composer).toHaveCSS("box-shadow", shadow);
+      await expect(prompt).toHaveCSS("outline-style", "none");
+    }
+    async function checkLightSurfaces() {
+      await expect(page.locator("#conversation")).toHaveCSS(
+        "background-color",
+        "rgb(255, 254, 251)",
+      );
+      await expect(page.locator("#composer")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+      if (viewport.width > 900) {
+        await expect(page.locator("#sidebar")).toHaveCSS("background-color", "rgb(242, 239, 233)");
+        await expect(page.locator("#workbench")).toHaveCSS(
+          "background-color",
+          "rgb(248, 246, 241)",
+        );
+      }
+    }
     const handle = await startCoBunWebUi({
       cwd: chatDirectory(),
       workspaceMode: "chat",
@@ -32,6 +58,7 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
           ? { ok: true, url: task.url }
           : { ok: false },
     });
+    let picks = 0;
     const task: WebUiHandle = await new CoBunWebUiRuntime({
       cwd: defaultTaskDirectory(),
       workspaceMode: "task",
@@ -40,22 +67,27 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
       open: false,
       loop: { getHistory: () => [], getSessionId: () => "task-preview" },
       submitPrompt: async () => ({ ok: true }),
-      openProject: async action =>
-        action.action === "pick"
-          ? { ok: true, path: "/fixture/CoBun project" }
-          : action.action === "create" && action.path === chatDirectory()
+      openProject: async action => {
+        if (action.action === "pick") {
+          picks++;
+          return { ok: true, cancelled: true };
+        }
+        return action.action === "create" && action.path === chatDirectory()
           ? { ok: true, url: handle.url }
-          : { ok: false },
+          : { ok: false };
+      },
     }).start();
 
     try {
       await page.goto(handle.url);
       const prompt = page.getByTestId("composer-input");
       await expect(prompt).toBeEnabled();
+      await checkLightSurfaces();
       await expect(page.getByRole("heading", { name: "Where shall we begin?" }))
         .toBeVisible();
       await expect(page.locator("#contextPickerButton")).toBeHidden();
       await expect(page.locator("#tasksButton")).toBeHidden();
+      await checkComposerFocus();
       if (viewport.width > 900)
         await page.screenshot({ path: testInfo.outputPath("chat-light.png") });
       await prompt.fill("Keep this chat draft");
@@ -67,7 +99,8 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
       }
 
       if (viewport.width > 900) {
-        await expect(page.locator("#runtimeHeatTicks")).toBeVisible();
+        await expect(page.locator("#contextMeter .ui-icon")).toBeVisible();
+        await expect(page.locator("#contextMeter")).toHaveCSS("box-shadow", "none");
         await expect(page.locator("#promoteTaskButton")).toBeVisible();
         await page.locator("#contextMeter").hover();
         await expect(page.locator(".runtime-popover")).toBeVisible();
@@ -85,9 +118,11 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
       await expect(page.locator("#taskOvenScene")).toBeVisible();
       await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
       await expect(page.locator("#taskLanding")).toBeHidden();
+      await checkLightSurfaces();
       await expect(prompt).toBeVisible();
       await expect(prompt).toBeEnabled();
       await expect(page.locator("#taskWorkspaceTrigger")).toContainText("Work without a project");
+      await checkComposerFocus();
       await page.locator("#tasksButton").click();
       await expect(page.locator("#runPanel")).toBeVisible();
       await page.locator("#browserPreviewHide").click();
@@ -108,14 +143,19 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
         expect(toolbarMetrics.scrollWidth).toBeLessThanOrEqual(toolbarMetrics.clientWidth);
         expect(toolbarMetrics.verticalDelta).toBeLessThanOrEqual(6);
         await page.emulateMedia({ colorScheme: "dark" });
+        await prompt.click();
+        await expect(page.locator("#composer")).toHaveCSS(
+          "border-top-color",
+          "rgba(249, 235, 213, 0.3)",
+        );
         await page.screenshot({ path: testInfo.outputPath("task-dark.png") });
       }
 
       await page.locator("#taskWorkspaceTrigger").click();
       await page.locator("#taskWorkspaceOpenFolder").click();
-      await page.locator("#projectDialogBrowse").click();
-      await expect(page.locator("#projectPathInput")).toHaveValue("/fixture/CoBun project");
-      await page.locator("#projectDialogCancel").click();
+      await expect.poll(() => picks).toBe(1);
+      await expect(page.locator("#taskWorkspaceTrigger")).toBeFocused();
+      await expect(page.locator(".toast.is-error")).toHaveCount(0);
 
       await revealSidebar();
       await page.locator("#chatMode").click();
@@ -417,7 +457,7 @@ test("opens a private Task workspace without showing the folder or switching to 
     await expect(page.locator("#taskMode")).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("body")).toHaveClass(/task-no-project/);
     await expect(page.locator("#composer #permissionSelectTrigger")).toHaveCount(0);
-    await expect(page.locator("#effortSelectTrigger svg")).toHaveCount(0);
+    await expect(page.locator("#effortSelectTrigger svg")).toHaveCount(1);
     await expect(page.locator("#taskWorkspaceLabel")).toHaveText("Work without a project");
     await expect(page.locator(".current-project-row")).toBeHidden();
     await expect(page.locator("#workspaceLocation")).toBeHidden();
@@ -478,12 +518,12 @@ test("matches the explicit dark theme when following a dark system", async ({ pa
     await page.goto(handle.url);
     const root = page.locator("html");
     const lid = page.locator("#specimen-scene .lid").first();
-    const selectedMode = page.locator("#chatMode");
+    const modeSwitch = page.locator(".mode-switch");
     const composer = page.locator("#emptyComposerSlot .composer");
     const conversation = page.locator("#conversation");
     async function readStyles() {
       return {
-        mode: await selectedMode.evaluate(el => getComputedStyle(el).backgroundColor),
+        mode: await modeSwitch.evaluate(el => getComputedStyle(el, "::before").backgroundColor),
         shadow: await composer.evaluate(el => getComputedStyle(el).boxShadow),
         lid: await lid.evaluate(el => getComputedStyle(el).fill),
         background: await conversation.evaluate(el => getComputedStyle(el).backgroundImage),
@@ -492,8 +532,10 @@ test("matches the explicit dark theme when following a dark system", async ({ pa
 
     await expect(lid).toBeVisible();
     await expect(root).toHaveAttribute("data-theme", "dark");
+    const themeColor = page.locator('meta[name="theme-color"]');
+    await expect(themeColor).toHaveAttribute("content", "#191715");
     const systemDark = await readStyles();
-    expect(systemDark.mode).toBe("rgba(255, 248, 238, 0.11)");
+    expect(systemDark.mode).toBe("rgb(64, 59, 53)");
     expect(systemDark.lid).toBe("rgb(49, 45, 40)");
 
     await root.evaluate(el => el.removeAttribute("data-theme"));
@@ -501,6 +543,7 @@ test("matches the explicit dark theme when following a dark system", async ({ pa
 
     await page.emulateMedia({ colorScheme: "light" });
     await expect(root).toHaveAttribute("data-theme", "light");
+    await expect(themeColor).toHaveAttribute("content", "#fffefb");
     await expect(lid).toHaveCSS("fill", "rgb(255, 255, 255)");
 
     await page.emulateMedia({ colorScheme: "dark" });
@@ -719,6 +762,14 @@ test.describe("desktop task workbench layout", () => {
       await expect(page.locator("#commandsButton")).toBeHidden();
       await page.locator("#inspectorButton").click();
       await expect(page.locator(".settings-index button:visible")).toHaveCount(5);
+      const clippedSections = () =>
+        page.locator(".settings-index button:visible").evaluateAll(
+          buttons =>
+            buttons.filter(button => button.scrollWidth > button.clientWidth + 1)
+              .map(button => button.id),
+        );
+      await page.locator("#settingsAboutTab").click();
+      expect(await clippedSections()).toEqual([]);
       await page.locator("#settingsModelsTab").click();
       await expect(page.locator("#settingsTitle")).toHaveText("Models & Search");
       await expect(page.locator("#settingsAgentProfileSelectTrigger")).toBeHidden();
@@ -737,6 +788,10 @@ test.describe("desktop task workbench layout", () => {
       await expect(page.locator(".settings-index button:visible")).toHaveCount(7);
       await expect(page.locator("#settingsTitle")).toHaveText("Models & Reasoning");
       await expect(page.locator("#settingsAgentProfileSelectTrigger")).toBeVisible();
+      const normalSize = page.viewportSize()!;
+      await page.setViewportSize({ width: 561, height: 680 });
+      await expect.poll(clippedSections).toEqual([]);
+      await page.setViewportSize(normalSize);
       await page.locator("#settingsCapabilitiesTab").click();
       await expect(page.locator("#settingsCapabilities")).toBeVisible();
       await page.keyboard.press("Escape");
@@ -798,6 +853,7 @@ test("Task destination picker defers creation and project drag preserves the act
     },
     openProject: async action => {
       actions.push(action);
+      if (action.action === "pick") return { ok: true, path: other };
       return { ok: false, message: "Keep this page open" };
     },
   });
@@ -830,7 +886,7 @@ test("Task destination picker defers creation and project drag preserves the act
     await expect(menu).toBeHidden();
     await newTask.click();
     await expect(search).toBeHidden();
-    await expect(page.locator("#taskWorkspaceOpenFolder")).toBeHidden();
+    await expect(page.locator("#taskWorkspaceOpenFolder")).toBeVisible();
     await expect(page.locator("#taskWorkspaceList small")).toHaveCount(0);
     const list = page.locator("#taskWorkspaceList");
     const none = page.locator("#taskWorkspaceNone");
@@ -909,7 +965,181 @@ test("Task destination picker defers creation and project drag preserves the act
     await expect(standalone).toBeHidden();
     await expect(page.locator(".is-chat-target, .is-moving-chat")).toHaveCount(0);
     expect(actions).toHaveLength(2);
+    await newTask.click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowUp");
+    await expect(page.locator("#taskWorkspaceOpenFolder")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => actions.slice(2)).toMatchObject([
+      { action: "pick" },
+      { action: "open", path: other, newSession: true },
+    ]);
   } finally {
     await stopCoBunWebUi();
   }
 });
+
+test(
+  "shares chat text size across Chat and Task while keeping controls unchanged",
+  async ({ page }, info) => {
+    const cwd = mkdtempSync(join(tmpdir(), "cb-text-size-"));
+    const settings = async () => {
+      await page.locator("#inspectorButton").click();
+      await page.locator("#settingsAppearanceTab").click();
+    };
+    const checkSize = async (size: number) => {
+      await expect(page.locator("#chatTextValue")).toHaveText(size + " px");
+      for (
+        const selector of ["#prompt", ".message.user .rich-text", ".message.assistant .rich-text"]
+      ) {
+        await expect(page.locator(selector).first()).toHaveCSS("font-size", size + "px");
+      }
+    };
+    const saved = (size: number) =>
+      page.waitForResponse(response =>
+        response.url().endsWith("/api/project")
+        && response.request().postDataJSON()?.chatTextSize === size && response.ok()
+      );
+    try {
+      for (const mode of ["chat", "task"] as const) {
+        const { url } = await startCoBunWebUi({
+          cwd: mode === "chat" ? chatDirectory() : cwd,
+          workspaceMode: mode,
+          config: { ...DEFAULT_CONFIG, language: "zh" },
+          port: 0,
+          open: false,
+          loop: {
+            getSessionId: () => "text-size-" + mode,
+            getHistory: () => [
+              { id: "question", role: "user", content: "怎么判断面包烤好了？" },
+              {
+                id: "answer",
+                role: "assistant",
+                content:
+                  "## 观察表皮\n面包表面呈金褐色，轻敲底部能听到空响。\n\n```js\nconst status = 'ready';\n```",
+              },
+            ],
+          },
+          submitPrompt: async () => ({ ok: true }),
+        });
+        await page.setViewportSize({ width: 1120, height: 760 });
+        await page.goto(url);
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        await checkSize(mode === "chat" ? 15 : 22);
+        if (mode === "task")
+          await expect(page.locator("body")).toHaveAttribute("data-saved-chat-text-size", "22");
+        const header = page.locator("#inspectorButton");
+        const font = await header.evaluate(el => getComputedStyle(el).fontSize);
+        await settings();
+        const plus = page.locator("#chatTextLarger");
+        const minus = page.locator("#chatTextSmaller");
+        await expect(page.locator("#chatTextSize button")).toHaveCount(2);
+        await expect(page.locator(".settings-row:has(#chatTextSize) .settings-row-desc"))
+          .toHaveCount(0);
+        if (mode === "chat") {
+          const done = saved(22);
+          for (let i = 16; i <= 22; i++) await plus.click();
+          await done;
+          await checkSize(22);
+          await expect(page.locator(".message .code-lines").first()).toHaveCSS(
+            "font-size",
+            "17.6px",
+          );
+          await expect(plus).toBeDisabled();
+          await expect(header).toHaveCSS("font-size", font);
+          await page.screenshot({
+            path: info.outputPath("appearance.png"),
+            animations: "disabled",
+          });
+          await page.reload();
+          await checkSize(22);
+          await page.screenshot({ path: info.outputPath("large.png"), animations: "disabled" });
+        } else {
+          await expect(plus).toBeDisabled();
+          await page.setViewportSize({ width: 360, height: 720 });
+          await expect(plus).toBeInViewport();
+          await expect(minus).toBeInViewport();
+          const row = page.locator(".settings-row:has(#chatTextSize)");
+          expect(await row.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+          await page.screenshot({ path: info.outputPath("narrow.png"), animations: "disabled" });
+          for (let i = 21; i >= 12; i--) await minus.click();
+          await checkSize(12);
+          await expect(minus).toBeDisabled();
+          const done = saved(15);
+          for (let i = 13; i <= 15; i++) await plus.click();
+          await done;
+          await checkSize(15);
+        }
+        await stopCoBunWebUi();
+      }
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+);
+
+for (const workspaceMode of ["chat", "task"] as const) {
+  test(
+    workspaceMode + " restores the final chat size after reloading during a save",
+    async ({ page }) => {
+      const { readUiLayoutState, writeUiLayoutState } = await import(
+        "../packages/cli/src/runtime/UiLayoutState.js"
+      );
+      const initial = readUiLayoutState().chatTextSize ?? 14;
+      const step = initial <= 19 ? 1 : -1;
+      const cwd = mkdtempSync(join(tmpdir(), "cb-size-reload-"));
+      const { url } = await startCoBunWebUi({
+        cwd: workspaceMode === "chat" ? chatDirectory() : cwd,
+        workspaceMode,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        port: 0,
+        open: false,
+      });
+      let release!: () => void;
+      const hold = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      try {
+        await page.route("**/api/project", async route => {
+          if (route.request().postDataJSON()?.chatTextSize !== initial + step) {
+            return route.continue();
+          }
+          const response = await route.fetch();
+          await hold;
+          // Reloading can dispose the page that sent the first request.
+          await route.fulfill({ response }).catch(() => {});
+        });
+        await page.goto(url);
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        await page.locator("#inspectorButton").click();
+        await page.locator("#settingsAppearanceTab").click();
+        const button = page.locator(step > 0 ? "#chatTextLarger" : "#chatTextSmaller");
+        await button.click();
+        await expect.poll(() => readUiLayoutState().chatTextSize).toBe(initial + step);
+        await button.click();
+        await button.click();
+        const target = initial + 3 * step;
+        await expect(page.locator("#chatTextValue")).toHaveText(target + " px");
+        await page.reload();
+        release();
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        await expect(page.locator("#chatTextValue")).toHaveText(target + " px");
+        await expect.poll(() => readUiLayoutState().chatTextSize).toBe(target);
+        await page.reload();
+        await expect(page.locator("body")).toHaveAttribute(
+          "data-saved-chat-text-size",
+          String(target),
+        );
+        expect(errors).toEqual([]);
+      } finally {
+        release();
+        await stopCoBunWebUi();
+        writeUiLayoutState({ chatTextSize: initial });
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
+}

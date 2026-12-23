@@ -2,23 +2,24 @@
 export const WEB_UI_FOUNDATION_STYLES = String.raw`
 :root {
   color-scheme: light;
-  --canvas: #fcfaf7;
-  --canvas-deep: #ece9e3;
-  --sidebar: #f4f1ec;
+  /* Keep the warmest paper on the navigation side and the clearest behind text. */
+  --canvas: #fffefb;
+  --canvas-deep: #eeeae3;
+  --sidebar: #f2efe9;
   --sidebar-ink: #1c1917;
-  --sidebar-muted: #625b54;
+  --sidebar-muted: #59534c;
   --sidebar-faint: #6c645c;
   --sidebar-border: rgba(28, 25, 23, 0.085);
   --sidebar-surface: rgba(255, 255, 255, 0.56);
   --sidebar-active: rgba(255, 255, 255, 0.86);
   --surface: #f8f6f2;
   --surface-raised: #ffffff;
-  --surface-subtle: #f1eee8;
-  --surface-hover: #e8e4dc;
-  --surface-glass: rgba(255, 253, 250, 0.88);
-  --ink: #322e2a;
+  --surface-subtle: #f3f0ea;
+  --surface-hover: #ebe7e0;
+  --surface-glass: rgba(255, 254, 251, 0.95);
+  --ink: #24211e;
   --ink-strong: #1c1917;
-  --muted: #69625b;
+  --muted: #625c55;
   --faint: #6f675f;
   --border: rgba(28, 25, 23, 0.085);
   --border-strong: rgba(28, 25, 23, 0.15);
@@ -26,8 +27,9 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
   --accent-strong: #1f4f46;
   --accent-soft: #e4efec;
   --accent-glow: rgba(47, 107, 95, 0.15);
-  --brand-crust: #b87638;
-  --brand-coral: #b87638;
+  --brand-crust: #c87932;
+  --brand-ink: #894b19;
+  --brand-coral: var(--brand-crust);
   --brand-coral-soft: #f5eadf;
   --success: #2d6e47;
   --success-soft: #e3f0e7;
@@ -40,9 +42,9 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
   --code-keyword: #82467d;
   --code-number: #905425;
   --code-property: #375d96;
-  --shadow-sm: 0 1px 2px rgba(28, 22, 16, 0.055), 0 4px 12px rgba(28, 22, 16, 0.035);
-  --shadow-md: 0 18px 48px rgba(24, 19, 14, 0.13), 0 3px 10px rgba(24, 19, 14, 0.05);
-  --shadow-lg: 0 32px 90px rgba(24, 19, 14, 0.19), 0 6px 20px rgba(24, 19, 14, 0.07);
+  --shadow-sm: 0 1px 2px rgba(36, 26, 16, 0.035), 0 4px 14px rgba(36, 26, 16, 0.035);
+  --shadow-md: 0 8px 24px rgba(36, 26, 16, 0.085), 0 2px 5px rgba(36, 26, 16, 0.04);
+  --shadow-lg: 0 22px 56px rgba(36, 26, 16, 0.15), 0 4px 14px rgba(36, 26, 16, 0.065);
   --scrim: rgba(20, 17, 14, 0.26);
   --sidebar-width: clamp(232px, 14vw, 258px);
   --content-width: 880px;
@@ -82,7 +84,8 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
   --accent-soft: #21302c;
   --accent-glow: rgba(122, 179, 167, 0.18);
   --brand-crust: #e2b170;
-  --brand-coral: #e2b170;
+  --brand-ink: var(--brand-crust);
+  --brand-coral: var(--brand-crust);
   --brand-coral-soft: #382c1e;
   --success: #79bc88;
   --success-soft: #213125;
@@ -127,7 +130,8 @@ export const WEB_UI_FOUNDATION_STYLES = String.raw`
     --accent-soft: #21302c;
     --accent-glow: rgba(122, 179, 167, 0.18);
     --brand-crust: #e2b170;
-    --brand-coral: #e2b170;
+    --brand-ink: var(--brand-crust);
+    --brand-coral: var(--brand-crust);
     --brand-coral-soft: #382c1e;
     --success: #79bc88;
     --success-soft: #213125;

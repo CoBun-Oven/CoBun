@@ -1,3 +1,6 @@
+import { bindAppearance, createChatTextSize } from "./settings/Appearance.js";
+import { bindPermissionDialog } from "./settings/PermissionDialog.js";
+import { activityScrollDelta, bindActivityLayout } from "./activity/History.js";
 import { bindSidebarDrag, sidebarMotion } from "./SidebarDrag.js";
 import { bindSessionRename } from "./WebUiNavigationRows.js";
 import { bindWorkspaceModes } from "./WebUiClientWorkspacePicker.js";
@@ -53,6 +56,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
 
   onShortcutKeydown(elements.prompt, (event) => {
+    if (confirmGeneration(event)) return;
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (!state.busy) elements.composer.requestSubmit();
@@ -92,72 +96,23 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     void addAttachmentFiles(files);
   });
   elements.queueButton.addEventListener('click', () => void submitComposer('follow_up'));
-  elements.clearQueueButton.addEventListener('click', () => void clearPromptQueue());
-  elements.promptQueueList.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-queue-action]');
-    if (!button) return;
-    const inputId = button.dataset.queueId;
-    const action = button.dataset.queueAction;
-    if (action === 'edit') {
-      void openQueueEditor(inputId);
-      return;
-    }
-    if (action === 'cancel-edit') {
-      state.queueEditingId = null;
-      state.queueEditDraft = '';
-      renderPromptQueue();
-      return;
-    }
-    button.disabled = true;
-    if (action === 'save') {
-      const row = button.closest('.prompt-queue-row');
-      const editor = row && row.querySelector('[data-queue-editor]');
-      const prompt = String(editor && editor.value || '').trim();
-      if (!prompt) {
-        button.disabled = false;
-        if (editor) editor.focus();
-        return;
-      }
-      if (state.queueEditSession !== state.status?.session?.activeId) {
-        void loadStatus();
-        return;
-      }
-      void updateQueuedPrompt(inputId, { prompt, expectedTextRevision: state.queueEditRevision }).then((ok) => {
-        if (!ok) button.disabled = false;
-      });
-    } else if (action === 'move-up' || action === 'move-down') {
-      void moveQueuedPrompt(inputId, action === 'move-up' ? 'up' : 'down').then((ok) => {
-        if (!ok) button.disabled = false;
-      });
-    } else if (action === 'steer') {
-      void updateQueuedPrompt(inputId, { mode: 'steer' }).then((ok) => {
-        if (!ok) button.disabled = false;
-      });
-    } else if (action === 'remove') {
-      void removeQueuedPrompt(inputId);
-    }
-  });
-  elements.promptQueueList.addEventListener('input', (event) => {
-    const editor = event.target.closest('[data-queue-editor]');
-    if (editor) state.queueEditDraft = editor.value;
-  });
-  onShortcutKeydown(elements.promptQueueList, (event) => {
-    const editor = event.target.closest('[data-queue-editor]');
-    if (!editor) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      state.queueEditingId = null;
-      state.queueEditDraft = '';
-      renderPromptQueue();
-    } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      const row = editor.closest('.prompt-queue-row');
-      const save = row && row.querySelector('[data-queue-action="save"]');
-      if (save) save.click();
-    }
-  });
 
-  elements.messageScroll.addEventListener('scroll', () => {
+  // WebKit may report scroll before resize while lines are reflowing.
+  // Remember whether the reader was following the last reply before the width changed.
+  let messageViewportWidth = elements.messageScroll.clientWidth;
+  function syncMessageWidth() {
+    const width = elements.messageScroll.clientWidth;
+    if (!width || width === messageViewportWidth) return;
+    messageViewportWidth = width;
+    scrollToBottom(false);
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(syncMessageWidth).observe(elements.messageScroll);
+  }
+  let messageScrollRaf = 0;
+  function flushMessageScroll() {
+    messageScrollRaf = 0;
+    syncMessageWidth();
     state.stickToBottom = nearBottom();
     updateMessageNavigation();
     if (
@@ -169,12 +124,19 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
         showToast(error.message || String(error), 'error');
       });
     }
+  }
+  elements.messageScroll.addEventListener('scroll', () => {
+    if (messageScrollRaf) return;
+    messageScrollRaf = requestAnimationFrame(flushMessageScroll);
   }, { passive: true });
 
   [elements.projectList, elements.projectChatBody, elements.inspectorContent, elements.runContent, elements.changesPanel].forEach((element) => {
     element.addEventListener('scroll', () => syncScrollAffordance(element), { passive: true });
   });
-  window.addEventListener('resize', syncAllScrollAffordances, { passive: true });
+  window.addEventListener('resize', () => {
+    syncMessageWidth();
+    syncAllScrollAffordances();
+  }, { passive: true });
 
   elements.jumpEarlier.addEventListener('click', async () => {
     state.stickToBottom = false;
@@ -239,6 +201,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
   byId('retryConnection').addEventListener('click', () => void initialize());
   elements.tasksTab.addEventListener('click', () => selectInspectorTab('tasks'));
+  (${bindActivityLayout.toString()})(elements.runContent, elements.activityPanel, ${activityScrollDelta.toString()});
   elements.activityTab.addEventListener('click', () => selectInspectorTab('activity'));
   elements.tasksTab.addEventListener('keydown', handleInspectorTabKeydown);
   elements.activityTab.addEventListener('keydown', handleInspectorTabKeydown);
@@ -369,9 +332,20 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
 
   document.querySelectorAll('[data-open-context]').forEach((button) => {
     button.addEventListener('click', () => {
-      openContextPicker();
-      closeSidebar();
+      if (!elements.contextPicker.hidden) {
+        closeContextPicker();
+      } else {
+        openContextPicker();
+        closeSidebar();
+      }
     });
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (elements.contextPicker.hidden) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || elements.contextPicker.contains(target) || target.closest('[data-open-context]')) return;
+    closeContextPicker({ skipRestore: true });
   });
 
   elements.contextPickerClose.addEventListener('click', () => closeContextPicker());
@@ -428,70 +402,24 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
   }
   elements.newTaskButton.addEventListener('click', requestNewTask);
-  function setProjectPathMessage(message = '', invalid = false) {
-    elements.projectPathMessage.textContent = message;
-    if (invalid) elements.projectPathInput.setAttribute('aria-invalid', 'true');
-    else elements.projectPathInput.removeAttribute('aria-invalid');
-  }
-  elements.projectPathInput.addEventListener('input', () => setProjectPathMessage());
-  const closeProjectDialog = (restoreFocus = true) => {
-    if (elements.projectDialog.hidden) return;
-    if (state.projectLaunchPending || state.projectPickerPending) return;
-    elements.projectDialog.hidden = true;
-    elements.projectDialog.setAttribute('aria-hidden', 'true');
-    syncApplicationModalState();
-    if (restoreFocus && state.projectDialogReturnFocus) state.projectDialogReturnFocus.focus();
-    state.projectDialogReturnFocus = null;
-  };
-  const openProjectDialog = (event) => {
-    if (!canNavigateWorkspace() || state.projectPickerPending) return;
-    setProjectPathMessage();
-    state.projectDialogReturnFocus = event?.currentTarget || document.activeElement;
-    elements.projectDialog.hidden = false;
-    elements.projectDialog.setAttribute('aria-hidden', 'false');
-    syncApplicationModalState();
-    elements.projectPathInput.focus();
-    elements.projectPathInput.select();
-  };
   async function launchProject(path, trigger, create = false, silent = false, intent = {}) {
-    if (!canNavigateWorkspace() || state.projectPickerPending) return;
+    if (!canNavigateWorkspace()) return;
     if (trigger?.dataset?.newChat) intent = {newSession:true};
-    const fromDialog = !trigger;
     const transferText = intent.moveDraft ? readComposer().value : '';
     if (intent.moveDraft) intent = { newSession: true };
-    path = String(fromDialog ? elements.projectPathInput.value : path).trim();
-    if (!path) {
-      setProjectPathMessage(copy.projectPathRequired, true);
-      elements.projectPathInput.focus();
-      return;
-    }
+    if (!path) return;
     const keepImages = !!state.status?.composerDraft;
     if (!keepImages && hasAttachmentDrafts() && !window.confirm(copy.leaveProjectImages)) return;
     drafts.save(elements.prompt.value);
-    const button = trigger || elements.projectDialogCreate;
-    const originalLabel = elements.projectDialogCreate.textContent;
+    const button = trigger;
     state.projectLaunchPending = true;
     updateSendButtonState();
     button.setAttribute('aria-busy', 'true');
-    if (fromDialog) {
-      setProjectPathMessage();
-      elements.projectPathInput.readOnly = true;
-      elements.projectDialog.setAttribute('aria-busy', 'true');
-      elements.projectDialogBackdrop.disabled = elements.projectDialogCancel.disabled = true;
-      elements.projectDialogBrowse.disabled = elements.projectDialogCreate.disabled = true;
-      elements.projectDialogCreate.textContent = copy.projectCreating;
-    } else {
-      button.classList.add('is-switching');
-      if (intent.move) button.classList.add('is-moving-chat');
-    }
+    button.classList.add('is-switching');
+    if (intent.move) button.classList.add('is-moving-chat');
     const resetLaunch = () => {
       document.body.classList.remove('is-mode-switching');
       state.projectLaunchPending = false;
-      elements.projectPathInput.readOnly = false;
-      elements.projectDialog.removeAttribute('aria-busy');
-      elements.projectDialogBackdrop.disabled = elements.projectDialogCancel.disabled = false;
-      elements.projectDialogBrowse.disabled = elements.projectDialogCreate.disabled = false;
-      elements.projectDialogCreate.textContent = originalLabel;
       button.classList.remove('is-switching', 'is-moving-chat');
       button.removeAttribute('aria-busy');
     };
@@ -501,12 +429,11 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       if (destination) sidebarOrder.arrange('project:' + destination.id, destination.recentChats || []);
       await sidebarOrder.flush();
       const result = await api('changeProject', {
-        json: { action: fromDialog || create ? 'create' : 'open', path, ...intent, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: { ...desktopPolish.snapshotLayout(), projectExpansion: pinnedSidebar.snapshotExpansion(path) } } : {}) },
+        json: { action: create ? 'create' : 'open', path, ...intent, ...(trigger?.dataset?.projectSessionId ? { sessionId: trigger.dataset.projectSessionId } : {}), ...(desktopPolish?.snapshotLayout ? { layout: { ...desktopPolish.snapshotLayout(), projectExpansion: pinnedSidebar.snapshotExpansion(path) } } : {}) },
       });
       if (result.inPlace) {
         if (transferText) state.pendingTaskDraft = { path, text: transferText };
         resetLaunch();
-        closeProjectDialog(false);
         if (!keepImages && hasAttachmentDrafts() && drafts.active) discardAttachmentDraft(drafts.active);
         connectEvents(true);
         void loadSlashCommands();
@@ -522,42 +449,40 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       taskMode.setAttribute('aria-pressed', String(currentMode === 'task'));
       resetLaunch();
       updateSendButtonState();
-      if (fromDialog) {
-        setProjectPathMessage(projectErrorMessage(error), ['absolute_path_required', 'filesystem_root', 'project_missing', 'project_not_directory', 'parent_missing', 'parent_not_directory'].includes(error?.projectErrorCode));
-        elements.projectPathInput.focus();
-      } else {
-        showToast(projectErrorMessage(error), 'error');
-        button.focus();
-      }
+      showToast(projectErrorMessage(error), 'error');
+      button.focus();
     }
   }
-  const pickProjectFolder = async () => {
-    if (!canNavigateWorkspace() || state.projectPickerPending) return;
-    state.projectPickerPending = true;
-    setProjectPathMessage();
-    elements.projectDialogBrowse.disabled = true;
-    elements.projectDialogBrowse.setAttribute('aria-busy', 'true');
-    elements.projectDialogCreate.disabled = true;
-    elements.newProjectButton.disabled = true;
+  async function pickProjectFolder(trigger = elements.newProjectButton, newTask = false, source = 'picker') {
+    if (!canNavigateWorkspace()) return;
+    state.projectLaunchPending = true;
+    trigger.setAttribute('aria-busy', 'true');
+    updateSendButtonState();
+    let path;
     try {
-      const result = await api('changeProject', {
-        json: { action: 'pick' },
-      });
-      if (result.cancelled || !result.path) return;
-      elements.projectPathInput.value = result.path;
-      elements.projectPathInput.focus();
-      elements.projectPathInput.select();
+      const picker = window.webkit?.messageHandlers?.cobunProjectFolder;
+      const result = picker
+        ? await picker.postMessage(source === 'drop' ? { action: 'drop' } : {})
+        : await api('changeProject', { json: { action: 'pick' } });
+      if (result?.invalidDrop) {
+        showToast(copy.projectDropInvalid, 'error');
+        return;
+      }
+      if (result?.cancelled) return;
+      if (typeof result?.path !== 'string' || !result.path.trim()) throw new Error();
+      path = result.path;
     } catch (error) {
-      setProjectPathMessage(projectErrorMessage(error));
+      showToast(error?.status === 401 ? copy.accessExpired : copy.projectPickerFailed, 'error');
     } finally {
-      state.projectPickerPending = false;
-      elements.projectDialogBrowse.disabled = false;
-      elements.projectDialogBrowse.removeAttribute('aria-busy');
-      elements.projectDialogCreate.disabled = false;
-      if (document.activeElement !== elements.projectPathInput) elements.projectDialogBrowse.focus();
+      state.projectLaunchPending = false;
+      trigger.removeAttribute('aria-busy');
       updateSendButtonState();
+      if (!path) trigger.focus({preventScroll: true});
     }
-  };
+    if (!path || !canNavigateWorkspace()) return;
+    if (newTask) createTaskInWorkspace(path, trigger);
+    else await launchProject(path, trigger);
+  }
   const { chatMode, taskMode, selectDesktopMode, showWorkspaceMode } = (${bindWorkspaceModes.toString()})({
     byId, state, elements, canNavigateWorkspace, stageCopy, navigateSettingsSection, closeSlashCommands, syncTaskWorkspace,
     setWorkbench, mobileSidebarQuery, closeSidebar, drafts, sessionSync, changeMode: async mode => {
@@ -570,13 +495,9 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   byId('composerCommands').addEventListener('click', () => elements.commandsButton.click());
   chatMode.addEventListener('click', () => selectDesktopMode('chat'));
   taskMode.addEventListener('click', () => selectDesktopMode('task'));
-  byId('archiveOpenFolder').addEventListener('click', openProjectDialog);
-  byId('openTaskFolder').addEventListener('click', openProjectDialog);
-  elements.newProjectButton.addEventListener('click', openProjectDialog);
-  elements.projectDialogBackdrop.addEventListener('click', () => closeProjectDialog());
-  elements.projectDialogCancel.addEventListener('click', () => closeProjectDialog());
-  elements.projectDialogBrowse.addEventListener('click', () => void pickProjectFolder());
-  elements.projectDialogCreate.addEventListener('click', () => void launchProject());
+  for (const button of [byId('archiveOpenFolder'), byId('openTaskFolder'), elements.newProjectButton, byId('dropFolderHint')]) {
+    button?.addEventListener('click', () => void pickProjectFolder(button));
+  }
   elements.projectList.addEventListener('click', (event) => {
     if (event.target.closest('#projectSection')) return;
     const archive = event.target.closest('[data-project-action="archive"]');
@@ -586,27 +507,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if (pin) { pinnedSidebar.mutate('pin', pin.dataset.projectId); return; }
     const button = event.target.closest('[data-project-path]');
     if (button) void launchProject(button.dataset.projectPath, button);
-  });
-  onShortcutKeydown(elements.projectPathInput, (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      void launchProject();
-    }
-  });
-  elements.projectDialog.addEventListener('keydown', (event) => {
-    if (event.key !== 'Tab') return;
-    const focusable = [elements.projectPathInput, elements.projectDialogBrowse, elements.projectDialogCancel, elements.projectDialogCreate]
-      .filter((control) => !control.disabled);
-    if (!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
   });
   const closeSessionDeleteDialog = (restoreFocus = true) => {
     if (elements.sessionDeleteDialog.hidden) return;
@@ -953,120 +853,20 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       first.focus();
     }
   });
-  const closeFullAccessDialog = (restoreFocus = true, approved = false) => {
-    if (elements.fullAccessDialog.hidden) return;
-    const request = state.fullAccessRequest;
-    if (request && request.submitting) return;
-    elements.fullAccessDialog.hidden = true;
-    elements.fullAccessDialog.setAttribute('aria-hidden', 'true');
-    elements.fullAccessDialog.removeAttribute('aria-busy');
-    elements.fullAccessBackdrop.disabled = false;
-    elements.fullAccessCancel.disabled = false;
-    elements.fullAccessConfirm.disabled = false;
-    syncApplicationModalState();
-    state.fullAccessRequest = null;
-    if (restoreFocus && state.fullAccessReturnFocus) state.fullAccessReturnFocus.focus();
-    state.fullAccessReturnFocus = null;
-    if (request) request.resolve(approved);
-    if (!approved) void loadStatus().catch(() => {});
-  };
-  const requestPermissionMode = (mode, quiet = false) => {
-    if (mode === 'auto' && state.status && state.status.permissions && state.status.permissions.fullAccess) {
-      return Promise.resolve(true);
-    }
-    if (mode !== 'auto') {
-      return applySettings({ permissionMode: mode }, quiet);
-    }
-    if (state.fullAccessRequest) return state.fullAccessRequest.promise;
-    let resolveRequest;
-    const promise = new Promise((resolve) => { resolveRequest = resolve; });
-    state.fullAccessReturnFocus = document.activeElement;
-    state.fullAccessRequest = {
-      quiet,
-      promise,
-      resolve: resolveRequest,
-      submitting: false,
-    };
-    // Keep the top bar on the applied mode until the user confirms the change.
-    elements.permissionSelect.value = state.status?.permissions?.mode || 'normal';
-    syncSelectControl(elements.permissionSelect);
-    byId('fullAccessMore').open = false;
-    byId('fullAccessMore').parentElement.scrollTop = 0;
-    elements.fullAccessDialog.hidden = false;
-    elements.fullAccessDialog.setAttribute('aria-hidden', 'false');
-    syncApplicationModalState();
-    elements.fullAccessConfirm.focus();
-    return promise;
-  };
-  elements.fullAccessBackdrop.addEventListener('click', () => closeFullAccessDialog());
-  elements.fullAccessCancel.addEventListener('click', () => closeFullAccessDialog());
-  elements.fullAccessConfirm.addEventListener('click', async () => {
-    const request = state.fullAccessRequest;
-    if (!request || request.submitting) return;
-    request.submitting = true;
-    elements.fullAccessDialog.setAttribute('aria-busy', 'true');
-    elements.fullAccessBackdrop.disabled = true;
-    elements.fullAccessCancel.disabled = true;
-    elements.fullAccessConfirm.disabled = true;
-    try {
-      await applySettings({ permissionMode: 'auto', fullAccessConfirmed: true }, request.quiet);
-      request.submitting = false;
-      closeFullAccessDialog(true, true);
-    } catch {
-      request.submitting = false;
-      closeFullAccessDialog();
-    }
-  });
-  elements.fullAccessDialog.addEventListener('keydown', (event) => {
-    if (event.key !== 'Tab') return;
-    const first = byId('fullAccessMore').querySelector('summary');
-    const last = elements.fullAccessConfirm;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  });
+  const { closeFullAccessDialog, requestPermissionMode, syncPermissionScope } =
+    (${bindPermissionDialog.toString()})({
+      elements, state, applySettings, loadStatus, syncSelectControl, syncApplicationModalState,
+    });
   byId('findConversation').addEventListener('click', (event) => openCommandPalette('navigation', event.currentTarget));
   elements.commandsButton.addEventListener('click', (event) => openCommandPalette(null, event.currentTarget));
   byId('commandPaletteClose').addEventListener('click', closeCommandPalette);
   elements.commandPaletteBackdrop.addEventListener('click', closeCommandPalette);
-  elements.commandSearch.addEventListener('input', () => {
-    paletteSelection = 0;
-    renderCommandPalette();
-  });
-  onShortcutKeydown(elements.commandSearch, (event) => {
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      movePaletteSelection(1);
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      movePaletteSelection(-1);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      paletteSelection = 0;
-      syncPaletteSelection();
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      paletteSelection = Math.max(0, paletteActions.length - 1);
-      syncPaletteSelection();
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      executePaletteAction(paletteSelection);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      closeCommandPalette();
-    }
-  });
-
   elements.providerSelect.addEventListener('change', () => {
-    applySettings({ provider: elements.providerSelect.value }, true).catch(() => {});
+    applySettings({ provider: elements.providerSelect.value }).catch(() => {});
   });
 
   elements.modelSelect.addEventListener('change', () => {
-    applySettings({ model: elements.modelSelect.value }, true).catch(() => {});
+    applySettings({ model: elements.modelSelect.value }).catch(() => {});
   });
 
   for (const key of ['imageModel', 'videoModel']) {
@@ -1076,7 +876,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       if (!option || option.disabled) return;
       const {providerId, modelId} = option.dataset;
       const selection = providerId && modelId ? {provider: providerId, model: modelId} : null;
-      applySettings({[key]: selection}, true).catch(() => loadSettingsCatalog(true).catch(() => {}));
+      applySettings({[key]: selection}).catch(() => {});
     });
   }
 
@@ -1093,7 +893,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
 
   elements.permissionSelect.addEventListener('change', () => {
-    requestPermissionMode(elements.permissionSelect.value, true).catch(() => {});
+    requestPermissionMode(elements.permissionSelect.value).catch(() => {});
   });
 
   elements.languageOptions.querySelectorAll('[data-language-value]').forEach((button) => {
@@ -1101,7 +901,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       const nextLanguage = button.dataset.languageValue;
       if (!nextLanguage || nextLanguage === language) return;
       try {
-        await applySettings({ language: nextLanguage }, true);
+        await applySettings({ language: nextLanguage });
         window.location.reload();
       } catch {}
     });
@@ -1112,24 +912,24 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
   });
 
   elements.agentMaxIterations.addEventListener('change', () => {
-    applySettings({ agentMaxIterations: Number(elements.agentMaxIterations.value) }, true).catch(() => {});
+    applySettings({ agentMaxIterations: Number(elements.agentMaxIterations.value) }).catch(() => {});
   });
 
   elements.searchToggle.addEventListener('click', () => {
     const enabled = elements.searchToggle.getAttribute('aria-pressed') !== 'true';
-    applySettings({ webSearchEnabled: enabled }, true).catch(() => {});
+    applySettings({ webSearchEnabled: enabled }).catch(() => {});
   });
   elements.searchEnabled.addEventListener('change', () => {
-    applySettings({ webSearchEnabled: elements.searchEnabled.checked }, true).catch(() => {});
+    applySettings({ webSearchEnabled: elements.searchEnabled.checked }).catch(() => {});
   });
   elements.searchProvider.addEventListener('change', () => {
-    applySettings({ webSearchProvider: elements.searchProvider.value }, true).catch(() => {});
+    applySettings({ webSearchProvider: elements.searchProvider.value }).catch(() => {});
   });
   elements.searchMax.addEventListener('change', () => {
-    applySettings({ webSearchMaxResults: Number(elements.searchMax.value) }, true).catch(() => {});
+    applySettings({ webSearchMaxResults: Number(elements.searchMax.value) }).catch(() => {});
   });
   elements.skillsEnabled.addEventListener('change', () => {
-    applySettings({ skillsEnabled: elements.skillsEnabled.checked }, true).catch(() => {});
+    applySettings({ skillsEnabled: elements.skillsEnabled.checked }).catch(() => {});
   });
   const setCapabilityKind = (kind) => {
     clearCapabilityError();
@@ -1353,36 +1153,17 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     });
   });
   elements.skillsMaxActive.addEventListener('change', () => {
-    applySettings({ skillsMaxActive: Number(elements.skillsMaxActive.value) }, true).catch(() => {});
+    applySettings({ skillsMaxActive: Number(elements.skillsMaxActive.value) }).catch(() => {});
   });
   elements.refreshSkills.addEventListener('click', () => {
     loadSkills(true)
       .catch((error) => showToast(error.message || String(error), 'error'));
   });
 
-  document.querySelectorAll('[data-theme-value]').forEach((button) => {
-    button.addEventListener('click', () => applyTheme(button.dataset.themeValue));
-  });
-
-  function syncStartupView(view) {
-    document.querySelectorAll('[data-startup-view]').forEach(button => {
-      button.setAttribute('aria-pressed', String(button.dataset.startupView === view));
-    });
-  }
-  syncStartupView(readLocalStorage('cobun.webui.startupView', 'chat'));
-  document.querySelectorAll('[data-startup-view]').forEach(button => {
-    button.addEventListener('click', () => {
-      const view = button.dataset.startupView;
-      writeLocalStorage('cobun.webui.startupView', view);
-      syncStartupView(view);
-    });
-  });
-  const specimenMotion = byId('settingsSpecimenMotion');
-  specimenMotion.checked = readLocalStorage('cobun.webui.specimenMotion', 'on') !== 'off';
-  specimenMotion.addEventListener('change', () => {
-    writeLocalStorage('cobun.webui.specimenMotion', specimenMotion.checked ? 'on' : 'off');
-    document.dispatchEvent(new Event('cobun:specimen-motion'));
-  });
+  const resumeTextSize = (${bindAppearance.toString()})({
+    state, api, readLocalStorage, writeLocalStorage, applyTheme, autoSizePrompt,
+    captureMessageAnchor, restoreMessageAnchor,
+  }, ${createChatTextSize.toString()});
 
   // xterm consumes Escape before document shortcuts. Only intercept the expanded view.
   byId('terminalPanel').addEventListener('keydown', (event) => {
@@ -1397,10 +1178,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if (event.key === 'Escape' && !event.defaultPrevented) {
       if (!elements.fullAccessDialog.hidden) {
         closeFullAccessDialog();
-        return;
-      }
-      if (!elements.projectDialog.hidden) {
-        closeProjectDialog();
         return;
       }
       if (!elements.sessionDeleteDialog.hidden) {
@@ -1448,7 +1225,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
     if ((event.ctrlKey || event.metaKey) && (event.key === '1' || event.key === '2')
       && elements.fullAccessDialog.hidden
-      && elements.projectDialog.hidden
       && elements.sessionDeleteDialog.hidden
       && elements.commandPalette.hidden) {
       event.preventDefault();
@@ -1459,7 +1235,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       && !document.body.classList.contains('choosing-project')
       && !document.body.classList.contains('project-is-archived')
       && elements.fullAccessDialog.hidden
-      && elements.projectDialog.hidden
       && elements.sessionDeleteDialog.hidden
       && elements.commandPalette.hidden
       && !elements.inspector.classList.contains('is-open')) {
@@ -1509,6 +1284,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       await bootstrapSession();
       window.dispatchEvent(new Event("cobun:session-ready"));
       await Promise.all([renderMessages({ forceBottom: true }), loadStatus(), loadSlashCommands()]);
+      resumeTextSize(state.status?.chatTextSize);
       if (!appliedStartupView
         && document.body.dataset.mode === 'chat'
         && document.body.dataset.chatOnly !== 'true'
@@ -1542,7 +1318,6 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
   }
 
-  byId('dropFolderHint')?.addEventListener('click', openProjectDialog);
   const workspacePicker = initTaskWorkspacePicker();
   byId('addCurrentChat').addEventListener('click', () => {
     setProjectExpanded(true);
@@ -1584,8 +1359,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       void launchProject(path,target,standalone,false,{move:{sessionId,draft}});
     },
     refresh:()=>{
-      if(!navigationDeferred)return;
-      navigationDeferred=false;
+      if(!takeDeferredNavigation())return;
       renderProjectNavigation(state.status.projects || [],state.status.workspace);
       renderSessionNavigation(state.status.session || {});
       syncNavigationControls(true);

@@ -191,6 +191,8 @@ export async function runAgentModelTurn(
           modelVersion: event.modelVersion || null,
           apiFormatFallback: event.apiFormatFallback || null,
         });
+      } else if (event.type === "output_started") {
+        eventBus.emitEvent("model_output_started", {});
       } else if (event.type === "text_delta") {
         draft.append(event);
         eventBus.emitEvent("model_delta", { text: event.text });

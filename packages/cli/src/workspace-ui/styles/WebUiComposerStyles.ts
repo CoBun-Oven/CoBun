@@ -1,6 +1,8 @@
+import { WEB_UI_QUEUE_STYLES } from "../prompt-queue/Styles.js";
+
 /** Prompt composer, run state, and conversation navigation controls. */
 export const WEB_UI_COMPOSER_STYLES = String.raw`
-.composer-models { display: flex; align-items: center; gap: 2px; flex: 1 1 230px; min-width: 0; }
+.composer-models { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .composer-models .select-trigger { height: 32px; width: auto; max-width: 100%; border-color: transparent; background: transparent; box-shadow: none; font-size: 12px; }
 .composer-models .provider-select-trigger { max-width: 145px; color: var(--muted); }
 .composer-models .provider-control { flex: 0 1 auto; max-width: 145px; }
@@ -51,10 +53,20 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   z-index: -1;
   left: 0;
   right: 0;
+  top: -28px;
   bottom: 0;
-  height: 148px;
-  background: linear-gradient(to bottom, transparent, var(--canvas) 38%);
+  /* Soft pure feather mist so scrolled bottom text separates cleanly from the composer and jump button. */
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    light-dark(rgb(255 255 255 / 86%), rgb(23 22 21 / 86%)) 22px,
+    var(--workspace-pure) 100%
+  );
   pointer-events: none;
+}
+
+.conversation:has(.prompt-queue:not([hidden])) .message-column {
+  padding-bottom: 58px;
 }
 
 .turn-status {
@@ -88,29 +100,55 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   border: 1px solid var(--border-strong);
   border-radius: 14px;
   box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(18px) saturate(118%);
   -webkit-backdrop-filter: blur(18px) saturate(118%);
+  backdrop-filter: blur(18px) saturate(118%);
   transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
-}
-
-.composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
-  background: var(--surface-raised);
-  box-shadow: 0 0 0 2px var(--accent-glow);
 }
 
 .slash-command-menu {
   position: absolute;
-  z-index: 24;
-  left: 10px;
-  right: 10px;
+  z-index: 28;
+  left: -1px;
+  right: -1px;
   bottom: calc(100% + 8px);
   overflow: hidden;
   color: var(--ink);
   background: var(--surface-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  box-shadow: var(--shadow-md);
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-md, 14px);
+  box-shadow: var(--ui-elev-popover, var(--shadow-md));
+  animation: composer-sheet-in 160ms var(--ui-ease-spring, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+:root[data-theme="dark"] #composer .slash-command-menu {
+  background: rgba(30, 27, 24, 0.98);
+  border-color: rgba(255, 248, 238, 0.14);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.48),
+    0 2px 8px rgba(0, 0, 0, 0.26),
+    inset 0 0.5px 0 rgba(255, 248, 238, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #composer .slash-command-menu {
+    background: rgba(30, 27, 24, 0.98);
+    border-color: rgba(255, 248, 238, 0.14);
+    box-shadow:
+      0 18px 42px rgba(0, 0, 0, 0.48),
+      0 2px 8px rgba(0, 0, 0, 0.26),
+      inset 0 0.5px 0 rgba(255, 248, 238, 0.12);
+  }
+}
+
+@keyframes composer-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* The landing composer has ample space below; opening downward keeps the
@@ -131,40 +169,66 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   justify-content: space-between;
   margin: 0;
   color: var(--faint);
-  font-size: 10px;
+  font-size: 10.5px;
 }
 
 .slash-command-heading {
-  padding: 6px 10px 5px;
-  border-bottom: 1px solid var(--border);
-  letter-spacing: 0.08em;
+  padding: 8px 12px 7px;
+  background: var(--bar-surface);
+  border-bottom: 1px solid var(--paper-edge);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .slash-command-heading span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
 }
 
 .slash-command-results {
   max-height: min(300px, 44vh);
   overflow-y: auto;
-  padding: 4px;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+}
+
+.slash-command-results::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .slash-command-option {
   width: 100%;
-  min-height: 30px;
+  min-height: 34px;
   display: grid;
   grid-template-columns: minmax(145px, 0.38fr) minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding: 4px 9px;
+  padding: 5px 10px;
   color: var(--ink);
   background: transparent;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--ui-radius-sm, 10px);
   text-align: left;
+  transition: background-color 140ms var(--ui-ease-spring, ease), color 140ms ease, transform 140ms var(--ui-ease-spring, ease);
+}
+
+.slash-command-option:active:not(:disabled) {
+  transform: scale(0.99);
 }
 
 .slash-command-option[aria-selected="true"],
@@ -183,21 +247,22 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 
 .slash-command-invocation strong {
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .slash-command-invocation small,
 .slash-command-description {
   overflow: hidden;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .slash-command-empty {
   margin: 0;
-  padding: 18px 12px;
+  padding: 22px 14px;
   color: var(--muted);
   font-size: 12px;
   text-align: center;
@@ -250,8 +315,7 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+  padding-top: 5px;
 }
 
 .composer-tools {
@@ -277,17 +341,24 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 
 .composer-chip,
 .composer-select-trigger {
-  height: 29px;
+  height: var(--ui-h-sm, 28px);
   flex: 0 0 auto;
   color: var(--muted);
   background: color-mix(in srgb, var(--surface-subtle) 38%, transparent);
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--ui-radius-sm, 10px);
   font-size: 11px;
+  line-height: 1;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, transform 140ms var(--ui-ease-spring, ease);
+}
+
+.composer-chip:active:not(:disabled),
+.composer-select-trigger:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .composer-chip {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 0 9px;
@@ -296,6 +367,7 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 .composer-chip .ui-icon {
   width: 14px;
   height: 14px;
+  flex-shrink: 0;
 }
 
 .web-status-dot {
@@ -345,159 +417,19 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   color: var(--accent-strong);
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
-  border-radius: 11px;
+  border-radius: var(--ui-radius-sm, 10px);
   font-size: 18px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms var(--ui-ease-spring, ease);
 }
 
 .queue-button:hover {
   background: color-mix(in srgb, var(--accent-soft) 78%, var(--accent));
 }
+.queue-button:active:not(:disabled) { transform: scale(0.98); }
 .queue-button:disabled { opacity: 0.42; cursor: not-allowed; }
 .queue-button[hidden] { display: none; }
 
-.prompt-queue {
-  display: grid;
-  gap: 6px;
-  margin: 0 13px 8px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-subtle);
-}
-
-.prompt-queue > summary {
-  cursor: pointer;
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-}
-.prompt-queue:not([open]) { display: block; }
-.composer-actions .queue-button { width: auto; padding-inline: 6px; font-size: 11px; }
-.prompt-queue[hidden] { display: none; }
-
-.prompt-queue-header {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  color: var(--muted);
-  font-size: 10.5px;
-}
-
-.prompt-queue-header button {
-  min-height: 24px;
-  padding: 2px 8px;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 500;
-  text-transform: none;
-  letter-spacing: 0;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.prompt-queue-header button:hover:not(:disabled),
-.prompt-queue-header button:focus-visible {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
-.prompt-queue-list {
-  display: grid;
-  gap: 4px;
-  max-height: 168px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
-
-.prompt-queue-row {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 6px 4px 8px;
-  color: var(--ink);
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 11.5px;
-}
-
-.prompt-queue-number { color: var(--faint); text-align: center; font-variant-numeric: tabular-nums; }
-.prompt-queue-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.prompt-queue-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.prompt-queue-actions button {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  font-size: 12px;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.prompt-queue-actions button:hover:not(:disabled),
-.prompt-queue-actions button:focus-visible {
-  color: var(--ink);
-  background: var(--surface-hover);
-}
-
-.prompt-queue-actions button:disabled { opacity: 0.28; cursor: not-allowed; }
-.prompt-queue-actions button:last-child:hover:not(:disabled),
-.prompt-queue-actions button:last-child:focus-visible { color: var(--danger); background: var(--danger-soft); }
-
-.prompt-queue-row.is-editing {
-  align-items: start;
-  padding-block: 6px;
-}
-
-.prompt-queue-editor {
-  width: 100%;
-  min-height: 48px;
-  max-height: 112px;
-  resize: vertical;
-  padding: 7px 8px;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 7px;
-  font: inherit;
-  line-height: 1.45;
-}
-
-.prompt-queue-edit-actions {
-  display: grid;
-  gap: 4px;
-}
-
-.prompt-queue-edit-actions button {
-  min-height: 22px;
-  padding: 2px 7px;
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 9px;
-  white-space: nowrap;
-}
-
-.prompt-queue-edit-actions button:first-child {
-  color: var(--accent-strong);
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
-}
+${WEB_UI_QUEUE_STYLES}
 
 .attachment-shelf {
   margin: 0 13px 8px;
@@ -509,40 +441,74 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   display: flex;
   gap: 7px;
   overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   padding-bottom: 2px;
+}
+
+.attachment-list::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .attachment-card {
   position: relative;
-  width: 126px;
-  min-width: 126px;
+  width: 132px;
+  min-width: 132px;
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 20px;
+  grid-template-columns: 34px minmax(0, 1fr) 22px;
   align-items: center;
-  gap: 6px;
-  padding: 5px;
+  gap: 7px;
+  padding: 5px 6px 5px 5px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--ui-radius-sm, 10px);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.attachment-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
 }
 
 .attachment-card img {
   width: 34px;
   height: 34px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: var(--ui-radius-xs, 7px);
 }
 
 .attachment-card > span { display: grid; min-width: 0; gap: 2px; }
 .attachment-card strong,
 .attachment-card small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.attachment-card strong { color: var(--ink); font-size: 9px; }
-.attachment-card small { color: var(--muted); font-size: 8px; }
-.attachment-card button { padding: 0; color: var(--muted); background: transparent; border: 0; }
+.attachment-card strong { color: var(--ink-strong); font-size: 10.5px; font-weight: 550; }
+.attachment-card small { color: var(--muted); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.attachment-card button {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--ui-radius-xs, 7px);
+  transition: color 140ms ease, background-color 140ms ease, transform 140ms var(--ui-ease-spring, ease);
+}
+.attachment-card button:hover {
+  color: var(--ink-strong);
+  background: var(--surface-raised);
+}
+.attachment-card button:active {
+  transform: scale(0.94);
+}
 
-.composer.is-dragging {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-raised));
+.composer.is-dragging,
+.composer.drag-over {
+  border-color: color-mix(in srgb, var(--accent) 68%, var(--border-strong));
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-raised));
+  box-shadow: 0 0 0 3px var(--accent-glow), var(--shadow-sm);
 }
 
 .send-button {
@@ -557,13 +523,19 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   border: 0;
   border-radius: 11px;
   font-size: 17px;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
   box-shadow: var(--shadow-sm);
-  transition: background 140ms ease, transform 140ms ease;
+  transition: background 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease;
 }
 
 .send-button:hover {
   background: color-mix(in srgb, var(--accent-strong) 82%, var(--ink-strong));
   transform: translateY(-1px);
+}
+
+.send-button:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .send-button:disabled {
@@ -592,12 +564,19 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   grid-row: 1 / 2;
   left: 50%;
   bottom: 12px;
-  z-index: 12;
+  z-index: 15;
   display: flex;
   align-items: center;
   gap: 8px;
   max-width: calc(100% - 24px);
   transform: translateX(-50%);
+}
+
+.conversation:has(.approval-panel:not([hidden])) .message-progress.is-running {
+  display: none;
+}
+.conversation:has(.approval-panel:not([hidden])) .thinking-block.is-thinking * {
+  animation-play-state: paused;
 }
 
 /* Keep scroll controls clear of a decision in short windows. */
@@ -611,22 +590,29 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   transform: none;
 }
 .jump-bottom {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   flex: 0 0 auto;
   display: none;
   place-items: center;
   padding: 0;
   color: var(--muted);
-  background: var(--surface-raised);
-  border: 1px solid var(--border-strong);
+  background: light-dark(#ffffff, #25221f);
+  border: 1px solid light-dark(rgb(0 0 0 / 11%), rgb(255 255 255 / 13%));
   border-radius: 50%;
-  box-shadow: var(--shadow-md);
+  box-shadow: none;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transform: translateY(8px);
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity 140ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.jump-bottom:hover {
+  color: var(--ink-strong);
+  background: light-dark(#f4f4f2, #2f2b27);
+  border-color: light-dark(rgb(0 0 0 / 19%), rgb(255 255 255 / 22%));
+  transform: translateY(0) scale(1.06);
 }
 
 .jump-bottom.is-visible {
@@ -684,6 +670,80 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 .jump-earlier .ui-icon {
   width: 14px;
   height: 14px;
+}
+
+.message-action.is-copied,
+.copy-code.is-copied {
+  color: var(--accent-strong);
+}
+
+.message-action:active:not(:disabled),
+.copy-code:active:not(:disabled),
+.expand-code:active:not(:disabled),
+.jump-bottom:active:not(:disabled),
+.jump-earlier:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+#verificationResultButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+#verificationResultButton:hover {
+  color: var(--ink-strong);
+  background: var(--surface-hover);
+}
+
+:root[data-theme="dark"] #verificationResultButton {
+  color: color-mix(in srgb, var(--ink) 80%, var(--muted));
+}
+
+:root[data-theme="dark"] #verificationResultButton:hover {
+  color: var(--ink-strong);
+  background: rgba(255, 248, 238, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #verificationResultButton {
+    color: color-mix(in srgb, var(--ink) 80%, var(--muted));
+  }
+
+  :root:not([data-theme="light"]) #verificationResultButton:hover {
+    color: var(--ink-strong);
+    background: rgba(255, 248, 238, 0.08);
+  }
+}
+
+:root[data-input-mode="pointer"] :is(
+  .composer-chip,
+  .composer-select-trigger,
+  .slash-command-option,
+  .context-result,
+  .context-picker-close,
+  .paste-preview-btn,
+  .chip-pasted-trigger,
+  .chip-pasted-remove,
+  .queue-button,
+  .send-button,
+  .message-action,
+  .copy-code,
+  .expand-code,
+  .jump-bottom,
+  .jump-earlier,
+  #verificationResultButton,
+  #clearQueueButton
+):focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 `;

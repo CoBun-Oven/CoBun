@@ -2,6 +2,7 @@ import {
   type CoBunConfig,
   HEARTH_BASE_URL,
   HEARTH_CREDENTIAL_SLOT,
+  type ProviderProfile,
   ProviderProfileSchema,
   ProviderProfileStore,
 } from "@cobun-oven/config";
@@ -60,6 +61,7 @@ export async function connectHearth(
   createdAt?: string,
   fetchImpl: typeof fetch = fetch,
   language: CoBunConfig["language"] = "en",
+  previous?: ProviderProfile,
 ) {
   const text = (en: string, zh: string, tw: string) =>
     language === "en" ? en : language === "zh-TW" ? tw : zh;
@@ -105,11 +107,22 @@ export async function connectHearth(
     const { apiKey, username } = loginResponse.parse(
       JSON.parse(await readResponseTextWithinLimit(response, 4096, "Hearth login")),
     );
-    const { models, modelCapabilities } = await discoverProviderModels({
-      baseUrl: HEARTH_BASE_URL,
-      apiKey,
-      fetchImpl,
-    });
+    const { models, modelCapabilities, pendingModels, capabilitiesPending, hearthMedia } =
+      await discoverProviderModels({
+        baseUrl: HEARTH_BASE_URL,
+        apiKey,
+        fetchImpl,
+      });
+    if (
+      previous?.id === "hearth" && previous.name === "Hearth · " + username
+      && previous.config.apiKeyEnv === HEARTH_CREDENTIAL_SLOT
+      && previous.config.baseUrl === HEARTH_BASE_URL
+    ) {
+      for (const id of capabilitiesPending ? models : pendingModels ?? []) {
+        const known = previous.config.modelCapabilities?.[id];
+        if (known) modelCapabilities[id] = { ...known };
+      }
+    }
     const now = new Date().toISOString();
     const profile = ProviderProfileSchema.parse({
       id: "hearth",
@@ -122,6 +135,7 @@ export async function connectHearth(
         apiKeyEnv: HEARTH_CREDENTIAL_SLOT,
         models,
         modelCapabilities,
+        hearthMedia,
       },
     });
     return { ok: true, profile, apiKey, count: models.length } as const;

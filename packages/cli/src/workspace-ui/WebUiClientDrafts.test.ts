@@ -1,5 +1,5 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { createConversationDrafts } from "./WebUiClientDrafts.js";
+import { createConversationDrafts, createComposerDrafts } from "./WebUiClientDrafts.js";
 
 describe("conversation drafts", () => {
   it("recovers an unsent project across worker changes without mixing existing conversations", () => {
@@ -80,5 +80,85 @@ describe("conversation drafts", () => {
     expect(drafts.read(other)).toBe("Only in B\n\nOther chat notes");
     drafts.save("");
     expect(drafts.read(drafts.key("/project", "a"))).toBe("");
+  });
+});
+
+describe("desktop composer saves", () => {
+  function setup() {
+    type Host = Parameters<typeof createComposerDrafts>[0];
+    const state: Host["state"] = { pastedSnippets: [] };
+    const prompt: Host["prompt"] = { value: "", dataset: {} };
+    const attempts: Array<{
+      json: Parameters<Host["save"]>[0];
+      acknowledge: (receipt: { revision: string }) => void;
+      reject: () => void;
+    }> = [];
+    let warnings = 0;
+    const controller = createComposerDrafts({
+      state,
+      prompt,
+      storage: () => {
+        throw Error("Storage disabled");
+      },
+      snippets: () => [],
+      writeSnippets: (_, items) => {
+        state.pastedSnippets = items;
+      },
+      save: json =>
+        new Promise((acknowledge, reject) => attempts.push({ json, acknowledge, reject })),
+      warn: () => warnings++,
+      closePastePreview() {},
+      attachments() {},
+      onRestore() {},
+    }, createConversationDrafts);
+    function activate(workspace: string) {
+      const saved = { text: "", snippets: [], images: [], revision: workspace + "-1" };
+      const session = { draft: true, activeId: workspace };
+      controller.activateComposerDraft(workspace, session.activeId, true, saved);
+      state.status = { workspaceScope: workspace, workspace, session, composerDraft: saved };
+    }
+    activate("first");
+    return { ...controller, activate, attempts, prompt, warnings: () => warnings };
+  }
+
+  it("keeps concurrent submit and page-hide flushes behind the newest edit", async () => {
+    const { drafts, attempts, flushComposerDraft: flush } = setup();
+    drafts.save("alpha");
+    const first = flush();
+    drafts.save("beta");
+    const second = flush();
+    let submitted = false;
+    const submit = flush().then(() => {
+      submitted = true;
+    });
+    expect(attempts.length).toBe(1);
+    attempts[0].acknowledge({ revision: "first-2" });
+    await first;
+    await Promise.resolve();
+    expect(submitted).toBe(false);
+    expect(attempts[1].json).toEqual({ text: "beta", revision: "first-2", snippets: [] });
+    attempts[1].acknowledge({ revision: "first-3" });
+    await Promise.all([second, submit]);
+    expect(drafts.read(drafts.active + ".unsynced")).toBe("");
+    expect(attempts.length).toBe(2);
+    expect(submitted).toBe(true);
+  });
+
+  it("isolates a late receipt and preserves local edits after a save failure", async () => {
+    const { drafts, attempts, activate, warnings, flushComposerDraft: flush } = setup();
+    drafts.save("alpha");
+    const first = flush();
+    activate("next");
+    drafts.save("beta");
+    attempts[0].acknowledge({ revision: "first-2" });
+    await first;
+    const second = flush();
+    expect(attempts[1].json.revision).toBe("next-1");
+    attempts[1].reject();
+    await second;
+    expect(warnings()).toBe(1);
+    expect(drafts.read(drafts.active + ".unsynced")).toBe("next-1");
+    expect(drafts.read(drafts.active!)).toBe("beta");
+    expect(drafts.read(drafts.key("first", ""))).toBe("alpha");
   });
 });

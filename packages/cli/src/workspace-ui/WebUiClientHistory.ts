@@ -1,6 +1,7 @@
 import type { WorkspaceApi } from "./WebUiClientTransport.js";
 interface BrowserHistoryMessage {
   id: string;
+  role?: string;
   failureMessage?: string;
   text?: string;
   blocks?: unknown[];
@@ -20,7 +21,7 @@ interface BrowserMessagePage {
   end?: number;
 }
 
-interface BrowserHistoryResponse {
+export interface BrowserHistoryResponse {
   page?: BrowserMessagePage;
   messages?: BrowserHistoryMessage[];
 }
@@ -29,6 +30,44 @@ interface HistoryElements {
   messages: HTMLElement;
   messageScroll: HTMLElement;
   jumpEarlier: HTMLButtonElement;
+}
+
+interface LiveReply {
+  root: HTMLElement;
+  footer: HTMLElement;
+  modelBadge: HTMLElement;
+  savedMessageId?: string;
+  fallback?: HTMLElement;
+}
+
+// Keep saved blocks in place. Only the live tail owns the model and action row.
+function resumeSavedReply(
+  live: LiveReply & { content: HTMLElement; progress: HTMLElement; textBody: HTMLElement },
+  owner: HTMLElement,
+  id: string,
+) {
+  const content = owner.querySelector(".message-content");
+  if (!content) return;
+  const tail = document.createElement("div");
+  tail.className = "message-continuation";
+  live.progress.hidden = true;
+  tail.append(live.progress, live.textBody);
+  live.fallback = live.root;
+  live.root.remove();
+  live.root = live.content = tail;
+  live.savedMessageId = id;
+  owner.dataset.resumedReply = "true";
+  // The saved reply knows its original model and time. Keep the model updatable by later events.
+  const previous = content.querySelector(":scope > .message-actions");
+  const model = previous?.querySelector<HTMLElement>(".message-model");
+  if (model) {
+    live.modelBadge.replaceWith(model);
+    live.modelBadge = model;
+  }
+  const timestamp = previous?.querySelector(".message-timestamp");
+  if (timestamp) live.footer.querySelector(".message-timestamp")?.replaceWith(timestamp);
+  previous?.remove();
+  content.append(tail, live.footer);
 }
 
 interface HistoryState {
@@ -41,7 +80,7 @@ interface HistoryState {
   earliestMessagePosition: number;
   loadingEarlierMessages: boolean;
   stickToBottom: boolean;
-  streaming: { root: HTMLElement } | null;
+  streaming: LiveReply | null;
   activeTurnId: string | null;
   streamingTurnId: string | null;
   streamingTools: { clear(): void };
@@ -76,12 +115,14 @@ function createHistoryController(runtime: HistoryRuntime) {
   } = runtime;
 
   let displayedRevision: string | undefined;
+  let visible = new Map<string, { message: BrowserHistoryMessage; node: HTMLElement }>();
   let generation = 0;
   let latest = 0;
 
   function resetConversationHistory(): void {
     generation++;
     displayedRevision = undefined;
+    visible.clear();
     state.messageCache.clear();
     state.messageSessionId = "";
     state.messageTotal = state.earliestMessagePosition = 0;
@@ -144,7 +185,10 @@ function createHistoryController(runtime: HistoryRuntime) {
     const output = active?.matches("code[data-output]") && elements.messages.contains(active)
       ? active as HTMLElement
       : null;
-    elements.messages.replaceChildren();
+    // Reconnect and pagination often deliver the same records. Keep their DOM, including
+    // media playback, selection, open tool details and keyboard focus. A resumed reply
+    // has been modified by the stream and a failure depends on its previous prompt.
+    const next = new Map<string, { message: BrowserHistoryMessage; node: HTMLElement }>();
     const timeline: Array<{
       createdAt: string;
       position: number;
@@ -154,12 +198,19 @@ function createHistoryController(runtime: HistoryRuntime) {
       if (!message.failureMessage && !message.text && (!message.blocks || !message.blocks.length))
         continue;
       const position = Number(message.position);
+      const previous = visible.get(message.id);
+      const reusable = previous && previous.node.parentElement === elements.messages
+        && !message.failureMessage && !previous.node.dataset.resumedReply
+        && (previous.message === message
+          || JSON.stringify(previous.message) === JSON.stringify(message));
+      const node = reusable ? previous.node : createMessage(message, false).root;
+      next.set(message.id, { message, node });
       timeline.push({
         createdAt: message.createdAt || "",
         position: Number.isFinite(position)
           ? position
           : Number.MAX_SAFE_INTEGER,
-        node: createMessage(message, false).root,
+        node,
       });
     }
     for (const entry of state.controlTurns.values()) {
@@ -169,21 +220,32 @@ function createHistoryController(runtime: HistoryRuntime) {
         node: renderControlTurn(entry),
       });
     }
-    timeline
-      .sort((left, right) => {
-        const leftTime = Date.parse(left.createdAt);
-        const rightTime = Date.parse(right.createdAt);
-        if (
-          Number.isFinite(leftTime)
-          && Number.isFinite(rightTime)
-          && leftTime !== rightTime
-        ) {
-          return leftTime - rightTime;
-        }
-        return left.position - right.position;
-      })
-      .forEach((item) => elements.messages.append(item.node));
-    if (output) runtime.restoreOutputFocus(output);
+    visible = next;
+    timeline.sort((left, right) => {
+      const leftTime = Date.parse(left.createdAt);
+      const rightTime = Date.parse(right.createdAt);
+      if (
+        Number.isFinite(leftTime)
+        && Number.isFinite(rightTime)
+        && leftTime !== rightTime
+      ) {
+        return leftTime - rightTime;
+      }
+      return left.position - right.position;
+    });
+    const keep = new Set(timeline.map(item => item.node));
+    if (state.streaming && state.streamingTurnId && state.streamingTurnId === state.activeTurnId) {
+      keep.add(state.streaming.fallback || state.streaming.root);
+    }
+    for (const child of Array.from(elements.messages.children)) {
+      if (!keep.has(child as HTMLElement)) child.remove();
+    }
+    let cursor = elements.messages.firstElementChild;
+    for (const { node } of timeline) {
+      if (cursor === node) cursor = cursor.nextElementSibling;
+      else elements.messages.insertBefore(node, cursor);
+    }
+    if (output && !output.isConnected) runtime.restoreOutputFocus(output);
     if (failureId) {
       const row = timeline.find(item => item.node.dataset.messageId === failureId);
       const action = row?.node.querySelector<HTMLButtonElement>(".reply-failure button");
@@ -193,7 +255,20 @@ function createHistoryController(runtime: HistoryRuntime) {
       }
     }
     if (state.streaming && state.streamingTurnId && state.streamingTurnId === state.activeTurnId) {
-      elements.messages.append(state.streaming.root);
+      const { root, footer, savedMessageId, fallback } = state.streaming;
+      const owner = savedMessageId ? next.get(savedMessageId)?.node : undefined;
+      const content = owner?.querySelector(".message-content");
+      if (owner && content) {
+        // Pagination can replace the original row. Its new live copy is temporary too.
+        owner.dataset.resumedReply = "true";
+        content.querySelector(":scope > .message-actions")?.remove();
+        content.append(root, footer);
+      } else if (fallback) {
+        fallback.querySelector(".message-content")?.append(root, footer);
+        elements.messages.append(fallback);
+      } else {
+        if (elements.messages.lastElementChild !== root) elements.messages.append(root);
+      }
     } else {
       state.streaming = null;
       state.streamingTurnId = null;
@@ -210,6 +285,7 @@ function createHistoryController(runtime: HistoryRuntime) {
     const sessionChanged = Boolean(state.messageSessionId)
       && page.sessionId !== state.messageSessionId;
     const historyShrank = Number(page.total) < state.messageTotal;
+    if (sessionChanged) visible.clear();
     if (reset || sessionChanged || historyShrank) state.messageCache.clear();
     displayedRevision = page.revision;
     state.messageSessionId = page.sessionId || "";
@@ -277,6 +353,7 @@ function createHistoryController(runtime: HistoryRuntime) {
       page: { ...data.page, start: pages[pages.length - 1].page?.start },
       messages: pages.reverse().flatMap(page => page.messages || []),
     };
+    if (resetHistory) visible.clear();
     mergeMessagePage(combined, resetHistory || revisionChanged);
     rebuildMessageTimeline();
     if (anchor) {
@@ -334,9 +411,16 @@ function createHistoryController(runtime: HistoryRuntime) {
     }
   }
 
-  return { renderMessages, loadEarlierMessages, resetConversationHistory };
+  return {
+    renderMessages,
+    loadEarlierMessages,
+    resetConversationHistory,
+    captureMessageAnchor,
+    restoreMessageAnchor,
+  };
 }
 
 export const WEB_UI_CLIENT_HISTORY_SCRIPT =
-  `  const { renderMessages, loadEarlierMessages, resetConversationHistory } = `
+  `  const resumeSavedReply = ${resumeSavedReply.toString()};\n`
+  + `  const { renderMessages, loadEarlierMessages, resetConversationHistory, captureMessageAnchor, restoreMessageAnchor } = `
   + `(${createHistoryController.toString()})({ elements, state, api, createMessage, restoreOutputFocus: el => desk.restoreOutputFocus(el), renderControlTurn, setEmptyState, updateMessageNavigation, scrollToBottom });\n\n`;

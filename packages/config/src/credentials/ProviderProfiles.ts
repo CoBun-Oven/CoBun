@@ -146,6 +146,35 @@ export class ProviderProfileStore {
     });
   }
 
+  /** Commit just the discovered fields under the profile lock, never resurrect a removed account. */
+  public updateCatalog(
+    expected: ProviderProfile,
+    catalog: Pick<ProviderProfile["config"], "models" | "modelCapabilities" | "hearthMedia">,
+  ): boolean {
+    return this.change(snapshot => {
+      const saved = snapshot.profiles.find(profile => profile.id === expected.id);
+      if (
+        !saved || saved.config.modelSource === "manual"
+        || JSON.stringify(saved) !== JSON.stringify(expected)
+      ) return false;
+      const next = ProviderProfileSchema.parse({
+        ...saved,
+        config: {
+          ...saved.config,
+          models: catalog.models,
+          modelCapabilities: catalog.modelCapabilities,
+          hearthMedia: catalog.hearthMedia,
+        },
+      });
+      if (JSON.stringify(next.config) !== JSON.stringify(saved.config)) {
+        saved.config = next.config;
+        saved.updatedAt = new Date().toISOString();
+        this.write(snapshot);
+      }
+      return true;
+    });
+  }
+
   public delete(id: string): ProviderProfile | undefined {
     return this.change(snapshot => {
       const profile = snapshot.profiles.find((candidate) => candidate.id === id);

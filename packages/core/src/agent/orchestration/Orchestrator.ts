@@ -1,3 +1,4 @@
+import { roleModel } from "@cobun-oven/config";
 import { planTeamWork } from "./TeamPlanner.js";
 import { IntegrationReview } from "./IntegrationReview.js";
 import { StageContinuation, type StageOptions } from "./StageContinuation.js";
@@ -366,7 +367,8 @@ export class Orchestrator {
     return planTeamWork({
       cwd: this.cwd,
       task: this.task,
-      model: this.invocation.modelOverride || this.profile?.model || this.config.models.planner,
+      model: this.invocation.modelOverride || this.profile?.model
+        || roleModel(this.config, "planner"),
       signal: this.cancellation.signal,
       options: {
         thinkingEffort: this.profile?.effort,
@@ -456,7 +458,8 @@ Work only in your assigned isolated worktree and only inside the declared write 
       cwd,
       task: prompt,
       prompt,
-      model: this.invocation.modelOverride || this.profile?.model || this.config.models.coder,
+      model: this.invocation.modelOverride || this.profile?.model
+        || roleModel(this.config, "coder"),
       budgetFraction,
       maxRepairAttempts,
       mode: "write",
@@ -593,7 +596,8 @@ Work only in your assigned isolated worktree and only inside the declared write 
               + JSON.stringify(changed.slice(0, 60).map(file => file.slice(0, 200))).slice(0, 4000)
             : "",
         ].filter(Boolean).join("\n\n"),
-        model: this.invocation.modelOverride || this.profile?.model || this.config.models.reviewer,
+        model: this.invocation.modelOverride || this.profile?.model
+          || roleModel(this.config, "reviewer"),
         budgetFraction,
         mode: "read",
         scopes: ["workspace"],

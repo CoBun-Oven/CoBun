@@ -4,6 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CoBunWebUiRuntime } from "../packages/cli/src/runtime/webui/WebUiRuntime.js";
+import {
+  WorkspaceChannel,
+  navigationHeader,
+} from "../packages/cli/src/runtime/desktop/WorkspaceChannel.js";
+import { chatDirectory } from "../packages/cli/src/runtime/ChatWorkspace.js";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
 import { applyPermissionModePreset } from "../packages/config/src/index.js";
 import { AgentLoop, eventBus } from "../packages/core/dist/index.js";
@@ -28,6 +34,149 @@ async function instrumentStream(page: Page) {
       }
     };
   });
+}
+
+for (const workspaceMode of ["chat", "task"] as const) {
+  test(
+    "announces Responses output once without adding a reply in " + workspaceMode,
+    async ({ page }, testInfo) => {
+      const cwd = mkdtempSync(join(tmpdir(), "cobun-progress-"));
+      let finish!: () => void;
+      const wait = new Promise<void>(resolve => {
+        finish = resolve;
+      });
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      const config = structuredClone(DEFAULT_CONFIG);
+      config.language = "en";
+      config.providers.deepseek.apiKey = "fixture-only";
+      config.providers.deepseek.disablePreheat = true;
+      config.providers.deepseek.modelSource = "manual";
+      const handle = await startCoBunWebUi({
+        cwd,
+        workspaceMode,
+        config,
+        port: 0,
+        open: false,
+        loop: { getSessionId: () => "sess-progress-001", getHistory: () => [] },
+        async submitPrompt() {
+          await wait;
+          return { ok: true };
+        },
+      });
+      try {
+        await page.goto(handle.url);
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        await page.locator("#prompt").fill("Draft a short answer");
+        await page.locator("#sendButton").click({ timeout: 5000 });
+        await expect(page.locator("#sendButton")).toHaveClass(/is-stop/);
+        eventBus.emitEvent("model_output_started", {});
+        const progress = page.locator("#messages .message-progress:visible");
+        await expect(progress).toHaveText("Writing answer…");
+        for (const width of [1280, 720]) {
+          await page.setViewportSize({ width, height: 760 });
+          await expect(progress).toBeInViewport();
+          await expect(page.locator("#messages .message.assistant")).toHaveCount(1);
+          await page.screenshot({ path: testInfo.outputPath(workspaceMode + width + ".png") });
+        }
+        eventBus.emitEvent("model_delta", { text: "Verified answer" });
+        await expect(page.locator("#messages")).toContainText("Verified answer");
+        await expect(progress).toHaveCount(0);
+        expect(errors).toEqual([]);
+      } finally {
+        finish();
+        await stopCoBunWebUi();
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
+}
+
+for (const workspaceMode of ["chat", "task"] as const) {
+  test(
+    "verified Responses bursts survive final history in " + workspaceMode,
+    async ({ page }, testInfo) => {
+      const cwd = mkdtempSync(join(tmpdir(), "cobun-burst-"));
+      const history: CoBunMessage[] = [];
+      const answer = "已确认👩🏽‍💻，这是一段完整的回复。".repeat(5);
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      const config = structuredClone(DEFAULT_CONFIG);
+      config.providers.deepseek.apiKey = "fixture-only";
+      config.providers.deepseek.disablePreheat = true;
+      config.providers.deepseek.modelSource = "manual";
+      const handle = await startCoBunWebUi({
+        cwd,
+        workspaceMode,
+        config,
+        port: 0,
+        open: false,
+        loop: {
+          getSessionId: () => "sess-verified-001",
+          getHistory: () => history,
+          getHistoryRevision: () => history.length,
+        },
+        async submitPrompt(prompt, _attachments, turnId) {
+          history.push({
+            id: "user-" + history.length,
+            role: "user",
+            content: [{ type: "text", text: prompt }],
+          });
+          eventBus.emitEvent("model_output_started", {});
+          for (const text of [answer.slice(0, 3), answer.slice(3)])
+            eventBus.emitEvent("model_delta", { text });
+          history.push({
+            id: "saved-" + history.length,
+            role: "assistant",
+            ...(workspaceMode === "chat" ? { metadata: { turnId } } : {}),
+            content: [{ type: "text", text: answer }],
+          });
+          return { ok: true };
+        },
+      });
+      try {
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page.goto(handle.url);
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        for (const reduced of [false, true]) {
+          if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+          const id = reduced ? "saved-3" : "saved-1";
+          await page.evaluate(id => {
+            const frames: string[] = [];
+            new MutationObserver(() => {
+              const body = document.querySelector('[data-message-id="' + id + '"] .rich-text');
+              if (!body?.textContent || body.textContent === frames.at(-1)) return;
+              frames.push(body.textContent);
+              document.documentElement.dataset[id.replace("-", "")] = JSON.stringify(frames);
+            }).observe(document.querySelector("#messages")!, { subtree: true, childList: true });
+          }, id);
+          await page.locator("#prompt").fill("Respond " + id);
+          await page.locator("#sendButton").click();
+          const saved = page.locator('[data-message-id="' + id + '"] .rich-text');
+          await expect(saved).toHaveText(answer);
+          const frames: string[] = await page.evaluate(
+            id => JSON.parse(document.documentElement.dataset[id.replace("-", "")] || "[]"),
+            id,
+          );
+          if (reduced) expect(frames).toEqual([answer]);
+          else {
+            expect(frames.length).toBeGreaterThan(2);
+            expect(
+              frames.every((value, i) =>
+                answer.startsWith(value) && (!i || value.startsWith(frames[i - 1]))
+              ),
+            ).toBeTruthy();
+          }
+          await expect(page.locator("#messages .message.assistant")).toHaveCount(reduced ? 2 : 1);
+        }
+        await page.screenshot({ path: testInfo.outputPath(workspaceMode + "-burst.png") });
+        expect(errors).toEqual([]);
+      } finally {
+        await stopCoBunWebUi();
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
 }
 
 for (const overflow of [false, true])
@@ -773,5 +922,137 @@ test("a second session edit during a pending sidebar refresh supersedes the stal
     await second.close();
     await stopCoBunWebUi();
     rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("restoring an active task continues the saved tool reply in a single assistant row", async ({ page }) => {
+  let done!: () => void;
+  const waiting = new Promise<void>(resolve => {
+    done = resolve;
+  });
+  const history: CoBunMessage[] = Array.from({ length: 60 }, (_, index) => ({
+    id: "previous-" + index,
+    role: "user",
+    content: "Previous request " + index,
+  }));
+  const initialCount = history.length;
+  // Stand in for the desktop listener while the two workspace runtimes keep running.
+  await page.route("**/api/project", route => route.continue({
+    headers: { ...route.request().headers(), [navigationHeader]: crypto.randomUUID() },
+  }));
+  const channel = new WorkspaceChannel(async () => {}, () => {});
+  const handle = await startCoBunWebUi({
+    cwd: process.cwd(),
+    config: DEFAULT_CONFIG,
+    port: 0,
+    open: false,
+    workspaceMode: "task",
+    channel,
+    openProject: async () => ({ ok: true, url: chat.url }),
+    loop: {
+      getSessionId: () => "restore-task",
+      getHistory: () => history,
+      getHistoryRevision: () => history.length,
+    },
+    async submitPrompt(prompt) {
+      history.push(
+        { id: "user-1", role: "user", content: [{ type: "text", text: prompt }] },
+        {
+          id: "assistant-1",
+          role: "assistant",
+          metadata: { model: "deepseek-flash" },
+          createdAt: "2026-10-10T09:15:00.000Z",
+          content: [
+            { type: "text", text: "Reading the file." },
+            { type: "thinking", text: "Checking the file" },
+            {
+              type: "tool_call",
+              toolCall: {
+                id: "restored-call",
+                name: "read_file",
+                arguments: { path: "fixture.txt" },
+              },
+            },
+          ],
+        },
+      );
+      await waiting;
+      return { ok: true };
+    },
+  });
+  const chat = await new CoBunWebUiRuntime({
+    cwd: chatDirectory(),
+    workspaceMode: "chat",
+    config: DEFAULT_CONFIG,
+    port: 0,
+    open: false,
+    loop: { getHistory: () => [], getSessionId: () => "other-chat" },
+    openProject: async () => ({ ok: true, url: handle.url }),
+  }).start();
+  try {
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    await page.locator("#prompt").fill("Read the file");
+    await page.locator("#sendButton").click();
+    await expect.poll(() => history.length).toBe(initialCount + 2);
+    eventBus.emitEvent("tool_proposal", {
+      toolCallId: "restored-call",
+      toolName: "read_file",
+      arguments: { path: "fixture.txt" },
+    });
+    const tools = page.locator('[data-tool-id="restored-call"]');
+    await expect(tools).toHaveCount(1);
+    // The new document can already show Chat while its session is still connecting.
+    const release = Promise.withResolvers<void>();
+    await page.route("**/api/bootstrap", async route => {
+      await release.promise;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await page.locator("#chatMode").click({ timeout: 5000 });
+      await expect(page.locator("body")).toHaveAttribute("data-mode", "chat");
+      await expect(page.locator("#taskMode")).toBeDisabled();
+    } finally {
+      release.resolve();
+    }
+    await expect(tools).toHaveCount(0);
+    await page.locator("#taskMode").click();
+    await expect(page.locator("body")).toHaveAttribute("data-mode", "task");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await page.reload();
+      await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+      await expect(page.locator("#sendButton")).toHaveClass(/is-stop/);
+      await expect(page.locator("#messages .message.assistant")).toHaveCount(1);
+      const footer = page.locator("#messages .message-content > .message-actions");
+      await expect(page.locator("#messages .message-actions")).toHaveCount(1);
+      await expect(footer.locator(".message-model")).toHaveAttribute("title", "deepseek-flash");
+      await expect(footer.locator("time")).toHaveAttribute("datetime", "2026-10-10T09:15:00.000Z");
+      await expect(tools).toHaveCount(1);
+    }
+    await page.locator("#jumpEarlier").click();
+    await expect(page.locator('[data-message-id="previous-0"]')).toBeAttached();
+    const resumed = page.locator('[data-message-id="assistant-1"]');
+    await expect(resumed.locator(".message-actions")).toHaveCount(1);
+    eventBus.emitEvent("tool_result", {
+      toolCallId: "restored-call",
+      toolName: "read_file",
+      display: "file found",
+    });
+    eventBus.emitEvent("model_delta", { text: "Verified output" });
+    await expect(tools).toHaveClass(/is-success/);
+    await expect(page.locator("#messages .message.assistant")).toHaveText(/Verified output/);
+    // Only the initial text was persisted. A temporary continuation must not
+    // replace the saved reply or its actions when the history revision is unchanged.
+    done();
+    await expect(page.locator("#sendButton")).not.toHaveClass(/is-stop/);
+    await expect(resumed.locator(".message-actions button").first()).toBeAttached();
+    await expect(resumed.locator(".message-actions")).toHaveCount(1);
+    await expect(resumed).toContainText("Reading the file.");
+    await expect(resumed).not.toContainText("Verified output");
+    await expect(page.locator("#messages .message.assistant")).toHaveCount(1);
+  } finally {
+    done();
+    await chat.close();
+    await stopCoBunWebUi();
   }
 });

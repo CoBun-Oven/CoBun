@@ -393,11 +393,24 @@ test("a media-only connection reaches approval while ordinary chat still asks to
     const handle = await startCoBunWebUi({ ...runtime, open: false, port: 0 });
     await page.goto(handle.url);
     await expect(page.locator("#connectModel")).toBeVisible();
-    await page.locator("#prompt").fill("你能直接生图吗？");
-    await expect(page.locator("#connectModel")).toBeVisible();
+    for (const text of [
+      "你能直接生图吗？",
+      "生成一张图的提示词",
+      "Create a game",
+      "生成一段视频",
+      "按照上一张画一幅海报",
+      "Generate two photos",
+    ]) {
+      await page.locator("#prompt").fill(text);
+      await expect(page.locator("#connectModel")).toBeVisible();
+    }
     await page.locator("#prompt").fill("画一张海边的风景图");
     await page.locator("#sendButton").click();
-    await expect(page.locator("#approvalPanel")).toBeVisible();
+    await expect(page.locator("#approvalPanel")).toHaveAttribute("data-media", "image");
+    await expect(page.locator("#approvalTitle")).toHaveText("生成图片");
+    await expect(page.locator("#approvalReason")).toContainText("可能产生费用");
+    await expect(page.locator(".approval-media-caption")).toHaveText(/^image-[\da-f]+\.png$/);
+    await expect(page.locator("#approvalPreview")).toContainText("画一张海边的风景图");
     await page.locator("#denyApprovalButton").click();
     await expect(page.getByText("已取消，未提交生成请求。")).toBeVisible();
     await expect(page.locator("#connectModel")).toBeVisible();
@@ -409,3 +422,168 @@ test("a media-only connection reaches approval while ordinary chat still asks to
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test(
+  "an environment-only service shows its video options before submission on a narrow screen",
+  async ({ page }, info) => {
+    const { createLocalChatOptions } = await import("../packages/cli/src/runtime/LocalChat.js");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = mkdtempSync(join(tmpdir(), "cb-video-ui-"));
+    const environment = {
+      COBUN_DESKTOP_CHAT_DIRECTORY: root,
+      COBUN_VIDEO_BASE_URL: "https://video.invalid/v1",
+      COBUN_VIDEO_PROVIDER: "openai-compatible",
+      COBUN_VIDEO_MODEL: "demo-video",
+      COBUN_VIDEO_API_KEY: "fixture-env-only",
+    };
+    const previous = Object.keys(environment).map(key => [key, process.env[key]] as const);
+    try {
+      Object.assign(process.env, environment);
+      const runtime = createLocalChatOptions({
+        port: 0,
+        allowProjects: false,
+        overrides: {
+          language: "zh",
+          provider: { default: "deepseek" },
+          providers: { deepseek: { apiKeyEnv: "EMPTY_FIXTURE", disablePreheat: true } },
+        },
+      });
+      const { url } = await startCoBunWebUi({ ...runtime, open: false, port: 0 });
+      await page.setViewportSize({ width: 320, height: 360 });
+      await page.goto(url);
+      await expect(page.locator("#connectModel")).toBeVisible();
+      const prompt = "生成一段四秒竖屏720p视频，夕阳下的帆船，" + "海面泛着金色的波纹。".repeat(24)
+        + "结尾淡出。";
+      await page.locator("#prompt").fill(prompt);
+      await page.locator("#sendButton").click();
+      await expect(page.locator("#approvalPanel")).toHaveAttribute("data-media", "video");
+      await expect(page.locator("#approvalReason")).toContainText("demo-video · 可能产生费用");
+      await expect(page.locator(".approval-media-caption")).toHaveText(
+        /^video-[\da-f]+\.mp4\s+·\s+4 s\s+·\s+9:16\s+·\s+720P$/,
+      );
+      const details = page.locator("#approvalDetails");
+      await expect(details).toContainText("结尾淡出。");
+      await expect(details).toHaveClass(/has-more/);
+      await expect(page.locator("#denyApprovalButton")).toBeInViewport({ ratio: 1 });
+      await expect(page.locator("#approveApprovalButton")).toBeInViewport({ ratio: 1 });
+      await page.screenshot({
+        path: info.outputPath("video-approval.png"),
+        animations: "disabled",
+      });
+      await details.press("End");
+      await expect(details).not.toHaveClass(/has-more/);
+      await page.locator("#denyApprovalButton").click();
+      await expect(page.getByText("已取消，未提交生成请求。")).toBeVisible();
+      await expect(page.locator("#connectModel")).toBeVisible();
+    } finally {
+      await stopCoBunWebUi();
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+for (const workspaceMode of ["chat", "task"] as const) {
+  test(
+    "keeps Hearth chat cards and follows image permissions in " + workspaceMode,
+    async ({ page }, testInfo) => {
+      const { ProviderProfileStore } = await import(
+        "../packages/config/src/credentials/ProviderProfiles.js"
+      );
+      const { HEARTH_BASE_URL } = await import(
+        "../packages/config/src/credentials/ProviderCredential.js"
+      );
+      const store = new ProviderProfileStore();
+      const config = structuredClone(DEFAULT_CONFIG);
+      config.language = "zh";
+      const models = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"];
+      const profile = {
+        type: "openai-compatible" as const,
+        apiKeyEnv: "HEARTH_FIXTURE_ONLY",
+        baseUrl: HEARTH_BASE_URL,
+        models,
+        hearthMedia: { image: models.slice(0, 3), video: [] },
+      };
+      config.providers.hearth = { ...profile, apiKey: "fixture-only" };
+      config.provider.default = "hearth";
+      config.models.default = models[0];
+      store.upsert({ id: "hearth", name: "Hearth", config: profile });
+      try {
+        const handle = await startCoBunWebUi({
+          config,
+          workspaceMode,
+          port: 0,
+          cwd: process.cwd(),
+          open: false,
+          loop: {
+            getSessionId: () => "sess_hearth_fixture",
+            getSessionModels: () => ({}),
+            getHistory: () => [],
+            getSessions: () => [],
+          },
+          updateSettings: async () => ({ ok: true }),
+        });
+        await page.setViewportSize({ width: 1092, height: 710 });
+        await page.goto(handle.url);
+        await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+        await page.locator("#modelSelectTrigger").click();
+        const card = (id: string) => page.locator('#mp-cards [data-id="' + id + '"]');
+        for (const id of models) await expect(card(id)).toBeVisible();
+        const checkIcon = async (theme: "light" | "dark") => {
+          for (const selector of ["#modelSelectTrigger", '#mp-brands [data-brand="hearth"]']) {
+            const visible = page.locator(selector + ' img[data-mark="hearth"]:visible');
+            await expect(visible).toHaveCount(1);
+            await expect(visible).toHaveClass("hearth-" + theme);
+            await expect.poll(() => visible.evaluate(img => (img as HTMLImageElement).naturalWidth))
+              .toBe(180);
+          }
+        };
+        await checkIcon("light");
+        await page.emulateMedia({ colorScheme: "dark" });
+        await checkIcon("dark");
+        await page.screenshot({
+          path: testInfo.outputPath(workspaceMode + "-dark.png"),
+          animations: "disabled",
+        });
+        await page.evaluate(() => document.documentElement.dataset.theme = "light");
+        await checkIcon("light");
+        await page.evaluate(() => document.documentElement.dataset.theme = "dark");
+        await page.emulateMedia({ colorScheme: "light" });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+        await page.evaluate(() => document.documentElement.dataset.theme = "dark");
+        await checkIcon("dark");
+        await page.evaluate(() => document.documentElement.dataset.theme = "light");
+        await checkIcon("light");
+        const original = await card(models[0]).innerText();
+        await expect(card(models[0]).locator("small span")).toHaveText("Hearth");
+        await expect(page.locator("#mp-image")).toHaveAttribute(
+          "aria-description",
+          /自动 · GPT-6.3 Astra/,
+        );
+        await page.locator("#mp-image").click();
+        await expect(card(models[0])).toHaveText(original, { useInnerText: true });
+        await expect(card(models[0]).locator(".follow")).toBeVisible();
+        await expect(card(models[0])).not.toHaveAttribute("aria-current", "true");
+        await expect(card(models[0])).toHaveAttribute("aria-description", "自动跟随对话模型");
+        await expect(card(models[1]).locator(".follow")).toHaveCount(0);
+        await expect(card(models[3])).toHaveCount(0);
+        await page.screenshot({
+          path: testInfo.outputPath(workspaceMode + "-auto.png"),
+          animations: "disabled",
+        });
+        await page.setViewportSize({ width: 360, height: 568 });
+        await expect(page.locator("#mp-brands .hearth-light")).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press("Escape");
+        await expect(page.locator("#modelPicker")).toBeHidden();
+      } finally {
+        await stopCoBunWebUi();
+        store.delete("hearth");
+      }
+    },
+  );
+}

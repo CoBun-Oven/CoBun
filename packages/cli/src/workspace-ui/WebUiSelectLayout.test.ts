@@ -41,6 +41,18 @@ describe("select menu placement", () => {
     expect(menu.width).toBe(250);
     expect(menu.left).toBe(60);
   });
+  it("anchors a wider menu to the trailing edge, clamping at the viewport inset", () => {
+    const trigger = { ...input.trigger, width: 28 };
+    const menu = selectMenuLayout({ ...input, trigger, align: "end" });
+    expect(menu.left + menu.width).toBe(trigger.left + trigger.width);
+    const narrow = selectMenuLayout({
+      ...input,
+      viewportWidth: 320,
+      trigger: { ...trigger, left: 80 },
+      align: "end",
+    });
+    expect(narrow.left).toBe(10);
+  });
   it("keeps settings menus inside the scrolled panel even after placement changes", () => {
     const menu = selectMenuLayout({
       ...input,

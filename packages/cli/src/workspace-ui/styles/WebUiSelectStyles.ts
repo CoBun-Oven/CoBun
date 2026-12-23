@@ -67,7 +67,7 @@ export const WEB_UI_SELECT_STYLES = String.raw`
   transition: transform 150ms ease, color 150ms ease;
 }
 
-.select-control.is-open .select-trigger .ui-icon {
+.select-control.is-open:not(.effort-control) .select-trigger .ui-icon {
   color: var(--accent-strong);
   transform: rotate(180deg);
 }

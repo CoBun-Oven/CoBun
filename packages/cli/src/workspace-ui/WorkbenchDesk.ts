@@ -1,3 +1,13 @@
+import { createMediaPreview } from "./outputs/MediaPreview.js";
+import { createPreviewRequests } from "./outputs/PreviewRequests.js";
+import { bindReplyMedia, outputMessages } from "./outputs/ReplyMedia.js";
+import { outputCatalog, outputTimeline } from "./outputs/OutputCatalog.js";
+import { arrangeOutputs, fitOutput, resizeOutput } from "./outputs/OutputLayout.js";
+import { bindOutputViewport } from "./outputs/OutputViewport.js";
+import { albumLayout, outputGroups, type AlbumSource } from "./outputs/OutputGroups.js";
+import { createOutputAlbum, type AlbumControls } from "./outputs/OutputAlbum.js";
+import { createOutputBoard } from "./outputs/OutputBoard.js";
+import { inlineVideo } from "./WorkspaceVideo.js";
 import { workspaceData } from "./browser-preview/WorkspaceData.js";
 import {
   createWorkspacePreview,
@@ -5,8 +15,12 @@ import {
   type FilePreview,
 } from "./browser-preview/WorkspaceDocument.js";
 import { renderUiIcon } from "./WebUiIcon.js";
+import { contextMeterReading } from "./WebUiClientRuntimeStatus.js";
 import { createDeskTerminal } from "./WorkbenchTerminal.js";
-import type { WebUiMissionControlSnapshot } from "../workspace-protocol/Snapshots.js";
+import type {
+  WebUiMissionControlSnapshot,
+  WebUiOutputSnapshot,
+} from "../workspace-protocol/Snapshots.js";
 import type { WorkspaceApi } from "./WebUiClientTransport.js";
 
 type DeskTab = "files" | "run" | "terminal" | "browser" | "context" | "artifacts" | "changes";
@@ -21,7 +35,16 @@ export interface DeskStatus extends WebUiMissionControlSnapshot {
   session: WebUiMissionControlSnapshot["session"] & { metrics?: { compactions: number } };
   review?: {
     fileChanges?: Array<{ path: string; id: string; diff: string; createdAt: string }>;
-    toolCalls?: { name: string; status: string; media?: string; messageId?: string; id?: string }[];
+    outputs?: WebUiOutputSnapshot;
+    toolCalls?: {
+      startedAt?: string;
+      endedAt?: string;
+      name: string;
+      status: string;
+      media?: string;
+      messageId?: string;
+      id?: string;
+    }[];
   };
   memory?: { entries: { text: string }[]; count: number };
   context: {
@@ -58,7 +81,6 @@ interface DeskRuntime {
   openContextPicker: () => void;
   closeContextPicker: () => void;
   removeAttachment: (id: string) => Promise<void>;
-  relativeSessionTime: (date: string) => string;
   renderRichText: (target: HTMLElement, text: string, streaming: boolean) => void;
   createCodeBlock: (name: string, text: string, streaming: boolean) => HTMLElement;
   backgroundControls: (status: DeskStatus, card: HTMLElement) => void;
@@ -90,14 +112,47 @@ export interface DeskControls extends
   active: (tab: DeskTab) => boolean;
   liveTools: Map<string, Tool>;
 }
+// Named dependencies keep the browser entry independent of parameter order.
+const deskParts = {
+  contextMeterReading,
+  createTerminal: createDeskTerminal,
+  renderDocument: workspaceDocument,
+  parseData: workspaceData,
+  createPreview: createWorkspacePreview,
+  bindVideo: inlineVideo,
+  makeBoard: createOutputBoard,
+  arrange: arrangeOutputs,
+  fit: fitOutput,
+  resize: resizeOutput,
+  bindViewport: bindOutputViewport,
+  makeAlbum: createOutputAlbum,
+  groups: outputGroups,
+  tiles: albumLayout,
+  createPreviewRequests,
+  createMediaPreview,
+  catalog: outputCatalog,
+  outputTimeline,
+  outputMessages,
+  bindReplyMedia,
+};
+
 /** Stable project surfaces. Only attach a file following an explicit user action. */
 function createDesk(
   runtime: DeskRuntime,
-  createTerminal: typeof createDeskTerminal,
-  renderDocument: typeof workspaceDocument,
-  parseData: typeof workspaceData,
-  createPreview: typeof createWorkspacePreview,
+  parts: typeof deskParts,
 ) {
+  const {
+    createTerminal,
+    renderDocument,
+    parseData,
+    createPreview,
+    bindVideo,
+    makeBoard,
+    catalog,
+    outputTimeline,
+    outputMessages,
+    bindReplyMedia,
+  } = parts;
   const {
     stageCopy: t,
     byId,
@@ -115,7 +170,6 @@ function createDesk(
     openContextPicker,
     closeContextPicker,
     removeAttachment,
-    relativeSessionTime,
     renderRichText,
     createCodeBlock,
     backgroundControls,
@@ -130,7 +184,7 @@ function createDesk(
   }
   const hint = (text: string) => node("p", text, "desk-hint");
   const heading = (text: string) => node("h3", text, "desk-heading");
-  function button(label: string, fn: () => void, icon?: string, cls?: string) {
+  function button(label: string, fn: (event: MouseEvent) => void, icon?: string, cls?: string) {
     const b = node("button", null, "desk-button " + (cls || ""));
     b.type = "button";
     if (icon) b.innerHTML = icons[icon];
@@ -143,8 +197,11 @@ function createDesk(
     row.append(...kids);
     return row;
   };
-  const request = (json: object) =>
-    api("workbench", { json }) as Promise<FilePreview & { files: string[] }>;
+  const request = (json: object, signal?: AbortSignal) =>
+    api("workbench", { json, signal }) as Promise<FilePreview & { files: string[] }>;
+  const previews = parts.createPreviewRequests((path, signal) =>
+    request({ action: "preview", path }, signal)
+  );
   const error = () =>
     showToast(
       t(
@@ -159,26 +216,17 @@ function createDesk(
   let data: DeskStatus,
     files: string[] | null = null,
     listing: Promise<string[]> | null = null,
-    previewId = 0,
+    fileRequest: AbortController | undefined,
     query = "",
-    selectedOutput = "",
     menu: HTMLElement | null = null;
   const fileNames = new Intl.Collator(undefined, { numeric: true });
   const expanded = new Set<string>();
-  const thumbnails = new Map<string, HTMLCanvasElement>();
   const recentWrites = new Set<string>();
   const layouts = new Map<string, Layout>();
   const liveTools = new Map<string, Tool>();
-  const outputs = () => chat ? [] : data?.review?.fileChanges || [];
-  const generated = (snapshot?: DeskStatus) =>
-    snapshot?.review?.toolCalls?.flatMap(tool => tool.media ? [tool.media] : []) || [];
-  const outputPaths = () => new Set([...generated(data), ...outputs().map(o => o.path)]);
-  const blocks = () =>
-    Array.from(
-      elements.messages.querySelectorAll<HTMLElement>(
-        ".message.assistant .code-block:not(.is-streaming):not(.is-diff)",
-      ),
-    ).slice(-30);
+  const fileChanges = () => chat ? [] : data?.review?.fileChanges || [];
+  let receipts: WebUiOutputSnapshot = { media: [], files: [] };
+  let inventory = catalog(receipts);
   function save() {
     if (
       restoring || !scope || data?.workspaceScope !== epoch
@@ -196,7 +244,9 @@ function createDesk(
         );
     });
   }
+  let menuOrigin: HTMLElement | undefined;
   function closeMenu() {
+    menuOrigin = undefined;
     menu?.remove();
     menu = null;
   }
@@ -207,9 +257,12 @@ function createDesk(
     if (!menu?.contains(e.target as Node)) closeMenu();
   });
   document.addEventListener("keydown", e => {
-    if (menu && e.key === "Escape") {
+    if (menu && e.key === "Escape" && !e.isComposing) {
+      e.preventDefault();
       e.stopImmediatePropagation();
+      const origin = menuOrigin;
       closeMenu();
+      origin?.focus({ preventScroll: true });
     }
   }, true);
   function changeContext(path: string, readOnly = false) {
@@ -228,7 +281,7 @@ function createDesk(
         ? t("Remove from context", "移出上下文", "移出上下文")
         : t("Add to context", "加入上下文", "加入上下文"),
       () => changeContext(path),
-      present ? "close" : "add",
+      present ? "removeContext" : "context",
     );
     b.dataset.contextPath = path;
     b.disabled = state.busy || !state.ready || /[?*\r\n]/.test(path);
@@ -248,13 +301,74 @@ function createDesk(
         closeMenu();
         void request({ action: "reveal", path }).catch(error);
       }, "external"));
-    document.body.append(menu);
-    menu.style.left = Math.max(4, Math.min(innerWidth - menu.offsetWidth - 8, event.clientX))
-      + "px";
-    menu.style.top = Math.max(4, Math.min(innerHeight - menu.offsetHeight - 8, event.clientY))
-      + "px";
+    positionMenu(menu, event);
     menu.querySelector("button")?.focus();
   }
+  function positionMenu(element: HTMLElement, point: Pick<MouseEvent, "clientX" | "clientY">) {
+    document.body.append(element);
+    element.style.left = Math.max(4, Math.min(innerWidth - element.offsetWidth - 8, point.clientX))
+      + "px";
+    element.style.top = Math.max(4, Math.min(innerHeight - element.offsetHeight - 8, point.clientY))
+      + "px";
+  }
+  const popup: AlbumControls["popup"] = (origin, point, actions, search) => {
+    closeMenu();
+    const box = origin.getBoundingClientRect();
+    const panel = node("div", null, "desk-menu album-menu");
+    menu = panel;
+    menuOrigin = origin;
+    const list = node("div", null, "album-options");
+    list.setAttribute("role", "menu");
+    list.setAttribute("aria-label", search || origin.getAttribute("aria-label") || "");
+    const items = actions.map(action => {
+      const item = button(action.label, () => {
+        closeMenu();
+        if (!origin.isConnected || origin.closest("[hidden]")) return;
+        origin.focus({ preventScroll: true });
+        action.run();
+      });
+      item.setAttribute("role", "menuitem");
+      if (action.shortcut) item.append(node("small", action.shortcut));
+      if (action.keywords) item.title = action.keywords;
+      return item;
+    });
+    list.append(...items);
+    let input: HTMLInputElement | undefined;
+    if (search) {
+      input = node("input", null, "output-filter");
+      input.placeholder = search;
+      input.setAttribute("aria-label", search);
+      const empty = hint(t("No matches", "没有匹配项", "沒有相符項目"));
+      empty.hidden = true;
+      input.oninput = () => {
+        const q = input!.value.trim().toLowerCase();
+        items.forEach((item, i) => {
+          const action = actions[i];
+          item.hidden = !(action.label + " " + (action.keywords || "")).toLowerCase().includes(q);
+        });
+        empty.hidden = items.some(item => !item.hidden);
+        list.scrollTop = 0;
+      };
+      panel.append(input, empty);
+    }
+    panel.append(list);
+    panel.onkeydown = e => {
+      if (e.isComposing) return;
+      const available = items.filter(item => !item.hidden);
+      if (e.target === input && e.key === "Enter") {
+        e.preventDefault();
+        available[0]?.click();
+        return;
+      }
+      if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+      e.preventDefault();
+      const rows: HTMLElement[] = input ? [input, ...available] : available;
+      const idx = rows.indexOf(document.activeElement as HTMLElement);
+      rows[(idx + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
+    };
+    positionMenu(panel, point || { clientX: box.left + 8, clientY: box.top + 16 });
+    (input || items[0])?.focus({ preventScroll: true });
+  };
   function download(name: string, blob: Blob) {
     const a = node("a");
     a.href = URL.createObjectURL(blob);
@@ -303,9 +417,10 @@ function createDesk(
     !/\.(?:exe|dll|dylib|so|bin|class|o|a|wasm|dmg|pkg|msi|zip|jar|rar|7z|gz|xz|bz2|tar|sqlite|db|woff2?|ttf|otf)$/i
       .test(path);
   const browserLabel = t("Open in browser", "在浏览器中打开", "在瀏覽器中開啟");
-  let documentId = 0;
+  let documentRequest: AbortController | undefined;
   function closeDocument() {
-    ++documentId;
+    documentRequest?.abort();
+    documentRequest = undefined;
     byId("browserPreviewPanel").querySelector(".desk-browser-document")?.remove();
   }
   function restoreOutputFocus(previous: HTMLElement) {
@@ -321,7 +436,7 @@ function createDesk(
   function openDocument(path: string, previous = document.activeElement) {
     const origin = wb.hidden ? null : wb.dataset.tab as DeskTab;
     closeDocument();
-    const id = documentId;
+    const { signal } = documentRequest = new AbortController();
     const sheet = node("section", null, "desk-browser-document");
     const back = button(t("Back", "返回", "返回"), () => {
       closeDocument();
@@ -346,8 +461,8 @@ function createDesk(
     byId("browserPreviewPanel").append(sheet);
     setWorkbench("browser", false);
     back.focus();
-    void request({ action: "preview", path }).then(result => {
-      if (documentId !== id || !sheet.isConnected) return;
+    void previews.read(path, signal).then(result => {
+      if (signal.aborted || !sheet.isConnected) return;
       drawDocument(holder, path, result);
       sheet.append(
         hint(
@@ -359,135 +474,185 @@ function createDesk(
         ),
       );
     }).catch(() => {
-      if (documentId === id)
+      if (!signal.aborted && sheet.isConnected)
         holder.replaceChildren(hint(t("File unavailable", "文件不可用", "檔案無法使用")));
     });
   }
   function browserButton(path: string) {
     if (!previewable(path)) return;
-    return button(browserLabel, () => openDocument(path), "compass", "desk-open-document");
+    return button(browserLabel, () => openDocument(path), "preview", "desk-open-document");
   }
-  // Build a small contact sheet from previews already opened by the user. Never
-  // request other files, retain their full images, or read pixels back into JS.
-  function rememberThumbnail(panel: HTMLElement, holder: HTMLElement, path: string) {
-    const mark = panel.querySelector(".desk-thumb[aria-pressed=true] .desk-format");
-    const image = holder.querySelector("img");
-    if (!mark || !image) return;
-    const capture = () => {
-      if (!mark.isConnected || !image.isConnected || !image.naturalWidth) return;
-      const tile = node("canvas", null, "desk-thumbnail");
-      tile.width = 80;
-      tile.height = 56;
-      tile.setAttribute("aria-hidden", "true");
-      const context = tile.getContext("2d");
-      if (!context) return;
-      const scale = Math.max(tile.width / image.naturalWidth, tile.height / image.naturalHeight);
-      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
-      context.drawImage(image, (tile.width - w) / 2, (tile.height - h) / 2, w, h);
-      if (thumbnails.size >= 24) thumbnails.delete(thumbnails.keys().next().value!);
-      thumbnails.set(path, tile);
-      mark.replaceWith(tile);
+  function changePreviewButton(path: string) {
+    const action = browserButton(path);
+    if (!action) return;
+    labelIcon(action);
+    // Opening a file should not also toggle its parent diff.
+    action.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    return action;
+  }
+  function prepareMedia(holder: HTMLElement, path?: string) {
+    const source = holder.querySelector("img,video");
+    if (!(source instanceof HTMLImageElement || source instanceof HTMLVideoElement)) return;
+    if (source instanceof HTMLVideoElement) bindVideo(source, { node, t });
+    if (!path) return;
+    const measure = () => {
+      if (!holder.isConnected || !holder.contains(source)) return;
+      const ratio = source instanceof HTMLVideoElement
+        ? source.videoWidth / source.videoHeight
+        : source.naturalWidth / source.naturalHeight;
+      board.measured(path, ratio);
     };
-    if (image.complete) capture();
-    else image.addEventListener("load", capture, { once: true });
+    if (source instanceof HTMLVideoElement ? source.readyState >= 1 : source.complete) measure();
+    else
+      source.addEventListener(
+        source instanceof HTMLVideoElement ? "loadedmetadata" : "load",
+        measure,
+        { once: true },
+      );
   }
-  function preview(path: string, artifact = false) {
-    const panel = byId(artifact ? "artifactsPanel" : "filesPanel");
-    if (artifact) selectedOutput = path;
-    else if (prefs.file !== path) {
+  const loadMedia = parts.createMediaPreview({
+    button,
+    hint,
+    line,
+    t,
+    preview: previews.read,
+    drawDocument,
+    prepareMedia,
+  });
+  const board = makeBoard({
+    node,
+    t,
+    popup,
+    mark: fileMark,
+    refresh: refreshOutputs,
+    load: loadPreview,
+    loadMedia,
+  }, parts);
+  function toolsFor(path: string) {
+    const tools = line();
+    const open = browserButton(path);
+    if (open) tools.append(open);
+    tools.append(button(exportLabel(path), () => exportFile(path), "external"));
+    return tools;
+  }
+  function labelIcon(action: HTMLButtonElement) {
+    action.title = action.querySelector("span")!.textContent || "";
+    action.setAttribute("aria-label", action.title);
+    action.classList.add("desk-icon");
+  }
+  function setTitle(el: HTMLElement, text: string, full = text) {
+    el.title = full;
+    const dot = text.lastIndexOf(".");
+    if (dot > 0 && dot < text.length - 1 && text.length - dot <= 8) {
+      el.classList.add("desk-title-split");
+      el.replaceChildren(
+        node("span", text.slice(0, dot), "desk-title-stem"),
+        node("span", text.slice(dot), "desk-title-ext"),
+      );
+    } else {
+      el.textContent = text;
+    }
+  }
+  function previewHeader(path: string, tools: HTMLElement, back?: HTMLButtonElement) {
+    const title = heading("");
+    setTitle(title, back ? path.split("/").pop() || path : path, path);
+    const header = line(title, tools);
+    if (back) header.prepend(back);
+    header.classList.add("desk-preview-title", "desk-bar");
+    tools.classList.add("desk-output-actions");
+    header.querySelectorAll("button").forEach(labelIcon);
+    return header;
+  }
+  function refreshOutputs() {
+    const path = board.current();
+    const panel = byId("artifactsPanel");
+    // Keep the title bar attached when switching between canvas and album.
+    // The desktop shell also uses this element as a window drag region.
+    const existing = path ? panel.querySelector<HTMLElement>(":scope > .desk-output-title") : null;
+    for (const child of Array.from(panel.children))
+      if (child !== board.grid && child !== existing) child.remove();
+    if (!path) {
+      board.grid.remove();
+      return;
+    }
+    const summary = board.summary();
+    const tools = line();
+    if (!summary) {
+      const fileTools = toolsFor(path);
+      fileTools.classList.add("desk-output-file-actions");
+      tools.append(fileTools);
+    }
+    const boardActions = board.actions();
+    if (boardActions.length) {
+      const modes = node("div", null, "desk-output-modes");
+      if (boardActions.length > 1) {
+        modes.setAttribute("role", "group");
+        modes.setAttribute("aria-label", t("Layout view", "视图布局", "檢視版面"));
+      }
+      for (const action of boardActions) {
+        const b = button(action.label, action.run, action.icon, "output-action");
+        if (typeof action.active === "boolean")
+          b.setAttribute("aria-pressed", String(action.active));
+        modes.append(b);
+      }
+      tools.prepend(modes);
+    }
+    const header = previewHeader(summary?.title ?? path, tools);
+    header.classList.add("desk-output-title");
+    if (summary) {
+      const title = header.querySelector("h3")!;
+      title.append(node("small", summary.count, "desk-count"));
+      title.title = summary.tip;
+    }
+    if (existing) {
+      const activeLabel = existing.querySelector("button:focus")?.getAttribute("aria-label");
+      existing.replaceChildren(...Array.from(header.childNodes));
+      if (activeLabel)
+        Array.from(existing.querySelectorAll("button")).find(b =>
+          b.getAttribute("aria-label") === activeLabel
+        )?.focus({ preventScroll: true });
+    } else panel.prepend(header);
+    if (!board.grid.isConnected) panel.append(board.grid);
+  }
+  function preview(path: string) {
+    const panel = byId("filesPanel");
+    if (prefs.file !== path) {
       prefs.file = path;
       save();
     }
-    const id = ++previewId;
     const holder = node("div", null, "desk-document");
-    holder.append(hint(t("Loading…", "读取中…", "讀取中…")));
-    const open = browserButton(path);
-    const title = heading(path);
-    title.title = path;
-    const tools = line();
-    if (!artifact)
-      tools.append(button(t("Back", "返回", "返回"), () => {
-        ++previewId;
-        delete prefs.file;
-        save();
-        fileList();
-      }, "back"));
-    if (open) tools.append(open);
-    tools.append(button(exportLabel(path), () => exportFile(path), "external"));
-    if (!artifact) tools.append(contextAction(path));
-    if (artifact) {
-      const paths = [...outputPaths()];
-      const versions = outputs().filter(o => o.path === path);
-      const header = line(title);
-      header.classList.add("desk-output-title", "desk-bar");
-      if (paths.length > 1) header.append(hint((paths.indexOf(path) + 1) + " / " + paths.length));
-      tools.classList.add("desk-output-actions");
-      for (const action of tools.querySelectorAll("button")) {
-        action.title = action.querySelector("span")!.textContent || "";
-        action.setAttribute("aria-label", action.title);
-        action.classList.add("desk-icon");
-      }
-      header.append(tools);
-      panel.replaceChildren(header, holder);
-      if (versions.length) {
-        const history = node("details", null, "desk-versions");
-        history.append(
-          node("summary", t("Changes", "查看改动", "查看變動") + " · " + versions.length),
-        );
-        history.ontoggle = () => {
-          if (!history.open || history.childElementCount > 1) return;
-          for (const change of versions) {
-            history.append(
-              hint(relativeSessionTime(change.createdAt) || change.id),
-              createCodeBlock("diff", change.diff, false),
-            );
-          }
-        };
-        panel.append(history);
-      }
-      if (paths.length > 1) {
-        const strip = node("div", null, "desk-strip");
-        strip.setAttribute("role", "group");
-        strip.setAttribute("aria-label", t("Outputs", "切换成果", "切換成果"));
-        paths.forEach((file, index) => {
-          const pick = button(
-            file.split("/").pop() || file,
-            () => {
-              if (file !== path) preview(file, true);
-              panel.querySelector<HTMLElement>(".desk-strip [aria-pressed=true]")?.focus({
-                preventScroll: true,
-              });
-            },
-            undefined,
-            "desk-thumb",
-          );
-          pick.title = file;
-          pick.prepend(thumbnails.get(file) || fileMark(file));
-          pick.setAttribute("aria-pressed", String(file === path));
-          pick.onkeydown = e => {
-            const offset = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-            if (!offset) return;
-            e.preventDefault();
-            (strip.children[(index + offset + paths.length) % paths.length] as HTMLElement).click();
-          };
-          strip.append(pick);
-        });
-        header.after(strip);
-        const selected = strip.querySelector<HTMLElement>("[aria-pressed=true]")!;
-        strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
-      }
-      appendSnippets(panel);
-    } else {
-      tools.classList.add("desk-bar");
-      panel.replaceChildren(tools, title, holder);
-    }
+    const tools = toolsFor(path);
+    const back = button(t("Back", "返回", "返回"), () => {
+      fileRequest?.abort();
+      delete prefs.file;
+      save();
+      fileList();
+      panel.querySelector<HTMLElement>('[data-path="' + CSS.escape(path) + '"]')?.focus();
+    }, "back");
+    tools.append(contextAction(path));
+    panel.replaceChildren(previewHeader(path, tools, back), holder);
     panel.scrollTop = 0;
-    void request({ action: "preview", path }).then(result => {
-      if (id !== previewId || !holder.isConnected) return;
+    fileRequest?.abort();
+    fileRequest = new AbortController();
+    void loadPreview(holder, path, fileRequest.signal);
+  }
+  async function loadPreview(
+    holder: HTMLElement,
+    path: string,
+    signal: AbortSignal,
+  ) {
+    const source = epoch;
+    const current = () => !signal.aborted && holder.isConnected && source === epoch;
+    holder.append(hint(t("Loading…", "读取中…", "讀取中…")));
+    try {
+      const result = await previews.read(path, signal);
+      if (!current()) return;
       drawDocument(holder, path, result);
-      if (artifact) rememberThumbnail(panel, holder, path);
-    }).catch(() => {
-      if (id === previewId)
+    } catch {
+      if (current())
         holder.replaceChildren(
           hint(
             t(
@@ -497,7 +662,7 @@ function createDesk(
             ),
           ),
         );
-    });
+    }
   }
   function fileMark(path: string) {
     const ext = path.split("/").pop()?.match(/\.(\w{1,5})$/)?.[1]?.toUpperCase();
@@ -547,11 +712,18 @@ function createDesk(
     const refresh = button(t("Refresh", "刷新", "重新整理"), () => {
       refreshTree(search, list);
     }, "reload");
-    const bar = line(search, refresh);
+    const field = node("label", null, "desk-search-field");
+    field.innerHTML = icons.search;
+    field.append(search);
+    const bar = line(field, refresh);
     bar.classList.add("desk-bar");
-    const count = node("small");
+    const count = node("small", null, "desk-count");
     const label = heading(t("Project files", "项目文件", "專案檔案"));
-    panel.replaceChildren(bar, line(label, count), list);
+    const shelf = node("section", null, "desk-shelf");
+    const shelfHead = line(label, count);
+    shelfHead.classList.add("desk-shelf-head");
+    shelf.append(shelfHead, list);
+    panel.replaceChildren(bar, shelf);
     function draw() {
       const focused = document.activeElement;
       const target = focused instanceof HTMLElement && list.contains(focused)
@@ -563,7 +735,7 @@ function createDesk(
       label.textContent = needle
         ? t("Search results", "搜索结果", "搜尋結果")
         : t("Project files", "项目文件", "專案檔案");
-      const changed = new Set(outputs().map(o => o.path));
+      const changed = new Set(fileChanges().map(o => o.path));
       const changedFolders = new Set<string>();
       for (const path of changed) {
         for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1))
@@ -593,7 +765,10 @@ function createDesk(
                 "desk-file",
               );
               const pos = list.childElementCount;
-              dir.style.paddingInlineStart = 8 + Math.min(i, 7) * 14 + "px";
+              const depth = Math.min(i, 7);
+              dir.dataset.depth = String(depth);
+              dir.style.setProperty("--desk-depth", String(depth));
+              dir.style.paddingInlineStart = 10 + depth * 14 + "px";
               dir.dataset.path = key;
               dir.setAttribute("aria-expanded", String(open));
               if (!open && changedFolders.has(key)) {
@@ -614,7 +789,10 @@ function createDesk(
         if (!visible) continue;
         const row = fileButton(path, () => preview(path), !!needle);
         row.classList.add("desk-file");
-        row.style.paddingInlineStart = 8 + (needle ? 0 : Math.min(7, parts.length - 1) * 14) + "px";
+        const depth = needle ? 0 : Math.min(7, parts.length - 1);
+        row.dataset.depth = String(depth);
+        row.style.setProperty("--desk-depth", String(depth));
+        row.style.paddingInlineStart = 10 + depth * 14 + "px";
         row.dataset.path = path;
         row.oncontextmenu = e => showMenu(e, path);
         const tool = [...liveTools.values()].find(v =>
@@ -643,6 +821,7 @@ function createDesk(
         );
         (replacement || search).focus({ preventScroll: true });
       }
+      count.hidden = !needle && !files?.length;
       count.textContent = needle && shown === 500
         ? "500+"
         : String(needle ? shown : files?.length || 0);
@@ -695,16 +874,19 @@ function createDesk(
     const panel = byId("contextPanel");
     const ctx = data.context;
     const tokens = (n: number | undefined) => Number(n || 0).toLocaleString();
+    // A progress element clamps its value to max. Keep the raw estimate for both labels.
+    const reading = parts.contextMeterReading(ctx.estimatedHistoryTokens, ctx.maxContextTokens);
     const meter = node("progress");
     meter.max = ctx.maxContextTokens || 1;
     meter.value = ctx.estimatedHistoryTokens || 0;
     meter.setAttribute("aria-label", copy.contextWindow);
-    const used = Math.min(1, meter.value / meter.max);
+    meter.setAttribute("aria-valuetext", reading.text);
     const dial = node("div", null, "desk-capacity");
+    dial.classList.add("is-" + reading.tone);
     const previous = panel.querySelector<HTMLElement>(".desk-capacity")?.style.getPropertyValue(
       "--desk-used",
     );
-    const angle = String(used * 360) + "deg";
+    const angle = String(reading.fill / 100 * 360) + "deg";
     dial.style.setProperty("--desk-used", angle);
     if (previous && previous !== angle) {
       dial.style.setProperty("--desk-from", previous);
@@ -715,36 +897,47 @@ function createDesk(
       threshold.setAttribute("aria-hidden", "true");
       threshold.style.rotate = (360 * ctx.compactAtTokens / ctx.maxContextTokens) + "deg";
       dial.append(threshold);
-      if (meter.value >= ctx.compactAtTokens) dial.classList.add("is-at-limit");
     }
-    const number = node("strong", ctx.maxContextTokens ? Math.round(used * 100) + "%" : "—");
+    const number = node("strong", reading.text);
+    number.setAttribute("aria-hidden", "true");
     dial.append(number, meter);
-    const caption = node("div");
+    const caption = node("div", null, "desk-capacity-meta");
     caption.append(heading(copy.contextWindow));
-    if (ctx.maxContextTokens)
-      caption.append(
-        node(
-          "div",
-          tokens(ctx.estimatedHistoryTokens) + " / " + tokens(ctx.maxContextTokens) + " tokens",
-        ),
+    if (ctx.maxContextTokens) {
+      const usage = node("div", null, "desk-capacity-tokens");
+      usage.append(
+        node("strong", tokens(ctx.estimatedHistoryTokens)),
+        " / " + tokens(ctx.maxContextTokens) + " tokens",
       );
+      caption.append(usage);
+    }
+    const compactions = data.session?.metrics?.compactions;
     caption.append(hint(
-      (ctx.autoCompact && ctx.compactAtTokens
+      (!ctx.maxContextTokens
+        ? t("Limit unavailable", "暂无上限数据", "暫無上限資料")
+        : ctx.autoCompact && ctx.compactAtTokens
         ? t("Auto-compact at ", "自动压缩阈值 ", "自動壓縮門檻 ") + tokens(ctx.compactAtTokens)
         : t("Automatic compaction off", "自动压缩已关闭", "自動壓縮已關閉"))
-        + " · " + t("Compactions ", "已压缩 ", "已壓縮 ")
-        + tokens(data.session?.metrics?.compactions),
+        + (compactions
+          ? " · " + t("Compactions ", "已压缩 ", "已壓縮 ") + tokens(compactions)
+          : ""),
     ));
-    const summary = line(dial, caption);
-    summary.classList.add("desk-capacity-summary");
+    const top = ctx.maxContextTokens ? line(dial, caption) : line(caption);
+    top.classList.add("desk-capacity-top");
+    const summary = node("section", null, "desk-capacity-summary");
+    summary.append(top);
     panel.replaceChildren(summary);
     if (!chat) {
+      const title = heading(copy.activeContext);
+      if (ctx.relevantFiles > 1)
+        title.append(node("small", String(ctx.relevantFiles), "desk-count"));
       const bar = line(
-        heading(copy.activeContext + " · " + ctx.relevantFiles),
+        title,
         button(t("Add", "添加", "新增"), openContextPicker, "add"),
       );
       bar.classList.add("desk-bar");
       panel.append(bar);
+      const fileGroup = node("div", null, "desk-card-group");
       for (const file of ctx.files || []) {
         const open = fileButton(file.path, () => openFile(file.path), true);
         const row = line(open);
@@ -792,8 +985,9 @@ function createDesk(
         remove.disabled = state.busy;
         row.append(remove);
         if (file.readOnly) row.firstElementChild!.append(node("small", copy.readOnlyContext));
-        panel.append(row);
+        fileGroup.append(row);
       }
+      if (fileGroup.childElementCount) panel.append(fileGroup);
       if (!ctx.relevantFiles)
         panel.append(hint(t(
           "Add project files to guide the next reply.",
@@ -802,68 +996,89 @@ function createDesk(
         )));
       if (ctx.filesTruncated)
         panel.append(hint(t("Showing the first files only", "仅显示部分文件", "僅顯示部分檔案")));
-      if (data.memory?.count)
-        panel.append(
-          heading(t("Project memory", "项目记忆", "專案記憶") + " · " + (data.memory?.count || 0)),
+      if (data.memory?.count) {
+        const memCard = node("section", null, "desk-shelf");
+        const memHead = line(
+          heading(t("Project memory", "项目记忆", "專案記憶")),
+          node("small", String(data.memory.count), "desk-shelf-count"),
         );
-      for (const entry of data.memory?.entries || []) panel.append(node("p", entry.text));
-      if (data.session?.goal && data.session.goal !== "REPL Interactive Shell Started")
-        panel.append(heading(copy.goal), node("p", data.session.goal));
-      for (const path of ["AGENTS.md", "CLAUDE.md", "COBUN.md"]) {
-        if (files?.includes(path)) panel.append(button(path, () => openFile(path), "context"));
+        memHead.classList.add("desk-shelf-head");
+        memCard.append(memHead);
+        for (const entry of data.memory?.entries || [])
+          memCard.append(node("p", entry.text, "desk-memory-entry"));
+        panel.append(memCard);
+      }
+      if (data.session?.goal && data.session.goal !== "REPL Interactive Shell Started") {
+        const goalCard = node("section", null, "desk-shelf");
+        const goalHead = line(heading(copy.goal));
+        goalHead.classList.add("desk-shelf-head");
+        goalCard.append(goalHead, node("p", data.session.goal, "desk-memory-entry"));
+        panel.append(goalCard);
+      }
+      const guides = ["AGENTS.md", "CLAUDE.md", "COBUN.md"].filter(p => files?.includes(p));
+      if (guides.length) {
+        const guideGroup = node("div", null, "desk-card-group");
+        for (const path of guides) guideGroup.append(button(path, () => openFile(path), "context"));
+        panel.append(guideGroup);
       }
     }
-    panel.append(
-      line(
-        heading(t("Attachments", "附件", "附件")),
-        button(
-          t("Add image", "添加图片", "新增圖片"),
-          () => elements.attachmentButton.click(),
-          "add",
-        ),
+    const attachHead = line(
+      heading(t("Attachments", "附件", "附件")),
+      button(
+        t("Add image", "添加图片", "新增圖片"),
+        () => elements.attachmentButton.click(),
+        "add",
       ),
     );
-    for (const item of state.attachments)
-      panel.append(
-        line(
+    attachHead.classList.add("desk-section-bar");
+    panel.append(attachHead);
+    if (state.attachments.length) {
+      const attachGroup = node("div", null, "desk-card-group");
+      for (const item of state.attachments) {
+        const row = line(
           node("span", item.name),
-          button(t("Remove", "移除", "移除"), () => removeAttachment(item.id), "close"),
-        ),
-      );
-  }
-  function renderOutputs() {
-    const panel = byId("artifactsPanel");
-    const first = outputPaths().values().next().value;
-    if (first) return preview(first, true);
-    panel.replaceChildren();
-    appendSnippets(panel);
-  }
-  function appendSnippets(panel: HTMLElement) {
-    const code = blocks();
-    if (code.length) panel.append(heading(t("Code in conversation", "对话代码", "對話程式碼")));
-    code.reverse().forEach((block, i) => {
-      const item = node("details");
-      const label = (block.dataset.language || "text") + " · " + (code.length - i);
-      item.append(node("summary", label));
-      item.ontoggle = () => {
-        if (!item.open || item.childElementCount !== 1) return;
-        const text = Array.from(block.querySelectorAll(".code-line-text"), row => row.textContent)
-          .join("\n");
-        item.append(
           button(
-            t("Export", "导出", "匯出"),
-            () =>
-              download(
-                "snippet-" + (code.length - i) + ".txt",
-                new Blob([text], { type: "text/plain" }),
-              ),
-            "external",
+            t("Remove", "移除", "移除"),
+            () => removeAttachment(item.id),
+            "close",
+            "desk-icon",
           ),
         );
-        drawDocument(item, "snippet." + block.dataset.language, { text });
-      };
-      panel.append(item);
-    });
+        row.classList.add("desk-context-row");
+        attachGroup.append(row);
+      }
+      panel.append(attachGroup);
+    }
+  }
+  const staleOutputs = new Set<string>();
+  const replies = bindReplyMedia({
+    node,
+    button,
+    line,
+    loadMedia,
+    browserLabel,
+    exportFile,
+    exportLabel,
+    openDocument,
+  });
+  let album: AlbumSource | undefined;
+  function albumSource(): AlbumSource {
+    if (album) return album;
+    const session = data?.session?.activeId;
+    const key = session ? "cobun.album.v1." + JSON.stringify([data.workspace, chat, session]) : "";
+    const source = outputTimeline(
+      inventory.outputs,
+      receipts,
+      inventory.outputs.size ? outputMessages(elements.messages) : [],
+      key,
+    );
+    replies.sync(source.media, epoch);
+    album = source.album;
+    return album;
+  }
+  function renderOutputs() {
+    board.sync(albumSource(), path => staleOutputs.has(path));
+    staleOutputs.clear();
   }
   const terminal = createTerminal({
     icons,
@@ -901,10 +1116,7 @@ function createDesk(
       if (prefs.file) preview(prefs.file);
       else fileList();
     }
-    if (active("artifacts")) {
-      if (selectedOutput && outputPaths().has(selectedOutput)) preview(selectedOutput, true);
-      else renderOutputs();
-    }
+    if (active("artifacts")) renderOutputs();
     if (active("context")) {
       renderContext();
       if (!chat && !files) {
@@ -925,6 +1137,8 @@ function createDesk(
     )) {
       if (media.closest("[hidden]")) media.pause();
     }
+    if (tab !== "artifacts") board.cancelDrag();
+    if (tab !== "files") fileRequest?.abort();
     if (tab !== "browser") closeDocument();
     if (!restoring && scope && document.body.dataset.mode === data?.workspaceMode) {
       prefs.open = !!tab;
@@ -965,70 +1179,16 @@ function createDesk(
       byId(item.dataset.deskAction!).click();
     };
   }
-  // Render a generated file only in the reply that owns its successful tool receipt.
-  function mountMedia() {
-    const calls = data?.review?.toolCalls?.filter(call => call.media && call.id) || [];
-    const live = new Set<HTMLElement>();
-    const replies = Array.from(
-      elements.messages.querySelectorAll<HTMLElement>(".message.assistant"),
-    );
-    for (const call of calls) {
-      const path = call.media!;
-      const reply = replies.find(el =>
-        call.messageId
-          ? el.dataset.messageId === call.messageId
-          : !!el.querySelector('[data-tool-id="' + CSS.escape(call.id!) + '"]')
-      );
-      const content = reply?.querySelector<HTMLElement>(".message-content");
-      if (!content) continue;
-      const prior = content.querySelector<HTMLElement>(
-        '[data-media-id="' + CSS.escape(call.id!) + '"]',
-      );
-      if (prior && prior.dataset.scope === epoch && prior.dataset.path === path) {
-        live.add(prior);
-        continue;
-      }
-      const figure = node("figure", null, "reply-media");
-      figure.dataset.mediaId = call.id;
-      figure.dataset.scope = epoch;
-      figure.dataset.path = path;
-      const view = node("div", null, "desk-document");
-      const caption = line(
-        button(path, () => openDocument(path), "compass"),
-        button(exportLabel(path), () => exportFile(path), "external"),
-      );
-      figure.append(view, caption);
-      content.insertBefore(figure, content.querySelector(".message-actions"));
-      live.add(figure);
-      const observer = new IntersectionObserver(entries => {
-        if (!entries.some(entry => entry.isIntersecting)) return;
-        observer.disconnect();
-        if (!figure.isConnected || figure.dataset.scope !== epoch) return;
-        void request({ action: "preview", path }).then(result => {
-          if (!figure.isConnected || figure.dataset.scope !== epoch) return;
-          if (!result.mime || !/^(image\/(png|jpeg|webp)|video\/mp4)$/.test(result.mime))
-            throw Error("Invalid media");
-          drawDocument(view, path, result);
-        }).catch(() =>
-          view.replaceChildren(hint(t("Media unavailable", "媒体不可用", "媒體無法使用")))
-        );
-      }, { rootMargin: "400px" });
-      observer.observe(figure);
-    }
-    for (const el of elements.messages.querySelectorAll<HTMLElement>(".reply-media")) {
-      if (!live.has(el)) el.remove();
-    }
-  }
   // Only make exact, current workspace outputs actionable. Never infer paths from arbitrary text.
   function linkOutputs() {
-    mountMedia();
-    const known = new Set([...outputPaths()].filter(previewable));
+    albumSource();
+    const known = inventory.links;
     for (const code of elements.messages.querySelectorAll<HTMLElement>(
       ".message.assistant .rich-text code",
     )) {
       if (code.closest(".code-block, button, a, pre")) continue;
       const path = code.textContent || "";
-      if (!known.has(path)) {
+      if (!known.has(path) || !previewable(path)) {
         if (code.dataset.output === undefined) continue;
         delete code.dataset.output;
         for (const attr of ["role", "aria-label", "tabindex"]) code.removeAttribute(attr);
@@ -1041,7 +1201,7 @@ function createDesk(
       code.setAttribute("role", "button");
       code.setAttribute("aria-label", browserLabel + " · " + path);
       code.onclick = () => {
-        if (outputPaths().has(path)) openDocument(path, code);
+        if (inventory.links.has(path)) openDocument(path, code);
       };
       code.onkeydown = event => {
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -1051,17 +1211,26 @@ function createDesk(
     }
   }
   function syncOutputs() {
-    const hidden = !outputPaths().size && !blocks().length;
+    const hidden = !inventory.outputs.size;
     byId("artifactsTab").hidden = hidden;
     if (hidden && active("artifacts")) setWorkbench(chat ? "context" : "run", false);
   }
   let outputTimer: number | undefined;
-  new MutationObserver(() => {
+  new MutationObserver(records => {
+    // A preview arriving in its own figure must not invalidate the entire thread.
+    if (
+      records.every(record =>
+        record.target instanceof Element && record.target.closest(".reply-media")
+      )
+    ) return;
+    album = undefined;
+    if (!inventory.links.size) return;
     clearTimeout(outputTimer);
     outputTimer = window.setTimeout(() => {
       syncOutputs();
       linkOutputs();
-      if (active("artifacts") && !selectedOutput) renderOutputs();
+      if (active("artifacts") && !board.current()) renderOutputs();
+      else if (active("artifacts")) board.reconcile(albumSource());
     }, 140);
   }).observe(elements.messages, { childList: true, subtree: true });
   new MutationObserver(() => {
@@ -1074,7 +1243,10 @@ function createDesk(
     if (action && path) {
       const fresh = contextAction(path);
       action.disabled = fresh.disabled;
-      if (contextChanged) action.replaceChildren(...fresh.childNodes);
+      if (contextChanged) {
+        action.replaceChildren(...fresh.childNodes);
+        labelIcon(action);
+      }
     } else if (contextChanged) {
       panel.querySelector("input")?.dispatchEvent(new Event("input"));
     }
@@ -1083,18 +1255,46 @@ function createDesk(
     const key = next.workspaceMode === "chat" ? "chat" : "task:" + next.workspace;
     const changed = scope !== key;
     const switched = epoch !== next.workspaceScope;
-    const changes = next.review?.fileChanges || [];
-    const version = JSON.stringify([changes.map(change => change.id), generated(next)]);
+    const changes = next.workspaceMode === "chat" ? [] : next.review?.fileChanges || [];
+    const outputs = next.review?.outputs;
+    const snapshot = {
+      media: outputs?.media ?? [],
+      files: next.workspaceMode === "chat" ? [] : outputs?.files ?? [],
+    };
+    const version = JSON.stringify([changes.map(change => change.id), snapshot]);
     const contextChanged =
       JSON.stringify(data?.context?.files) !== JSON.stringify(next.context?.files);
     const newSession = changed || switched || data?.session?.activeId !== next.session?.activeId;
-    if (newSession) closeDocument();
+    if (newSession) {
+      fileRequest?.abort();
+      previews.clear();
+      clearTimeout(outputTimer);
+      closeMenu();
+      closeDocument();
+      replies.clear();
+      board.clear();
+      staleOutputs.clear();
+    }
     if (newSession || revision !== version) {
       listing = null;
-      thumbnails.clear();
+      album = undefined;
+      receipts = snapshot;
+      const nextCatalog = catalog(receipts);
+      if (!newSession) {
+        for (const path of board.paths()) {
+          if (
+            inventory.generated.get(path) !== nextCatalog.generated.get(path)
+            || inventory.writes.get(path) !== nextCatalog.writes.get(path)
+          ) {
+            previews.invalidate(path);
+            staleOutputs.add(path);
+          }
+        }
+      }
+      inventory = nextCatalog;
       recentWrites.clear();
       if (!newSession && active("files") && !prefs.file) {
-        const previous = new Set(outputs().map(file => file.id));
+        const previous = new Set(fileChanges().map(file => file.id));
         for (const file of changes) if (!previous.has(file.id)) recentWrites.add(file.path);
       }
     }
@@ -1103,8 +1303,6 @@ function createDesk(
     if (switched || changed) {
       closeMenu();
       liveTools.clear();
-      selectedOutput = "";
-      ++previewId;
       listing = null;
       byId("artifactsPanel").replaceChildren();
       byId("contextPanel").replaceChildren();
@@ -1127,7 +1325,7 @@ function createDesk(
       };
       for (const name of ["files", "terminal", "changes", "run"]) byId(name + "Tab").hidden = chat;
       byId("filesTab").hidden = next.workspaceMode !== "task";
-      byId("artifactsTab").hidden = !changes.length && !blocks().length;
+      byId("artifactsTab").hidden = !inventory.outputs.size;
       let tab = prefs.tab || (chat ? "context" : "run");
       if (byId(tab + "Tab").hidden) tab = chat ? "context" : "run";
       restoring = true;
@@ -1147,10 +1345,17 @@ function createDesk(
           paint();
       }
     }
-    if (changed || switched || revision !== version) linkOutputs();
+    if (newSession || revision !== version) linkOutputs();
     revision = version;
     if (active("files") && !listing) refreshFileContext(contextChanged);
     syncOutputs();
+    const overview = byId("taskOverview");
+    const modelBadge = overview.querySelector<HTMLElement>(".desk-model")?.textContent?.trim();
+    if (modelBadge) {
+      for (const note of overview.querySelectorAll<HTMLElement>(".task-overview-stats small")) {
+        if (note.textContent?.trim() === modelBadge) note.hidden = true;
+      }
+    }
     if (
       active("context")
       && (contextChanged || !byId("contextPanel").contains(document.activeElement))
@@ -1171,26 +1376,34 @@ function createDesk(
     if (active("files") && !prefs.file && files && !listing)
       byId("filesPanel").querySelector("input")?.dispatchEvent(new Event("input"));
   }
-  return { sync, tool, browserButton, restoreOutputFocus };
+  return { sync, tool, changePreviewButton, restoreOutputFocus };
 }
 export const WORKBENCH_DESK_SCRIPT =
-  `const desk=(${createDesk.toString()})({stageCopy,byId,state,api,copy,elements,showToast,setWorkbench,restoreDesk,loadStatus,isActiveContextFile,removeContextFile,submitTurn,openContextPicker,closeContextPicker,removeAttachment,relativeSessionTime,displayToolName,renderRichText,createCodeBlock,backgroundControls,icons:${
+  `const desk=(${createDesk.toString()})({stageCopy,byId,state,api,copy,elements,showToast,setWorkbench,restoreDesk,loadStatus,isActiveContextFile,removeContextFile,submitTurn,openContextPicker,closeContextPicker,removeAttachment,displayToolName,renderRichText,createCodeBlock,backgroundControls,icons:${
     JSON.stringify(
       Object.fromEntries(
         ([
-          "compass",
+          "preview",
+          "album",
+          "image",
+          "video",
           "folder",
           "folderOpen",
+          "search",
           "context",
+          "removeContext",
           "back",
+          "forward",
           "add",
           "external",
           "reload",
           "close",
           "pin",
+          "arrange",
+          "move",
           "archive",
           "commands",
         ] as const).map(name => [name, renderUiIcon(name)]),
       ),
     )
-  }},${createDeskTerminal.toString()},${workspaceDocument.toString()},${workspaceData.toString()},${createWorkspacePreview.toString()});`;
+  }},{${Object.entries(deskParts).map(([name, fn]) => name + ":" + fn.toString()).join(",")}});`;
