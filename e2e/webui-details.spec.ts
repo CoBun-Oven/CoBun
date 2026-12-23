@@ -329,7 +329,6 @@ for (const mode of ["chat", "task"] as const) {
         const first = replies.first().locator(".message-actions");
         const last = replies.last().locator(".message-actions");
         const modelLabel = last.locator(".message-model");
-        await expect(last).toHaveCSS("opacity", "1");
         await expect(modelLabel).toHaveAttribute("title", model);
         const hover = await page.evaluate(() =>
           matchMedia("(hover: hover) and (pointer: fine)").matches
@@ -337,13 +336,19 @@ for (const mode of ["chat", "task"] as const) {
         if (hover) {
           await page.locator("#prompt").hover();
           await expect(first).toHaveCSS("opacity", "0");
+          await expect(last).toHaveCSS("opacity", "0");
           await expect(modelLabel).toHaveCSS("opacity", "0");
           const bounds = await last.boundingBox();
+          await replies.last().hover();
+          await expect(last).toHaveCSS("opacity", "1");
+          await expect(modelLabel).toHaveCSS("opacity", "1");
           await replies.first().hover();
           await expect(first).toHaveCSS("opacity", "1");
           await expect(first.locator(".message-model")).toHaveCSS("opacity", "1");
           expect(await last.boundingBox()).toEqual(bounds);
           await page.locator("#prompt").hover();
+        } else {
+          await expect(last).toHaveCSS("opacity", "1");
         }
         const copy = first.getByRole("button").first();
         await copy.focus();

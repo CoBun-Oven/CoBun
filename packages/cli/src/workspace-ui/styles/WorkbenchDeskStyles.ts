@@ -68,8 +68,7 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 #workbench .workbench-tab-dot{position:absolute;right:5px;top:5px;width:5px;height:5px}
 #workbench .workbench-tabs button:has(.is-nonzero) .workbench-tab-dot{display:none}
 #workbench #changesTabCount{display:none}
-#workbench #changesTabCount.is-nonzero{display:inline-flex;align-items:center;justify-content:center;position:static;order:2;min-width:16px;height:16px;padding:0 5px;margin-left:2px;font-size:10px;font-weight:600;line-height:1;border-radius:999px;background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent-strong)}
-#workbench .workbench-tabs button:not(.is-active) #changesTabCount.is-nonzero{position:absolute;top:2px;right:2px;margin:0;min-width:14px;height:14px;padding:0 3.5px;font-size:9px;background:var(--accent-strong);color:var(--canvas)}
+#workbench #changesTabCount.is-nonzero{display:inline-flex;align-items:center;justify-content:center;position:absolute;top:2px;right:2px;margin:0;min-width:14px;height:14px;padding:0 3.5px;font-size:9px;font-weight:600;line-height:1;border-radius:999px;background:var(--accent-strong);color:var(--canvas)}
 #workbench .inspector-content:not([hidden]){padding:15px 20px 24px;gap:14px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;scrollbar-gutter:auto}
 #workbench :is(.inspector-content,.desk-browser-document,.desk-office,.desk-pdf,.desk-table,.output-viewport,.album-options,.desk-shell-tabs,#shellAgent,#shellPorts,#shellJobs)::-webkit-scrollbar{display:none;width:0;height:0}
 #workbench :is(.desk-browser-document,.desk-office,.desk-pdf,.desk-table,.album-options,#shellAgent,#shellPorts,#shellJobs){scrollbar-width:none}
@@ -316,11 +315,6 @@ export const WEB_UI_WORKBENCH_DESK_STYLES = String.raw`
 .message.assistant .rich-text code[role=button]:active{background:light-dark(rgb(47 107 95 / 16%),rgb(122 179 167 / 22%))}
 :root:not([data-input-mode="pointer"]) .message.assistant .rich-text code[role=button]:focus-visible{outline:none;box-shadow:0 0 0 1.5px light-dark(rgb(0 0 0 / 26%),rgb(255 255 255 / 32%))}
 :root[data-input-mode="pointer"] .message.assistant .rich-text code[role=button]:focus-visible{outline:none;box-shadow:none}
-@container (min-width:320px) {
-  #workbench .workbench-tabs .inspector-tab.is-active{flex:0 0 auto;padding-inline:10px;gap:5px}
-  #workbench .workbench-tabs .is-active::after{display:block;position:static;height:auto;background:none;content:attr(data-hint);font-size:11.5px;font-weight:500;letter-spacing:-.01em;white-space:nowrap}
-  #workbench .workbench-tabs .is-active:hover::before{display:none}
-}
 #workbench .desk-open-document{margin-inline:auto;flex:none;font:500 11.5px var(--font-sans,system-ui);color:var(--accent);gap:5px}
 #workbench .desk-open-document :is(span,.ui-icon){color:inherit;font:inherit}
 #workbench .desk-open-document:hover{background:var(--surface-hover)}

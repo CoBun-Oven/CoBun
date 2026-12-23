@@ -32,7 +32,7 @@ const CLAIM_RECEIPT_BYTES = Buffer.byteLength(JSON.stringify({
 // A version 1 snapshot may already use the old limit without reserving any transition space.
 const MAX_FLEET_FILE_BYTES = FLEET_CAPACITY_BYTES
   + MAX_FLEET_JOBS * (TRANSITION_METADATA_BYTES + MAX_FLEET_ATTEMPTS * CLAIM_RECEIPT_BYTES);
-const LOCK_TIMEOUT_MS = 100;
+const LOCK_TIMEOUT_MS = 1_000;
 
 const FleetFileSchema = z.object({
   schemaVersion: z.literal(1),

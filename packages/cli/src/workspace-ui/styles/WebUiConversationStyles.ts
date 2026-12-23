@@ -369,7 +369,6 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   .message:not(:hover, :focus-within) :is(.message-model, .message-timestamp),
   .message:not(:hover, :focus-within) .message-actions {
     opacity: 0;
-    pointer-events: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

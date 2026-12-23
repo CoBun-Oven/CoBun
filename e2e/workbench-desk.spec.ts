@@ -430,11 +430,11 @@ test("keeps inline code in Chat without creating a deliverable", async ({ page }
     await page.goto(url);
     await expect(page.locator("#contextPercent")).toHaveText("12%");
     const shell = page.locator(".message.assistant .code-block.is-shell");
-    await expect(shell).toHaveCSS("background-color", "rgb(248, 246, 242)");
+    await expect(shell).toHaveCSS("background-color", "rgb(247, 247, 246)");
     await expect(shell.locator(".copy-code")).toBeVisible();
     await page.screenshot({ path: info.outputPath("chat-light.png"), animations: "disabled" });
     await page.emulateMedia({ colorScheme: "dark" });
-    await expect(shell).toHaveCSS("background-color", "rgb(30, 27, 24)");
+    await expect(shell).toHaveCSS("background-color", "rgb(28, 27, 26)");
     await page.screenshot({ path: info.outputPath("chat-dark.png"), animations: "disabled" });
     await page.emulateMedia({ colorScheme: "light" });
     await page.locator("#contextMeter").click();

@@ -79,6 +79,8 @@ export function bindMessageOutline(createHover: ReturnType<typeof bindHoverCards
   let activeIndex = -1;
   let scrollRaf = 0;
   let visibilityRaf = 0;
+  let flashTimer = 0;
+  let flashedEl: HTMLElement | null = null;
 
   const compactText = (raw: string, maxLen: number): string => {
     const clean = raw.replace(/\s+/g, " ").trim();
@@ -123,6 +125,14 @@ export function bindMessageOutline(createHover: ReturnType<typeof bindHoverCards
     if (!entry || !entry.el.isConnected) return;
     entry.el.scrollIntoView({ behavior: "smooth", block: "start" });
     setActive(index);
+    if (flashedEl) flashedEl.classList.remove("is-outline-target");
+    if (flashTimer) window.clearTimeout(flashTimer);
+    flashedEl = entry.el;
+    entry.el.classList.add("is-outline-target");
+    flashTimer = window.setTimeout(() => {
+      entry.el.classList.remove("is-outline-target");
+      if (flashedEl === entry.el) flashedEl = null;
+    }, 950);
   };
 
   const syncActiveFromScroll = () => {

@@ -88,9 +88,14 @@ function bindPermissionPreview(
   close: () => void,
 ) {
   let preview = false;
+  let suppressUntil = 0;
   const hover = createHover(close);
+  document.addEventListener("cobun:surface-change", () => {
+    suppressUntil = performance.now() + 260;
+  });
   trigger.addEventListener("pointerenter", event => {
     if (event.pointerType !== "mouse" || event.buttons || trigger.disabled) return;
+    if (performance.now() < suppressUntil) return;
     if (menu.hidden) {
       if (document.querySelector(".select-menu:not([hidden]):focus-within")) return;
       open();

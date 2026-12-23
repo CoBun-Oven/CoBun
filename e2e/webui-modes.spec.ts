@@ -24,21 +24,21 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
       const shadow = await composer.evaluate(node => getComputedStyle(node).boxShadow);
       await prompt.click();
       await expect(prompt).toBeFocused();
-      await expect(composer).toHaveCSS("border-top-color", "rgba(85, 72, 54, 0.28)");
+      await expect(composer).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0.24)");
       await expect(composer).toHaveCSS("box-shadow", shadow);
       await expect(prompt).toHaveCSS("outline-style", "none");
     }
     async function checkLightSurfaces() {
       await expect(page.locator("#conversation")).toHaveCSS(
         "background-color",
-        "rgb(255, 254, 251)",
+        "rgb(255, 255, 255)",
       );
       await expect(page.locator("#composer")).toHaveCSS("background-color", "rgb(255, 255, 255)");
       if (viewport.width > 900) {
         await expect(page.locator("#sidebar")).toHaveCSS("background-color", "rgb(242, 239, 233)");
         await expect(page.locator("#workbench")).toHaveCSS(
           "background-color",
-          "rgb(248, 246, 241)",
+          "rgb(250, 250, 250)",
         );
       }
     }
@@ -99,7 +99,7 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
       }
 
       if (viewport.width > 900) {
-        await expect(page.locator("#contextMeter .ui-icon")).toBeVisible();
+        await expect(page.locator("#contextMeter")).toBeVisible();
         await expect(page.locator("#contextMeter")).toHaveCSS("box-shadow", "none");
         await expect(page.locator("#promoteTaskButton")).toBeVisible();
         await page.locator("#contextMeter").hover();
@@ -146,7 +146,7 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
         await prompt.click();
         await expect(page.locator("#composer")).toHaveCSS(
           "border-top-color",
-          "rgba(249, 235, 213, 0.3)",
+          "rgba(255, 255, 255, 0.26)",
         );
         await page.screenshot({ path: testInfo.outputPath("task-dark.png") });
       }
@@ -1025,7 +1025,7 @@ test(
         await page.setViewportSize({ width: 1120, height: 760 });
         await page.goto(url);
         await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
-        await checkSize(mode === "chat" ? 15 : 22);
+        await checkSize(mode === "chat" ? 14 : 22);
         if (mode === "task")
           await expect(page.locator("body")).toHaveAttribute("data-saved-chat-text-size", "22");
         const header = page.locator("#inspectorButton");
@@ -1038,7 +1038,7 @@ test(
           .toHaveCount(0);
         if (mode === "chat") {
           const done = saved(22);
-          for (let i = 16; i <= 22; i++) await plus.click();
+          for (let i = 15; i <= 22; i++) await plus.click();
           await done;
           await checkSize(22);
           await expect(page.locator(".message .code-lines").first()).toHaveCSS(
@@ -1065,10 +1065,10 @@ test(
           for (let i = 21; i >= 12; i--) await minus.click();
           await checkSize(12);
           await expect(minus).toBeDisabled();
-          const done = saved(15);
-          for (let i = 13; i <= 15; i++) await plus.click();
+          const done = saved(14);
+          for (let i = 13; i <= 14; i++) await plus.click();
           await done;
-          await checkSize(15);
+          await checkSize(14);
         }
         await stopCoBunWebUi();
       }

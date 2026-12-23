@@ -350,7 +350,7 @@ test(
     expect(await gesture(0)).toEqual(first);
     await expect.poll(scale).toBeGreaterThan(1.01);
     await page.mouse.down();
-    await expect.poll(scale).toBe(1);
+    await expect.poll(scale).toBeCloseTo(0.98, 2);
     await page.mouse.up();
     await expect(page.locator("#modelPicker")).toBeHidden();
     if (!await page.locator("#workbench").isVisible()) await page.locator("#tasksButton").click();
@@ -1753,6 +1753,8 @@ test("connects, chats, streams, and aligns replies without repeated headings", a
   await expect(body).toBeVisible();
   expect((await body.boundingBox())!.x).toBe((await reply.boundingBox())!.x);
   const footer = reply.locator(".message-actions");
+  await expect(footer).toHaveCSS("opacity", "0");
+  await reply.hover();
   await expect(footer).toHaveCSS("opacity", "1");
   await footer.getByRole("button").first().focus();
   await expect(footer.locator(".message-model")).toHaveText("DeepSeek Flash");

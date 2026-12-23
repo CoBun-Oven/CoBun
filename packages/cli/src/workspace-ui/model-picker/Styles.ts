@@ -62,7 +62,8 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker #mp-media button.pinned::after {content:"";position:absolute;right:1px;top:2px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface-raised)}
 :root:not([data-input-mode="pointer"]) #modelPicker #mp-media button:focus-visible {outline:none;box-shadow:var(--glint),var(--ui-focus-ring,0 0 0 1.5px color-mix(in srgb,var(--accent) 44%,transparent))}
 :root[data-input-mode="pointer"] #modelPicker #mp-media button:focus-visible {outline:none}
-@media(hover:hover){#modelPicker #mp-media button:hover{color:var(--accent-strong);background:var(--shine),color-mix(in srgb,var(--ink) 5%,var(--glass));box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 16%),rgb(255 255 255 / 22%));transform:scale(1.07)}}
+@media(hover:hover){#modelPicker #mp-media button:hover{color:var(--accent-strong);background:var(--shine),color-mix(in srgb,var(--ink) 5%,var(--glass));box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 16%),rgb(255 255 255 / 22%))}}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){#modelPicker #mp-media button:hover{transform:scale(1.07)}}
 @media(min-width:706px){
  /* The provider list can be taller than the deck. Keep the deck and its controls on one axis. */
  #mp-space {width:min(744px,calc(100vw - 108px));translate:-24px 0;grid-template-rows:var(--visible)}
