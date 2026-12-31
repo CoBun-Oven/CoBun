@@ -243,13 +243,20 @@
   color: var(--muted);
 }
 
-/* Keep the text legible even when a menu sits above a long response. */
-.slash-command-menu,
+/* These panels can cover the transcript completely on a short screen. */
 .context-picker,
+.runtime-popover {
+  background: light-dark(rgb(255 254 252), rgb(34 31 28));
+}
+.slash-command-menu,
 .select-menu {
   background: light-dark(rgb(255 254 252 / 97.5%), rgb(34 31 28 / 96.5%));
   -webkit-backdrop-filter: blur(28px) saturate(1.55);
   backdrop-filter: blur(28px) saturate(1.55);
+}
+.slash-command-menu,
+.context-picker,
+.select-menu {
   border: 1px solid light-dark(rgb(28 25 23 / 9.5%), rgb(255 248 238 / 13%));
   border-radius: var(--ui-radius-md);
   box-shadow:

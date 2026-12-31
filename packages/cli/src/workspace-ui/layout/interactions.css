@@ -671,8 +671,7 @@ body.sidebar-sorting, body.sidebar-sorting * { cursor: grabbing !important; }
   -webkit-backdrop-filter: blur(18px) saturate(1.12);
   backdrop-filter: blur(18px) saturate(1.12);
 }
-.workspace-location-detail,
-.runtime-popover {
+.workspace-location-detail {
   background: light-dark(rgb(255 254 252 / 97%), rgb(34 31 28 / 96%));
   -webkit-backdrop-filter: blur(26px) saturate(1.5);
   backdrop-filter: blur(26px) saturate(1.5);

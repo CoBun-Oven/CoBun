@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 import { startSafariWebDriver } from "../../packages/cli/src/runtime/browser/SafariWebDriver.ts";
 import { sanitizeLocalWebUiUrl } from "../../packages/cli/src/workspace-protocol/ProjectHandoff.ts";
 
-const url = sanitizeLocalWebUiUrl(process.argv[2]);
+const args = process.argv.slice(2).filter(arg => arg !== "--chat");
+const url = sanitizeLocalWebUiUrl(args[0]);
 if (!url) throw new Error("Pass the authenticated loopback URL printed by pnpm webui:preview.");
-const outDir = resolve(process.argv[3] ?? join(dirname(fileURLToPath(import.meta.url)), ".shots"));
+const outDir = resolve(args[1] ?? join(dirname(fileURLToPath(import.meta.url)), ".shots"));
 mkdirSync(outDir, { recursive: true });
 
 // This function executes in the preview document in both browsers.
@@ -93,6 +94,7 @@ try {
     ["inspector-changes-dark", 1440, 900, "dark", "changes"],
     ["palette", 1440, 900, "light", "palette"],
   ]) {
+    if (panel === "changes" && process.argv.includes("--chat")) continue;
     const viewport = { width, height };
     const options = { theme, panel };
     const path = join(outDir, name + ".png");

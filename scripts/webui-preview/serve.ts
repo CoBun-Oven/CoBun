@@ -327,7 +327,7 @@ const handle = await startCoBunWebUi({
       compactAtTokens: 96_000,
       estimatedHistoryTokens: 41_500,
     }),
-    getSessionReview: () => ({
+    getSessionReview: values.chat ? undefined : () => ({
       fileChanges: [
         {
           id: "chg1",
@@ -360,7 +360,7 @@ const handle = await startCoBunWebUi({
         { id: "v2", type: "lint", success: true, detail: "clean" },
       ],
     }),
-    getQueuedInputs: () => queuedInputs,
+    getQueuedInputs: () => values.chat ? [] : queuedInputs,
   },
   getProjects: () => [
     {
@@ -445,7 +445,7 @@ const handle = await startCoBunWebUi({
   updateSettings: async () => ({ ok: true }),
   updateSession: async () => ({ ok: true }),
   updateReview: async () => ({ ok: true }),
-  getPendingApproval: () => ({
+  getPendingApproval: () => values.chat ? undefined : ({
     id: "b2a4c5ce-0000-4000-8000-000000000001",
     kind: "change",
     title: "Accept changes to src/routes/user.ts?",
