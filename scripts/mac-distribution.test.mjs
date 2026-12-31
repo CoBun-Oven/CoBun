@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { macDistribution } from "./mac-distribution.mjs";
@@ -12,7 +13,7 @@ test("distribution signs nested executables before the shell and validates both 
   release.app("/build/CoBun.app", "/build");
   release.image("/build/CoBun.dmg");
   assert.deepEqual(
-    commands.filter(cmd => cmd.includes("--sign")).map(cmd => cmd.at(-1).split("/").at(-1)),
+    commands.filter(cmd => cmd.includes("--sign")).map(cmd => basename(cmd.at(-1))),
     ["CoBun Browser.app", "cobun-updater", "node", "CoBun.app", "CoBun.dmg"],
   );
   assert.equal(commands.filter(cmd => cmd.includes("--entitlements")).length, 1);

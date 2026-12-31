@@ -5,7 +5,7 @@ import { expect, it } from "../../../../scripts/testing/support.mjs";
 import { allowedFiles, readLocal } from "./WorkspaceFileAccess.js";
 
 it("shares nested file exclusions and rejects outside, linked or oversized reads", async () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "cb-file-access-")));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "cb-file-access-")));
   try {
     const root = join(home, "project");
     mkdirSync(join(root, "demo"), { recursive: true });

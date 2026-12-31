@@ -891,9 +891,17 @@ test("plans without named outputs earn limited follow-ups only after a verified 
   assert.equal(review(third, ["four"], ["a", "b", "c"]), undefined);
 });
 
+// Windows holds the session database open until the loop has been disposed.
+async function disposeProgressFixture(loop: AgentLoop, cwd: string) {
+  try {
+    await loop.dispose();
+  } finally {
+    rmSync(cwd, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
 test("an incomplete delivery gets one preflight before spending a verification attempt", async t => {
   const { cwd, config } = fixture();
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
   orderContract(cwd);
   config.context.autoRepair = false;
   writeFileSync(
@@ -918,7 +926,7 @@ test("an incomplete delivery gets one preflight before spending a verification a
     interaction,
     options,
   );
-  t.after(() => loop.dispose());
+  t.after(() => disposeProgressFixture(loop, cwd));
   const result = await loop.run();
   assert.equal(result.status, "completed", JSON.stringify(result));
   assert.deepEqual(result.receipt?.delivery, {
@@ -933,7 +941,6 @@ test("an incomplete delivery gets one preflight before spending a verification a
 
 test("file-only contracts keep configured project checks and repair the failing behavior", async t => {
   const { cwd, config } = fixture();
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
   orderContract(cwd);
   const hooks: string[] = [];
   const probe = { command: "node --version", timeoutMs: 5000, onFailure: "block" as const };
@@ -983,7 +990,7 @@ test("file-only contracts keep configured project checks and repair the failing 
     },
     options,
   );
-  t.after(() => loop.dispose());
+  t.after(() => disposeProgressFixture(loop, cwd));
   const result = await loop.run();
   assert.equal(result.status, "completed", JSON.stringify(result));
   assert.equal(readFileSync(join(cwd, "order.json"), "utf8"), "43");
@@ -1004,7 +1011,6 @@ test("file-only contracts keep configured project checks and repair the failing 
 
 test("passing project tests cannot override missing contract files or a zero repair budget", async t => {
   const { cwd, config } = fixture();
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
   orderContract(cwd);
   config.context.autoRepair = true;
   config.context.testCommands = ["npm test"];
@@ -1026,7 +1032,7 @@ test("passing project tests cannot override missing contract files or a zero rep
     interaction,
     options,
   );
-  t.after(() => loop.dispose());
+  t.after(() => disposeProgressFixture(loop, cwd));
   const outcome = await loop.run();
   assert.equal(outcome.status, "failed");
   const events = loop.exportSessionTrace().events;

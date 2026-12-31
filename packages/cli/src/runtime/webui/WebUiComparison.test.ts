@@ -26,6 +26,7 @@ test("a comparison is priced, scoped to one Task, replay-safe, and canceled on s
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync("git", args, { cwd });
   git("init", "-q");
+  git("config", "core.autocrlf", "false");
   git("config", "user.email", "fixture@example.org");
   git("config", "user.name", "Test");
   const active = new WebUiComparison();
@@ -108,6 +109,7 @@ test("failed candidates retry independently and changes apply and undo only agai
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
   git("init", "-q");
+  git("config", "core.autocrlf", "false");
   git("config", "user.email", "fixture@example.org");
   git("config", "user.name", "Test");
   writeFileSync(join(cwd, ".gitignore"), ".cobun/\n");

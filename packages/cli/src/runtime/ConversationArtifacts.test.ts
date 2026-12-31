@@ -24,7 +24,7 @@ import { copySessionMoveArtifacts, inspectSessionMoveArtifacts } from "./Convers
 const tempDirs: string[] = [];
 
 function createTempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   tempDirs.push(dir);
   return dir;
 }
@@ -321,8 +321,8 @@ describe("ConversationArtifacts", () => {
   });
 
   it("rejects changed files, cleans failed transfers and archives only after a successful move", async () => {
-    const cwd = realpathSync(createTempDir("cobun-move-source-"));
-    const path = realpathSync(createTempDir("cobun-move-dest-"));
+    const cwd = createTempDir("cobun-move-source-");
+    const path = createTempDir("cobun-move-dest-");
     const registry = new ProjectRegistry(createTempDir("cobun-move-registry-"));
     registry.register(path);
     const store = new SessionStore(cwd);
@@ -401,8 +401,8 @@ describe("ConversationArtifacts", () => {
   });
 
   it("keeps a successful handoff when retiring the source fails", async () => {
-    const cwd = realpathSync(createTempDir("cobun-original-"));
-    const path = realpathSync(createTempDir("cobun-handoff-"));
+    const cwd = createTempDir("cobun-original-");
+    const path = createTempDir("cobun-handoff-");
     const registry = new ProjectRegistry(createTempDir("cobun-registry-"));
     registry.register(path);
     const store = new SessionStore(cwd);

@@ -21,6 +21,7 @@ function fixture(t: TestContext) {
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
   git("init", "-q");
+  git("config", "core.autocrlf", "false");
   git("config", "user.email", "test@example.org");
   git("config", "user.name", "Fixture");
   writeFileSync(join(root, ".gitignore"), ".cobun/\n");
