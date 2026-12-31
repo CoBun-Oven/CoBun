@@ -2692,6 +2692,8 @@ test("keeps task actions and project review usable when cost is unknown", async 
 test("keeps the task center keyboard reachable on desktop and mobile", async ({
   page,
 }, testInfo) => {
+  // Use a short desktop window so the Security pane has content to scroll.
+  await page.setViewportSize({ width: 1280, height: 340 });
   await page.goto(handle.url);
   await page.getByTestId("tasks").click();
   await expect(page.locator("#tasksPanel")).toBeVisible();
@@ -2745,7 +2747,8 @@ test("keeps the task center keyboard reachable on desktop and mobile", async ({
     "aria-hidden",
     "false",
   );
-  await page.locator("#settingsModelsTab").click();
+  await page.locator("#settingsSecurityTab").click();
+  await expect(page.locator("#settingsSecurity")).toBeVisible();
   const settingsContent = page.locator("#inspectorContent");
   const settingsScrollPosition = await settingsContent.evaluate(element => {
     element.scrollTop = 180;
@@ -3041,9 +3044,12 @@ test.describe("desktop window", () => {
     const toggle = page.locator("#settingsAutomaticUpdates");
     const action = page.locator("#desktopUpdateAction");
     await expect(toggle).toBeVisible();
-    const descriptions = page.locator("#settingsGeneral .settings-row-desc");
-    await expect(descriptions).toHaveCount(6);
-    for (const text of await descriptions.allInnerTexts()) {
+    await expect(page.locator("#settingsAboutTab")).toHaveAttribute("aria-selected", "true");
+    const general = page.locator("#settingsGeneral .settings-row-desc");
+    const updates = page.locator("#settingsAbout #desktopUpdateSettings .settings-row-desc");
+    await expect(general).toHaveCount(3);
+    await expect(updates).toHaveCount(2);
+    for (const text of await general.or(updates).allInnerTexts()) {
       expect(text.trim()).not.toMatch(/[。.]$/);
     }
     await expect(toggle).not.toBeChecked();
@@ -3103,7 +3109,9 @@ test(
     await page.goto(handle.url);
     await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsAboutTab").click();
     const button = page.locator("#desktopUpdateAction");
+    await expect(button).toBeVisible();
     await expect(button).toContainText("Check for updates");
     await button.click();
     await expect(button).toContainText("Download update");
@@ -3136,7 +3144,7 @@ test("keeps polished settings readable, contained, and keyboard accessible", asy
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await page.locator("#settingsGeneralTab").click();
-    await expect(page.locator("#inspector")).toHaveCSS("width", `${width > 560 ? 748 : width}px`);
+    await expect(page.locator("#inspector")).toHaveCSS("width", `${width > 560 ? 792 : width}px`);
     await expect(page.locator("#settingsGeneral .settings-row-desc").first()).toHaveCSS(
       "font-size",
       "12px",
