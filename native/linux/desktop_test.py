@@ -24,6 +24,9 @@ class TestHandoff(unittest.TestCase):
             self.assertEqual(destination(url, origin, True), "deny")
         self.assertEqual(destination("https://example.org", origin, False), "deny")
         self.assertEqual(destination("https://example.org", origin, True), "external")
+        self.assertEqual(destination("about:srcdoc", origin, False, subframe=True), "subframe")
+        self.assertEqual(destination("about:srcdoc", origin, False, subframe=False), "deny")
+        self.assertEqual(destination("about:srcdoc", origin, True, subframe=True), "deny")
 
     def test_warm_porcelain_theme_resolution(self):
         self.assertEqual(WARM_HEX[False], "#fffefb")

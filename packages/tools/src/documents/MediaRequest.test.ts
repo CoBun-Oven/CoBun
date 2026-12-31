@@ -1,5 +1,5 @@
 import { expect, it } from "../../../../scripts/testing/support.mjs";
-import { mediaIntent, mediaRequest } from "./MediaRequest.js";
+import { mediaIntent, mediaRequest, progressPath } from "./MediaRequest.js";
 
 it("shares only the intent with the composer and never submits a progress check as a new job", () => {
   for (const text of ["check progress", "繼續查詢", "生成好了吗？"]) {
@@ -50,6 +50,11 @@ it("leaves questions, quoted instructions, code, multi-step or ambiguous request
     "把上一张改成夜景",
     "翻译：生成一张图片",
     "生成两张海报",
+    "生成一张猫的图片和一张狗的图片",
+    "生成三至六秒的短片",
+    "Generate a 4 to 8 second video",
+    "Generate an image and a second image",
+    "Generate an image but do not submit",
     "生成一个 4K 视频",
     "生成一段 4:3 的视频",
     "生成 3.5 秒的短片",
@@ -60,4 +65,23 @@ it("leaves questions, quoted instructions, code, multi-step or ambiguous request
     "How can I generate a video?",
     "Generate a video of the previous image",
   ]) expect(mediaRequest(text)).toBeUndefined();
+});
+
+it("never guesses among concurrent jobs or starts a new job for a lookup", () => {
+  const paths = ["a.png", "视频 2.mp4"];
+  expect(progressPath("继续查询", paths)).toBeUndefined();
+  expect(progressPath("Check progress a.png?", paths)).toBe(paths[0]);
+  expect(progressPath("继续查询 视频 2.mp4？", paths)).toBe(paths[1]);
+  expect(progressPath("Check progress missing.png?", ["a.png"])).toBeUndefined();
+  expect(progressPath("继续查询 视频 2.mp4", paths)).toBe(paths[1]);
+  expect(progressPath("check progress missing.png", paths)).toBeUndefined();
+  expect(progressPath("继续查询 ../a.png", paths)).toBeUndefined();
+  expect(mediaRequest("继续查询 a.png")).toBeUndefined();
+});
+
+it("binds direct paid requests to the originating turn rather than prompt text", () => {
+  const request = (turn: string) => mediaRequest("生成一张图片，海浪", undefined, turn)?.input.path;
+  expect(request("turn1")).toBeDefined();
+  expect(request("turn1")).toBe(request("turn1"));
+  expect(request("turn1")).not.toBe(request("turn2"));
 });

@@ -1,6 +1,7 @@
+import { ImportedOutputsSchema } from "@cobun-oven/session";
 import { redactSecrets } from "@cobun-oven/shared";
 import type { WebUiOutputSnapshot } from "../../workspace-protocol/Snapshots.js";
-import { generatedMedia } from "../GeneratedMedia.js";
+import { readMediaReceipt } from "@cobun-oven/tools";
 import { workbenchPathSchema } from "./WebUiRequestSchemas.js";
 import { normalizeSafeWebUiPath, safeWebLabel, safeWebText } from "./WebUiSecurity.js";
 
@@ -86,8 +87,13 @@ function projectOutputs(
   calls: Row[],
   checkpoints: Row[],
   confirmed: readonly string[],
+  imported: unknown,
 ) {
   const { files, deleted } = indexWrites(changes, confirmed);
+  const identities = new Map<
+    string,
+    { imageSha256: string; sourceImage?: { path: string; digest: string } }
+  >();
   const generated = new Map<string, WebUiOutputSnapshot["media"][number]>();
   const toolCalls: ReturnType<typeof activity>[] = [];
   const writers = new Set(files.length ? checkpoints.map(point => point.toolCallId) : []);
@@ -100,10 +106,10 @@ function projectOutputs(
       if (successful.size === writers.size) break;
       continue;
     }
-    const result = generatedMedia(tool);
-    const path = result && workbenchPathSchema.safeParse(result.media).success
-        && redactSecrets(result.media) === result.media
-      ? result.media
+    const result = readMediaReceipt(tool);
+    const path = result && workbenchPathSchema.safeParse(result.data.path).success
+        && redactSecrets(result.data.path) === result.data.path
+      ? result.data.path
       : undefined;
     if (toolCalls.length < activityLimit) {
       const item = activity(tool, path);
@@ -115,12 +121,22 @@ function projectOutputs(
     const createdAt = label(tool.endedAt, 100) || label(tool.startedAt, 100);
     const removedAt = deleted.get(path);
     if (removedAt !== undefined && !(Date.parse(createdAt) > removedAt)) continue;
+    if (result.metadata && !path.endsWith(".mp4")) identities.set(path, result.metadata);
     generated.set(path, {
       path,
       id,
       createdAt,
       ...(result.messageId ? { messageId: result.messageId } : {}),
     });
+  }
+  // Only expose paths already in this session. A replaced or deleted parent
+  // must not be reconstructed from a prompt mentioning the old filename.
+  for (const [path, { sourceImage }] of identities) {
+    if (!sourceImage) continue;
+    generated.get(path)!.sourceImage = sourceImage.path !== path
+        && identities.get(sourceImage.path)?.imageSha256 === sourceImage.digest
+      ? sourceImage.path
+      : null;
   }
   // Only a successful tool linked to an actual write may group a document with a reply.
   const unassigned = new Map(files.map(file => [file.path, file]));
@@ -137,6 +153,49 @@ function projectOutputs(
       if (!file) continue;
       file.toolCallId = point.toolCallId;
       unassigned.delete(file.path);
+    }
+  }
+  // New local writes and deletions supersede imported provenance, even outside the visible history.
+  if (Array.isArray(imported) && imported.length) {
+    const previous = ImportedOutputsSchema.safeParse(imported).data ?? [];
+    const changed = new Set(changes.map(change => normalizeSafeWebUiPath(change.path)));
+    const safePath = (path: string) =>
+      workbenchPathSchema.safeParse(path).success && reviewPath(path) === path;
+    const visible = previous.filter(item =>
+      item.kind !== "resource" && !changed.has(item.path)
+      && !generated.has(item.path) && safePath(item.path) && identity(item.id)
+    );
+    const parents = new Set(visible.filter(item => item.kind === "media").map(item => item.path));
+    for (const item of visible) {
+      if (item.kind === "resource") continue;
+      const entry = {
+        id: item.id,
+        path: item.path,
+        createdAt: item.createdAt,
+        ...(item.originalPath && safePath(item.originalPath)
+          ? { originalPath: item.originalPath }
+          : {}),
+      };
+      if (item.kind === "media" && generated.size < outputLimit) {
+        if (item.messageId && !identity(item.messageId, 160)) continue;
+        generated.set(item.path, {
+          ...entry,
+          ...(item.messageId ? { messageId: item.messageId } : {}),
+          ...(item.sourceImage !== undefined
+            ? {
+              sourceImage: item.sourceImage && parents.has(item.sourceImage)
+                ? item.sourceImage
+                : null,
+            }
+            : {}),
+        });
+      } else if (item.kind === "file" && files.length < outputLimit) {
+        files.push({
+          ...entry,
+          deliverable: item.deliverable,
+          ...(identity(item.toolCallId) ? { toolCallId: item.toolCallId } : {}),
+        });
+      }
     }
   }
   return {
@@ -173,6 +232,6 @@ export function summarizeWebUiReview(value: unknown, confirmed: readonly string[
     fileChanges,
     checkpoints,
     verification,
-    ...projectOutputs(changes, calls, snapshots, confirmed),
+    ...projectOutputs(changes, calls, snapshots, confirmed, review.importedOutputs),
   };
 }

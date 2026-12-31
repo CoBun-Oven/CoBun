@@ -1,4 +1,4 @@
-import { validateJsonObjectToolArguments } from "../ToolArguments.js";
+import { validatedHistoryArguments } from "../ToolArguments.js";
 import { zodToJsonSchema } from "../request/ToolSchema.js";
 import { type ModelChatInput } from "../types.js";
 import { deepSeekImageFileId } from "./DeepSeekImageFiles.js";
@@ -12,17 +12,16 @@ import {
   type DeepSeekV4ModelProfile,
 } from "./DeepSeekV4.js";
 
+type ResponseContentPart =
+  | { type: "input_text"; text: string }
+  | { type: "input_image"; image_url: string }
+  | { type: "input_image"; file_id: string };
+
 type ResponsesInputItem =
   | {
     type: "message";
     role: "system" | "user" | "assistant";
-    content:
-      | string
-      | Array<
-        | { type: "input_text"; text: string }
-        | { type: "input_image"; image_url: string }
-        | { type: "input_image"; file_id: string }
-      >;
+    content: string | ResponseContentPart[];
   }
   | {
     type: "reasoning";
@@ -151,34 +150,30 @@ function buildInputItems(
           );
         }
         functionCalls.add(block.toolCall.id);
-        validateJsonObjectToolArguments(block.toolCall.arguments);
         items.push({
           type: "function_call",
           call_id: block.toolCall.id,
           name: block.toolCall.name,
-          arguments: block.toolCall.arguments,
+          arguments: validatedHistoryArguments(block.toolCall),
         });
       }
       continue;
     }
 
     if (message.role === "user" && images.length > 0) {
-      items.push({
-        type: "message",
-        role: "user",
-        content: [
-          ...(text ? [{ type: "input_text" as const, text }] : []),
-          ...images.map((image) => {
-            const id = deepSeekImageFileId(image);
-            return id
-              ? { type: "input_image" as const, file_id: id }
-              : {
-                type: "input_image" as const,
-                image_url: `data:${image.mediaType};base64,${image.data}`,
-              };
-          }),
-        ],
-      });
+      const content: ResponseContentPart[] = [];
+      for (const block of message.content) {
+        if (block.type === "text" && block.text)
+          content.push({ type: "input_text", text: block.text });
+        if (block.type !== "image") continue;
+        const id = deepSeekImageFileId(block);
+        content.push(
+          id
+            ? { type: "input_image", file_id: id }
+            : { type: "input_image", image_url: `data:${block.mediaType};base64,${block.data}` },
+        );
+      }
+      items.push({ type: "message", role: "user", content });
     } else {
       items.push({ type: "message", role: message.role, content: text });
     }

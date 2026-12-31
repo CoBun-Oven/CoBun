@@ -77,6 +77,18 @@ test("a reopened ledger shows verified edits from the real agent and status endp
         count ? "Completed" : "Paused",
       );
       await expect(page.locator("#taskOverview")).toContainText("ledger.json");
+      const changes = page.locator('[data-delivery="changes"]');
+      await expect(changes).toContainText("Changed files");
+      if (count) {
+        await expect(changes).toContainText("Changed files · 2");
+        await expect(page.locator('[data-delivery="artifacts"]')).toContainText("Outputs · 2");
+      } else {
+        await expect(page.locator(".task-overview-guidance")).toContainText("Next step");
+      }
+      await changes.focus();
+      await page.screenshot({ path: test.info().outputPath("delivery-" + count + ".png") });
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#changesPanel")).toBeVisible();
       await page.keyboard.press("Escape");
     }
     await checkDelivery(0);

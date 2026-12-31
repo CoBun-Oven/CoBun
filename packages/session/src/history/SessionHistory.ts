@@ -156,6 +156,14 @@ export class SessionHistory {
     );
   }
 
+  /** Scan committed rows only. Searching another chat must not recover a reply or evict the active cache. */
+  public peekTranscript(sessionId: string): TranscriptMessage[] {
+    const dir = this.storage.directory(sessionId);
+    return this.loadHistoryFiles(join(dir, "history.json"), join(dir, "history.jsonl")).map(
+      transcriptMessage,
+    );
+  }
+
   private recoveredHistoryPath(sessionId: string): string | undefined {
     let file: string;
     try {

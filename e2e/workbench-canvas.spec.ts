@@ -245,7 +245,10 @@ test.describe("desktop canvas", () => {
         await first.hover();
         await first.locator(".output-enlarge").click();
         await expect(tiles).toHaveCount(1);
-        await panel.getByRole("button", { name: "返回总览" }).click();
+        await expect(panel.locator(".desk-output-modes")).toHaveCount(0);
+        await panel.locator(".output-board").evaluate(el => {
+          el.dispatchEvent(new WheelEvent("wheel", { deltaX: -60, deltaY: 0, bubbles: true }));
+        });
         await expect(tiles).toHaveCount(4);
         await expect.poll(async () => (await first.boundingBox())!.y).toBeCloseTo(
           initial.y + 38,

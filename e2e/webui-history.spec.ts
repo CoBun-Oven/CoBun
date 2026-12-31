@@ -200,3 +200,106 @@ test("collapses long code lazily and exports the source without interface text",
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+for (const mode of ["chat", "task"] as const)
+  test(
+    mode + " bounds the rendered conversation while paging 5,000 messages in both directions",
+    async ({ page }) => {
+      const cwd = mkdtempSync(join(tmpdir(), "cobun-history-webkit-"));
+      const previous = process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+      process.env.COBUN_DESKTOP_CHAT_DIRECTORY = cwd;
+      try {
+        const options = createLocalChatOptions({
+          port: 0,
+          allowProjects: false,
+          overrides: { language: "en" },
+        });
+        options.publishDraft!();
+        const host = { ...options, workspaceMode: mode };
+        const loop = options.loop!;
+        const sessionId = loop.getSessionId!();
+        const store = new SessionStore(cwd, options.config.session.path);
+        const history = Array.from({ length: 5000 }, (_, i) => ({
+          id: "msg_" + i,
+          role: i % 2 === 0 ? "user" : "assistant",
+          content: [{
+            type: "text",
+            text: "history row " + i
+              + (i % 6 === 1
+                ? "\n\n```ts\nconst x = " + i + ";\n```"
+                : i % 2
+                ? "\n\n- **记录** 读取项目文件\n- 结果 " + i
+                : ""),
+          }],
+          createdAt: new Date(i * 1000).toISOString(),
+        }));
+        store.saveHistory(sessionId, history);
+
+        const handle = await startCoBunWebUi(host);
+        await page.goto(handle.url);
+        await expect(page.locator('[data-message-id="msg_4999"]')).toHaveCount(1);
+        const samples = await page.evaluate(async () => {
+          const list = document.querySelector("#messages")!;
+          const trigger = document.querySelector<HTMLButtonElement>("#jumpEarlier")!;
+          const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+          const first = () =>
+            Number(
+              list.querySelector<HTMLElement>("[data-message-id]")?.dataset.messageId?.slice(4),
+            );
+          const metrics = [];
+          let threshold = 1000;
+          const t0 = performance.now();
+          while (first() > 0) {
+            const before = first();
+            trigger.click();
+            const start = performance.now();
+            while (first() >= before && performance.now() - start < 3000) await nextFrame();
+            await nextFrame();
+            if (first() >= before) throw Error("Paging stopped at " + before);
+            if (5000 - first() >= threshold) {
+              threshold += 1000;
+              metrics.push({
+                loaded: 5000 - first(),
+                elapsed: Math.round(performance.now() - t0),
+                mounted: list.querySelectorAll(".message").length,
+                nodes: list.querySelectorAll("*").length,
+              });
+            }
+          }
+          return metrics;
+        });
+        await test.info().attach("message-window", {
+          body: JSON.stringify(samples),
+          contentType: "application/json",
+        });
+        expect(samples.at(-1)?.loaded).toBe(5000);
+        for (const sample of samples) expect(sample.mounted).toBeLessThan(400);
+        const oldest = page.locator('[data-message-id="msg_0"]');
+        // A scroll near the top can prefetch the last partial page before the
+        // next click. In that case the first row of the previous page stays put.
+        const priorStart = 5000 % 60;
+        if (await page.locator("#messageScroll").evaluate(el => el.scrollTop > 0)) {
+          await expect(page.locator(`[data-message-id="msg_${priorStart}"]`)).toBeInViewport();
+          await page.locator("#messageScroll").evaluate(el => el.scrollTop = 0);
+        }
+        await expect(oldest).toBeInViewport();
+        const spacer = page.locator("[data-history-rows]").first();
+        await spacer.evaluate(el => el.scrollIntoView({ block: "center" }));
+        await expect(page.locator('[data-message-id="msg_0"]')).not.toBeInViewport();
+        await expect.poll(() => page.evaluate(() => {
+          const box = document.querySelector("#messageScroll")!.getBoundingClientRect();
+          return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+            ?.closest(
+              "[data-history-rows]",
+            ) === null;
+        })).toBe(true);
+        await page.locator("#jumpBottom").click();
+        await expect(page.locator('[data-message-id="msg_4999"]')).toBeInViewport();
+      } finally {
+        await stopCoBunWebUi();
+        if (previous === undefined) delete process.env.COBUN_DESKTOP_CHAT_DIRECTORY;
+        else process.env.COBUN_DESKTOP_CHAT_DIRECTORY = previous;
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );

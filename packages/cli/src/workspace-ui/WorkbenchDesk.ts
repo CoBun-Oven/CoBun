@@ -1,12 +1,16 @@
+import { outputArchive } from "./outputs/OutputArchive.js";
+import type { OutputImageSource } from "./WebUiClientAttachments.js";
 import { createMediaPreview } from "./outputs/MediaPreview.js";
 import { createPreviewRequests } from "./outputs/PreviewRequests.js";
 import { bindReplyMedia, outputMessages } from "./outputs/ReplyMedia.js";
 import { outputCatalog, outputTimeline } from "./outputs/OutputCatalog.js";
-import { arrangeOutputs, fitOutput, resizeOutput } from "./outputs/OutputLayout.js";
+import { bindOutputCurtain } from "./outputs/OutputCurtain.js";
+import { compareOutputs, arrangeOutputs, fitOutput, resizeOutput } from "./outputs/OutputLayout.js";
 import { bindOutputViewport } from "./outputs/OutputViewport.js";
 import { albumLayout, outputGroups, type AlbumSource } from "./outputs/OutputGroups.js";
 import { createOutputAlbum, type AlbumControls } from "./outputs/OutputAlbum.js";
 import { createOutputBoard } from "./outputs/OutputBoard.js";
+import { createOutputComposerDrop, insertOutputReference } from "./outputs/OutputComposerBridge.js";
 import { inlineVideo } from "./WorkspaceVideo.js";
 import { workspaceData } from "./browser-preview/WorkspaceData.js";
 import {
@@ -32,6 +36,8 @@ export interface DeskStatus extends WebUiMissionControlSnapshot {
   workspaceScope: string;
   workspaceMode?: "chat" | "task";
   workbenchLayout?: Layout;
+  provider?: { vision?: boolean };
+  modelSpecs?: { vision?: boolean };
   session: WebUiMissionControlSnapshot["session"] & { metrics?: { compactions: number } };
   review?: {
     fileChanges?: Array<{ path: string; id: string; diff: string; createdAt: string }>;
@@ -62,7 +68,12 @@ interface DeskRuntime {
   stageCopy: Label;
   displayToolName: (name: string) => string;
   byId: (id: string) => HTMLElement;
-  state: { busy: boolean; ready: boolean; attachments: { id: string; name: string }[] };
+  state: {
+    busy: boolean;
+    stickToBottom?: boolean;
+    ready: boolean;
+    attachments: { id: string; name: string; sourcePath?: string }[];
+  };
   api: WorkspaceApi;
   copy: Record<string, string>;
   elements: {
@@ -73,6 +84,8 @@ interface DeskRuntime {
   };
   showToast: (message: string, kind: string) => void;
   setWorkbench: (tab: DeskTab | null, focus?: boolean) => void;
+  showConversation: () => void;
+  reveal: (session: string, id: string, position: number) => Promise<boolean>;
   loadStatus: () => Promise<void>;
   restoreDesk: (tab: DeskTab, open: boolean, width?: number) => void;
   isActiveContextFile: (path: string) => boolean;
@@ -80,6 +93,7 @@ interface DeskRuntime {
   submitTurn: (command: string, opts: { restoreDraft: string }) => Promise<void>;
   openContextPicker: () => void;
   closeContextPicker: () => void;
+  attachOutputImage: (source: OutputImageSource) => Promise<void>;
   removeAttachment: (id: string) => Promise<void>;
   renderRichText: (target: HTMLElement, text: string, streaming: boolean) => void;
   createCodeBlock: (name: string, text: string, streaming: boolean) => HTMLElement;
@@ -114,6 +128,7 @@ export interface DeskControls extends
 }
 // Named dependencies keep the browser entry independent of parameter order.
 const deskParts = {
+  outputArchive,
   contextMeterReading,
   createTerminal: createDeskTerminal,
   renderDocument: workspaceDocument,
@@ -125,11 +140,15 @@ const deskParts = {
   fit: fitOutput,
   resize: resizeOutput,
   bindViewport: bindOutputViewport,
+  bindCurtain: bindOutputCurtain,
+  compareLayout: compareOutputs,
   makeAlbum: createOutputAlbum,
   groups: outputGroups,
   tiles: albumLayout,
   createPreviewRequests,
   createMediaPreview,
+  createOutputComposerDrop,
+  insertOutputReference,
   catalog: outputCatalog,
   outputTimeline,
   outputMessages,
@@ -162,6 +181,7 @@ function createDesk(
     elements,
     showToast,
     setWorkbench,
+    showConversation,
     restoreDesk,
     loadStatus,
     isActiveContextFile,
@@ -169,6 +189,7 @@ function createDesk(
     submitTurn,
     openContextPicker,
     closeContextPicker,
+    attachOutputImage,
     removeAttachment,
     renderRichText,
     createCodeBlock,
@@ -287,22 +308,47 @@ function createDesk(
     b.disabled = state.busy || !state.ready || /[?*\r\n]/.test(path);
     return b;
   }
-  function showMenu(event: MouseEvent, path: string) {
+  function showMenu(
+    event: Pick<MouseEvent, "clientX" | "clientY"> & { preventDefault(): void },
+    path: string,
+    origin?: HTMLElement,
+  ) {
     event.preventDefault();
     closeMenu();
     menu = node("div", null, "desk-menu");
-    menu.append(contextAction(path));
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", path);
+    menuOrigin = origin;
+    const actions: HTMLButtonElement[] = [contextAction(path)];
     if (!isActiveContextFile(path))
-      menu.append(
+      actions.push(
         button(t("Add read-only", "只读加入", "唯讀加入"), () => changeContext(path, true), "pin"),
       );
     if (navigator.platform.startsWith("Mac"))
-      menu.append(button(t("Reveal in Finder", "在 Finder 中显示", "在 Finder 中顯示"), () => {
+      actions.push(button(t("Reveal in Finder", "在 Finder 中显示", "在 Finder 中顯示"), () => {
         closeMenu();
         void request({ action: "reveal", path }).catch(error);
       }, "external"));
+    for (const item of actions) {
+      item.setAttribute("role", "menuitem");
+      menu.append(item);
+    }
+    menu.addEventListener("keydown", keyEvent => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(keyEvent.key)) return;
+      const enabled = actions.filter(item => !item.disabled);
+      if (!enabled.length) return;
+      keyEvent.preventDefault();
+      const idx = enabled.indexOf(document.activeElement as HTMLButtonElement);
+      const next = keyEvent.key === "Home"
+        ? 0
+        : keyEvent.key === "End"
+        ? enabled.length - 1
+        : (Math.max(0, idx) + (keyEvent.key === "ArrowDown" ? 1 : -1) + enabled.length)
+          % enabled.length;
+      enabled[next]?.focus({ preventScroll: true });
+    });
     positionMenu(menu, event);
-    menu.querySelector("button")?.focus();
+    menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
   }
   function positionMenu(element: HTMLElement, point: Pick<MouseEvent, "clientX" | "clientY">) {
     document.body.append(element);
@@ -417,11 +463,29 @@ function createDesk(
     !/\.(?:exe|dll|dylib|so|bin|class|o|a|wasm|dmg|pkg|msi|zip|jar|rar|7z|gz|xz|bz2|tar|sqlite|db|woff2?|ttf|otf)$/i
       .test(path);
   const browserLabel = t("Open in browser", "在浏览器中打开", "在瀏覽器中開啟");
+  const livePreviewLabel = t("Run live", "实时运行", "即時執行");
+  const livePreviewTitle = t("Run live in browser", "在浏览器中实时运行", "在瀏覽器中即時執行");
+  const isHtmlFile = (path: string) => /\.html?$/i.test(path);
   let documentRequest: AbortController | undefined;
   function closeDocument() {
     documentRequest?.abort();
     documentRequest = undefined;
     byId("browserPreviewPanel").querySelector(".desk-browser-document")?.remove();
+  }
+  async function openLivePreview(path: string) {
+    if (chat || !isHtmlFile(path)) return;
+    const token = epoch;
+    try {
+      const result = await request({ action: "livePreview", path }) as { url?: string };
+      if (token !== epoch || !result?.url) return;
+      closeDocument();
+      setWorkbench("browser", false);
+      window.dispatchEvent(
+        new CustomEvent("cobun:browser-open", { detail: { url: result.url } }),
+      );
+    } catch {
+      if (token === epoch) error();
+    }
   }
   function restoreOutputFocus(previous: HTMLElement) {
     // A reconnect can replace the message before the debounced link pass.
@@ -450,11 +514,26 @@ function createDesk(
     }, "back");
     const holder = node("div", null, "desk-document");
     holder.append(hint(t("Loading…", "读取中…", "讀取中…")));
+    const citeBtn = button(
+      t("Cite in chat", "引用到对话", "引用至對話"),
+      () => citeOutput(path),
+      "steer",
+    );
+    citeBtn.setAttribute("aria-label", citeBtn.textContent || "");
+    citeBtn.title = citeBtn.textContent || "";
+    const exportText = exportLabel(path);
+    const exportBtn = button(exportText, () => exportFile(path), "external");
+    exportBtn.setAttribute("aria-label", exportText);
+    exportBtn.title = exportText;
+    back.setAttribute("aria-label", back.textContent || "");
+    back.title = back.textContent || "";
+    back.dataset.deskBack = "true";
     sheet.append(
       line(
         back,
         heading(path),
-        button(exportLabel(path), () => exportFile(path), "external"),
+        citeBtn,
+        exportBtn,
       ),
       holder,
     );
@@ -464,15 +543,28 @@ function createDesk(
     void previews.read(path, signal).then(result => {
       if (signal.aborted || !sheet.isConnected) return;
       drawDocument(holder, path, result);
-      sheet.append(
-        hint(
-          t(
-            "Local preview · Scripts and network disabled",
-            "本地预览 · 脚本和网络已停用",
-            "本機預覽 · 指令碼和網路已停用",
-          ),
+      const notice = hint(
+        t(
+          "Local preview · Scripts and network disabled",
+          "本地预览 · 脚本和网络已停用",
+          "本機預覽 · 指令碼和網路已停用",
         ),
       );
+      if (!chat && isHtmlFile(path)) {
+        const footer = node("div", null, "desk-preview-notice");
+        const liveBtn = button(
+          livePreviewLabel,
+          () => void openLivePreview(path),
+          "run",
+          "desk-live-preview-pill",
+        );
+        liveBtn.title = livePreviewTitle;
+        liveBtn.setAttribute("aria-label", livePreviewTitle);
+        footer.append(notice, liveBtn);
+        sheet.append(footer);
+      } else {
+        sheet.append(notice);
+      }
     }).catch(() => {
       if (!signal.aborted && sheet.isConnected)
         holder.replaceChildren(hint(t("File unavailable", "文件不可用", "檔案無法使用")));
@@ -480,7 +572,7 @@ function createDesk(
   }
   function browserButton(path: string) {
     if (!previewable(path)) return;
-    return button(browserLabel, () => openDocument(path), "preview", "desk-open-document");
+    return button(browserLabel, () => openDocument(path), "compass", "desk-open-document");
   }
   function changePreviewButton(path: string) {
     const action = browserButton(path);
@@ -522,10 +614,184 @@ function createDesk(
     drawDocument,
     prepareMedia,
   });
+  function citeOutput(path: string) {
+    if (!path || !state.ready || elements.prompt.disabled) {
+      if (!state.ready && copy.waitForConnection) {
+        showToast(copy.waitForConnection, "warning");
+      }
+      return;
+    }
+    closeMenu();
+    closeContextPicker();
+    showConversation();
+    const prompt = elements.prompt;
+    const next = parts.insertOutputReference(
+      prompt.value,
+      path,
+      prompt.selectionStart,
+      prompt.selectionEnd,
+    );
+    if (next.inserted) {
+      prompt.value = next.value;
+      prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    prompt.focus();
+    prompt.setSelectionRange(next.selectStart ?? next.cursor, next.cursor);
+    if (
+      /\.(?:png|jpe?g|webp|gif)$/i.test(path)
+      && (data?.modelSpecs?.vision ?? data?.provider?.vision)
+    ) {
+      const token = epoch;
+      const filename = path.split("/").pop() || path;
+      void attachOutputImage({
+        path,
+        current: () => token === epoch && prompt.value.includes("`" + path.trim() + "`"),
+        async read() {
+          const result = await previews.read(path, new AbortController().signal);
+          if (result.mime && /^image\/(png|jpeg|webp|gif)$/.test(result.mime)) {
+            if (result.base64) {
+              const bytes = Uint8Array.from(atob(result.base64), c => c.charCodeAt(0));
+              return new File([bytes], filename, { type: result.mime });
+            }
+            if (result.streamUrl && token === epoch) {
+              const response = await fetch(result.streamUrl);
+              if (response.ok)
+                return new File([await response.blob()], filename, { type: result.mime });
+            }
+          }
+          throw new Error(t("Could not attach image", "图片添加失败", "圖片加入失敗"));
+        },
+      });
+    }
+  }
+  const composerDrop = parts.createOutputComposerDrop({
+    t,
+    workbench: wb,
+    onCite: citeOutput,
+  });
+  let exporting = false;
+  async function archive(paths: string[], name: string) {
+    if (exporting) return;
+    const token = epoch;
+    const current = () => token === epoch && paths.every(path => inventory.outputs.has(path));
+    exporting = true;
+    try {
+      showToast(t("Preparing ZIP…", "正在打包…", "正在打包…"), "info");
+      const zip = await parts.outputArchive(
+        paths,
+        path => request({ action: "export", path }),
+        current,
+      );
+      if (current()) download((name.replace(/[\\/:*?"<>|]/g, "_") || "CoBun") + ".zip", zip);
+    } catch (e) {
+      if (token !== epoch) return;
+      if (e instanceof Error && ["size", "count"].includes(e.message))
+        showToast(
+          t(
+            "ZIP limit: 100 files, 64 MiB. Export large files separately.",
+            "分组导出最多 100 个文件、64 MiB，大文件请单独导出。",
+            "群組匯出最多 100 個檔案、64 MiB，大檔案請單獨匯出。",
+          ),
+          "warning",
+        );
+      else error();
+    } finally {
+      exporting = false;
+    }
+  }
+  let stopSourceJump: (() => void) | undefined;
+  let jumpSerial = 0;
+  function sourceAction(path: string, localOnly = false): (() => void) | undefined {
+    const item = receipts.media.find(m =>
+      m.path === path && m.id === inventory.generated.get(path)
+    );
+    const tool = item?.id
+      ?? receipts.files.find(f => f.path === path && f.id === inventory.writes.get(path))
+        ?.toolCallId;
+    for (const row of outputMessages(elements.messages)) {
+      if ("prompt" in row) continue;
+      if (item?.messageId ? row.messageId !== item.messageId : !tool || !row.tools.includes(tool))
+        continue;
+      const owner = row.target.closest<HTMLElement>(".message");
+      if (!owner) return;
+      return () => {
+        if (!elements.messages.contains(owner)) return;
+        jumpSerial++;
+        showConversation();
+        stopSourceJump?.();
+        state.stickToBottom = false;
+        const target =
+          Array.from(owner.querySelectorAll<HTMLElement>(".reply-media")).find(el =>
+            el.dataset.path === path
+          ) ?? owner;
+        owner.tabIndex = -1;
+        owner.focus({ preventScroll: true });
+        owner.classList.add("is-search-hit");
+        // Earlier lazy images can gain height after a jump. Yield immediately to manual input.
+        const events = new AbortController();
+        const align = () => {
+          if (!events.signal.aborted && document.activeElement === owner && owner.contains(target))
+            target.scrollIntoView({ block: "center", behavior: "instant" });
+        };
+        const observer = new ResizeObserver(align);
+        observer.observe(elements.messages);
+        observer.observe(target);
+        align();
+        const stop = () => {
+          observer.disconnect();
+          events.abort();
+          clearTimeout(timer);
+          owner.classList.remove("is-search-hit");
+          stopSourceJump = undefined;
+        };
+        const timer = setTimeout(stop, 1550);
+        stopSourceJump = stop;
+        for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
+          document.addEventListener(type, stop, {
+            capture: true,
+            passive: true,
+            signal: events.signal,
+          });
+      };
+    }
+    const id = item?.messageId ?? tool;
+    const session = data?.session?.activeId;
+    if (localOnly || !id || !session) return;
+    const key = scope, ownerEpoch = epoch;
+    return async () => {
+      const serial = ++jumpSerial;
+      const valid = () =>
+        serial === jumpSerial && key === scope && ownerEpoch === epoch
+        && session === data?.session?.activeId;
+      if (!valid()) return;
+      try {
+        const { reply } = await api("messages", {
+          query: { origin: item?.messageId ? "message" : "tool", id },
+        });
+        if (!valid()) return;
+        if (
+          reply && typeof reply === "object" && "sessionId" in reply && reply.sessionId === session
+          && "messageId" in reply && typeof reply.messageId === "string" && "position" in reply
+          && typeof reply.position === "number"
+          && await runtime.reveal(session, reply.messageId, reply.position) && valid()
+        ) {
+          const jump = sourceAction(path, true);
+          if (jump) return jump();
+        }
+      } catch { /* The message may have been deleted or compacted. */ }
+      if (valid())
+        showToast(t("Original reply unavailable", "原消息已不可用", "原訊息已不可用"), "warning");
+    };
+  }
   const board = makeBoard({
+    archive,
+    sourceAction,
+    exportAction: path => ({ label: exportLabel(path), run: () => exportFile(path) }),
     node,
     t,
     popup,
+    cite: citeOutput,
+    composerDrop,
     mark: fileMark,
     refresh: refreshOutputs,
     load: loadPreview,
@@ -533,6 +799,17 @@ function createDesk(
   }, parts);
   function toolsFor(path: string) {
     const tools = line();
+    if (!chat && isHtmlFile(path)) {
+      const liveBtn = button(
+        livePreviewLabel,
+        () => void openLivePreview(path),
+        "run",
+        "desk-live-preview",
+      );
+      liveBtn.title = livePreviewTitle;
+      liveBtn.setAttribute("aria-label", livePreviewTitle);
+      tools.append(liveBtn);
+    }
     const open = browserButton(path);
     if (open) tools.append(open);
     tools.append(button(exportLabel(path), () => exportFile(path), "external"));
@@ -563,7 +840,13 @@ function createDesk(
     if (back) header.prepend(back);
     header.classList.add("desk-preview-title", "desk-bar");
     tools.classList.add("desk-output-actions");
-    header.querySelectorAll("button").forEach(labelIcon);
+    header.querySelectorAll("button").forEach(action => {
+      if (action.classList.contains("desk-live-preview")) {
+        action.classList.add("desk-icon");
+        return;
+      }
+      labelIcon(action);
+    });
     return header;
   }
   function refreshOutputs() {
@@ -582,6 +865,14 @@ function createDesk(
     const tools = line();
     if (!summary) {
       const fileTools = toolsFor(path);
+      fileTools.prepend(
+        button(
+          t("Cite in chat", "引用到对话", "引用至對話"),
+          () => citeOutput(path),
+          "steer",
+          "output-header-cite",
+        ),
+      );
       fileTools.classList.add("desk-output-file-actions");
       tools.append(fileTools);
     }
@@ -632,6 +923,7 @@ function createDesk(
       fileList();
       panel.querySelector<HTMLElement>('[data-path="' + CSS.escape(path) + '"]')?.focus();
     }, "back");
+    back.dataset.deskBack = "true";
     tools.append(contextAction(path));
     panel.replaceChildren(previewHeader(path, tools, back), holder);
     panel.scrollTop = 0;
@@ -794,7 +1086,21 @@ function createDesk(
         row.style.setProperty("--desk-depth", String(depth));
         row.style.paddingInlineStart = 10 + depth * 14 + "px";
         row.dataset.path = path;
-        row.oncontextmenu = e => showMenu(e, path);
+        row.oncontextmenu = e => showMenu(e, path, row);
+        row.onkeydown = e => {
+          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+            const box = row.getBoundingClientRect();
+            showMenu(
+              {
+                clientX: box.left + 20,
+                clientY: box.bottom,
+                preventDefault: () => e.preventDefault(),
+              },
+              path,
+              row,
+            );
+          }
+        };
         const tool = [...liveTools.values()].find(v =>
           v.status === "running" && v.text.includes(path)
         );
@@ -1044,6 +1350,7 @@ function createDesk(
             "desk-icon",
           ),
         );
+        if (item.sourcePath) row.title = item.sourcePath;
         row.classList.add("desk-context-row");
         attachGroup.append(row);
       }
@@ -1057,6 +1364,9 @@ function createDesk(
     line,
     loadMedia,
     browserLabel,
+    citeOutput,
+    citeLabel: t("Cite", "引用", "引用"),
+    citeTip: t("Cite in chat", "引用到对话", "引用至對話"),
     exportFile,
     exportLabel,
     openDocument,
@@ -1187,7 +1497,8 @@ function createDesk(
       ".message.assistant .rich-text code",
     )) {
       if (code.closest(".code-block, button, a, pre")) continue;
-      const path = code.textContent || "";
+      const label = code.textContent || "";
+      const path = inventory.aliases.get(label) ?? label;
       if (!known.has(path) || !previewable(path)) {
         if (code.dataset.output === undefined) continue;
         delete code.dataset.output;
@@ -1379,7 +1690,7 @@ function createDesk(
   return { sync, tool, changePreviewButton, restoreOutputFocus };
 }
 export const WORKBENCH_DESK_SCRIPT =
-  `const desk=(${createDesk.toString()})({stageCopy,byId,state,api,copy,elements,showToast,setWorkbench,restoreDesk,loadStatus,isActiveContextFile,removeContextFile,submitTurn,openContextPicker,closeContextPicker,removeAttachment,displayToolName,renderRichText,createCodeBlock,backgroundControls,icons:${
+  `const desk=(${createDesk.toString()})({stageCopy,byId,state,api,copy,elements,showToast,setWorkbench,showConversation,reveal:revealSearchMessage,restoreDesk,loadStatus,isActiveContextFile,removeContextFile,submitTurn,openContextPicker,closeContextPicker,attachOutputImage,removeAttachment,displayToolName,renderRichText,createCodeBlock,backgroundControls,icons:${
     JSON.stringify(
       Object.fromEntries(
         ([
@@ -1403,6 +1714,9 @@ export const WORKBENCH_DESK_SCRIPT =
           "move",
           "archive",
           "commands",
+          "steer",
+          "compass",
+          "run",
         ] as const).map(name => [name, renderUiIcon(name)]),
       ),
     )

@@ -1,3 +1,4 @@
+import { taskAnchors, stripTaskAnchors } from "./TaskAnchors.js";
 import type { CoBunMessage } from "@cobun-oven/model-providers";
 import { estimateTokenCount, truncateTextToTokenBudget } from "@cobun-oven/shared";
 import {
@@ -27,6 +28,8 @@ export interface SemanticCompactionOptions {
   /** Account usage in the owning run's cost and telemetry ledger. */
   onUsage?: (usage: TokenUsage) => void;
   digestTokenBudget?: number;
+  /** Let tool results use the existing digest budget, retaining the tail of long logs. */
+  preserveToolEvidence?: boolean;
   maxOutputTokens?: number;
   /** Prior compaction summary to merge with newly dropped turns. */
   previousSummary?: string;
@@ -62,6 +65,7 @@ export async function buildSemanticCompactionSummary(
   const digest = buildDroppedHistoryDigest(
     newlyDropped,
     budget - estimateTokenCount(priorBody),
+    options.preserveToolEvidence,
   );
   if (!priorSummary && digest.length < SEMANTIC_SUMMARY_MIN_DIGEST_CHARS) return null;
   if (!digest) return null;
@@ -134,7 +138,12 @@ export async function buildSemanticCompactionSummary(
     const artifactBlock = formatCompactionArtifacts(
       extractCompactionArtifacts(newlyDropped, priorSummary),
     );
-    const parts = [body];
+    const header = "[Conversation Summary]";
+    const parts = [
+      header,
+      ...taskAnchors(newlyDropped, priorSummary),
+      stripTaskAnchors(body).slice(header.length).trim(),
+    ];
     if (artifactBlock) {
       parts.push(artifactBlock);
     }
@@ -145,10 +154,30 @@ export async function buildSemanticCompactionSummary(
   }
 }
 
-function buildDroppedHistoryDigest(dropped: CoBunMessage[], tokenBudget: number): string {
+function buildDroppedHistoryDigest(
+  dropped: CoBunMessage[],
+  tokenBudget: number,
+  preserveToolEvidence = false,
+): string {
   const lines: string[] = [];
   for (const message of dropped) {
     if (isCompactionSummaryMessage(message)) continue;
+    if (preserveToolEvidence && message.role === "tool") {
+      // Keep parallel results separate. A verbose first tool must not erase its siblings.
+      for (const block of message.content) {
+        if (block.type !== "tool_result") continue;
+        const result = block.toolResult;
+        const evidence = truncateTextToTokenBudget(
+          redactSecrets(result.content).replace(/\s+/g, " ").trim(),
+          Math.min(1024, tokenBudget),
+          " ... [tool output shortened] ... ",
+        );
+        lines.push(
+          `tool: [tool_result ${redactSecrets(result.name)} ${toolOutcome(result)}: ${evidence}]`,
+        );
+      }
+      continue;
+    }
     const charLimit = message.role === "user"
       ? 1_200
       : message.role === "assistant"

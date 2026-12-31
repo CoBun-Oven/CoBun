@@ -113,3 +113,41 @@ describe("turn routing evidence", () => {
       });
   });
 });
+
+it("excludes only matched unstarted calls and deduplicates equivalent edits", () => {
+  const call = { id: "a", name: "write_file", arguments: '{"path":"./a.ts"}' };
+  const history: CoBunMessage[] = [
+    { role: "assistant", createdAt: "", id: "1", content: [{ type: "tool_call", toolCall: call }] },
+    {
+      role: "tool",
+      createdAt: "",
+      id: "2",
+      content: [{
+        type: "tool_result",
+        toolResult: {
+          name: call.name,
+          toolCallId: "a",
+          content: "blocked",
+          isError: true,
+          recovery: "not_started",
+        },
+      }],
+    },
+  ];
+  expect(getTurnRoutingContext(history, "hi").hasWrittenFiles).toBe(false);
+  expect(getTurnRoutingContext(history.slice(0, 1), "hi", ["a.ts"]).affectedFileCount).toBe(1);
+});
+
+it("recalculates routing paths when a replayed call changes tool or arguments", () => {
+  const call = { id: "r", name: "write_file", arguments: '{"path":"x.ts"}' };
+  const history: CoBunMessage[] = [
+    { role: "assistant", createdAt: "", id: "1", content: [{ type: "tool_call", toolCall: call }] },
+  ];
+  const count = () => getTurnRoutingContext(history, "fix", ["x.ts"]).affectedFileCount;
+  expect(count()).toBe(1);
+  expect(count()).toBe(1);
+  call.arguments = '{"path":"y.ts"}';
+  expect(count()).toBe(2);
+  call.name = "apply_patch";
+  expect(count()).toBe(1);
+});

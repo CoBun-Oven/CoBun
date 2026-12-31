@@ -27,6 +27,7 @@ import { buildCacheDiagnostics } from "../runtime/CacheDiagnostics.js";
 import {
   formatProviderBenchmarkSummary,
   readProviderBenchmarks,
+  weightedCacheHit,
 } from "../runtime/ProviderBenchmarks.js";
 import {
   describeDeprecatedDeepSeekAliases,
@@ -586,10 +587,7 @@ function buildDeepSeekDoctorSection(cwd: string, config: CoBunConfig): string {
   const recentCacheHits = matchingCacheProfile.length > 1
     ? matchingCacheProfile.slice(0, -1)
     : matchingCacheProfile;
-  const avgCacheHit = recentCacheHits.length > 0
-    ? recentCacheHits.reduce((sum, item) => sum + item.cacheHitRate, 0)
-      / recentCacheHits.length
-    : undefined;
+  const avgCacheHit = weightedCacheHit(recentCacheHits);
   const latestFirstDelta = successfulBenchmarks.find(
     (item) => typeof item.firstDeltaMs === "number",
   )?.firstDeltaMs;

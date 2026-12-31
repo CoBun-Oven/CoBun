@@ -5,6 +5,13 @@ export interface BrowserAttachment {
   mediaType: string;
   size: number;
   previewUrl: string;
+  sourcePath?: string;
+}
+
+export interface OutputImageSource {
+  path: string;
+  read(): Promise<File>;
+  current(): boolean;
 }
 
 interface AttachmentCopy {
@@ -44,6 +51,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
 
   const inactive = new Map<string, BrowserAttachment[]>();
   const uploads = new WeakMap<BrowserAttachment[], number>();
+  const pendingPaths = new WeakMap<BrowserAttachment[], Set<string>>();
   const scopes = new WeakMap<BrowserAttachment[], string>();
   const discarded = new WeakSet<BrowserAttachment[]>();
 
@@ -62,6 +70,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
             size: item.size,
             mediaType: item.mediaType,
             previewUrl: "",
+            sourcePath: typeof item.sourcePath === "string" ? item.sourcePath : undefined,
           }]
           : []
       );
@@ -80,7 +89,13 @@ function createAttachmentController(runtime: AttachmentRuntime) {
         sessionStorage.setItem(
           key,
           JSON.stringify(
-            group.map(({ id, name, size, mediaType }) => ({ id, name, size, mediaType })),
+            group.map(({ id, name, size, mediaType, sourcePath }) => ({
+              id,
+              name,
+              size,
+              mediaType,
+              sourcePath,
+            })),
           ),
         );
     } catch { /* The active document still owns the upload handles. */ }
@@ -164,6 +179,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
       const copyBlock = document.createElement("span");
       const name = document.createElement("strong");
       name.textContent = attachment.name;
+      if (attachment.sourcePath) name.title = attachment.sourcePath;
       const size = document.createElement("small");
       size.textContent = `${Math.max(1, Math.round(attachment.size / 1024))} KB`;
       copyBlock.append(name, size);
@@ -179,37 +195,52 @@ function createAttachmentController(runtime: AttachmentRuntime) {
     updateSendButtonState();
   }
 
+  async function attachOutputImage(source: OutputImageSource): Promise<void> {
+    if (!state.ready || state.projectLaunchPending || state.sessionChanging) return;
+    const group = state.attachments;
+    const paths = pendingPaths.get(group) ?? new Set<string>();
+    if (paths.has(source.path) || group.some(item => item.sourcePath === source.path)) return;
+    pendingPaths.set(group, paths);
+    paths.add(source.path);
+    try {
+      await uploadAttachment(source, group);
+    } finally {
+      paths.delete(source.path);
+    }
+  }
+
   async function uploadAttachment(
-    file: File | null | undefined,
+    input: File | OutputImageSource,
     group = state.attachments,
   ): Promise<void> {
     if (discarded.has(group)) return;
-    if (
-      !file
-      || !["image/png", "image/jpeg", "image/gif", "image/webp"].includes(
-        file.type,
-      )
-    ) {
+    if (group.length + (uploads.get(group) ?? 0) >= 4) {
       showToast(copy.attachmentLimit, "warning");
       return;
     }
-    if (
-      file.size <= 0
-      || file.size > 5 * 1024 * 1024
-      || group.length + (uploads.get(group) ?? 0) >= 4
-    ) {
-      showToast(copy.attachmentLimit, "warning");
-      return;
-    }
+    const source = "read" in input ? input : undefined;
+    const stale = () =>
+      discarded.has(group)
+      || (source && (group !== state.attachments || !source.current()));
+    // Reserve the slot and block submit before reading the output, including streamed images.
     uploads.set(group, (uploads.get(group) ?? 0) + 1);
     updateSendButtonState();
     try {
+      const file = "read" in input ? await input.read() : input;
+      if (stale()) return;
+      if (
+        !["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.type)
+        || file.size <= 0 || file.size > 5 * 1024 * 1024
+      ) {
+        showToast(copy.attachmentLimit, "warning");
+        return;
+      }
       const result = (await api("uploadAttachment", {
         query: { name: file.name || "image" },
         upload: file,
       })) as { attachment?: Partial<BrowserAttachment> };
       const attachment = result.attachment || {};
-      if (discarded.has(group)) {
+      if (stale()) {
         if (attachment.id) releaseUpload(attachment.id);
         return;
       }
@@ -219,12 +250,14 @@ function createAttachmentController(runtime: AttachmentRuntime) {
         mediaType: attachment.mediaType || file.type,
         size: Number(attachment.size || file.size),
         previewUrl: URL.createObjectURL(file),
+        sourcePath: source?.path,
       });
       persistReferences(group);
       if (group === state.attachments) {
         renderAttachments();
       }
     } catch (error: unknown) {
+      if (stale()) return;
       showToast(
         error instanceof Error ? error.message : String(error),
         "error",
@@ -300,7 +333,7 @@ function createAttachmentController(runtime: AttachmentRuntime) {
     switchAttachmentDraft,
     discardAttachmentDraft,
     renderAttachments,
-    uploadAttachment,
+    attachOutputImage,
     addAttachmentFiles,
     removeAttachment,
     consumeAttachments,
@@ -309,5 +342,5 @@ function createAttachmentController(runtime: AttachmentRuntime) {
 
 /** Image upload, paste, drag-and-drop, preview, and removal behavior. */
 export const WEB_UI_CLIENT_ATTACHMENTS_SCRIPT =
-  `  const { uploadingImages, hasAttachmentDrafts, syncAttachmentButton, switchAttachmentDraft, discardAttachmentDraft, renderAttachments, uploadAttachment, addAttachmentFiles, removeAttachment, consumeAttachments } = `
+  `  const { uploadingImages, hasAttachmentDrafts, syncAttachmentButton, switchAttachmentDraft, discardAttachmentDraft, renderAttachments, attachOutputImage, addAttachmentFiles, removeAttachment, consumeAttachments } = `
   + `(${createAttachmentController.toString()})({ copy, elements, state, api, showToast, updateSendButtonState });\n\n`;

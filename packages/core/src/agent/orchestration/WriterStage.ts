@@ -74,7 +74,9 @@ export async function runStage(
   worktrees: WorktreeManager,
   plan: ParallelWorkPlan,
   writers: Writer[],
+  reusable: Writer[] = [],
 ): Promise<AgentLoopRunOutcome | undefined> {
+  let failure: AgentLoopRunOutcome | undefined;
   const verified = new Map<Writer, string>();
   let pending: { writer: Writer; repair?: WriterRepair }[] = writers.map(writer => ({ writer }));
   const stopped = () => options.abortedOutcome(0, "Writer batch stopped before handoff.");
@@ -98,7 +100,16 @@ export async function runStage(
       const { writer, repair } = pending[index];
       const value = result.value;
       const retry = !repair && repairRequest(value, options.repairBudgetUsd ?? 0);
-      if (value.status !== "completed" && !retry) return value;
+      if (value.status !== "completed" && !retry) {
+        // A terminal, settled writer failure must not hide later successful siblings.
+        if (
+          value.status !== "failed" || !value.receipt?.cost.known
+          || value.receipt.cost.usd === null || value.receipt.autoCommit
+        )
+          return value;
+        failure ??= value;
+        continue;
+      }
       const problem = checkDelta(worktrees, writer, value);
       const label = "Writer " + writer.task.id + " ";
       if (problem) return options.failedOutcome(0, label + problem);
@@ -117,6 +128,7 @@ export async function runStage(
         );
       verified.set(writer, receipt.workspaceDigest);
     }
+    if (failure) break;
     pending = next;
     if (next.length)
       options.report(
@@ -138,4 +150,6 @@ export async function runStage(
         "Writer " + writer.task.id + " changed after verification. Handoff refused.",
       );
   }
+  if (failure) reusable.push(...verified.keys());
+  return failure;
 }

@@ -4,6 +4,7 @@ export const WORKSPACE_ROUTES = {
   events: { method: "GET", path: "/api/events", body: "none" },
   status: { method: "GET", path: "/api/status", body: "none" },
   turn: { method: "GET", path: "/api/turn", body: "none" },
+  searchConversations: { method: "POST", path: "/api/conversations/search", body: "json" },
   messages: { method: "GET", path: "/api/messages", body: "none" },
   hearthBalance: { method: "GET", path: "/api/hearth/balance", body: "none" },
   settings: { method: "GET", path: "/api/settings", body: "none" },
@@ -22,6 +23,15 @@ export const WORKSPACE_ROUTES = {
   sendChat: { method: "POST", path: "/api/chat", body: "json" },
   inputQueue: { method: "POST", path: "/api/input-queue", body: "json" },
   startTask: { method: "POST", path: "/api/task", body: "json" },
+  reviewSelection: {
+    idleWorkspace: true,
+    method: "POST",
+    path: "/api/review/selection",
+    body: "json",
+  },
+  editMemory: { idleWorkspace: true, method: "POST", path: "/api/memory/edit", body: "json" },
+  comparison: { idleWorkspace: true, method: "POST", path: "/api/comparison", body: "json" },
+  inspections: { idleWorkspace: true, method: "POST", path: "/api/inspections", body: "json" },
   maintainRuntime: { idleWorkspace: true, method: "POST", path: "/api/runtime", body: "json" },
   refreshCatalog: {
     idleWorkspace: true,

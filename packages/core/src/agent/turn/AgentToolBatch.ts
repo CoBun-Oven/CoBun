@@ -76,6 +76,7 @@ export async function runAgentToolBatch(
           toolCallId: toolCall.id,
           name: toolCall.name,
           content: error,
+          recovery: "not_started",
           isError: true,
         },
       });
@@ -199,7 +200,13 @@ export async function runAgentToolBatch(
         const { decision, reason } = admission;
         toolTurn.record({
           type: "tool_result",
-          toolResult: { toolCallId: tc.id, name: tc.name, content: reason, isError: true },
+          toolResult: {
+            toolCallId: tc.id,
+            name: tc.name,
+            content: reason,
+            recovery: "not_started",
+            isError: true,
+          },
         });
         host.sessionManager.recordToolExecution(
           tc.name,

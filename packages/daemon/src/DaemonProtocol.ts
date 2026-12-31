@@ -132,6 +132,7 @@ export function deriveDaemonFailureMetadata(
 
 const DaemonRunOptionsSchema = z
   .object({
+    inspectionBudgetUsd: z.number().positive().max(1000).optional(),
     provider: z.string().trim().min(1).max(256).optional(),
     model: z.string().trim().min(1).max(256).optional(),
     agentProfile: z
@@ -153,6 +154,16 @@ const DaemonRunOptionsSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (
+      value.inspectionBudgetUsd !== undefined
+      && (value.fullAccess || !value.model || !value.provider || value.agentProfile
+        || value.resumeSessionId)
+    )
+      context.addIssue({
+        code: "custom",
+        message:
+          "Inspections need an explicit provider and model without profiles, resume or Full Access.",
+      });
     if (value.fullAccess && !value.fullAccessConfirmed) {
       context.addIssue({
         code: z.ZodIssueCode.custom,

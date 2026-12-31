@@ -75,7 +75,7 @@ export function createConversationDrafts(storage: () => DraftStorage, changed?: 
 }
 
 type Snippets = WebUiDraftSnapshot["snippets"];
-type DraftOwner = { scope: string; key: string };
+type DraftOwner = { scope: string; key: string; target: number };
 interface ComposerDraftHost {
   state: {
     busy?: boolean;
@@ -121,7 +121,8 @@ export function createComposerDrafts(
   let target = 0;
 
   function isCurrent(owner: DraftOwner) {
-    return owner.scope === state.status?.workspaceScope && owner.key === drafts.active
+    return owner.target === target && owner.scope === state.status?.workspaceScope
+      && owner.key === drafts.active
       && Boolean(state.status.composerDraft);
   }
 
@@ -129,7 +130,7 @@ export function createComposerDrafts(
     const key = drafts.active;
     if (switching || !key || !state.status?.composerDraft || state.submitting || state.busy) return;
     if (!pending && revision) drafts.write(key + ".unsynced", revision);
-    pending = { scope: state.status.workspaceScope, key };
+    pending = { scope: state.status.workspaceScope, key, target };
     clearTimeout(timer);
     timer = setTimeout(flushComposerDraft, 160);
   }
@@ -208,6 +209,15 @@ export function createComposerDrafts(
         active,
         previous === null ? [...snippets, ...state.pastedSnippets] : snippets,
       );
+      // Input received before the first status snapshot was merged while saves
+      // were suspended. Mark the merged value dirty before a reload can lose it.
+      if (previous === null && draft && saved && prompt.value && value !== saved.text) {
+        drafts.write(active + ".unsynced", revision);
+        const initial = target;
+        queueMicrotask(() => {
+          if (initial === target && drafts.read(active + ".unsynced")) scheduleDraft();
+        });
+      }
       prompt.value = value;
       host.onRestore();
     } finally {

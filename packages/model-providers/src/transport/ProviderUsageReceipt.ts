@@ -20,20 +20,25 @@ function receipt(counters: Counters, provisional = false): TokenUsage | undefine
     if (input === undefined && output !== undefined && total >= output) input = total - output;
     if (output === undefined && input !== undefined && total >= input) output = total - input;
   }
-  const knownInput = input ?? Math.max(cached ?? 0, cacheMiss ?? 0, cacheWrite ?? 0);
+  const read = cached
+    ?? (cacheMiss !== undefined && input !== undefined && input >= cacheMiss + (cacheWrite ?? 0)
+      ? input - cacheMiss - (cacheWrite ?? 0)
+      : undefined);
+  const knownInput = input ?? (cached ?? 0) + (cacheMiss ?? 0) + (cacheWrite ?? 0);
   const knownOutput = output ?? reasoning ?? 0;
   return {
     inputTokens: knownInput,
     outputTokens: knownOutput,
     totalTokens: total ?? knownInput + knownOutput,
-    ...(cached === undefined ? {} : { cacheReadTokens: cached }),
+    ...(read === undefined ? {} : { cacheReadTokens: read }),
     ...(cacheWrite === undefined ? {} : { cacheWriteTokens: cacheWrite }),
     ...(cacheMiss === undefined ? {} : { cacheMissTokens: cacheMiss }),
     ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
     ...(provisional || input === undefined || output === undefined
         || (total !== undefined && total !== input + output)
         || (cached ?? 0) + (cacheWrite ?? 0) > knownInput
-        || (cacheMiss ?? 0) > knownInput
+        || (cacheMiss !== undefined
+          && cacheMiss + (read ?? 0) + (cacheWrite ?? 0) !== knownInput)
         || (reasoning ?? 0) > knownOutput
       ? { incomplete: true as const }
       : {}),
@@ -95,15 +100,21 @@ export interface ChatUsageFields {
 
 export function chatUsageReceipt(usage?: ChatUsageFields | null, provisional = false) {
   if (!usage) return;
-  return receipt({
-    input: usage.prompt_tokens,
-    output: usage.completion_tokens,
-    total: usage.total_tokens,
-    cached: usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens,
-    cacheMiss: usage.prompt_cache_miss_tokens,
-    cacheWrite: usage.prompt_cache_write_tokens,
-    reasoning: usage.completion_tokens_details?.reasoning_tokens,
-  }, provisional);
+  return receipt(
+    {
+      input: usage.prompt_tokens,
+      output: usage.completion_tokens,
+      total: usage.total_tokens,
+      cached: usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens,
+      cacheMiss: usage.prompt_cache_miss_tokens,
+      cacheWrite: usage.prompt_cache_write_tokens,
+      reasoning: usage.completion_tokens_details?.reasoning_tokens,
+    },
+    provisional
+      || (usage.prompt_cache_hit_tokens !== undefined
+        && usage.prompt_tokens_details?.cached_tokens !== undefined
+        && usage.prompt_cache_hit_tokens !== usage.prompt_tokens_details.cached_tokens),
+  );
 }
 
 export interface MessagesUsageFields {

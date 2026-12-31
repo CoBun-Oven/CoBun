@@ -1,5 +1,5 @@
 import { describe, it, expect } from "../../../../../scripts/testing/support.mjs";
-import { arrangeOutputs, fitOutput, resizeOutput } from "./OutputLayout.js";
+import { compareOutputs, arrangeOutputs, fitOutput, resizeOutput } from "./OutputLayout.js";
 
 describe("output canvas", () => {
   it("packs mixed orientations without clipping or covering another result", () => {
@@ -40,4 +40,18 @@ describe("output canvas", () => {
       h: 120,
     });
   });
+});
+
+it("fits both versions on one shared curtain and maximizes intact side-by-side previews", () => {
+  const shared = compareOutputs(320, 480, 16 / 9, 1, true);
+  expect(shared.boxes).toEqual([{ x: 0, y: 80, w: 320, h: 320 }, { x: 0, y: 80, w: 320, h: 320 }]);
+  expect(compareOutputs(320, 480, 1, 16 / 9, true)).toEqual(shared);
+  expect(compareOutputs(600, 500, 2, 2, false).boxes[1].y).toBeGreaterThan(0);
+  expect(compareOutputs(440, 500, .5, .5, false).boxes[1].x).toBeGreaterThan(0);
+  for (const w of [1, 280, 1120])
+    for (const h of [1, 240, 740]) {
+      const [a, b] = compareOutputs(w, h, .45, 2.1, false).boxes;
+      expect(a.w > 0 && a.h > 0 && b.x + b.w <= w && b.y + b.h <= h).toBe(true);
+      expect(a.w <= b.x || a.h <= b.y).toBe(true);
+    }
 });

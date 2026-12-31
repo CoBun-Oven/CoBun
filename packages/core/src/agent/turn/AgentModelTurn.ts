@@ -166,6 +166,10 @@ export async function runAgentModelTurn(
 
   let metadata: Extract<ModelEvent, { type: "response_metadata" }> | undefined;
   const toolCallsToExecute: CoBunToolCall[] = [];
+  const interrupt = () => draft.interrupt(host.state.history, {
+    aborted: true,
+    ...(metadata?.providerRequestId ? { providerRequestId: metadata.providerRequestId } : {}),
+  });
   try {
     if (direct) {
       toolCallsToExecute.push({
@@ -215,7 +219,7 @@ export async function runAgentModelTurn(
 
     if (!signal.aborted) {
       if (chatError instanceof Error && chatError.name === "AbortError") {
-        draft.interrupt(host.state.history, { aborted: true });
+        interrupt();
         return { kind: "aborted" };
       }
       await host.routing.recover(host, chatError, {
@@ -246,6 +250,11 @@ export async function runAgentModelTurn(
     anthropicPrefixRecovery,
   } = metadata ?? {};
   const { text: responseText, thinking: thinkingText } = draft;
+  // A cancelled stream can still end normally or contain proposed calls.
+  if (signal.aborted) {
+    interrupt();
+    return { kind: "interrupted" };
+  }
   host.routing.resetRetries();
   const toolCallProtocolErrors = normalizeCalls(host, prompt, responseText, toolCallsToExecute);
   if (!direct)
@@ -264,7 +273,7 @@ export async function runAgentModelTurn(
     });
 
   if (signal.aborted) {
-    draft.interrupt(host.state.history, { aborted: true });
+    interrupt();
     return { kind: "interrupted" };
   }
   if (!responseText.trim() && !toolCallsToExecute.length) {

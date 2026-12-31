@@ -12,6 +12,7 @@ try {
     ["SidebarDragOverlayTests", "SidebarDragOverlay"],
     ["SidebarMaterialTests", "SidebarMaterial"],
     ["ProjectFolderDropTests", "WorkspaceWebView"],
+    ["DesktopBackgroundStatusTests", "DesktopBackgroundStatus"],
   ]) {
     const binary = join(scratch, test);
     execFileSync("xcrun", [

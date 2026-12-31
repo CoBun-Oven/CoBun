@@ -49,14 +49,22 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
   flex: 0 0 auto;
   align-self: center;
   margin-left: auto;
-  padding: 7px 5px;
+  padding: 4px 10px;
   color: var(--accent-strong);
-  background: transparent;
+  background: light-dark(rgb(47 107 95 / 8%), rgb(122 179 167 / 14%));
   border: 0;
-  border-radius: 5px;
-  font: 600 12px/1.4 var(--font-sans);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  border-radius: 999px;
+  font: 560 11.5px/1.35 var(--font-sans);
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease, transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.diff-link:hover {
+  background: light-dark(rgb(47 107 95 / 14%), rgb(122 179 167 / 22%));
+}
+
+.diff-link:active {
+  transform: scale(0.96);
 }
 
 .approval-mark {
@@ -224,13 +232,16 @@ export const WEB_UI_APPROVAL_STYLES = String.raw`
   border-color: transparent;
 }
 
+.approval-button.is-approve:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-strong) 86%, light-dark(#000000, #ffffff));
+}
+
 .approval-button:hover:not(:disabled) {
-  transform: translateY(-0.5px);
-  box-shadow: var(--shadow-sm);
+  transform: scale(1.02);
 }
 
 .approval-button:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.96);
 }
 
 .approval-button:disabled {

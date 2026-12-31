@@ -116,6 +116,7 @@ export function buildDesktopApp(app, runtime) {
     resolve(source, "ImageInstaller.swift"),
     resolve(source, "WorkspaceRecovery.swift"),
     resolve(source, "DesktopUpdater.swift"),
+    resolve(source, "DesktopBackgroundStatus.swift"),
     resolve(source, "../browser-common/BrowserNavigationTracker.swift"),
     resolve(source, "../browser-common/BrowserPageMetadata.swift"),
     resolve(source, "../browser-common/BrowserSnapshot.swift"),

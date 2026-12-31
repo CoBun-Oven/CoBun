@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { createConversationDrafts, createComposerDrafts } from "./WebUiClientDrafts.js";
 
@@ -84,10 +85,10 @@ describe("conversation drafts", () => {
 });
 
 describe("desktop composer saves", () => {
-  function setup() {
+  function setup(initial = "") {
     type Host = Parameters<typeof createComposerDrafts>[0];
     const state: Host["state"] = { pastedSnippets: [] };
-    const prompt: Host["prompt"] = { value: "", dataset: {} };
+    const prompt: Host["prompt"] = { value: initial, dataset: {} };
     const attempts: Array<{
       json: Parameters<Host["save"]>[0];
       acknowledge: (receipt: { revision: string }) => void;
@@ -120,6 +121,33 @@ describe("desktop composer saves", () => {
     activate("first");
     return { ...controller, activate, attempts, prompt, warnings: () => warnings };
   }
+
+  it("saves typing merged before the first desktop status snapshot", async () => {
+    const { drafts, attempts, flushComposerDraft: flush } = setup("启动时输入");
+    await Promise.resolve();
+    const saving = flush();
+    assert.equal(attempts[0].json.text, "启动时输入");
+    assert.equal(drafts.read(drafts.active + ".unsynced"), "first-1");
+    attempts[0].acknowledge({ revision: "first-2" });
+    await saving;
+    assert.equal(drafts.read(drafts.active + ".unsynced"), "");
+  });
+
+  it("ignores an old acknowledgement even after returning to the same workspace", async () => {
+    const { drafts, attempts, activate, flushComposerDraft: flush } = setup();
+    drafts.save("original");
+    const first = flush();
+    activate("next");
+    activate("first");
+    drafts.save("after return");
+    attempts[0].acknowledge({ revision: "stale" });
+    await first;
+    const second = flush();
+    assert.equal(attempts[1].json.revision, "first-1");
+    assert.equal(attempts[1].json.text, "after return");
+    attempts[1].acknowledge({ revision: "first-2" });
+    await second;
+  });
 
   it("keeps concurrent submit and page-hide flushes behind the newest edit", async () => {
     const { drafts, attempts, flushComposerDraft: flush } = setup();

@@ -8,10 +8,18 @@ requires no network or API key.
 
 ```sh
 pnpm eval:projects
+pnpm -s eval:projects --all --json
 pnpm -s eval:projects --json
 pnpm eval:projects --task resume-batch-migration
 pnpm eval:projects --baseline .cobun/evaluations/<run>.json --max-tool-regression-percent 0
 ```
+
+Use `--all` to run the default four tasks plus shipping, inventory, catalog,
+ledger, routing and invoice revisions in separate disposable repositories.
+The offline summary
+counts each resumed task once, even after several restarts. Token and cost
+figures remain unavailable for unmetered replays. Each suite keeps its own
+baseline report under `.cobun/evaluations`. Only `--json` can accompany `--all`.
 
 The runner first confirms both original projects fail their checks. It exercises
 a rounding fix after an actual failing assertion, a two-file API migration and
@@ -32,7 +40,8 @@ with the connected OAuth account. The runner requires an explicit zero price for
 `meta/muse-ember-1.1:free` in the live catalog and does not switch providers.
 Only synthetic fixtures should be used. The other supported cases are
 `reconcile-orders`, `reconcile-orders-holdout`, `update-catalog-price`,
-`repair-inventory` and `resume-order-ledger`. Each trial keeps its own report.
+`repair-inventory`, `resume-order-ledger`, `resume-route-policy` and
+`resume-invoice-revisions`. Each trial keeps its own report.
 Muse uses the normal agent response budget. Compare repeat runs separately from
 scripted tests and from trials with different response limits.
 
@@ -42,6 +51,11 @@ The only allowed edit is a bounded JSON result. The runner uses the official
 endpoint, disables provider retries and thinking, limits each answer to 192 tokens,
 and allows three model turns with a USD 0.01 estimated budget. No credential is
 required for the default run or for report comparison.
+
+In live trials marked `-confirmed-reads`, the read tool lists existing inputs.
+An authorized new output becomes readable only after a matching successful
+write receipt. Keep these runs separate from trials using the earlier read
+contract. A passing final file check alone does not imply a passing task.
 
 For a separate held-out input, `pnpm eval:projects --flash --task reconcile-orders-holdout`
 checks duplicate cancellations, repeated payments and two different orders with
@@ -90,6 +104,16 @@ A separate verifier checks region mapping, preserved prices, both sides of
 the free shipping threshold, the exact threshold and an unknown region.
 This is one synthetic task. Report it separately from unfamiliar repository
 tasks and from scripted runs.
+
+### Revise an invoice across two restarts
+
+Run `pnpm eval:projects --task resume-invoice-revisions` offline or add `--flash`
+for a live trial. Two controlled iteration stops reopen the same saved task.
+Before each restart, the runner checks the on-disk quote and queues a correction.
+The first changes quantity and discount, the second revises tax and shipping.
+The final check independently verifies both JSON files. Live runs share a limit
+of eight requests across stages and permit only quote reads and scoped JSON
+writes. This exercises orderly recovery, not an abrupt process kill.
 
 ### Resume a two-file order ledger
 

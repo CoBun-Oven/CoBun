@@ -12,6 +12,18 @@ describe("output albums", () => {
       { prompt: "画另一只猫", outputs: ["cat-3.png"] },
     ],
   };
+  it("groups explicit image revisions without relying on filename similarity", () => {
+    const paths = ["new.png", "old.jpg"];
+    const groups = (prompt: string) =>
+      outputGroups({
+        key: "edits",
+        paths,
+        turns: [{ prompt: "画一张", outputs: [paths[1]] }, { prompt, outputs: [paths[0]] }],
+      }, []).groups();
+    expect(groups("微调上一版的灯光")).toHaveLength(1);
+    expect(groups("Please refine the previous image")).toHaveLength(1);
+    expect(groups("画一张草图")).toHaveLength(2);
+  });
   it("follows a batch, explicit source and continuation, leaving similar names apart", () => {
     const groups = outputGroups(source, []);
     expect(groups.groups().map(g => g.paths)).toEqual([
@@ -30,6 +42,26 @@ describe("output albums", () => {
     }
     const turns = [source.turns[1], { prompt: "hi", outputs: [] }, source.turns[2]];
     expect(outputGroups({ ...source, turns }, []).groups()).toHaveLength(5);
+  });
+  it("preserves explicit branches after setting a cover but not after detaching", () => {
+    const refs = {
+      key: "edits",
+      paths: ["c.png", "b.png", "a.png"],
+      turns: [
+        { outputs: ["a.png"], prompt: "draw" },
+        { outputs: ["b.png"], prompt: "adjust this image" },
+        { outputs: ["c.png"], prompt: "edit a.png" },
+      ],
+    };
+    let versions = outputGroups(refs, []);
+    expect(versions.source("c.png")).toBe("a.png");
+    expect(versions.source("b.png")).toBe("a.png");
+    versions.edit(versions.get("a.png")!, "edits", "b.png");
+    versions = outputGroups(refs, versions.saved());
+    expect(versions.source("c.png")).toBe("a.png");
+    versions.detach("a.png");
+    expect(versions.source("c.png")).toBe(undefined);
+    expect(outputGroups(source, []).source("cat-2.mp4")).toBe(undefined);
   });
   it("keeps manual edits, detached items and dissolved groups across reconstruction", () => {
     let model = outputGroups(source, []);
@@ -74,4 +106,19 @@ describe("output albums", () => {
         expect(boxes[0].y).toBe(0);
       }
   });
+});
+
+it("uses recorded parents even outside the loaded transcript and respects manual groups", () => {
+  const input = {
+    key: "test",
+    paths: ["c.png", "b.png", "a.png"],
+    turns: [{ prompt: "draw", outputs: ["b.png"] }, { prompt: "edit b.png", outputs: ["c.png"] }],
+    sources: [{ path: "c.png", parent: "a.png" }],
+  };
+  const album = outputGroups(input, []);
+  expect(album.source("c.png")).toBe("a.png");
+  expect(album.get("c.png")?.paths).toEqual(["c.png", "a.png"]);
+  expect(outputGroups(input, [{ paths: ["a.png"] }]).source("c.png")).toBe(undefined);
+  expect(outputGroups({ ...input, sources: [{ path: "c.png", parent: null }] }, []).groups())
+    .toHaveLength(3);
 });

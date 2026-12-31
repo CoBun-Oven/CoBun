@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dataPath } from "./dataPaths.js";
-import { ensurePrivateDirectory } from "./privateStorage.js";
+import { assertPrivateSqliteFiles, ensurePrivateDirectory } from "./privateStorage.js";
 import { join, toNamespacedPath } from "node:path";
 import { closeSync, constants, lstatSync, realpathSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -44,10 +44,7 @@ export function tryAcquireLocalLock(
       }
     }
   }
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    const stat = lstatSync(lockPath + suffix, { throwIfNoEntry: false });
-    if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error("Invalid CoBun ownership file.");
-  }
+  assertPrivateSqliteFiles(lockPath, "Invalid CoBun ownership file.");
 
   const lock = new DatabaseSync(toNamespacedPath(lockPath), { readOnly: mode === "read" });
   try {

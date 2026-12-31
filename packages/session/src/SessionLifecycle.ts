@@ -52,7 +52,7 @@ export class SessionLifecycle {
   /** Branch the active session into an independent copy with its history, title, and goal. */
   public forkCurrentSession(
     title?: string,
-    options?: { upToMessageIndex?: number },
+    options?: { beforeCompaction?: boolean; upToMessageIndex?: number },
   ): Session | undefined {
     const id = this.currentSession?.id;
     return id ? this.forkSessionById(id, title, options) : undefined;
@@ -62,7 +62,7 @@ export class SessionLifecycle {
   public forkSessionById(
     sourceSessionId: string,
     title?: string,
-    options?: { upToMessageIndex?: number },
+    options?: { beforeCompaction?: boolean; upToMessageIndex?: number },
   ): Session | undefined {
     const forkedSession = this.store.forkSession(sourceSessionId, {
       ...options,

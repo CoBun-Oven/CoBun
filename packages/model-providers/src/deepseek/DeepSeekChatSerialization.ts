@@ -1,6 +1,6 @@
 import { deepSeekImageFileId } from "./DeepSeekImageFiles.js";
 import type { ModelChatInput } from "../types.js";
-import { validateJsonObjectToolArguments } from "../ToolArguments.js";
+import { validatedHistoryArguments } from "../ToolArguments.js";
 
 export interface OpenAIFunctionToolCall {
   id: string;
@@ -42,61 +42,59 @@ export function buildDeepSeekChatMessages(
   separateReasoning = isDeepSeekV4,
 ): OpenAIRequestMessage[] {
   const messages: OpenAIRequestMessage[] = [];
+  if (input.system) messages.push({ role: "system", content: input.system });
   for (const message of input.messages) {
-    const text = message.content
-      .filter((block) => block.type === "text")
-      .map((block) => block.text)
-      .join("\n");
-    const images = message.content.filter((block) => block.type === "image");
-    if (images.length > 0 && isDeepSeekV4 && !supportsVision) {
+    if (isDeepSeekV4 && !supportsVision && message.content.some(block => block.type === "image")) {
       throw new Error(
         "The selected DeepSeek model does not accept image input. Switch to a vision-capable model or remove the attachment.",
       );
     }
-
     if (message.role === "tool") {
-      const results = message.content.filter(
-        (block) => block.type === "tool_result",
-      );
-      if (results.length === 0) {
-        throw new Error(
-          "A tool-role message must contain at least one tool result.",
-        );
-      }
-      for (const block of results) {
+      const before = messages.length;
+      for (const block of message.content) {
+        if (block.type !== "tool_result") continue;
         messages.push({
           role: "tool",
           tool_call_id: block.toolResult.toolCallId,
           content: block.toolResult.content || "(no output)",
         });
       }
+      if (messages.length === before)
+        throw new Error("A tool-role message must contain at least one tool result.");
       continue;
     }
 
-    const toolCalls: OpenAIFunctionToolCall[] = message.content
-      .filter((block) => block.type === "tool_call")
-      .map((block) => {
-        if (isDeepSeekV4) {
-          validateJsonObjectToolArguments(block.toolCall.arguments);
-        }
-        return {
+    // Most turns are text only. Avoid allocating per-kind arrays for each turn on every replay.
+    let joined: string | undefined;
+    let thinking: string | undefined;
+    let hasImages = false;
+    let toolCalls: OpenAIFunctionToolCall[] | undefined;
+    for (const block of message.content) {
+      if (block.type === "text")
+        joined = joined === undefined ? block.text : joined + "\n" + block.text;
+      else if (block.type === "thinking" && message.role === "assistant")
+        thinking = thinking === undefined
+          ? block.text
+          : thinking + (isDeepSeekV4 ? "" : "\n") + block.text;
+      else if (block.type === "image") hasImages = true;
+      else if (block.type === "tool_call") {
+        if (message.role !== "assistant")
+          throw new Error("Tool-call content is only valid in assistant messages.");
+        (toolCalls ??= []).push({
           id: block.toolCall.id,
           type: "function",
           function: {
             name: block.toolCall.name,
-            arguments: block.toolCall.arguments,
+            arguments: isDeepSeekV4
+              ? validatedHistoryArguments(block.toolCall)
+              : block.toolCall.arguments,
           },
-        };
-      });
-    if (toolCalls.length > 0 && message.role !== "assistant") {
-      throw new Error("Tool-call content is only valid in assistant messages.");
+        });
+      }
     }
-
+    const text = joined ?? "";
     if (message.role === "assistant") {
-      const reasoning = message.content
-        .filter((block) => block.type === "thinking")
-        .map((block) => block.text)
-        .join(isDeepSeekV4 ? "" : "\n");
+      const reasoning = thinking ?? "";
       const content = separateReasoning
         ? text
         : reasoning
@@ -106,36 +104,36 @@ export function buildDeepSeekChatMessages(
         role: "assistant",
         content,
       };
-      if (toolCalls.length > 0) assistant.tool_calls = toolCalls;
-      if (separateReasoning && (requestCarriesTools || toolCalls.length > 0)) {
+      if (toolCalls) assistant.tool_calls = toolCalls;
+      if (separateReasoning && (requestCarriesTools || toolCalls)) {
         assistant.reasoning_content = reasoning || "";
       }
       messages.push(assistant);
       continue;
     }
 
-    if (message.role === "user" && images.length > 0) {
-      messages.push({
-        role: "user",
-        content: [
-          ...(text ? [{ type: "text" as const, text }] : []),
-          ...images.map((image): OpenAIContentPart => {
-            const id = isDeepSeekV4 ? deepSeekImageFileId(image) : undefined;
-            return id
-              ? { type: "file", file_id: id }
-              : {
-                type: "image_url",
-                image_url: {
-                  url: `data:${image.mediaType};base64,${image.data}`,
-                },
-              };
-          }),
-        ],
-      });
+    if (message.role === "user" && hasImages) {
+      const content: OpenAIContentPart[] = [];
+      // Keep the legacy single caption for other OpenAI-compatible transports.
+      if (!isDeepSeekV4 && text) content.push({ type: "text", text });
+      for (const block of message.content) {
+        if (isDeepSeekV4 && block.type === "text" && block.text)
+          content.push({ type: "text", text: block.text });
+        if (block.type !== "image") continue;
+        const id = isDeepSeekV4 ? deepSeekImageFileId(block) : undefined;
+        content.push(
+          id
+            ? { type: "file", file_id: id }
+            : {
+              type: "image_url",
+              image_url: { url: `data:${block.mediaType};base64,${block.data}` },
+            },
+        );
+      }
+      messages.push({ role: "user", content });
     } else {
       messages.push({ role: message.role, content: text });
     }
   }
-  if (input.system) messages.unshift({ role: "system", content: input.system });
   return messages;
 }

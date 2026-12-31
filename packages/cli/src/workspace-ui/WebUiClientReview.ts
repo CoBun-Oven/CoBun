@@ -1,6 +1,52 @@
 import type { WebUiVerificationCheck } from "../workspace-protocol/Snapshots.js";
 type Label = (en: string, zh: string, tw: string) => string;
 
+/** Render a unified or CoBun-recorded diff into aligned display lines and +/- counts. */
+export function renderChangeDiff(text: string): {
+  diff: HTMLPreElement;
+  added: number;
+  removed: number;
+} {
+  const diff = document.createElement("pre");
+  diff.className = "change-diff";
+  const body = document.createElement("code");
+  body.className = "change-diff-code";
+  const rawLines = text.split("\n");
+  const isSyntheticHeader = rawLines.some(line => line === "@@ CoBun recorded before/after @@");
+  const filtered: string[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i]!;
+    if (line.startsWith("--- a/") || line.startsWith("+++ b/")) continue;
+    if (line === "@@ CoBun recorded before/after @@") continue;
+    filtered.push(line);
+  }
+  const nonHeaderLines = filtered.length ? filtered : rawLines;
+  const trimSyntheticEmptyBefore = isSyntheticHeader
+    && nonHeaderLines[0] === "-"
+    && nonHeaderLines.slice(1).some(line => line.startsWith("+"))
+    && nonHeaderLines.slice(1).every(line => !line.startsWith("-"));
+  const displayLines = trimSyntheticEmptyBefore ? nonHeaderLines.slice(1) : nonHeaderLines;
+  let added = 0;
+  let removed = 0;
+  for (const line of displayLines) {
+    const row = document.createElement("span");
+    row.className = "change-diff-line";
+    if (line.startsWith("+") && !line.startsWith("+++")) {
+      row.classList.add("is-added");
+      added++;
+    } else if (line.startsWith("-") && !line.startsWith("---")) {
+      row.classList.add("is-deleted");
+      removed++;
+    } else if (line.startsWith("@@")) {
+      row.classList.add("is-hunk");
+    }
+    row.textContent = line || " ";
+    body.append(row);
+  }
+  diff.append(body);
+  return { diff, added, removed };
+}
+
 /** Distinguish failed checks, incomplete historical records, and successful checks. */
 export function verificationSummary(checks: readonly WebUiVerificationCheck[], t: Label): string {
   const failures = checks.filter(check => check.success === false).length;

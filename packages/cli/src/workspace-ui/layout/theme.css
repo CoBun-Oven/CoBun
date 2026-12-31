@@ -42,7 +42,7 @@
   :root:not([data-theme="light"]) .iso-heater-tube { stroke: #4c443c; }
   :root:not([data-theme="light"]) .iso-rack { stroke: #5c544b; }
   :root:not([data-theme="light"]) .iso-window-frame { stroke: #564e46; }
-  :root:not([data-theme="light"]) .workbench-run > .inspector-tabs .inspector-tab.is-active {
+  :root:not([data-theme="light"]) .workbench-run .inspector-tabs-track:not([data-seg-ready="true"]) .inspector-tab.is-active {
     background: rgba(255, 248, 238, 0.12);
     color: var(--ink-strong);
     box-shadow: none;
@@ -62,7 +62,7 @@
   }
   :root:not([data-theme="light"]) .workspace-view.is-preview-focus .browser-hero-search:focus-within {
     border-color: rgba(255, 248, 238, 0.25);
-    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), 0 0 0 3px rgba(226, 177, 112, 0.14);
+    box-shadow: none;
   }
   :root:not([data-theme="light"]) .browser-viewport[data-viewport-mode="tablet"],
   :root:not([data-theme="light"]) .browser-viewport[data-viewport-mode="mobile"] {
@@ -146,12 +146,7 @@
 }
 
 #openTaskFolder {
-  background: #1f1c19;
-  color: #faf8f5;
-  border-radius: 8px;
-}
-#openTaskFolder:hover:not(:disabled) {
-  background: #332e2a;
+  border-radius: 10px;
 }
 
 /* Tier 1 (8px) for structural list rows, controls & tabs instead of 999px pill overuse */
@@ -165,7 +160,6 @@
 .sidebar-update-row,
 .new-task-button,
 .workbench-tabs .inspector-tab,
-.workbench-run > .inspector-tabs .inspector-tab,
 .task-workspace-trigger,
 .composer-chip,
 .composer-select-trigger,
@@ -189,13 +183,7 @@
 .compact-filter-bar button,
 select.settings-select,
 .settings-number,
-.settings-select-control .field-select-trigger,
-.skill-use,
-.update-action-btn,
-.approval-button,
-.composer-actions .queue-button,
-#returnToApproval,
-#cobunBrowserLaunch {
+.settings-select-control .field-select-trigger {
   border-radius: 8px;
 }
 
@@ -363,7 +351,7 @@ select.settings-select {
 .runtime-status > summary,
 .runtime-pill,
 .workspace-tools .workspace-tool {
-  border-radius: 8px;
+  border-radius: 999px;
   box-shadow: none;
   background: transparent;
   border-color: transparent;
@@ -372,13 +360,13 @@ select.settings-select {
 .runtime-status[open] > summary,
 .runtime-status > summary:hover,
 .workspace-tools .workspace-tool:hover {
-  background: var(--surface-subtle);
+  background: var(--nav-hover);
   color: var(--ink-strong);
 }
 .workspace-tools .workspace-tool[aria-expanded="true"] {
-  background: var(--surface-subtle);
+  background: var(--nav-hover);
   color: var(--ink-strong);
-  border-color: var(--border);
+  border-color: transparent;
 }
 
 /* Whisper-light centered workspace trigger between heading and composer */
@@ -433,9 +421,14 @@ select.settings-select {
 }
 
 .workspace-view .conversation,
-.sidebar-scroll,
+.sidebar-scroll {
+  transition:
+    opacity 90ms ease-out,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
 .workspace-view .topbar {
   transition:
+    padding-left 220ms var(--ui-ease-spring),
     opacity 90ms ease-out,
     transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -479,8 +472,8 @@ body.is-mode-entering :is(.conversation, .sidebar-scroll) {
 }
 .session-action.session-menu-trigger:hover,
 .session-row.is-menu-open .session-action.session-menu-trigger {
-  background: rgba(28, 25, 23, 0.06);
-  color: var(--sidebar-ink);
+  background: transparent;
+  color: var(--ink-strong);
 }
 .session-popover-menu {
   position: fixed;

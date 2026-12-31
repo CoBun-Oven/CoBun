@@ -11,14 +11,14 @@ export const WriteFileInputSchema = z.object({
   path: z.string().trim().min(1).max(4096),
   content: z.string().max(5_000_000),
   intent: z.enum(["create", "overwrite", "upsert"]).optional().describe(
-    "create requires a missing file. overwrite requires an existing file. upsert allows either (default).",
+    "New output: create (fails if present). Replacing an observed existing file: overwrite. Omit for upsert only when either is intended.",
   ),
   expectedHash: z
     .string()
     .regex(/^[a-f0-9]{64}$/i)
     .optional()
     .describe(
-      "Only supply a known SHA-256 of the exact current file bytes. Omit if unknown. Never guess or use a placeholder.",
+      "Omit by default, including after your own write. Only copy an explicitly supplied current SHA-256. Never invent one.",
     ),
 });
 
@@ -27,7 +27,7 @@ export type WriteFileInput = z.infer<typeof WriteFileInputSchema>;
 export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
   name = "write_file";
   description =
-    "Atomically write complete content inside the project, or to any host path when unrestricted Full Access is active. Use create for new files, overwrite only for existing files, and upsert (default) if either is intended. Only pass expectedHash when the exact current digest is known. On conflict, reread and merge changes.";
+    "Atomically write a complete project file (any host path with unrestricted Full Access). Normally send only path, content and intent. Use create once for a new file, overwrite after reading an existing file. A successful write is final for that content. Versions are checked automatically. On conflict, reread and merge changes.";
   inputSchema = WriteFileInputSchema;
   risk = "write" as const;
 
@@ -113,7 +113,9 @@ export class WriteFileTool implements CoBunTool<WriteFileInput, void> {
       else ctx.fileVersions?.observe(safePath, input.content);
       return {
         ok: true,
-        display: `Wrote file to ${input.path}`,
+        display: currentContentKnown
+          ? `${fileExists ? "Updated" : "Created"} ${input.path}`
+          : `Wrote file to ${input.path}`,
         ...(fileWrite ? { metadata: { fileWrite } } : {}),
       };
     } catch (error: unknown) {

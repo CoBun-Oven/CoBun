@@ -5,6 +5,10 @@ import type { CoBunConfig } from "@cobun-oven/config";
 import type { BackgroundTaskService } from "./runtime/BackgroundTaskRuntime.js";
 
 export interface ToolContext {
+  mediaJobs?: {
+    reserve(path: string): string;
+    settle(path: string, expected: string, job?: string): void;
+  };
   cwd: string;
   sessionId: string;
   config?: CoBunConfig;

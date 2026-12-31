@@ -156,13 +156,43 @@ export function updateSessionTaskPlan(
 const savedReview = z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(8);
 const fileKey = (path: string) => createHash("sha256").update(path).digest("hex");
 
-/** Another reminder requires a strict subset of the last gaps, closed by verified edits. */
+const stepReview = z.object({
+  steps: savedReview.max(32),
+  files: savedReview.max(64),
+  remaining: z.number().int().min(0).max(2),
+});
+
+/** Require shrinking delivery gaps or both fewer open steps and new verified files. */
 export function nextPlanReview(
   metadata: Record<string, unknown> | undefined,
   missing: readonly string[],
   confirmed: readonly string[],
+  progress?: { steps: readonly string[]; files: readonly string[] },
 ) {
   const pending = missing.map(fileKey);
+  if (
+    progress && !pending.length && progress.steps.length && progress.steps.length <= 32
+    && progress.files.length <= 64
+  ) {
+    const steps = progress.steps.map(fileKey);
+    const files = progress.files.map(fileKey);
+    let remaining = 2;
+    if (metadata?.planReviewRequested === true) {
+      const prior = stepReview.safeParse(metadata.planReviewProgress).data;
+      if (
+        !prior || !prior.remaining || steps.length >= prior.steps.length
+        || steps.some(id => !prior.steps.includes(id))
+        || !files.some(id => !prior.files.includes(id))
+        || prior.files.some(id => !files.includes(id))
+      ) return;
+      remaining = prior.remaining - 1;
+    }
+    return {
+      planReviewRequested: true,
+      planReviewMissing: pending,
+      planReviewProgress: { steps, files, remaining },
+    };
+  }
   if (metadata?.planReviewRequested === true) {
     const prior = savedReview.safeParse(metadata.planReviewMissing).data;
     if (!prior || pending.length >= prior.length || pending.some(id => !prior.includes(id))) return;

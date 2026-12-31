@@ -1,3 +1,5 @@
+import { bindMessageQuote, quoteInsertion, continueQuote } from "./conversation/MessageQuote.js";
+import { renderUiIcon } from "./WebUiIcon.js";
 import { WORKBENCH_DESK_SCRIPT } from "./WorkbenchDesk.js";
 import { bindWorkspacePanels } from "./bootstrap/WorkspacePanels.js";
 import { PROVIDER_AUTH_PRESETS, resolveProviderName } from "../workspace-protocol/ProviderAuth.js";
@@ -45,6 +47,8 @@ import { WEB_UI_CLIENT_INSPECTOR_SCRIPT } from "./WebUiClientInspector.js";
 import { WEB_UI_CLIENT_WORKBENCH_SCRIPT } from "./WebUiClientWorkbench.js";
 import { WEB_UI_CLIENT_THINKING_SCRIPT } from "./WebUiClientThinking.js";
 import { WEB_UI_CLIENT_MESSAGES_SCRIPT } from "./WebUiClientMessages.js";
+import { bindComparison } from "./activity/ComparisonPanel.js";
+import { bindInspections } from "./activity/InspectionPanel.js";
 import { WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT } from "./WebUiClientMissionControl.js";
 import { WEB_UI_CLIENT_PALETTE_SCRIPT } from "./WebUiClientPalette.js";
 import { WEB_UI_CLIENT_SELECT_SCRIPT } from "./WebUiClientSelect.js";
@@ -56,6 +60,7 @@ import { WEB_UI_CLIENT_SPECIMENS_SCRIPT } from "./WebUiClientSpecimens.js";
 import { WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT } from "./WebUiClientDesktopPolish.js";
 import { MODEL_PICKER_SCRIPT } from "./model-picker/Picker.js";
 import { WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT } from "./WebUiClientWorkspacePicker.js";
+import { WEB_UI_MOVE_CHAT_DIALOG_SCRIPT } from "./conversation/MoveChatDialog.js";
 
 const WEB_UI_CLIENT_PREAMBLE = String.raw`(() => {
   'use strict';
@@ -94,6 +99,7 @@ const clientBody = [
   WEB_UI_CLIENT_WORKFLOW_SCRIPT,
   `const displayToolName = (${createToolNameFormatter.toString()})(stageCopy, copy.tool);`,
   WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT,
+  `const syncInspections = (${bindInspections.toString()})(api, stageCopy);`,
   WEB_UI_CLIENT_EVENT_ROUTING_SCRIPT,
   WEB_UI_CLIENT_STREAM_PARSER_SCRIPT,
   `const projectFolderHints = ${projectFolderHints.toString()};`,
@@ -108,6 +114,11 @@ const clientBody = [
     { archive: ${bindProjectArchive.toString()}, sidebar: ${createPinnedSidebar.toString()}, pinKey: ${sidebarPinKey.toString()}, provider: ${createProviderAuthController.toString()}, modelEditor: ${bindProviderModels.toString()}, resolveProviderName: ${resolveProviderName.toString()}, fork: ${createForkUi.toString()} },
     ${JSON.stringify(PROVIDER_AUTH_PRESETS)}
   );`,
+  `const syncComparison=(${bindComparison.toString()})(api,stageCopy,()=>elements.prompt.value,text=>{
+    if(!state.ready || state.sessionChanging || state.projectLaunchPending || elements.prompt.disabled)return false;
+    setComposerValue([elements.prompt.value,text].filter(Boolean).join('\\n\\n'));
+    return true;
+  });`,
   WEB_UI_CLIENT_SESSION_SCRIPT,
   WEB_UI_CLIENT_SLASH_COMMANDS_SCRIPT,
   WEB_UI_CLIENT_PALETTE_SCRIPT,
@@ -117,10 +128,17 @@ const clientBody = [
   WEB_UI_CLIENT_SPECIMENS_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT,
   WEB_UI_CLIENT_COMPOSER_INTERACTIONS_SCRIPT,
+  `(${bindMessageQuote.toString()})({
+    elements, available: () => state.ready && !state.sessionChanging && !state.projectLaunchPending && !elements.prompt.disabled,
+    t: stageCopy, warn: text => showToast(text, 'warning'), icon: ${
+      JSON.stringify(renderUiIcon("steer"))
+    }
+  }, ${quoteInsertion.toString()}, ${continueQuote.toString()});`,
   WEB_UI_CLIENT_WORKSPACE_PICKER_SCRIPT,
   WEB_UI_CLIENT_DESKTOP_POLISH_SCRIPT,
   MODEL_PICKER_SCRIPT,
   WORKBENCH_DESK_SCRIPT,
+  WEB_UI_MOVE_CHAT_DIALOG_SCRIPT,
   WEB_UI_CLIENT_BINDINGS_SCRIPT,
   WEB_UI_CLIENT_EPILOGUE,
 ].join("");

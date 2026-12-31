@@ -11,7 +11,12 @@ export function outputCatalog({ media, files }: WebUiOutputSnapshot) {
     links.add(path);
     if (deliverable) outputs.add(path);
   }
-  return { outputs, links, generated, writes };
+  const aliases = new Map<string, string>();
+  for (const item of [...media, ...files]) {
+    if (item.originalPath && !links.has(item.originalPath))
+      aliases.set(item.originalPath, item.path);
+  }
+  return { outputs, links, generated, writes, aliases };
 }
 
 /** The renderer supplies stable identifiers only. User text can group existing files, never add one. */
@@ -77,5 +82,13 @@ export function outputTimeline<T>(
     }
   }
   const paths = [...known].sort((a, b) => (dates.get(b) || 0) - (dates.get(a) || 0));
-  return { media, album: { paths, turns: turns.slice(-300), key } };
+  const sources = receipts.media.flatMap(m =>
+    m.sourceImage === undefined || !known.has(m.path)
+      ? []
+      : [{ path: m.path, parent: m.sourceImage }]
+  );
+  return {
+    media,
+    album: { paths, turns: turns.slice(-300), key, ...(sources.length ? { sources } : {}) },
+  };
 }

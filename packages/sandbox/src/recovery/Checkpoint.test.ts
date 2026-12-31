@@ -14,6 +14,8 @@ import {
   rmSync,
   mkdirSync,
   truncateSync,
+  chmodSync,
+  statSync,
 } from "fs";
 import { createHash } from "node:crypto";
 import { join } from "path";
@@ -79,6 +81,50 @@ describe("Sandbox Checkpoints and Rollbacks", () => {
     expect(result.success).toBe(false);
     expect(result.restored).toEqual([]);
     expect(result.error).toContain("outside workspace boundary");
+  });
+
+  it("protects edits made after preflight even for legacy backups and compensates earlier files", () => {
+    const a = join(tempDir, "first.txt"), b = join(tempDir, "second.txt");
+    writeFileSync(a, "latest");
+    writeFileSync(b, "latest");
+    const checkpoint = {
+      id: "cp_1",
+      sessionId: "s",
+      timestamp: new Date().toISOString(),
+      toolCallId: "call",
+    };
+    let pass = 0;
+    const result = new RollbackManager(tempDir).rollbackMany([
+      { ...checkpoint, backups: [{ path: "first.txt", originalContent: "old" }] },
+      {
+        ...checkpoint,
+        id: "cp_2",
+        get backups() {
+          if (++pass === 2) writeFileSync(b, "concurrent");
+          return [{ path: "second.txt", originalContent: "old" }];
+        },
+      },
+    ]);
+    expect(result.success).toBe(false);
+    expect(result.restored).toEqual([]);
+    expect(readFileSync(a, "utf8")).toBe("latest");
+    expect(readFileSync(b, "utf8")).toBe("concurrent");
+  });
+
+  it("preserves existing permissions when a backup does not specify a mode", () => {
+    if (process.platform === "win32") return;
+    const file = join(tempDir, "build.sh");
+    writeFileSync(file, "latest");
+    chmodSync(file, 0o775);
+    const result = new RollbackManager(tempDir).rollback({
+      id: "cp_1",
+      sessionId: "s",
+      timestamp: new Date().toISOString(),
+      toolCallId: "call",
+      backups: [{ path: "build.sh", originalContent: "old" }],
+    });
+    expect(result.success).toBe(true);
+    expect(statSync(file).mode & 0o777).toBe(0o775);
   });
 
   it("preflights a multi-file rewind before changing any file", () => {

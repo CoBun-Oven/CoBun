@@ -48,8 +48,31 @@ function createInspectorController(runtime: InspectorRuntime) {
   );
 
   const settingsTitle = elements.settingsPanel.querySelector<HTMLElement>("#settingsTitle")!;
+  const rail = sectionButtons[0]?.parentElement ?? null;
   const sectionScrollPositions = new Map<string, number>();
   let activeSection = "settingsGeneral";
+
+  function syncRailIndicator(instant = false): void {
+    if (!rail || !rail.style || !rail.classList) return;
+    const active = sectionButtons.find((button) => button.dataset.settingsTarget === activeSection);
+    if (!active || active.hidden || typeof active.offsetHeight !== "number" || !active.offsetHeight)
+      return;
+    if (instant) rail.classList.add("is-indicator-snap");
+    rail.style.setProperty("--rail-indicator-y", active.offsetTop + "px");
+    rail.style.setProperty("--rail-indicator-h", active.offsetHeight + "px");
+    rail.classList.add("has-rail-indicator");
+    if (instant && typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => rail.classList.remove("is-indicator-snap"));
+    } else if (instant) {
+      rail.classList.remove("is-indicator-snap");
+    }
+  }
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", () => {
+      if (elements.inspector?.classList?.contains("is-open")) syncRailIndicator(true);
+    });
+  }
 
   function navigateSettingsSection(id: string, focusContent = true): void {
     const selected = sectionButtons.find((button) => button.dataset.settingsTarget === id);
@@ -74,6 +97,7 @@ function createInspectorController(runtime: InspectorRuntime) {
       elements.inspectorContent.scrollTop = sectionScrollPositions.get(id) ?? 0;
       document.dispatchEvent(new Event("cobun:surface-change"));
       syncScrollAffordance(elements.inspectorContent);
+      syncRailIndicator(false);
     }
     if (focusContent) target.focus({ preventScroll: true });
     else selected.focus({ preventScroll: true });
@@ -131,6 +155,7 @@ function createInspectorController(runtime: InspectorRuntime) {
     );
     syncSidebarInteractivity();
     if (open && !wasOpen) {
+      syncRailIndicator(true);
       elements.inspectorClose.focus();
     } else if (!open && wasOpen) {
       const returnTarget = state.inspectorReturnFocus?.isConnected

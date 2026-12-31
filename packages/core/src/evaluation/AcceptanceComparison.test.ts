@@ -138,6 +138,26 @@ describe("acceptance report comparison", () => {
     repaired.reliability!.verificationHistory = [false, true];
     const failed = report({ runId: "b", passed: false }).results[0];
     const initial = report({ runId: "c" }).results[0];
+    repaired.reliability!.resumedCount = 2;
+    failed.reliability!.resumedCount = 1;
+    repaired.usage!.cacheReadTokens = 6;
+    expect(buildAcceptanceSummary([repaired, failed, initial]).delivery).toEqual({
+      resumedTasks: 2,
+      recoveredTasks: 1,
+      recoveryRate: 0.5,
+      tokensPerSuccess: 22.5,
+      totalDurationMs: 300,
+      weightedCacheRate: 0.2,
+    });
+    expect(
+      buildAcceptanceSummary([{ ...failed, usage: undefined, reliability: undefined }]).delivery,
+    ).toMatchObject({
+      recoveredTasks: null,
+      resumedTasks: null,
+      tokensPerSuccess: null,
+      weightedCacheRate: null,
+      recoveryRate: null,
+    });
     expect(buildAcceptanceSummary([repaired, failed, initial]).efficiency).toMatchObject({
       verifiedTasks: 3,
       firstPassTasks: 1,

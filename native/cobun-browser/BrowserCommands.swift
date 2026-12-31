@@ -34,6 +34,8 @@ extension Browser {
       if let address = message["address"] as? String, let page = URL(string: address), allowed(page)
       {
         openPage(page)
+      } else {
+        restoreSavedPageIfNeeded()
       }
       reply(id, true)
       return

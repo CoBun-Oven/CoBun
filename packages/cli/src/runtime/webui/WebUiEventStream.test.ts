@@ -61,6 +61,18 @@ describe("WebUiEventStream", () => {
     );
   });
 
+  it("times only visible text and drops the prior turn measurement on scope change", () => {
+    let sessionId = "a";
+    stream = new WebUiEventStream(() => ({ id: "turn", sessionId }), () => sessionId);
+    stream.start();
+    stream.broadcast({ kind: "turn_started", turnId: "turn", sessionId });
+    eventBus.emitEvent("thinking_delta", { text: "waiting" });
+    expect(stream.firstTextMs).toBeUndefined();
+    eventBus.emitEvent("model_delta", { text: "first" });
+    expect(Number.isFinite(stream.firstTextMs)).toBe(true);
+    sessionId = "b";
+    expect(stream.firstTextMs).toBeUndefined();
+  });
   it("keeps tools in proposal order, retains running calls at capacity and resets queued replies", () => {
     stream = new WebUiEventStream(
       () => ({ id: "outer-turn", sessionId: "session" }),

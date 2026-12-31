@@ -1,3 +1,7 @@
+import { createQueueDelivery } from "./prompt-queue/Delivery.js";
+import { requestDiagnostics, renderRuntimeGroup } from "./activity/RequestDiagnostics.js";
+import { selectChanges } from "./activity/ChangeSelection.js";
+import { memoryActions } from "./activity/MemoryEditor.js";
 import { createTranscriptExporter, readTranscript } from "./conversation/Transcript.js";
 import { activityPolicy, bindToolHistory, renderToolHistory } from "./activity/History.js";
 import { createSettingsWriter } from "./settings/SettingsWriter.js";
@@ -13,7 +17,7 @@ import {
   renderRuntimeStatus,
 } from "./WebUiClientRuntimeStatus.js";
 import { renderUiIcon } from "./WebUiIcon.js";
-import { renderReviewResults, verificationSummary } from "./WebUiClientReview.js";
+import { renderChangeDiff, renderReviewResults, verificationSummary } from "./WebUiClientReview.js";
 import { renderArchivedChatsSettings } from "./WebUiProjectArchive.js";
 import { BUILTIN_SLASH_COMMANDS } from "../workspace-input/SlashCommandCatalog.js";
 import {
@@ -28,8 +32,11 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
   .raw`  const controlCommands = ${WEB_UI_CONTROL_COMMANDS};
   const renderMediaPreferences = ${renderMediaPreferences.toString()};
   const hasMediaRoute = ${hasMediaRoute.toString()};
+  const requestDiagnostics = ${requestDiagnostics.toString()};
+  const renderRuntimeGroup = ${renderRuntimeGroup.toString()};
   const activityPolicy = ${activityPolicy.toString()};
   const renderToolHistory = (${bindToolHistory.toString()})(${renderToolHistory.toString()});
+  const renderDiff = ${renderChangeDiff.toString()};
   const renderReviewResults = ${renderReviewResults.toString()};
   const verificationSummary = ${verificationSummary.toString()};
   const contextMeterReading = ${contextMeterReading.toString()};
@@ -66,21 +73,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       ['fast', stageCopy('Fast','快速','快速')],
       ['thorough', stageCopy('Thorough','深入','深入')],
     ]);
-    const group = (container, rows) => {
-      container.replaceChildren();
-      for (const [name, value] of rows) {
-        if (!value) continue;
-        const wrapper = document.createElement('div');
-        wrapper.className = 'runtime-item';
-        const dt = document.createElement('dt');
-        const dd = document.createElement('dd');
-        dt.textContent = name;
-        dd.textContent = value;
-        wrapper.append(dt, dd);
-        container.append(wrapper);
-      }
-      container.hidden = !container.childElementCount;
-    };
+    const group = renderRuntimeGroup;
     group(elements.runtime, [
       [copy.models, data.activeModel && (data.modelRouting === 'auto' ? stageCopy('Auto','自动','自動') + ' · ' : '') + data.activeModel],
       [copy.mode, formatPermissionMode(data.permissions?.mode, !!data.permissions?.fullAccess)],
@@ -88,14 +81,21 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
       [stageCopy('Agent team','智能体团队','智慧體團隊'), team && (preset.get(team.preset) || team.preset)
         + ' · ' + stageCopy('Review concurrency ','审查并发 ','審查並行數 ') + (team.maxReviewConcurrency || 1)],
     ]);
+    const diagnostics = requestDiagnostics(context.lastRequest, session, data.firstTextMs, stageCopy);
+    const requestDetails = byId('requestDetails');
+    if (requestDetails) {
+      requestDetails.hidden = !diagnostics.rows.length;
+      group(byId('requestFiles'), diagnostics.rows);
+    }
     group(byId('runtimeUsage'), [
       [copy.contextWindow, context.maxContextTokens && contextUsage],
       [stageCopy('Auto-compact at', '自动压缩阈值', '自動壓縮門檻'), context.autoCompact === false
         ? stageCopy('Off', '关闭', '關閉') : context.compactAtTokens && metric(context.compactAtTokens) + ' tokens'],
       [copy.tokens, (session.inputTokens || session.outputTokens) && metric(session.inputTokens) + ' / ' + metric(session.outputTokens)],
-      [copy.cache, session.cacheReadTokens && metric(session.cacheReadTokens)],
+      [copy.cache, diagnostics.cache],
+      [stageCopy('First text','首字等待','首字等待'), diagnostics.latency],
       [copy.messages, session.historyMessages && metric(session.historyMessages)],
-      [copy.cost, session.costKnown !== false && session.cost && formatUsageCost(session.cost)],
+      [copy.cost, session.costKnown === false ? stageCopy('Incomplete','统计不完整','統計不完整') : session.cost && formatUsageCost(session.cost)],
     ]);
     group(byId('runtimeProgress'), [
       [stageCopy('Task plan','任务计划','任務計畫'), data.plan?.count && metric(data.plan.completed) + ' / ' + metric(data.plan.count)],
@@ -137,13 +137,9 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         text.textContent = item.text || '';
         row.append(marker, text);
         if (kind === 'memory') {
-          const remove = document.createElement('button');
-          remove.type = 'button';
-          remove.className = 'review-action';
-          remove.dataset.memoryRemove = item.id;
-          remove.innerHTML = '${renderUiIcon("archive")}';
-          remove.setAttribute('aria-label', language !== 'en' ? chinese('删除记忆', '刪除記憶') : 'Remove memory');
-          row.append(remove);
+          (${memoryActions.toString()})(row,item,data.session?.activeId,stageCopy,['${
+            renderUiIcon("edit")
+          }','${renderUiIcon("archive")}'],json=>api('editMemory',{json}),loadStatus);
         }
         container.append(row);
       }
@@ -155,22 +151,6 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     byId('memorySection').hidden = !memoryItems.length && memory.enabled !== false;
     render(elements.planReview, planItems, language !== 'en' ? chinese('当前对话暂无计划步骤。', '目前對話尚無計畫步驟。') : 'No plan steps for this chat.', 'plan');
     render(elements.memoryReview, memoryItems, language !== 'en' ? chinese('暂无显式项目记忆。', '尚無明確的專案記憶。') : 'No explicit project memory.', 'memory');
-  }
-
-  function renderDiff(text) {
-    const diff = document.createElement('pre');
-    diff.className = 'change-diff';
-    let added = 0, removed = 0;
-    for (const line of text.split('\n')) {
-      const row = document.createElement('span');
-      row.className = 'change-diff-line';
-      if (line.startsWith('+') && !line.startsWith('+++')) { row.classList.add('is-added'); added++; }
-      else if (line.startsWith('-') && !line.startsWith('---')) { row.classList.add('is-deleted'); removed++; }
-      else if (line.startsWith('@@')) row.classList.add('is-hunk');
-      row.textContent = line || ' ';
-      diff.append(row);
-    }
-    return { diff, added, removed };
   }
 
   function renderChangeReview(review) {
@@ -194,7 +174,12 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
     const showMatches = !!query && allChanges.length > 0;
     elements.changeCount.hidden = !showMatches;
     elements.changeCount.textContent = showMatches ? changes.length + ' / ' + allChanges.length : '';
-    if (elements.changeFilter) elements.changeFilter.hidden = allChanges.length < 2 && !query;
+    const hideFilter = allChanges.length < 2 && !query;
+    if (elements.changeFilter) {
+      elements.changeFilter.hidden = hideFilter;
+      const filterField = elements.changeFilter.closest('.changes-filter-field');
+      if (filterField) filterField.hidden = hideFilter;
+    }
     const openPaths = new Set(Array.from(elements.changesList.querySelectorAll('details[open]'), card => card.dataset.path));
     const toggleAllBtn = document.getElementById('toggleAllChanges');
     if (toggleAllBtn) {
@@ -277,6 +262,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
           catch { showToast(copy.error, 'error'); }
         });
         actions.append(copyDiff, restore);
+        if(review.canSelect)actions.insertBefore((${selectChanges.toString()})(change.path,state.status?.session?.activeId,api,stageCopy,showToast,loadStatus),restore);
         card.append(summary, diff, actions);
         elements.changesList.append(card);
       }
@@ -301,7 +287,7 @@ export const WEB_UI_CLIENT_SESSION_SCRIPT = String
         const seal = document.createElement('span');
         seal.className = 'checkpoint-seal-wrap';
         seal.setAttribute('aria-hidden', 'true');
-        seal.innerHTML = '<svg class="checkpoint-seal" width="15" height="15" viewBox="0 0 20 20" fill="none"><circle class="seal-ring" cx="10" cy="10" r="7.5"/><path class="seal-cut" d="M7.2 7.4l2.4 2.8m1.6-3l2.4 2.8"/></svg>';
+        seal.innerHTML = '<svg class="checkpoint-seal" width="15" height="15" viewBox="0 0 20 20" fill="none"><circle class="seal-ring" cx="10" cy="10" r="7"/><path class="seal-cut" d="M10 6.2v4.1l2.7 1.7"/></svg>';
         const titleText = document.createElement('span');
         titleText.className = 'checkpoint-title-text';
         titleText.textContent = checkpoint.files && checkpoint.files.length
@@ -526,9 +512,12 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
       state.skillsPromise = null;
       state.skillRequestId++;
       cachedWorkspaceFiles = [];
+      slashRequest++;
+      slashCommands = slashCommands.filter(item => !item.custom);
       closeContextPicker({ skipRestore: true });
     }
     if (sessionOrWorkspaceChanged) {
+      closeSlashCommands();
       closeCommandPalette();
       elements.toolHistory.replaceChildren();
       replyReveal.finish();
@@ -552,6 +541,9 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     sidebarOrder.restore(data.sidebarOrder || []);
     const scopeChanged = state.status && state.status.workspaceScope !== data.workspaceScope;
     state.status = data;
+    if (workspaceChanged) void loadSlashCommands();
+    syncInspections(data);
+    syncComparison(data);
     if (scopeChanged) {
       syncPermissionScope();
       closeSessionDeleteDialog(false);
@@ -617,14 +609,13 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     }
     if (epoch !== state.statusEpoch || request !== state.statusRequest) return;
     elements.runtimeUpdated.textContent = formatTime(data.updatedAt);
+    window.dispatchEvent(new Event('cobun:desktop-status-sync'));
     fillRuntime(data);
     syncProviderOptions(data);
     syncModelOptions(data);
     modelPicker.sync(data);
     updateSendButtonState();
-    if (!state.settingsCatalogLoaded) {
-      await loadSettingsCatalog();
-    }
+    if (!state.settingsCatalogLoaded) await loadSettingsCatalog();
     elements.settingsAgentProfileSelect.value = data.agent && data.agent.profile || '';
     syncSelectControl(elements.settingsAgentProfileSelect);
     const contextCount = Number(data.context && data.context.relevantFiles || 0);
@@ -921,19 +912,6 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     }
   }
 
-  function queueIdentity(sessionId, mode, prompt, attachmentIds) {
-    return [sessionId, 'inputQueue', mode, prompt, attachmentIds];
-  }
-
-  async function queueRequest(action, intent, sessionId, mode, prompt, attachmentIds) {
-    const result = await api('inputQueue', { json: { action, requestId: intent.id, sessionId, mode, prompt, attachmentIds } });
-    if (result.requestId !== intent.id || result.sessionId !== sessionId ||
-      !(result.inputId === null || (typeof result.inputId === 'string' && /^input_[a-zA-Z0-9_-]+$/.test(result.inputId)))) {
-      throw new Error('CoBun API returned an invalid queue receipt.');
-    }
-    return result.inputId !== null;
-  }
-
   // Pressing Send after a busy task becomes idle must not run a consumed follow-up again.
   async function resolvePendingQueue(value, composer) {
     if (!state.status?.queueReceipts) return false;
@@ -944,17 +922,10 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
     const ids = attachments.map(item => item.id);
     state.queueSubmitting = true;
     try {
-      let accepted = false;
-      const resolved = [];
-      for (const mode of ['follow_up', 'steer']) {
-        const pending = await prepareTurnIntent.find(scope || '', queueIdentity(sessionId, mode, value, ids));
-        if (pending) {
-          accepted = await queueRequest('settle', pending, sessionId, mode, value, ids) || accepted;
-          resolved.push(pending);
-        }
-      }
-      if (accepted) confirmQueuedDraft(scope, attachments, ids, composer);
-      for (const intent of resolved) intent.clear();
+      const accepted = await queueDelivery.settle({
+        scope: scope || '', sessionId, prompt: value, attachmentIds: ids,
+        confirm: () => confirmQueuedDraft(scope, attachments, ids, composer),
+      });
       return accepted || scope !== drafts.active || sessionId !== state.status?.session?.activeId ||
         composer.rawText !== elements.prompt.value || state.busy;
     } catch (error) {
@@ -968,41 +939,39 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
 
   async function queuePrompt(prompt, mode, composer) {
     const value = String(prompt || '').trim();
-    if (!state.ready || state.sessionChanging || state.projectLaunchPending || state.stopping || state.queueSubmitting || !value) return;
+    if (!state.ready || state.sessionChanging || state.projectLaunchPending || state.stopping || state.queueSubmitting || uploadingImages() || !value) return;
     const attachments = state.attachments;
     const attachmentIds = attachments.map(attachment => attachment.id);
     const scope = drafts.active;
     const sessionId = state.status?.session?.activeId;
     const queueMode = mode === 'steer' ? 'steer' : 'follow_up';
+    const expectedTurnId = queueMode === 'steer' ? state.activeTurnId : undefined;
+    if (queueMode === 'steer' && !expectedTurnId) {
+      showToast(formatActionableError('The active turn changed. Your instruction was not inserted.'), 'error');
+      return;
+    }
     state.queueSubmitting = true;
     if (document.activeElement === elements.queueButton || document.activeElement === elements.steerButton)
       elements.prompt.focus();
     updateSendButtonState();
-    let intent;
+    const current = () => scope === drafts.active && sessionId === state.status?.session?.activeId;
+    const confirm = () => confirmQueuedDraft(scope, attachments, attachmentIds, composer || { rawText: prompt });
     try {
       if (state.status?.queueReceipts && sessionId) {
-        intent = await prepareTurnIntent(scope || '', queueIdentity(sessionId, queueMode, value, attachmentIds));
-        if (scope !== drafts.active || sessionId !== state.status?.session?.activeId) {
-          if (!intent.retry) intent.clear();
-          return;
-        }
-        try {
-          if (!await queueRequest('enqueue', intent, sessionId, queueMode, value, attachmentIds)) {
-            intent.clear();
-            return;
-          }
-        } catch (error) {
-          if (!intent.retry && [400, 401, 403, 404, 409, 413, 422, 429].includes(error.status)) intent.clear();
-          throw error;
-        }
+        const accepted = await queueDelivery.enqueue({
+          scope: scope || '', sessionId, prompt: value, attachmentIds, confirm,
+        }, queueMode, current, expectedTurnId);
+        if (!accepted) return;
       } else {
-        await changeInputQueue({ action: 'enqueue', prompt: value, mode: queueMode, attachmentIds });
+        await changeInputQueue({ action: 'enqueue', prompt: value, mode: queueMode, attachmentIds, expectedTurnId });
+        confirm();
       }
-      confirmQueuedDraft(scope, attachments, attachmentIds, composer || { rawText: prompt });
-      intent?.clear();
-      await loadStatus();
+      if (current()) await loadStatus();
     } catch (error) {
-      showToast(error.message || String(error), 'error');
+      if (current()) {
+        showToast(formatActionableError(error.message || String(error)), 'error');
+        if (error.status === 409) await loadStatus().catch(() => {});
+      }
     } finally {
       state.queueSubmitting = false;
       updateSendButtonState();
@@ -1011,6 +980,10 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
 
   function formatActionableError(raw) {
     const text = String(raw || '').trim() || copy.failed;
+    if (language !== 'en' && text.startsWith('The queue changed.'))
+      return chinese('待发送消息有变化，请确认后再操作。', '待傳送訊息有變化，請確認後再操作。');
+    if (language !== 'en' && text.startsWith('The active turn changed.'))
+      return chinese('当前轮次已变化，指令未插入。', '目前回合已變更，指令未插入。');
     if (/is already open in another Task instance/i.test(text)) {
       return language === 'en'
         ? 'This session is already open in another window. Close it there before switching.'
@@ -1030,6 +1003,7 @@ ${WEB_UI_CLIENT_NAVIGATION_SCRIPT}
   }, ${readTranscript.toString()});
 
 ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
+  const queueDelivery = (${createQueueDelivery.toString()})(prepareTurnIntent, json => api('inputQueue', { json }));
 
   async function stopTurn() {
     if (!state.busy || !state.ready || !state.activeTurnId || state.stopping || state.observingRemoteTurn) return;
@@ -1085,7 +1059,6 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
     } else if (event.type === 'thinking_delta' && state.streaming) {
       state.pendingThinking += payload.text || '';
       addActivity(copy.thinking, '', 'thinking');
-      setStreamingProgress(progressThinkingLabel(), 'running');
       scheduleStreamFlush();
     } else if (event.type === 'model_routing') {
       const lane = payload.lane || 'balanced';
@@ -1209,6 +1182,7 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
     if (!failed || state.toolRows.get('model')?.dataset.activityKind !== 'error') {
       addActivity(aborted ? copy.stopped : failed ? copy.failed : copy.completed, resultKind);
     }
+    if (!completedControlCommand) window.dispatchEvent(new CustomEvent('cobun:turn-done', { detail: { status } }));
     setBusy(false, '');
     state.activeTurnId = null;
     state.controlTurnId = null;
@@ -1219,9 +1193,7 @@ ${WEB_UI_CLIENT_SUBMISSION_SCRIPT}
     // across turns rewrites old model/verification rows with new timestamps
     // and makes the audit trail claim an earlier turn used the new model.
     state.toolRows.clear();
-    await Promise.all([renderMessages(), refreshStatus && loadStatus()]).catch((error) => {
-      showToast(error.message || String(error), 'error');
-    });
+    await Promise.all([renderMessages(), refreshStatus && loadStatus()]).catch(error => showToast(error.message || String(error), 'error'));
     if (event.message && failed && !Array.from(state.messageCache.values()).some(
       message => event.turnId && message.turnId === event.turnId && message.failureMessage
     )) showToast(formatActionableError(event.message), 'error');

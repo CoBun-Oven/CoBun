@@ -1,3 +1,4 @@
+import { boundedTaskArgs } from "../BoundedTask.js";
 import { SessionIdSchema } from "@cobun-oven/session";
 import { z } from "zod";
 import type { DaemonTaskRunner } from "@cobun-oven/daemon";
@@ -25,6 +26,9 @@ export function createCliDaemonRunner(entry = process.argv[1]): DaemonTaskRunner
       if (!entry)
         return { state: "failed", error: "CoBun daemon cannot locate the CLI entry point." };
       const args = [entry, "exec", "--jsonl"];
+      if (task.options.inspectionBudgetUsd !== undefined) {
+        args.push(...boundedTaskArgs(task.options.inspectionBudgetUsd));
+      }
       if (task.options.provider) args.push("--provider", task.options.provider);
       if (task.options.model) args.push("--model", task.options.model);
       if (task.options.agentProfile) args.push("--agent-profile", task.options.agentProfile);
@@ -33,6 +37,7 @@ export function createCliDaemonRunner(entry = process.argv[1]): DaemonTaskRunner
       if (task.options.fullAccess) args.push("--yes");
       if (task.sessionId && task.sessionInstructionId)
         args.push("--resume-instruction", task.sessionInstructionId);
+      else if (task.options.inspectionBudgetUsd !== undefined) args.push("-");
       else args.push("--", task.prompt);
 
       const child = spawnTaskProcess(process.execPath, args, {
@@ -40,7 +45,8 @@ export function createCliDaemonRunner(entry = process.argv[1]): DaemonTaskRunner
         env: buildInheritedChildEnvironment(),
         executionTicket,
       });
-      child.stdin.end();
+      child.stdin.on("error", () => {/* The runner checks the terminal result below. */});
+      child.stdin.end(task.options.inspectionBudgetUsd !== undefined ? task.prompt : undefined);
       let terminal: z.infer<typeof ResultSchema> | undefined;
       let rootSessionId: string | undefined;
       let diagnostic = "";

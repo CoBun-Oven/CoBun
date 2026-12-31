@@ -173,6 +173,9 @@ struct DeskRailTests {
         precondition(buttons.allSatisfy { $0.image != nil && panel.contentView!.bounds.contains($0.frame) })
         precondition(buttons[1].toolTip == "工具 run •" && buttons[2].toolTip == "工具 changes 123")
         precondition(buttons[3].toolTip == "工具 terminal")
+        // Numeric count badges stay hidden on the compact floating rail while tooltips retain the count.
+        precondition(buttons[2].subviews.filter { !($0 is NSImageView) }.allSatisfy(\.isHidden))
+        precondition(buttons[1].subviews.filter { !($0 is NSImageView) }.contains { !$0.isHidden })
         precondition(buttons.filter { $0.state == .on } == [buttons[3]])
         func selectFiles(_ selected: Bool) {
             var next = body

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { MAX_TOOL_ARGUMENT_CHARS, validateCompleteToolCallBatch } from "../ToolArguments.js";
 import { normalizeProviderStreamError, ProviderError } from "../transport/ProviderErrors.js";
@@ -21,11 +22,65 @@ import {
 } from "./DeepSeekResponsesProtocol.js";
 
 const MAX_STREAM_TOOL_CALLS = 1000;
+interface ToolSnapshot {
+  name?: string;
+  call_id?: string;
+  arguments?: string;
+}
+
+interface PendingTool {
+  name?: string;
+  callId?: string;
+  length: number;
+  finalized?: string;
+}
+
+/** Deltas may be partial. Bind only declared identities and finalized arguments,
+ * without retaining a second copy of every tool payload. */
+function trackTool(
+  pending: Map<ResponsesItemSlot, PendingTool>,
+  key: ResponsesItemSlot,
+  snapshot: ToolSnapshot,
+  phase: "added" | "delta" | "done",
+): void {
+  const previous = pending.get(key);
+  if (!previous && pending.size >= MAX_STREAM_TOOL_CALLS)
+    throw new Error("DeepSeek Responses stream returned too many tool calls.");
+  const tool = previous ?? { length: 0 };
+  const { name, call_id: callId, arguments: args } = snapshot;
+  if (
+    (tool.name && name && tool.name !== name) || (tool.callId && callId && tool.callId !== callId)
+  )
+    throw new ProviderError("MALFORMED_RESPONSE", "DeepSeek Responses changed a tool's identity.");
+  if (name) tool.name = name;
+  if (callId) tool.callId = callId;
+  if (phase === "delta" && (key.complete || tool.finalized))
+    throw new ProviderError(
+      "MALFORMED_RESPONSE",
+      "DeepSeek Responses returned tool argument deltas after finalization.",
+    );
+  if (args !== undefined) {
+    tool.length = phase === "delta" ? tool.length + args.length : args.length;
+    if (tool.length > MAX_TOOL_ARGUMENT_CHARS)
+      throw new Error("DeepSeek returned oversized JSON tool arguments.");
+    if (phase === "done") {
+      const digest = createHash("sha256").update(args, "utf16le").digest("hex");
+      if (tool.finalized && tool.finalized !== digest)
+        throw new ProviderError(
+          "MALFORMED_RESPONSE",
+          "DeepSeek Responses changed finalized tool arguments.",
+        );
+      tool.finalized = digest;
+    }
+  }
+  pending.set(key, tool);
+}
+
 function projectResponsesEvent(
   output: DeepSeekResponsesOutput,
   type: string,
   event: z.infer<typeof ResponsesStreamEventSchema>,
-  trackTool: (item: ResponsesItemSlot, length: number | undefined, append?: boolean) => void,
+  pending: Map<ResponsesItemSlot, PendingTool>,
 ): boolean {
   const summary = type.startsWith("response.reasoning_summary_");
   const partIndex = (summary ? event.summary_index : event.content_index) ?? 0;
@@ -81,15 +136,16 @@ function projectResponsesEvent(
       const body = ResponsesOutputItemSchema.parse(event.item);
       const item = output.item(event.output_index, body.id, body.type);
       const tool = body.type === "function_call";
-      if (tool) trackTool(item, body.arguments?.length);
+      if (tool)
+        trackTool(pending, item, body, type === "response.output_item.done" ? "done" : "added");
       if (type === "response.output_item.done") output.completeItem(item, body);
       return tool;
     }
     case "response.function_call_arguments.delta":
-      if (event.delta) trackTool(at("function_call"), event.delta.length, true);
+      if (event.delta) trackTool(pending, at("function_call"), { arguments: event.delta }, "delta");
       return Boolean(event.delta);
     case "response.function_call_arguments.done":
-      trackTool(at("function_call"), event.arguments?.length);
+      trackTool(pending, at("function_call"), event, "done");
       return true;
     default:
       return false;
@@ -101,7 +157,7 @@ export async function* parseStreamingResponse(
   options: DeepSeekResponsesTransportOptions,
   response: Response,
 ): AsyncIterable<ModelEvent> {
-  const pendingToolArgumentLengths = new Map<ResponsesItemSlot, number>();
+  const pending = new Map<ResponsesItemSlot, PendingTool>();
   const output = new DeepSeekResponsesOutput();
   let terminal = false;
   let metadataEmitted = false;
@@ -119,27 +175,6 @@ export async function* parseStreamingResponse(
       );
     }
     responseId ??= id;
-  };
-
-  // Streamed tool fragments are proposals. Only the terminal response owns
-  // the executable arguments, so track fragment limits without retaining a second copy.
-  const trackTool = (
-    key: ResponsesItemSlot,
-    argumentLength: number | undefined,
-    append = false,
-  ): void => {
-    if (append && key.complete)
-      throw new Error("DeepSeek Responses returned tool argument deltas after the item finished.");
-    if (
-      !pendingToolArgumentLengths.has(key)
-      && pendingToolArgumentLengths.size >= MAX_STREAM_TOOL_CALLS
-    )
-      throw new Error("DeepSeek Responses stream returned too many tool calls.");
-    let length = pendingToolArgumentLengths.get(key) ?? 0;
-    if (argumentLength !== undefined) length = append ? length + argumentLength : argumentLength;
-    if (length > MAX_TOOL_ARGUMENT_CHARS)
-      throw new Error("DeepSeek returned oversized JSON tool arguments.");
-    pendingToolArgumentLengths.set(key, length);
   };
 
   try {
@@ -231,9 +266,13 @@ export async function* parseStreamingResponse(
             if (call) settledCalls.push(call);
             if (settledCalls.length > MAX_STREAM_TOOL_CALLS)
               throw new Error("DeepSeek Responses stream returned too many tool calls.");
-            pendingToolArgumentLengths.delete(output.item(outputIndex, item.id));
+            const slot = output.item(outputIndex, item.id);
+            if (pending.has(slot)) {
+              trackTool(pending, slot, item, "done");
+              pending.delete(slot);
+            }
           }
-          if (pendingToolArgumentLengths.size)
+          if (pending.size)
             throw new ProviderError(
               "MALFORMED_RESPONSE",
               "DeepSeek Responses terminal output omitted a proposed tool call.",
@@ -277,7 +316,7 @@ export async function* parseStreamingResponse(
           yield { type: "output_started" };
         }
         try {
-          if (projectResponsesEvent(output, eventType, event, trackTool)) sawOutput = true;
+          if (projectResponsesEvent(output, eventType, event, pending)) sawOutput = true;
           for (const delta of output.drain()) {
             emittedOutput = true;
             yield delta;
@@ -299,7 +338,7 @@ export async function* parseStreamingResponse(
     throw normalizeProviderStreamError(
       abortReason ?? error,
       [options.apiKey],
-      sawOutput || emittedOutput || pendingToolArgumentLengths.size > 0,
+      sawOutput || emittedOutput || pending.size > 0,
     );
   }
 }

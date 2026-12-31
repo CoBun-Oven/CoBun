@@ -1,12 +1,7 @@
 import { z } from "zod";
 
-/** Generator outputs are root-level filenames, never model-selected directories. */
-export const imagePath = z.string().regex(
-  /^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.(?:png|jpg|webp)$/u,
-);
-export const videoPath = z.string().regex(/^[\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.mp4$/u);
-export const mediaPath = z.union([imagePath, videoPath]);
-export const jobToken = z.string().regex(/^[a-zA-Z0-9_-]{1,128}\.(?:[a-f0-9]{24}|[a-f0-9]{32})$/);
+import { imagePath, mediaPath, jobToken } from "@cobun-oven/shared";
+export { imagePath, mediaPath, videoPath, jobToken } from "@cobun-oven/shared";
 export const pendingMediaReceipt = z.object({
   status: z.literal("pending"),
   path: mediaPath,
@@ -14,7 +9,11 @@ export const pendingMediaReceipt = z.object({
 });
 export const savedMediaReceipt = z.object({
   ok: z.literal(true),
-  metadata: z.object({ imageSha256: z.string().regex(/^[a-f0-9]{64}$/) }).optional().catch(
+  metadata: z.object({
+    imageSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    sourceImage: z.object({ path: imagePath, digest: z.string().regex(/^[a-f0-9]{64}$/) })
+      .optional().catch(undefined),
+  }).optional().catch(
     undefined,
   ),
   messageId: z.string().max(160).optional(),

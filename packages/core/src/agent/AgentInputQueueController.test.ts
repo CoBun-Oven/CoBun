@@ -74,6 +74,19 @@ describe("AgentInputQueueController", () => {
     expect(sessions.getAgentInputCount()).toBe(1);
   });
 
+  it("retires committed siblings without losing a concurrent edit or replaying a mode change", () => {
+    const sessions = createSessions();
+    const controller = new AgentInputQueueController(sessions);
+    const a = controller.enqueue("one", { mode: "steer", source: "web" });
+    const b = controller.enqueue("two", { mode: "steer", source: "web" });
+    sessions.updateAgentInput(a.id, { mode: "follow_up" });
+    sessions.updateAgentInput(b.id, { text: "two edited" });
+    expect(controller.acknowledge([a, b])).toEqual([a]);
+    expect(controller.list().map(item => item.text)).toEqual(["two edited"]);
+    expect(controller.acknowledge([a, b])).toEqual([]);
+    expect(controller.takeNext()?.text).toBe("two edited");
+  });
+
   it("drains only steering while preserving ordered follow-ups", () => {
     const controller = new AgentInputQueueController(createSessions());
     controller.enqueue("follow up", {

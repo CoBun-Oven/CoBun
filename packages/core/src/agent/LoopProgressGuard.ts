@@ -93,6 +93,14 @@ export class LoopProgressGuard {
   private failureStreakLength = 0;
   private nextNudgeAt = 0;
 
+  /** Give the model two opportunities to change course before pausing. */
+  get pauseReason(): string | undefined {
+    return this.reads.pauseReason
+      ?? (this.failureStreakLength >= 5
+        ? "The same tool request failed five times. Check its inputs and permissions before continuing."
+        : undefined);
+  }
+
   reset(): void {
     this.reads.reset();
     this.lastSignature = "";
@@ -118,12 +126,15 @@ export class LoopProgressGuard {
     const cycle = this.reads.observe(
       JSON.stringify([signature, observation.ok]),
       observation.content,
+      observation,
     );
     if (cycle && (cycle.period > 1 || cycle.count >= 5)) {
       return {
         reason: "repeated_cycle",
         repeatCount: cycle.count,
-        message: "[Loop guard] The same local read sequence has returned unchanged output "
+        message: (cycle.failedEdit
+          ? "[Loop guard] The same edit sequence has failed "
+          : "[Loop guard] The same local read sequence has returned unchanged output ")
           + cycle.count
           + " times. Use the evidence to make progress or explain the blocker. This run pauses after "
           + cycle.limit + " identical cycles.",

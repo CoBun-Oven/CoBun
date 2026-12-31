@@ -14,6 +14,8 @@ export type UiIcon =
   | "layers"
   | "package"
   | "tasks"
+  | "compare"
+  | "schedule"
   | "diagnostics"
   | "settings"
   | "appearance"
@@ -28,9 +30,11 @@ export type UiIcon =
   | "album"
   | "commands"
   | "menu"
+  | "sidebar"
   | "panel"
   | "back"
   | "forward"
+  | "swipe"
   | "home"
   | "newWindow"
   | "compass"
@@ -52,6 +56,7 @@ export type UiIcon =
   | "folderOpen"
   | "chat"
   | "shield"
+  | "incognito"
   | "flask"
   | "gauge"
   | "accessibility"
@@ -96,6 +101,10 @@ export function renderUiIcon(name: UiIcon): string {
     package: '<path d="m12 2 9 5v10l-9 5-9-5V7Zm-9 5 9 5 9-5m-9 5v10M7.5 4.5l9 5"/>',
     tasks:
       '<rect x="4.75" y="4.5" width="14.5" height="15" rx="2.3" /><path d="m8 9.25 1.4 1.4L12 8.05" /><path d="M13.8 9.5h2.4M8.2 13.75h8M8.2 16.75h5" stroke-opacity="0.52" />',
+    compare:
+      '<rect x="3.5" y="4.75" width="7.25" height="14.5" rx="2" /><rect x="13.25" y="4.75" width="7.25" height="14.5" rx="2" stroke-opacity="0.72" /><path d="M5.9 9.25h2.45M5.9 12.75h2.45M15.65 9.25h2.45M15.65 12.75h1.85" stroke-opacity="0.56" />',
+    schedule:
+      '<circle cx="12" cy="12.75" r="7.25" stroke-opacity="0.8" /><path d="M12 9v3.75l2.55 1.5" /><path d="M9.5 3.25h5M18 5.5l1.5 1.5" stroke-opacity="0.56" />',
     diagnostics:
       '<rect x="4.5" y="5.25" width="15" height="13.5" rx="2.3" stroke-opacity="0.65" /><path d="M5.5 12h2.7l1.6-3.6 2.9 7.2 1.6-3.6h4.2" />',
     settings:
@@ -115,11 +124,15 @@ export function renderUiIcon(name: UiIcon): string {
     commands:
       '<rect x="4.25" y="5.25" width="15.5" height="13.5" rx="2.4" /><path d="m8 10 2.25 2L8 14" /><path d="M12.5 14h3.5" stroke-opacity="0.52" />',
     menu: '<path d="M5 7.25h14M5 12h14M5 16.75h14" />',
+    sidebar:
+      '<rect x="3.85" y="4.85" width="16.3" height="14.3" rx="2.6" stroke-opacity="0.86" /><path d="M10.25 5.1v13.8" stroke-opacity="0.62" /><path class="sidebar-pane-lines" d="M6.4 8.75h1.5M6.4 12h1.5M6.4 15.25h1.15" stroke-width="1.35" />',
     panel:
-      '<rect x="4.25" y="5" width="15.5" height="14" rx="2.4" /><path d="M14.25 5.25v13.5" stroke-opacity="0.48" />',
+      '<rect x="3.85" y="4.85" width="16.3" height="14.3" rx="2.6" stroke-opacity="0.86" /><path d="M13.75 5.1v13.8" stroke-opacity="0.62" /><path class="panel-pane-lines" d="M16.1 8.75h1.5M16.1 12h1.5M16.45 15.25h1.15" stroke-width="1.35" />',
     close: '<path d="m6.75 6.75 10.5 10.5M17.25 6.75 6.75 17.25" />',
     forward: '<path d="m9.5 6.25 5.75 5.75-5.75 5.75" />',
     back: '<path d="m14.5 6.25-5.75 5.75 5.75 5.75" />',
+    swipe:
+      '<path d="M9.5 7.5 5 12l4.5 4.5M5.5 12h13" /><path d="M15.5 8.5 19 12l-3.5 3.5" stroke-opacity="0.48" />',
     home:
       '<path d="M4.5 10.6 11.2 5a1.25 1.25 0 0 1 1.6 0l6.7 5.6" /><path d="M6.2 9.2v8.1a1.95 1.95 0 0 0 1.95 1.95h7.7a1.95 1.95 0 0 0 1.95-1.95V9.2" /><path d="M10.1 19.25v-4.15a1.9 1.9 0 0 1 3.8 0v4.15" stroke-opacity="0.46" />',
     newWindow:
@@ -155,6 +168,8 @@ export function renderUiIcon(name: UiIcon): string {
       '<path d="M6.5 5h11A2.25 2.25 0 0 1 19.75 7.25v6.75a2.25 2.25 0 0 1-2.25 2.25H9.75L5.25 19.2v-3.1A2.1 2.1 0 0 1 4.25 14.3V7.25A2.25 2.25 0 0 1 6.5 5Z" />',
     shield:
       '<path d="M12 3 4.5 6v5.2c0 4.6 3.4 7.6 7.5 9.8 4.1-2.2 7.5-5.2 7.5-9.8V6L12 3Z"/><path d="m9 11.7 2.1 2.1 4-4.3"/>',
+    incognito:
+      '<path d="M3.75 10.75h16.5M6.6 10.75 8.15 6.1a1.35 1.35 0 0 1 1.28-.92h5.14a1.35 1.35 0 0 1 1.28.92l1.55 4.65"/><circle cx="8.25" cy="15.5" r="2.6"/><circle cx="15.75" cy="15.5" r="2.6"/><path d="M10.85 15.35c.7-.45 1.6-.45 2.3 0"/>',
     flask:
       '<path d="M9 3.5h6M10 4v6l-5.4 8.1A1.6 1.6 0 0 0 6 20.5h12a1.6 1.6 0 0 0 1.4-2.4L14 10V4M8 14h8"/>',
     gauge: '<path d="M4 18a9 9 0 1 1 16 0H4ZM12 14l4-5"/><circle cx="12" cy="14" r="1"/>',

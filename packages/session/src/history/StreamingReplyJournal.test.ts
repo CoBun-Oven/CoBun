@@ -52,6 +52,8 @@ it("recovers complete frames under ownership, ignores a torn tail and retires a 
     });
     appendFileSync(file, '"torn');
     const stale = readFileSync(file);
+    expect(another.peekTranscript(session.id)).toHaveLength(1);
+    expect(readFileSync(file)).toEqual(stale);
     const manager = new SessionManager(cwd, ".cobun/sessions", true);
     try {
       expect(manager.resumeSession(session.id)?.id).toBe(session.id);

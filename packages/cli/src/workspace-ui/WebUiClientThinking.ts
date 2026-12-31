@@ -39,6 +39,39 @@ function createThinkingBlock(
   return { root: details, body };
 }
 
+/** Append streaming reasoning into a persistent Text node without resetting scroll position. */
+export function appendThinkingText(
+  body: HTMLElement,
+  chunk: string,
+  separator = false,
+) {
+  if (!chunk) return;
+  const wasPlaceholder = Boolean(body.dataset?.placeholder);
+  if (wasPlaceholder) {
+    delete body.dataset.placeholder;
+    body.textContent = "";
+  }
+  const scrollHeight = body.scrollHeight || 0;
+  const clientHeight = body.clientHeight || 0;
+  const prevTop = body.scrollTop || 0;
+  const canScroll = scrollHeight > clientHeight + 2;
+  const nearBottom = !canScroll || scrollHeight - prevTop - clientHeight <= 28;
+  const prefix = !wasPlaceholder && separator && body.textContent ? "\n\n" : "";
+  const text = prefix + chunk;
+  const existing = body.firstChild;
+  if (existing && existing.nodeType === 3 && body.childNodes.length === 1) {
+    (existing as Text).appendData(text);
+  } else {
+    body.append(document.createTextNode(text));
+  }
+  if (nearBottom) {
+    body.scrollTop = body.scrollHeight;
+  } else if (body.scrollTop !== prevTop) {
+    body.scrollTop = prevTop;
+  }
+}
+
 export const WEB_UI_CLIENT_THINKING_SCRIPT =
   `const renderOvenThinkSvg = ${renderOvenThinkSvg.toString()};\n`
-  + `const createThinkingBlock = (text, open) => (${createThinkingBlock.toString()})(text, open, copy, renderOvenThinkSvg());\n`;
+  + `const createThinkingBlock = (text, open) => (${createThinkingBlock.toString()})(text, open, copy, renderOvenThinkSvg());\n`
+  + `const appendThinkingText = ${appendThinkingText.toString()};\n`;

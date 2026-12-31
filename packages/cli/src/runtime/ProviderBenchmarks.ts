@@ -173,8 +173,8 @@ export function formatProviderBenchmarkSummary(
     }ms p50 answer=${textP50 ?? "n/a"}ms p90 model=${firstP90 ?? "n/a"}ms p50 total=${
       totalP50 ?? "n/a"
     }ms decode=${avgTps ? avgTps.toFixed(1) : "n/a"} tok/s latest-cache=${
-      Math.round((latest.cacheHitRate || 0) * 100)
-    }%.`,
+      formatCacheRate(weightedCacheHit([latest]))
+    }.`,
   );
 }
 
@@ -217,7 +217,7 @@ export function compareProviderBenchmarkResults(
           .map((item) => item.throughputTokensPerSec)
           .filter((value) => value > 0),
       );
-      const cache = avg(items.map((item) => item.cacheHitRate));
+      const cache = weightedCacheHit(items);
       return {
         providerId,
         model,
@@ -226,7 +226,7 @@ export function compareProviderBenchmarkResults(
         firstAnswer: firstAnswer ?? Number.POSITIVE_INFINITY,
         total: total ?? Number.POSITIVE_INFINITY,
         throughput: throughput || 0,
-        cache: cache || 0,
+        cache,
       };
     })
     .sort(
@@ -251,8 +251,37 @@ export function compareProviderBenchmarkResults(
         row.throughput.toFixed(
           1,
         )
-      } tok/s cache=${Math.round(row.cache * 100)}% samples=${row.samples}`,
+      } tok/s cache=${
+        row.cache === undefined ? "n/a" : Math.round(row.cache * 100) + "%"
+      } samples=${row.samples}`,
     );
   });
   return lines.join("\n");
+}
+
+/** Preserve the distinction between no counters and a measured cold prefix. */
+export function formatCacheRate(rate: number | undefined) {
+  return rate === undefined ? "n/a" : Math.round(rate * 100) + "%";
+}
+
+/** Only include samples where both token counters describe a possible request. */
+export function measuredBenchmarkCache(items: readonly ProviderBenchmarkResult[]) {
+  let read = 0, input = 0, samples = 0;
+  for (const item of items) {
+    if (
+      item.error || !Number.isSafeInteger(item.cacheInputTokens)
+      || !Number.isSafeInteger(item.cacheReadTokens) || item.cacheInputTokens <= 0
+      || item.cacheReadTokens < 0 || item.cacheReadTokens > item.cacheInputTokens
+    )
+      continue;
+    read += item.cacheReadTokens;
+    input += item.cacheInputTokens;
+    samples++;
+  }
+  return { samples, read, input, hit: input ? read / input : undefined };
+}
+
+/** Weight each request by its measured input. */
+export function weightedCacheHit(items: readonly ProviderBenchmarkResult[]) {
+  return measuredBenchmarkCache(items).hit;
 }

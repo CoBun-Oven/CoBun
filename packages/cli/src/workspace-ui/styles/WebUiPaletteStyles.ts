@@ -52,9 +52,13 @@ export const WEB_UI_PALETTE_STYLES = String.raw`
   width: 100%;
   height: 100%;
   border: 0;
-  background: light-dark(rgb(20 17 14 / 20%), rgb(8 7 6 / 56%));
-  -webkit-backdrop-filter: blur(10px) saturate(1.06);
-  backdrop-filter: blur(10px) saturate(1.06);
+  background: radial-gradient(
+    ellipse 88% 76% at 50% 44%,
+    light-dark(rgb(218 214 206 / 20%), rgb(14 13 12 / 34%)),
+    light-dark(rgb(198 194 186 / 32%), rgb(8 7 6 / 52%))
+  );
+  -webkit-backdrop-filter: blur(12px) saturate(1.22);
+  backdrop-filter: blur(12px) saturate(1.22);
   cursor: default;
 }
 
@@ -95,7 +99,7 @@ export const WEB_UI_PALETTE_STYLES = String.raw`
   width: var(--ui-h-sm);
   height: var(--ui-h-sm);
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
 }
 .command-search .icon-button:hover { background: var(--surface-hover); }
@@ -165,12 +169,16 @@ export const WEB_UI_PALETTE_STYLES = String.raw`
   border: 0;
   border-radius: 10px;
   text-align: left;
-  transition: background-color 100ms ease, color 100ms ease;
+  transition: background-color 110ms ease, color 110ms ease, transform 110ms var(--ui-ease-spring);
+}
+
+.command-result:active:not(:disabled) {
+  transform: scale(0.992);
 }
 
 .command-result[aria-selected="true"] {
   color: var(--ink-strong);
-  background: light-dark(rgb(0 0 0 / 4.8%), rgb(255 255 255 / 7.5%));
+  background: light-dark(rgb(28 25 23 / 4.8%), rgb(255 248 238 / 7.5%));
 }
 
 .command-result-icon {
@@ -217,9 +225,64 @@ export const WEB_UI_PALETTE_STYLES = String.raw`
   font: 500 13.5px/1.4 var(--font-sans);
 }
 
+.command-result-copy .message-match {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.message-match mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 3px;
+}
 .command-result-copy small {
-  color: var(--muted);
+  color: var(--faint);
   font: 11.5px/1.35 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.command-result-copy small.command-result-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid light-dark(rgb(28 25 23 / 11%), rgb(255 248 238 / 14%));
+  background: light-dark(#faf9f6, rgb(255 248 238 / 6%));
+  box-shadow: inset 0 -1px 0 light-dark(rgb(28 25 23 / 5%), rgb(0 0 0 / 28%));
+  color: var(--muted);
+  font: 520 11px/1 var(--font-mono);
+  letter-spacing: 0.02em;
+}
+
+.command-result-copy small.command-result-cmd {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: light-dark(rgb(28 25 23 / 4.2%), rgb(255 248 238 / 6.5%));
+  color: var(--muted);
+  font: 460 11px/1 var(--font-mono);
+}
+
+.command-result[aria-selected="true"] .command-result-copy small {
+  color: var(--muted);
+}
+
+.command-result[aria-selected="true"] .command-result-copy small.command-result-key {
+  color: var(--ink-strong);
+  background: light-dark(#ffffff, rgb(255 248 238 / 10%));
+  border-color: light-dark(rgb(28 25 23 / 15%), rgb(255 248 238 / 18%));
+}
+
+.command-result[aria-selected="true"] .command-result-copy small.command-result-cmd {
+  color: var(--ink-strong);
+  background: light-dark(rgb(28 25 23 / 6.5%), rgb(255 248 238 / 10%));
 }
 
 /* Leave room for full paths in navigation and stack hints on small screens. */
@@ -227,12 +290,13 @@ export const WEB_UI_PALETTE_STYLES = String.raw`
   .command-palette:not(.is-navigation) .command-result-copy {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
     gap: 16px;
   }
   .command-palette:not(.is-navigation) .command-result-copy small {
     flex: 0 1 auto;
     max-width: 45%;
+    text-align: right;
   }
 }
 
@@ -251,8 +315,8 @@ export const WEB_UI_PALETTE_STYLES = String.raw`
   align-items: center;
   padding: 8px 15px;
   color: var(--faint);
-  background: light-dark(#fafafa, #191816);
-  border-top: 1px solid light-dark(rgb(0 0 0 / 5.5%), rgb(255 255 255 / 7.5%));
+  background: light-dark(rgb(28 25 23 / 2.2%), rgb(255 248 238 / 3%));
+  border-top: 1px solid light-dark(rgb(28 25 23 / 5.5%), rgb(255 248 238 / 7.5%));
   font: 11px/1.4 var(--font-sans);
 }
 

@@ -20,6 +20,11 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   z-index: 14;
 }
 
+/* Lift composer popovers above floating scroll controls (.message-navigation, z-index 15). */
+.composer-dock:has(:is(.slash-command-menu, .context-picker):not([hidden])) {
+  z-index: 22;
+}
+
 .composer-anchor {
   display: contents;
 }
@@ -53,13 +58,14 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   z-index: -1;
   left: 0;
   right: 0;
-  top: -28px;
+  top: -36px;
   bottom: 0;
   /* Soft pure feather mist so scrolled bottom text separates cleanly from the composer and jump button. */
   background: linear-gradient(
     to bottom,
     transparent 0%,
-    light-dark(rgb(255 255 255 / 86%), rgb(23 22 21 / 86%)) 22px,
+    light-dark(rgb(255 255 255 / 78%), rgb(23 22 21 / 78%)) 22px,
+    var(--workspace-pure) 38px,
     var(--workspace-pure) 100%
   );
   pointer-events: none;
@@ -122,28 +128,22 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 
 :root[data-theme="dark"] #composer .slash-command-menu {
   background: rgba(30, 27, 24, 0.98);
-  border-color: rgba(255, 248, 238, 0.14);
-  box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.48),
-    0 2px 8px rgba(0, 0, 0, 0.26),
-    inset 0 0.5px 0 rgba(255, 248, 238, 0.12);
+  border-color: rgba(255, 248, 238, 0.13);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) #composer .slash-command-menu {
     background: rgba(30, 27, 24, 0.98);
-    border-color: rgba(255, 248, 238, 0.14);
-    box-shadow:
-      0 18px 42px rgba(0, 0, 0, 0.48),
-      0 2px 8px rgba(0, 0, 0, 0.26),
-      inset 0 0.5px 0 rgba(255, 248, 238, 0.12);
+    border-color: rgba(255, 248, 238, 0.13);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
   }
 }
 
 @keyframes composer-sheet-in {
   from {
     opacity: 0;
-    transform: translateY(5px) scale(0.985);
+    transform: translateY(var(--sheet-offset, 5px)) scale(0.985);
   }
   to {
     opacity: 1;
@@ -151,15 +151,22 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   }
 }
 
-/* The landing composer has ample space below; opening downward keeps the
-   command heading visible instead of letting the application topbar clip it. */
-.empty-composer-slot .slash-command-menu {
+/* The landing composer opens downward when room permits and flips upward dynamically in short viewports. */
+.slash-command-menu[data-placement="bottom"],
+.empty-composer-slot .slash-command-menu:not([data-placement="top"]) {
   top: calc(100% + 8px);
   bottom: auto;
+  --sheet-offset: -4px;
+}
+
+.slash-command-menu[data-placement="top"] {
+  top: auto;
+  bottom: calc(100% + 8px);
+  --sheet-offset: 5px;
 }
 
 .empty-composer-slot .slash-command-results {
-  max-height: min(230px, 32vh);
+  max-height: min(236px, 32vh);
 }
 
 .slash-command-heading,
@@ -168,41 +175,60 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
   align-items: center;
   justify-content: space-between;
   margin: 0;
-  color: var(--faint);
-  font-size: 10.5px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .slash-command-heading {
-  padding: 8px 12px 7px;
-  background: var(--bar-surface);
-  border-bottom: 1px solid var(--paper-edge);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  padding: 7px 13px 6px;
+  background: transparent;
+  border-bottom: 1px solid light-dark(rgb(0 0 0 / 5.5%), rgb(255 255 255 / 7%));
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+
+.slash-command-heading strong {
+  font-weight: 500;
 }
 
 .slash-command-heading span {
   display: inline-grid;
   place-items: center;
-  min-width: 19px;
-  height: 19px;
+  min-width: 18px;
+  height: 18px;
   padding: 0 5px;
-  border-radius: 6px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: light-dark(rgb(0 0 0 / 4.5%), rgb(255 255 255 / 7%));
+  border: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1;
-  color: var(--muted);
+  color: var(--faint);
 }
 
 .slash-command-results {
-  max-height: min(300px, 44vh);
+  max-height: min(288px, 44vh);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  padding: 6px;
+  padding: 5px;
   display: grid;
   gap: 2px;
+}
+
+.slash-command-results.has-scroll-after {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), rgb(0 0 0 / 28%) 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), rgb(0 0 0 / 28%) 100%);
+}
+
+.slash-command-results.has-scroll-before {
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 28%) 0, #000 12px, #000 100%);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 28%) 0, #000 12px, #000 100%);
+}
+
+.slash-command-results.has-scroll-before.has-scroll-after {
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 28%) 0, #000 12px, #000 calc(100% - 14px), rgb(0 0 0 / 28%) 100%);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 28%) 0, #000 12px, #000 calc(100% - 14px), rgb(0 0 0 / 28%) 100%);
 }
 
 .slash-command-results::-webkit-scrollbar {
@@ -213,18 +239,18 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 
 .slash-command-option {
   width: 100%;
-  min-height: 34px;
+  min-height: 32px;
   display: grid;
-  grid-template-columns: minmax(145px, 0.38fr) minmax(0, 1fr);
+  grid-template-columns: minmax(168px, 0.45fr) minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding: 5px 10px;
+  padding: 4px 8px;
   color: var(--ink);
   background: transparent;
   border: 0;
-  border-radius: var(--ui-radius-sm, 10px);
+  border-radius: 9px;
   text-align: left;
-  transition: background-color 140ms var(--ui-ease-spring, ease), color 140ms ease, transform 140ms var(--ui-ease-spring, ease);
+  transition: background-color 120ms ease, color 120ms ease, transform 130ms var(--ui-ease-spring, ease);
 }
 
 .slash-command-option:active:not(:disabled) {
@@ -238,20 +264,34 @@ export const WEB_UI_COMPOSER_STYLES = String.raw`
 
 .slash-command-invocation {
   min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 5px;
   font-family: var(--font-mono);
   white-space: nowrap;
 }
 
 .slash-command-invocation strong {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--accent-strong);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 560;
 }
 
-.slash-command-invocation small,
+.slash-command-invocation small {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .slash-command-description {
   overflow: hidden;
   color: var(--muted);
@@ -570,6 +610,12 @@ ${WEB_UI_QUEUE_STYLES}
   gap: 8px;
   max-width: calc(100% - 24px);
   transform: translateX(-50%);
+  transition: opacity 120ms ease;
+}
+
+.conversation:has(:is(.slash-command-menu, .context-picker):not([hidden])) .message-navigation {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .conversation:has(.approval-panel:not([hidden])) .message-progress.is-running {
@@ -597,22 +643,30 @@ ${WEB_UI_QUEUE_STYLES}
   place-items: center;
   padding: 0;
   color: var(--muted);
-  background: light-dark(#ffffff, #25221f);
-  border: 1px solid light-dark(rgb(0 0 0 / 11%), rgb(255 255 255 / 13%));
+  background: light-dark(rgb(255 254 252 / 94%), rgb(36 33 30 / 94%));
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  backdrop-filter: blur(18px) saturate(1.45);
+  border: 1px solid light-dark(rgb(28 25 23 / 11%), rgb(255 248 238 / 15%));
   border-radius: 50%;
-  box-shadow: none;
+  box-shadow:
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 92%), rgb(255 252 246 / 12%)),
+    0 4px 14px light-dark(rgb(28 22 16 / 10%), rgb(0 0 0 / 38%));
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(8px);
+  transform: translateY(6px);
   transition: opacity 140ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
 
 .jump-bottom:hover {
   color: var(--ink-strong);
-  background: light-dark(#f4f4f2, #2f2b27);
-  border-color: light-dark(rgb(0 0 0 / 19%), rgb(255 255 255 / 22%));
+  background: light-dark(#ffffff, #302c28);
+  border-color: light-dark(rgb(28 25 23 / 18%), rgb(255 248 238 / 24%));
   transform: translateY(0) scale(1.06);
+}
+
+.jump-bottom:active:not(:disabled) {
+  transform: translateY(0) scale(0.94);
 }
 
 .jump-bottom.is-visible {
@@ -624,34 +678,37 @@ ${WEB_UI_QUEUE_STYLES}
 }
 
 .jump-bottom .ui-icon {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .jump-earlier {
-  min-height: 32px;
+  min-height: 28px;
   display: none;
   align-items: center;
   gap: 6px;
   padding: 0 11px;
   color: var(--muted);
-  background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
-  -webkit-backdrop-filter: blur(10px) saturate(1.4);
-  backdrop-filter: blur(10px) saturate(1.4);
-  border: 1px solid var(--border-strong);
+  background: light-dark(rgb(255 254 252 / 94%), rgb(36 33 30 / 94%));
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  backdrop-filter: blur(18px) saturate(1.45);
+  border: 1px solid light-dark(rgb(28 25 23 / 11%), rgb(255 248 238 / 15%));
   border-radius: 999px;
-  box-shadow: var(--shadow-sm);
+  box-shadow:
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 92%), rgb(255 252 246 / 12%)),
+    0 4px 14px light-dark(rgb(28 22 16 / 10%), rgb(0 0 0 / 38%));
   font-size: 11px;
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(8px);
+  transform: translateY(6px);
   transition:
     opacity 140ms ease,
-    transform 140ms ease,
+    transform 140ms var(--ui-ease-spring, cubic-bezier(0.22, 1, 0.36, 1)),
     color 140ms ease,
-    border-color 140ms ease;
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 
 .jump-earlier.is-visible {
@@ -663,8 +720,13 @@ ${WEB_UI_QUEUE_STYLES}
 }
 
 .jump-earlier:hover {
-  color: var(--ink);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  color: var(--ink-strong);
+  background: light-dark(#ffffff, #302c28);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+}
+
+.jump-earlier:active:not(:disabled) {
+  transform: translateY(0) scale(0.96);
 }
 
 .jump-earlier .ui-icon {
@@ -688,39 +750,41 @@ ${WEB_UI_QUEUE_STYLES}
 #verificationResultButton {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 9px;
+  gap: 5px;
+  min-height: 26px;
+  padding: 3px 9px 3px 11px;
+  border: 1px solid light-dark(rgb(0 0 0 / 8.5%), rgb(255 255 255 / 11%));
   border-radius: 999px;
-  color: var(--muted);
-  background: transparent;
-  font-size: 12px;
+  color: var(--ink);
+  background: light-dark(#ffffff, #25221f);
+  font-size: 11.5px;
   font-weight: 500;
-  transition: background-color 140ms ease, color 140ms ease;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#verificationResultButton::after {
+  content: "›";
+  font-size: 13px;
+  line-height: 1;
+  color: var(--faint);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
 }
 
 #verificationResultButton:hover {
   color: var(--ink-strong);
-  background: var(--surface-hover);
+  background: light-dark(#f5f5f3, #2d2925);
+  border-color: light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 19%));
 }
 
-:root[data-theme="dark"] #verificationResultButton {
-  color: color-mix(in srgb, var(--ink) 80%, var(--muted));
+#verificationResultButton:hover::after {
+  color: var(--muted);
+  transform: translateX(2px);
 }
 
-:root[data-theme="dark"] #verificationResultButton:hover {
-  color: var(--ink-strong);
-  background: rgba(255, 248, 238, 0.08);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) #verificationResultButton {
-    color: color-mix(in srgb, var(--ink) 80%, var(--muted));
-  }
-
-  :root:not([data-theme="light"]) #verificationResultButton:hover {
-    color: var(--ink-strong);
-    background: rgba(255, 248, 238, 0.08);
-  }
+#verificationResultButton:active {
+  transform: scale(0.97);
 }
 
 :root[data-input-mode="pointer"] :is(

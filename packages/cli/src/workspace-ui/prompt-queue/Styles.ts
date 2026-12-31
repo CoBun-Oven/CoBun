@@ -5,9 +5,9 @@ export const WEB_UI_QUEUE_STYLES = String.raw`
   gap: 4px;
   margin: 0 13px 8px;
   padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-subtle);
+  border: 1px solid light-dark(rgb(28 25 23 / 7.5%), rgb(255 248 238 / 9.5%));
+  border-radius: 13px;
+  background: light-dark(rgb(28 25 23 / 2.6%), rgb(255 248 238 / 4.2%));
 }
 
 #promptQueue {
@@ -149,11 +149,16 @@ export const WEB_UI_QUEUE_STYLES = String.raw`
   gap: 5px;
   min-height: var(--queue-row);
   scroll-snap-align: start;
-  padding: 3px 4px;
+  padding: 3px 5px;
   color: var(--ink);
   background: var(--surface-raised);
-  border-radius: 7px;
+  border: 1px solid light-dark(rgb(28 25 23 / 5.5%), rgb(255 248 238 / 7%));
+  border-radius: 9px;
   font-size: 11.5px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.prompt-queue-row:hover {
+  border-color: light-dark(rgb(28 25 23 / 11%), rgb(255 248 238 / 13%));
 }
 
 .prompt-queue-number { color: var(--faint); text-align: center; }
@@ -174,9 +179,11 @@ export const WEB_UI_QUEUE_STYLES = String.raw`
   color: var(--muted);
   background: transparent;
   border: 0;
-  border-radius: 5px;
+  border-radius: 7px;
   font-size: 12px;
+  transition: background-color 130ms ease, color 130ms ease, transform 120ms var(--ui-ease-spring, ease);
 }
+.prompt-queue-actions button:active:not(:disabled) { transform: scale(0.92); }
 
 .prompt-queue-actions button:hover:not(:disabled),
 .prompt-queue-actions button:focus-visible {

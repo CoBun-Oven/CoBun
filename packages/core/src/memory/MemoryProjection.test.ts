@@ -120,3 +120,45 @@ test("exact project paths disambiguate preferences with identical words", () => 
   assert.match(projectMemoryText(memory, "review", ["src\\a\\x.ts"])!, /unchanged/);
   assert.doesNotMatch(projectMemoryText(memory, "review vendor/src/a/x.ts")!, /unchanged/);
 });
+
+test("crowded projections distinguish specific matches from shared file extensions", () => {
+  const memory = entries([
+    "Catalog prices have a floor",
+    "Catalog exports use cents",
+    ...Array.from({ length: 22 }, (_, i) => "Team " + i + " archives reports as json"),
+  ]);
+  const heading = "Check these matching preferences before editing:";
+  const text = projectMemoryText(memory, "继续", ["catalog.json"])!;
+  const [background, matches] = text.split(heading);
+  assert.doesNotMatch(background, /Catalog/);
+  assert.equal(matches, "\n- Catalog prices have a floor\n- Catalog exports use cents");
+  assert.equal(text.split("\n- ").length, 21);
+  assert.ok(!projectMemoryText(memory, "继续", ["notes.json"])!.includes(heading));
+});
+
+test("root files outrank same-name nested files in requests and observed paths", () => {
+  for (const file of ["package.json", ".gitignore"]) {
+    const memory = entries([
+      "Preserve " + file,
+      ...Array.from({ length: 24 }, (_, i) => "Edit vendor/" + file + " " + i),
+    ]);
+    assert.match(projectMemoryText(memory, "Edit ./" + file + ":12")!, /Preserve/);
+    assert.match(projectMemoryText(memory, "继续", [".\\" + file])!, /Preserve/);
+    assert.doesNotMatch(projectMemoryText(memory, "Edit vendor/" + file)!, /Preserve/);
+  }
+});
+
+test("the projection budget includes headings, line breaks and bullets", () => {
+  const rules = Array.from({ length: 19 }, (_, i) => "x".repeat(248) + i);
+  const text = projectMemoryText(entries(rules), "")!;
+  assert.ok(text.length <= 4800);
+  assert.ok(text.split("\n- ").slice(1).every(line => rules.includes(line)));
+});
+
+test("a generic repeated verb does not evict an exact observed filename", () => {
+  const memory = entries([
+    "Preserve package.json",
+    ...Array.from({ length: 24 }, (_, i) => "Update vendor/package.json " + i),
+  ]);
+  assert.match(projectMemoryText(memory, "Update", ["package.json"])!, /Preserve/);
+});

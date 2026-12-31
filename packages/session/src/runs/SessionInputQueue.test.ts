@@ -7,7 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "../../../../scripts/testing/support.mjs";
-import { queueTextRevision, QueueEditConflict, SessionInputQueue } from "./SessionInputQueue.js";
+import {
+  queueRevision,
+  queueTextRevision,
+  QueueEditConflict,
+  SessionInputQueue,
+} from "./SessionInputQueue.js";
 
 const roots: string[] = [];
 const realId = "sess_solid-oven-123";
@@ -30,6 +35,31 @@ afterEach(() => {
 });
 
 describe("transactional input queue", () => {
+  it("rejects stale bulk and row actions atomically, even for edits beyond the preview", () => {
+    const { root, queue } = fixture();
+    const peer = new SessionInputQueue(root, realId);
+    const text = "x".repeat(5000);
+    queue.enqueue({ ...input(1), text });
+    const first = queueRevision(queue.headers());
+    peer.enqueue(input(2), identity);
+    expect(() => queue.remove(undefined, first)).toThrow("queue changed");
+    const both = queueRevision(queue.headers());
+    peer.update("input_1", { text: text + "!" });
+    expect(() => queue.take(undefined, "input_1", both)).toThrow("queue changed");
+    expect(() => queue.move("input_2", "up", both)).toThrow("queue changed");
+    expect(() => queue.update("input_1", { mode: "steer", expectedQueueRevision: both })).toThrow(
+      "queue changed",
+    );
+    expect(queue.headers().map(row => row.text)).toEqual([text + "!", input(2).text]);
+    const edited = queueRevision(queue.headers());
+    peer.move("input_2", "up", edited);
+    expect(() => queue.remove(undefined, edited)).toThrow("queue changed");
+    expect(queue.take(undefined, "input_1", queueRevision(queue.headers()))?.text).toBe(text + "!");
+    expect(queue.remove(undefined, queueRevision(queue.headers()))).toBe(1);
+    expect(peer.enqueue(input(2), identity).replayed).toBe(true);
+    expect(peer.count()).toBe(0);
+  });
+
   it("migrates the last good legacy queue in order and retains a receipt after editing and removal", () => {
     const { root, queue } = fixture();
     const first = { ...input(1), sessionId: realId };

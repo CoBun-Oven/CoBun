@@ -358,6 +358,16 @@ export function clientCopy(language: WebUiLanguage) {
         "项目实例在 WebUI 就绪前退出。",
         "專案執行個體在 WebUI 就緒前結束。",
       ),
+      artifacts_changed: text(
+        "The files changed. Review them again before moving.",
+        "文件已变化，请重新确认后再移动。",
+        "檔案已變更，請重新確認後再移動。",
+      ),
+      artifact_copy_failed: text(
+        "Some files could not be copied. The conversation stayed in its original folder.",
+        "部分文件无法复制，对话仍在原文件夹。",
+        "部分檔案無法複製，對話仍在原資料夾。",
+      ),
       startup_timeout: text(
         "The project took too long to start. Retry or open Diagnostics.",
         "启动项目超时，请重试或检查运行诊断。",

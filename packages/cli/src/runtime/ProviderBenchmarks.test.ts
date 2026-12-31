@@ -48,6 +48,13 @@ describe("ProviderBenchmarks", () => {
     );
 
     expect(samples).toHaveLength(1);
+    const weighted = compareProviderBenchmarkResults([...samples, {
+      ...samples[0],
+      cacheReadTokens: 72,
+      cacheInputTokens: 72,
+      cacheHitRate: 1,
+    }]);
+    expect(weighted).toContain("cache=90%");
     expect(JSON.stringify(samples)).not.toContain("Reply with ok");
     expect(summary).toContain("slow-first-delta");
     expect(summary).toContain("p50 model=2800ms");
@@ -167,7 +174,26 @@ describe("ProviderBenchmarks", () => {
     expect(summary).toContain("cache warm");
     expect(summary).toContain("speedup=5.6x");
     expect(summary).toContain("Prompt hash: stable");
-    expect(profile.warmAvgHit).toBe(0.94);
+    expect(profile.warmAvgHit).toBe(850 / 900);
+    const unmeasured = { ...samples[0], cacheInputTokens: 0 };
+    expect(formatCacheProfileSummary([samples[0], unmeasured])).toContain("cache not measured");
+    expect(
+      evaluateCacheProfile([samples[0], samples[1], {
+        ...samples[1],
+        cacheReadTokens: 0,
+        cacheInputTokens: 100,
+        cacheHitRate: 0,
+      }]).warmAvgHit,
+    ).toBe(0.85);
     expect(profile.speedup).toBe("5.6x");
+    const repeated = evaluateCacheProfile([
+      ...samples,
+      { ...samples[1], firstDeltaMs: 1500, cacheReadTokens: -1 },
+      { ...samples[1], error: "timeout" },
+    ]);
+    expect(repeated.speedup).toBe("2.8x");
+    expect(repeated.warmDeltaMs).toBe(1000);
+    expect(repeated.cache.samples).toBe(1);
+    expect(repeated.cache.input).toBe(900);
   });
 });

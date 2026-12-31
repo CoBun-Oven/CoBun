@@ -2,6 +2,20 @@ import { describe, expect, it } from "../../../../../scripts/testing/support.mjs
 import { summarizeWebUiAgentRuns } from "./WebUiAgentData.js";
 
 describe("summarizeWebUiAgentRuns", () => {
+  it("exposes a partially verified first stage without leaking the saved plan", () => {
+    const [run] = summarizeWebUiAgentRuns([{
+      id: "run_test",
+      source: { sessionId: "a" },
+      status: "failed",
+      budgetUsd: 2,
+      costUsd: 1,
+      agents: [],
+      usage: { costEstimateKnown: true },
+      handoff: { completedStages: 0, partialWriters: ["private-id"], plan: "private-plan" },
+    }]);
+    expect(run).toMatchObject({ savedWriters: 1, canResumeStage: true, completedStages: 0 });
+    expect(JSON.stringify(run)).not.toContain("private");
+  });
   it("bounds records and redacts credentials", () => {
     expect(
       summarizeWebUiAgentRuns([

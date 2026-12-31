@@ -53,6 +53,8 @@ export function compactHistoryMessages(
     compactAtTokens: number;
     targetHistoryTokens?: number;
     imageTokens?: ImageTokenEstimator;
+    /** Select the summary boundary before masking observations or stripping reasoning. */
+    preserveToolEvidence?: boolean;
     workspaceRoot?: string;
     resolveTool?: (name: string) => CoBunTool | undefined;
   },
@@ -74,7 +76,9 @@ export function compactHistoryMessages(
     ? Math.min(compactBoundary, activePromptIndex)
     : compactBoundary;
   const { strippedThinkingBlocks, deduplicatedReads, truncatedToolResults: masked } =
-    reduceOlderMessages(history, compactBoundary, thinkingStripLimit);
+    options.preserveToolEvidence
+      ? { strippedThinkingBlocks: 0, deduplicatedReads: 0, truncatedToolResults: 0 }
+      : reduceOlderMessages(history, compactBoundary, thinkingStripLimit);
   let truncatedToolResults = masked;
   const targetTokens = Math.max(
     256,

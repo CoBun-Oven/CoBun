@@ -89,19 +89,57 @@ function bindPermissionPreview(
 ) {
   let preview = false;
   let suppressUntil = 0;
+  let parkedPointer: { x: number; y: number } | null = null;
   const hover = createHover(close);
+  let retry: number | undefined;
+  const cancelRetry = () => window.clearTimeout(retry);
   document.addEventListener("cobun:surface-change", () => {
+    cancelRetry();
     suppressUntil = performance.now() + 260;
   });
-  trigger.addEventListener("pointerenter", event => {
-    if (event.pointerType !== "mouse" || event.buttons || trigger.disabled) return;
-    if (performance.now() < suppressUntil) return;
+  window.addEventListener("blur", cancelRetry);
+  document.addEventListener("pointerdown", event => {
+    cancelRetry();
+    const target = event.target instanceof Node ? event.target : null;
+    if (target && (trigger.contains(target) || menu.contains(target))) {
+      parkedPointer = null;
+      return;
+    }
+    parkedPointer = { x: event.clientX, y: event.clientY };
+    suppressUntil = performance.now() + 360;
+    if (preview && !menu.hidden) close();
+  }, true);
+  document.addEventListener("pointermove", event => {
+    if (
+      parkedPointer
+      && Math.hypot(event.clientX - parkedPointer.x, event.clientY - parkedPointer.y) >= 3
+    ) {
+      parkedPointer = null;
+    }
+  }, { capture: true, passive: true });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") cancelRetry();
+  }, true);
+  const showPreview = () => {
+    if (trigger.disabled || parkedPointer || !trigger.matches(":hover")) return;
     if (menu.hidden) {
       if (document.querySelector(".select-menu:not([hidden]):focus-within")) return;
       open();
     } else if (preview) hover.enter();
+  };
+  trigger.addEventListener("pointerenter", event => {
+    cancelRetry();
+    if (event.pointerType !== "mouse" || event.buttons || trigger.disabled) return;
+    if (
+      parkedPointer
+      && Math.hypot(event.clientX - parkedPointer.x, event.clientY - parkedPointer.y) < 3
+    ) return;
+    parkedPointer = null;
+    const delay = Math.max(180, Math.ceil(suppressUntil - performance.now()));
+    retry = window.setTimeout(showPreview, delay);
   });
   const leave = () => {
+    cancelRetry();
     if (preview) hover.leave();
   };
   trigger.addEventListener("pointerleave", leave);
@@ -121,6 +159,7 @@ function bindPermissionPreview(
       hover.enter();
     },
     clear() {
+      cancelRetry();
       hover.clear();
       preview = false;
     },

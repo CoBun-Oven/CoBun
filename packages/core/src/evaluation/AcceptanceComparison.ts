@@ -21,6 +21,7 @@ export const AcceptanceReportSchema = z
   })
   .superRefine((report, context) => {
     const derived = buildAcceptanceSummary(report.results);
+    if (!report.summary.delivery) delete derived.delivery;
     if (!report.summary.efficiency) delete derived.efficiency;
     if (
       !isDeepStrictEqual(report.summary, derived)

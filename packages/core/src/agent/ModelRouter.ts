@@ -107,13 +107,36 @@ export function classifyTaskComplexity(input: {
   ) {
     return "complex";
   }
-  const query = input.query.toLowerCase().trim();
+  const files = new Set<string>();
+  // Composer mentions can contain whole sentences or even another @. Match
+  // quoted paths as one unit and leave the actual instruction untouched.
+  const query = input.query.replace(
+    /(?:^|\s)@("(?:[^"\\\r\n]|\\.)*"|[^\s@"，。！？、；：）,)\]]+)/gu,
+    (token: string, raw: string) => {
+      let path: string;
+      if (raw.startsWith('"')) {
+        try {
+          path = JSON.parse(raw);
+        } catch {
+          return token;
+        }
+      } else path = raw.replace(/[.:;!?]+$/, "");
+      if (!/\.[a-z0-9]{1,16}$/i.test(path)) return token;
+      files.add(path.replace(/^\.\//, ""));
+      return " ";
+    },
+  ).replace(
+    /(?<!`)`((?:\.{1,2}\/)?[\w.-]+(?:\/[\w.-]+)*\.[a-z0-9]{1,16})`(?!`)/gi,
+    (_, path: string) => {
+      files.add(path.replace(/^\.\//, ""));
+      return " ";
+    },
+  ).toLowerCase().trim();
   const complex = COMPLEX_SIGNALS.some((signal) => query.includes(signal));
-  const referencedFiles = new Set(
-    (query.match(/[\w@./-]+/g) ?? []).filter(
-      (token) => token.includes("/") && /\.[a-z0-9]+$/i.test(token),
-    ),
-  ).size;
+  for (const token of query.match(/[\w@./-]+/g) ?? []) {
+    if (token.includes("/") && /\.[a-z0-9]+$/i.test(token)) files.add(token);
+  }
+  const referencedFiles = files.size;
   const structuralComplexity = referencedFiles >= 3
     || query.length >= 600
     || (query.match(/(?:^|\n)\s*(?:[-*]|\d+[.)])\s+/g) ?? []).length >= 4
@@ -157,7 +180,7 @@ export function routeModel(input: ModelRoutingInput): ModelRoutingDecision {
       "high",
     );
   }
-  if (value.repairTurn) {
+  if (value.repairTurn || (value.hasWrittenFiles && value.verificationFailureCount >= 2)) {
     return decision(qualityModel, "quality", "verification_repair", "high");
   }
 

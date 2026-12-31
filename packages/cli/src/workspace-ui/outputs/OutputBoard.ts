@@ -1,22 +1,44 @@
+import type { bindOutputCurtain } from "./OutputCurtain.js";
 import type { createMediaPreview } from "./MediaPreview.js";
 import type { AlbumSource, albumLayout, outputGroups } from "./OutputGroups.js";
 import type { createOutputAlbum, AlbumControls } from "./OutputAlbum.js";
 import type { bindOutputViewport } from "./OutputViewport.js";
-import type { arrangeOutputs, fitOutput, resizeOutput, OutputRect } from "./OutputLayout.js";
+import type {
+  compareOutputs,
+  arrangeOutputs,
+  fitOutput,
+  resizeOutput,
+  OutputRect,
+} from "./OutputLayout.js";
 
 /** One surface per path. Position in place so rearranging never restarts media. */
 export function createOutputBoard(
-  { node, t, popup, load, loadMedia, refresh, mark }: AlbumControls & {
+  {
+    node,
+    t,
+    popup,
+    cite,
+    composerDrop,
+    archive,
+    sourceAction,
+    exportAction,
+    load,
+    loadMedia,
+    refresh,
+    mark,
+  }: AlbumControls & {
     loadMedia: ReturnType<typeof createMediaPreview>;
     load: (view: HTMLElement, path: string, signal: AbortSignal) => Promise<void>;
     refresh: () => void;
     mark: (path: string) => HTMLElement;
   },
-  { arrange, fit, resize, bindViewport, makeAlbum, groups, tiles }: {
+  { arrange, fit, resize, bindViewport, bindCurtain, compareLayout, makeAlbum, groups, tiles }: {
     arrange: typeof arrangeOutputs;
     fit: typeof fitOutput;
     resize: typeof resizeOutput;
     bindViewport: typeof bindOutputViewport;
+    bindCurtain: typeof bindOutputCurtain;
+    compareLayout: typeof compareOutputs;
     makeAlbum: typeof createOutputAlbum;
     groups: typeof outputGroups;
     tiles: typeof albumLayout;
@@ -32,6 +54,7 @@ export function createOutputBoard(
     if (albumMode || !zoom) e.preventDefault();
   });
   const stage = node("div", null, "output-stage");
+  const divider = bindCurtain(stage, { node, t });
   const empty = node("p", t("No matching files", "没有匹配的文件", "沒有符合的檔案"), "desk-hint");
   viewport.append(stage, empty);
   const controls = node("div", null, "output-zoom");
@@ -100,11 +123,11 @@ export function createOutputBoard(
   function cancelDrag() {
     const move = cancelMove;
     move?.();
-    return album.cancelDrag() || !!move;
+    return divider.cancelDrag() || album.cancelDrag() || !!move;
   }
   window.addEventListener("blur", cancelDrag);
   const album = makeAlbum(
-    { node, t, popup },
+    { node, t, popup, cite, composerDrop, archive, sourceAction, exportAction },
     grid,
     viewport,
     filter,
@@ -125,7 +148,7 @@ export function createOutputBoard(
             viewport.scrollTop = Math.min(box.y, bottom - viewport.clientHeight);
         }
       } else if (scroll !== undefined) viewport.scrollTop = scroll;
-      if (path) panes.get(path)?.focus({ preventScroll: true });
+      if (path && !album.comparing()) panes.get(path)?.focus({ preventScroll: true });
       refresh();
     },
   );
@@ -151,8 +174,11 @@ export function createOutputBoard(
     pendingMeasurement = false;
     width = Math.max(1, viewport.clientWidth - 12);
     const narrow = width < 560;
-    // Manual placement survives resizing. Other views follow the new panel width.
-    if (narrow !== compact && (forced === true || !manual.size)) forced = undefined;
+    // A wider inspector must not exit an open group, filtered album or quick look.
+    if (narrow !== compact && (forced === true || !manual.size)) {
+      const reading = zoom || (albumMode && (album.inside() || album.filtered()));
+      forced = reading ? albumMode : undefined;
+    }
     compact = narrow;
     const previous = albumMode;
     albumMode = forced ?? compact;
@@ -185,21 +211,37 @@ export function createOutputBoard(
       : 1.35;
     const tileAspect = (path: string) =>
       ratios.get(path) || (/\.(mp4|mov|webm)$/i.test(path) ? 16 / 9 : docRatio);
-    const plan = (gallery ? tiles : arrange)(width, available, paths.map(tileAspect));
+    const compare = gallery && album.comparing();
+    const curtain = compare && album.curtain();
+    const plan = compare
+      ? compareLayout(width, available, tileAspect(paths[0]), tileAspect(paths[1]), curtain)
+      : (gallery ? tiles : arrange)(width, available, paths.map(tileAspect));
     height = plan.height;
     positions.clear();
     grid.classList.toggle("can-resize", !albumMode && !zoom && !filter.value);
+    grid.classList.toggle("is-curtain", curtain);
     empty.hidden = paths.length > 0;
     grid.classList.toggle("is-zoomed", !!zoom);
+    grid.dataset.canSwipeBack = zoom || (albumMode && (album.comparing() || album.inside()))
+      ? "true"
+      : "";
     // A sole search result still needs the same Quick Look affordance as any other tile.
     grid.classList.toggle("is-overview", !zoom && order.length > 1);
     for (const [path, pane] of panes) {
       pane.hidden = !visible.has(path);
+      pane.inert = curtain && !pane.hidden;
+      pane.classList.toggle("is-curtain-before", curtain && path === paths[0]);
+      pane.classList.toggle("is-curtain-after", curtain && path === paths[1]);
       if (!pane.hidden) album.decorate(pane, path, gallery);
       if (pane.hidden)
         pane.querySelectorAll<HTMLMediaElement>("video,audio").forEach(m => m.pause());
       pane.classList.toggle("is-current", path === current);
     }
+    if (curtain) {
+      show(panes.get(paths[0])!);
+      show(panes.get(paths[1])!);
+      divider.show(plan.boxes[0], paths[0], paths[1], tileAspect);
+    } else divider.hide();
     const manualView = !albumMode && manual.size > 0 && !zoom && !filter.value;
     paths.forEach((path, i) => {
       const pane = panes.get(path)!;
@@ -310,8 +352,19 @@ export function createOutputBoard(
     refresh();
   }
   grid.addEventListener("keydown", e => {
-    if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || document.fullscreenElement)
+    if (e.isComposing || e.defaultPrevented || document.fullscreenElement) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      zoom && (e.key === "ArrowLeft" || e.key === "ArrowRight")
+      && target && !target.closest("input,textarea,select,[contenteditable]")
+      && target !== panes.get(zoom)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      browse(e.key === "ArrowRight" ? 1 : -1);
       return;
+    }
+    if (e.key !== "Escape") return;
     if (e.repeat) {
       e.preventDefault();
       e.stopPropagation();
@@ -319,6 +372,7 @@ export function createOutputBoard(
     }
     if (!cancelDrag()) {
       if (zoom) focus(zoom);
+      else if (albumMode && album.comparing()) album.stopCompare();
       else if (albumMode && album.inside()) album.leave();
       else if (filter.value || albumMode && album.filtered()) {
         album.types.value = "0";
@@ -328,6 +382,14 @@ export function createOutputBoard(
     }
     e.stopPropagation();
     e.preventDefault();
+  });
+  window.addEventListener("cobun:swipe-back", event => {
+    if (event.defaultPrevented || cancelMove || !grid.isConnected || !grid.offsetWidth) return;
+    if (zoom) focus(zoom);
+    else if (albumMode && album.comparing()) album.stopCompare();
+    else if (albumMode && album.inside()) album.leave();
+    else return;
+    event.preventDefault();
   });
   function search() {
     zoom = peekCover = "";
@@ -396,8 +458,9 @@ export function createOutputBoard(
       cancelDrag();
       moved = false;
       const target = e.target as Element;
-      if (target.closest(".album-member,.preview-retry")) return;
+      if (target.closest(".album-member,.preview-retry,.output-cite")) return;
       select(path);
+      if (target.closest("button,input,a,select,textarea,summary,audio,.player-controls")) return;
       if (albumMode && !zoom && pane.classList.contains("is-stack")) {
         if (e.pointerType === "touch") return;
         e.preventDefault();
@@ -405,7 +468,6 @@ export function createOutputBoard(
         album.drag(pane, e, () => focus(path));
         return;
       }
-      if (target.closest("button,input,a,select,textarea,summary,audio,.player-controls")) return;
       if (albumMode && !zoom && (order.length > 1 || pane.classList.contains("is-media"))) {
         if (e.pointerType !== "touch") e.preventDefault();
         pane.focus({ preventScroll: true });
@@ -418,19 +480,50 @@ export function createOutputBoard(
         && !target.closest(".output-placeholder")
       ) return;
       pane.focus({ preventScroll: true });
-      if (
-        albumMode || zoom || filter.value
-        || (order.length < 2 && !pane.classList.contains("is-media"))
-        || (e.pointerType === "touch" && !target.closest(".output-corner,.output-caption")
-          && !(manual.size && pane.classList.contains("is-media")))
-      ) return;
+      const canMoveCanvas = !albumMode && !zoom && !filter.value
+        && (order.length >= 2 || pane.classList.contains("is-media"))
+        && !(e.pointerType === "touch" && !target.closest(".output-corner,.output-caption")
+          && !(manual.size && pane.classList.contains("is-media")));
+      if (!canMoveCanvas) {
+        if (e.pointerType === "touch") return;
+        pane.setPointerCapture(e.pointerId);
+        const stopCiteDrag = () => {
+          cancelMove = undefined;
+          composerDrop.cancel();
+          pane.onpointermove =
+            pane.onpointerup =
+            pane.onlostpointercapture =
+            pane.onpointercancel =
+              null;
+          if (pane.hasPointerCapture(e.pointerId)) pane.releasePointerCapture(e.pointerId);
+          flushMeasurements();
+        };
+        cancelMove = stopCiteDrag;
+        pane.onlostpointercapture = pane.onpointercancel = p => {
+          if (p.pointerId === e.pointerId) stopCiteDrag();
+        };
+        pane.onpointermove = p => {
+          if (p.pointerId !== e.pointerId || !(p.buttons & 1)) return;
+          if (!moved && Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) < 5) return;
+          moved = true;
+          composerDrop.update(path, p.clientX, p.clientY);
+        };
+        pane.onpointerup = p => {
+          if (p.pointerId !== e.pointerId) return;
+          if (moved) composerDrop.finish(path, p.clientX, p.clientY);
+          stopCiteDrag();
+        };
+        return;
+      }
       pane.setPointerCapture(e.pointerId);
       const start = positions.get(path)!;
       const corner = target.closest<HTMLElement>(".output-corner")?.dataset.corner;
       let next = start;
       let over: HTMLElement | null = null;
+      let skipCommit = false;
       function end() {
         cancelMove = undefined;
+        composerDrop.cancel();
         pane.classList.remove("is-moving");
         over?.classList.remove("drop-target");
         pane.onpointermove =
@@ -439,7 +532,7 @@ export function createOutputBoard(
           pane.onpointercancel =
             null;
         if (pane.hasPointerCapture(e.pointerId)) pane.releasePointerCapture(e.pointerId);
-        if (moved) layout();
+        if (moved && !skipCommit) layout();
         else flushMeasurements();
       }
       cancelMove = end;
@@ -452,6 +545,17 @@ export function createOutputBoard(
         if (!moved && Math.hypot(dx, dy) < 4) return;
         if (!moved) {
           moved = true;
+          pane.classList.add("is-moving");
+        }
+        if (!corner) {
+          const external = composerDrop.update(path, p.clientX, p.clientY);
+          if (external.outside) {
+            over?.classList.remove("drop-target");
+            over = null;
+            place(pane, start);
+            pane.classList.remove("is-moving");
+            return;
+          }
           pane.classList.add("is-moving");
         }
         const x = dx / camera.scale(), y = dy / camera.scale();
@@ -471,6 +575,14 @@ export function createOutputBoard(
       pane.onpointerup = p => {
         if (p.pointerId !== e.pointerId) return;
         if (moved) {
+          const cited = !corner && composerDrop.finish(path, p.clientX, p.clientY);
+          const wasOutside = !corner && composerDrop.outsideWorkbench(p.clientX, p.clientY);
+          if (cited || wasOutside) {
+            skipCommit = true;
+            place(pane, start);
+            end();
+            return;
+          }
           if (!manual.size && !corner && over) swap(path, over.dataset.path!);
           else drop(path, next);
         }
@@ -531,6 +643,17 @@ export function createOutputBoard(
     view.append(placeholder);
     const caption = node("span", name, "output-caption");
     caption.title = path;
+    const citeBtn = node("button", null, "output-cite");
+    citeBtn.type = "button";
+    citeBtn.title = t("Cite in chat", "引用到对话", "引用至對話");
+    citeBtn.setAttribute("aria-label", citeBtn.title + " · " + name);
+    citeBtn.onclick = e => {
+      e.stopPropagation();
+      select(path);
+      cite(path);
+    };
+    citeBtn.innerHTML =
+      '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11.2 4.2 15.3 8.3 11.2 12.4M14.6 8.3H8A3.3 3.3 0 0 0 4.7 11.6v3.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const enlarge = node("button", null, "output-enlarge");
     enlarge.type = "button";
     enlarge.title = t("Quick look", "放大预览", "放大預覽");
@@ -541,9 +664,9 @@ export function createOutputBoard(
     pane.append(view);
     if (media) {
       const tools = node("div", null, "output-media-tools");
-      tools.append(caption, enlarge);
+      tools.append(caption, citeBtn, enlarge);
       pane.append(tools);
-    } else pane.append(caption, enlarge);
+    } else pane.append(caption, citeBtn, enlarge);
     for (const direction of ["nw", "ne", "sw", "se"]) {
       const corner = node("span", null, "output-corner");
       corner.dataset.corner = direction;
@@ -551,6 +674,33 @@ export function createOutputBoard(
       pane.append(corner);
     }
     album.mount(pane, path);
+    pane.addEventListener("contextmenu", event => {
+      if (grid.classList.contains("is-album")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelDrag();
+      pane.focus({ preventScroll: true });
+      const items: { label: string; run: () => void; shortcut?: string }[] = [
+        {
+          label: zoom
+            ? t("Overview", "返回总览", "返回總覽")
+            : t("Quick look", "快速预览", "快速預覽"),
+          shortcut: zoom ? "Esc" : t("Space", "空格", "空白鍵"),
+          run: () => focus(path),
+        },
+      ];
+      if (zoom && matches().length > 1) {
+        items.push(
+          { label: t("Previous", "上一个", "上一個"), shortcut: "←", run: () => browse(-1) },
+          { label: t("Next", "下一个", "下一個"), shortcut: "→", run: () => browse(1) },
+        );
+      }
+      items.push({
+        label: t("Cite in chat", "引用到对话", "引用至對話"),
+        run: () => cite(path),
+      });
+      popup(pane, event, items);
+    });
     pane.onfocus = () => select(path);
     bind(pane, path);
     stage.append(pane);
@@ -596,19 +746,7 @@ export function createOutputBoard(
       return { title, count, tip: title + " · " + count };
     },
     actions() {
-      if (zoom) {
-        const list: { label: string; icon: string; run: () => void; active?: boolean }[] = [{
-          label: t("Overview", "返回总览", "返回總覽"),
-          icon: "arrange",
-          run: () => focus(zoom),
-        }];
-        if (matches().length > 1)
-          list.push(
-            { label: t("Previous", "上一个", "上一個"), icon: "back", run: () => browse(-1) },
-            { label: t("Next", "下一个", "下一個"), icon: "forward", run: () => browse(1) },
-          );
-        return list;
-      }
+      if (zoom) return [];
       if (filter.value || (order.length < 2 && !manual.size)) return [];
       if (albumMode && (album.inside() || album.filtered())) return [];
       // Keep the same three targets in both layouts, even in a narrow sidebar.
@@ -694,6 +832,7 @@ export function createOutputBoard(
       originalOrder = order = [];
       camera.reset();
       album.clear();
+      divider.reset();
       forced = undefined;
       compact = albumMode = false;
       canvasView = camera.snapshot();

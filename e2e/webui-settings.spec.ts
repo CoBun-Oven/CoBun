@@ -259,6 +259,14 @@ test("previews Task permission cards without changing permissions or stealing fo
     const menu = page.locator("#permissionSelectMenu");
     const card = (value: string) => menu.locator('[data-value="' + value + '"]');
     await prompt.fill("Keep typing");
+    const changingSurface = () =>
+      page.evaluate(() => document.dispatchEvent(new Event("cobun:surface-change")));
+    await changingSurface();
+    await trigger.hover();
+    await prompt.hover();
+    await page.waitForTimeout(320);
+    await expect(menu).toBeHidden();
+    await changingSurface();
     await trigger.hover();
     await expect(menu).toBeVisible();
     await expect(prompt).toBeFocused();

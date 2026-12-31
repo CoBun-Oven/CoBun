@@ -1,3 +1,4 @@
+import { queueTextRevision } from "./runs/SessionInputQueue.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
@@ -321,6 +322,36 @@ describe("SessionManager audit persistence", () => {
     });
     resumed.resumeSession(session.id);
     expect(resumed.getHistory()).toHaveLength(2);
+  });
+
+  it("keeps a newer edit on restart after a history commit with a lost acknowledgement", () => {
+    const manager = new SessionManager(tempDir);
+    const session = manager.startNewSession("deepseek", "deepseek-flash");
+    const createdAt = new Date().toISOString();
+    const accepted = manager.enqueueAgentInput({
+      id: "input_edited",
+      text: "original",
+      mode: "steer",
+      source: "web",
+      attachments: [],
+      createdAt,
+    });
+    manager.saveHistory([{
+      id: "msg1",
+      role: "user",
+      createdAt,
+      content: [{ type: "text", text: "original" }],
+      metadata: {
+        kind: "mid_turn_interjection",
+        queueId: accepted.id,
+        queueRevision: queueTextRevision(accepted.text),
+      },
+    }]);
+    manager.updateAgentInput(accepted.id, { text: "updated" });
+    manager.setRunState("running", "processing");
+    const resumed = new SessionManager(tempDir);
+    resumed.resumeSession(session.id);
+    expect(resumed.getAgentInputQueue()?.items.map(item => item.text)).toEqual(["updated"]);
   });
 
   it("removes only queue entries already persisted as user turns after a crash", () => {

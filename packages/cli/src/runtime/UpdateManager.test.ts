@@ -6,6 +6,23 @@ import { dirname, join } from "node:path";
 import { UpdateManager, type NpmCommandRunner } from "./UpdateManager.js";
 
 describe("UpdateManager", () => {
+  it("offers the next stable build to 3.5.8 and ignores equal or older releases", async () => {
+    for (const desktopArch of [undefined, "arm64"] as const) {
+      for (const latest of ["3.5.7", "3.5.8", "3.6.0"]) {
+        const release = fixtureRelease(latest);
+        release.assets.push(metadata("CoBun-" + latest + "-macOS-arm64.dmg", latest));
+        const manager = new UpdateManager({
+          desktopArch,
+          request: async () => Response.json(release),
+        });
+        expect(await manager.check("3.5.8")).toMatchObject({
+          latestVersion: latest,
+          updateAvailable: latest === "3.6.0",
+          installation: desktopArch ? "desktop" : "cli",
+        });
+      }
+    }
+  });
   it("keeps desktop previews on their release line and graduates to stable using the same archive", async () => {
     const cache = mkdtempSync(join(tmpdir(), "cobun-preview-"));
     const item = (v: string) => ({

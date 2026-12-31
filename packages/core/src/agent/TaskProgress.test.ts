@@ -771,6 +771,7 @@ test("a repeated failed check guides a different repair without weakening the co
     plan("start", donePlan),
     writeOrder("other", "other.json"),
     text("first"),
+    text("ignored-preflight", ["before verification", "order.json"]),
     {
       ...text("failed", ["Repair 1 of 3"]),
       expect: {
@@ -873,4 +874,166 @@ test("a fresh task recalls an older project rule after reading the relevant file
     await loop.dispose();
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("plans without named outputs earn limited follow-ups only after a verified edit and fewer open steps", () => {
+  const review = (prev: Record<string, unknown> | undefined, steps: string[], files: string[]) =>
+    nextPlanReview(prev, [], [], { steps, files });
+  const first = review(undefined, ["one", "two", "three", "four"], [])!;
+  assert.equal(review(first, ["two", "three", "four"], []), undefined);
+  assert.equal(review(first, ["one", "two", "three", "four"], ["a"]), undefined);
+  assert.equal(review(first, ["new"], ["a"]), undefined);
+  const second = review(first, ["two", "three", "four"], ["a"])!;
+  assert.ok(second);
+  assert.equal(review(second, ["three", "four"], ["b"]), undefined);
+  const third = review(second, ["three", "four"], ["a", "b"])!;
+  assert.ok(third);
+  assert.equal(review(third, ["four"], ["a", "b", "c"]), undefined);
+});
+
+test("an incomplete delivery gets one preflight before spending a verification attempt", async t => {
+  const { cwd, config } = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  orderContract(cwd);
+  config.context.autoRepair = false;
+  writeFileSync(
+    join(cwd, "verify.cjs"),
+    "require('node:assert/strict').equal(require('./invoice.json'),require('./order.json'))",
+  );
+  const provider = scripted([
+    plan("promise", { ...donePlan, deliverables: ["order.json", "invoice.json"] }),
+    writeOrder("order"),
+    text("early"),
+    {
+      ...writeOrder("invoice", "invoice.json"),
+      expect: { messageIncludes: ["invoice.json", "before verification"] },
+    },
+    text("done"),
+  ]);
+  const loop = AgentLoop.initialize(
+    cwd,
+    config,
+    provider,
+    "Generate both files",
+    interaction,
+    options,
+  );
+  t.after(() => loop.dispose());
+  const result = await loop.run();
+  assert.equal(result.status, "completed", JSON.stringify(result));
+  assert.deepEqual(result.receipt?.delivery, {
+    confirmed: ["order.json", "invoice.json"],
+    outstanding: [],
+  });
+  const events = loop.exportSessionTrace().events;
+  assert.equal(events.filter(e => e.type === "verification_attempt").length, 1);
+  assert.equal(events.filter(e => e.type === "verification_repair_requested").length, 0);
+  provider.assertExhausted();
+});
+
+test("file-only contracts keep configured project checks and repair the failing behavior", async t => {
+  const { cwd, config } = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  orderContract(cwd);
+  const hooks: string[] = [];
+  const probe = { command: "node --version", timeoutMs: 5000, onFailure: "block" as const };
+  config.hooks = { lifecycle: { verificationStart: [probe], verificationEnd: [probe] } };
+  config.context.autoRepair = true;
+  config.context.testCommands = ["npm test"];
+  writeFileSync(
+    join(cwd, ".cobun/verification.json"),
+    JSON.stringify({ requiredFiles: ["order.json"] }),
+  );
+  writeFileSync(
+    join(cwd, "package.json"),
+    JSON.stringify({ scripts: { test: "node verify.cjs" } }),
+  );
+  writeFileSync(
+    join(cwd, "verify.cjs"),
+    "require('node:assert/strict').equal(require('./order.json'),43,'correct the quantity')",
+  );
+  const provider = scripted([
+    writeOrder("initial"),
+    text("early"),
+    {
+      id: "repair",
+      expect: { messageIncludes: ["correct the quantity"] },
+      actions: [
+        {
+          type: "tool_call",
+          name: "write_file",
+          id: "fix",
+          arguments: { path: "order.json", content: "43" },
+        },
+        { type: "done" },
+      ],
+    },
+    text("done"),
+  ]);
+  const loop = AgentLoop.initialize(
+    cwd,
+    config,
+    provider,
+    "Generate an order for 43",
+    {
+      ...interaction,
+      showText: (s: string) => {
+        if (s.includes("hook passed.")) hooks.push(s);
+      },
+    },
+    options,
+  );
+  t.after(() => loop.dispose());
+  const result = await loop.run();
+  assert.equal(result.status, "completed", JSON.stringify(result));
+  assert.equal(readFileSync(join(cwd, "order.json"), "utf8"), "43");
+  assert.equal(result.receipt?.verification, "passed");
+  const events = loop.exportSessionTrace().events.filter(e => e.type === "verification_attempt");
+  assert.deepEqual(events.map(e => z.object({ success: z.boolean() }).parse(e.payload).success), [
+    false,
+    true,
+  ]);
+  assert.deepEqual(hooks.map(s => s.includes("verificationStart") ? "start" : "end"), [
+    "start",
+    "end",
+    "start",
+    "end",
+  ]);
+  provider.assertExhausted();
+});
+
+test("passing project tests cannot override missing contract files or a zero repair budget", async t => {
+  const { cwd, config } = fixture();
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  orderContract(cwd);
+  config.context.autoRepair = true;
+  config.context.testCommands = ["npm test"];
+  config.context.maxRepairAttempts = 0;
+  writeFileSync(
+    join(cwd, "package.json"),
+    JSON.stringify({ scripts: { test: "node verify.cjs" } }),
+  );
+  writeFileSync(
+    join(cwd, ".cobun/verification.json"),
+    JSON.stringify({ requiredFiles: ["invoice.json"] }),
+  );
+  const provider = scripted([writeOrder("initial"), text("done")]);
+  const loop = AgentLoop.initialize(
+    cwd,
+    config,
+    provider,
+    "Deliver both files",
+    interaction,
+    options,
+  );
+  t.after(() => loop.dispose());
+  const outcome = await loop.run();
+  assert.equal(outcome.status, "failed");
+  const events = loop.exportSessionTrace().events;
+  assert.deepEqual(events.filter(e => e.type === "verification_attempt").map(e => e.payload), [{
+    source: "contract",
+    success: false,
+  }]);
+  assert.ok(!events.some(e => e.type === "verification_repair_requested"));
+  provider.assertExhausted();
 });

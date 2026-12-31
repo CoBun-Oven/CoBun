@@ -12,8 +12,9 @@ type SettingsPane =
   | "settingsGeneral"
   | "settingsAppearance"
   | "settingsModels"
-  | "settingsSecurity"
+  | "settingsSearch"
   | "settingsCapabilities"
+  | "settingsSecurity"
   | "settingsArchived"
   | "settingsAbout";
 
@@ -23,13 +24,15 @@ const paneIcons: Record<SettingsPane, string> = {
   settingsAppearance:
     '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/>',
   settingsModels: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z M12 12 4 7.5M12 12l8-4.5M12 12v9"/>',
-  settingsSecurity: '<path d="M12 3 5 6v6c0 5 3.5 8 7 9 3.5-1 7-4 7-9V6l-7-3Z"/>',
+  settingsSearch:
+    '<circle cx="12" cy="12" r="8.5"/><path d="m15.3 8.7-1.9 4.7-4.7 1.9 1.9-4.7 4.7-1.9Z"/>',
   settingsCapabilities:
     '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
+  settingsSecurity: '<path d="M12 3 5 6v6c0 5 3.5 8 7 9 3.5-1 7-4 7-9V6l-7-3Z"/>',
   settingsArchived:
     '<path d="M4 7.5h16v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-11Z"/><path d="M3 4.5h18v3H3v-3Z"/><path d="M9.5 12h5"/>',
   settingsAbout:
-    '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h2m3 0h2m3 0h0M7 14h10"/>',
+    '<circle cx="12" cy="12" r="8.5"/><path d="M12 10.75v5"/><circle cx="12" cy="7.75" r="0.95" fill="currentColor" stroke="none"/>',
 };
 
 export type WorkspaceHost = "browser" | "macOS" | "Windows" | "Linux";
@@ -44,7 +47,6 @@ export function renderWebUiSettings(
   windowsUpdate = false,
 ): string {
   const desktop = host === "macOS";
-  const windowsDesktop = host === "Windows";
   const escapeMarkup = (value: string) =>
     value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll(
       '"',
@@ -53,11 +55,12 @@ export function renderWebUiSettings(
   const titles: Record<SettingsPane, string> = {
     settingsGeneral: t("General", "通用", "一般"),
     settingsAppearance: t("Appearance", "外观", "外觀"),
-    settingsModels: t("Models & Reasoning", "模型与推理", "模型與推理"),
-    settingsSecurity: t("Sandbox & Security", "沙箱与安全", "沙箱與安全"),
+    settingsModels: t("Models & Providers", "模型与服务", "模型與服務"),
+    settingsSearch: t("Search & Agent", "搜索与智能体", "搜尋與智慧體"),
     settingsCapabilities: t("Skills & MCP", "Skills 与 MCP", "Skills 與 MCP"),
+    settingsSecurity: t("Security & Privacy", "安全与隐私", "安全與隱私"),
     settingsArchived: t("Archived", "已归档", "已封存"),
-    settingsAbout: t("Shortcuts & About", "快捷键与关于", "快速鍵與關於"),
+    settingsAbout: t("About & Updates", "关于与更新", "關於與更新"),
   };
 
   const modeText = (chat: string, task: string) =>
@@ -77,8 +80,14 @@ export function renderWebUiSettings(
       ${control}
     </div>`;
 
-  const card = (title: string, contents: string) =>
-    `<h3 class="settings-group-label">${title}</h3><div class="settings-card">${contents}</div>`;
+  const card = (
+    title: string,
+    contents: string,
+    { taskOnly }: { taskOnly?: boolean } = {},
+  ) =>
+    `<section class="settings-section${
+      taskOnly ? " task-label" : ""
+    }"><h3 class="settings-group-label">${title}</h3><div class="settings-card">${contents}</div></section>`;
   const advancedButton = (
     id: string,
     controls: string,
@@ -111,6 +120,7 @@ export function renderWebUiSettings(
           `<button id="desktopUpdateAction" class="secondary-button update-action-btn" type="button"><span class="update-spinner" aria-hidden="true"></span><span class="update-action-label">${
             t("Check for updates", "检查更新", "檢查更新")
           }</span></button>`,
+          { icon: "download" },
         ) + row(
           automaticUpdates,
           t(
@@ -119,6 +129,7 @@ export function renderWebUiSettings(
             "在背景下載，點擊安裝後自動重新啟動 CoBun",
           ),
           toggle("settingsAutomaticUpdates", automaticUpdates),
+          { icon: "reload" },
         ),
       )
     }</section>`
@@ -128,7 +139,7 @@ export function renderWebUiSettings(
   const smaller = t("Decrease text size", "减小字号", "縮小字號");
   const larger = t("Increase text size", "增大字号", "放大字號");
   const appearance = card(
-    t("Theme & Surface", "主题与界面", "主題與介面"),
+    t("Theme & Typography", "主题与排版", "主題與排版"),
     row(
       t("Theme", "界面主题", "介面主題"),
       "",
@@ -147,38 +158,47 @@ export function renderWebUiSettings(
         <button type="button" id="chatTextLarger" aria-label="${larger}" title="${larger}">+</button>
       </div>`,
       { icon: "textSize" },
+    ),
+  ) + card(
+    t("Canvas & Motion", "画布与动效", "畫布與動效"),
+    row(
+      t("HTML preview background", "HTML 预览背景", "HTML 預覽背景"),
+      t(
+        "Float visual HTML directly on the canvas",
+        "图形类 HTML 默认透明融入画布",
+        "圖形類 HTML 預設透明融入畫布",
+      ),
+      `<div class="settings-segmented segmented" id="htmlPreviewOptions" role="group" aria-label="${
+        t("HTML preview background", "HTML 预览背景", "HTML 預覽背景")
+      }">
+        <button type="button" data-html-preview="transparent" aria-pressed="true">${
+          t("None", "无背景", "無背景")
+        }</button>
+        <button type="button" data-html-preview="original" aria-pressed="false">${
+          t("Original", "网页原色", "網頁原色")
+        }</button>
+      </div>`,
+      { icon: "layers" },
     ) + row(
-      t("Window controls", "窗口控件", "視窗控制項"),
-      desktop
-        ? t(
-          "Uses the native macOS window controls",
-          "由 macOS 提供原生红绿灯与标题栏",
-          "由 macOS 提供原生紅綠燈與標題列",
-        )
-        : windowsDesktop
-        ? t(
-          "Minimize, maximize or close the window from the top right",
-          "使用右上角的按钮最小化、最大化或关闭窗口",
-          "使用右上角的按鈕最小化、最大化或關閉視窗",
-        )
-        : host === "Linux"
-        ? t(
-          "Window controls are provided by the Linux desktop",
-          "窗口控件由 Linux 桌面环境提供",
-          "視窗控制項由 Linux 桌面環境提供",
-        )
-        : t(
-          "Window controls are provided by the browser",
-          "由当前浏览器提供窗口控件",
-          "由目前的瀏覽器提供視窗控制項",
+      t("3D specimen entrance", "标本盒 3D 入场动效", "標本盒 3D 進場動效"),
+      modeText(
+        t("Animate the boxes in new chats", "新建对话时播放入场动画", "新增對話時播放進場動畫"),
+        t(
+          "Animate the six boxes when the empty Chat view opens",
+          "切入 Chat 空状态时播放立体翻倒与接力动效",
+          "切入 Chat 空白檢視時播放立體翻倒與接力動效",
         ),
-      badge(host === "browser" ? t("Browser", "浏览器", "瀏覽器") : host),
-      { icon: "viewport" },
+      ),
+      toggle(
+        "settingsSpecimenMotion",
+        t("3D specimen entrance", "标本盒 3D 入场动效", "標本盒 3D 進場動效"),
+      ),
+      { icon: "package" },
     ),
   );
 
   const general = card(
-    t("Language & Interaction", "语言与交互", "語言與互動"),
+    t("Basics", "基础偏好", "基礎偏好"),
     row(
       copy.language,
       modeText(
@@ -212,23 +232,32 @@ export function renderWebUiSettings(
         <button type="button" data-startup-view="chat" aria-pressed="true">Chat</button>
       </div>`,
       { icon: "home" },
-    ) + row(
-      t("3D specimen entrance", "标本盒 3D 入场动效", "標本盒 3D 進場動效"),
-      modeText(
-        t("Animate the boxes in new chats", "新建对话时播放入场动画", "新增對話時播放進場動畫"),
-        t(
-          "Animate the six boxes when the empty Chat view opens",
-          "切入 Chat 空状态时播放立体翻倒与接力动效",
-          "切入 Chat 空白檢視時播放立體翻倒與接力動效",
-        ),
-      ),
-      toggle(
-        "settingsSpecimenMotion",
-        t("3D specimen entrance", "标本盒 3D 入场动效", "標本盒 3D 進場動效"),
-      ),
-      { icon: "package" },
     ),
-  ) + updates;
+  ) + card(
+    t("Gestures & Navigation", "手势与导航", "手勢與導覽"),
+    row(
+      t("Swipe back gesture", "返回手势", "返回手勢"),
+      t(
+        "Two-finger horizontal swipe to go back in views and previews",
+        "双指横滑返回上一级页面或总览",
+        "雙指橫滑返回上一層頁面或總覽",
+      ),
+      `<div class="settings-segmented segmented" id="outputSwipeOptions" role="group" aria-label="${
+        t("Swipe back gesture", "返回手势", "返回手勢")
+      }">
+        <button type="button" data-output-swipe="system" aria-pressed="true">${
+          t("System", "跟随系统", "跟隨系統")
+        }</button>
+        <button type="button" data-output-swipe="left" aria-pressed="false">${
+          t("Swipe left", "双指左移", "雙指左移")
+        }</button>
+        <button type="button" data-output-swipe="right" aria-pressed="false">${
+          t("Swipe right", "双指右移", "雙指右移")
+        }</button>
+      </div>`,
+      { icon: "swipe" },
+    ),
+  );
 
   const providerChoice = (
     id: ProviderAuthPreset,
@@ -574,30 +603,24 @@ export function renderWebUiSettings(
       </button>
       <div class="select-menu field-select-menu settings-menu" id="${id}Menu" role="listbox" aria-label="${label}" hidden></div>
     </div>`;
-  const mediaModel = (id: string, label: string) =>
+  const mediaModel = (id: string, label: string, icon: UiIcon) =>
     row(
       label,
       t("Connect a compatible API above", "在上方添加支持生成的 API", "在上方新增支援生成的 API"),
       settingsSelect(id, label),
+      { icon },
     );
   const models = apiKeysCard + card(
-    modeText(
-      t("Generation models", "生成模型", "生成模型"),
-      t("Generation models and agents", "生成模型与智能体", "生成模型與智慧體"),
-    ),
-    mediaModel("imageModel", t("Fallback image model", "备用图片模型", "備用圖片模型"))
-      + mediaModel("videoModel", t("Fallback video model", "备用视频模型", "備用影片模型"))
-      + row(
-        copy.agentProfile,
-        copy.agentProfileDescription,
-        settingsSelect(
-          "settingsAgentProfileSelect",
-          copy.agentProfile,
-          `<option value="">${copy.agentProfileAutomatic}</option>`,
-        ),
-        { taskOnly: true },
+    t("Generation Models", "默认生成模型", "預設生成模型"),
+    mediaModel("imageModel", t("Fallback image model", "备用图片模型", "備用圖片模型"), "image")
+      + mediaModel(
+        "videoModel",
+        t("Fallback video model", "备用视频模型", "備用影片模型"),
+        "video",
       ),
-  ) + card(
+  );
+
+  const searchAndAgent = card(
     t("Web Search", "联网搜索", "網路搜尋"),
     row(
       modeText(t("Search the web", "允许联网搜索", "允許網路搜尋"), copy.webSearch),
@@ -606,6 +629,7 @@ export function renderWebUiSettings(
         copy.webSearchDescription,
       ),
       toggle("searchEnabled", copy.webSearch),
+      { icon: "compass" },
     )
       + `<div id="searchDependencies">${
         row(
@@ -629,14 +653,35 @@ export function renderWebUiSettings(
           <option value="deepseek">DeepSeek ($0.00075/search)</option><option value="bing">Bing</option><option value="duckduckgo">DuckDuckGo</option>
         `,
           ),
+          { icon: "search" },
         )
       }${
         row(
           `<label for="searchMax">${copy.searchResults}</label>`,
           "",
           '<input class="field-control settings-number" id="searchMax" type="number" min="1" max="20" />',
+          { icon: "layers" },
         )
       }</div>`,
+  ) + card(
+    t("Agent Policy", "智能体策略", "智慧體策略"),
+    row(
+      copy.agentProfile,
+      copy.agentProfileDescription,
+      settingsSelect(
+        "settingsAgentProfileSelect",
+        copy.agentProfile,
+        `<option value="">${copy.agentProfileAutomatic}</option>`,
+      ),
+      { icon: "run" },
+    )
+      + row(
+        `<label for="agentMaxIterations">${copy.agentMaxIterations}</label>`,
+        `<span id="agentMaxIterationsDescription">${copy.agentMaxIterationsDescription}</span>`,
+        '<input class="field-control settings-number" id="agentMaxIterations" type="number" min="1" max="1000" step="20" value="200" inputmode="numeric" aria-describedby="agentMaxIterationsDescription" />',
+        { icon: "gauge" },
+      ),
+    { taskOnly: true },
   );
 
   const security = card(
@@ -649,6 +694,7 @@ export function renderWebUiSettings(
         "顯示目前 Shell 指令的隔離策略",
       ),
       badge("—", "settingsSandboxPolicy"),
+      { icon: "shield" },
     )
       + row(
         copy.permission,
@@ -659,59 +705,39 @@ export function renderWebUiSettings(
         <button type="button" data-mode="plan" aria-pressed="false">${copy.modePlan}</button>
         <button type="button" data-mode="auto" aria-pressed="false">${copy.modeAuto}</button>
       </div>`,
+        { icon: "commands" },
       )
-      + `<p class="permission-summary settings-inset" id="permissionSummary" role="status" aria-live="polite">${copy.permissionGuardLabel}</p>`
-      + row(
-        `<label for="agentMaxIterations">${copy.agentMaxIterations}</label>`,
-        `<span id="agentMaxIterationsDescription">${copy.agentMaxIterationsDescription}</span>`,
-        '<input class="field-control settings-number" id="agentMaxIterations" type="number" min="1" max="1000" step="20" value="200" inputmode="numeric" aria-describedby="agentMaxIterationsDescription" />',
-      ),
-  ) + card(
-    t("Checkpoints & Browser", "检查点与浏览器协同", "檢查點與瀏覽器協作"),
-    row(
-      t("Edit checkpoints", "改动检查点", "變更檢查點"),
-      t(
-        "Review and restore checkpoints from the workbench",
-        "在工作台的改动面板查看检查点与回退选项",
-        "在工作臺的變更面板檢視檢查點與回復選項",
-      ),
-      badge(t("Changes", "改动", "變更")),
-    )
-      + row(
-        t("CoBun Browser", "CoBun Browser", "CoBun Browser"),
+      + `<p class="permission-summary settings-inset" id="permissionSummary" role="status" aria-live="polite">${copy.permissionGuardLabel}</p>`,
+  ) + (desktop
+    ? card(
+      t("Embedded Browser Privacy", "内嵌浏览器隐私", "內建瀏覽器隱私"),
+      row(
+        t("Keep browser sign-in", "保留网页登录状态", "保留網頁登入狀態"),
         t(
-          "The workbench hosts the workspace’s browser view with optional agent control",
-          "工作台内置浏览器支持显式授权后由 CoBun 协同观察、输入与点击",
-          "工作臺內建瀏覽器支援明確授權後由 CoBun 協同觀察、輸入與點擊",
+          "Store cookies in an isolated CoBun browser profile (separate from Safari and your workspace). Off uses a private session",
+          "使用独立隔离档案保存网页登录态（与 Safari 和 CoBun 工作区完全隔离）；关闭则为无痕会话",
+          "使用獨立隔離檔案保存網頁登入態（與 Safari 和 CoBun 工作區完全隔離）；關閉則為無痕工作階段",
         ),
-        badge(t("Browser workbench", "浏览器工作台", "瀏覽器工作臺")),
-      )
-      + (desktop
-        ? row(
+        toggle(
+          "browserPersistentProfile",
           t("Keep browser sign-in", "保留网页登录状态", "保留網頁登入狀態"),
+        ),
+        { icon: "incognito" },
+      )
+        + row(
+          t("Embedded browser data", "内嵌浏览器数据", "內建瀏覽器資料"),
           t(
-            "Store cookies in an isolated CoBun browser profile (separate from Safari and your workspace). Off uses a private session",
-            "使用独立隔离档案保存网页登录态（与 Safari 和 CoBun 工作区完全隔离）；关闭则为无痕会话",
-            "使用獨立隔離檔案保存網頁登入態（與 Safari 和 CoBun 工作區完全隔離）；關閉則為無痕工作階段",
+            "Clear cookies, cache, and site storage saved by the embedded browser",
+            "清除内嵌浏览器保存的 Cookie、缓存和站点本地存储",
+            "清除內建瀏覽器保存的 Cookie、快取與站點本機儲存空間",
           ),
-          toggle(
-            "browserPersistentProfile",
-            t("Keep browser sign-in", "保留网页登录状态", "保留網頁登入狀態"),
-          ),
-        )
-          + row(
-            t("Embedded browser data", "内嵌浏览器数据", "內建瀏覽器資料"),
-            t(
-              "Clear cookies, cache, and site storage saved by the embedded browser",
-              "清除内嵌浏览器保存的 Cookie、缓存和站点本地存储",
-              "清除內建瀏覽器保存的 Cookie、快取與站點本機儲存空間",
-            ),
-            `<button type="button" class="settings-badge settings-badge-btn" id="browserClearDataBtn" data-cleared="${
-              t("Cleared", "已清除", "已清除")
-            }">${t("Clear data", "清除数据", "清除資料")}</button>`,
-          )
-        : ""),
-  );
+          `<button type="button" class="settings-badge settings-badge-btn" id="browserClearDataBtn" data-cleared="${
+            t("Cleared", "已清除", "已清除")
+          }">${t("Clear data", "清除数据", "清除資料")}</button>`,
+          { icon: "delete" },
+        ),
+    )
+    : "");
 
   const extensions = card(
     t("MCP Tool Services", "MCP 工具服务", "MCP 工具服務"),
@@ -723,14 +749,16 @@ export function renderWebUiSettings(
         "顯示此工作區的執行階段設定",
       ),
       badge("—", "settingsMcpState"),
+      { icon: "commands" },
     )
       + '<div id="settingsMcpServers"></div>',
   ) + card(
-    t("Skills Directory", "Skills 目录", "Skills 目錄"),
+    t("Skills & Workflows", "Skills 与工作流", "Skills 與工作流"),
     row(
       copy.skills,
       `<code>~/.cobun/skills</code> · <code>.cobun/skills</code> · <code>.agents/skills</code>`,
       toggle("skillsEnabled", copy.skills),
+      { icon: "package" },
     )
       + `<div class="settings-capabilities settings-inset">
             <div class="skill-controls" id="skillControls">
@@ -785,9 +813,14 @@ export function renderWebUiSettings(
                   <button class="secondary-button" id="createCapabilityButton" type="submit">${copy.create}</button>
                 </div>
               </form>
-              <div class="segmented" id="skillActivationSegments">
-                <button type="button" data-skill-activation="auto" aria-pressed="false">${copy.skillAuto}</button>
-                <button type="button" data-skill-activation="explicit" aria-pressed="false">${copy.skillExplicit}</button>
+              <div class="skill-activation-row">
+                <span class="skill-activation-label">${
+                  t("Activation", "激活方式", "啟用方式")
+                }</span>
+                <div class="segmented" id="skillActivationSegments">
+                  <button type="button" data-skill-activation="auto" aria-pressed="false">${copy.skillAuto}</button>
+                  <button type="button" data-skill-activation="explicit" aria-pressed="false">${copy.skillExplicit}</button>
+                </div>
               </div>
               <div class="skill-limit-row">
                 <label class="field-label" for="skillsMaxActive">${copy.skillMaxActive}</label>
@@ -811,29 +844,13 @@ export function renderWebUiSettings(
       { taskOnly },
     );
   const about = card(
-    t("Global Shortcuts", "全局快捷键", "全域快速鍵"),
-    shortcut(
-      modeText(
-        copy.searchChats,
-        t("Open Commands & Skills", "打开命令与 Skills 面板", "開啟命令與 Skills 面板"),
-      ),
-      "K",
-    )
-      + shortcut(t("Toggle the left sidebar", "展开 / 折叠左侧导航栏", "展開／收合左側導覽列"), "B")
-      + shortcut(
-        t("Toggle the Task workbench", "展开 / 收起右侧工作台", "展開／收合右側工作臺"),
-        "\\",
-        true,
-      )
-      + shortcut(t("Open preferences", "打开偏好设置", "開啟偏好設定"), ","),
-  ) + card(
-    t("About CoBun", "关于桌面端", "關於桌面版"),
+    t("About CoBun", "关于 CoBun", "關於 CoBun"),
     `<div class="settings-row">
       <div class="settings-about-brand">${renderCoBunMark("settings-mark")}
         <div class="settings-row-info"><h3 class="settings-row-title">${
           host !== "browser" ? "CoBun Desktop" : "CoBun"
         } · v${version}</h3>
-        <p class="settings-row-desc">Apache-2.0 · ${
+        <p class="settings-row-desc">Apache-2.0${host !== "browser" ? ` · ${host}` : ""} · ${
           t("Local loopback", "仅监听本地回环", "僅監聽本機迴路")
         } 127.0.0.1</p></div>
       </div>${
@@ -844,6 +861,29 @@ export function renderWebUiSettings(
           : ""
       }
     </div>`,
+  ) + updates + card(
+    t("Global Shortcuts", "快捷键", "快速鍵"),
+    shortcut(
+      modeText(
+        copy.newTask,
+        t("New task", "新建任务", "新增任務"),
+      ),
+      "N",
+    )
+      + shortcut(
+        modeText(
+          copy.searchChats,
+          t("Open Commands & Skills", "打开命令与 Skills 面板", "開啟命令與 Skills 面板"),
+        ),
+        "K",
+      )
+      + shortcut(t("Toggle the left sidebar", "展开 / 折叠左侧导航栏", "展開／收合左側導覽列"), "B")
+      + shortcut(
+        t("Toggle the Task workbench", "展开 / 收起右侧工作台", "展開／收合右側工作臺"),
+        "\\",
+        true,
+      )
+      + shortcut(t("Open preferences", "打开偏好设置", "開啟偏好設定"), ","),
   );
 
   const restoreLabel = t("Restore", "恢复", "還原");
@@ -862,10 +902,15 @@ export function renderWebUiSettings(
     settingsGeneral: general,
     settingsAppearance: appearance,
     settingsModels: models,
-    settingsSecurity: security,
+    settingsSearch: searchAndAgent,
     settingsCapabilities: extensions,
+    settingsSecurity: security,
     settingsArchived: archived,
     settingsAbout: about,
+  };
+  const railBreaks = new Set<SettingsPane>(["settingsModels", "settingsArchived"]);
+  const chatTitles: Partial<Record<SettingsPane, string>> = {
+    settingsSearch: t("Web Search", "联网搜索", "網路搜尋"),
   };
 
   return `<button class="inspector-backdrop" id="inspectorBackdrop" type="button" aria-label="${copy.close}" tabindex="-1" hidden></button>
@@ -883,16 +928,18 @@ export function renderWebUiSettings(
             ${
               (Object.keys(panes) as SettingsPane[]).map((
                 id,
-              ) => `<button id="${id}Tab" type="button" role="tab" data-settings-target="${id}" aria-controls="${id}" aria-selected="${
+              ) => `${
+                railBreaks.has(id)
+                  ? '<div class="settings-rail-divider" role="separator" aria-hidden="true"></div>'
+                  : ""
+              }<button id="${id}Tab" type="button" role="tab" data-settings-target="${id}" aria-controls="${id}" aria-selected="${
                 id === "settingsGeneral"
               }" tabindex="${id === "settingsGeneral" ? 0 : -1}">
               <svg class="ui-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">${
                 paneIcons[id]
-              }</svg><span${
-                id === "settingsModels"
-                  ? ` data-chat-title="${t("Models & Search", "模型与搜索", "模型與搜尋")}"`
-                  : ""
-              }>${titles[id]}</span>
+              }</svg><span${chatTitles[id] ? ` data-chat-title="${chatTitles[id]}"` : ""}>${
+                titles[id]
+              }</span>
             </button>`).join("")
             }
           </nav>

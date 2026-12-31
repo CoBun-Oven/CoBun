@@ -32,6 +32,7 @@ struct BrowserHostTests {
 
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(Bundle.main.bundleIdentifier == "com.cobun.tests.browserhost")
         let url = URL(string: "https://example.org/article?q=private#fragment")!
         let privatePage = BrowserPageMetadata(url: url, title: "Private", shared: false)
         precondition(privatePage.url == "https://example.org" && privatePage.title.isEmpty)
@@ -39,7 +40,8 @@ struct BrowserHostTests {
         precondition(shared.url == "https://example.org/article" && shared.title.utf16.count == 160)
         checkSnapshotBudget()
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-        let host = DesktopBrowserHost(container: view, allowedWorkspacePorts: { [] }, onStateChange: { _ in })
+        let host = DesktopBrowserHost(container: view, allowedWorkspacePorts: { [] },
+                                      sessionPersistenceEnabled: false, onStateChange: { _ in })
         func until(_ condition: () -> Bool) {
             let end = Date(timeIntervalSinceNow: 12)
             while !condition() && Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
@@ -209,6 +211,105 @@ struct BrowserHostTests {
         precondition(evaluate("window.passes") as? Int == from + 2)
         precondition(evaluate("!document.getElementById('__cobun_browser_overlay__')") as? Bool == true)
         host.closeSession()
-        print("Windowless desktop host passed read, annotated screenshot, click, wait, revocation and tab switching.")
+
+        // Verify persistent profile defaults to true and restores open tabs lazily without restoring agent grants.
+        let suiteName = "com.cobun.tests.browserhost.\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: suiteName)!
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        func checkProfileSwitch(_ view: () -> WKWebView, toggle: () -> Void) {
+            let name = UUID().uuidString
+            func setLogin(_ value: String) {
+                let cookie = HTTPCookie(properties: [
+                    .name: name, .value: value, .domain: "profile.invalid", .path: "/",
+                    .expires: Date(timeIntervalSinceNow: 300)
+                ])!
+                var saved = false
+                view().configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { saved = true }
+                until { saved }
+            }
+            func login() -> String? {
+                var cookies: [HTTPCookie]?
+                view().configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies = $0 }
+                until { cookies != nil }
+                return cookies?.first { $0.name == name }?.value
+            }
+            precondition(view().configuration.websiteDataStore.isPersistent)
+            setLogin("saved")
+            precondition(login() == "saved")
+            toggle()
+            precondition(!view().configuration.websiteDataStore.isPersistent && login() == nil)
+            setLogin("private")
+            precondition(login() == "private")
+            toggle()
+            precondition(view().configuration.websiteDataStore.isPersistent && login() == "saved",
+                         "Switching to private mode must preserve the saved login")
+            toggle()
+            precondition(login() == nil, "Each private session must start fresh")
+        }
+        let fixtureURL = CommandLine.arguments[1]
+        let secondURL = fixtureURL + (fixtureURL.contains("?") ? "&tab=2" : "?tab=2")
+        do {
+            let persistentHost = DesktopBrowserHost(
+                container: view,
+                allowedWorkspacePorts: { [] },
+                userDefaults: suite,
+                sessionPersistenceEnabled: true,
+                onStateChange: { _ in }
+            )
+            precondition(persistentHost.state["persistentProfile"] as? Bool == true,
+                         "Expected persistentProfile to default to true")
+            func pCommand(_ action: String, _ fields: [String: Any] = [:]) -> [String: Any] {
+                var reply: [String: Any]?
+                persistentHost.handle(fields.merging(["action": action]) { _, new in new }) { data, error in
+                    precondition(error == nil, "\(action) failed: \(error ?? "")")
+                    reply = data as? [String: Any]
+                }
+                until { reply != nil }
+                return reply!
+            }
+            _ = pCommand("navigate", ["url": fixtureURL])
+            until { !persistentHost.browserWebView.isLoading && persistentHost.browserWebView.title == "Browser fixture" }
+            _ = pCommand("toggleAgent")
+            precondition(persistentHost.state["agentGranted"] as? Bool == true)
+            _ = pCommand("newTab", ["url": secondURL])
+            until { !persistentHost.browserWebView.isLoading && persistentHost.browserWebView.title == "Browser fixture" }
+            persistentHost.stop()
+        }
+        do {
+            let restoredHost = DesktopBrowserHost(
+                container: view,
+                allowedWorkspacePorts: { [] },
+                userDefaults: suite,
+                sessionPersistenceEnabled: true,
+                onStateChange: { _ in }
+            )
+            let restoredTabs = restoredHost.state["tabs"] as? [[String: Any]] ?? []
+            precondition(restoredTabs.count == 2, "Expected 2 saved tabs to restore, got \(restoredTabs.count)")
+            precondition(restoredTabs[0]["url"] as? String == fixtureURL)
+            precondition(restoredTabs[0]["title"] as? String == "Browser fixture")
+            precondition(restoredTabs[1]["url"] as? String == secondURL)
+            precondition(restoredHost.state["url"] as? String == secondURL, "Expected selected tab index to restore")
+            precondition(restoredHost.state["agentGranted"] as? Bool == false, "Agent grant must never persist across restarts")
+            until { !restoredHost.browserWebView.isLoading }
+            checkProfileSwitch({ restoredHost.browserWebView }) {
+                let persistent = restoredHost.state["persistentProfile"] as! Bool
+                var switched = false
+                restoredHost.handle(["action": "setProfile", "persistent": !persistent]) { _, error in
+                    precondition(error == nil)
+                    switched = true
+                }
+                until { switched }
+                precondition(restoredHost.state["persistentProfile"] as? Bool == !persistent)
+            }
+            precondition(suite.array(forKey: "CoBunDesktopBrowserSavedTabs") == nil,
+                         "Private mode must clear saved tabs")
+            restoredHost.stop()
+        }
+
+        let standalone = Browser(script: "", userDefaults: suite, sessionPersistenceEnabled: true)
+        standalone.buildChrome()
+        checkProfileSwitch({ standalone.guest }) { standalone.toggleProfile() }
+        print("Both browser hosts preserved login data and isolated private sessions.")
+        print("Windowless desktop host passed read, annotated screenshot, click, wait, revocation, tab switching and session restoration.")
     }
 }

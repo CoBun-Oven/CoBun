@@ -6,12 +6,22 @@ import WebKit
 final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate,
   WKUIDelegate, NSTextFieldDelegate, WKScriptMessageHandler
 {
+  private static let profileDefaultsKey = "CoBunBrowserPersistentProfile"
+  private static let savedURLDefaultsKey = "CoBunBrowserSavedURL"
+  private static let isolatedProfileUUID = UUID(uuidString: "7B8C5E4A-2D91-4F3B-9C6E-1A4D8F2E3B5C")!
+
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1240, height: 780),
     styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-  let guest: WKWebView
+  var guest: WKWebView
   let chat: WKWebView
   let world = WKContentWorld.world(name: "CoBunBrowserControls")
+  private let guestTargetsScript: String
+  private let guestDiagnosticsScript: String?
+  private let userDefaults: UserDefaults
+  private let canUsePersistentDataStore: Bool
+  private let sessionPersistenceEnabled: Bool
+  private(set) var persistentProfile: Bool
   let address = NSTextField()
   let status = NSTextField(labelWithString: "")
   let activity = NSTextField(labelWithString: "")
@@ -42,6 +52,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
   var chatPane: NSSplitViewItem!
   var pagePane: NSSplitViewItem!
   let share = NSButton()
+  let profile = NSButton()
   let draft = NSButton()
   let back = NSButton()
   let forward = NSButton()
@@ -60,9 +71,51 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
   let agentNavigation = BrowserNavigationTracker()
   private var chatCrashReloadCount = 0
 
-  init(script: String, diagnosticsScript: String? = nil) {
+  init(
+    script: String,
+    diagnosticsScript: String? = nil,
+    userDefaults: UserDefaults = .standard,
+    sessionPersistenceEnabled: Bool? = nil
+  ) {
+    let hasBundle = !(Bundle.main.bundleIdentifier ?? "").isEmpty
+    let persistSession = sessionPersistenceEnabled ?? hasBundle
+    let initialPersistent = persistSession
+      ? ((userDefaults.object(forKey: Self.profileDefaultsKey) as? Bool) ?? true)
+      : false
+    self.guestTargetsScript = script
+    self.guestDiagnosticsScript = diagnosticsScript
+    self.userDefaults = userDefaults
+    self.canUsePersistentDataStore = hasBundle
+    self.sessionPersistenceEnabled = persistSession
+    self.persistentProfile = initialPersistent
+    self.guest = Self.makeGuestWebView(
+      persistent: initialPersistent && hasBundle,
+      script: script,
+      diagnosticsScript: diagnosticsScript,
+      world: world
+    )
+    let trusted = WKWebViewConfiguration()
+    trusted.websiteDataStore = .nonPersistent()
+    trusted.applicationNameForUserAgent = "CoBunBrowserWorkspace/1"
+    chat = WKWebView(frame: .zero, configuration: trusted)
+    super.init()
+    if diagnosticsScript != nil {
+      guest.configuration.userContentController.add(self, name: "cobunBrowserDiagnostics")
+    }
+  }
+
+  private static func makeGuestWebView(
+    persistent: Bool,
+    script: String,
+    diagnosticsScript: String?,
+    world: WKContentWorld
+  ) -> WKWebView {
     let config = WKWebViewConfiguration()
-    config.websiteDataStore = .nonPersistent()
+    if persistent {
+      config.websiteDataStore = WKWebsiteDataStore(forIdentifier: isolatedProfileUUID)
+    } else {
+      config.websiteDataStore = .nonPersistent()
+    }
     config.userContentController.addUserScript(
       WKUserScript(
         source: script, injectionTime: .atDocumentStart,
@@ -73,15 +126,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
           source: diag, injectionTime: .atDocumentStart,
           forMainFrameOnly: true, in: .page))
     }
-    guest = WKWebView(frame: .zero, configuration: config)
-    let trusted = WKWebViewConfiguration()
-    trusted.websiteDataStore = .nonPersistent()
-    trusted.applicationNameForUserAgent = "CoBunBrowserWorkspace/1"
-    chat = WKWebView(frame: .zero, configuration: trusted)
-    super.init()
-    if diagnosticsScript != nil {
-      guest.configuration.userContentController.add(self, name: "cobunBrowserDiagnostics")
-    }
+    return WKWebView(frame: .zero, configuration: config)
   }
 
   func t(_ en: String, _ zh: String) -> String { chinese ? zh : en }
@@ -108,6 +153,17 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     buildChrome()
     installMenus()
     chat.load(URLRequest(url: url))
+    attachGuestObservers()
+    layout()
+    split.view.layoutSubtreeIfNeeded()
+    split.splitView.setPosition(round(window.frame.width * 0.40), ofDividerAt: 0)
+    window.center()
+    activate()
+    focusAddress()
+  }
+
+  private func attachGuestObservers() {
+    for obs in historyObservers { obs.invalidate() }
     historyObservers = [
       guest.observe(\.url, options: [.new]) { [weak self] _, _ in self?.sync() },
       guest.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in self?.sync() },
@@ -120,12 +176,90 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
       },
       guest.observe(\.isLoading, options: [.new]) { [weak self] _, _ in self?.sync() },
     ]
-    layout()
-    split.view.layoutSubtreeIfNeeded()
-    split.splitView.setPosition(round(window.frame.width * 0.40), ofDividerAt: 0)
-    window.center()
-    activate()
-    focusAddress()
+  }
+
+  private func persistCurrentPage(_ url: URL?) {
+    guard sessionPersistenceEnabled else { return }
+    guard persistentProfile, let url, allowed(url) else {
+      if !persistentProfile {
+        userDefaults.removeObject(forKey: Self.savedURLDefaultsKey)
+      }
+      return
+    }
+    userDefaults.set(url.absoluteString, forKey: Self.savedURLDefaultsKey)
+  }
+
+  func restoreSavedPageIfNeeded() {
+    guard sessionPersistenceEnabled, persistentProfile,
+      let raw = userDefaults.string(forKey: Self.savedURLDefaultsKey),
+      let url = URL(string: raw), allowed(url)
+    else { return }
+    openPage(url)
+  }
+
+  @objc func toggleProfile() {
+    persistentProfile.toggle()
+    if sessionPersistenceEnabled {
+      userDefaults.set(persistentProfile, forKey: Self.profileDefaultsKey)
+      if !persistentProfile {
+        userDefaults.removeObject(forKey: Self.savedURLDefaultsKey)
+      }
+    }
+    let currentURL = guest.url.flatMap { allowed($0) ? $0 : nil }
+      ?? requestedPage.flatMap { allowed($0) ? $0 : nil }
+    revoke()
+    agentNavigation.cancel("The browser profile changed.")
+    diagnostics.removeAll()
+    for obs in historyObservers { obs.invalidate() }
+    historyObservers.removeAll()
+    let oldGuest = guest
+    oldGuest.stopLoading()
+    oldGuest.navigationDelegate = nil
+    oldGuest.uiDelegate = nil
+    if guestDiagnosticsScript != nil {
+      oldGuest.configuration.userContentController.removeScriptMessageHandler(forName: "cobunBrowserDiagnostics")
+    }
+    if !oldGuest.configuration.websiteDataStore.isPersistent {
+      oldGuest.configuration.websiteDataStore.removeData(
+        ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+        modifiedSince: .distantPast
+      ) {}
+    }
+    oldGuest.removeFromSuperview()
+
+    let fresh = Self.makeGuestWebView(
+      persistent: persistentProfile && canUsePersistentDataStore,
+      script: guestTargetsScript,
+      diagnosticsScript: guestDiagnosticsScript,
+      world: world
+    )
+    fresh.navigationDelegate = self
+    fresh.uiDelegate = self
+    fresh.allowsBackForwardNavigationGestures = true
+    fresh.allowsMagnification = true
+    fresh.underPageBackgroundColor = window.backgroundColor
+    if guestDiagnosticsScript != nil {
+      fresh.configuration.userContentController.add(self, name: "cobunBrowserDiagnostics")
+    }
+    guest = fresh
+    stage.addSubview(fresh, positioned: .below, relativeTo: panel)
+    fresh.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      fresh.leadingAnchor.constraint(equalTo: stage.leadingAnchor),
+      fresh.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
+      fresh.topAnchor.constraint(equalTo: stage.topAnchor),
+      fresh.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+    ])
+    if pagePane != nil {
+      attachGuestObservers()
+    }
+    if let reloadURL = currentURL {
+      openPage(reloadURL)
+    } else {
+      requestedPage = nil
+      failedPage = nil
+      sync()
+    }
   }
 
   func activate() {
@@ -143,6 +277,12 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     let loading = guest.isLoading && failedPage == nil
     let reloadLabel = loading ? t("Stop loading", "停止加载") : t("Reload", "刷新")
     symbol(reload, loading ? "xmark" : "arrow.clockwise", label: reloadLabel)
+    let profileLabel = persistentProfile
+      ? t("Keep sign-in (click for private)", "持久登录态（点击切为无痕）")
+      : t("Private browsing (click to keep sign-in)", "无痕浏览（点击保留登录态）")
+    symbol(profile, persistentProfile ? "checkmark.shield" : "eyeglasses", label: profileLabel)
+    profile.toolTip = profileLabel
+    profile.contentTintColor = persistentProfile ? .secondaryLabelColor : browserAccent
     siteIcon.image = glyph(showing == nil ? "globe" : "network", size: 13)
     progress.doubleValue = guest.estimatedProgress
     progress.isHidden = !loading
@@ -367,6 +507,7 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     requestedPage = url
     if address.currentEditor() != nil { window.makeFirstResponder(nil) }
     address.stringValue = url.absoluteString
+    persistCurrentPage(url)
     return guest.load(URLRequest(url: url))
   }
 
@@ -436,10 +577,10 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
-    if webView === guest, navigationAction.navigationType == .linkActivated,
-      let url = navigationAction.request.url, allowed(url)
+    if webView === guest, navigationAction.targetFrame == nil,
+      let url = navigationAction.request.url, url.absoluteString != "about:blank", allowed(url)
     {
-      guest.load(URLRequest(url: url))
+      openPage(url)
     }
     return nil
   }
@@ -548,6 +689,9 @@ final class Browser: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
       chatCrashReloadCount = 0
     } else if webView === guest {
       if grantedSite != nil && site(guest.url) != grantedSite { revoke() }
+      if let current = guest.url, allowed(current) {
+        persistCurrentPage(current)
+      }
       let host = guest.url?.host?.lowercased() ?? ""
       guest.isInspectable = host == "localhost" || host == "127.0.0.1" || host == "::1"
       sync()

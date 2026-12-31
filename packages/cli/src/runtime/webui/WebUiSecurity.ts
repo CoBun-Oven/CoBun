@@ -9,7 +9,11 @@ import {
 import { isSessionDatabaseBusy, SessionOwnershipError } from "@cobun-oven/session";
 import { z } from "zod";
 import { WebUiRequestError } from "./WebUiErrors.js";
-import { WEB_UI_PROJECT_ERROR_CODES, type WebUiProjectErrorCode } from "./WebUiContracts.js";
+import {
+  WEB_UI_PROJECT_ERROR_CODES,
+  type WebUiProjectErrorCode,
+  type WebUiProjectActionResult,
+} from "./WebUiContracts.js";
 
 const WEB_UI_PROJECT_ERROR_CODE_SET = new Set<WebUiProjectErrorCode>(
   WEB_UI_PROJECT_ERROR_CODES,
@@ -441,27 +445,18 @@ export function sanitizeActionResult(result: {
 }
 
 /** Sanitize a project action while preserving a locally selected path. */
-export function sanitizeProjectActionResult(result: {
-  ok: boolean;
-  message?: string;
-  errorCode?: WebUiProjectErrorCode;
-  path?: string;
-  url?: string;
-  cancelled?: boolean;
-  inPlace?: boolean;
-}): {
-  ok: boolean;
-  message?: string;
-  errorCode?: WebUiProjectErrorCode;
-  path?: string;
-  url?: string;
-  cancelled?: boolean;
-  inPlace?: boolean;
-} {
+export function sanitizeProjectActionResult(
+  result: WebUiProjectActionResult,
+): WebUiProjectActionResult {
   const url = result.ok ? sanitizeLocalWebUiUrl(result.url) : undefined;
   const errorCode = !result.ok
       && WEB_UI_PROJECT_ERROR_CODE_SET.has(result.errorCode as WebUiProjectErrorCode)
     ? result.errorCode
+    : undefined;
+  const copiedArtifacts = result.ok && typeof result.copiedArtifacts === "number"
+      && Number.isInteger(result.copiedArtifacts) && result.copiedArtifacts > 0
+      && result.copiedArtifacts <= 100
+    ? result.copiedArtifacts
     : undefined;
   return {
     ok: result.ok,
@@ -473,6 +468,8 @@ export function sanitizeProjectActionResult(result: {
     ...(url ? { url } : {}),
     ...(result.ok && result.inPlace === true ? { inPlace: true } : {}),
     ...(result.ok && result.cancelled ? { cancelled: true } : {}),
+    ...(copiedArtifacts !== undefined ? { copiedArtifacts } : {}),
+    ...(result.ok && result.sourceArchiveFailed === true ? { sourceArchiveFailed: true } : {}),
   };
 }
 

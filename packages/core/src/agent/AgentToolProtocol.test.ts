@@ -2,6 +2,7 @@ import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import {
   parseTextToolCalls,
   parseXMLToolCalls,
+  generateNativeToolsPrompt,
   generateXMLToolsPrompt,
   unwrapToolInputSchema,
   promptToolInput,
@@ -122,4 +123,21 @@ describe("parseTextToolCalls", () => {
     expect(parseXMLToolCalls(text)).toHaveLength(1);
     expect(parseTextToolCalls(text, isKnown)).toHaveLength(0);
   });
+});
+
+it("removes only the duplicate native tool list on an opted-in route", () => {
+  const tools = [
+    { name: "web_search", description: "search" },
+    { name: "read_file", description: "read" },
+  ];
+  const full = generateNativeToolsPrompt(tools);
+  expect(generateNativeToolsPrompt(tools, false)).toBe(full.split("\n").slice(0, -1).join("\n"));
+  expect(generateNativeToolsPrompt([], false)).toContain("Available tools: none");
+});
+
+it("only reminds editing tools to check project preferences", () => {
+  const prompt = (name: string) => generateNativeToolsPrompt([{ name, description: name }], false);
+  expect(prompt("write_file")).toContain("project preferences");
+  expect(prompt("edit_file")).toContain("project preferences");
+  expect(prompt("read_file")).not.toContain("project preferences");
 });

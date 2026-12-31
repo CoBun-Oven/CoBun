@@ -14,7 +14,7 @@
   --ui-h-sm: 28px;
   --ui-h-md: 30px;
   --ui-h-lg: 36px;
-  --ui-specular: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --ui-specular: inset 0 1px 0 light-dark(rgb(255 255 255 / 78%), rgb(255 248 238 / 10%));
   --ui-elev-popover: var(--shadow-md), var(--ui-specular);
   --ui-elev-modal: var(--shadow-lg), var(--ui-specular);
   --ui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
@@ -24,7 +24,7 @@
   --nav-light:
     radial-gradient(ellipse 145% 42% at 8% 100%, light-dark(rgb(238 182 91 / 14%), rgb(210 144 67 / 7%)), transparent 95%),
     linear-gradient(155deg, light-dark(rgb(255 255 255 / 60%), rgb(255 240 211 / 4%)), transparent 46%);
-  --nav-hover: light-dark(rgb(80 54 22 / 6%), rgb(255 247 225 / 7%));
+  --nav-hover: light-dark(rgb(28 25 23 / 3.2%), rgb(255 248 238 / 5%));
   --nav-selected: light-dark(rgb(255 255 255 / 76%), rgb(255 239 209 / 12%));
   --nav-relief: inset 0 0 0 .5px light-dark(rgb(0 0 0 / 7.5%), rgb(255 255 255 / 9%));
   --control-track: light-dark(rgb(102 73 35 / 7%), rgb(0 0 0 / 20%));
@@ -59,7 +59,17 @@
 :root[data-input-mode="pointer"] {
   --ui-focus-ring: none;
 }
-.app-shell { position: relative; padding: 0; gap: 0; background: var(--canvas-deep); }
+.app-shell {
+  position: relative;
+  isolation: isolate;
+  padding: 0;
+  gap: 0;
+  background: var(--canvas-deep);
+  transition:
+    grid-template-columns 220ms var(--ui-ease-spring),
+    gap 220ms var(--ui-ease-spring),
+    padding 220ms var(--ui-ease-spring);
+}
 .app-shell.is-sidebar-resizing,
 .app-shell.is-sidebar-resizing > *,
 .workspace-view.is-preview-resizing,
@@ -223,6 +233,7 @@
         position: absolute;
         grid-area: 1 / 1 / 2 / 2;
         inset: 0;
+        z-index: -1;
         pointer-events: none;
         background: var(--nav-light), var(--sidebar-warm-tint);
       }
@@ -290,9 +301,9 @@
 .brand-row :is(.new-task-button,.sidebar-collapse-button) {
   margin: 0;
   display: grid; place-items: center; color: var(--sidebar-muted);
-  border: 0; background: transparent; box-shadow: none; border-radius: 10px;
+  border: 0; background: transparent; box-shadow: none; border-radius: 999px;
 }
-.brand-row :is(.new-task-button,.sidebar-collapse-button):hover { color: var(--sidebar-ink); background: var(--sidebar-surface); }
+.brand-row :is(.new-task-button,.sidebar-collapse-button):hover { color: var(--ink); background: var(--nav-hover); }
 .topbar-start .mobile-menu .ui-icon, .brand-row :is(.new-task-button,.sidebar-collapse-button) .ui-icon { width: 18px; height: 18px; stroke-width: 1.65; }
 .brand-row .new-task-icon { display: grid; place-items: center; width: auto; height: auto; margin: 0; }
 .connection-state.is-connected, .app-shell:not(.is-connected) .runtime-status { display: none; }
@@ -531,16 +542,28 @@
 #runtimeSpecs { padding-top: 10px; border-top: 1px solid var(--border); }
 #runtimeSpecs strong { font-weight: 500; }
 .runtime-popover strong { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; color: var(--ink-strong); font-weight: 600; }
-.runtime-actions { display: flex; gap: 4px; border-top: 1px solid var(--border); padding: 5px; }
+.runtime-actions {
+  display: flex;
+  gap: 5px;
+  border-top: 1px solid light-dark(rgb(28 25 23 / 6.5%), rgb(255 248 238 / 8%));
+  padding: 6px;
+  background: light-dark(rgb(28 25 23 / 1.8%), rgb(255 248 238 / 2.4%));
+}
 .runtime-actions .text-button {
   flex: 1 1 0;
   min-height: 30px;
-  padding: 0 6px;
+  padding: 0 8px;
   color: var(--accent-strong);
-  font-weight: 550;
-  border-radius: var(--ui-radius-sm);
+  font-weight: 540;
+  border-radius: 9px;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--ui-ease-spring);
 }
-.runtime-actions .text-button:hover { background: var(--surface-hover); }
+.runtime-actions .text-button:hover {
+  background: light-dark(rgb(47 107 95 / 8%), rgb(122 179 167 / 13%));
+}
+.runtime-actions .text-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
 @media (max-width: 560px), (pointer: coarse) {
   .runtime-actions .text-button { min-height: 40px; }
 }
@@ -552,7 +575,7 @@
 .oven-meter i.lit.sage { background: var(--accent); }
 .oven-meter i.lit.crust { background: var(--brand-crust); }
 .oven-meter i.lit.hot { background: var(--danger); }
-.workspace-tools .workspace-tool { position: relative; width: 28px; padding: 0; justify-content: center; }
+.workspace-tools .workspace-tool { position: relative; width: 30px; height: 30px; min-height: 30px; padding: 0; justify-content: center; }
 .workspace-tool-badge {
   position: absolute;
   top: -3px;

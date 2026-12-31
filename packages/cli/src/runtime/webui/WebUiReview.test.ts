@@ -168,3 +168,26 @@ describe("workspace review snapshots", () => {
     expect(review.outputs.media.at(-1)?.id).toBe("file-0");
   });
 });
+
+it("links a saved edit only to the same original, excluding digests and unavailable paths", () => {
+  const image = (name: string, hash: string, parent?: string) => ({
+    ...saved(name, name),
+    outputJson: JSON.stringify({
+      ok: true,
+      data: { status: "saved", path: name },
+      metadata: {
+        imageSha256: hash.repeat(64),
+        sourceImage: parent ? { path: parent, digest: "a".repeat(64) } : undefined,
+      },
+    }),
+  });
+  const edit = image("new.png", "b", "old.png");
+  for (const [hash, expected] of [["a", "old.png"], ["c", null]] as const) {
+    const { media } = summarizeWebUiReview({ toolCalls: [image("old.png", hash), edit] }).outputs;
+    expect(media[0].sourceImage).toBe(expected);
+    expect(JSON.stringify(media)).not.toContain("a".repeat(64));
+  }
+  const orphan = summarizeWebUiReview({ toolCalls: [edit] }).outputs.media;
+  expect(orphan[0].sourceImage).toBe(null);
+  expect(JSON.stringify(orphan)).not.toContain("old.png");
+});

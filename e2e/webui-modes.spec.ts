@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { CoBunWebUiRuntime } from "../packages/cli/src/runtime/webui/WebUiRuntime.js";
 import { chatDirectory, defaultTaskDirectory } from "../packages/cli/src/runtime/ChatWorkspace.js";
 import {
@@ -89,7 +89,10 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
       await expect(page.locator("#tasksButton")).toBeHidden();
       await checkComposerFocus();
       if (viewport.width > 900)
-        await page.screenshot({ path: testInfo.outputPath("chat-light.png") });
+        await page.screenshot({
+          animations: "disabled",
+          path: testInfo.outputPath("chat-light.png"),
+        });
       await prompt.fill("Keep this chat draft");
 
       async function revealSidebar() {
@@ -148,7 +151,10 @@ for (const viewport of [{ width: 1120, height: 760 }, { width: 390, height: 690 
           "border-top-color",
           "rgba(255, 255, 255, 0.26)",
         );
-        await page.screenshot({ path: testInfo.outputPath("task-dark.png") });
+        await page.screenshot({
+          animations: "disabled",
+          path: testInfo.outputPath("task-dark.png"),
+        });
       }
 
       await page.locator("#taskWorkspaceTrigger").click();
@@ -339,17 +345,18 @@ test("keeps Chat settings and search free of task commands on desktop and mobile
       await expect(rail).toHaveText([
         "General",
         "Appearance",
-        "Models & Search",
+        "Models & Providers",
+        "Web Search",
         "Archived",
-        "Shortcuts & About",
+        "About & Updates",
       ]);
-      await page.locator("#settingsModelsTab").click();
+      await page.locator("#settingsSearchTab").click();
       await expect(page.locator("#searchEnabled")).toBeAttached();
       await expect(page.locator("#settingsAgentProfileSelectTrigger")).toBeHidden();
-      await page.locator("#settingsModelsTab").press("ArrowDown");
+      await page.locator("#settingsSearchTab").press("ArrowDown");
       await expect(page.locator("#settingsArchivedTab")).toBeFocused();
       await page.locator("#settingsAboutTab").click();
-      await expect(page.locator("#settingsAbout .settings-row:visible")).toHaveCount(4);
+      await expect(page.locator("#settingsAbout .settings-row:visible")).toHaveCount(5);
       expect(await page.locator("#settingsAbout").innerText()).not.toMatch(/Skills|workbench/i);
       await page.keyboard.press("Escape");
       await expect(page.locator("#prompt")).toHaveValue("/review");
@@ -610,10 +617,12 @@ test("applies the saved startup view and specimen motion preference", async ({ p
     await page.goto(handle.url);
     await expect(page.locator("#appShell")).toHaveClass(/is-connected/);
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsAppearanceTab").click();
     const motion = page.locator("#settingsSpecimenMotion");
     await expect(motion).toBeChecked();
     await page.locator("label:has(#settingsSpecimenMotion)").click();
     await expect(motion).not.toBeChecked();
+    await page.locator("#settingsGeneralTab").click();
     await page.locator('[data-startup-view="task"]').click();
     await page.reload();
     await expect(page.locator("#taskOvenScene")).toBeVisible();
@@ -622,7 +631,9 @@ test("applies the saved startup view and specimen motion preference", async ({ p
     await expect(page.locator("#taskWorkspaceTrigger")).toBeVisible();
 
     await page.keyboard.press("Control+,");
+    await page.locator("#settingsAppearanceTab").click();
     await expect(motion).not.toBeChecked();
+    await page.locator("#settingsGeneralTab").click();
     await page.locator('[data-startup-view="chat"]').click();
     await page.reload();
     await expect(page.locator("#chatMode")).toHaveAttribute("aria-pressed", "true");
@@ -702,10 +713,16 @@ test.describe("desktop task workbench layout", () => {
         expect(delta).toBeLessThanOrEqual(6);
       }
 
-      await page.screenshot({ path: testInfo.outputPath("desktop-task-light.png") });
+      await page.screenshot({
+        animations: "disabled",
+        path: testInfo.outputPath("desktop-task-light.png"),
+      });
       await page.emulateMedia({ colorScheme: "dark" });
       await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-      await page.screenshot({ path: testInfo.outputPath("desktop-task-dark.png") });
+      await page.screenshot({
+        animations: "disabled",
+        path: testInfo.outputPath("desktop-task-dark.png"),
+      });
     } finally {
       await stopCoBunWebUi();
     }
@@ -761,7 +778,7 @@ test.describe("desktop task workbench layout", () => {
       await expect(page.locator("#recentSessions")).toContainText("General chat");
       await expect(page.locator("#commandsButton")).toBeHidden();
       await page.locator("#inspectorButton").click();
-      await expect(page.locator(".settings-index button:visible")).toHaveCount(5);
+      await expect(page.locator(".settings-index button:visible")).toHaveCount(6);
       const clippedSections = () =>
         page.locator(".settings-index button:visible").evaluateAll(
           buttons =>
@@ -770,8 +787,8 @@ test.describe("desktop task workbench layout", () => {
         );
       await page.locator("#settingsAboutTab").click();
       expect(await clippedSections()).toEqual([]);
-      await page.locator("#settingsModelsTab").click();
-      await expect(page.locator("#settingsTitle")).toHaveText("Models & Search");
+      await page.locator("#settingsSearchTab").click();
+      await expect(page.locator("#settingsTitle")).toHaveText("Web Search");
       await expect(page.locator("#settingsAgentProfileSelectTrigger")).toBeHidden();
       await page.keyboard.press("Escape");
 
@@ -780,13 +797,13 @@ test.describe("desktop task workbench layout", () => {
       await expect(page.locator("body")).not.toHaveClass(/task-no-project/);
       await expect(page.locator("#runPanel")).toBeVisible();
       await page.locator("#browserPreviewHide").click();
-      await expect(page.locator("#workspacePath")).toContainText("CoBun");
+      await expect(page.locator("#workspacePath")).toHaveText(basename(process.cwd()));
       await expect(page.locator("#contextPickerButton")).toBeVisible();
       await expect(page.locator("#permissionSelectTrigger")).toBeVisible();
       await expect(page.locator("#commandsButton")).toBeVisible();
       await page.locator("#inspectorButton").click();
-      await expect(page.locator(".settings-index button:visible")).toHaveCount(7);
-      await expect(page.locator("#settingsTitle")).toHaveText("Models & Reasoning");
+      await expect(page.locator(".settings-index button:visible")).toHaveCount(8);
+      await expect(page.locator("#settingsTitle")).toHaveText("Search & Agent");
       await expect(page.locator("#settingsAgentProfileSelectTrigger")).toBeVisible();
       const normalSize = page.viewportSize()!;
       await page.setViewportSize({ width: 561, height: 680 });
@@ -809,6 +826,81 @@ test.describe("desktop task workbench layout", () => {
       await stopCoBunWebUi();
     }
   });
+});
+
+test("a failed inspection leaves a Task in place and a retry copies only the reviewed list", async ({ page }) => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cobun-move-browser-")));
+  const store = new SessionStore(cwd, DEFAULT_CONFIG.session.path);
+  const session = store.createSession("test", "test");
+  for (let i = 0; i < 7; i++) {
+    const path = "model-" + i + ".html";
+    writeFileSync(join(cwd, path), "demo");
+    store.recordFileChange({ sessionId: session.id, path, diff: "+demo" });
+  }
+  const other = join(cwd, "Studio");
+  const actions: unknown[] = [];
+  try {
+    const handle = await startCoBunWebUi({
+      cwd,
+      workspaceMode: "task",
+      config: DEFAULT_CONFIG,
+      port: 0,
+      open: false,
+      loop: {
+        getHistory: () => [],
+        getSessionId: () => session.id,
+        getSessions: () => [{ ...session, title: "Source" }],
+      },
+      getProjects: () => [{
+        id: "destination",
+        path: other,
+        name: "Studio",
+        available: true,
+        lastOpenedAt: new Date().toISOString(),
+      }],
+      openProject: async action => {
+        actions.push(action);
+        return { ok: false, message: "Keep this page open" };
+      },
+    });
+    await page.goto(handle.url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+    const source = page.locator("#recentSessions .recent-session").first();
+    const dest = page.locator("#projectList .registered-project-open").first();
+    const prompt = page.locator("#prompt");
+    await prompt.fill("Keep my draft");
+    await page.route("**/api/project", async route => {
+      if (route.request().postDataJSON().action !== "inspect-move") return route.continue();
+      await route.fulfill({ status: 503, json: { ok: false } });
+    });
+    await source.dragTo(dest);
+    await expect(page.getByText("Could not check files. Chat was not moved.")).toBeVisible();
+    await expect(prompt).toHaveValue("Keep my draft");
+    expect(actions).toHaveLength(0);
+    await page.unroute("**/api/project");
+    await source.dragTo(dest);
+    const dialog = page.getByRole("dialog", { name: /Move chat/ });
+    await expect(dialog.locator("li")).toHaveCount(7);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(actions).toHaveLength(0);
+    await source.dragTo(dest);
+    await dialog.locator(".move-chat-copy").click();
+    await expect.poll(() => actions.length).toBe(1);
+    expect(actions[0]).toMatchObject({
+      action: "open",
+      path: other,
+      move: {
+        sessionId: session.id,
+        draft: "Keep my draft",
+        copyArtifacts: true,
+        artifactRevision: expect.stringMatching(/^[0-9a-f]{64}$/),
+      },
+    });
+  } finally {
+    await stopCoBunWebUi();
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("Task destination picker defers creation and project drag preserves the active draft", async ({ page }) => {

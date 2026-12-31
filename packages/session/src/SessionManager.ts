@@ -1,4 +1,8 @@
-import type { QueueRequest } from "./runs/SessionInputQueue.js";
+import {
+  queueTextRevision,
+  type QueueRequest,
+  type QueueUpdate,
+} from "./runs/SessionInputQueue.js";
 import { SessionLifecycle } from "./SessionLifecycle.js";
 import type { SessionStore, SessionMetadataPatch } from "./SessionStore.js";
 import type { RunStateOptions } from "./runs/SessionRunState.js";
@@ -215,9 +219,22 @@ export class SessionManager extends SessionLifecycle {
   }
 
   /** Record the committed batch before publishing individual queue events. */
-  public acknowledgeAgentInputs(inputs: readonly QueuedAgentInput[]) {
+  public acknowledgeAgentInputs(
+    inputs: readonly QueuedAgentInput[],
+    mode: "strict" | "historyCommitted" = "strict",
+  ) {
     return this.writeWithAudit((sessionId, log) => {
-      const consumed = this.store.inputQueue(sessionId).acknowledge(inputs);
+      const queue = this.store.inputQueue(sessionId);
+      if (inputs.some(input => input.sessionId !== sessionId))
+        throw Error("Queued input belongs to another session.");
+      const retired = mode === "historyCommitted"
+        ? queue.reconcileCommitted(
+          new Map(inputs.map(input => [input.id, queueTextRevision(input.text)])),
+        )
+        : undefined;
+      const consumed = retired
+        ? inputs.filter(item => retired.delete(item.id))
+        : queue.acknowledge(inputs);
       for (const { id, mode, source } of consumed)
         log("agent_input_consumed", { id, mode, source });
       return consumed;
@@ -229,10 +246,13 @@ export class SessionManager extends SessionLifecycle {
   }
 
   /** Return the exact item removed by this operation for queue event consumers. */
-  public removeAgentInputById(id: string): QueuedAgentInput | undefined {
+  public removeAgentInputById(
+    id: string,
+    expectedQueueRevision?: string,
+  ): QueuedAgentInput | undefined {
     if (!this.currentSession) return undefined;
     return this.writeWithAudit((sessionId, log) => {
-      const removed = this.store.inputQueue(sessionId).take(undefined, id);
+      const removed = this.store.inputQueue(sessionId).take(undefined, id, expectedQueueRevision);
       if (removed) log("agent_input_removed", { id });
       return removed;
     });
@@ -241,7 +261,7 @@ export class SessionManager extends SessionLifecycle {
   /** Update user-editable queue fields while retaining ownership and provenance. */
   public updateAgentInput(
     id: string,
-    patch: { text?: string; mode?: QueuedAgentInput["mode"]; expectedTextRevision?: string },
+    patch: QueueUpdate,
   ): QueuedAgentInput | undefined {
     if (!this.currentSession) return undefined;
     return this.writeWithAudit((sessionId, log) => {
@@ -261,13 +281,14 @@ export class SessionManager extends SessionLifecycle {
   public moveAgentInput(
     id: string,
     direction: "up" | "down",
+    expectedQueueRevision?: string,
   ):
     | { input: QueuedAgentInput; fromIndex: number; toIndex: number }
     | undefined
   {
     if (!this.currentSession) return undefined;
     return this.writeWithAudit((sessionId, log) => {
-      const moved = this.store.inputQueue(sessionId).move(id, direction);
+      const moved = this.store.inputQueue(sessionId).move(id, direction, expectedQueueRevision);
       if (!moved) return undefined;
       const { input, fromIndex, toIndex } = moved;
       log("agent_input_moved", {
@@ -281,10 +302,10 @@ export class SessionManager extends SessionLifecycle {
     });
   }
 
-  public clearAgentInputQueue(): number {
+  public clearAgentInputQueue(expectedQueueRevision?: string): number {
     if (!this.currentSession) return 0;
     return this.writeWithAudit((sessionId, log) => {
-      const count = this.store.inputQueue(sessionId).remove();
+      const count = this.store.inputQueue(sessionId).remove(undefined, expectedQueueRevision);
       if (!count) return 0;
       log("agent_input_queue_cleared", { count });
       return count;

@@ -238,6 +238,7 @@ describe("Shared media flow", () => {
   it("resumes a Grok video by GET without forwarding bearer authorization to storage", async () => {
     const { ctx, send, requests } = setup(
       Response.json({ request_id: "grok-1" }),
+      new MediaHttpError(402),
       new MediaHttpError(503),
       Response.json({ status: "done", video: { url: source, respect_moderation: true } }),
       new Response(video),
@@ -247,6 +248,9 @@ describe("Shared media flow", () => {
     expect((await tool.execute({ path: "elsewhere.mp4", job }, ctx)).ok).toBe(false);
     const changed = new VideoGenerationTool(base, key, send, "xai", "different");
     expect((await changed.execute({ path, job }, ctx)).ok).toBe(false);
+    const billing = await tool.execute({ path, job }, ctx);
+    expect(billing.error).toContain("402");
+    expect(billing.metadata?.resume).toBe(true);
     const interrupted = await tool.execute({ path, job }, ctx);
     expect(interrupted.error).toContain("503");
     expect(interrupted.metadata?.resume).toBe(true);
@@ -256,9 +260,10 @@ describe("Shared media flow", () => {
       base + "/videos/generations",
       base + "/videos/grok-1",
       base + "/videos/grok-1",
+      base + "/videos/grok-1",
       source,
     ]);
-    expect(requests[3].init.headers).toBeUndefined();
+    expect(requests[4].init.headers).toBeUndefined();
     expect(JSON.stringify(saved)).not.toContain("signed");
   });
 
@@ -339,6 +344,56 @@ describe("Shared media flow", () => {
     expect(requests.map(r => r.url)).toEqual([base + "/text_to_image", base + "/tasks/i1", source]);
     expect(requests[2].init.headers).toBeUndefined();
   });
+  it("reports a published artifact even when clearing its reservation fails", async () => {
+    const { ctx, send, requests } = setup(
+      Response.json({ output: { choices: [{ message: { content: [{ image: source }] } }] } }),
+      new Response(Buffer.from(png, "base64")),
+    );
+    const tool = new ImageGenerationTool({ base, provider: "wan" }, key, send);
+    const result = await tool.execute(
+      { path: "image.png", prompt },
+      {
+        ...ctx,
+        mediaJobs: {
+          reserve: () => "request",
+          settle: () => {
+            throw new Error("private database path");
+          },
+        },
+      },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      data: { status: "saved", path: "image.png" },
+      metadata: { reservationCleanupFailed: true },
+    });
+    expect(JSON.stringify(result)).not.toContain("private database");
+    expect(readFileSync(join(ctx.cwd, "image.png")).toString("base64")).toBe(png);
+    expect(requests.length).toBe(2);
+  });
+
+  it("releases a rejected submission but keeps the reservation after a download 402", async () => {
+    for (const accepted of [true, false]) {
+      const { ctx, send } = setup(
+        ...(accepted
+          ? [
+            Response.json({ output: { choices: [{ message: { content: [{ image: source }] } }] } }),
+          ]
+          : []),
+        new MediaHttpError(402),
+      );
+      const settle = vi.fn();
+      const tool = new ImageGenerationTool({ base, provider: "wan" }, key, send);
+      const result = await tool.execute(
+        { path: "image.png", prompt },
+        { ...ctx, mediaJobs: { reserve: () => "request", settle } },
+      );
+      expect(result.ok).toBe(false);
+      expect(settle).toHaveBeenCalledTimes(accepted ? 0 : 1);
+      expect(result.error).toContain(accepted ? "unconfirmed" : "Insufficient");
+    }
+  });
+
   it("recognizes Wan image output and Grok base64 without sending a second prompt", async () => {
     const jpeg = Buffer.from("ffd8ff" + "ab".repeat(20) + "ffd9", "hex");
     const { ctx, send, requests } = setup(
@@ -355,4 +410,41 @@ describe("Shared media flow", () => {
     expect(JSON.parse(String(requests[2].init.body)).response_format).toBe("b64_json");
     expect(requests.length).toBe(3);
   });
+});
+
+it("records an accepted video even when cancellation races the provider reply", async () => {
+  const { ctx, requests, send } = setup(Response.json({ request_id: "video-1" }));
+  const abort = new AbortController();
+  const transport: Transport = async (url, init, consume) => {
+    const result = await send(url, init, consume);
+    abort.abort();
+    return result;
+  };
+  const events: string[] = [];
+  const mediaJobs = {
+    reserve: () => {
+      events.push("reserved");
+      return "request";
+    },
+    settle: (file: string, id: string, job?: string) => {
+      events.push([file, id, job?.split(".")[0]].join(" "));
+    },
+  };
+  const tool = new VideoGenerationTool(base, key, transport, "xai");
+  await tool.execute({ path, prompt }, { ...ctx, abortSignal: abort.signal, mediaJobs });
+  expect(events).toEqual(["reserved", path + " request video-1"]);
+  const denied = await tool.execute(
+    { path, prompt },
+    {
+      ...ctx,
+      mediaJobs: {
+        ...mediaJobs,
+        reserve() {
+          throw Error("duplicate");
+        },
+      },
+    },
+  );
+  expect(denied.ok).toBe(false);
+  expect(requests.length).toBe(1);
 });

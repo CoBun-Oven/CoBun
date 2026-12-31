@@ -22,6 +22,7 @@ type WebMessageBlock =
     detail?: string;
     summary?: string;
     isError?: boolean;
+    recovery?: "not_started" | "execution_unknown" | "returned_success" | "returned_error";
   };
 
 function failureDetails(metadata: Record<string, unknown>, language?: CoBunLanguage): {
@@ -127,7 +128,9 @@ function normalizeBlock(candidate: unknown): WebMessageBlock | undefined {
     };
   }
   if (candidate.type === "tool_result" && isRecord(candidate.toolResult)) {
-    const isError = candidate.toolResult.isError === true;
+    const recovery = candidate.toolResult.recovery;
+    const isError = recovery === "not_started" || recovery === "execution_unknown"
+      || recovery === "returned_error" || candidate.toolResult.isError === true;
     return {
       type: "tool",
       id: typeof candidate.toolResult.toolCallId === "string"
@@ -137,6 +140,10 @@ function normalizeBlock(candidate: unknown): WebMessageBlock | undefined {
         ? candidate.toolResult.name
         : "tool",
       status: isError ? "error" : "success",
+      ...(recovery === "not_started" || recovery === "execution_unknown"
+          || recovery === "returned_error" || recovery === "returned_success"
+        ? { recovery }
+        : {}),
       ...(isError
         ? toolDetail(candidate.toolResult.content, { allowPlainText: true })
         : {}),
@@ -204,7 +211,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 interface SourcePart {
   index: number;
-  // Only matched tool results need bookkeeping. Plain text rows retain positions alone.
+  // Only store identifiers for locating earlier replies, never their payloads.
+  replyId?: string;
+  tools?: string[];
   omit?: Set<number>;
   results?: Map<number, { index: number; block: number }>;
 }
@@ -227,7 +236,10 @@ function indexHistory(history: readonly unknown[]): Row[] {
         if (!isRecord(value)) continue;
         if (value.type === "tool_call" && isRecord(value.toolCall)) {
           const id = value.toolCall.id;
-          if (typeof id === "string" && id) pending.set(id, { part, block });
+          if (typeof id === "string" && id) {
+            pending.set(id, { part, block });
+            if (raw.role === "assistant" && id.length <= 256) (part.tools ??= []).push(id);
+          }
           visible = true;
         } else if (value.type === "tool_result" && isRecord(value.toolResult)) {
           const id = value.toolResult.toolCallId;
@@ -246,6 +258,10 @@ function indexHistory(history: readonly unknown[]): Row[] {
     }
     if (!visible) continue;
     if (user || lastWasUser) rows.push([]);
+    if (raw.role === "assistant" && !rows[rows.length - 1].length) {
+      const id = typeof raw.id === "string" ? raw.id : "message-" + index;
+      if (id.length <= 256) part.replyId = id;
+    }
     rows[rows.length - 1].push(part);
     lastWasUser = user;
   }
@@ -273,6 +289,7 @@ function renderRow(row: Row, read: (index: number) => unknown, language?: CoBunL
             : undefined;
           if (outcome?.type === "tool") {
             block.status = outcome.status;
+            if (outcome.recovery) block.recovery = outcome.recovery;
             if (outcome.isError) block.isError = true;
             if (outcome.detail) block.detail = outcome.detail;
             if (outcome.summary) block.summary = outcome.summary;
@@ -347,6 +364,28 @@ function viewFor(loop?: WebUiLoopSnapshot, force = false): { view: IndexedView; 
     activeViews.set(loop, view);
   }
   return { view, raw };
+}
+
+/** Resolve an exact receipt within the active conversation without rendering its transcript. */
+export function locateOutputReply(
+  loop: WebUiLoopSnapshot | undefined,
+  origin: "message" | "tool",
+  id: string,
+) {
+  const { view } = viewFor(loop);
+  let found:
+    | { sessionId: string; messageId: string; position: number; revision?: string }
+    | undefined;
+  for (const [position, row] of view.rows.entries()) {
+    const messageId = row[0]?.replyId;
+    if (
+      !messageId
+      || (origin === "message" ? messageId !== id : !row.some(part => part.tools?.includes(id)))
+    ) continue;
+    if (found) return null;
+    found = { sessionId: view.sessionId, messageId, position, revision: view.pageRevision };
+  }
+  return found ?? null;
 }
 
 /** Count merged browser rows without rendering tool results or loading unchanged history. */
@@ -436,4 +475,32 @@ export function collectWebUiMessages(loop?: WebUiLoopSnapshot): Message[] {
   return materialize(loop, { limit: Infinity }).messages.map((
     { position: _position, ...message },
   ) => message);
+}
+
+/** Search in display order, newest first. Exclude tool payloads, reasoning and host-only rows. */
+export function* searchableRows(history: readonly unknown[]) {
+  const rows = indexHistory(history);
+  for (let position = rows.length - 1; position >= 0; position--) {
+    const row = rows[position];
+    const first = history[row[0].index];
+    if (!isRecord(first)) continue;
+    const text: string[] = [];
+    for (const { index } of row) {
+      const item = history[index];
+      if (!isRecord(item) || (item.role !== "user" && item.role !== "assistant")) continue;
+      if (typeof item.content === "string") text.push(item.content);
+      else if (Array.isArray(item.content)) {
+        for (const block of item.content) {
+          if (isRecord(block) && block.type === "text" && typeof block.text === "string")
+            text.push(block.text);
+        }
+      }
+    }
+    if (text.length)
+      yield {
+        position,
+        messageId: typeof first.id === "string" ? first.id : "message-" + row[0].index,
+        text: text.join(" "),
+      };
+  }
 }

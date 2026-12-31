@@ -349,6 +349,7 @@ export const WEB_UI_CLIENT_FOUNDATION_SCRIPT = String
   }
 
   function setConnection(kind, label) {
+    if (kind === 'connected') window.dispatchEvent(new Event('cobun:history-ready'));
     if (state.connectionNoticeTimer) {
       window.clearTimeout(state.connectionNoticeTimer);
       state.connectionNoticeTimer = 0;
@@ -567,7 +568,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
 
   function nearBottom() {
     const distance = elements.messageScroll.scrollHeight - elements.messageScroll.scrollTop - elements.messageScroll.clientHeight;
-    return distance < 110;
+    return distance < 160;
   }
 
   function syncScrollAffordance(element) {
@@ -643,7 +644,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.contextFileList.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
     if (busy) {closeContextPicker({ skipRestore: true });modelPicker.dismiss();}
     document.querySelectorAll(
-      '#modelSelectTrigger, #effortSelect, #providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input:not(#settingsSpecimenMotion), #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-startup-view]):not([data-settings-target]):not(#inspectorClose):not(#desktopUpdateAction)',
+      '#modelSelectTrigger, #effortSelect, #providerSelect, #modelSelect, #permissionSelect, #searchToggle, #settingsPanel input:not(#settingsSpecimenMotion), #settingsPanel select, #settingsPanel button:not([data-theme-value]):not([data-html-preview]):not([data-output-swipe]):not([data-startup-view]):not([data-settings-target]):not(#inspectorClose):not(#desktopUpdateAction)',
     ).forEach((control) => { control.disabled = busy; });
     [elements.providerSelect, elements.modelSelect, elements.permissionSelect, byId('effortSelect')].forEach(syncSelectControl);
     for(const key of ['imageModel','videoModel']) {
@@ -679,7 +680,7 @@ ${WEB_UI_CLIENT_TRANSPORT_SCRIPT}
     elements.buildPlanButton.disabled = state.busy || !ready;
     elements.parallelImproveButton.disabled = state.busy || !ready;
     elements.queueButton.hidden = !state.busy || document.body.dataset.mode === 'chat';
-    elements.queueButton.disabled = !ready || !hasPrompt || state.stopping || state.queueSubmitting || state.promptQueue.length >= 12;
+    elements.queueButton.disabled = !ready || !hasPrompt || uploadingImages() || state.stopping || state.queueSubmitting || state.promptQueue.length >= 12;
     elements.steerButton.hidden = elements.queueButton.hidden || !hasPrompt;
     elements.steerButton.disabled = elements.queueButton.disabled;
     elements.denyApprovalButton.disabled = elements.approveApprovalButton.disabled = !ready || Boolean(state.approvalSubmitting);

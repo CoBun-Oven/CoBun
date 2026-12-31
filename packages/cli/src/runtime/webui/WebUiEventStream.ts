@@ -24,6 +24,12 @@ type WebUiTurnContext = Pick<ActiveWebTurn, "id" | "sessionId">;
  * runtime can never publish into a replacement runtime.
  */
 export class WebUiEventStream {
+  private timing?: { id: string; started: number; latency?: number };
+  /** Time to the first visible text, including tools and reasoning, for the current web turn. */
+  get firstTextMs() {
+    this.refreshScope();
+    return this.timing?.latency;
+  }
   private readonly clients = new Map<ServerResponse, Connection>();
   private readonly desktopClients = new Set<ServerResponse>();
   private readonly getActiveTurn: () => WebUiTurnContext | undefined;
@@ -113,6 +119,11 @@ export class WebUiEventStream {
         (event.type === "model_delta" || event.type === "thinking_delta")
         && typeof payload.text === "string"
       ) {
+        if (
+          event.type === "model_delta" && payload.text && this.timing?.id === turn.id
+          && this.timing.latency === undefined
+        )
+          this.timing.latency = Math.round(performance.now() - this.timing.started);
         const key = event.type === "model_delta" ? "text" : "thinking";
         const next = (key === "text" && payload.reset === true ? "" : this.liveReply[key])
           + payload.text;
@@ -136,6 +147,12 @@ export class WebUiEventStream {
       type: event.type,
       payload,
     });
+    if (
+      event.type === "web_approval_requested"
+      || event.type === "web_approval_resolved"
+    ) {
+      this.onActivityChange?.();
+    }
   };
 
   public constructor(
@@ -143,6 +160,7 @@ export class WebUiEventStream {
     private readonly getSessionId?: () => string | undefined,
     private readonly getWorkspace?: () => string | undefined,
     private readonly isolatedChat = false,
+    private readonly onActivityChange?: () => void,
   ) {
     this.getActiveTurn = getActiveTurn;
   }
@@ -158,6 +176,7 @@ export class WebUiEventStream {
     const workspace = this.getWorkspace?.();
     const sessionId = this.getSessionId?.();
     if (!force && this.workspace === workspace && this.sessionId === sessionId) return;
+    this.timing = undefined;
     this.workspace = workspace;
     this.sessionId = sessionId;
     this.replay = new WebUiEventReplay();
@@ -304,6 +323,8 @@ export class WebUiEventStream {
     if (workspace !== undefined && this.getWorkspace && workspace !== this.workspace) return;
     if (this.sessionId && event.sessionId && event.sessionId !== this.sessionId) return;
     if (!this.getActiveTurn() && !this.terminalTurn) this.liveReply = undefined;
+    if (event.kind === "turn_started" && typeof event.turnId === "string")
+      this.timing = { id: event.turnId, started: performance.now() };
     const wire = this.replay.append(event);
     for (const [client, connection] of this.clients) {
       if (client.destroyed) this.removeClient(client, false);

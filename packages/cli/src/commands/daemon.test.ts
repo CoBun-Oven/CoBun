@@ -30,7 +30,6 @@ await mockModule(import.meta.resolve("@cobun-oven/daemon"), async (loadOriginal)
   DaemonServer: vi.fn(),
   DaemonStore: vi.fn(),
   DaemonTokenStore: vi.fn(),
-  DaemonTaskIdSchema: { parse: (value: string) => value },
 }));
 
 const { runDaemonCommand } = await import("./daemon.js");

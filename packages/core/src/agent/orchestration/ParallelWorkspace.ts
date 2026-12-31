@@ -33,7 +33,9 @@ export async function prepareParallelWorkspace(
     for (const [index, stage] of stages.entries()) {
       if (index < (continuation?.completed ?? 0)) continue;
       if (!baseCommit) throw Error("No pinned baseline for writer handoff.");
+      const saved = index === continuation?.completed ? continuation.partial : [];
       for (const task of stage) {
+        if (saved.includes(task.id)) continue;
         writers.push({
           task,
           session: worktrees.createWorktree(
@@ -48,8 +50,40 @@ export async function prepareParallelWorkspace(
       );
       continuation?.consume();
       dispatched = true;
-      const failure = await runStage(options, worktrees, plan, writers);
-      if (failure) return { success: false, preserved: false, outcome: failure };
+      const reusable: Writer[] = [];
+      const failure = await runStage(options, worktrees, plan, writers, reusable);
+      if (failure) {
+        // A partial stage is isolated until the remaining writers and final review succeed.
+        if (
+          continuation && failure.status === "failed" && (reusable.length || saved.length)
+          && options.batches.readyForHandoff && !options.signal?.aborted
+        ) {
+          await continuation.assertDestinationUnchanged();
+          if (reusable.length) {
+            const result = worktrees.integrateWorktrees(
+              reusable.map(item => item.session),
+              integration,
+            );
+            if (!result.success) {
+              cleanup = false;
+              options.report(
+                "  ⚠ Could not archive verified work. Isolated copies retained for inspection.",
+              );
+              return { success: false, preserved: true, outcome: failure };
+            }
+            for (const writer of reusable) writers.splice(writers.indexOf(writer), 1);
+            worktrees.checkpointIntegration(integration);
+          }
+          const ids = [...saved, ...reusable.map(item => item.task.id)];
+          const id = continuation.seal(integration, plan, index, ids);
+          if (id)
+            options.report(
+              "  ✔ Saved verified work (" + ids.join(", ") + "). Resume with --multi --resume-run "
+                + id,
+            );
+        }
+        return { success: false, preserved: Boolean(continuation?.preserved), outcome: failure };
+      }
       const integrated = worktrees.integrateWorktrees(
         writers.map(({ session }) => session),
         integration,

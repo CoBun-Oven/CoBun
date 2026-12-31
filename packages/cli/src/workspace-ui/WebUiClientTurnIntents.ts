@@ -86,7 +86,19 @@ export function createTurnSender(
     });
   }
 
-  async function send(intent: TurnIntent, payload: TurnPayload) {
+  // A reconnect and a second click can race before either receipt arrives.
+  const inflight = new Map<string, { key: string; result: Promise<Receipt> }>();
+  function send(intent: TurnIntent, payload: TurnPayload) {
+    const key = JSON.stringify(payload);
+    const active = inflight.get(intent.id);
+    if (active)
+      return active.key === key ? active.result : Promise.reject(Error("Submission changed."));
+    const result = dispatch(intent, payload).finally(() => inflight.delete(intent.id));
+    inflight.set(intent.id, { key, result });
+    return result;
+  }
+
+  async function dispatch(intent: TurnIntent, payload: TurnPayload) {
     const transport = new AbortController();
     const fromStream = new Promise<Receipt>(resolve => {
       pending.set(intent.id, {

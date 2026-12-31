@@ -1,4 +1,7 @@
+import { locateOutputReply } from "./WebUiHistory.js";
+import { searchConversations, SearchQuery } from "./WebUiConversationSearch.js";
 import { WorkbenchStreams } from "./WorkbenchStreams.js";
+import { WorkbenchPreviewServer } from "./WorkbenchPreviewServer.js";
 import { WorkbenchRequest, workbenchRequest } from "./WorkbenchFiles.js";
 import { retryLocalStateWrite } from "@cobun-oven/shared";
 import { currentWindowsInstallation } from "../WindowsInstallation.js";
@@ -48,6 +51,7 @@ import {
   collectWebUiSkills,
   collectWebUiStatus,
   filterWebUiCompletionFiles,
+  safeCall,
 } from "./WebUiData.js";
 import { collectBrowserPorts } from "./WebUiBrowserPorts.js";
 import { WebUiEventStream } from "./WebUiEventStream.js";
@@ -90,6 +94,7 @@ type RuntimeState = "idle" | "starting" | "running" | "stopping" | "stopped";
  */
 export class CoBunWebUiRuntime {
   private readonly streams = new WorkbenchStreams();
+  private readonly previewServer = new WorkbenchPreviewServer();
   private options: WebUiOptions;
   private readonly events: WebUiEventStream;
   private windowsUpdate?: WindowsUpdate;
@@ -131,6 +136,7 @@ export class CoBunWebUiRuntime {
       () => this.options.loop?.getSessionId?.(),
       () => this.options.cwd,
       !!options.channel && options.workspaceMode === "chat",
+      () => this.reportActivity(),
     );
     this.actions = new WebUiWorkspaceActions({
       events: this.events,
@@ -154,7 +160,7 @@ export class CoBunWebUiRuntime {
         if (this.state !== "running" || this.options !== options) return "The workspace changed.";
         return undefined;
       },
-      () => this.reportActivity(),
+      result => this.reportActivity(result),
       () => {
         const composer = this.composer;
         this.composer = undefined;
@@ -199,6 +205,7 @@ export class CoBunWebUiRuntime {
     if (modeChanged || this.options.cwd !== options.cwd) {
       this.composer = undefined;
       this.attachments.clear();
+      this.previewServer.revokeAll();
     }
     this.options = options;
     this.events.refreshScope(modeChanged);
@@ -334,6 +341,8 @@ export class CoBunWebUiRuntime {
     if (this.state === "stopped") return;
     this.state = "stopping";
     this.windowsUpdate?.stop();
+    await this.actions.comparison.stop();
+    await this.previewServer.stop();
     if (this.options.channel && this.turns.active) {
       let timer: NodeJS.Timeout | undefined;
       try {
@@ -417,15 +426,24 @@ export class CoBunWebUiRuntime {
   private activityPoll?: NodeJS.Timeout;
   public get activity() {
     const loop = this.options.loop;
+    const running = this.hasActiveTurn
+      || !!loop?.getBackgroundTasks?.().some(task => task.status === "running");
+    const approval = Boolean(running && safeCall(() => this.options.getPendingApproval?.())?.id);
     return {
       sessionId: loop?.getSessionId?.() ?? "",
-      running: this.hasActiveTurn
-        || !!loop?.getBackgroundTasks?.().some(task => task.status === "running"),
+      running,
+      turnId: this.turns.activeFor(this.options)?.id,
       busy: !!(this.pendingAttachmentUploads || loop?.getQueuedInputHeaders?.().length
         || loop?.getQueuedInputs?.().length),
+      ...(approval ? { approval: true } : {}),
     };
   }
-  private reportActivity() {
+  private reportActivity(
+    result?: Pick<
+      import("../desktop/WorkspaceChannel.js").Activity,
+      "sessionId" | "turnId" | "outcome"
+    >,
+  ) {
     if (!this.isRunning || !this.options.channel) return;
     const activity = this.activity;
     clearTimeout(this.activityPoll);
@@ -433,7 +451,10 @@ export class CoBunWebUiRuntime {
       this.activityPoll = setTimeout(() => this.reportActivity(), 1000);
       this.activityPoll.unref();
     }
-    if (activity.sessionId) this.options.channel.report(activity);
+    if (activity.sessionId)
+      this.options.channel.report(
+        result?.sessionId === activity.sessionId ? { ...activity, ...result } : activity,
+      );
   }
 
   /** A hosted conversation uses the desktop listener or a private worker pipe. */
@@ -524,6 +545,7 @@ export class CoBunWebUiRuntime {
           current,
           undefined,
           this.streams,
+          this.previewServer,
         );
         if (!current()) return sendJson(res, 409, { error: "Workspace changed." });
         return sendJson(res, 200, result);
@@ -577,10 +599,13 @@ export class CoBunWebUiRuntime {
       return handleBrowserBridgeReply(req, res, this.getHandle().url);
     if (route === "browserPorts") {
       const ownPort = Number(new URL(this.getHandle().url).port) || 0;
+      const excludePorts = [ownPort, this.previewServer.port].filter(
+        (p): p is number => typeof p === "number" && p > 0,
+      );
       const ports = await collectBrowserPorts({
         cwd: options.cwd,
         workspaceMode: options.workspaceMode,
-        excludePorts: ownPort ? [ownPort] : [],
+        excludePorts,
       });
       sendJson(res, 200, { ports });
       return;
@@ -602,6 +627,9 @@ export class CoBunWebUiRuntime {
           backgroundTaskPath: options.channel?.latestTask(tasks)
             ?? tasks.find(path => path === options.returnTaskPath),
           backgroundSessions: options.channel?.sessions ?? [],
+          firstTextMs: this.events.firstTextMs,
+          backgroundRuns: options.channel?.entries ?? [],
+          backgroundOutcomes: options.channel?.finished ?? [],
           canBackground: Boolean(
             options.openProject && options.channel && !this.events.terminalTurn,
           ),
@@ -614,12 +642,34 @@ export class CoBunWebUiRuntime {
       return;
     }
     if (route === "turn") return this.turns.lookup(url, res, options);
+    if (route === "searchConversations") {
+      const scope = this.events.scopeId;
+      const query = SearchQuery.safeParse(await readJsonBody(req, 2048));
+      if (!query.success) return sendJson(res, 400, { error: "Invalid search query." });
+      const current = () =>
+        this.isRunning && !res.destroyed && this.options === options
+        && this.events.scopeId === scope && !options.channel?.detached;
+      const matches = await searchConversations(
+        options.loop,
+        query.data.query,
+        current,
+        query.data.after,
+      );
+      if (!current()) return sendJson(res, 409, { error: "Workspace changed." });
+      return sendJson(res, 200, { matches: matches.slice(0, 30), more: matches.length > 30 });
+    }
     if (route === "messages") {
       const query = MessagePageQuerySchema.safeParse(
         Object.fromEntries(url.searchParams),
       );
       if (!query.success) {
         sendJson(res, 400, { error: "Invalid message page query." });
+        return;
+      }
+      if ("origin" in query.data) {
+        sendJson(res, 200, {
+          reply: locateOutputReply(options.loop, query.data.origin, query.data.id),
+        });
         return;
       }
       sendJson(
@@ -715,7 +765,15 @@ export class CoBunWebUiRuntime {
       return;
     }
     if (route === "sendChat") return this.turns.handleChat(req, res, options);
-    if (route === "inputQueue") return handleWebUiInputQueue(req, res, options, this.attachments);
+    if (route === "inputQueue") {
+      return handleWebUiInputQueue(
+        req,
+        res,
+        options,
+        this.attachments,
+        () => this.turns.steeringTarget(options),
+      );
+    }
     if (route === "startTask") return this.turns.handleTask(req, res, options);
     if (isWorkspaceActionRoute(route)) return this.actions.handle(route, req, res, options);
     if (route === "backgroundTask") {

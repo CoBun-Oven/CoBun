@@ -86,19 +86,22 @@ export function generateXMLToolsPrompt(tools: ToolPromptDefinition[]): string {
 
 export function generateNativeToolsPrompt(
   tools: Array<Pick<ToolPromptDefinition, "name" | "description">>,
+  includeNames = true,
 ): string {
-  const names = tools
-    .map((tool) => tool.name)
-    .sort()
-    .join(", ");
+  const names = includeNames ? tools.map(tool => tool.name).sort().join(", ") : "";
   return [
     "### Native Tool Use",
     "Use the provided native function tools when an operation requires workspace access.",
     "Validate every argument against the supplied schema, use exact tool names, and wait for tool results before claiming success.",
-    "Batch independent reads. Reuse successful results until there is evidence of a change. On a file conflict, reread the affected file and merge with its latest contents.",
+    "Batch independent reads of existing inputs only. Reuse successful results until there is evidence of a change. On a file conflict, reread the affected file and merge with its latest contents.",
+    ...(tools.some(tool => ["write_file", "edit_file", "apply_patch"].includes(tool.name))
+      ? [
+        "Before editing, check proposed changes against project preferences for the files just read. Current user instructions take precedence.",
+      ]
+      : []),
     "Respect explicit step boundaries. When asked to pause, wait for confirmation or make only one call, stop at that boundary even if later steps are already known.",
     "Do not print XML <tool_call> blocks or imitate tool calls in normal response text.",
-    `Available tools: ${names || "none"}.`,
+    ...(includeNames || !tools.length ? [`Available tools: ${names || "none"}.`] : []),
   ].join("\n");
 }
 

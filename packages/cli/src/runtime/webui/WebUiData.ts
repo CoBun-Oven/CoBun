@@ -23,6 +23,7 @@ export {
   type WebUiMessagePage,
 } from "./WebUiHistory.js";
 import {
+  queueRevision,
   redactAuditText,
   SessionStore,
   SessionUsageSchema,
@@ -44,7 +45,7 @@ import {
 } from "@cobun-oven/context-engine";
 import { relative } from "path";
 import { isDefaultSessionTitle } from "../SessionTitles.js";
-import { buildCacheDiagnostics } from "../CacheDiagnostics.js";
+import { statusCacheDiagnostics } from "../CacheDiagnostics.js";
 import {
   formatModelOptionLabel,
   getProviderModelCandidates,
@@ -237,9 +238,8 @@ export function collectWebUiStatus(
   const mcpHealthByServer = new Map(
     (safeCall(() => loop?.listMcpHealth?.()) ?? []).map((entry) => [entry.serverName, entry]),
   );
-  const inputQueue = summarizeWebUiInputQueue(
-    safeCall(() => loop?.getQueuedInputHeaders?.() ?? loop?.getQueuedInputs?.()),
-  );
+  const queueItems = safeCall(() => loop?.getQueuedInputHeaders?.() ?? loop?.getQueuedInputs?.());
+  const inputQueue = summarizeWebUiInputQueue(queueItems);
   const recoveryReport = safeCall(() => loop?.getRecoveryReport?.());
   const review = summarizeWebUiReview(
     safeCall(() => loop?.getSessionReview?.()),
@@ -249,6 +249,18 @@ export function collectWebUiStatus(
     safeCall(() => options.getPendingApproval?.()),
   );
   const contextFiles = summarizeWebUiContextFiles(relevantFiles);
+  const lastRequest = safeCall(() => loop?.getLastRequestContext?.());
+  const requestFiles = lastRequest?.files?.slice(0, 24).flatMap(file => {
+    const path = normalizeSafeWebUiPath(file.path);
+    return path
+      ? [{
+        path: redactSecrets(path),
+        readOnly: file.readOnly === true,
+        excerpt: file.excerpt === true,
+        mentioned: file.mentioned === true,
+      }]
+      : [];
+  });
   const defaultTaskPath = defaultTaskDirectory();
   const rawProjects = (safeCall(() => options.getProjects?.()) || [])
     .filter(entry => entry?.path !== defaultTaskPath);
@@ -415,7 +427,7 @@ export function collectWebUiStatus(
     ? undefined
     : currentTeam.reviewPending && !currentTeam.agents.some(agent => agent.status === "failed")
     ? "review_pending" as const
-    : currentTeam.completedStages
+    : currentTeam.completedStages || currentTeam.savedWriters
     ? "paused" as const
     : currentTeam.status === "aborted"
     ? "stopped" as const
@@ -499,6 +511,7 @@ export function collectWebUiStatus(
     backgroundTasks,
     canInspectBackground: Boolean(loop?.inspectBackgroundTask),
     inputQueue,
+    ...(queueItems?.length ? { queueRevision: queueRevision(queueItems) } : {}),
     queueEditor: typeof loop?.getQueuedInputText === "function"
       || typeof loop?.getQueuedInputHeaders === "function"
       || typeof loop?.getQueuedInputs === "function",
@@ -594,6 +607,7 @@ export function collectWebUiStatus(
       recent: recentSessions,
       archived: archivedSessions,
       historyMessages,
+      ...(safeCall(() => loop?.hasCompactionCopy?.()) ? { hasCompactionCopy: true } : {}),
       forkedFrom,
       cost: storedUsage?.totalCostEstimate ?? safeCall(() => loop?.getSessionCost?.()) ?? 0,
       costKnown: storedUsage
@@ -634,6 +648,10 @@ export function collectWebUiStatus(
       count: projectMemory?.entries?.length || 0,
       entries: (projectMemory?.entries || []).slice(0, 20).map((entry) => ({
         id: entry.id,
+        ...(loop?.editProjectMemory && options.workspaceMode === "task" && entry.text.length <= 2000
+            && redactSecrets(entry.text) === entry.text
+          ? { editable: entry.text }
+          : {}),
         text: redactSecrets(
           (entry.key
             ? entry.key + " · "
@@ -664,8 +682,20 @@ export function collectWebUiStatus(
         status: item.status,
       })),
     },
-    review,
+    review: {
+      ...review,
+      ...(options.workspaceMode === "task" && loop?.reviewFileSelection ? { canSelect: true } : {}),
+    },
     context: {
+      ...(lastRequest
+        ? {
+          lastRequest: {
+            files: requestFiles,
+            compacted: lastRequest.compacted === true,
+            truncated: (lastRequest.files?.length ?? 0) > 24,
+          },
+        }
+        : {}),
       canPin: !!loop?.setContextFilePinned,
       relevantFiles: contextFiles.total,
       files: contextFiles.files,
@@ -697,7 +727,9 @@ export function collectWebUiStatus(
       : { active: false },
     approval,
     ...(indexStatus ? { indexStatus } : {}),
-    cacheDiagnostics: redactSecrets(stripAnsi(buildCacheDiagnostics(cwd))),
+    cacheDiagnostics: redactSecrets(
+      stripAnsi(statusCacheDiagnostics(options, cwd, config.language)),
+    ),
     updatedAt: new Date().toISOString(),
   };
   return snapshot satisfies WebUiMissionControlSnapshot & WebUiRuntimeStatusSnapshot;

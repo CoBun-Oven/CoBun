@@ -38,6 +38,21 @@ describe("Retrieval cache recovery", () => {
     rmSync(workspace, { recursive: true, force: true });
   });
 
+  it("ranks a named source ahead of a same-name example and substring test without widening candidates", async () => {
+    const search = new HybridSearch(workspace);
+    await search.addDocuments(
+      ["example/router", "src/router.test", "src/router"].map(id => document(id, "router config")),
+    );
+    for (const path of ["src/router.ts", "./src/router.ts", "src\\router.ts"]) {
+      const results = await search.search("router config @" + path, async () => [[1, 0, 0]], {
+        limit: 1,
+      });
+      expect(results.map(result => result.id)).toEqual(["src/router"]);
+    }
+    const missing = await search.search("router @not-in-index.ts", lexicalOnly);
+    expect(missing.some(result => result.id === "not-in-index")).toBe(false);
+  });
+
   it("keeps lexical fallback and persisted documents after an incompatible query vector", async () => {
     const search = new HybridSearch(workspace);
     await search.addDocuments([document("buffer", "buffer initialization")]);

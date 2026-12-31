@@ -1,3 +1,5 @@
+import { workbenchPathSchema } from "../WorkspaceFileAccess.js";
+import { ReplaySource } from "./ReplyReplay.js";
 import { SidebarOrderPatch } from "../SidebarOrder.js";
 import { STANDALONE_TASKS_ID } from "../ChatWorkspace.js";
 import { effortSchema } from "../CatalogEfforts.js";
@@ -39,12 +41,17 @@ export const AttachmentIdsSchema = z
   .refine((ids) => new Set(ids).size === ids.length, {
     message: "Attachment IDs must be unique.",
   });
-export const MessagePageQuerySchema = z
-  .object({
-    before: z.coerce.number().int().min(1).max(10_000_000).optional(),
-    limit: z.coerce.number().int().min(20).max(100).optional(),
-  })
-  .strict();
+export const MessagePageQuerySchema = z.strictObject({
+  origin: z.enum(["tool", "message"]),
+  id: z.string().min(1).max(256),
+}).or(
+  z
+    .object({
+      before: z.coerce.number().int().min(1).max(10_000_000).optional(),
+      limit: z.coerce.number().int().min(20).max(100).optional(),
+    })
+    .strict(),
+);
 // A UTF-16 code unit can occupy six JSON bytes, plus session, attachment and request IDs.
 export const WEB_PROMPT_BODY_LIMIT_BYTES = 610_000;
 
@@ -53,6 +60,7 @@ export const ChatRequestSchema = z
     prompt: z.string().trim().min(1).max(100_000),
     sessionId: z.string().min(1).max(1000).optional(),
     turnId: WebTurnIdSchema.optional(),
+    replay: ReplaySource.optional(),
     attachmentIds: AttachmentIdsSchema.optional(),
   })
   .strict();
@@ -62,11 +70,15 @@ export const InputQueueIdSchema = z
   .regex(/^input_[a-zA-Z0-9_-]+$/)
   .max(200);
 const queueSession = z.object({ sessionId: z.string().min(1).max(1000).optional() });
+const queueMutation = queueSession.extend({
+  expectedQueueRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+});
 export const InputQueueActionSchema = z
   .discriminatedUnion("action", [
     queueSession
       .extend({
         action: z.literal("enqueue"),
+        expectedTurnId: WebTurnIdSchema.optional(),
         requestId: WebTurnIdSchema.optional(),
         prompt: z.string().trim().min(1).max(100_000),
         mode: z.enum(["follow_up", "steer"]).prefault("follow_up"),
@@ -87,31 +99,35 @@ export const InputQueueActionSchema = z
       sessionId: z.string().min(1).max(1000),
       inputId: InputQueueIdSchema,
     }).strict(),
-    queueSession
+    queueMutation
       .extend({
         action: z.literal("update"),
+        expectedTurnId: WebTurnIdSchema.optional(),
         expectedTextRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
         inputId: InputQueueIdSchema,
         prompt: z.string().trim().min(1).max(100_000).optional(),
         mode: z.enum(["follow_up", "steer"]).optional(),
       })
       .strict(),
-    queueSession
+    queueMutation
       .extend({
         action: z.literal("move"),
         inputId: InputQueueIdSchema,
         direction: z.enum(["up", "down"]),
       })
       .strict(),
-    queueSession
+    queueMutation
       .extend({
         action: z.literal("remove"),
         inputId: InputQueueIdSchema,
       })
       .strict(),
-    queueSession.extend({ action: z.literal("clear") }).strict(),
+    queueMutation.extend({ action: z.literal("clear") }).strict(),
   ])
   .superRefine((action, context) => {
+    if ("expectedTurnId" in action && action.expectedTurnId && action.mode !== "steer") {
+      context.addIssue({ code: "custom", message: "Only steering targets an active turn." });
+    }
     if (
       action.action === "update"
       && action.prompt === undefined
@@ -222,6 +238,20 @@ export const CapabilityCreateSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
+export const FileSelectionSchema = z.strictObject({
+  sessionId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/),
+  path: z.string().min(1).max(4096),
+  selection: z.strictObject({
+    revision: z.string().regex(/^[a-f0-9]{64}$/),
+    indices: z.array(z.number().int().min(0).max(99)).min(1).max(100),
+  }).optional(),
+});
+export const EditMemorySchema = z.strictObject({
+  sessionId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/),
+  id: z.string().min(1).max(200),
+  expected: z.string().min(1).max(2000),
+  text: z.string().trim().min(1).max(2000),
+});
 export const SessionActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("new") }).strict(),
   z
@@ -235,6 +265,7 @@ export const SessionActionSchema = z.discriminatedUnion("action", [
         .regex(/^[a-zA-Z0-9_-]+$/)
         .optional(),
       title: z.string().trim().min(1).max(120).optional(),
+      beforeCompaction: z.literal(true).optional(),
       upToMessageIndex: z.number().int().nonnegative().max(100_000).optional(),
     })
     .strict(),
@@ -290,10 +321,22 @@ export const ProjectActionSchema = z.discriminatedUnion("action", [
       move: z.object({
         sessionId: z.string().max(200).regex(/^[a-zA-Z0-9_-]+$/),
         draft: z.string().max(100000).default(""),
-      }).strict().optional(),
+        copyArtifacts: z.boolean().optional(),
+        artifactRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      }).strict().refine(move => Boolean(move.copyArtifacts) === Boolean(move.artifactRevision))
+        .optional(),
       layout: UiLayoutPatchFieldsSchema.optional(),
     })
     .strict(),
+  z.object({
+    action: z.literal("inspect-move"),
+    sessionId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[a-zA-Z0-9_-]+$/),
+  }).strict(),
   UiLayoutPatchFieldsSchema.extend({
     action: z.literal("layout"),
     sidebarOrder: SidebarOrderPatch.optional(),
@@ -377,14 +420,7 @@ export const AgentActionSchema = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
-export const workbenchPathSchema = z.string().min(1).max(1024).refine(path =>
-  path === path.trim() && !/[\\:\x00-\x1f\x7f]/.test(path)
-  && path.split("/").every(part =>
-    part && !part.startsWith(".")
-    && !/^(?:node_modules|credentials?|secrets?|id_(?:rsa|ed25519|ecdsa)|private[-_]?key)(?:\.|$)|\.(?:key|pem|p12|pfx|keystore|jks|kdbx|mobileprovision)$/i
-      .test(part)
-  )
-);
+export { workbenchPathSchema };
 const recoveryVersion = z.string().regex(/^[0-9a-f]{64}$/);
 const taskSession = z.string().min(1).max(1000);
 export const TaskActionSchema = z.discriminatedUnion("action", [

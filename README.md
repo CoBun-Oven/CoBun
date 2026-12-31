@@ -12,7 +12,7 @@
 <h1>CoBun</h1>
 
 <p>
-  <a href="CHANGELOG.md#release-3-5-8"><img src="docs/assets/release-3.5.8.svg" width="196" alt="CoBun 3.5.8 · Release Notes" /></a>
+  <a href="CHANGELOG.md#release-3-6-0"><img src="docs/assets/release-3.6.0.svg" width="196" alt="CoBun 3.6.0 · Release Notes" /></a>
 </p>
 
 <p>
@@ -93,7 +93,7 @@
   />
 </picture>
 
-<sub><em>CoBun 3.5.8 native desktop studio — automatically switches between Light &amp; Dark appearance.</em></sub>
+<sub><em>CoBun desktop workspace in light and dark mode.</em></sub>
 
 <br />
 <br />

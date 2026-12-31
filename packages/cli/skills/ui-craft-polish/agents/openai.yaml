@@ -1,0 +1,6 @@
+interface:
+  display_name: "前端视觉精修 · UI Craft"
+  short_description: "精细打磨前端布局、字体层级、深浅色与 WebKit 视觉细节"
+  default_prompt: "使用 $ui-craft-polish 对当前前端页面或组件进行视觉走查与精细打磨。"
+policy:
+  allow_implicit_invocation: true

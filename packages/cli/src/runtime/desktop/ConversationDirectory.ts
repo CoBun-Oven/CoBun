@@ -26,6 +26,7 @@ const same = (a: string, b: string) => projectPathKey(a) === projectPathKey(b);
 
 /** Owns foreground selection independently of running turns. At most one idle Task is kept warm. */
 export class ConversationDirectory {
+  private readonly finished: NonNullable<View["finished"]> = [];
   private readonly byOwner = new Map<Supervisor, Entry>();
   private get entries() {
     return this.byOwner.values();
@@ -146,8 +147,26 @@ export class ConversationDirectory {
         const entry = this.byOwner.get(owner);
         if (!entry) return;
         const previous = entry.endpoint.activity;
+        // An idle snapshot or an exited worker is not a successful turn receipt.
+        if (
+          entry !== this.current && previous.running && previous.sessionId === activity.sessionId
+          && activity.outcome && activity.turnId && activity.turnId === previous.turnId
+        ) {
+          this.finished.unshift({
+            path: entry.path,
+            sessionId: activity.sessionId,
+            turnId: activity.turnId,
+            outcome: activity.outcome,
+          });
+          this.finished.length = Math.min(32, this.finished.length);
+        }
         entry.endpoint.activity = activity;
-        if (previous.running === activity.running && previous.sessionId === activity.sessionId)
+        if (
+          !activity.outcome && previous.turnId === activity.turnId
+          && previous.running === activity.running
+          && previous.sessionId === activity.sessionId
+          && Boolean(previous.approval) === Boolean(activity.approval)
+        )
           return;
         if (
           entry !== this.current && entry !== this.transaction?.prepared?.entry && !activity.running
@@ -252,8 +271,14 @@ export class ConversationDirectory {
         visible: item === this.current,
         language: this.language,
         lastTask: this.lastTask,
+        ...(this.finished.length ? { finished: this.finished.slice() } : {}),
         running: active.filter(other => other !== item)
-          .map(other => ({ path: other.path, sessionId: other.endpoint.activity.sessionId })),
+          .map(other => ({
+            path: other.path,
+            ...(other.endpoint.activity.turnId ? { turnId: other.endpoint.activity.turnId } : {}),
+            sessionId: other.endpoint.activity.sessionId,
+            ...(other.endpoint.activity.approval ? { approval: true } : {}),
+          })),
       });
     }
   }

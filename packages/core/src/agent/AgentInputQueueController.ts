@@ -6,7 +6,9 @@ import {
   validateImageAttachments,
 } from "@cobun-oven/model-providers";
 import {
+  queueTextRevision,
   type QueuedAgentInput,
+  type QueueUpdate,
   type QueueSelection,
   type QueueRequest,
   type SessionManager,
@@ -29,7 +31,7 @@ export interface EnqueueAgentInputOptions {
 export class AgentInputQueueController {
   private unconfirmed?: readonly QueuedAgentInput[];
 
-  /** After a history commit, retry only removal. A reopened session reconciles by queue ID. */
+  /** After a history commit, retry only removal. A reopened session reconciles by queue ID and text revision. */
   private reconcile(): void {
     const batch = this.unconfirmed;
     if (!batch) return;
@@ -111,9 +113,9 @@ export class AgentInputQueueController {
     return this.queue?.headers() ?? [];
   }
 
-  public remove(id: string): boolean {
+  public remove(id: string, expectedQueueRevision?: string): boolean {
     this.reconcile();
-    const queued = this.sessions.removeAgentInputById(id);
+    const queued = this.sessions.removeAgentInputById(id, expectedQueueRevision);
     if (!queued) return false;
     eventBus.emitEvent("agent_input_removed", {
       inputId: queued.id,
@@ -127,7 +129,7 @@ export class AgentInputQueueController {
 
   public update(
     id: string,
-    patch: { text?: string; mode?: QueuedAgentInput["mode"]; expectedTextRevision?: string },
+    patch: QueueUpdate,
   ): QueuedAgentInput | undefined {
     this.reconcile();
     const updated = this.sessions.updateAgentInput(id, patch);
@@ -142,9 +144,9 @@ export class AgentInputQueueController {
     return updated;
   }
 
-  public move(id: string, direction: "up" | "down"): boolean {
+  public move(id: string, direction: "up" | "down", expectedQueueRevision?: string): boolean {
     this.reconcile();
-    const moved = this.sessions.moveAgentInput(id, direction);
+    const moved = this.sessions.moveAgentInput(id, direction, expectedQueueRevision);
     if (!moved) return false;
     eventBus.emitEvent("agent_input_moved", {
       inputId: moved.input.id,
@@ -158,10 +160,10 @@ export class AgentInputQueueController {
     return true;
   }
 
-  public clear(): number {
+  public clear(expectedQueueRevision?: string): number {
     this.reconcile();
     const sessionId = this.sessions.getActiveSession()?.id;
-    const removed = this.sessions.clearAgentInputQueue();
+    const removed = this.sessions.clearAgentInputQueue(expectedQueueRevision);
     if (removed > 0 && sessionId) {
       eventBus.emitEvent("agent_input_queue_cleared", { sessionId, removed });
     }
@@ -179,7 +181,7 @@ export class AgentInputQueueController {
   public acknowledge(inputs: readonly QueuedAgentInput[]): QueuedAgentInput[] {
     if (!inputs.length) return [];
     this.unconfirmed = inputs;
-    const consumed = this.sessions.acknowledgeAgentInputs(inputs);
+    const consumed = this.sessions.acknowledgeAgentInputs(inputs, "historyCommitted");
     this.unconfirmed = undefined;
     const remaining = this.sessions.getAgentInputCount();
     for (const input of consumed) this.emitConsumed(input, remaining);
@@ -218,6 +220,7 @@ export function steeringMessage(input: QueuedAgentInput): CoBunMessage {
     metadata: {
       kind: "mid_turn_interjection",
       queueId: input.id,
+      queueRevision: queueTextRevision(input.text),
       source: input.source,
     },
   };

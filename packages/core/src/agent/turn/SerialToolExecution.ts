@@ -156,7 +156,7 @@ async function executeAuthorizedTool(
       },
       effects?.onLateResult,
     );
-  const unstarted = result.failure?.details?.executionStarted === false;
+  const unstarted = skipToolExecution || result.failure?.details?.executionStarted === false;
   const interruptedEffect = hasUncertainOutcome(result) && !unstarted
     && !isReadOnlyTool(registeredTool);
   const recovery = unstarted

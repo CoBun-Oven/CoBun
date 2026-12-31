@@ -1,0 +1,6 @@
+interface:
+  display_name: "深度网页调研 · Deep Research"
+  short_description: "多源一手资料交叉核验、技术选型对比与可溯源调研报告"
+  default_prompt: "使用 $deep-web-research 对该主题进行一手资料交叉核验与深度对比调研。"
+policy:
+  allow_implicit_invocation: true

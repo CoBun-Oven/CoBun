@@ -19,6 +19,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private let sidebarDrag = SidebarDragOverlay()
     private let deskRail = DeskRail()
     private var browserEscapeMonitor: Any?
+    private var windowResignObserver: NSObjectProtocol?
     private let terminal = DesktopTerminal()
     private let dragOverlay = DesktopTitlebarDragView(frame: .zero)
     private var service: Process?
@@ -73,6 +74,15 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             arguments: ["state": state], in: nil, in: .page, completionHandler: nil
         )
     })
+    private lazy var backgroundStatus = DesktopBackgroundStatus(
+        chinese: isChineseLanguage,
+        onActivateWorkspace: { [weak self] in
+            self?.returnToWorkspace()
+        },
+        onSelectTarget: { [weak self] sessionId, projectPath in
+            self?.activateNotificationSession(sessionId: sessionId, projectPath: projectPath)
+        }
+    )
 
     static func main() {
         let app = NSApplication.shared
@@ -102,6 +112,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopMode")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunProjectFolder")
         web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDeskRail")
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cobunDesktopHaptic")
         web.navigationDelegate = self
         web.uiDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
@@ -123,6 +134,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         sidebarMaterial.install(behind: web)
         _ = browserHost
         dragOverlay.pageZoom = { [weak self] in self?.web.pageZoom ?? 1.0 }
+        dragOverlay.hoverTarget = web
         updateDragOverlayFrame()
         dragOverlay.onWorkbenchDoubleClick = { [weak self] in
             guard let self, !shuttingDown, isWorkspaceURL(web.url), web.url?.port == workspacePort else { return }
@@ -131,6 +143,15 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         dragOverlay.autoresizingMask = [.width, .minYMargin]
         rootView.addSubview(dragOverlay, positioned: .above, relativeTo: nil)
         window.contentView = rootView
+        windowResignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.dragOverlay.clearHover()
+            }
+        }
         deskRail.pageZoom = dragOverlay.pageZoom
         deskRail.onChange = { [weak self] action in
             guard let self, !shuttingDown, isWorkspaceURL(web.url), web.url?.port == workspacePort else { return }
@@ -220,6 +241,9 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         let inspectItem = viewMenu.addItem(withTitle: zh ? "点选浏览器元素到对话" : "Inspect Browser Element", action: #selector(inspectBrowserElement), keyEquivalent: "i")
         inspectItem.keyEquivalentModifierMask = [.command, .shift]
         inspectItem.target = self
+        let profileItem = viewMenu.addItem(withTitle: zh ? "切换浏览器持久 / 无痕模式" : "Toggle Browser Persistent / Private Mode", action: #selector(toggleBrowserProfile), keyEquivalent: "p")
+        profileItem.keyEquivalentModifierMask = [.command, .shift]
+        profileItem.target = self
         viewMenu.addItem(.separator())
         let reloadBrowserItem = viewMenu.addItem(withTitle: zh ? "刷新浏览器页面" : "Reload Browser Page", action: #selector(reloadBrowser), keyEquivalent: "r")
         reloadBrowserItem.target = self
@@ -250,6 +274,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             alert.beginSheetModal(for: window)
         }
         updater.start()
+        backgroundStatus.installNotificationDelegateIfAvailable()
         Task { await start() }
     }
 
@@ -381,6 +406,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             return
         }
         workspaceReady = false
+        backgroundStatus.stop()
         browserHost.closeSession()
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -420,6 +446,24 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         NSApp.dockTile.badgeLabel = nil
     }
 
+    @MainActor private func activateNotificationSession(sessionId: String, projectPath: String) {
+        guard !shuttingDown, isWorkspaceURL(web.url) else { return }
+        if window?.firstResponder !== web {
+            window?.makeFirstResponder(web)
+        }
+        let detail: [String: String] = [
+            "sessionId": sessionId,
+            "projectPath": projectPath,
+        ]
+        web.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('cobun:notification-activate', { detail }));",
+            arguments: ["detail": detail],
+            in: nil,
+            in: .page,
+            completionHandler: nil
+        )
+    }
+
     private func runtimeLocations() throws -> (resources: URL, node: URL, cli: URL) {
         guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
         let manifest = resources.appendingPathComponent("runtime.json")
@@ -451,6 +495,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     @MainActor @objc private func newBrowserTab() { sendDesktopCommand("new-browser-tab") }
     @MainActor @objc private func findInBrowser() { sendDesktopCommand("find-in-browser") }
     @MainActor @objc private func inspectBrowserElement() { sendDesktopCommand("inspect-browser-element") }
+    @MainActor @objc private func toggleBrowserProfile() { sendDesktopCommand("toggle-browser-profile") }
     @MainActor @objc private func reloadBrowser() { sendDesktopCommand("reload-browser") }
     @MainActor @objc private func browserBack() { sendDesktopCommand("browser-back") }
     @MainActor @objc private func browserForward() { sendDesktopCommand("browser-forward") }
@@ -528,6 +573,14 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             browserHost.handle(body, replyHandler: replyHandler)
             return
         }
+        if message.name == "cobunDesktopHaptic" {
+            let style = (body["style"] as? String) ?? "alignment"
+            let pattern: NSHapticFeedbackManager.FeedbackPattern =
+                style == "level" ? .levelChange : style == "generic" ? .generic : .alignment
+            NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+            replyHandler(true, nil)
+            return
+        }
         if message.name == "cobunDeskRail" {
             guard !shuttingDown, message.frameInfo.request.url?.port == workspacePort, web.url?.port == workspacePort else {
                 replyHandler(nil, "Workspace changed.")
@@ -593,6 +646,13 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         }
         if message.name == "cobunDesktopNotify" {
             let kind = (body["kind"] as? String) ?? "completed"
+            if let snapshot = DesktopBackgroundSnapshot.parse(body) {
+                backgroundStatus.updateStatus(snapshot)
+            }
+            if kind == "status" {
+                replyHandler(["ok": true, "menuBarVisible": backgroundStatus.hasVisibleStatusItem], nil)
+                return
+            }
             if kind == "oauth-connected" {
                 guard !shuttingDown, workspaceReady else {
                     replyHandler(nil, "CoBun workspace unavailable.")
@@ -607,14 +667,25 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                 replyHandler(["ok": true, "notified": false], nil)
                 return
             }
-            if NSApp.isActive && window?.isKeyWindow == true {
+            if NSApp.isActive && window?.isKeyWindow == true && window?.isVisible == true {
                 clearDockAttention()
                 replyHandler(["ok": true, "notified": false], nil)
                 return
             }
+            let title = body["title"] as? String
+            let detailBody = body["body"] as? String
+            let sessionId = body["sessionId"] as? String
+            let projectPath = body["projectPath"] as? String
             if kind == "approval" || kind == "error" {
                 NSApp.dockTile.badgeLabel = "!"
                 NSApp.requestUserAttention(.informationalRequest)
+                backgroundStatus.postBannerIfPossible(
+                    kind: kind,
+                    title: title,
+                    body: detailBody,
+                    sessionId: sessionId,
+                    projectPath: projectPath
+                )
                 replyHandler(["ok": true, "notified": true], nil)
                 return
             }
@@ -624,6 +695,13 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                     NSApp.dockTile.badgeLabel = pendingAttentionCount > 99 ? "99+" : String(pendingAttentionCount)
                 }
                 NSApp.requestUserAttention(.informationalRequest)
+                backgroundStatus.postBannerIfPossible(
+                    kind: kind,
+                    title: title,
+                    body: detailBody,
+                    sessionId: sessionId,
+                    projectPath: projectPath
+                )
                 replyHandler(["ok": true, "notified": true], nil)
                 return
             }
@@ -788,6 +866,12 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             }
             return
         }
+        if view === web, isWorkspaceURL(web.url),
+           action.targetFrame?.isMainFrame == false,
+           url.absoluteString == "about:srcdoc" {
+            decisionHandler(.allow)
+            return
+        }
         if local(url) {
             if isWorkspaceURL(url) {
                 if view === web,
@@ -797,7 +881,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                    let port = url.port,
                    port != workspacePort {
                     workspacePort = port
-                    browserHost.closeSession()
+                    browserHost.workspaceChanged()
                 }
                 decisionHandler(.allow)
                 return
@@ -811,7 +895,7 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
                 allowedWorkspacePorts.insert(port)
                 if port != workspacePort {
                     workspacePort = port
-                    browserHost.closeSession()
+                    browserHost.workspaceChanged()
                 }
                 decisionHandler(.allow)
                 return
@@ -902,13 +986,16 @@ final class CoBunDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         guard !installingFromImage else { return }
         shuttingDown = true
         clearDockAttention()
+        backgroundStatus.stop()
         updater.stop()
         terminal.stop()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopTerminal", contentWorld: .page)
         if let browserEscapeMonitor { NSEvent.removeMonitor(browserEscapeMonitor) }
+        if let windowResignObserver { NotificationCenter.default.removeObserver(windowResignObserver) }
         browserHost.stop()
         deskRail.stop()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDeskRail", contentWorld: .page)
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopHaptic", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopUpdate", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopBrowser", contentWorld: .page)
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cobunDesktopWindowDrag", contentWorld: .page)

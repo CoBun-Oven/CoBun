@@ -5,7 +5,13 @@ import {
 } from "../tool-runtime/ToolInvocation.js";
 import type { CoBunToolCall } from "@cobun-oven/model-providers";
 import type { CoBunConfig } from "@cobun-oven/config";
-import { isToolEnabled, type ToolRegistry, type CoBunTool } from "@cobun-oven/tools";
+import { z } from "zod";
+import {
+  WriteFileInputSchema,
+  isToolEnabled,
+  type ToolRegistry,
+  type CoBunTool,
+} from "@cobun-oven/tools";
 
 interface ToolPolicy {
   stageOutputs?: readonly string[];
@@ -55,6 +61,10 @@ export class AgentToolCatalog {
         )
         .map((tool) => [tool.name, new ToolBinding(tool, registry)]),
     );
+    // Match the exact-path admission policy without changing the shared registry.
+    const stageWriter = policy.stageOutputs?.length
+      ? WriteFileInputSchema.extend({ path: z.enum([...new Set(policy.stageOutputs)]) })
+      : undefined;
     this.definitions = [...this.admitted.values()]
       .map(({ tool }) => ({
         name: tool.name,
@@ -62,7 +72,11 @@ export class AgentToolCatalog {
           ? tool.description + " Only these outputs are authorized in this stage: "
             + JSON.stringify(policy.stageOutputs)
           : tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema:
+          stageWriter && tool.name === "write_file" && tool.inputSchema === WriteFileInputSchema
+            && !tool.inputJsonSchema
+            ? stageWriter
+            : tool.inputSchema,
         inputJsonSchema: tool.inputJsonSchema,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));

@@ -29,7 +29,10 @@ process.once("message", async message => {
       || !/^cmd_[a-f0-9]{32}\.sqlite$/.test(basename(file))
     ) throw Error("Invalid command reservation.");
     for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-      const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
+      // This standalone process must mirror assertPrivateSqliteFiles during journal cleanup.
+      let stat = lstatSync(file + suffix, { throwIfNoEntry: false });
+      if (suffix && stat?.isFile() && stat.nlink === 0)
+        stat = lstatSync(file + suffix, { throwIfNoEntry: false });
       if ((!stat && !suffix) || (stat && (!stat.isFile() || stat.nlink !== 1)))
         throw Error("Invalid command reservation file.");
     }

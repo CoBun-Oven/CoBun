@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { redactSecrets } from "@cobun-oven/shared";
 import type { CoBunConfig } from "@cobun-oven/config";
 import { mediaService } from "./MediaGeneration.js";
@@ -11,9 +11,16 @@ export function mediaIntent(text: string) {
     /^(?:继续查询|繼續查詢|查一下进度|生成好了吗|生成好了嗎|check progress|is it ready)[?？。!！]?$/i
       .test(prompt)
   ) return { kind: "progress" } as const;
+  const lookup =
+    /^(?:继续查询|繼續查詢|check progress) +([\p{L}\p{N}_-][\p{L}\p{N} _-]{0,60}\.(?:png|jpg|webp|mp4))[?？。!！]?$/iu
+      .exec(prompt);
+  if (lookup) return { kind: "progress", path: lookup[1] } as const;
   // Only standalone imperatives take the fast path. Keep references, compound requests,
   // explanations and code in the normal conversation, where the model has context.
   const indirect = [
+    /[一1]\s*[张張幅段部].*[一1]\s*[张張幅段部]|[另再]一[张張幅段部]|[分各]別|分别/,
+    /\b(?:do not|don['’]t|not yet|another|a second|an additional|also (?:generate|create|draw|make))\b/i,
+    /\b(?:images|videos|clips|pictures|photos|illustrations|posters|wallpapers)\b/i,
     /[?？\x60\n]|[吗嗎么麼呢][。！! ]*$|如何|怎么|怎麼|能否|是否|可以[吗嗎]|需要|什么|什麼|多少|多久|为啥|為啥|意思/,
     /不要|不用|[别別]|[暂暫]不|先不|[无無]需|如果|假如|[然之]后|然後|[顺順]便|[刚剛]才|[参參]考|照着|按照|再[来來]|[这這上][个個一张張幅段面]/,
     /提示[词詞]|教程|示例|[脚腳]本|分[镜鏡]|方案|功能|接口|代[码碼]|程式|工具|模型|按[钮鈕]|流程|原理|[费費]用|[价價]格|步[骤驟]|[页頁]面|网站|插件|分[类類]|[识識][别別]|[压壓][缩縮]|[转轉][换換]|算法|[链鏈]路|[测測][试試]|[编編][辑輯]|[處处]理|[软軟][件體]|[游遊][戏戲]/,
@@ -50,6 +57,8 @@ export function mediaIntent(text: string) {
     : Number(seconds);
   if (
     durations.length > 1 || (seconds && !Number.isInteger(duration))
+    || /[\d一二两兩三四五六七八九十]\s*(?:[-–—~～至到或]|to|or)\s*[\d一二两兩三四五六七八九十]+\s*-?(?:秒|s(?:ec(?:ond)?s?)?\b)/i
+      .test(body)
     || /分钟|分鐘|\bmin(?:ute)?s?\b/i.test(body)
   ) return;
   const tall = /竖[屏版]|豎[屏版]|直式|vertical|portrait|9\s*[:：]\s*16/i.test(body);
@@ -71,11 +80,14 @@ export function mediaIntent(text: string) {
 }
 
 /** Propose a single text-to-media call. The host still checks availability, schema and approval. */
-export function mediaRequest(text: string, config?: CoBunConfig) {
+export function mediaRequest(text: string, config?: CoBunConfig, turnId?: string) {
   const prompt = text.trim();
   const intent = mediaIntent(prompt);
   if (!intent || intent.kind === "progress" || redactSecrets(prompt) !== prompt) return;
-  const id = randomUUID().slice(0, 8);
+  // Replaying the same instruction must encounter its existing reservation or saved file.
+  const id = turnId
+    ? createHash("sha256").update(turnId).digest("hex").slice(0, 16)
+    : randomUUID().slice(0, 8);
   if (intent.kind === "image") {
     const ext = mediaService("image", config)?.config.provider === "xai" ? "jpg" : "png";
     return { name: "generate_image", input: { path: "image-" + id + "." + ext, prompt } } as const;
@@ -89,3 +101,11 @@ export function mediaRequest(text: string, config?: CoBunConfig) {
 /** Shared guidance for requests that need conversational context or multiple steps. */
 export const mediaGuidance =
   "For explicit requests for new images or videos, including follow-ups, use the corresponding available generate_image or generate_video tool. Resolve context into a self-contained text prompt. Ask before substituting SVG, HTML or code. Never generate for questions, examples, prompt writing or quoted instructions. Never retry a paid submission. Only report a file after a saved result.";
+
+/** An unqualified progress check is safe only for a single known destination. */
+export function progressPath(text: string, paths: readonly string[]) {
+  const intent = mediaIntent(text);
+  if (intent?.kind !== "progress") return;
+  const target = intent.path;
+  return target ? paths.find(path => path === target) : paths.length === 1 ? paths[0] : undefined;
+}

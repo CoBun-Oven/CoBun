@@ -133,6 +133,7 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
     }
     for (const skill of skills) {
       const draft = skill.reviewStatus === 'draft';
+      const placeholder = skill.name === 'mcm-draft' || /^Reserved placeholder\b/i.test(String(skill.description || ''));
       const row = document.createElement('article');
       row.className = 'skill-row' + (skill.disabled ? ' is-disabled' : '') + (draft ? ' is-review-pending' : '');
       const copyBlock = document.createElement('span');
@@ -142,10 +143,12 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
       const title = document.createElement('strong');
       title.textContent = skill.displayName || skill.name;
       heading.append(title);
-      if (draft) {
+      if (draft || placeholder) {
         const badge = document.createElement('span');
         badge.className = 'skill-review-badge';
-        badge.textContent = language !== 'en' ? chinese('待审核', '待審核') : 'Review required';
+        badge.textContent = draft
+          ? (language !== 'en' ? chinese('待审核', '待審核') : 'Review required')
+          : (language !== 'en' ? chinese('预留占位', '預留佔位') : 'Placeholder');
         heading.append(badge);
       }
       const description = document.createElement('span');
@@ -161,8 +164,8 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
       use.className = 'skill-use';
       use.textContent = copy.useSkill;
       use.setAttribute('aria-label', copy.useSkill + ': ' + (skill.displayName || skill.name));
-      use.dataset.skillDisabled = String(Boolean(skill.disabled || draft));
-      use.disabled = skill.disabled || draft || !data.enabled;
+      use.dataset.skillDisabled = String(Boolean(skill.disabled || draft || placeholder));
+      use.disabled = skill.disabled || draft || placeholder || !data.enabled;
       use.addEventListener('click', () => {
         setInspector(false);
         setComposerValue(skill.defaultPrompt || ('$' + skill.name + ' '));
@@ -178,12 +181,8 @@ export const WEB_UI_CLIENT_CAPABILITIES_SCRIPT = String.raw`  function clearCapa
         const previousDisabled = skill.disabled;
         skill.disabled = !input.checked;
         row.classList.toggle('is-disabled', skill.disabled);
-        use.dataset.skillDisabled = String(skill.disabled || draft);
-        use.disabled =
-          skill.disabled ||
-          draft ||
-          state.busy ||
-          !Boolean(state.skills && state.skills.enabled);
+        use.dataset.skillDisabled = String(skill.disabled || draft || placeholder);
+        use.disabled = skill.disabled || draft || placeholder || state.busy || !Boolean(state.skills && state.skills.enabled);
         const disabled = new Set(state.skills.disabledSkills || []);
         for (const item of state.skills.skills || []) {
           if (item.disabled) disabled.add(item.name);

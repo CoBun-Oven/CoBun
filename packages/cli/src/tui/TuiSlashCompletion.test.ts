@@ -50,3 +50,12 @@ describe("terminal slash completion", () => {
     expect(getActiveSlashMatches(context("mail me@main"))).toEqual([]);
   });
 });
+
+it("inserts one quoted file token for paths containing spaces", () => {
+  const request = context("inspect @main");
+  request.candidates!.files = ["src/main copy.ts"];
+  const matches = getActiveSlashMatches(request);
+  expect(selectActiveSlashSuggestion(request.input, matches, 0)).toBe(
+    'inspect @"src/main copy.ts" ',
+  );
+});

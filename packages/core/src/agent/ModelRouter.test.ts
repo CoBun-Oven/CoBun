@@ -8,6 +8,18 @@ const base = {
 };
 
 describe("routeModel", () => {
+  it("keeps a repeatedly failed repair on quality even after an intermediate model switch", () => {
+    const input = {
+      ...base,
+      query: "continue",
+      activeModel: "intermediate",
+      hasWrittenFiles: true,
+      verificationFailureCount: 2,
+    };
+    expect(routeModel(input).model).toBe(base.qualityModel);
+    expect(routeModel({ ...input, lockedModel: base.fastModel }).model).toBe(base.fastModel);
+    expect(routeModel({ ...input, fallbackModel: "backup" }).model).toBe("backup");
+  });
   it("does not turn a free default into a paid request during escalation or recovery", () => {
     for (const defaultModel of ["meta/test:free", "openrouter/free"]) {
       for (const query of ["list files", "architecture redesign"]) {
@@ -83,4 +95,30 @@ describe("routeModel", () => {
       }),
     ).toBe("balanced");
   });
+});
+
+it("classifies the instruction rather than complexity words inside file mentions", () => {
+  for (const query of [
+    '显示 @"项目/安全 设计.md"',
+    "list @src/debug.ts",
+    "显示 @安全设计.md",
+    "show @docs/refactor.md @docs/refactor.md",
+  ]) {
+    expect(routeModel({ ...base, query }).model).toBe(base.fastModel);
+  }
+  for (const query of [
+    '分析 @"项目/设计.md"',
+    "debug @foo.ts",
+    'show @a.ts @b.ts @"测试 说明.md"',
+    "显示 @a.md，分析安全隐患",
+    "评估 @a.md",
+  ]) {
+    expect(routeModel({ ...base, query }).model).toBe(base.qualityModel);
+    expect(routeModel({ ...base, query, lockedModel: "mine" }).model).toBe("mine");
+  }
+});
+
+it("distinguishes inline file references from a complex instruction", () => {
+  expect(classifyTaskComplexity({ query: "查看 `src/security/DebugPanel.ts`" })).toBe("simple");
+  expect(classifyTaskComplexity({ query: "查看 `a.ts` `b.ts` `c.ts`" })).toBe("complex");
 });

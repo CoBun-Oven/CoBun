@@ -76,6 +76,19 @@ export class WorktreeManager {
     }
   }
 
+  /** Comparisons snapshot the whole Git tree. Never widen a nested project to its parent. */
+  public hasComparisonBaseline(): boolean {
+    try {
+      const root = this.git(["rev-parse", "--show-toplevel", "--verify", "HEAD^{commit}"]).trim()
+        .split(/\r?\n/);
+      return root.length === 2
+        && fs.realpathSync.native(root[0]) === fs.realpathSync.native(this.cwd)
+        && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(root[1]);
+    } catch {
+      return false;
+    }
+  }
+
   public createWorktree(
     subagentId: string,
     options: CreateWorktreeOptions = {},

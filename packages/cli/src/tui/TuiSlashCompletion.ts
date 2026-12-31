@@ -8,6 +8,7 @@ import {
 import { getProviderModelCandidates } from "../runtime/ModelCatalog.js";
 import {
   extractTrailingAtMention,
+  formatFileMention,
   rankAtFileCandidates,
 } from "../workspace-input/AtFileMentions.js";
 import { rankSlashCandidates } from "./TuiInputHelpers.js";
@@ -32,7 +33,7 @@ export function getActiveSlashMatches(
     const mention = extractTrailingAtMention(context.input);
     if (!mention) return [];
     return rankAtFileCandidates(context.candidates?.files || [], mention.query, 10)
-      .map((file) => `@${file}`);
+      .map(formatFileMention);
   }
 
   const line = context.input;

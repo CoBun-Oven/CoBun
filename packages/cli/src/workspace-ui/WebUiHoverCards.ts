@@ -154,11 +154,104 @@ export function bindHoverCards() {
     window.addEventListener("resize", hide);
   }
 
+  /** Show a concise, delayed shortcut pill under top-left navigation buttons. */
+  function bindNavigationTips(buttons: HTMLElement[]): void {
+    if (!buttons.length) return;
+    const tip = document.createElement("div");
+    tip.className = "nav-hover-tip";
+    tip.setAttribute("role", "tooltip");
+    let openTimer: number | undefined;
+    let active: HTMLElement | null = null;
+    let parkedAt: { x: number; y: number } | null = null;
+    const isMac = typeof navigator !== "undefined"
+      && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
+    const hover = createHover(() => hide());
+    const hide = () => {
+      window.clearTimeout(openTimer);
+      openTimer = undefined;
+      hover.clear();
+      active = null;
+      tip.remove();
+    };
+    const labelFor = (button: HTMLElement): string => {
+      if (button.id === "newTaskButton") {
+        const mode = document.body?.dataset?.mode === "chat" ? ".chat-label" : ".task-label";
+        return (button.querySelector(mode)?.textContent || button.textContent || "").trim();
+      }
+      return (button.getAttribute("aria-label") || "").trim();
+    };
+    const shortcutFor = (button: HTMLElement): string => {
+      if (button.id === "newTaskButton") return isMac ? "⌘N" : "Ctrl+N";
+      if (button.id === "tasksButton") return isMac ? "⌘\\" : "Ctrl+\\";
+      return isMac ? "⌘B" : "Ctrl+B";
+    };
+    const show = (button: HTMLElement) => {
+      if (!button.isConnected || button.matches(":disabled") || button.closest("[inert]")) return;
+      const rect = button.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const label = labelFor(button);
+      if (!label) return;
+      hover.enter();
+      active = button;
+      tip.textContent = "";
+      const text = document.createElement("span");
+      text.textContent = label;
+      const kbd = document.createElement("kbd");
+      kbd.textContent = shortcutFor(button);
+      tip.append(text, kbd);
+      document.body.append(tip);
+      const x = Math.max(
+        8,
+        Math.min(
+          rect.left + (rect.width - tip.offsetWidth) / 2,
+          window.innerWidth - tip.offsetWidth - 8,
+        ),
+      );
+      const y = Math.min(rect.bottom + 7, window.innerHeight - tip.offsetHeight - 8);
+      tip.style.left = Math.round(x) + "px";
+      tip.style.top = Math.round(y) + "px";
+    };
+    for (const button of buttons) {
+      button.addEventListener("pointerenter", event => {
+        if (event.pointerType !== "mouse" || event.buttons) return;
+        if (
+          parkedAt && Math.hypot(event.clientX - parkedAt.x, event.clientY - parkedAt.y) < 3
+        ) return;
+        parkedAt = null;
+        window.clearTimeout(openTimer);
+        openTimer = window.setTimeout(() => show(button), 360);
+      });
+      button.addEventListener("pointerleave", () => {
+        if (active === button || openTimer !== undefined) hide();
+      });
+      button.addEventListener("pointerdown", event => {
+        parkedAt = { x: event.clientX, y: event.clientY };
+        hide();
+      });
+      button.addEventListener("click", hide);
+    }
+    document.addEventListener("pointermove", event => {
+      if (parkedAt && Math.hypot(event.clientX - parkedAt.x, event.clientY - parkedAt.y) >= 3) {
+        parkedAt = null;
+      }
+    }, { passive: true });
+    document.addEventListener("pointerdown", hide, true);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") hide();
+    });
+    window.addEventListener("resize", hide);
+  }
+
   for (const id of ["workspaceLocation", "runtimeStatus"]) {
     const element = document.getElementById(id);
     if (element instanceof HTMLDetailsElement) bindWorkspaceLocation(element);
   }
   const sidebar = document.getElementById("sidebar");
   if (sidebar) bindSidebarProjectPaths(sidebar);
+  bindNavigationTips(
+    ["sidebarCollapseButton", "menuButton", "newTaskButton", "tasksButton"]
+      .map(id => document.getElementById(id))
+      .filter((node): node is HTMLElement => Boolean(node)),
+  );
   return createHover;
 }

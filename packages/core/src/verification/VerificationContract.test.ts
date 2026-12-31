@@ -30,6 +30,30 @@ describe("VerificationContractManager Tests", () => {
     }
   });
 
+  it("combines pinned file rules with integration tests without changing the source contract", async () => {
+    fs.writeFileSync(
+      path.join(cwd, ".cobun", "verification.json"),
+      JSON.stringify({
+        requiredFiles: ["result.json"],
+        allowedModifiedFiles: ["result.json"],
+        maxRepairAttempts: 1,
+      }),
+    );
+    const manager = new VerificationContractManager(cwd, "test-session", cpManager, true);
+    manager.initialize();
+    const check = (files: string[]) => manager.forIntegration(cwd, files, ["npm test"]);
+    const candidate = check(["result.json"]);
+    expect(candidate.hasVerificationSuite()).toBe(true);
+    expect(candidate.getMaxRepairAttempts()).toBe(1);
+    expect(manager.hasVerificationSuite()).toBe(false);
+    const execute = vi.fn(async () => ({ stdout: "", stderr: "" }));
+    expect((await candidate.runVerification(execute)).success).toBe(false);
+    fs.writeFileSync(path.join(cwd, "result.json"), "{}");
+    expect((await check(["unexpected.txt"]).runVerification(execute)).success).toBe(false);
+    expect((await candidate.runVerification(execute)).success).toBe(true);
+    expect(execute).toHaveBeenCalledWith({ command: "npm test" });
+  });
+
   it("should return true/success if no contract exists", async () => {
     const manager = new VerificationContractManager(
       cwd,

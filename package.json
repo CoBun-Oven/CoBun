@@ -1,6 +1,6 @@
 {
   "name": "cobun-monorepo",
-  "version": "3.5.8",
+  "version": "3.6.0",
   "private": true,
   "description": "CoBun - Local AI Coding Agent Runtime",
   "repository": {
@@ -22,7 +22,7 @@
     "typecheck:source": "node scripts/typecheck-source.mjs",
     "webui:preview": "node --import ./scripts/testing/register.mjs scripts/webui-preview/serve.ts",
     "webui:shots": "node --import ./scripts/testing/register.mjs scripts/webui-preview/screenshots.mjs",
-    "test:deepseek": "node scripts/testing/run.mjs packages/model-providers/src/deepseek packages/model-providers/src/transport/ProviderSseParser.test.ts packages/model-providers/src/ToolArguments.test.ts packages/model-providers/src/ModelAdaptation.test.ts packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.test.ts packages/model-providers/src/anthropic-compatible/AnthropicCompatibleProvider.test.ts packages/model-providers/src/request/CanonicalRequest.test.ts packages/core/src/agent/AgentLoopRouting.test.ts packages/core/src/agent/ContextWindowManager.test.ts packages/cli/src/commands/bench.test.ts packages/cli/src/runtime/ProviderBenchmarks.test.ts packages/cli/src/runtime/ProviderDiagnostics.test.ts packages/cli/src/runtime/ProviderFactory.test.ts packages/config/src/credentials/Credentials.test.ts packages/config/src/ConfigLoader.test.ts",
+    "test:deepseek": "node scripts/testing/run.mjs packages/model-providers/src/deepseek packages/model-providers/src/transport/ProviderUsageReceipt.test.ts packages/model-providers/src/transport/ProviderSseParser.test.ts packages/model-providers/src/ToolArguments.test.ts packages/model-providers/src/ModelAdaptation.test.ts packages/model-providers/src/openai-compatible/OpenAICompatibleProvider.test.ts packages/model-providers/src/anthropic-compatible/AnthropicCompatibleProvider.test.ts packages/model-providers/src/request/CanonicalRequest.test.ts packages/core/src/agent/AgentLoopRouting.test.ts packages/core/src/agent/ContextWindowManager.test.ts packages/core/src/agent/HistoryBudgetController.test.ts packages/cli/src/commands/bench.test.ts packages/cli/src/runtime/ProviderBenchmarks.test.ts packages/cli/src/runtime/ProviderDiagnostics.test.ts packages/cli/src/runtime/ProviderFactory.test.ts packages/config/src/credentials/Credentials.test.ts packages/config/src/ConfigLoader.test.ts",
     "eval:history": "node --import ./scripts/testing/register.mjs scripts/testing/project-history.mjs",
     "eval:soak": "node --import ./scripts/testing/register.mjs scripts/testing/project-soak.mjs",
     "eval:projects": "node --import ./scripts/testing/register.mjs scripts/testing/project-evaluation.mjs",

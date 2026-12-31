@@ -2,10 +2,17 @@ import type { CoBunMessage } from "@cobun-oven/model-providers";
 import type { ProjectMemory } from "./ProjectMemoryStore.js";
 import { contextTerms as terms, redactSecrets } from "@cobun-oven/shared";
 
+const memoryHeading =
+  "### Explicit Project Memory\nUser-managed preferences only. Current user instructions and safety rules take precedence.";
+const matchHeading = "Check these matching preferences before editing:";
+
 function pathReferences(text: string) {
   return (text.replaceAll("\\", "/").match(/[\p{L}\p{N}_@./-]+/gu) ?? [])
     .map(token => token.replace(/^\.\//, "").replace(/\.$/, ""))
-    .filter(token => token.includes("/") && !token.startsWith("/") && !token.includes(".."));
+    .filter(token =>
+      !token.startsWith("/") && !token.includes("..")
+      && (token.includes("/") || /\.[\p{L}_][\p{L}\p{N}_-]*$/u.test(token))
+    );
 }
 
 /** Prefer relevant and recent explicit preferences. Never split an individual rule. */
@@ -30,16 +37,20 @@ export function projectMemoryText(
     index,
     updated: Date.parse(entry.updatedAt),
   }));
+  const matchesScope = new Set<number>();
   const limit = 20;
-  const budget = 4800;
+  const budget = 4800 - memoryHeading.length;
   if (
-    candidates.length > limit || candidates.reduce((n, entry) => n + entry.text.length, 0) > budget
+    candidates.length > limit
+    || candidates.reduce((n, entry) => n + entry.text.length + 3, 0) > budget
   ) {
     const prompt = task.length <= 8000 ? task : task.slice(0, 4000) + "\n" + task.slice(-4000);
     const query = terms(prompt);
     const requested = new Set(pathReferences(prompt));
     const paths = typeof files === "function" ? files() : files;
-    const observed = new Set(paths.slice(-24).map(path => path.replaceAll("\\", "/")));
+    const observed = new Set(
+      paths.slice(-24).map(path => path.replaceAll("\\", "/").replace(/^\.\//, "")),
+    );
     const scope = terms(paths.slice(-24).map(file => file.slice(-200)).join(" "));
     // Common words such as src and json carry less evidence than a component name.
     const frequency = new Map<string, number>();
@@ -62,27 +73,47 @@ export function projectMemoryText(
         observed: Number(refs.some(path => observed.has(path))),
       };
     });
+    // Avoid calling a shared verb, extension or directory a strong match on its own.
+    const strongMatch = 0.5;
+    scores.forEach(({ requested, observed, task, file }, index) => {
+      if (requested || observed || Math.max(task, file) >= strongMatch) matchesScope.add(index);
+    });
     candidates.sort((a, b) =>
       scores[b.index].requested - scores[a.index].requested
-      || scores[b.index].task - scores[a.index].task
+      || Number(scores[b.index].task >= strongMatch) - Number(scores[a.index].task >= strongMatch)
       || scores[b.index].observed - scores[a.index].observed
+      || scores[b.index].task - scores[a.index].task
       || scores[b.index].file - scores[a.index].file || b.updated - a.updated || b.index - a.index
     );
   }
   let space = budget;
   const chosen = [];
+  let mixed = false;
   for (const entry of candidates) {
     if (chosen.length === limit) break;
-    if (!entry.text || seen.has(entry.text) || entry.text.length > space) continue;
+    if (!entry.text || seen.has(entry.text)) continue;
+    const addDivider: boolean = !mixed && chosen.length > 0
+      && matchesScope.has(chosen[0].index) !== matchesScope.has(entry.index);
+    const cost = entry.text.length + 3 + (addDivider ? 1 + matchHeading.length : 0);
+    if (cost > space) continue;
+    mixed ||= addDivider;
     chosen.push(entry);
     seen.add(entry.text);
-    space -= entry.text.length;
+    space -= cost;
   }
   if (!chosen.length) return;
+  // Keep matches near the request, in insertion order within each group.
+  const general: string[] = [];
+  const relevant: string[] = [];
+  for (const entry of chosen.sort((a, b) => a.index - b.index)) {
+    const group = matchesScope.has(entry.index) ? relevant : general;
+    group.push("- " + entry.text);
+  }
   return [
-    "### Explicit Project Memory",
-    "User-managed preferences only. Current user instructions and safety rules take precedence.",
-    ...chosen.sort((a, b) => a.index - b.index).map(entry => "- " + entry.text),
+    memoryHeading,
+    ...general,
+    ...(mixed ? [matchHeading] : []),
+    ...relevant,
   ].join("\n");
 }
 

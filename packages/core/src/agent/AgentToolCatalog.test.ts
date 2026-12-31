@@ -1,7 +1,7 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import { z } from "zod";
 import { DEFAULT_CONFIG } from "@cobun-oven/config";
-import { ToolRegistry } from "@cobun-oven/tools";
+import { ToolRegistry, WriteFileTool } from "@cobun-oven/tools";
 import { AgentToolCatalog } from "./AgentToolCatalog.js";
 
 describe("request tool admission", () => {
@@ -38,6 +38,23 @@ describe("request tool admission", () => {
         finalResponseOnly: false,
       }).rejection("write_file"),
     ).toBeDefined();
+  });
+  it("constrains advertised writer paths to this stage without mutating the shared writer", () => {
+    const registry = new ToolRegistry();
+    const writer = new WriteFileTool();
+    registry.register(writer);
+    const stage = (path: string) =>
+      new AgentToolCatalog(registry, DEFAULT_CONFIG, {
+        stageOutputs: [path],
+        finalResponseOnly: false,
+      }).definitions[0].inputSchema;
+    const first = stage("receipt.json"), second = stage("ledger.json");
+    const receipt = { path: "receipt.json", content: "{}", intent: "create" };
+    expect(first.safeParse(receipt).success).toBe(true);
+    expect(first.safeParse({ ...receipt, expectedHash: "bad" }).success).toBe(false);
+    expect(second.safeParse(receipt).success).toBe(false);
+    expect(second.safeParse({ ...receipt, path: "ledger.json" }).success).toBe(true);
+    expect(writer.inputSchema.safeParse(receipt).success).toBe(true);
   });
   it("applies feature switches and allow/deny policy to execution as well as advertising", () => {
     const config = structuredClone(DEFAULT_CONFIG);

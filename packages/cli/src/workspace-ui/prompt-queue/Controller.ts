@@ -11,7 +11,16 @@ interface Draft {
 
 interface QueueRuntime {
   state: {
-    status?: { session?: { activeId: string }; workspace?: string; queueEditor?: boolean };
+    status?: {
+      session?: {
+        activeId: string;
+        recovery?: { sessionId: string; recoveryCount: number; recoveredAt: string };
+      };
+      workspace?: string;
+      queueEditor?: boolean;
+      queueRevision?: string;
+    };
+    activeTurnId?: string | null;
     busy: boolean;
     ready: boolean;
     sessionChanging: boolean;
@@ -50,6 +59,7 @@ export function bindPromptQueue(runtime: QueueRuntime) {
   const drafts = new Map<string, Draft>();
   const rows = new Map<string, HTMLDivElement>();
   let owner = "", generation = 0, reading = 0, editing = "", writing = false;
+  let lastRecovery = "";
   function session() {
     return state.status?.session?.activeId;
   }
@@ -177,6 +187,13 @@ export function bindPromptQueue(runtime: QueueRuntime) {
     queue.hidden = !items.length;
     queue.classList.toggle("is-single", items.length === 1);
     if (!items.length) queue.open = false;
+    const recovery = state.status?.session?.recovery;
+    if (recovery && recovery.sessionId === session()) {
+      const key = JSON.stringify([owner, recovery.recoveredAt, recovery.recoveryCount]);
+      // Only surface messages present at recovery. Polls and new follow-ups respect manual collapse.
+      if (key !== lastRecovery && items.length && !state.busy) queue.open = true;
+      lastRecovery = key;
+    }
     count.textContent = String(items.length);
     clear.disabled = writing || !state.ready || !!state.sessionChanging;
     if (!ids.has(editing)) editing = "";
@@ -265,7 +282,11 @@ export function bindPromptQueue(runtime: QueueRuntime) {
     reading++;
     renderPromptQueue();
     try {
-      await changeInputQueue(action);
+      await changeInputQueue({
+        ...action,
+        // A text save already has its own edit revision. Other rows can change independently.
+        expectedQueueRevision: savedId ? undefined : state.status?.queueRevision,
+      });
       if (!current(epoch)) return;
       if (savedId) {
         drafts.delete(savedId);
@@ -273,7 +294,12 @@ export function bindPromptQueue(runtime: QueueRuntime) {
       }
       await loadStatus();
     } catch (error) {
-      if (current(epoch)) notify(error);
+      if (current(epoch)) {
+        notify(error);
+        if (error instanceof Error && "status" in error && error.status === 409) {
+          await loadStatus().catch(() => {});
+        }
+      }
     } finally {
       if (epoch === generation) {
         writing = false;
@@ -329,7 +355,11 @@ export function bindPromptQueue(runtime: QueueRuntime) {
         void moveQueuedPrompt(id, "down");
         break;
       case "steer":
-        void updateQueuedPrompt(id, { mode: "steer" });
+        if (!state.activeTurnId) {
+          notify("The active turn changed. Your instruction was not inserted.");
+          break;
+        }
+        void updateQueuedPrompt(id, { mode: "steer", expectedTurnId: state.activeTurnId });
         break;
       case "remove":
         void write({ action: "remove", inputId: id });

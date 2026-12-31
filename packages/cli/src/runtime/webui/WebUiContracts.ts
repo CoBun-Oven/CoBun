@@ -42,6 +42,7 @@ export interface WebUiLoopSnapshot {
   getSessionId?: () => string;
   isDraft?: () => boolean;
   getGoal?: () => string | undefined;
+  editProjectMemory?: (id: string, text: string, expected: string) => boolean;
   getProjectMemory?: () => {
     enabled: boolean;
     entries: Array<{ id: string; text: string; kind?: string; key?: string; expiresAt?: string }>;
@@ -114,6 +115,8 @@ export interface WebUiLoopSnapshot {
     }
     | undefined;
   getSessions?: () => unknown[];
+  /** Read a saved transcript in this workspace without resuming it. */
+  readSessionTranscript?: (sessionId: string) => unknown[];
   setContextFilePinned?: (path: string, pinned: boolean) => boolean;
   getRelevantFiles?: () => Array<{
     path: string;
@@ -121,6 +124,7 @@ export interface WebUiLoopSnapshot {
     readOnly?: boolean;
     pinned?: boolean;
   }>;
+  hasCompactionCopy?: () => boolean;
   getHistory?: () => unknown[];
   /** Changes whenever visible source messages may have changed, including same-length edits. */
   getHistoryRevision?: () => string | number | undefined;
@@ -137,6 +141,10 @@ export interface WebUiLoopSnapshot {
   setSessionMedia?: SessionManager["setSessionMedia"];
   getModelOverride?: () => string | undefined;
   clearModelOverride?: () => void;
+  getLastRequestContext?: () => {
+    files?: Array<{ path: string; readOnly: boolean; excerpt: boolean; mentioned: boolean }>;
+    compacted: boolean;
+  } | undefined;
   getContextWindowStatus?: () => {
     capabilitySource?: "provider" | "safe-default";
     model: string;
@@ -145,7 +153,13 @@ export interface WebUiLoopSnapshot {
     estimatedHistoryTokens: number;
     utilization: number;
   };
+  reviewFileSelection?: (
+    request: { path: string; selection?: { revision: string; indices: number[] } },
+  ) => Promise<
+    { revision: string; changes: { line: number; before: string; after: string }[] } | undefined
+  >;
   getSessionReview?: () => {
+    importedOutputs?: import("@cobun-oven/session").ImportedOutputs;
     fileChanges: Array<{
       id: string;
       path: string;
@@ -196,7 +210,13 @@ export interface WebUiSettingsPatch {
 /** A session navigation request made by the local Web UI. */
 export type WebUiSessionAction =
   | { action: "new" }
-  | { action: "fork"; sessionId?: string; title?: string; upToMessageIndex?: number }
+  | {
+    action: "fork";
+    sessionId?: string;
+    title?: string;
+    beforeCompaction?: boolean;
+    upToMessageIndex?: number;
+  }
   | {
     action: "rename";
     sessionId: string;
@@ -220,6 +240,8 @@ export const WEB_UI_PROJECT_ERROR_CODES = [
   "launch_failed",
   "startup_failed",
   "startup_timeout",
+  "artifacts_changed",
+  "artifact_copy_failed",
 ] as const;
 
 export type WebUiProjectErrorCode = (typeof WEB_UI_PROJECT_ERROR_CODES)[number];
@@ -242,9 +264,10 @@ export type WebUiProjectAction =
     path: string;
     sessionId?: string;
     newSession?: boolean;
-    move?: { sessionId: string; draft: string };
+    move?: { sessionId: string; draft: string; copyArtifacts?: boolean; artifactRevision?: string };
     layout?: WebUiLayoutPatch;
   }
+  | { action: "inspect-move"; sessionId: string }
   | { action: "remove" | "archive" | "restore" | "pin" | "unpin" | "delete"; projectId: string }
   | { action: "rename-chat"; projectId: string; sessionId: string; title: string }
   | {
@@ -279,12 +302,13 @@ export type WebUiInputQueueAction =
     action: "update";
     inputId: string;
     prompt?: string;
+    expectedQueueRevision?: string;
     expectedTextRevision?: string;
     mode?: "follow_up" | "steer";
   }
-  | { action: "move"; inputId: string; direction: "up" | "down" }
-  | { action: "remove"; inputId: string }
-  | { action: "clear" };
+  | { action: "move"; inputId: string; direction: "up" | "down"; expectedQueueRevision?: string }
+  | { action: "remove"; inputId: string; expectedQueueRevision?: string }
+  | { action: "clear"; expectedQueueRevision?: string };
 
 /** Result of a project action, including a path selected by the OS picker. */
 export interface WebUiProjectActionResult {
@@ -295,6 +319,8 @@ export interface WebUiProjectActionResult {
   url?: string;
   cancelled?: boolean;
   inPlace?: boolean;
+  copiedArtifacts?: number;
+  sourceArchiveFailed?: boolean;
 }
 
 /** A browser decision for one currently pending approval request. */
@@ -315,6 +341,8 @@ export interface WebUiTurnResult {
 export type SettledWebTurn = WebUiTurnResult & { status: "completed" | "failed" | "aborted" };
 
 export interface WebUiOptions {
+  /** Optional host-supplied comparison executor. Never populated from browser input. */
+  comparisonWorker?: typeof import("../comparison/ComparisonWorker.js").comparisonWorker;
   cwd: string;
   workspaceMode?: "chat" | "task";
   allowProjects?: boolean;

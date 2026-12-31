@@ -503,11 +503,11 @@ const BASE_COPY: Record<"en" | "zh", WebUiCopy> = {
     agentProfileDescription: "为后续任务应用已验证的角色、模型、工具、Skill、记忆与隔离策略",
     agentProfileAutomatic: "默认 · 不使用配置",
     permission: "权限模式",
-    permissionDescription: "选择 CoBun 可以在不打断你的情况下执行哪些操作",
+    permissionDescription: "选择 CoBun 无需打断即可执行的操作",
     permissionGuardLabel: "这里会显示当前权限范围以及仍然生效的保护机制。",
     agentMaxIterations: "长任务迭代上限",
     agentMaxIterationsDescription:
-      "单次任务允许的最大模型/工具轮数。Full Access 会无询问越过中间检查点；最终上限、取消、预算和停滞循环检测仍然有效",
+      "单次任务允许的最大模型/工具轮数。完整访问会无询问越过中间检查点；最终上限、取消、预算和停滞循环检测仍然有效",
     fullAccessConfirmTitle: "开启完整访问？",
     fullAccessConfirmBody: "CoBun 将自动批准所有工具操作，无需确认或写入后复核。",
     fullAccessConfirmScope:
@@ -684,11 +684,11 @@ export const COPY: Record<WebUiLanguage, WebUiCopy> = {
     promptCache: "提示詞快取",
     provider: "服務供應商",
     permission: "權限模式",
-    permissionDescription: "選擇 CoBun 可以在不中斷你的情況下執行哪些操作",
+    permissionDescription: "選擇 CoBun 無需中斷即可執行的操作",
     permissionGuardLabel: "這裡會顯示目前權限範圍以及仍然生效的保護機制。",
     agentMaxIterations: "長任務迭代上限",
     agentMaxIterationsDescription:
-      "單次任務允許的最大模型/工具輪數。Full Access 會不經詢問越過中間檢查點；最終上限、取消、預算和停滯迴圈偵測仍然有效",
+      "單次任務允許的最大模型/工具輪數。完整存取會不經詢問越過中間檢查點；最終上限、取消、預算和停滯迴圈偵測仍然有效",
     fullAccessConfirmTitle: "開啟完整取用？",
     fullAccessConfirmBody: "CoBun 將自動核准所有工具操作，無需確認或寫入後複核。",
     fullAccessConfirmScope:

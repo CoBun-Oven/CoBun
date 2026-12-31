@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CONFIG } from "../packages/config/src/defaults.js";
@@ -451,11 +451,16 @@ for (const mode of ["chat", "task"] as const) {
                 { id: "q" + i, role: "user" as const, content: "画太阳 " + i },
                 { id: "r" + (20 - i), role: "assistant" as const, content: "完成" },
               ]),
+              ...Array.from({ length: 68 }, (_, i) => ({
+                id: "old-" + i,
+                role: "user" as const,
+                content: "earlier " + i,
+              })),
               { id: "source", role: "user", content: "日出" },
               ...(mode === "chat"
                 ? [
                   { id: "r1", role: "assistant" as const, content: "日出" },
-                  { id: "repeat", role: "user" as const, content: "把 sun-1.png 改成暖色" },
+                  { id: "repeat", role: "user" as const, content: "调成暖色" },
                   { id: "r0", role: "assistant" as const, content: "暖色" },
                 ]
                 : [
@@ -500,6 +505,12 @@ for (const mode of ["chat", "task"] as const) {
                   risk: "network",
                   permissionDecision: "approved",
                   outputJson: JSON.stringify({
+                    metadata: mode === "chat" && i < 2
+                      ? {
+                        imageSha256: (i ? "a" : "b").repeat(64),
+                        sourceImage: i ? undefined : { path: paths[1], digest: "a".repeat(64) },
+                      }
+                      : undefined,
                     messageId: mode === "task" && i < 2 ? undefined : "r" + i,
                     ok: true,
                     data: { status: "saved", path },
@@ -526,6 +537,8 @@ for (const mode of ["chat", "task"] as const) {
         const stacks = album.locator(".is-stack:visible");
         const visible = album.locator(".output-pane:visible");
         const open = async () => {
+          // The saved inspector can reopen during the first status snapshot.
+          await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
           if (!await page.locator("#artifactsTab").isVisible()) {
             if (mode === "chat") {
               await page.locator("#contextMeter").click();
@@ -601,6 +614,22 @@ for (const mode of ["chat", "task"] as const) {
         await page.keyboard.press("Escape");
         await expect(stacks).toBeFocused();
         await stacks.press("Shift+F10");
+        const downloading = page.waitForEvent("download", { timeout: 6000 });
+        await action("导出分组为 ZIP").click();
+        const download = await downloading;
+        expect(download.suggestedFilename()).toMatch(/\.zip$/);
+        const zip = readFileSync(await download.path());
+        expect(zip.readUInt16LE(zip.length - 12)).toBe(2);
+        for (const i of [0, 1]) expect(zip.includes(Buffer.from(files[i], "base64"))).toBe(true);
+        await stacks.press("Shift+F10");
+        await action("回到原消息").click();
+        const origin = page.locator(
+          '#messages .message.is-search-hit .reply-media[data-path="sun-0.png"]',
+        );
+        await expect(origin).toBeInViewport();
+        await expect(origin.locator("img")).toBeVisible();
+        await expect(origin).toBeInViewport();
+        await stacks.press("Shift+F10");
         await action("重命名分组").click();
         await expect(visible).toHaveCount(2);
         const name = panel.getByRole("textbox", { name: "重命名分组" });
@@ -608,6 +637,65 @@ for (const mode of ["chat", "task"] as const) {
         await name.fill("取消编辑");
         await name.press("Escape");
         await expect(name).toHaveValue("sun-0");
+        const compare = panel.getByRole("button", { name: "对比", exact: true });
+        await tile(0).press("Shift+F10");
+        if (mode === "chat") {
+          await action("与来源图对比").click();
+          await expect(panel.locator(".album-version").nth(1)).toHaveValue(paths[1]);
+        } else {
+          await expect(action("与来源图对比")).toHaveCount(0);
+          await page.keyboard.press("Escape");
+          await compare.click();
+        }
+        await expect(compare).toHaveAttribute("aria-pressed", "true");
+        await expect(panel.locator(".album-version:visible")).toHaveCount(2);
+        const boxes = await visible.evaluateAll(nodes =>
+          nodes.map(node => node.getBoundingClientRect().toJSON())
+        );
+        expect(boxes[0].bottom <= boxes[1].top || boxes[0].right <= boxes[1].left).toBeTruthy();
+        await page.screenshot({ path: info.outputPath("version-" + mode + ".png") });
+        const curtain = panel.getByRole("button", { name: "卷帘", exact: true });
+        await curtain.click();
+        await expect(curtain).toHaveAttribute("aria-pressed", "true");
+        const divider = panel.getByRole("slider", { name: "对比分割线" });
+        await expect(divider).toHaveAttribute("aria-valuenow", "50");
+        await divider.focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(divider).toHaveAttribute("aria-valuenow", "55");
+        await panel.getByRole("button", { name: "互换两图", exact: true }).click();
+        await expect(panel.getByRole("button", { name: "互换两图", exact: true })).toBeFocused();
+        await expect(panel.locator(".album-version").first()).toHaveValue(paths[1]);
+        await page.screenshot({ path: info.outputPath("curtain-" + mode + ".png") });
+        const expand = page.locator("#browserPreviewFocus");
+        await expand.click();
+        await expect(page.locator("#conversation")).toBeHidden();
+        await expect.poll(() => divider.evaluate(el => el.parentElement!.clientWidth))
+          .toBeGreaterThan(560);
+        await expect(divider).toHaveAttribute("aria-valuenow", "55");
+        await expect(panel.locator(".album-version").first()).toHaveValue(paths[1]);
+        await expect(tile(1)).not.toHaveCSS("clip-path", "none");
+        await expect(tile(0)).not.toHaveCSS("clip-path", "none");
+        await divider.press("Home");
+        await expect(divider).toHaveAttribute("aria-valuenow", "0");
+        await expect(panel.locator(".album-curtain-tag.is-before")).toBeHidden();
+        await divider.press("End");
+        await expect(panel.locator(".album-curtain-tag.is-after")).toBeHidden();
+        await divider.press("ArrowLeft");
+        await expect(divider).toHaveAttribute("aria-valuenow", "95");
+        await expand.click();
+        await expect(page.locator("#conversation")).toBeVisible();
+        await expect(divider).toHaveAttribute("aria-valuenow", "95");
+        const handle = (await divider.boundingBox())!;
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(handle.x - 75, handle.y + handle.height / 2);
+        await page.mouse.up();
+        await expect(divider).toBeFocused();
+        await expect(divider).not.toHaveAttribute("aria-valuenow", "95");
+        await page.keyboard.press("Escape");
+        await expect(compare).toHaveAttribute("aria-pressed", "false");
+        await expect(tile(1)).toBeFocused();
+        await expect(name).toBeVisible();
         await name.fill("日出");
         await name.press("Enter");
         await tile(1).click({ button: "right" });
@@ -734,6 +822,13 @@ for (const mode of ["chat", "task"] as const) {
         await stacks.click();
         await tile(20).dragTo(page.locator("#artifactsPanel .desk-output-title h3"));
         await expect(visible).toHaveCount(21);
+        await page.setViewportSize({ width: 1170, height: 754 });
+        const older = page.locator('#messages [data-message-id="r20"]');
+        await expect(older).toHaveCount(0);
+        await tile(20).press("Shift+F10");
+        await action("回到原消息").click();
+        await expect(older).toBeInViewport();
+        await expect(older.locator(".reply-media")).toBeVisible();
         expect(errors).toEqual([]);
       } finally {
         await stopCoBunWebUi();
@@ -742,3 +837,290 @@ for (const mode of ["chat", "task"] as const) {
     },
   );
 }
+
+test(
+  "cites output cards into composer via 1-click button and cross-column drag, and toggles browser profile",
+  async ({ page }, info) => {
+    const root = mkdtempSync(join(tmpdir(), "cb-cite-"));
+    const errors: string[] = [];
+    page.on("pageerror", err => errors.push(err.message));
+    try {
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      for (const dir of ["a", "b"]) mkdirSync(join(root, dir));
+      writeFileSync(join(root, "a/poster.png"), tinyPng);
+      writeFileSync(join(root, "b/poster.png"), tinyPng);
+      const tsOlder = new Date(Date.now() - 2000).toISOString();
+      const tsNewer = new Date().toISOString();
+      await page.addInitScript(() => {
+        let persistent = true;
+        Object.defineProperty(window, "webkit", {
+          configurable: true,
+          value: {
+            messageHandlers: {
+              cobunDesktopBrowser: {
+                postMessage: async (msg: { action?: string; persistent?: boolean }) => {
+                  if (msg.action === "setProfile" && typeof msg.persistent === "boolean") {
+                    persistent = msg.persistent;
+                  }
+                  return {
+                    active: false,
+                    url: "",
+                    persistentProfile: persistent,
+                    supportsPersistentProfile: true,
+                    tabs: [{ id: "t1", active: false, url: "", title: "" }],
+                    activeTabId: "t1",
+                  };
+                },
+              },
+            },
+          },
+        });
+      });
+      const { url } = await startCoBunWebUi({
+        cwd: root,
+        workspaceMode: "task",
+        open: false,
+        port: 0,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: {
+          getSessionId: () => "cite-session",
+          getSessions: () => [],
+          getHistory: () => [
+            { id: "u1", role: "user", content: "生成两张海报" },
+            { id: "a1", role: "assistant", content: "已生成两张海报草稿。" },
+          ],
+          getSessionReview: () => ({
+            fileChanges: [
+              { id: "c1", path: "b/poster.png", createdAt: tsOlder, diff: "" },
+              { id: "c2", path: "a/poster.png", createdAt: tsNewer, diff: "" },
+            ],
+            checkpoints: [],
+            verification: [],
+            toolCalls: [
+              {
+                id: "gen-b",
+                toolName: "generate_image",
+                status: "success",
+                startedAt: tsOlder,
+                risk: "network",
+                permissionDecision: "approved",
+                outputJson: JSON.stringify({
+                  ok: true,
+                  data: { status: "saved", path: "b/poster.png" },
+                }),
+              },
+              {
+                id: "gen-a",
+                toolName: "generate_image",
+                status: "success",
+                startedAt: tsNewer,
+                risk: "network",
+                permissionDecision: "approved",
+                outputJson: JSON.stringify({
+                  ok: true,
+                  data: { status: "saved", path: "a/poster.png" },
+                }),
+              },
+            ],
+          }),
+        },
+        submitPrompt: async () => ({ ok: true }),
+      });
+      await page.setViewportSize({ width: 1280, height: 780 });
+      await page.goto(url);
+      await page.locator("#tasksButton").click();
+      await page.locator("#artifactsTab").click();
+      const panel = page.locator("#artifactsPanel");
+      const cardA = panel.locator('.output-pane[data-path="a/poster.png"]');
+      const cardB = panel.locator('.output-pane[data-path="b/poster.png"]');
+      await expect(cardA).toBeVisible();
+      await expect(cardB).toBeVisible();
+      await expect(cardA.locator("img")).toHaveJSProperty("complete", true);
+      await expect(cardB.locator("img")).toHaveJSProperty("complete", true);
+
+      // Pause the output read before upload. Neither Enter nor the send button may bypass it.
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      let reads = 0;
+      await page.route("**/api/workbench", async route => {
+        if (route.request().postDataJSON().action === "preview") {
+          reads++;
+          await gate;
+        }
+        await route.continue();
+      });
+      const images = page.locator("#attachmentList [data-attachment-remove]");
+      const send = page.locator("#sendButton");
+      await cardA.scrollIntoViewIfNeeded();
+      await cardA.hover();
+      await cardA.locator(".output-cite").click();
+      const prompt = page.locator("#prompt");
+      await expect(prompt).toBeFocused();
+      await expect(prompt).toHaveValue("`a/poster.png` ");
+
+      try {
+        await expect.poll(() => reads).toBe(1);
+        await expect(send).toBeDisabled();
+        await prompt.press("Enter");
+        await expect(prompt).toHaveValue("`a/poster.png` ");
+      } finally {
+        release();
+      }
+      await expect(images).toHaveCount(1);
+      await expect(send).toBeEnabled();
+
+      // A single click on a different card must cite it, even with the same basename.
+      await cardB.hover();
+      await cardB.locator(".output-cite").click();
+      await expect(prompt).toHaveValue("`a/poster.png` `b/poster.png` ");
+      await expect(images).toHaveCount(2);
+      await expect(page.locator('#attachmentList [title="b/poster.png"]')).toHaveCount(1);
+      await prompt.fill("`a/poster.png` ");
+
+      // Cross-column drag from output card B onto #composer
+      await cardB.scrollIntoViewIfNeeded();
+      const boxB = (await cardB.boundingBox())!;
+      const composerBox = (await page.locator("#composer").boundingBox())!;
+      await page.mouse.move(boxB.x + boxB.width / 2, boxB.y + boxB.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(
+        composerBox.x + composerBox.width / 2,
+        composerBox.y + composerBox.height / 2,
+        { steps: 10 },
+      );
+      await expect(page.locator("#composer")).toHaveClass(/is-dragging/);
+      await expect(page.locator(".output-composer-cue")).toContainText("松开引用到对话");
+      await page.screenshot({ path: info.outputPath("drag-cite.png"), animations: "disabled" });
+      await page.mouse.up();
+      await expect(page.locator("#composer")).not.toHaveClass(/is-dragging/);
+      await expect(prompt).toHaveValue("`a/poster.png` `b/poster.png` ");
+
+      await expect(images).toHaveCount(2);
+      expect(reads).toBe(2);
+
+      // Quick-Look zoomed header also exposes 1-click cite button
+      await cardA.click();
+      await expect(panel.locator(".is-zoomed")).toBeVisible();
+      await expect(panel.locator(".output-header-cite")).toBeVisible();
+      await panel.locator(".output-header-cite").click();
+      await expect(prompt).toBeFocused();
+
+      // $skill live autocomplete in composer + Command Palette placeholder filtering
+      await prompt.fill("$ui-");
+      await expect(page.locator("#slashCommandMenu")).toBeVisible();
+      await expect(page.locator("#slashCommandResults")).toContainText("$ui-craft-polish");
+      await prompt.press("Enter");
+      await expect(prompt).toHaveValue("$ui-craft-polish ");
+
+      await page.locator("#commandsButton").click();
+      await expect(page.locator("#commandPalette")).toBeVisible();
+      await page.locator("#commandSearch").fill("$mcm-draft");
+      await expect(page.locator("#commandResults .command-result")).toHaveCount(0);
+      await page.locator("#commandSearch").fill("ui-craft");
+      await expect(page.locator("#commandResults")).toContainText(
+        "$ui-craft-polish · 前端视觉精修 · UI Craft",
+      );
+      await page.locator("#commandPaletteClose").click();
+
+      // Browser toolbar persistent/private quick toggle synced with Settings
+      await page.locator("#browserTab").click();
+      const profileBtn = page.locator("#browserProfileBtn");
+      await expect(profileBtn).toBeVisible();
+      await expect(profileBtn).toHaveAttribute("data-persistent", "true");
+      await expect(page.locator("#browserProfileLabel")).toHaveText("持久");
+      await profileBtn.click();
+      await expect(profileBtn).toHaveAttribute("data-persistent", "false");
+      await expect(page.locator("#browserProfileLabel")).toHaveText("无痕");
+      await expect(page.locator("#browserPersistentProfile")).not.toBeChecked();
+      expect(errors).toEqual([]);
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("maps imported reply links to the actual copied files after reload", async ({ page }) => {
+  const root = mkdtempSync(join(tmpdir(), "cb-imported-"));
+  try {
+    const createdAt = new Date().toISOString();
+    mkdirSync(join(root, "CoBun files"));
+    writeFileSync(join(root, "index.html"), "<p>Existing project</p>");
+    writeFileSync(join(root, "style.css"), "p{color:red}");
+    writeFileSync(join(root, "CoBun files/style.css"), "p{color:rgb(9, 88, 70)}");
+    writeFileSync(
+      join(root, "CoBun files/index.html"),
+      '<link rel="stylesheet" href="/style.css"><p>Copied page</p>',
+    );
+    writeFileSync(
+      join(root, "lake (1).png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+    const app = await startCoBunWebUi({
+      cwd: root,
+      workspaceMode: "task",
+      open: false,
+      port: 0,
+      config: DEFAULT_CONFIG,
+      loop: {
+        getSessionId: () => "imported",
+        getSessions: () => [],
+        getHistory: () => [
+          { id: "user", role: "user", content: "Show me the page" },
+          { id: "answer", role: "assistant", content: "Open `index.html`" },
+        ],
+        getSessionReview: () => ({
+          fileChanges: [],
+          checkpoints: [],
+          toolCalls: [],
+          verification: [],
+          importedOutputs: [
+            {
+              kind: "file",
+              id: "save",
+              path: "CoBun files/index.html",
+              originalPath: "index.html",
+              deliverable: true,
+              createdAt,
+            },
+            {
+              kind: "media",
+              id: "draw",
+              path: "lake (1).png",
+              originalPath: "lake.png",
+              messageId: "answer",
+              createdAt,
+            },
+          ],
+        }),
+      },
+      submitPrompt: async () => ({ ok: true }),
+    });
+    await page.goto(app.url);
+    const reply = page.locator('[data-message-id="answer"]');
+    await expect(reply.locator('.reply-media[data-path="lake (1).png"] img')).toBeVisible();
+    await page.reload();
+    await expect(reply.locator('code[data-output="CoBun files/index.html"]')).toHaveText(
+      "index.html",
+    );
+    await expect(reply.locator('.reply-media[data-path="lake (1).png"] img')).toBeVisible();
+    await reply.locator("code[data-output]").press("Enter");
+    const sheet = page.locator("#browserPreviewPanel .desk-browser-document");
+    await expect(sheet.frameLocator("iframe").locator("p")).toHaveText("Copied page");
+    await sheet.locator(".desk-live-preview-pill").click();
+    const live = page.frameLocator("#browserViewport iframe").locator("p");
+    await expect(live).toHaveText("Copied page");
+    await expect(live).toHaveCSS("color", "rgb(9, 88, 70)");
+  } finally {
+    await stopCoBunWebUi();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

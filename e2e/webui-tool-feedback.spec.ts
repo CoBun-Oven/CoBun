@@ -150,6 +150,10 @@ test("keeps media decisions clear and tool details optional", async ({ page }, i
 
     await image.locator("summary").press("Space");
     await expect(image.locator("pre")).toBeHidden();
+    await image.locator("summary").press("Enter");
+    await image.getByRole("button", { name: "查看产物" }).press("Enter");
+    await expect(page.locator(".toast").filter({ hasText: "暂无已保存的产物" })).toBeVisible();
+    await expect(page.locator("#workbench")).toBeHidden();
     expect(errors).toEqual([]);
   } finally {
     broker.cancel();
@@ -308,17 +312,25 @@ for (const mode of ["chat", "task"] as const) {
               aligned: true,
               fits: true,
               inset: 28,
-              padding: ["6px", "8px"],
+              padding: ["5px", "8px"],
               border: "0px",
             });
           }
+          const check = rows.nth(1).getByRole("button", { name: "查看产物" });
+          await expect(check).toBeVisible();
+          expect(
+            await check.evaluate(el => {
+              const label = el.closest("details")!.querySelector(".tool-name")!;
+              return Math.abs(el.getBoundingClientRect().left - label.getBoundingClientRect().left);
+            }),
+          ).toBeLessThan(1);
           await rows.nth(1).locator("summary").hover();
           const gaps = await rows.evaluateAll(elements =>
             elements.slice(1).map((el, i) =>
               el.getBoundingClientRect().top - elements[i].getBoundingClientRect().bottom
             )
           );
-          expect(gaps).toEqual([4, 4]);
+          expect(gaps).toEqual([2, 2]);
           for (const row of await rows.all()) await row.locator("summary").press("Space");
           await expect(page.locator(".message-content > details[open]")).toHaveCount(0);
         }

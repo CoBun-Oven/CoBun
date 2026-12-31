@@ -7,22 +7,105 @@
 }
 [data-desktop="true"]:not([data-windows-desktop]) .app-shell { --navigation-inset: 96px; }
 [data-desktop="true"] .brand-row .brand-mark { display: none; }
+.ui-icon :is(.sidebar-pane-lines, .panel-pane-lines) {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+#sidebarCollapseButton .sidebar-pane-lines,
+#tasksButton[aria-expanded="true"] .panel-pane-lines {
+  opacity: 0.85;
+}
 #sidebarCollapseButton, #menuButton {
   margin-inline: 0;
-  color: var(--muted);
-  border-radius: 8px;
+  color: var(--sidebar-muted);
+  border-radius: 999px;
   box-shadow: none;
   transition: background 120ms ease, color 120ms ease;
 }
-#sidebarCollapseButton:hover, #menuButton:hover {
-  color: var(--ink-strong);
-  background: color-mix(in srgb, var(--ink-strong) 7%, transparent);
+#sidebarCollapseButton:hover {
+  color: var(--ink);
+  background: var(--nav-hover);
+}
+#menuButton {
+  color: var(--muted);
+}
+#menuButton:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink-strong) 6%, transparent);
 }
 .app-shell:is(.sidebar-collapsed,.sidebar-workbench-collapsed) .topbar { padding-left: var(--navigation-inset); }
 .app-shell.sidebar-collapsed,
 .app-shell.sidebar-workbench-collapsed { padding-left: 0; }
 .app-shell.sidebar-collapsed .sidebar,
 .app-shell.sidebar-workbench-collapsed .sidebar { padding-inline: 0; border-right: 0; }
+/* Rigid desktop drawer slide + fixed-anchor toggle prevent dual-icon and squished-text ghosting. */
+@media (min-width: 901px) {
+  .sidebar {
+    padding-inline: 0;
+    border-right: 0;
+    box-shadow: inset -1px 0 0 light-dark(rgb(0 0 0 / 5.5%), rgb(255 255 255 / 7%));
+    align-items: flex-end;
+    z-index: auto;
+    transform: none;
+    transition: none;
+  }
+  .sidebar > * {
+    width: calc(var(--sidebar-width) - 20px);
+    margin-inline: 10px;
+  }
+  .sidebar > .brand-row {
+    align-self: flex-start;
+  }
+  .sidebar > .project-heading,
+  .sidebar > .drop-folder-hint {
+    width: calc(var(--sidebar-width) - 24px);
+    margin-inline: 12px;
+  }
+  .sidebar > .mode-switch {
+    width: calc(var(--sidebar-width) - 28px);
+    margin-inline: 14px;
+  }
+  .brand-row .new-task-button {
+    margin-left: auto;
+    transition:
+      opacity 110ms ease-out 90ms,
+      background 120ms ease,
+      color 120ms ease,
+      transform 120ms var(--ui-ease-spring);
+  }
+  .app-shell:is(.sidebar-collapsed, .sidebar-workbench-collapsed) .sidebar {
+    opacity: 1;
+    transform: none;
+    pointer-events: none;
+    padding-inline: 0;
+    border-right: 0;
+    box-shadow: none;
+  }
+  .app-shell:is(.sidebar-collapsed, .sidebar-workbench-collapsed) .brand-row .new-task-button {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 55ms ease-out;
+  }
+  .app-shell:not(.sidebar-collapsed):not(.sidebar-workbench-collapsed) .brand-row .sidebar-collapse-button {
+    position: fixed;
+    left: var(--navigation-inset);
+    top: calc((var(--workspace-header-height) - var(--navigation-target)) / 2);
+    z-index: 20;
+  }
+  .app-shell:is(.sidebar-collapsed, .sidebar-workbench-collapsed) .brand-row .sidebar-collapse-button {
+    display: none;
+  }
+  .app-shell:is(.sidebar-collapsed, .sidebar-workbench-collapsed) .topbar {
+    padding-left: calc(var(--navigation-inset) + var(--navigation-target) + 10px);
+  }
+  .app-shell:is(.sidebar-collapsed, .sidebar-workbench-collapsed) .topbar-start .mobile-menu {
+    position: fixed;
+    left: var(--navigation-inset);
+    top: calc((var(--workspace-header-height) - var(--navigation-target)) / 2);
+    margin: 0;
+    z-index: 20;
+  }
+}
 @media (max-width: 900px) { .app-shell .topbar { padding-left: var(--navigation-inset); } }
 @media (max-width: 460px) {
   [data-desktop="true"]:not([data-windows-desktop]) .app-shell { --navigation-inset: 12px; }
@@ -427,7 +510,13 @@
   }
   .workspace-view.is-preview-open:not(.is-preview-focus) > #workbench:not(.has-desk-rail) > :is(.inspector-content, .workbench-run, .safari-workspace) {
     border-radius: 0 0 11px 11px;
+  }
+  .workspace-view.is-preview-open:not(.is-preview-focus) > #workbench:not(.has-desk-rail) > :is(.workbench-run, .safari-workspace) {
     overflow: hidden;
+  }
+  .workspace-view.is-preview-open:not(.is-preview-focus) > #workbench:not(.has-desk-rail) > .inspector-content {
+    overflow-x: hidden;
+    overflow-y: auto;
   }
   .workspace-view.is-preview-open:not(.is-preview-focus) > #workbench:not(.has-desk-rail) > .browser-preview-divider {
     top: 12px;
@@ -452,13 +541,15 @@
   .workspace-view.is-preview-focus > .workbench { grid-row: 1 / -1; }
   .workspace-view.is-preview-focus:not(:has(#jumpApproval:not([hidden]))) > .topbar { display: none; }
   .workspace-view.is-preview-focus:has(#jumpApproval:not([hidden])) > .workbench { grid-row: 2 / -1; }
-  [data-desktop="true"]:not([data-windows-desktop]) :is(.sidebar-collapsed,.sidebar-workbench-collapsed) .workspace-view.is-preview-focus .workbench-header { padding-left: 84px; }
+  [data-desktop="true"]:not([data-windows-desktop]) :is(.sidebar-collapsed,.sidebar-workbench-collapsed) .workspace-view.is-preview-focus:not(:has(#jumpApproval:not([hidden]))) #workbench:not(.has-desk-rail) > .workbench-header {
+    padding-left: var(--navigation-inset, 96px);
+  }
   .workspace-view.is-preview-open:not(.is-preview-focus):has(.workbench[data-tab]:not([data-tab="browser"])) .workspace-tools,
   [data-desktop="true"] .workspace-view.is-preview-open:not(.is-preview-focus):has(.workbench[data-tab="browser"]) .workspace-tools { display: flex; }
   .workspace-tools .workspace-tool[aria-expanded="true"] {
-    background: var(--runtime-pill-hover);
-    color: var(--accent-strong);
-    border-color: var(--accent-soft);
+    background: var(--nav-hover);
+    color: var(--ink-strong);
+    border-color: transparent;
   }
 }
 
@@ -491,7 +582,9 @@
 /* One grid item paints the seam across both columns, including the resize handle.
    A browser embedded below the web header keeps its own navigation chrome. */
 :is([data-desktop="true"] .workspace-view, .workspace-view:has(> .workbench:not([data-tab="browser"]))).is-preview-open:not(.is-preview-focus) {
-  --desk-header-edge: transparent;
+  &:has(> #workbench.has-desk-rail) {
+    --desk-header-edge: transparent;
+  }
   &::after {
     content: "";
     grid-area: 1 / 1 / 2 / -1;
@@ -582,7 +675,10 @@ body[data-mode="chat"] .workspace-view.is-preview-open:has(> #workbench[data-tab
   .topbar :is(.topbar-start,.workspace-heading) { gap: 2px; }
   .topbar .topbar-actions { gap: 4px; }
   .topbar-actions .promote-pill { padding-inline: 5px; }
-  .topbar-actions .access-control #permissionSelectTrigger { padding-inline: 5px; }
+  .topbar-actions .access-control #permissionSelectTrigger { padding-inline: 8px; }
+  .topbar-actions .access-control #permissionSelectTrigger::before {
+    background: light-dark(rgb(28 25 23 / 5%), rgb(255 248 238 / 8%));
+  }
   .topbar .access-control .access-icon { display: none; }
 }
 /* A 560px window leaves 530px after the two navigation insets. */
@@ -638,7 +734,7 @@ body[data-mode="chat"] .workspace-view.is-preview-open:has(> #workbench[data-tab
   .sidebar { gap: 5px; padding-bottom: 7px; }
   .project-heading { margin-top: 0; padding-block: 0; }
   .project-toggle { min-height: 28px; padding-block: 3px; }
-  .recent-session { min-height: 30px; padding-block: 3px; }
+  .recent-session { min-height: 28px; padding-block: 3px; }
   .drop-folder-hint { display: none; }
   .sidebar-footer { padding-top: 3px; }
   .sidebar-footer .nav-button { min-height: 30px; }

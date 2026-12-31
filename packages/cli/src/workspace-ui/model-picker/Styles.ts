@@ -15,21 +15,25 @@ export const WEB_UI_PICKER_STYLES = String
 #modelSelectTrigger img {flex:none;width:15px;height:15px;object-fit:contain}
 
 #modelPicker {position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:none;background:none;color:var(--ink);overflow:auto;overscroll-behavior:contain;user-select:none;outline:none;
---glass:rgba(255,255,255,.92);
---shine:linear-gradient(145deg,rgba(255,255,255,.72),rgba(255,255,255,.08) 54%,rgba(255,255,255,.24) 94%);
---glint:inset 0 0 0 1px rgba(0,0,0,.085);
---lift:0 0 0 0 transparent;
---tint-mix:22%;--number-base:#22201e;
---frost:blur(22px) saturate(1.55);
---mist:rgb(20 22 26 / .15);
---beam:linear-gradient(115deg,transparent 20%,#fff6 45%,#fff0 66%);
+--glass:rgba(255,255,255,.64);
+--shine:linear-gradient(146deg,rgba(255,255,255,.88),rgba(255,255,255,.18) 46%,rgba(255,255,255,.46) 96%);
+--glint:inset 0 1.5px 0 rgba(255,255,255,.96),inset 0 0 0 1px rgba(255,255,255,.64),0 0 0 .5px rgba(28,25,23,.095);
+--lift:0 2px 6px -1px rgba(28,25,23,.065),0 12px 30px -10px rgba(28,25,23,.14),0 24px 48px -20px rgba(28,25,23,.08);
+--tint-mix:28%;--number-base:#22201e;
+--frost:blur(24px) saturate(1.9);
+--mist:radial-gradient(ellipse 88% 76% at 50% 44%,rgb(218 214 206 / .20),rgb(198 194 186 / .30));
+--beam:linear-gradient(115deg,transparent 20%,#fff9 45%,#fff0 66%);
 --row:104px;--gap:17px;--ball:38px;--visible:calc(var(--row)*3 + var(--gap)*2 + 64px);scrollbar-width:none;
 --ease:cubic-bezier(.22,1,.36,1)}
 #modelPicker::backdrop {background:none}
 /* A native dialog is in the top layer. Frost the app once, beneath the modal. */
 #mp-veil {position:fixed;inset:0;background:var(--mist);pointer-events:none}
 .app-window {transition:filter 180ms ease}
-body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
+body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(9px) saturate(1.24)}
+:root[data-theme="dark"] body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(10px) saturate(1.16)}
+@media(prefers-color-scheme:dark){
+ :root:not([data-theme="light"]) body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(10px) saturate(1.16)}
+}
 #modelSelectTrigger:focus {outline:none}
 :root[data-input-mode="keyboard"] #modelSelectTrigger:focus {
  outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:-1px;
@@ -57,12 +61,12 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker .tile:not([aria-current]) .tick {opacity:0;scale:.55}
 #modelPicker .tile:not([aria-current]) .tick path {stroke-dashoffset:22}
 #modelPicker .tile .follow {position:absolute;right:12px;top:11px;width:18px;height:18px;color:var(--accent-strong);stroke-width:1.9}
-#modelPicker #mp-media button[aria-pressed=true] {background:var(--shine),color-mix(in srgb,var(--accent) 12%,var(--glass));color:var(--accent-strong);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 34%,transparent)}
+#modelPicker #mp-media button[aria-pressed=true] {background:var(--shine),color-mix(in srgb,var(--accent) 16%,var(--glass));color:var(--accent-strong);box-shadow:var(--glint),var(--lift),inset 0 0 0 1px color-mix(in srgb,var(--accent) 34%,transparent)}
 #modelPicker #mp-media button[aria-pressed=true] svg{stroke-width:2.15}
 #modelPicker #mp-media button.pinned::after {content:"";position:absolute;right:1px;top:2px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface-raised)}
-:root:not([data-input-mode="pointer"]) #modelPicker #mp-media button:focus-visible {outline:none;box-shadow:var(--glint),var(--ui-focus-ring,0 0 0 1.5px color-mix(in srgb,var(--accent) 44%,transparent))}
+:root:not([data-input-mode="pointer"]) #modelPicker #mp-media button:focus-visible {outline:none;box-shadow:var(--glint),var(--lift),var(--ui-focus-ring,0 0 0 1.5px color-mix(in srgb,var(--accent) 44%,transparent))}
 :root[data-input-mode="pointer"] #modelPicker #mp-media button:focus-visible {outline:none}
-@media(hover:hover){#modelPicker #mp-media button:hover{color:var(--accent-strong);background:var(--shine),color-mix(in srgb,var(--ink) 5%,var(--glass));box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 16%),rgb(255 255 255 / 22%))}}
+@media(hover:hover){#modelPicker #mp-media button:hover{color:var(--accent-strong);background:var(--shine),color-mix(in srgb,var(--ink) 4%,var(--glass));box-shadow:var(--glint),0 4px 12px -4px light-dark(rgb(28 25 23 / 14%),rgb(0 0 0 / 48%))}}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){#modelPicker #mp-media button:hover{transform:scale(1.07)}}
 @media(min-width:706px){
  /* The provider list can be taller than the deck. Keep the deck and its controls on one axis. */
@@ -132,11 +136,11 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  :root:not([data-theme="light"]) :is(#modelPicker,#modelSelectTrigger) .hearth-light {display:none}
  :root:not([data-theme="light"]) :is(#modelPicker,#modelSelectTrigger) .hearth-dark {display:block}
 }
-#modelPicker .brand:hover {transform:translateX(calc(var(--bend) + 4px)) scale(1.015);box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 15%),rgb(255 255 255 / 20%))}
+#modelPicker .brand:hover {transform:translateX(calc(var(--bend) + 4px)) scale(1.015);box-shadow:var(--glint),0 4px 10px -3px light-dark(rgb(28 25 23 / 8%),rgb(0 0 0 / 36%)),0 14px 30px -12px light-dark(rgb(28 25 23 / 16%),rgb(0 0 0 / 54%))}
 #modelPicker .brand[aria-pressed=true] {
  transform:translateX(calc(var(--bend) + 8px));
  --mp-wash:var(--tint-mix);
- font-weight:625;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 32%,light-dark(rgb(0 0 0 / 10%),rgb(255 255 255 / 14%)))
+ font-weight:625;box-shadow:var(--glint),var(--lift),inset 0 0 0 1px color-mix(in srgb,var(--tone) 34%,transparent),0 8px 22px -12px color-mix(in srgb,var(--tone) 24%,transparent)
 }
 #modelPicker .brand[aria-pressed=true] small {color:color-mix(in srgb,var(--tone) 42%,var(--number-base));font-weight:555}
 #modelPicker .brand[aria-pressed=true]::before {opacity:1;scale:1}
@@ -151,11 +155,11 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
  position:absolute;z-index:5;top:calc(5px - var(--ball));right:3px;pointer-events:auto;cursor:text;
  display:flex;align-items:center;justify-content:flex-end;overflow:hidden;
  height:var(--ball);width:var(--ball);border-radius:30px;color:var(--ink);border:0;
- box-shadow:var(--glint);
+ box-shadow:var(--glint),var(--lift);
  transition:width 310ms cubic-bezier(.2,.82,.16,1),box-shadow .16s
 }
 #modelPicker #mp-finder.expanded {width:min(296px,100%)}
-#modelPicker #mp-finder:focus-within {box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 22%),rgb(255 255 255 / 28%))}
+#modelPicker #mp-finder:focus-within {box-shadow:var(--glint),var(--lift),inset 0 0 0 1px light-dark(rgb(28 25 23 / 20%),rgb(255 255 255 / 26%))}
 #modelPicker #mp-lens {width:var(--ball);height:var(--ball);display:grid;place-items:center;border-radius:50%;flex:none}
 #modelPicker #mp-lens:focus-visible {outline-offset:-3px}
 #modelPicker #mp-lens svg {height:18px;width:18px}
@@ -201,7 +205,7 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #mp-cards .tile[data-pose="4"]{--tilt:.65deg;--dx:5px}
 #mp-cards .tile[data-pose="5"]{--tilt:1.45deg;--dx:2px}
 #mp-cards .tile[data-pose="0"]{--tilt:-1.15deg;--dx:-1px}
-#modelPicker .tile[aria-current=true] {--tint:18%;box-shadow:inset 0 0 0 1.25px color-mix(in srgb,var(--dye) 42%,light-dark(rgb(0 0 0 / 12%),rgb(255 255 255 / 16%)))}
+#modelPicker .tile[aria-current=true] {--tint:20%;box-shadow:var(--glint),var(--lift),inset 0 0 0 1.2px color-mix(in srgb,var(--dye) 42%,transparent),0 8px 22px -14px color-mix(in srgb,var(--dye) 28%,transparent)}
 #modelPicker .tile > * {pointer-events:none}
 #modelPicker .tile small {
  display:flex;gap:7px;align-items:center;font-size:11.5px;font-weight:400;letter-spacing:.08px;color:var(--muted);
@@ -231,8 +235,8 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker .tile.flight {position:fixed;z-index:22;pointer-events:none;transition:none}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
  #modelPicker #mp-cards .tile {transition:scale .18s var(--ease),box-shadow .16s var(--ease),background-color .16s ease}
- #modelPicker #mp-cards .tile:hover {z-index:2;scale:1.028;box-shadow:inset 0 0 0 1px light-dark(rgb(0 0 0 / 18%),rgb(255 255 255 / 24%))}
- #modelPicker #mp-cards .tile:active {scale:.98;box-shadow:var(--glint);transition-duration:70ms}
+ #modelPicker #mp-cards .tile:hover {z-index:2;scale:1.028;box-shadow:var(--glint),0 4px 10px -3px light-dark(rgb(28 25 23 / 7%),rgb(0 0 0 / 34%)),0 16px 32px -12px light-dark(rgb(28 25 23 / 16%),rgb(0 0 0 / 54%))}
+ #modelPicker #mp-cards .tile:active {scale:.98;box-shadow:var(--glint),var(--lift);transition-duration:70ms}
  #modelPicker :where(#mp-cards) .tile::after {
   background:radial-gradient(ellipse 55% 92% at var(--light-x,50%) var(--light-y,50%),color-mix(in srgb,var(--dye) 11%,transparent),transparent);
   opacity:0;transition:opacity .18s var(--ease)
@@ -244,11 +248,13 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #modelPicker.leaving,#modelPicker.leaving * {pointer-events:none}
 @media(prefers-color-scheme:dark){
  :root:not([data-theme="light"]) #modelPicker {
-  --glass:rgba(36,34,32,.92);--tint-mix:26%;--number-base:#f5f2ed;--mist:rgb(6 6 8 / .44);
-  --shine:linear-gradient(142deg,rgba(255,255,255,.08),rgba(255,255,255,.015) 54%,rgba(255,255,255,.04));
-  --glint:inset 0 0 0 1px rgba(255,255,255,.11);
-  --lift:0 0 0 0 transparent;
-  --beam:linear-gradient(115deg,transparent 20%,#ffffff24 45%,transparent 66%)
+  --glass:rgba(46,43,39,.54);--tint-mix:30%;--number-base:#f5f2ed;
+  --mist:radial-gradient(ellipse 84% 72% at 50% 42%,rgb(16 15 14 / .24),rgb(10 9 8 / .38));
+  --frost:blur(26px) saturate(1.7);
+  --shine:linear-gradient(144deg,rgba(255,252,246,.16),rgba(255,250,242,.03) 48%,rgba(255,250,242,.08));
+  --glint:inset 0 1px 0 rgba(255,252,246,.24),inset 0 0 0 .5px rgba(255,250,244,.12),0 0 0 .5px rgba(0,0,0,.36);
+  --lift:0 2px 8px -2px rgba(0,0,0,.28),0 14px 32px -12px rgba(0,0,0,.48);
+  --beam:linear-gradient(115deg,transparent 20%,#fffaea34 45%,transparent 66%)
  }
  :root:not([data-theme="light"]) #modelPicker .brand img.mono,:root:not([data-theme="light"]) #modelSelectTrigger img.mono{filter:invert(1)}
  :root:not([data-theme="light"]) #modelPicker .tile::before{filter:brightness(1.4)}
@@ -256,11 +262,13 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 }
 
  :root[data-theme="dark"] #modelPicker {
-  --glass:rgba(36,34,32,.92);--tint-mix:26%;--number-base:#f5f2ed;--mist:rgb(6 6 8 / .44);
-  --shine:linear-gradient(142deg,rgba(255,255,255,.08),rgba(255,255,255,.015) 54%,rgba(255,255,255,.04));
-  --glint:inset 0 0 0 1px rgba(255,255,255,.11);
-  --lift:0 0 0 0 transparent;
-  --beam:linear-gradient(115deg,transparent 20%,#ffffff24 45%,transparent 66%)
+  --glass:rgba(46,43,39,.54);--tint-mix:30%;--number-base:#f5f2ed;
+  --mist:radial-gradient(ellipse 84% 72% at 50% 42%,rgb(16 15 14 / .24),rgb(10 9 8 / .38));
+  --frost:blur(26px) saturate(1.7);
+  --shine:linear-gradient(144deg,rgba(255,252,246,.16),rgba(255,250,242,.03) 48%,rgba(255,250,242,.08));
+  --glint:inset 0 1px 0 rgba(255,252,246,.24),inset 0 0 0 .5px rgba(255,250,244,.12),0 0 0 .5px rgba(0,0,0,.36);
+  --lift:0 2px 8px -2px rgba(0,0,0,.28),0 14px 32px -12px rgba(0,0,0,.48);
+  --beam:linear-gradient(115deg,transparent 20%,#fffaea34 45%,transparent 66%)
  }
  :root[data-theme="dark"] #modelPicker .brand img.mono,:root[data-theme="dark"] #modelSelectTrigger img.mono{filter:invert(1)}
  :root[data-theme="dark"] #modelPicker .tile::before{filter:brightness(1.4)}
@@ -343,17 +351,18 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #composer .effort-control[hidden],body[data-mode=chat] .topbar-actions .access-control {display:none!important}
 .topbar-actions #permissionSelectTrigger,#composer #effortSelectTrigger {display:inline-flex;gap:5px;align-items:center;padding:0 8px;height:var(--ui-h-sm,28px);min-height:0;border:none;box-shadow:none;border-radius:var(--ui-radius-sm,10px);font-size:12px;line-height:1;color:var(--muted);background:none;white-space:nowrap;transition:background-color 140ms var(--ui-ease-spring,ease),color 140ms ease,transform 140ms var(--ui-ease-spring,ease)}
 .topbar-actions #permissionSelectTrigger {position:relative;isolation:isolate;background:transparent}
-.topbar-actions #permissionSelectTrigger.danger-mode {color:var(--danger,#c64d3c)}
-.topbar-actions #permissionSelectTrigger::before {content:"";position:absolute;inset:50% 0 auto;height:23px;transform:translateY(-50%);border-radius:7px;z-index:-1;pointer-events:none}
+.topbar-actions #permissionSelectTrigger.danger-mode {color:light-dark(#b05a2e,#e59b6d)}
+.topbar-actions #permissionSelectTrigger::before {content:"";position:absolute;inset:50% 0 auto;height:24px;transform:translateY(-50%);border-radius:999px;z-index:-1;pointer-events:none;transition:background-color 140ms ease}
+.topbar-actions #permissionSelectTrigger.danger-mode::before {background:light-dark(rgb(184 102 48 / 7.5%),rgb(229 155 109 / 11%))}
 @media (hover:hover) {
- .topbar-actions #permissionSelectTrigger:hover::before {background:color-mix(in srgb,currentColor 8%,transparent)}
+ .topbar-actions #permissionSelectTrigger:hover::before {background:color-mix(in srgb,currentColor 10%,transparent)}
 }
-.topbar-actions #permissionSelectTrigger:active::before {background:color-mix(in srgb,currentColor 12%,transparent)}
+.topbar-actions #permissionSelectTrigger:active::before {background:color-mix(in srgb,currentColor 15%,transparent)}
 #composer #effortSelectTrigger:hover {background-color:var(--surface-subtle);color:var(--ink-strong)}
 #composer #effortSelectTrigger[aria-expanded=true] {background-color:color-mix(in srgb,var(--accent-soft) 65%,transparent);color:var(--accent-strong)}
 :root:not([data-input-mode="pointer"]) #composer #effortSelectTrigger:focus-visible {outline:1.5px solid var(--accent);outline-offset:1px}
 #composer #effortSelectTrigger:active:not(:disabled) {transform:scale(0.98)}
-#permissionSelectMenu,#effortSelectMenu {min-width:152px;padding:6px;border-radius:var(--ui-radius-md,14px);animation:popover-settle 160ms var(--ui-ease-spring,cubic-bezier(0.22,1,0.36,1)) both}
+#permissionSelectMenu,#effortSelectMenu {min-width:152px;padding:6px;border-radius:var(--ui-radius-md,14px);animation:popover-settle 120ms var(--ui-ease-spring,cubic-bezier(0.22,1,0.36,1)) both}
 :is(#permissionSelectMenu,#effortSelectMenu)[data-placement=bottom] {--menu-offset:-3px;transform-origin:top left}
 @keyframes popover-settle {from{opacity:0;transform:translateY(var(--menu-offset,3px)) scale(.985)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce) {
@@ -379,11 +388,11 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
 #permissionSelectMenu {
   grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;
   gap:4px;min-width:0;max-width:none;padding:6px;border-radius:14px;
-  background:light-dark(rgba(255,255,255,.96),rgba(32,29,26,.96));
-  -webkit-backdrop-filter:blur(22px) saturate(140%);
-  backdrop-filter:blur(22px) saturate(140%);
-  border:1px solid light-dark(rgb(28 25 23 / 8.5%),rgb(255 248 238 / 11%));
-  box-shadow:0 4px 14px -4px light-dark(rgb(0 0 0 / 7%),rgb(0 0 0 / 34%)),0 14px 32px -10px light-dark(rgb(0 0 0 / 10%),rgb(0 0 0 / 48%));
+  background:light-dark(rgb(255 254 252 / 97.5%),rgb(34 31 28 / 96.5%));
+  -webkit-backdrop-filter:blur(28px) saturate(1.55);
+  backdrop-filter:blur(28px) saturate(1.55);
+  border:1px solid light-dark(rgb(28 25 23 / 10%),rgb(255 248 238 / 13%));
+  box-shadow:inset 0 1px 0 light-dark(rgb(255 255 255 / 94%),rgb(255 252 246 / 13%)),0 2px 10px -2px light-dark(rgb(28 25 23 / 7%),rgb(0 0 0 / 36%)),0 14px 32px -10px light-dark(rgb(28 25 23 / 12%),rgb(0 0 0 / 50%));
 }
 #permissionSelectMenu[data-placement=bottom] {transform-origin:top right}
 #permissionSelectMenu .select-option {
@@ -392,12 +401,12 @@ body:has(#modelPicker[open]:not(.leaving)) .app-window {filter:blur(8px)}
   padding:10px 11px;gap:4px 7px;border-radius:9.5px;min-height:54px;
   background:transparent;color:var(--ink-strong);font-size:12.5px;font-weight:500;
 }
-#permissionSelectMenu [data-value=auto] {--tone:var(--danger,#c64d3c)}
+#permissionSelectMenu [data-value=auto] {--tone:light-dark(#b05a2e,#e59b6d)}
 #permissionSelectMenu .select-option::before {width:15px;height:15px;color:var(--tone)}
 #permissionSelectMenu .select-option span {white-space:normal;overflow-wrap:anywhere;padding-right:14px;line-height:1.3}
 #permissionSelectMenu .select-option small {
-  grid-column:1/-1;font-size:11px;line-height:1.38;color:var(--muted);font-weight:400;
-  text-wrap:pretty;overflow-wrap:anywhere;
+  grid-column:1/-1;font-size:11px;line-height:1.42;color:var(--muted);font-weight:400;
+  overflow-wrap:anywhere;
 }
 #permissionSelectMenu .select-option:hover:not(:disabled) {background:light-dark(rgb(28 25 23 / 4.2%),rgb(255 248 238 / 6.5%))}
 #permissionSelectMenu .select-option[aria-selected=true] {

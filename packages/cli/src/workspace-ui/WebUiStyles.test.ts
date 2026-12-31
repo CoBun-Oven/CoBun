@@ -444,6 +444,22 @@ describe("WEB_UI_STYLES", () => {
     expect(renderUiIcon("preview")).toContain("<circle");
     expect(renderUiIcon("album")).toContain("<rect");
     expect(renderUiIcon("video")).toContain("<rect");
+    expect(renderUiIcon("sidebar")).toContain('d="M10.25 5.1v13.8"');
+    expect(renderUiIcon("sidebar")).toContain('class="sidebar-pane-lines"');
+    expect(renderUiIcon("panel")).toContain('d="M13.75 5.1v13.8"');
+    expect(renderUiIcon("panel")).toContain('class="panel-pane-lines"');
+    expect(WEB_UI_STYLES).toContain("#sidebarCollapseButton .sidebar-pane-lines");
+    expect(WEB_UI_STYLES).toContain(".nav-hover-tip");
+    expect(WEB_UI_STYLES).toContain(
+      "--ui-specular: inset 0 1px 0 light-dark(rgb(255 255 255 / 78%), rgb(255 248 238 / 10%));",
+    );
+    expect(WEB_UI_STYLES).toContain("filter: blur(6px) saturate(1.04);");
+    expect(WEB_UI_STYLES).toMatch(
+      /#sidebarCollapseButton:hover\s*\{\s*color:\s*var\(--ink\);\s*background:\s*var\(--nav-hover\);/,
+    );
+    expect(WEB_UI_STYLES).toMatch(
+      /:root\[data-input-mode="pointer"\]\s*:is\(\s*\.brand-row \.sidebar-collapse-button,\s*\.topbar-start \.mobile-menu\s*\):focus-visible:not\(:hover\)/,
+    );
   });
 
   it("enforces Round 2 unified tokens, zero-gutter scrollbars, and CJK wrapping safety", () => {
@@ -451,8 +467,11 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toContain("--ui-h-sm: 28px;");
     expect(WEB_UI_STYLES).toContain("--ui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);");
     expect(WEB_UI_STYLES).toContain("--ui-focus-ring:");
-    expect(WEB_UI_STYLES).not.toContain("text-wrap: balance;");
-    expect(WEB_UI_STYLES).not.toContain("text-wrap: pretty;");
+    expect(WEB_UI_STYLES).not.toMatch(/text-wrap:\s*(?:balance|pretty)\b/);
+    expect(WEB_UI_STYLES).not.toMatch(/\.diff-link\s*\{[^}]*text-decoration:\s*underline/s);
+    expect(WEB_UI_STYLES).toContain(
+      "#workbench #verificationTab::-webkit-details-marker{display:none}",
+    );
     expect(WEB_UI_STYLES).toContain(".topbar-actions .access-control .select-trigger");
     expect(WEB_UI_STYLES).toMatch(
       /\.copy-code:hover,\s*\.expand-code:hover\s*\{\s*background:\s*var\(--surface-hover\);\s*color:\s*var\(--ink-strong\);/,
@@ -469,11 +488,53 @@ describe("WEB_UI_STYLES", () => {
     expect(WEB_UI_STYLES).toContain("@keyframes settings-pane-in");
     expect(WEB_UI_STYLES).toContain("--desk-surface: #f8f6f1;");
     expect(WEB_UI_STYLES).toContain("--desk-card: #211e1b;");
-    expect(WEB_UI_STYLES).toMatch(/\.message-column\s*\{\s*padding: 22px 0 48px;/);
+    expect(WEB_UI_STYLES).toMatch(/\.message-column\s*\{\s*padding: 24px 0 56px;/);
     expect(WEB_UI_STYLES).toContain(".conversation > .composer-dock::before");
     expect(WEB_UI_STYLES).toContain("--settings-paper: light-dark(#fffefb, #1c1916);");
     expect(WEB_UI_STYLES).toContain(".settings-sheet .settings-body.has-scroll-after");
     expect(WEB_UI_STYLES).toContain(".context-picker .context-results.has-scroll-after");
     expect(WEB_UI_STYLES).not.toContain("#hearthAccountList .provider-auth-signout");
+  });
+
+  it("renders right-workbench Bento workflow cards, push subviews, and card disclosures", () => {
+    expect(renderUiIcon("compare")).toContain('x="3.5"');
+    expect(renderUiIcon("schedule")).toContain('cx="12"');
+    expect(WEB_UI_STYLES).toContain("#workbench .task-extensions-grid");
+    expect(WEB_UI_STYLES).toContain("#workbench details.task-bento-module:not([open])");
+    expect(WEB_UI_STYLES).toContain(
+      "#workbench #tasksPanel:has(.task-extensions-grid>details.task-bento-module[open])",
+    );
+    expect(WEB_UI_STYLES).toContain("@keyframes desk-subview-push");
+    expect(WEB_UI_STYLES).toContain("#workbench .desk-advanced{padding:0;border:1px solid");
+    expect(WEB_UI_STYLES).toContain("#workbench #verificationGroup{padding:0;border:1px solid");
+    expect(WEB_UI_STYLES).toContain("#inspectionPanel .inspection-tools.is-confirming");
+  });
+
+  it("enforces stacking, scrolling, clearance, and focus-ring layout invariants", () => {
+    expect(WEB_UI_STYLES).toContain(
+      ".composer-dock:has(:is(.slash-command-menu, .context-picker):not([hidden]))",
+    );
+    expect(WEB_UI_STYLES).toContain(
+      ".conversation:has(:is(.slash-command-menu, .context-picker):not([hidden])) .message-navigation",
+    );
+    expect(WEB_UI_STYLES).toContain(
+      "#workbench:not(.has-desk-rail) > .inspector-content {\n    overflow-x: hidden;\n    overflow-y: auto;",
+    );
+    expect(WEB_UI_STYLES).toContain(
+      "#workbench:not(.has-desk-rail) > .workbench-header {\n    padding-left: var(--navigation-inset, 96px);",
+    );
+    expect(WEB_UI_STYLES).toContain(
+      "#workbench:not(.has-desk-rail) .workbench-header{position:relative;z-index:6}",
+    );
+    expect(WEB_UI_STYLES).toContain(
+      "#workbench .task-overview-stats:has(>div:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}",
+    );
+    expect(WEB_UI_STYLES).toContain("#workbench .desk-preview-title .desk-button");
+    expect(WEB_UI_STYLES).toContain(".browser-tab-select:focus-visible");
+    expect(WEB_UI_STYLES).toContain("--primary-bg: #2f6b5f;");
+    expect(WEB_UI_STYLES).not.toContain("--primary-bg: #1f1c19;");
+    expect(WEB_UI_STYLES).toContain("#inspector.is-open .settings-sheet");
+    expect(WEB_UI_STYLES).toContain(".command-result-copy small.command-result-key");
+    expect(WEB_UI_STYLES).toContain(".settings-capabilities .skill-activation-row");
   });
 });

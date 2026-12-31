@@ -127,6 +127,7 @@ describe("embedded native desktop browser bridge", () => {
     >(async () => ({ ports: [] }));
     const replyBridge = vi.fn(async () => {});
     const attachImage = vi.fn(async () => {});
+    const resolveLocalHtml = vi.fn<(path: string) => Promise<string | null>>(async () => null);
     const storage = new Map<string, string>();
     const context = {
       resolve: resolveBrowserAddress,
@@ -136,6 +137,7 @@ describe("embedded native desktop browser bridge", () => {
       listPorts,
       replyBridge,
       attachImage,
+      resolveLocalHtml,
       localStorage: {
         getItem: (key: string) => storage.get(key) ?? null,
         setItem: (key: string, value: string) => {
@@ -178,7 +180,7 @@ describe("embedded native desktop browser bridge", () => {
     };
 
     runInNewContext(
-      `(${bindBrowserPreview.toString()})(resolve, canShare, returnToChat, openNative, listPorts, replyBridge, attachImage)`,
+      `(${bindBrowserPreview.toString()})(resolve, canShare, returnToChat, openNative, listPorts, replyBridge, attachImage, resolveLocalHtml)`,
       context,
     );
 
@@ -190,6 +192,12 @@ describe("embedded native desktop browser bridge", () => {
       listPorts,
       replyBridge,
       attachImage,
+      resolveLocalHtml,
+      dispatchWindowCustomEvent: (type: string, detail: Record<string, unknown>) => {
+        for (const fn of windowListeners.get(type) ?? []) {
+          fn({ type, detail });
+        }
+      },
       emitPicked(detail: Record<string, unknown>) {
         for (const fn of windowListeners.get("cobun:desktop-browser-picked") ?? []) {
           fn({ detail });
@@ -465,6 +473,17 @@ describe("embedded native desktop browser bridge", () => {
       revokeLabel: "Take over",
       activeStatus: "Agent active",
     };
+    ui.get("browserProfileBtn").dataset = {
+      labelPersistent: "Keep sign-in (click for private)",
+      labelPrivate: "Private browsing (click to keep sign-in)",
+      shortPersistent: "Saved",
+      shortPrivate: "Private",
+    };
+
+    expect(ui.get("browserProfileBtn").hidden).toBe(false);
+    expect((ui.get("browserPersistentProfile") as unknown as { checked: boolean }).checked).toBe(
+      true,
+    );
 
     ui.emitNativeState({
       active: true,
@@ -482,13 +501,33 @@ describe("embedded native desktop browser bridge", () => {
     expect((ui.get("browserPersistentProfile") as unknown as { checked: boolean }).checked).toBe(
       true,
     );
+    expect(ui.get("browserProfileBtn").dataset.persistent).toBe("true");
+    expect(ui.get("browserProfileLabel").textContent).toBe("Saved");
+
+    ui.get("browserProfileBtn").dispatchEvent({ type: "click" });
+    expect(ui.messages).toContainEqual({ action: "setProfile", persistent: false });
+    ui.emitNativeState({
+      active: true,
+      url: "https://example.com/",
+      isLoading: false,
+      persistentProfile: false,
+      supportsPersistentProfile: true,
+    });
+    expect((ui.get("browserPersistentProfile") as unknown as { checked: boolean }).checked).toBe(
+      false,
+    );
+    expect(ui.get("browserProfileBtn").dataset.persistent).toBe("false");
+    expect(ui.get("browserProfileLabel").textContent).toBe("Private");
+    expect(ui.get("browserProfileBtn").attributes.get("aria-label")).toBe(
+      "Private browsing (click to keep sign-in)",
+    );
 
     ui.get("browserAgentToggle").dispatchEvent({ type: "click" });
     expect(ui.messages.some(m => m.action === "toggleAgent")).toBe(true);
 
-    (ui.get("browserPersistentProfile") as unknown as { checked: boolean }).checked = false;
+    (ui.get("browserPersistentProfile") as unknown as { checked: boolean }).checked = true;
     ui.get("browserPersistentProfile").dispatchEvent({ type: "change" });
-    expect(ui.messages).toContainEqual({ action: "setProfile", persistent: false });
+    expect(ui.messages).toContainEqual({ action: "setProfile", persistent: true });
 
     ui.get("browserClearDataBtn").dispatchEvent({ type: "click" });
     expect(ui.messages.some(m => m.action === "clearData")).toBe(true);
@@ -718,5 +757,66 @@ describe("embedded native desktop browser bridge", () => {
 
     ui.dispatchWindowEvent("cobun:browser-reload");
     expect(ui.messages.some(m => m.action === "reload")).toBe(true);
+
+    ui.emitNativeState({
+      active: true,
+      url: "https://github.com/",
+      persistentProfile: true,
+      supportsPersistentProfile: true,
+    });
+    ui.dispatchWindowEvent("cobun:browser-toggle-profile");
+    expect(ui.messages.some(m => m.action === "setProfile" && m.persistent === false)).toBe(true);
+  });
+
+  it("resolves project-relative local HTML paths and cobun:browser-open events safely", async () => {
+    const ui = browserHarness();
+    ui.get("browserAddressError").dataset = {
+      invalid: "Invalid URL",
+      localHtmlMissing: "HTML not found",
+      localHtmlProject: "Open a project first",
+    };
+    const previewUrl =
+      "http://localhost:54321/p/0123456789abcdef0123456789abcdef0123456789abcdef/demo/chart.html";
+    ui.resolveLocalHtml.mockImplementation(async path =>
+      path === "demo/chart.html" ? previewUrl : null
+    );
+
+    // Chat mode rejects local HTML lookup cleanly without navigating to https://demo/chart.html.
+    ui.body.dataset.mode = "chat";
+    ui.get("browserAddress").value = "demo/chart.html";
+    ui.get("browserAddressForm").dispatchEvent(
+      { type: "submit", preventDefault: () => {} } as unknown as { type: string },
+    );
+    expect(ui.get("browserAddressError").hidden).toBe(false);
+    expect(ui.get("browserAddressError").textContent).toBe("Open a project first");
+    expect(ui.resolveLocalHtml).not.toHaveBeenCalled();
+
+    // Task mode resolves project HTML into the isolated localhost preview URL and formats footer host.
+    ui.body.dataset.mode = "task";
+    ui.get("browserAddress").value = "./demo/chart.html";
+    ui.get("browserAddressForm").dispatchEvent(
+      { type: "submit", preventDefault: () => {} } as unknown as { type: string },
+    );
+    await Promise.resolve();
+    expect(ui.resolveLocalHtml).toHaveBeenCalledWith("demo/chart.html");
+    expect(ui.messages.some(m => m.action === "navigate" && m.url === previewUrl)).toBe(true);
+    ui.emitNativeState({ active: true, url: previewUrl, title: "" });
+    expect(ui.get("browserFooterHost").textContent).toBe("chart.html");
+
+    // Hostname + .html still navigates over HTTPS rather than local file lookup.
+    ui.get("browserAddress").value = "example.com/index.html";
+    ui.get("browserAddressForm").dispatchEvent(
+      { type: "submit", preventDefault: () => {} } as unknown as { type: string },
+    );
+    expect(
+      ui.messages.some(m => m.action === "navigate" && m.url === "https://example.com/index.html"),
+    ).toBe(true);
+
+    // Direct cobun:browser-open event opens the granted live preview URL.
+    const secondUrl =
+      "http://localhost:54321/p/0123456789abcdef0123456789abcdef0123456789abcdef/index.html";
+    ui.dispatchWindowCustomEvent("cobun:browser-open", { url: secondUrl });
+    expect(ui.messages.some(m => m.action === "navigate" && m.url === secondUrl)).toBe(true);
+    expect(ui.get("browserFooterHost").textContent).toBe("index.html");
   });
 });

@@ -1,3 +1,5 @@
+import type { VerificationSnapshot } from "../../verification/VerificationWorkspace.js";
+import { redactAuditText } from "@cobun-oven/session";
 import { deliveryEvidence } from "../AgentRunEvidence.js";
 import { activePlan, nextPlanReview, outstandingWork } from "../TaskProgress.js";
 import { latestTaskInstruction } from "../MessageBuilder.js";
@@ -20,7 +22,11 @@ interface CompletionContext extends AdmissionContext, VerificationPorts {
   applySteering(): boolean;
   verificationManager: Pick<
     VerificationContractManager,
-    "getMaxRepairAttempts" | "runVerification" | "hasContract"
+    | "getMaxRepairAttempts"
+    | "runVerification"
+    | "hasContract"
+    | "hasFileRulesOnly"
+    | "requiresChanges"
   >;
   toolRegistry: ToolRegistry;
   runTool: AgentToolRunner;
@@ -54,13 +60,42 @@ function requestRepair(
   return { kind: "repair" };
 }
 
-async function verifyContract(host: CompletionContext): Promise<CompletionDecision> {
+async function endContract(
+  host: CompletionContext,
+  passed: boolean,
+): Promise<CompletionDecision | undefined> {
+  const verificationEndHooks = await host.runLifecycleHooks(
+    "verificationEnd",
+    {
+      sessionId: host.state.sessionId,
+      attempt: host.state.attemptCount,
+      status: passed ? "passed" : "failed",
+      verificationPassed: passed,
+    },
+  );
+  if (!verificationEndHooks.ok) {
+    return blocked(
+      verificationEndHooks.output
+        || "A blocking verification-end hook failed.",
+    );
+  }
+  return undefined;
+}
+
+function combinedRepairLimit(host: CompletionContext): number {
+  return Math.min(
+    host.config.context.maxRepairAttempts,
+    host.verificationManager.getMaxRepairAttempts(),
+  );
+}
+
+async function verifyContract(
+  host: CompletionContext,
+  projectTests?: CoBunTool,
+): Promise<CompletionDecision> {
   host.sessionManager.setRunState("verifying", "verification", {
     attempt: host.state.attemptCount,
   });
-  host.interaction.showText(
-    "\n● Verification: Running contract verification checks...",
-  );
   const verificationStartHooks = await host.runLifecycleHooks(
     "verificationStart",
     {
@@ -76,6 +111,11 @@ async function verifyContract(host: CompletionContext): Promise<CompletionDecisi
     );
   }
   const inputs = await host.captureVerificationInputs();
+  if (projectTests) {
+    const decision = await verifyProjectTests(host, projectTests, inputs);
+    if (decision.kind !== "finish") return decision;
+    if (host.applySteering()) return await endContract(host, false) ?? { kind: "steered" };
+  }
   let stale: string | undefined;
   let checked = inputs;
   const verifyResult = await host.verificationManager.runVerification(
@@ -90,29 +130,18 @@ async function verifyContract(host: CompletionContext): Promise<CompletionDecisi
   if (!verifyResult.success && !stale)
     stale = await host.checkVerificationInputs(inputs);
   host.verification.record(verifyResult.success, checked, stale);
-  const verificationEndHooks = await host.runLifecycleHooks(
-    "verificationEnd",
-    {
-      sessionId: host.state.sessionId,
-      attempt: host.state.attemptCount,
-      status: verifyResult.success ? "passed" : "failed",
-      verificationPassed: verifyResult.success,
-    },
-  );
+  const veto = await endContract(host, verifyResult.success && !stale);
   host.sessionManager.logEvent("verification_attempt", {
     source: "contract",
-    success: verifyResult.success && !stale && verificationEndHooks.ok,
+    success: verifyResult.success && !stale && !veto,
   });
-  if (!verificationEndHooks.ok) {
-    return blocked(
-      verificationEndHooks.output
-        || "A blocking verification-end hook failed.",
-    );
-  }
+  if (veto) return veto;
   if (stale) return blocked(stale);
   if (!verifyResult.success) {
     if (host.applySteering()) return { kind: "steered" };
-    const maxRepairAttempts = host.verificationManager.getMaxRepairAttempts();
+    const maxRepairAttempts = projectTests
+      ? combinedRepairLimit(host)
+      : host.verificationManager.getMaxRepairAttempts();
     const repairAttempts = countRepairAttemptsForCurrentTask(
       host.state.history,
     );
@@ -160,17 +189,76 @@ async function verifyContract(host: CompletionContext): Promise<CompletionDecisi
   return { kind: "finish" };
 }
 
+interface ProjectFailure {
+  kind: "testFailure";
+  checked: VerificationSnapshot;
+  errLog: string;
+  commandLabel: string;
+}
+
 async function verifyProjectTests(
   host: CompletionContext,
   testTool: CoBunTool,
+  contractInputs?: VerificationSnapshot,
 ): Promise<CompletionDecision> {
+  const check = await runProjectTests(host, testTool, contractInputs);
+  if (check.kind === "finish") return check;
+  if (contractInputs) {
+    const veto = await endContract(host, false);
+    if (veto) return veto;
+  }
+  if (check.kind !== "testFailure") return check;
+  if (host.applySteering()) return { kind: "steered" };
+  const { errLog, commandLabel, checked } = check;
+  const maxRepairAttempts = contractInputs
+    ? combinedRepairLimit(host)
+    : host.config.context.maxRepairAttempts;
+  const repairAttempts = countRepairAttemptsForCurrentTask(host.state.history);
+  if (repairAttempts >= maxRepairAttempts) {
+    host.interaction.showText(
+      picocolors.red(
+        `\n✖ Auto-Repair: Max attempts (${maxRepairAttempts}) reached. Codebase is unstable. Checking the latest checkpoint from this turn...`,
+      ),
+    );
+
+    await host.rollback();
+    return {
+      kind: "failed",
+      message: safeAgentLoopErrorMessage(
+        "Verification failed for " + commandLabel + ". " + errLog,
+      ),
+    };
+  }
+  host.interaction.showText(
+    picocolors.red(
+      `✖ Tests failed! Entering auto-repair loop (Attempt ${
+        repairAttempts + 1
+      }/${maxRepairAttempts})...`,
+    ),
+  );
+
+  return requestRepair(host, {
+    source: "project",
+    diagnostics: errLog,
+    command: commandLabel,
+    snapshot: checked,
+    attempt: repairAttempts + 1,
+    limit: maxRepairAttempts,
+  });
+}
+
+async function runProjectTests(
+  host: CompletionContext,
+  testTool: CoBunTool,
+  contractInputs?: VerificationSnapshot,
+): Promise<CompletionDecision | ProjectFailure> {
   if (!isToolEnabled("run_tests", host.config))
     return blocked("Automatic verification cannot run because shell tools are disabled.");
   const configured = host.config.context.testCommands;
   const commands = configured.length
     ? configured
     : [testTool instanceof RunTestsTool ? testTool.inferTestCommand(host.cwd) : undefined];
-  let inputs: Awaited<ReturnType<VerificationPorts["captureVerificationInputs"]>> | undefined;
+  let inputs = contractInputs;
   for (const [index, preferredCommand] of commands.entries()) {
     host.signal.throwIfAborted();
     const call = {
@@ -230,6 +318,8 @@ async function verifyProjectTests(
     const stale = await host.checkVerificationInputs(checked);
     if (stale) return blocked(stale);
     if (verificationPassed && index + 1 < commands.length) continue;
+    // Publish a single success only after both checks cover the same workspace.
+    if (verificationPassed && contractInputs) return { kind: "finish" };
     host.verification.record(verificationPassed, checked);
     host.sessionManager.logEvent("verification_attempt", {
       source: "project",
@@ -240,49 +330,15 @@ async function verifyProjectTests(
         "The configured command succeeded but is not a recognized standalone verification command.",
       );
 
-    if (!verificationPassed) {
-      if (host.applySteering()) return { kind: "steered" };
-      const maxRepairAttempts = host.config.context.maxRepairAttempts;
-      const repairAttempts = countRepairAttemptsForCurrentTask(
-        host.state.history,
-      );
-
-      const errLog = cleanAndTruncateTestLog(
-        [result.error, result.display].filter(Boolean).join("\n") || "No diagnostic output.",
-      );
-      const commandLabel = safeAgentLoopErrorMessage(preferredCommand || "auto-detected runner");
-      if (repairAttempts >= maxRepairAttempts) {
-        host.interaction.showText(
-          picocolors.red(
-            `\n✖ Auto-Repair: Max attempts (${maxRepairAttempts}) reached. Codebase is unstable. Checking the latest checkpoint from this turn...`,
-          ),
-        );
-
-        await host.rollback();
-        return {
-          kind: "failed",
-          message: safeAgentLoopErrorMessage(
-            "Verification failed for " + commandLabel + ". " + errLog,
-          ),
-        };
-      }
-      host.interaction.showText(
-        picocolors.red(
-          `✖ Tests failed! Entering auto-repair loop (Attempt ${
-            repairAttempts + 1
-          }/${maxRepairAttempts})...`,
+    if (!verificationPassed)
+      return {
+        kind: "testFailure",
+        checked,
+        errLog: cleanAndTruncateTestLog(
+          [result.error, result.display].filter(Boolean).join("\n") || "No diagnostic output.",
         ),
-      );
-
-      return requestRepair(host, {
-        source: "project",
-        diagnostics: errLog,
-        command: commandLabel,
-        snapshot: checked,
-        attempt: repairAttempts + 1,
-        limit: maxRepairAttempts,
-      });
-    }
+        commandLabel: safeAgentLoopErrorMessage(preferredCommand || "auto-detected runner"),
+      };
   }
   host.interaction.showText(
     picocolors.green(
@@ -304,15 +360,47 @@ export async function decideAgentCompletion(
   const reuse = reviewed && host.verification.unchangedSincePlanReview
     && host.verification.status === "passed"
     && host.verification.verifiedDigest !== undefined;
+  if (host.applySteering()) return { kind: "steered" };
+  if (host.stepRunner.fileVersions.hasConflicts)
+    return blocked(
+      "A file conflict remains unresolved. Read the current files and reconcile the rejected changes before finishing.",
+    );
+  // Do not run project commands or roll back an untouched workspace. Give an
+  // explicit delivery contract one chance to recover within the existing budget.
+  if (!hasEdits && host.verificationManager.requiresChanges) {
+    const message = "The task requires changed files, but no workspace edit was recorded.";
+    if (
+      host.reportOnly || latest?.metadata?.planningOnly || !host.config.context.autoRepair
+      || combinedRepairLimit(host) < 1 || countRepairAttemptsForCurrentTask(host.state.history) > 0
+    ) return blocked(message);
+    return requestRepair(host, {
+      source: "contract",
+      diagnostics: message
+        + " Check the latest instructions. Apply only the requested changes if still authorized. If blocked, report why. Do not make unrelated edits.",
+      snapshot: await host.captureVerificationInputs(),
+      attempt: 1,
+      limit: 1,
+    });
+  }
   if (hasEdits && !reuse) {
     const contract = host.verificationManager.hasContract();
-    const testTool = !contract && host.config.context.autoRepair
+    const fileRules = contract && host.verificationManager.hasFileRulesOnly()
+      && host.config.context.autoRepair && host.config.context.testCommands.length > 0;
+    const testTool = (!contract || fileRules) && host.config.context.autoRepair
       ? host.toolRegistry.get("run_tests")
       : undefined;
+    if (fileRules && !testTool) return blocked("Configured project checks require run_tests.");
     if (contract || testTool) {
-      const decision = testTool
+      if (contract)
+        host.interaction.showText("\n● Verification: Running contract verification checks...");
+      // An absent write is sufficient to request work, never sufficient to certify delivery.
+      if (latest && !reviewed && !host.reportOnly) {
+        const preflight = reviewPlan(host, latest, true);
+        if (preflight.kind !== "finish") return preflight;
+      }
+      const decision = testTool && !contract
         ? await verifyProjectTests(host, testTool)
-        : await verifyContract(host);
+        : await verifyContract(host, testTool);
       if (decision.kind !== "finish") return decision;
     }
   }
@@ -357,58 +445,82 @@ export async function decideAgentCompletion(
   if (stale) return blocked(stale);
   // Verification can span approvals or long-running checks. Reconcile input before committing.
   if (host.applySteering()) return { kind: "steered" };
-  if (host.stepRunner.fileVersions.hasConflicts) {
-    return blocked(
-      "A file conflict remains unresolved. Read the current files and reconcile the rejected changes before finishing.",
+  return latest ? reviewPlan(host, latest, false) : { kind: "finish" };
+}
+
+function reviewPlan(
+  host: CompletionContext,
+  latest: NonNullable<ReturnType<typeof latestTaskInstruction>>,
+  preflight: boolean,
+): CompletionDecision {
+  const hasEdits = host.verification.revision > 0;
+  const plan = activePlan(host.sessionManager.getTaskPlan(), host.verification.instructionId);
+  const open = host.reportOnly
+    ? []
+    : outstandingWork(plan, host.verification.instructionId, hasEdits);
+  const delivery = deliveryEvidence(plan, host.verification.verifiedSnapshot);
+  const recorded = preflight && plan?.binding?.purpose === "execution"
+    ? new Set(host.verification.modifiedFiles)
+    : undefined;
+  const missing = recorded
+    ? (plan?.binding?.deliverables ?? []).filter(path => !recorded.has(path)).map(redactAuditText)
+    : delivery?.outstanding ?? [];
+  if (preflight && !missing.length) return { kind: "finish" };
+  if (preflight && host.applySteering()) return { kind: "steered" };
+  if (open.length || missing.length) {
+    const message = [
+      preflight ? "Complete all promised edits before verification." : "",
+      open.length
+        ? "The current execution plan still has " + open.length + " unfinished step(s)."
+        : "",
+      missing.length
+        ? "Missing verified nonempty file edits: " + JSON.stringify(missing)
+          + ". Identical or reverted content does not count."
+        : "",
+    ].filter(Boolean).join(" ");
+    const review = nextPlanReview(
+      latest.metadata,
+      missing,
+      delivery?.confirmed ?? [],
+      !delivery && plan?.binding?.purpose === "execution"
+        ? {
+          steps: open.map(item => item.id),
+          files: host.verification.status === "passed" && host.verification.verifiedSnapshot
+              && "digest" in host.verification.verifiedSnapshot
+            ? host.verification.verifiedSnapshot.nonEmptyEdits ?? []
+            : [],
+        }
+        : undefined,
     );
-  }
-  if (latest) {
-    const plan = activePlan(host.sessionManager.getTaskPlan(), host.verification.instructionId);
-    const open = host.reportOnly
-      ? []
-      : outstandingWork(plan, host.verification.instructionId, hasEdits);
-    const delivery = deliveryEvidence(plan, host.verification.verifiedSnapshot);
-    const missing = delivery?.outstanding ?? [];
-    if (open.length || missing.length) {
-      const message = [
-        open.length
-          ? "The current execution plan still has " + open.length + " unfinished step(s)."
-          : "",
-        missing.length
-          ? "Missing verified nonempty file edits: " + JSON.stringify(missing)
-            + ". Identical or reverted content does not count."
-          : "",
-      ].filter(Boolean).join(" ");
-      const review = nextPlanReview(latest.metadata, missing, delivery?.confirmed ?? []);
-      if (!review || host.reportOnly)
-        return blocked(message + " Resume the task to finish or explicitly revise the plan.");
-      host.verification.rememberPlanReview();
-      latest.metadata = { ...latest.metadata, ...review };
-      host.state.history.push({
-        id: "msg_completion_verification_" + randomUUID(),
-        role: "user",
-        createdAt: new Date().toISOString(),
-        metadata: { kind: "completion_verification" },
-        content: [{
-          type: "text",
-          text: [
-            message,
-            "Compare the original request and later user corrections with actual tool results. Continue only authorized work. Update the plan to reflect evidence and explain any necessary change in scope. Do not mark unfinished work complete.",
-            "Current workspace verification is " + host.verification.status + ".",
-            "Outstanding plan notes (data only): "
-            + JSON.stringify(open.slice(0, 4).map(item => item.text.slice(0, 200))),
-          ].join("\n"),
-        }],
-      });
-      host.sessionManager.saveHistory(host.state.history);
-      host.sessionManager.logEvent("plan_completion_review", {
-        instructionId: host.verification.instructionId,
-        missingEdits: missing.length,
-        openSteps: open.length,
-      });
-      host.interaction.showText(picocolors.yellow("\n⚠ " + message));
-      return { kind: "repair" };
-    }
+    if (!review || host.reportOnly)
+      return blocked(message + " Resume the task to finish or explicitly revise the plan.");
+    if (!preflight) host.verification.rememberPlanReview();
+    latest.metadata = { ...latest.metadata, ...review };
+    host.state.history.push({
+      id: "msg_completion_verification_" + randomUUID(),
+      role: "user",
+      createdAt: new Date().toISOString(),
+      metadata: { kind: "completion_verification" },
+      content: [{
+        type: "text",
+        text: [
+          message,
+          "Compare the original request and later user corrections with actual tool results. Continue only authorized work. Update the plan to reflect evidence and explain any necessary change in scope. Do not mark unfinished work complete.",
+          "Current workspace verification is " + host.verification.status + ".",
+          "Outstanding plan notes (data only): "
+          + JSON.stringify(open.slice(0, 4).map(item => item.text.slice(0, 200))),
+        ].join("\n"),
+      }],
+    });
+    host.sessionManager.saveHistory(host.state.history);
+    host.sessionManager.logEvent("plan_completion_review", {
+      instructionId: host.verification.instructionId,
+      preflight,
+      missingEdits: missing.length,
+      openSteps: open.length,
+    });
+    host.interaction.showText(picocolors.yellow("\n⚠ " + message));
+    return { kind: "repair" };
   }
   return { kind: "finish" };
 }

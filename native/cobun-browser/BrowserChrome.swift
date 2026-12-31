@@ -185,6 +185,10 @@ extension Browser {
     iconButton(
       reload, symbol: "arrow.clockwise", label: t("Reload", "刷新"), action: #selector(refresh))
     iconButton(
+      profile, symbol: "checkmark.shield",
+      label: t("Keep sign-in (click for private)", "持久登录态（点击切为无痕）"),
+      action: #selector(toggleProfile))
+    iconButton(
       draft, symbol: "text.badge.plus", label: t("Add page address to chat draft", "追加网页地址到对话草稿"),
       action: #selector(addToDraft))
     address.isBezeled = false
@@ -224,7 +228,9 @@ extension Browser {
     locationBox.heightAnchor.constraint(equalToConstant: 32).isActive = true
     let history = NSStackView(views: [back, forward])
     history.spacing = 0
-    let row = NSStackView(views: [history, locationBox, draft])
+    let actions = NSStackView(views: [profile, draft])
+    actions.spacing = 2
+    let row = NSStackView(views: [history, locationBox, actions])
     row.distribution = .fill
     row.spacing = 8
     row.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 12)
@@ -357,6 +363,11 @@ extension Browser: NSMenuItemValidation {
       withTitle: t("Toggle Chat", "切换对话面板"), action: #selector(toggleChat), keyEquivalent: "s")
     panes.keyEquivalentModifierMask = [.command, .option]
     panes.target = self
+    let privacy = view.addItem(
+      withTitle: t("Toggle Private Browsing", "切换无痕浏览"),
+      action: #selector(toggleProfile), keyEquivalent: "p")
+    privacy.keyEquivalentModifierMask = [.command, .shift]
+    privacy.target = self
     view.addItem(
       withTitle: t("Close Window", "关闭窗口"), action: #selector(NSWindow.performClose(_:)),
       keyEquivalent: "w"

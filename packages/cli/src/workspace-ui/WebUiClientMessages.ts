@@ -1,3 +1,5 @@
+import { createReplyReplay } from "./conversation/ReplyReplay.js";
+import { appendQuotedLines } from "./conversation/MessageQuote.js";
 import { createCodeHighlighter, createCodeRenderer } from "./conversation/CodeBlock.js";
 import { createUserMessageEditor } from "./conversation/UserMessageEditor.js";
 import { renderUiIcon } from "./WebUiIcon.js";
@@ -191,7 +193,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
       const heading = line.match(/^(#{1,6})\s+(.+)$/);
       const bullet = line.match(/^\s*[-*]\s+(.+)$/);
       const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
-      const quote = line.match(/^>\s?(.*)$/);
+      const quote = line.startsWith('>');
       if (!line.trim()) {
         flushParagraph();
         flushList();
@@ -215,9 +217,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
       } else if (quote) {
         flushParagraph();
         flushList();
-        const node = document.createElement('blockquote');
-        appendInline(node, quote[1]);
-        parent.append(node);
+        index = (${appendQuotedLines.toString()})(parent, lines, index, appendInline);
       } else {
         flushList();
         paragraph.push(line);
@@ -363,7 +363,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     const isSearch = isWebSearchToolName(block.name);
     const detailText = String(block.detail || '').trim();
     const media = block.name === 'generate_image' || block.name === 'generate_video';
-    const uncertain = isError && media && /^(?:HTTP [0-9]{3}\. )?Generation or saving unconfirmed\. Check the provider before any paid retry\.$/.test(detailText || block.summary);
+    const uncertain = block.recovery === "execution_unknown" || isError && media && /^(?:HTTP [0-9]{3}\. )?Generation or saving unconfirmed\. Check the provider before any paid retry\.$/.test(detailText || block.summary);
     root.className = 'tool-card' + (isSearch ? ' is-search-tool' : '') + (uncertain ? ' is-uncertain' : isError ? ' is-error' : isDone ? ' is-success' : ' is-running');
     root.dataset.toolId = block.id || '';
     root.toggleAttribute('data-media-request', media);
@@ -378,8 +378,9 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     const clean = (value) => value.replace(/^(?:path|pattern|query|url):\s*/i, '').trim();
     const preview = clean(formatToolRowContext(block));
     let extra = detailText;
-    if (uncertain) {
-      const code = (detailText || block.summary).match(/^HTTP [0-9]{3}/)?.[0];
+    if (uncertain && !media) extra = stageCopy('Check the result before retrying. This action may already have run.', '操作可能已执行，请先核对结果再重试。', '操作可能已執行，請先核對結果再重試。');
+    else if (uncertain) {
+      const code = (detailText || block.summary || '').match(/^HTTP [0-9]{3}/)?.[0];
       extra = [code, stageCopy('Generation or saving could not be confirmed. Check the provider before retrying to avoid a second charge.', '无法确认是否已生成或保存。请先向服务商核对结果，避免重试时重复扣费。', '無法確認是否已生成或儲存。請先向服務商核對結果，避免重試時重複扣費。')].filter(Boolean).join(' · ');
     } else if (!isError && clean(detailText) === preview) {
       extra = '';
@@ -387,9 +388,21 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     context.textContent = isError ? '' : preview;
     context.title = context.textContent;
     context.hidden = !context.textContent;
-    outcome.textContent = uncertain ? stageCopy('Result unconfirmed','结果未确认','結果未確認') : isError ? copy.error : isDone ? copy.done : copy.running;
+    outcome.textContent = block.recovery === 'not_started' ? stageCopy('Not started · can retry','未执行 · 可重试','未執行 · 可重試') : uncertain ? stageCopy('Result unconfirmed','结果未确认','結果未確認') : isError ? copy.error : isDone ? copy.done : copy.running;
     // Keep the original error accessible even if only its summary survived a reload.
     if (isError && !extra) extra = preview;
+    root.querySelector('.check-media-result')?.remove();
+    if (uncertain && media) {
+      const check = document.createElement('button');
+      check.type = 'button';
+      check.className = 'check-media-result';
+      check.textContent = stageCopy('Check outputs', '查看产物', '查看產物');
+      check.onclick = () => {
+        if (!byId('artifactsTab').hidden) return setWorkbench('artifacts');
+        showToast(stageCopy('No saved outputs here yet. Check the provider before retrying.', '本次对话暂无已保存的产物，请先核对服务商的生成记录再重试。', '本次對話暫無已儲存的產物，請先核對服務商的生成紀錄再重試。'), 'warning');
+      };
+      root.append(check);
+    }
     detail.textContent = extra;
     detail.hidden = !extra;
     root.classList.toggle('has-detail', Boolean(extra));
@@ -433,6 +446,11 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     return language === 'en' ? 'Thinking…' : '正在思考…';
   }
 
+  const replyReplay = (${createReplyReplay.toString()})({
+    api, state, blocked: value => isControlCommand(value) || !!localComposerAction(value,document.body.dataset.mode),
+    send: (text,replay) => submitTurn(text,{restoreDraft:elements.prompt.value,replay}),
+    invalid: () => showToast(stageCopy('Original message unavailable. Nothing sent.', '原消息不可用，未发送。','原訊息無法使用，未傳送。'),'warning'),
+  });
   function replyFailureNotice(message) {
     const notice = document.createElement('div');
     notice.className = 'reply-failure';
@@ -448,12 +466,12 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     const previous = message.retryable && message.turnId && message.position === state.messageTotal - 1
       && Array.from(state.messageCache.values()).find(item => item.position === message.position - 1);
     const retry = previous && previous.role === 'user' && previous.turnId === message.turnId
-      && previous.text && !isControlCommand(previous.text) && previous.blocks?.every(block => block.type === 'text');
+      && previous.text && !isControlCommand(previous.text);
     if (retry) {
       action.textContent = language === 'en' ? 'Retry' : chinese('重试', '重試');
       action.addEventListener('click', () => {
         if (state.busy || message.position !== state.messageTotal - 1) return;
-        void submitTurn(previous.text, { restoreDraft: elements.prompt.value });
+        void replyReplay.retry(message);
       });
     } else if (message.quotaAccount) {
       const hearth = message.quotaAccount === 'hearth';
@@ -652,17 +670,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
     regenerateResponse.setAttribute('aria-label', copy.regenerate);
     regenerateResponse.title = copy.regenerate;
     regenerateResponse.innerHTML = '${renderUiIcon("retry")}';
-    regenerateResponse.addEventListener('click', () => {
-      if (state.busy) return;
-      let cursor = root.previousElementSibling;
-      while (cursor && !cursor.classList.contains('user')) {
-        cursor = cursor.previousElementSibling;
-      }
-      const promptText = cursor && cursor.dataset && cursor.dataset.rawText;
-      if (promptText && typeof submitTurn === 'function') {
-        void submitTurn(promptText, { restoreDraft: elements.prompt.value });
-      }
-    });
+    regenerateResponse.addEventListener('click', () => void replyReplay.retry(message));
     if (responseText) actions.append(copyResponse);
     actions.append(regenerateResponse);
     if (typeof forkUi !== 'undefined') forkUi.appendMessageButton(actions, message);
@@ -775,6 +783,13 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
 
   function setStreamingProgress(label, kind) {
     if (!state.streaming || !state.streaming.progress || !state.streaming.progressLabel) return;
+    if (
+      (kind || 'running') === 'running'
+      && (state.streaming.thinkingRoot?.classList.contains('is-thinking')
+        || (state.streaming.textBody && !state.streaming.textBody.hidden))
+    ) {
+      return;
+    }
     state.streaming.progress.hidden = false;
     state.streaming.progress.className = 'message-progress is-' + (kind || 'running');
     state.streaming.progressLabel.textContent = label || copy.working;
@@ -806,6 +821,7 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
       state.lastStreamRenderAt = performance.now();
     }
     if (state.pendingThinking) {
+      let needsGap = false;
       if (!state.streaming.thinkingBody) {
         const thinking = createThinkingBlock('', false);
         thinking.root.classList.add('is-thinking');
@@ -814,20 +830,18 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
         state.streaming.thinkingRoot = thinking.root;
       } else if (state.streaming.thinkingRoot && !state.streaming.thinkingRoot.classList.contains('is-thinking')) {
         state.streaming.thinkingRoot.classList.add('is-thinking');
-        if (state.streaming.thinkingBody.textContent && !state.streaming.thinkingBody.dataset.placeholder) state.streaming.thinkingBody.textContent += '\n\n';
+        needsGap = true;
       }
-      if (state.streaming.thinkingBody.dataset.placeholder) {
-        delete state.streaming.thinkingBody.dataset.placeholder;
-        state.streaming.thinkingBody.textContent = '';
-      }
-      state.streaming.thinkingBody.textContent += state.pendingThinking;
+      appendThinkingText(state.streaming.thinkingBody, state.pendingThinking, needsGap);
       state.streaming.progress.hidden = true;
       state.pendingThinking = '';
+      state.lastStreamRenderAt = performance.now();
     }
     scrollToBottom(false);
   }
 
   function streamRenderInterval() {
+    if (!state.pendingDelta && state.pendingThinking) return 48;
     const length = state.streamText.length + state.pendingDelta.length;
     if (length > 80000) return 100;
     if (length > 24000) return 64;
@@ -842,14 +856,10 @@ export const WEB_UI_CLIENT_MESSAGES_SCRIPT = String
   }
 
   function scheduleStreamFlush() {
-    if (state.pendingThinking && state.streamFlushTimer) {
-      clearTimeout(state.streamFlushTimer);
-      state.streamFlushTimer = 0;
-    }
     if (state.animationFrame || state.streamFlushTimer) return;
     const elapsed = performance.now() - state.lastStreamRenderAt;
     const delay = state.lastStreamRenderAt ? Math.max(0, streamRenderInterval() - elapsed) : 0;
-    if (delay && !state.pendingThinking) {
+    if (delay) {
       state.streamFlushTimer = window.setTimeout(() => {
         state.streamFlushTimer = 0;
         state.animationFrame = requestAnimationFrame(flushStream);

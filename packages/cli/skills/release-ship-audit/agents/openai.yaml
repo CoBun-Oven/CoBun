@@ -1,0 +1,6 @@
+interface:
+  display_name: "发版就绪审计 · Release Audit"
+  short_description: "核查版本一致性、构建测试门禁、产物清单安全与回滚预案"
+  default_prompt: "使用 $release-ship-audit 对当前仓库执行完整的发布前就绪度与安全审计。"
+policy:
+  allow_implicit_invocation: false

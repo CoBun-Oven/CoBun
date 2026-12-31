@@ -7,6 +7,7 @@ import {
   FileVersions,
   toolRegistry,
   type CoBunTool,
+  type ToolContext,
   type ToolReadRoot,
   type ToolRegistry,
   type ToolResult,
@@ -28,6 +29,7 @@ export class StepRunner {
     private readonly services?: ToolRuntimeServices,
     private readonly registry: ToolRegistry = toolRegistry,
     private readonly checkpoints?: CheckpointManager,
+    private readonly mediaJobs?: ToolContext["mediaJobs"],
   ) {}
 
   public setReadRoots(roots: ToolReadRoot[]): void {
@@ -89,6 +91,9 @@ export class StepRunner {
         sessionId: this.sessionId,
         config: this.config,
         services: this.services,
+        ...(tool.name === "generate_image" || tool.name === "generate_video"
+          ? { mediaJobs: this.mediaJobs }
+          : {}),
         fileVersions: this.fileVersions,
         abortSignal: signal,
         ...(checkpoints && group

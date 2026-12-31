@@ -18,7 +18,7 @@ export type ReadFileInput = z.infer<typeof ReadFileInputSchema>;
 export class ReadFileTool implements CoBunTool<ReadFileInput, string> {
   name = "read_file";
   description =
-    "Read a project file, any host file when unrestricted Full Access is active, or an active Skill resource addressed as skill://<skill-name>/<path>. Defaults to 400 lines. Use query for the first literal match and nearby lines, optionally within startLine/endLine. Prefer exact edit_file on excerpts.";
+    "Read an existing project file, any host file when unrestricted Full Access is active, or an active Skill resource addressed as skill://<skill-name>/<path>. Skip reads for new outputs. Create them directly with write_file (intent=create). Defaults to 400 lines. Use query for the first literal match and nearby lines, optionally within startLine/endLine. Prefer exact edit_file on excerpts.";
   inputSchema = ReadFileInputSchema;
   risk = "read" as const;
   execution = {

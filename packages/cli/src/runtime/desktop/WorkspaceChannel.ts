@@ -36,17 +36,26 @@ export interface Supervisor {
   shutdown(): void;
 }
 
+const turnId = z.string().min(1).max(256);
+const outcome = z.enum(["completed", "failed", "aborted", "interrupted"]);
 export const Activity = z.object({
   sessionId: id,
   running: z.boolean(),
+  turnId: turnId.optional(),
+  outcome: outcome.optional(),
   busy: z.boolean().optional(),
+  approval: z.boolean().optional(),
 }).strict();
 export type Activity = z.infer<typeof Activity>;
 export const View = z.object({
   visible: z.boolean(),
   updates: z.boolean().optional(),
   language: CoBunLanguageSchema,
-  running: z.array(z.object({ path, sessionId: id }).strict()).max(32),
+  running: z.array(
+    z.object({ path, sessionId: id, turnId: turnId.optional(), approval: z.boolean().optional() })
+      .strict(),
+  ).max(32),
+  finished: z.array(z.strictObject({ path, sessionId: id, turnId, outcome })).max(32).optional(),
   lastTask: path.optional(),
 }).strict();
 export type View = z.infer<typeof View>;
@@ -78,8 +87,14 @@ export class WorkspaceChannel {
   public get detached() {
     return this.view?.visible === false;
   }
+  public get entries() {
+    return this.view?.running ?? [];
+  }
+  public get finished() {
+    return this.view?.finished ?? [];
+  }
   public get sessions() {
-    return this.view?.running.map(item => item.sessionId) ?? [];
+    return this.entries.map(item => item.sessionId);
   }
   public runningIn(path: string) {
     return this.view?.running.some(item => projectPathKey(item.path) === projectPathKey(path));

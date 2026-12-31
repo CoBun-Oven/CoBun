@@ -1,3 +1,5 @@
+import picocolors from "picocolors";
+import { eventBus } from "../events/EventBus.js";
 import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -170,13 +172,8 @@ export function updatePromptCacheTelemetry(
   return sample;
 }
 
-/** Observe only attributable input counts and classify against a recent warm response on the same route. */
-export function recordPromptCacheUsage(
-  slab: PromptCacheSlab,
-  usage: TokenUsage,
-  route: PromptCacheRoute,
-  now = new Date(),
-): PromptCacheTelemetrySample | undefined {
+/** Validate input attribution for runtime telemetry and controlled cache benchmarks alike. */
+export function measuredCacheUsage(usage: TokenUsage) {
   const { inputTokens, cacheReadTokens, cacheMissTokens, cacheWriteTokens } = usage;
   if (usage.incomplete || inputTokens <= 0) return;
   const writeTokens = cacheWriteTokens ?? 0;
@@ -192,6 +189,20 @@ export function recordPromptCacheUsage(
   ) return;
 
   const hitRate = hitTokens / inputTokens;
+  return { inputTokens, hitTokens, missTokens, writeTokens, hitRate };
+}
+
+/** Observe only attributable input counts and classify against a recent warm response on the same route. */
+export function recordPromptCacheUsage(
+  slab: PromptCacheSlab,
+  usage: TokenUsage,
+  route: PromptCacheRoute,
+  now = new Date(),
+): PromptCacheTelemetrySample | undefined {
+  const measured = measuredCacheUsage(usage);
+  if (!measured) return;
+  const { inputTokens, hitTokens, missTokens, writeTokens, hitRate } = measured;
+  const { cacheWriteTokens } = usage;
   const sample = {
     ...route,
     recordedAt: now.toISOString(),
@@ -215,4 +226,53 @@ export function recordPromptCacheUsage(
         && hitRate < WARM_HIT_RATE,
     };
   }) ?? sample;
+}
+
+const DEEPSEEK_VERBOSE_CACHE_ENV = "COBUN_DEEPSEEK_VERBOSE_CACHE";
+function shouldShowDeepSeekCacheStatus(inputTokens = 0, hitRate = 1): boolean {
+  const verbose = process.env[DEEPSEEK_VERBOSE_CACHE_ENV];
+  if (verbose === "1" || verbose?.toLowerCase() === "true") {
+    return true;
+  }
+  if (verbose === "0" || verbose?.toLowerCase() === "false") {
+    return false;
+  }
+  return inputTokens >= 4096 && hitRate < 0.5;
+}
+
+/** Publish one cache sample and optionally surface material degradation. */
+export function emitCacheTelemetry(
+  showText: (text: string) => void,
+  slab: PromptCacheSlab,
+  usage: TokenUsage,
+  route: PromptCacheRoute,
+): void {
+  const sample = recordPromptCacheUsage(slab, usage, route);
+  if (!sample) return;
+  const { inputTokens, hitTokens, missTokens, writeTokens, hitRate, degraded } = sample;
+  eventBus.emitEvent("cache_update", {
+    slabHash: slab.hash,
+    slabTokenEstimate: slab.tokenEstimate,
+    hitTokens,
+    missTokens,
+    writeTokens,
+    inputTokens,
+    hitRate,
+    degraded,
+  });
+
+  if (degraded) {
+    if (shouldShowDeepSeekCacheStatus(inputTokens, hitRate)) {
+      showText(
+        picocolors.yellow(
+          `⚠ Prompt cache hit degraded for slab ${slab.hash.slice(0, 8)}: ${
+            (hitRate * 100).toFixed(0)
+          }% hit (${hitTokens}/${inputTokens} tokens).`,
+        ),
+      );
+    }
+    // V4 persists natural request boundaries automatically. Avoid synthetic
+    // repair calls here: they consume concurrency and compete with the next
+    // visible agent turn, which is normally the best cache warmer itself.
+  }
 }

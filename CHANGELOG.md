@@ -1,5 +1,30 @@
 # Changelog
 
+<a name="release-3-6-0"></a>
+
+## 3.6.0 - 2027-01-01
+
+[![CoBun 3.6.0 · Release Notes](docs/assets/release-3.6.0.svg)](README.md)
+
+### Conversation and workspace
+
+- Search long conversations, quote a selection and keep your place when you return to a message.
+- Chat and Task check queued messages before applying edits from another window. Reconnecting after a lost acknowledgement no longer queues the same request again.
+- Image and video jobs retain submission records across restarts. A failed download preserves the original request.
+
+### Task execution and recovery
+
+- `cobun compare` estimates the cost of two or three models before running them on the same Git snapshot. Review answers and export text patches from a local report.
+- Task Center and `cobun schedule` manage bounded project inspections through the local daemon. Missed runs coalesce and failed inspections pause.
+- Desktop background alerts follow confirmed turn results. Activity shows first text latency, cache usage and incomplete cost estimates.
+- Parallel tasks can resume from verified assignments after a settled writer failure. Project changes invalidate stale recovery points.
+- Rewind checks for concurrent changes and preserves existing file permissions when older checkpoints lack mode information.
+- DeepSeek validates tool history before sending a request and rejects conflicting tool details during streaming.
+
+### Distribution
+
+- The macOS build scripts support Developer ID signing and notarization when credentials are configured. The public disk image is not notarized. See the [Mac installation guide](docs/MAC_INSTALL.md).
+
 <a name="release-3-5-8"></a>
 
 ## 3.5.8 - 2026-12-24

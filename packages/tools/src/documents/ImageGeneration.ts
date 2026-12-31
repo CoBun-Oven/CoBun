@@ -239,7 +239,16 @@ export class ImageGenerationTool implements CoBunTool<ImageInput> {
       },
     }, ctx);
     return result.ok && imageSha256
-      ? { ...result, metadata: { ...result.metadata, imageSha256 } }
+      ? {
+        ...result,
+        metadata: {
+          ...result.metadata,
+          imageSha256,
+          ...(this.reference?.kind === "saved"
+            ? { sourceImage: { path: this.reference.path, digest: this.reference.digest } }
+            : {}),
+        },
+      }
       : result;
   }
 }

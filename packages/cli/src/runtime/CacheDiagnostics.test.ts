@@ -22,6 +22,8 @@ describe("CacheDiagnostics", () => {
       join(slabDir, "new.json"),
       JSON.stringify({
         hash: "new",
+        systemHash: "s",
+        toolSchemaHash: "new-tools",
         model: "deepseek-flash",
         tokenEstimate: 1200,
         lastPrimedAt: "2026-07-01T00:01:00.000Z",
@@ -51,6 +53,8 @@ describe("CacheDiagnostics", () => {
       join(slabDir, "old.json"),
       JSON.stringify({
         hash: "old",
+        systemHash: "s",
+        toolSchemaHash: "old-tools",
         model: "deepseek-flash",
         tokenEstimate: 1000,
         lastPrimedAt: "2026-07-01T00:00:00.000Z",
@@ -62,6 +66,8 @@ describe("CacheDiagnostics", () => {
     expect(report).toContain("Cache slab churn: 2 retained");
     expect(report).toContain("stable delta +200t");
     expect(report).toContain("hash changed");
+    expect(report).toContain("Prefix differences for this model · tool schemas");
+    expect(buildCacheDiagnostics(cwd, "zh")).toContain("近期加权 82%");
     expect(report).toContain("route=chat-completions");
     expect(report).toContain("recent avg 82%");
     expect(report).not.toContain("stable prefix");

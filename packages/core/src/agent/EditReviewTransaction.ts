@@ -240,7 +240,8 @@ export async function reviewEditTransaction(
   }
 }
 
-function buildHunks(before: string[], after: string[]): EditHunk[] {
+/** Partition a pair of text revisions into non-overlapping edits. */
+export function buildHunks(before: string[], after: string[]): EditHunk[] {
   const hunks: EditHunk[] = [];
   let left = 0;
   let right = 0;

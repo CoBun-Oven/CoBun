@@ -16,6 +16,10 @@ export function summarizeWebUiAgentRuns(
     const completedStages = isRecord(candidate.handoff)
       ? Math.min(4, Math.max(0, Math.floor(finiteNumber(candidate.handoff.completedStages))))
       : 0;
+    const savedWriters =
+      isRecord(candidate.handoff) && Array.isArray(candidate.handoff.partialWriters)
+        ? Math.min(3, candidate.handoff.partialWriters.length)
+        : 0;
     const recoveryVersion = typeof candidate.recoveryVersion === "string"
         && /^[0-9a-f]{64}$/.test(candidate.recoveryVersion)
       ? candidate.recoveryVersion
@@ -41,12 +45,13 @@ export function summarizeWebUiAgentRuns(
           })
           : undefined,
         completedStages,
+        ...(savedWriters ? { savedWriters } : {}),
         preview: ownsSession && isRecord(candidate.handoff) && candidate.handoff.preview === true,
         recoveryVersion,
         reviewPending: candidate.reviewPending === true && candidate.status === "failed",
         pendingCostUsd,
         costKnown,
-        canResumeStage: ownsSession && resumable && !!completedStages
+        canResumeStage: ownsSession && resumable && !!(completedStages || savedWriters)
           && usage?.costEstimateKnown === true,
         task: title || redactSecrets(boundedString(candidate.task, 2_000)),
         status: boundedEnum(candidate.status, [
@@ -80,7 +85,7 @@ export function summarizeWebUiAgentRuns(
                   ? agent.recoveryBlocked
                   : undefined,
               canResume: (ownsSession || candidate.projectOnly === true)
-                ? !agent.recoveryBlocked && resumable && !completedStages
+                ? !agent.recoveryBlocked && resumable && !completedStages && !savedWriters
                   && !!agent.sessionId
                   && (agent.status === "failed" || agent.status === "aborted")
                   && (agent.workspace !== undefined || !isRecord(agent.access)

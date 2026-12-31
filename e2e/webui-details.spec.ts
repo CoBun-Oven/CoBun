@@ -386,6 +386,7 @@ for (const mode of ["chat", "task"] as const) {
       config.language = "en";
       config.providers.deepseek.apiKey = "fixture-only";
       const submitted: string[] = [];
+      let replayId = "";
       const handle = await startCoBunWebUi({
         cwd: process.cwd(),
         workspaceMode: mode,
@@ -397,9 +398,26 @@ for (const mode of ["chat", "task"] as const) {
           getHistory: () => [
             { id: "q1", role: "user", content: "Original question" },
             { id: "a1", role: "assistant", content: "Original answer" },
+            ...(replayId
+              ? [
+                {
+                  id: "q2",
+                  role: "user",
+                  content: "Original question",
+                  metadata: { turnId: replayId },
+                },
+                {
+                  id: "a2",
+                  role: "assistant",
+                  content: "Second answer",
+                  metadata: { turnId: replayId },
+                },
+              ]
+              : []),
           ],
         },
-        submitPrompt: async prompt => {
+        submitPrompt: async (prompt, _files, id) => {
+          replayId = id || "";
           submitted.push(prompt);
           return { ok: true };
         },
@@ -427,6 +445,12 @@ for (const mode of ["chat", "task"] as const) {
         await expect(page.locator("#sendButton")).toBeEnabled();
         await expect(prompt).toHaveValue("Next draft");
         await expect(page.locator(".attachment-card")).toContainText("next.png");
+        const versions = page.locator(".reply-versions");
+        await expect(versions).toHaveCount(2);
+        await page.reload();
+        await expect(versions).toHaveCount(2);
+        await versions.last().getByRole("button", { name: "Previous version" }).click();
+        await expect(versions.first().getByRole("button", { name: "Next version" })).toBeFocused();
       } finally {
         await stopCoBunWebUi();
       }

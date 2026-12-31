@@ -14,6 +14,8 @@ import {
   type ProviderRuntimeOptions,
   type CoBunContentBlock,
 } from "../types.js";
+import { validateImageAttachments } from "../ModelAdaptation.js";
+import { validatedHistoryArguments } from "../ToolArguments.js";
 import { DeepSeekImageFiles } from "./DeepSeekImageFiles.js";
 import { estimateDeepSeekImageTokens } from "./DeepSeekImageTokens.js";
 import {
@@ -159,7 +161,26 @@ export class DeepSeekProvider implements ModelProvider {
       validateDeepSeekToolHistory(input.messages);
       const profile = getDeepSeekV4ModelProfile(input.model)!;
       const thinking = input.thinking?.enabled ?? profile.optimizedThinkingDefault;
-      validateDeepSeekChatToolChoice(input, thinking);
+      const format = this.selectFormat(input);
+      if (format === "chat-completions") {
+        validateDeepSeekChatToolChoice(input, thinking);
+        if (input.responseJsonSchema) throw new Error("Use Responses for JSON Schema output.");
+      }
+      const capabilities = this.getModelCapabilities(input.model);
+      for (const message of input.messages) {
+        const error = validateImageAttachments(
+          input.model,
+          capabilities,
+          message.content.filter(block => block.type === "image"),
+        );
+        if (error) throw new Error(error);
+        for (const block of message.content) {
+          if (block.type === "tool_call") validatedHistoryArguments(block.toolCall);
+          if (block.type === "image" && message.role !== "user") {
+            throw new Error("DeepSeek images require a user message.");
+          }
+        }
+      }
       applyDeepSeekSamplingPolicy(
         { ...this.options.extraBody },
         thinking,
@@ -197,27 +218,19 @@ export class DeepSeekProvider implements ModelProvider {
     }
     let observed = false;
     for await (const event of this.dispatch(prepared)) {
-      if (
-        event.type === "response_metadata" || event.type === "text_delta"
-        || event.type === "thinking_delta"
-        || event.type === "tool_call"
-        || event.type === "usage"
-      )
-        observed = true;
+      if (event.type !== "error") observed = true;
       if (
         event.type === "error"
         && isProviderError(event.error) && event.error.code === "INVALID_REQUEST"
         && [400, 404, 410, 422].includes(event.error.status ?? 0)
-        && prepared !== input
-        && !observed
-        && !input.abortSignal?.aborted
-        && /file.{0,80}(?:expired|not.found|deleted|invalid)|(?:expired|invalid).{0,40}file/i.test(
-          String(event.error),
-        )
+        && prepared !== input && !observed && !event.error.partialOutput
+        && event.error.delivery !== "uncertain" && !input.abortSignal?.aborted
       ) {
-        this.imageFiles.clear();
-        yield* this.dispatch({ ...input, retryBudget: 0 });
-        return;
+        const retry = this.imageFiles.recover(prepared, event.error.message);
+        if (retry) {
+          yield* this.dispatch(retry);
+          return;
+        }
       }
       yield event;
     }

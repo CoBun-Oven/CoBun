@@ -154,6 +154,7 @@ function emitInspection(run: AgentRun, json: boolean): void {
     costEstimateKnown: run.usage?.costEstimateKnown,
     pendingCostUsd: run.usage?.pendingCostEstimate ?? 0,
     completedStages: run.handoff?.completedStages,
+    savedWriters: run.handoff?.partialWriters,
     createdAt: run.createdAt,
     updatedAt: run.updatedAt,
     owner: run.owner
@@ -198,10 +199,13 @@ function emitInspection(run: AgentRun, json: boolean): void {
   console.log(
     `  Cost: ${formatCost(view.costUsd)} / ${formatCost(view.budgetUsd)}`,
   );
-  if (view.completedStages)
+  if (view.completedStages || view.savedWriters)
     console.log(
       picocolors.cyan(
-        "  Saved writer stages: " + view.completedStages + " · --multi --resume-run " + run.id
+        (view.savedWriters
+          ? "  Verified assignments: " + view.savedWriters.join(", ")
+          : "  Saved writer stages: " + view.completedStages)
+          + " · --multi --resume-run " + run.id
           + " with the original task",
       ),
     );

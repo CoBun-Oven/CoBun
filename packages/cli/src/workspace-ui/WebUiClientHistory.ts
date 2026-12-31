@@ -1,3 +1,4 @@
+import { createHistoryWindow } from "./conversation/HistoryWindow.js";
 import type { WorkspaceApi } from "./WebUiClientTransport.js";
 interface BrowserHistoryMessage {
   id: string;
@@ -94,6 +95,9 @@ interface HistoryRuntime {
     message: BrowserHistoryMessage,
     animate: boolean,
   ) => { root: HTMLElement };
+  versions: (rows: Map<string, { message: BrowserHistoryMessage; node: HTMLElement }>) => void;
+  moreLabel: () => string;
+  showError: (error: unknown) => void;
   restoreOutputFocus: (previous: HTMLElement) => void;
   renderControlTurn: (entry: BrowserControlTurn) => HTMLElement;
   setEmptyState: () => void;
@@ -114,13 +118,23 @@ function createHistoryController(runtime: HistoryRuntime) {
     scrollToBottom,
   } = runtime;
 
+  const windowed = createHistoryWindow(elements.messages, elements.messageScroll, () => {
+    const anchor = captureMessageAnchor();
+    rebuildMessageTimeline();
+    if (state.stickToBottom) scrollToBottom(true);
+    else restoreMessageAnchor(anchor);
+  });
   let displayedRevision: string | undefined;
   let visible = new Map<string, { message: BrowserHistoryMessage; node: HTMLElement }>();
   let generation = 0;
   let latest = 0;
+  // A distant search result occupies one window, with a single explicit gap before the live tail.
+  let gap: { start: number; end: number } | undefined;
 
   function resetConversationHistory(): void {
     generation++;
+    windowed.reset();
+    gap = undefined;
     displayedRevision = undefined;
     visible.clear();
     state.messageCache.clear();
@@ -141,13 +155,21 @@ function createHistoryController(runtime: HistoryRuntime) {
 
   function captureMessageAnchor() {
     const scrollBounds = elements.messageScroll.getBoundingClientRect();
-    const node = Array.from(elements.messages.children).find(
-      (candidate): candidate is HTMLElement =>
-        candidate instanceof HTMLElement
-        && candidate.getBoundingClientRect().bottom > scrollBounds.top,
-    );
+    const children = elements.messages.children;
+    let low = 0, high = children.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const rect = children[mid].getBoundingClientRect();
+      if (!rect.height) break;
+      if (rect.bottom > scrollBounds.top) high = mid;
+      else low = mid + 1;
+    }
+    // Hidden rows do not have an ordered rectangle. Scan only the remaining interval.
+    while (low < high && children[low].getBoundingClientRect().bottom <= scrollBounds.top) low++;
+    const node = children[low] as HTMLElement | undefined;
     return {
-      id: node?.dataset.messageId || node?.dataset.controlTurnId || "",
+      id: node?.dataset.messageId || node?.dataset.controlTurnId || node?.dataset.historyFirst
+        || "",
       offset: node ? node.getBoundingClientRect().top - scrollBounds.top : 0,
       top: elements.messageScroll.scrollTop,
     };
@@ -158,11 +180,12 @@ function createHistoryController(runtime: HistoryRuntime) {
   ): void {
     elements.messageScroll.scrollTop = anchor.top;
     const node = anchor.id
-      ? Array.from(elements.messages.children).find(
+      ? visible.get(anchor.id)?.node ?? Array.from(elements.messages.children).find(
         (candidate): candidate is HTMLElement =>
           candidate instanceof HTMLElement
           && (candidate.dataset.messageId === anchor.id
-            || candidate.dataset.controlTurnId === anchor.id),
+            || candidate.dataset.controlTurnId === anchor.id
+            || candidate.dataset.historyFirst === anchor.id),
       )
       : null;
     if (node) {
@@ -172,6 +195,42 @@ function createHistoryController(runtime: HistoryRuntime) {
     }
     state.stickToBottom = false;
     updateMessageNavigation();
+  }
+
+  function createGapButton(interval: { start: number; end: number }): HTMLButtonElement {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.className = "secondary-button history-gap";
+    node.textContent = runtime.moreLabel();
+    node.addEventListener("click", async () => {
+      if (gap !== interval || node.disabled) return;
+      node.disabled = true;
+      try {
+        const before = Math.min(interval.end, interval.start + 100);
+        const data = await api("messages", {
+          query: {
+            before: String(before),
+            limit: String(Math.max(20, before - interval.start)),
+          },
+        }) as BrowserHistoryResponse;
+        if (gap !== interval || !belongsToChat(data)) return;
+        if (data.page?.revision !== displayedRevision || data.page?.end !== before) {
+          await renderMessages();
+          return;
+        }
+        const top = elements.messageScroll.scrollTop;
+        gap = before < interval.end ? { start: before, end: interval.end } : undefined;
+        mergeMessagePage(data, false);
+        rebuildMessageTimeline();
+        elements.messageScroll.scrollTop = top;
+        updateMessageNavigation();
+      } catch (error) {
+        runtime.showError(error);
+      } finally {
+        node.disabled = false;
+      }
+    });
+    return node;
   }
 
   function rebuildMessageTimeline(): void {
@@ -190,14 +249,23 @@ function createHistoryController(runtime: HistoryRuntime) {
     // has been modified by the stream and a failure depends on its previous prompt.
     const next = new Map<string, { message: BrowserHistoryMessage; node: HTMLElement }>();
     const timeline: Array<{
-      createdAt: string;
+      timestamp: number;
       position: number;
       node: HTMLElement;
     }> = [];
-    for (const message of state.messageCache.values()) {
+    for (const id of windowed.ids()) {
+      const message = state.messageCache.get(id);
+      if (!message) continue;
       if (!message.failureMessage && !message.text && (!message.blocks || !message.blocks.length))
         continue;
       const position = Number(message.position);
+      const spacer = windowed.spacer(message.id);
+      if (spacer) {
+        if (message.id === spacer.dataset.historyFirst) {
+          timeline.push({ timestamp: Date.parse(message.createdAt || ""), position, node: spacer });
+        }
+        continue;
+      }
       const previous = visible.get(message.id);
       const reusable = previous && previous.node.parentElement === elements.messages
         && !message.failureMessage && !previous.node.dataset.resumedReply
@@ -206,7 +274,7 @@ function createHistoryController(runtime: HistoryRuntime) {
       const node = reusable ? previous.node : createMessage(message, false).root;
       next.set(message.id, { message, node });
       timeline.push({
-        createdAt: message.createdAt || "",
+        timestamp: Date.parse(message.createdAt || ""),
         position: Number.isFinite(position)
           ? position
           : Number.MAX_SAFE_INTEGER,
@@ -215,15 +283,15 @@ function createHistoryController(runtime: HistoryRuntime) {
     }
     for (const entry of state.controlTurns.values()) {
       timeline.push({
-        createdAt: entry.createdAt,
+        timestamp: Date.parse(entry.createdAt),
         position: Number.MAX_SAFE_INTEGER,
         node: renderControlTurn(entry),
       });
     }
     visible = next;
     timeline.sort((left, right) => {
-      const leftTime = Date.parse(left.createdAt);
-      const rightTime = Date.parse(right.createdAt);
+      const leftTime = left.timestamp;
+      const rightTime = right.timestamp;
       if (
         Number.isFinite(leftTime)
         && Number.isFinite(rightTime)
@@ -233,6 +301,16 @@ function createHistoryController(runtime: HistoryRuntime) {
       }
       return left.position - right.position;
     });
+    if (gap) {
+      const interval = gap;
+      const index = timeline.findIndex(item =>
+        item.position >= interval.end && item.position < state.messageTotal
+      );
+      if (index !== -1) {
+        const node = createGapButton(interval);
+        timeline.splice(index, 0, { timestamp: NaN, position: interval.start, node });
+      }
+    }
     const keep = new Set(timeline.map(item => item.node));
     if (state.streaming && state.streamingTurnId && state.streamingTurnId === state.activeTurnId) {
       keep.add(state.streaming.fallback || state.streaming.root);
@@ -245,6 +323,7 @@ function createHistoryController(runtime: HistoryRuntime) {
       if (cursor === node) cursor = cursor.nextElementSibling;
       else elements.messages.insertBefore(node, cursor);
     }
+    runtime.versions(next);
     if (output && !output.isConnected) runtime.restoreOutputFocus(output);
     if (failureId) {
       const row = timeline.find(item => item.node.dataset.messageId === failureId);
@@ -275,6 +354,7 @@ function createHistoryController(runtime: HistoryRuntime) {
       state.streamingTools.clear();
     }
     setEmptyState();
+    windowed.schedule();
   }
 
   function mergeMessagePage(
@@ -286,26 +366,33 @@ function createHistoryController(runtime: HistoryRuntime) {
       && page.sessionId !== state.messageSessionId;
     const historyShrank = Number(page.total) < state.messageTotal;
     if (sessionChanged) visible.clear();
-    if (reset || sessionChanged || historyShrank) state.messageCache.clear();
+    if (reset || sessionChanged || historyShrank) {
+      windowed.reset();
+      state.messageCache.clear();
+    }
     displayedRevision = page.revision;
     state.messageSessionId = page.sessionId || "";
     state.messageTotal = Math.max(0, Number(page.total) || 0);
     const pageStart = Number(page.start);
     const pageEnd = Number(page.end);
-    if (Number.isFinite(pageStart) && Number.isFinite(pageEnd)) {
+    // A strictly preceding page cannot replace any existing positions.
+    const prepending = state.messageCache.size > 0 && pageEnd <= state.earliestMessagePosition;
+    if (!prepending && Number.isFinite(pageStart) && Number.isFinite(pageEnd)) {
       for (const [id, message] of state.messageCache) {
         const position = Number(message.position);
         if (position >= pageStart && position < pageEnd) {
+          windowed.remove(id);
           state.messageCache.delete(id);
         }
       }
     }
     for (const message of data?.messages || []) {
       if (!message || typeof message.id !== "string") continue;
+      windowed.include(message.id);
       state.messageCache.set(message.id, message);
     }
-    let earliest = Infinity;
-    for (const message of state.messageCache.values()) {
+    let earliest = prepending ? state.earliestMessagePosition : Infinity;
+    for (const message of prepending ? data?.messages ?? [] : state.messageCache.values()) {
       const position = Number(message.position);
       if (Number.isFinite(position)) earliest = Math.min(earliest, position);
     }
@@ -328,13 +415,32 @@ function createHistoryController(runtime: HistoryRuntime) {
     if (current !== generation || request !== latest || !belongsToChat(data)) return;
     const revisionChanged = Boolean(displayedRevision && displayedRevision !== data.page?.revision);
     const pages = [data];
+    let nextGap = resetHistory || revisionChanged ? undefined : gap;
     // Replace the range the reader was browsing as a unit after a same-session rewrite.
     if (revisionChanged && !resetHistory && preservePosition && data.page?.revision) {
       let before = data.page.start ?? 0;
-      const target = state.earliestMessagePosition;
+      let target = state.earliestMessagePosition;
+      const reading = Number(state.messageCache.get(anchor?.id || "")?.position);
+      // A changed transcript invalidates old heights. Reload around the reader, not all pages.
+      if (before - target > 240 && Number.isFinite(reading)) {
+        target = Math.max(0, reading - 80);
+        if (reading + 100 < before) {
+          nextGap = { start: reading + 100, end: before };
+          before = nextGap.start;
+        }
+      } else if (
+        gap && before > gap.start
+        && Number(state.messageCache.get(anchor?.id || "")?.position) < gap.start
+      ) {
+        nextGap = { start: gap.start, end: before };
+        before = gap.start;
+      } else if (gap) before = 0;
       while (before > target) {
         const older = await api("messages", {
-          query: { before: String(before), limit: String(Math.min(100, before - target)) },
+          query: {
+            before: String(before),
+            limit: String(Math.max(20, Math.min(100, before - target))),
+          },
         }) as BrowserHistoryResponse;
         if (current !== generation || request !== latest || !belongsToChat(older)) return;
         if (
@@ -342,6 +448,7 @@ function createHistoryController(runtime: HistoryRuntime) {
           || typeof older.page.start !== "number" || older.page.start >= before
         ) {
           // A writer advanced again. Publish only the coherent latest page already received.
+          nextGap = undefined;
           pages.length = 1;
           break;
         }
@@ -353,6 +460,7 @@ function createHistoryController(runtime: HistoryRuntime) {
       page: { ...data.page, start: pages[pages.length - 1].page?.start },
       messages: pages.reverse().flatMap(page => page.messages || []),
     };
+    gap = nextGap;
     if (resetHistory) visible.clear();
     mergeMessagePage(combined, resetHistory || revisionChanged);
     rebuildMessageTimeline();
@@ -364,6 +472,51 @@ function createHistoryController(runtime: HistoryRuntime) {
     }
   }
 
+  /** Fetch only the matched window. Keep the latest page mounted and never mix revisions. */
+  async function revealSearchMessage(
+    session: string,
+    id: string,
+    position: number,
+  ): Promise<boolean> {
+    if (session !== state.messageSessionId || state.loadingEarlierMessages) return false;
+    const epoch = generation, revision = displayedRevision;
+    const valid = () =>
+      epoch === generation && session === state.messageSessionId
+      && session === state.status?.session?.activeId && revision === displayedRevision;
+    if (windowed.reveal(id)) rebuildMessageTimeline();
+    if (!visible.has(id)) {
+      const tail = Math.max(0, state.messageTotal - 60);
+      const before = Math.min(tail, Math.max(100, position + 50));
+      if (before <= position) return false;
+      const data = await api("messages", {
+        query: { before: String(before), limit: "100" },
+      }) as BrowserHistoryResponse;
+      if (
+        !valid() || data.page?.sessionId !== session || data.page.revision !== revision
+        || data.page.end !== before || !data.messages?.some(message => message.id === id)
+      ) return false;
+      windowed.reset();
+      for (const [key, message] of state.messageCache) {
+        if (Number(message.position) < tail) state.messageCache.delete(key);
+        else windowed.include(key);
+      }
+      gap = before < tail ? { start: before, end: tail } : undefined;
+      mergeMessagePage(data, false);
+      rebuildMessageTimeline();
+    }
+    if (!valid()) return false;
+    const node = visible.get(id)?.node;
+    if (!node) return false;
+    state.stickToBottom = false;
+    node.scrollIntoView({ block: "center", behavior: "instant" });
+    node.classList.remove("is-search-hit");
+    void node.offsetWidth;
+    node.classList.add("is-search-hit");
+    window.setTimeout(() => node.classList.remove("is-search-hit"), 1550);
+    updateMessageNavigation();
+    return true;
+  }
+
   async function loadEarlierMessages(options?: {
     revealStart?: boolean;
   }): Promise<boolean> {
@@ -373,7 +526,6 @@ function createHistoryController(runtime: HistoryRuntime) {
     const current = generation;
     state.loadingEarlierMessages = true;
     elements.jumpEarlier.disabled = true;
-    const anchor = captureMessageAnchor();
     try {
       let older: BrowserHistoryResponse | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -393,12 +545,17 @@ function createHistoryController(runtime: HistoryRuntime) {
         if (current !== generation) return false;
       }
       if (!older) return false;
+      // The reader can scroll or jump to the bottom while the page is in flight.
+      const anchor = captureMessageAnchor();
+      const follow = state.stickToBottom;
       mergeMessagePage(older, false);
       rebuildMessageTimeline();
       if (options?.revealStart) {
         elements.messageScroll.scrollTop = 0;
         state.stickToBottom = false;
         updateMessageNavigation();
+      } else if (follow) {
+        scrollToBottom(true);
       } else {
         restoreMessageAnchor(anchor);
       }
@@ -413,6 +570,7 @@ function createHistoryController(runtime: HistoryRuntime) {
 
   return {
     renderMessages,
+    revealSearchMessage,
     loadEarlierMessages,
     resetConversationHistory,
     captureMessageAnchor,
@@ -421,6 +579,7 @@ function createHistoryController(runtime: HistoryRuntime) {
 }
 
 export const WEB_UI_CLIENT_HISTORY_SCRIPT =
-  `  const resumeSavedReply = ${resumeSavedReply.toString()};\n`
-  + `  const { renderMessages, loadEarlierMessages, resetConversationHistory, captureMessageAnchor, restoreMessageAnchor } = `
-  + `(${createHistoryController.toString()})({ elements, state, api, createMessage, restoreOutputFocus: el => desk.restoreOutputFocus(el), renderControlTurn, setEmptyState, updateMessageNavigation, scrollToBottom });\n\n`;
+  `  const createHistoryWindow = ${createHistoryWindow.toString()};\n`
+  + `  const resumeSavedReply = ${resumeSavedReply.toString()};\n`
+  + `  const { renderMessages, revealSearchMessage, loadEarlierMessages, resetConversationHistory, captureMessageAnchor, restoreMessageAnchor } = `
+  + `(${createHistoryController.toString()})({ elements, state, api, createMessage, versions:rows=>replyReplay.render(rows,[stageCopy('Previous version','上一版','上一版'),stageCopy('Next version','下一版','下一版')]), moreLabel: () => stageCopy('Load next messages','加载后续消息','載入後續訊息'), showError: error => showToast(error.message || String(error), 'error'), restoreOutputFocus: el => desk.restoreOutputFocus(el), renderControlTurn, setEmptyState, updateMessageNavigation, scrollToBottom });\n\n`;

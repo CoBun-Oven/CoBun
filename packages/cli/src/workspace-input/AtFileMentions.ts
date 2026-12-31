@@ -1,11 +1,19 @@
+/** Quote a workspace path as one token when the plain mention syntax is ambiguous. */
+export function formatFileMention(path: string): string {
+  return "@" + (/[\s@"\\]/.test(path) ? JSON.stringify(path) : path);
+}
+
 /** Extract an active trailing `@path` mention unless preceded by a non-space character (e.g. email). */
 export function extractTrailingAtMention(
   input: string,
 ): { start: number; query: string } | null {
-  const match = /(^|\s)@([^\s@]*)$/.exec(input);
+  const match = /(^|\s)@(?:"((?:[^"\\\r\n]|\\.)*)|([^\s@"]*))$/.exec(input);
   if (!match) return null;
   const start = match.index + match[1]!.length;
-  return { start, query: match[2]! };
+  return {
+    start,
+    query: match[2] !== undefined ? match[2].replace(/\\(["\\])/g, "$1") : match[3]!,
+  };
 }
 
 /** Rank workspace-relative paths against an inline `@` mention query. */
@@ -51,12 +59,25 @@ export function extractReferencedWorkspaceFiles(
   const available = new Set(availableFiles);
   const found: string[] = [];
   const seen = new Set<string>();
-  const regex = /(?:^|\s)@([^\s@]+)/g;
+  // Consume an entire quoted token even if incomplete. A space before another
+  // @ inside the filename must never attach a second, unrelated workspace file.
+  const regex = /(?:^|\s)@("(?:[^"\\\r\n]|\\.)*"?|[^\s@"]+)/g;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(text)) !== null) {
     const raw = match[1]!;
-    const trimmed = raw.replace(/[.,:;!?)\]]+$/, "");
-    const candidate = available.has(raw) ? raw : available.has(trimmed) ? trimmed : null;
+    let candidate: string | undefined;
+    if (raw.startsWith('"')) {
+      if (!/^[.,:;!?)\]，。！？、；：）]*(?:\s|$)/.test(text.slice(regex.lastIndex))) continue;
+      try {
+        const path: unknown = JSON.parse(raw);
+        if (typeof path === "string" && available.has(path)) candidate = path;
+      } catch {
+        continue;
+      }
+    } else {
+      const trimmed = raw.replace(/[.,:;!?)\]，。！？、；：）]+$/, "");
+      candidate = available.has(raw) ? raw : available.has(trimmed) ? trimmed : undefined;
+    }
     if (candidate && !seen.has(candidate)) {
       seen.add(candidate);
       found.push(candidate);

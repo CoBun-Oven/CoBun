@@ -1,5 +1,56 @@
 /** Conversation messages, rich content, tools, and empty-state styles. */
 export const WEB_UI_CONVERSATION_STYLES = String.raw`
+.reply-versions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 24px;
+  padding: 0 3px;
+  margin-inline-end: 4px;
+  border-radius: 999px;
+  background: light-dark(rgb(0 0 0 / 3.8%), rgb(255 255 255 / 6%));
+  border: 1px solid light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 8%));
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.reply-version-count {
+  padding: 0 3px;
+  letter-spacing: -0.01em;
+}
+.reply-versions .message-action {
+  min-width: 18px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--muted);
+  transition: background-color 130ms ease, color 130ms ease, transform 130ms var(--ui-ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.reply-versions .message-action:first-child { margin-inline-start: 0; }
+.reply-versions .message-action:hover:not(:disabled) {
+  background: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 11%));
+  color: var(--ink-strong);
+}
+.reply-versions .message-action:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.reply-versions .message-action svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+.history-gap {
+  align-self: center;
+  margin: 12px auto;
+  color: var(--muted);
+}
+
 .conversation {
   position: relative;
   min-width: 0;
@@ -71,7 +122,7 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 11px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 
 .control-turn code {
@@ -312,7 +363,7 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
   padding: 9px clamp(10px, 1.3vw, 14px);
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid var(--paper-edge);
+  border-bottom: 1px solid light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 8.5%));
 }
 
 .rich-table tbody tr:last-child td {
@@ -321,18 +372,18 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 
 .rich-table th {
   color: var(--ink-strong);
-  background: color-mix(in srgb, var(--paper-tint) 76%, transparent);
+  background: light-dark(#f7f7f6, #22201e);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .rich-table tbody tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--surface-subtle) 24%, transparent);
+  background: light-dark(rgb(0 0 0 / 1.8%), rgb(255 255 255 / 2.6%));
 }
 
 @media (hover: hover) {
   .rich-table tbody tr:hover td {
-    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    background: light-dark(rgb(0 0 0 / 3.4%), rgb(255 255 255 / 5%));
   }
 }
 
@@ -498,12 +549,12 @@ export const WEB_UI_CONVERSATION_STYLES = String.raw`
 
 /* Each local cover masks its stationary shadow at the corresponding scroll limit. */
 .table-scroll, .code-viewport {
-  --scroll-shade: light-dark(rgb(65 43 17 / 10%), rgb(0 0 0 / 36%));
+  --scroll-shade: light-dark(rgb(28 25 23 / 4.5%), rgb(0 0 0 / 24%));
   background:
-    linear-gradient(to right, var(--scroll-paper) 50%, transparent) left / 24px 100% no-repeat local,
-    linear-gradient(to left, var(--scroll-paper) 50%, transparent) right / 24px 100% no-repeat local,
-    linear-gradient(to right, var(--scroll-shade), transparent) left / 12px 100% no-repeat scroll,
-    linear-gradient(to left, var(--scroll-shade), transparent) right / 12px 100% no-repeat scroll,
+    linear-gradient(to right, var(--scroll-paper) 50%, transparent) left / 20px 100% no-repeat local,
+    linear-gradient(to left, var(--scroll-paper) 50%, transparent) right / 20px 100% no-repeat local,
+    linear-gradient(to right, var(--scroll-shade), transparent) left / 10px 100% no-repeat scroll,
+    linear-gradient(to left, var(--scroll-shade), transparent) right / 10px 100% no-repeat scroll,
     var(--scroll-paper);
 }
 

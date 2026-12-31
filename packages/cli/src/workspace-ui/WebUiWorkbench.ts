@@ -1,3 +1,5 @@
+import { comparisonMarkup } from "./activity/ComparisonPanel.js";
+import { inspectionMarkup } from "./activity/InspectionPanel.js";
 import { renderBrowserPreview } from "./browser-preview/PreviewPanel.js";
 import type { WebUiLanguage, WebUiCopy } from "./WebUiCopy.js";
 import { type UiIcon, renderUiIcon } from "./WebUiIcon.js";
@@ -143,9 +145,11 @@ export function renderWorkbench(
         </section>
         ${renderBrowserPreview(language, nativeBrowserAvailable)}
         <section id="runPanel" class="workbench-run" role="tabpanel" aria-labelledby="runTab" hidden>
-      <div class="inspector-tabs" role="tablist" aria-label="${copy.tasks}">
-        <button class="inspector-tab is-active" id="tasksTab" type="button" role="tab" aria-selected="true" aria-controls="tasksPanel">${copy.tasks}</button>
-        <button class="inspector-tab" id="activityTab" type="button" role="tab" aria-selected="false" aria-controls="activityPanel" tabindex="-1">${copy.activity}</button>
+      <div class="inspector-tabs">
+        <div class="inspector-tabs-track" role="tablist" aria-label="${copy.tasks}">
+          <button class="inspector-tab is-active" id="tasksTab" type="button" role="tab" aria-selected="true" aria-controls="tasksPanel">${copy.tasks}</button>
+          <button class="inspector-tab" id="activityTab" type="button" role="tab" aria-selected="false" aria-controls="activityPanel" tabindex="-1">${copy.activity}</button>
+        </div>
       </div>
 
       <div class="inspector-content" id="runContent">
@@ -173,6 +177,15 @@ export function renderWorkbench(
                 }</strong><small>${copy.parallelImproveBody}</small></span>
                 ${parallelIllustration}
               </button>
+            </div>
+          </section>
+          <section class="task-extensions" id="taskExtensions" aria-labelledby="taskExtensionsTitle">
+            <div class="section-heading"><h3 id="taskExtensionsTitle">${
+              t("More workflows", "更多工作流", "更多工作流")
+            }</h3></div>
+            <div class="task-extensions-grid">
+              ${comparisonMarkup(t)}
+              ${inspectionMarkup(t)}
             </div>
           </section>
           <section class="detail-section">
@@ -203,9 +216,13 @@ export function renderWorkbench(
               <p class="activity-empty" id="activityEmpty">${copy.noActivity}</p>
             </div>
           </section>
-          <details class="desk-advanced"><summary>${t("Advanced", "高级详情", "進階詳情")}${
+          <details class="desk-advanced"><summary><span class="desk-disclosure-icon" aria-hidden="true">${
+            renderUiIcon("diagnostics")
+          }</span><span>${
+            t("Advanced", "高级详情", "進階詳情")
+          }</span><span class="desk-disclosure-chevron" aria-hidden="true">${
             renderUiIcon("forward")
-          }</summary>
+          }</span></summary>
           <section class="detail-section">
             <div class="section-heading"><h3>${copy.runtime}</h3><span id="runtimeUpdated">—</span></div>
             <dl class="runtime-grid" id="runtime"></dl>
@@ -218,6 +235,12 @@ export function renderWorkbench(
             <div class="section-heading"><h3>${t("Execution", "执行情况", "執行情況")}</h3></div>
             <dl class="runtime-grid" id="runtimeProgress" hidden></dl>
           </section>
+          <details class="detail-section cache-section" id="requestDetails" hidden>
+            <summary>${t("Last request · Context", "上次请求 · 上下文", "上次請求 · 上下文")}${
+              renderUiIcon("forward")
+            }</summary>
+            <dl class="runtime-grid" id="requestFiles"></dl>
+          </details>
           <section class="detail-section" id="memorySection">
             <div class="section-heading"><h3>${copy.projectMemory}</h3><span id="memoryCount">0</span></div>
             <div class="review-list" id="memoryReview"><p class="review-empty">${copy.noMemory}</p></div>
@@ -249,7 +272,9 @@ export function renderWorkbench(
             }" data-collapse="${t("Collapse all", "全部收起", "全部收起")}" hidden>${
               t("Expand all", "全部展开", "全部展開")
             }</button><span id="changeCount" hidden></span></div></div>
-            <input class="field-control compact-filter-input" id="changeFilter" type="search" maxlength="200" autocomplete="off" placeholder="${copy.filterChanges}" aria-label="${copy.filterChanges}" />
+            <div class="desk-search-field changes-filter-field" hidden>${
+              renderUiIcon("search")
+            }<input class="field-control compact-filter-input desk-search" id="changeFilter" type="search" maxlength="200" autocomplete="off" placeholder="${copy.filterChanges}" aria-label="${copy.filterChanges}" hidden /></div>
             <template id="changeTray">
               <svg class="change-tray" viewBox="0 0 64 40" fill="none" stroke-linejoin="round" aria-hidden="true">
                 <path d="M4 27 13 11h38l9 16-4 6H8Z" fill="#d7b687" fill-opacity=".22" stroke="#b7956c" stroke-width="1.5"/>
@@ -267,7 +292,11 @@ export function renderWorkbench(
             }</p></div>
           </section>
           <details class="detail-section" id="verificationGroup">
-            <summary id="verificationTab">${copy.verification} <span id="verificationCount">0</span></summary>
+            <summary id="verificationTab"><span class="desk-disclosure-icon" aria-hidden="true">${
+              renderUiIcon("shield")
+            }</span><span>${copy.verification}</span><span id="verificationCount">0</span><span class="desk-disclosure-chevron" aria-hidden="true">${
+              renderUiIcon("forward")
+            }</span></summary>
             <div id="verificationPanel">
             <div class="verification-list" id="verificationList"><p class="review-empty">${
               t(

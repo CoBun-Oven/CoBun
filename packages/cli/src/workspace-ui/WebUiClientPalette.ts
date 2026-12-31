@@ -1,3 +1,4 @@
+import type { WorkspaceApi } from "./WebUiClientTransport.js";
 import { renderUiIcon } from "./WebUiIcon.js";
 
 /** Render the keyboard and pointer controls shared by commands and project navigation. */
@@ -14,7 +15,7 @@ export function renderCommandPaletteMarkup(copy: {
       <h2 class="sr-only" id="commandPaletteTitle">${copy.commands}</h2>
       <div class="command-search">
         <span aria-hidden="true" class="command-search-lens">${renderUiIcon("search")}</span>
-        <input id="commandSearch" type="search" role="combobox" aria-expanded="true" aria-label="${copy.commandSearch}" aria-controls="commandResults" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="${copy.commandSearch}" />
+        <input id="commandSearch" maxlength="160" type="search" role="combobox" aria-expanded="true" aria-label="${copy.commandSearch}" aria-controls="commandResults" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="${copy.commandSearch}" />
         <button id="commandPaletteClose" class="icon-button" type="button" aria-label="${copy.close}">${
           renderUiIcon("close")
         }</button>
@@ -38,7 +39,7 @@ const paletteIcons = {
   diagnostics: renderUiIcon("diagnostics"),
   settings: renderUiIcon("settings"),
   reload: renderUiIcon("reload"),
-  panel: renderUiIcon("panel"),
+  panel: renderUiIcon("sidebar"),
   context: renderUiIcon("context"),
   commands: renderUiIcon("commands"),
   package: renderUiIcon("package"),
@@ -52,7 +53,10 @@ const paletteIcons = {
 interface PaletteAction {
   icon: keyof typeof paletteIcons;
   current?: boolean;
-  navigation?: "chat" | "project";
+  navigation?: "chat" | "project" | "message";
+  sessionId?: string;
+  matches?: string[];
+  more?: boolean;
   label: string;
   detail?: string;
   keywords: string;
@@ -67,8 +71,17 @@ interface PaletteHost {
     commandResults: HTMLElement;
     commandEmpty: HTMLElement;
   };
-  state: { busy: boolean; skills?: unknown };
-  copy: { action: string; noMatchingChats: string };
+  state: {
+    busy: boolean;
+    ready: boolean;
+    skills?: unknown;
+    status?: { workspace?: string; workspaceScope?: string; session?: { activeId?: string } };
+  };
+  api: WorkspaceApi;
+  revealSearchMessage(session: string, id: string, position: number): Promise<boolean>;
+  updateSession(action: { action: "resume"; sessionId: string }): unknown;
+  focusMessageComposer(): void;
+  copy: { action: string; noMatchingChats: string; untitledTask: string };
   icons: typeof paletteIcons;
   byId(id: string): HTMLElement;
   workspace(): string;
@@ -100,6 +113,84 @@ function bindPaletteView(host: PaletteHost) {
   let returnFocus: HTMLElement | null = null;
   let navigation = false;
   let opened = 0;
+  type Hit = {
+    sessionId: string;
+    title?: string;
+    messageId: string;
+    position: number;
+    snippet: string;
+  };
+  let hits: Hit[] = [];
+  let more = false;
+  let timer: number | undefined;
+  let pending: AbortController | undefined;
+  let noMatch = "";
+  function cancelSearch() {
+    window.clearTimeout(timer);
+    pending?.abort();
+    pending = undefined;
+    hits = [];
+    more = false;
+  }
+  function searchBody(append = false) {
+    const cursor = append ? hits.at(-1) : undefined;
+    if (append && pending) return;
+    if (!append) cancelSearch();
+    const query = search.value.trim();
+    empty.textContent = noMatch;
+    if (navigation && query.length > 160) {
+      empty.textContent = stageCopy(
+        "Use up to 160 characters to search messages",
+        "搜索消息请控制在 160 字以内",
+        "搜尋訊息請控制在 160 字以內",
+      );
+      render();
+      return;
+    }
+    if (!navigation || !query) {
+      render();
+      return;
+    }
+    const controller = new AbortController();
+    const scope = state.status?.workspaceScope;
+    const active = state.status?.session?.activeId;
+    pending = controller;
+    empty.textContent = stageCopy("Searching messages…", "正在搜索消息…", "正在搜尋訊息…");
+    if (!append) render();
+    const current = () =>
+      !controller.signal.aborted && !dialog.hidden && scope === state.status?.workspaceScope
+      && active === state.status?.session?.activeId && query === search.value.trim();
+    timer = window.setTimeout(async () => {
+      if (!current()) return;
+      try {
+        const result = await host.api("searchConversations", {
+          json: {
+            query,
+            ...(cursor
+              ? { after: { sessionId: cursor.sessionId, position: cursor.position } }
+              : {}),
+          },
+          signal: controller.signal,
+        });
+        if (!current()) return;
+        const batch: Hit[] = Array.isArray(result.matches) ? result.matches : [];
+        more = result.more === true && batch.length > 0;
+        hits = append ? hits.concat(batch) : batch;
+        empty.textContent = noMatch;
+      } catch {
+        if (!current()) return;
+        empty.textContent = stageCopy(
+          "Couldn’t search messages",
+          "暂时无法搜索消息",
+          "暫時無法搜尋訊息",
+        );
+      }
+      pending = undefined;
+      const prior = selected;
+      render(true);
+      if (append && rows[prior]) select(prior);
+    }, append ? 0 : 180);
+  }
 
   function select(index: number, reveal = true): void {
     rows[selected]?.setAttribute("aria-selected", "false");
@@ -131,14 +222,16 @@ function bindPaletteView(host: PaletteHost) {
     if (!rows[selected] || rows[selected]?.disabled) move(1);
   }
 
-  function createGroup(kind: "chat" | "project"): HTMLElement {
+  function createGroup(kind: "chat" | "project" | "message"): HTMLElement {
     const container = document.createElement("div");
     container.className = "navigation-results-group";
     container.setAttribute("role", "group");
     const heading = document.createElement("div");
     heading.className = "navigation-results-heading";
     heading.id = "navigation-" + kind;
-    heading.textContent = kind === "project"
+    heading.textContent = kind === "message"
+      ? stageCopy("Messages", "消息正文", "訊息內容")
+      : kind === "project"
       ? stageCopy("Projects", "项目", "專案")
       : document.body.dataset.mode === "chat"
       ? stageCopy("Recent chats", "最近对话", "最近對話")
@@ -167,7 +260,47 @@ function bindPaletteView(host: PaletteHost) {
     const label = document.createElement("strong");
     label.textContent = action.label;
     const detail = document.createElement("small");
-    detail.textContent = action.detail || copy.action;
+    const detailText = action.detail || copy.action;
+    detail.textContent = detailText;
+    if (!action.matches?.length && action.detail) {
+      if (/^(?:[⌘⌃⌥⇧]\S+|Ctrl\s+\S+)$/.test(detailText))
+        detail.className = "command-result-key";
+      else if (/^\/[a-z0-9-]+(?:\s+[a-z0-9-]+)?$/i.test(detailText))
+        detail.className = "command-result-cmd";
+    }
+    if (action.matches?.length && action.detail) {
+      const text = action.detail;
+      const spans: { start: number; end: number }[] = [];
+      for (const term of new Set(action.matches)) {
+        if (!term) continue;
+        const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+        let found: RegExpExecArray | null;
+        while ((found = pattern.exec(text))) {
+          const start = found.index;
+          const end = start + found[0].length;
+          if (end > start && !spans.some(s => start < s.end && end > s.start)) {
+            spans.push({ start, end });
+            break;
+          }
+          if (!found[0].length) break;
+        }
+      }
+      if (spans.length) {
+        spans.sort((a, b) => a.start - b.start);
+        const nodes: (string | HTMLElement)[] = [];
+        let cursor = 0;
+        for (const span of spans) {
+          if (span.start > cursor) nodes.push(text.slice(cursor, span.start));
+          const mark = document.createElement("mark");
+          mark.textContent = text.slice(span.start, span.end);
+          nodes.push(mark);
+          cursor = span.end;
+        }
+        if (cursor < text.length) nodes.push(text.slice(cursor));
+        detail.replaceChildren(...nodes);
+        detail.className = "message-match";
+      }
+    }
     body.append(label, detail);
     button.append(icon, body);
     button.addEventListener("pointermove", (event) => {
@@ -179,15 +312,79 @@ function bindPaletteView(host: PaletteHost) {
   }
 
   function render(preserve = false): void {
-    const query = search.value.trim().toLocaleLowerCase();
+    const query = search.value.trim().toLowerCase();
     const terms = query ? query.split(/\s+/) : [];
     const previous = preserve ? actions[selected] : undefined;
-    actions = host.buildPaletteActions(navigation).filter(action => {
+    const all = host.buildPaletteActions(navigation);
+    actions = all.filter(action => {
       if (navigation && !action.navigation) return false;
       if (!terms.length) return true;
-      const haystack = [action.label, action.detail, action.keywords].join(" ").toLocaleLowerCase();
+      const haystack = [action.label, action.detail, action.keywords].join(" ").toLowerCase();
       return terms.every(part => haystack.includes(part));
     });
+    if (navigation && hits.length) {
+      const chats = new Map(
+        all.filter(action => action.sessionId).map(action => [action.sessionId, action]),
+      );
+      for (const hit of hits) {
+        const active = hit.sessionId === state.status?.session?.activeId;
+        const chat = chats.get(hit.sessionId) ?? {
+          navigation: "chat" as const,
+          sessionId: hit.sessionId,
+          current: active,
+          icon: "chat" as const,
+          label: hit.title || copy.untitledTask,
+          keywords: "session recent history " + hit.sessionId,
+          idle: true,
+          run: () =>
+            active
+              ? host.focusMessageComposer()
+              : host.updateSession({ action: "resume", sessionId: hit.sessionId }),
+        };
+        actions.push({
+          ...chat,
+          navigation: "message",
+          detail: hit.snippet,
+          matches: terms,
+          keywords: chat.keywords + " " + hit.messageId,
+          run: async () => {
+            const scope = state.status?.workspace;
+            const searchId = opened;
+            if (await chat.run() === false) return;
+            // A concurrent session event can force a reconnect. Wait for its final render.
+            if (!state.ready)
+              await new Promise<void>(resolve => {
+                const finish = () => {
+                  window.clearTimeout(timeout);
+                  window.removeEventListener("cobun:history-ready", finish);
+                  resolve();
+                };
+                const timeout = window.setTimeout(finish, 5000);
+                window.addEventListener("cobun:history-ready", finish);
+              });
+            if (scope !== state.status?.workspace || searchId !== opened) return;
+            if (!await host.revealSearchMessage(hit.sessionId, hit.messageId, hit.position))
+              host.showToast(
+                stageCopy(
+                  "Message changed. Search again.",
+                  "消息已更新，请重新搜索。",
+                  "訊息已更新，請重新搜尋。",
+                ),
+                "error",
+              );
+          },
+        });
+      }
+    }
+    if (navigation && more)
+      actions.push({
+        navigation: "message",
+        icon: "chat",
+        more: true,
+        label: stageCopy("Show more matches", "查看更多匹配消息", "查看更多相符訊息"),
+        keywords: "",
+        run: () => searchBody(true),
+      });
     const content = document.createDocumentFragment();
     let container: DocumentFragment | HTMLElement = content;
     let kind: PaletteAction["navigation"];
@@ -231,6 +428,7 @@ function bindPaletteView(host: PaletteHost) {
       : navigation
       ? stageCopy("No matching projects or chats", "没有匹配的项目或聊天", "沒有相符的專案或對話")
       : empty.dataset.default || "";
+    noMatch = empty.textContent;
     footer.textContent = chat
       ? stageCopy(
         "↑↓ Select · Enter to open · Esc to close",
@@ -238,7 +436,13 @@ function bindPaletteView(host: PaletteHost) {
         "↑↓ 選擇 · Enter 開啟 · Esc 關閉",
       )
       : hint;
-    search.placeholder = label;
+    search.placeholder = navigation && !chat
+      ? stageCopy(
+        "Projects, chats or messages in this workspace",
+        "搜索项目、聊天或当前工作区的消息",
+        "搜尋專案、對話或目前工作區的訊息",
+      )
+      : label;
     search.setAttribute("aria-label", label);
     title.textContent = navigation ? label : dialogLabel;
     returnFocus = trigger
@@ -258,6 +462,7 @@ function bindPaletteView(host: PaletteHost) {
 
   function closeCommandPalette(): void {
     if (dialog.hidden) return;
+    cancelSearch();
     dialog.hidden = true;
     dialog.setAttribute("aria-hidden", "true");
     search.removeAttribute("aria-activedescendant");
@@ -280,6 +485,11 @@ function bindPaletteView(host: PaletteHost) {
   async function execute(index: number): Promise<void> {
     const action = actions[index];
     if (!action || (action.idle && state.busy)) return;
+    if (action.more) {
+      search.focus({ preventScroll: true });
+      action.run();
+      return;
+    }
     closeCommandPalette();
     try {
       await action.run();
@@ -288,7 +498,7 @@ function bindPaletteView(host: PaletteHost) {
     }
   }
 
-  search.addEventListener("input", () => render());
+  search.addEventListener("input", () => searchBody());
   host.onShortcutKeydown(search, (event) => {
     if (event.key === "ArrowDown") move(1);
     else if (event.key === "ArrowUp") move(-1, selected < 0 ? 0 : selected);
@@ -306,6 +516,72 @@ function bindPaletteView(host: PaletteHost) {
     trapCommandPaletteFocus,
     syncPaletteAvailability,
   };
+}
+
+export function isReservedPlaceholderSkill(skill: {
+  name?: string;
+  description?: string;
+}): boolean {
+  return (
+    skill.name === "mcm-draft"
+    || /^Reserved placeholder\b/i.test(String(skill.description || ""))
+  );
+}
+
+export function formatPaletteSkillLabel(skill: {
+  name?: string;
+  displayName?: string;
+}): string {
+  const name = String(skill.name || "");
+  const display = String(skill.displayName || "").trim();
+  return display && display !== name ? `$${name} · ${display}` : `$${name}`;
+}
+
+export function buildTaskDisclosurePaletteActions(
+  stageCopy: (english: string, simplified: string, traditional: string) => string,
+  setInspector: (open: boolean, tab?: string) => void,
+): PaletteAction[] {
+  if (document.body.dataset.mode !== "task") return [];
+  const openSection = (id: string) => {
+    setInspector(true, "tasks");
+    const panel = document.getElementById(id) as HTMLDetailsElement | null;
+    if (!panel || panel.hidden) return;
+    panel.open = true;
+    requestAnimationFrame(() => {
+      panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      panel.querySelector<HTMLElement>("textarea, #inspectionNew, summary")?.focus({
+        preventScroll: true,
+      });
+    });
+  };
+  const actions: PaletteAction[] = [];
+  if (!document.getElementById("comparePanel")?.hidden) {
+    actions.push({
+      icon: "layers",
+      label: stageCopy("Compare proposals", "比较方案", "比較方案"),
+      detail: stageCopy(
+        "Run 2–3 models side by side",
+        "并排运行 2–3 个模型对比",
+        "並排執行 2–3 個模型對比",
+      ),
+      keywords: "compare proposals models side by side 比较方案 对比 模型",
+      run: () => openSection("comparePanel"),
+    });
+  }
+  if (!document.getElementById("inspectionPanel")?.hidden) {
+    actions.push({
+      icon: "tasks",
+      label: stageCopy("Scheduled inspections", "定时巡检", "定時巡檢"),
+      detail: stageCopy(
+        "Manage read-only project checks",
+        "管理只读项目定时巡检",
+        "管理唯讀專案定時巡檢",
+      ),
+      keywords: "schedule inspection cron recurring 定时巡检 巡检 定时",
+      run: () => openSection("inspectionPanel"),
+    });
+  }
+  return actions;
 }
 
 /** Assemble workspace actions without exposing application state to the list view. */
@@ -331,7 +607,7 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String.raw`
     for (const item of session.recent || []) {
       if (item.active && !navigationPalette) continue;
       actions.push({
-        navigation: 'chat', current: item.active, icon: 'chat',
+        navigation: 'chat', sessionId:item.id, current: item.active, icon: 'chat',
         label: item.title || copy.untitledTask,
         detail: navigationPalette
           ? [item.active ? stageCopy('Current chat', '当前聊天', '目前對話') : '', item.model, relativeSessionTime(item.updatedAt)].filter(Boolean).join(' · ')
@@ -352,8 +628,9 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String.raw`
     const menuShortcut = (key) => appleKeyboard && document.body.dataset.desktop === 'true' ? '⌘' + key : controlShortcut(key);
     const snapshot = state.status;
     const actions = [
+      ...(snapshot?.session?.hasCompactionCopy ? [{icon:'fork',label:stageCopy('Open pre-compaction branch','从上次压缩前分支','從上次壓縮前分支'),keywords:'restore before compaction 恢复 原文',idle:true,run:()=>updateSession({action:'fork',sessionId:snapshot.session.activeId,beforeCompaction:true})}]:[]),
       { icon: 'add', label: language !== 'en' ? chinese('新建任务', '新增任務') : 'New task', detail: menuShortcut('N'), keywords: 'new session task', idle: true, run: () => requestNewTask() },
-      ...(document.body.dataset.mode === 'task' ? [{ icon: 'tasks', label: stageCopy('Pause after first writer stage', '首阶段后暂停并行改进', '首階段後暫停平行改進'), detail: elements.parallelImproveButton.dataset.taskLabel, keywords: 'pause stage team 分阶段', idle: true, run: () => startTaskAction({ dataset: { taskAction: 'parallel-staged', taskLabel: elements.parallelImproveButton.dataset.taskLabel } }) }] : []),
+      ...(document.body.dataset.mode === 'task' ? [{ icon: 'tasks', label: stageCopy('Pause after first writer stage', '首阶段后暂停并行改进', '首階段後暫停平行改進'), detail: elements.parallelImproveButton.dataset.taskLabel, keywords: 'pause stage team 分阶段', idle: true, run: () => startTaskAction({ dataset: { taskAction: 'parallel-staged', taskLabel: elements.parallelImproveButton.dataset.taskLabel } }) }, ...(${buildTaskDisclosurePaletteActions.toString()})(stageCopy, setInspector)] : []),
       { icon: 'fork', label: language !== 'en' ? chinese('分支当前会话', '分支目前工作階段') : 'Fork conversation', detail: '/fork', keywords: 'fork branch session copy duplicate 分支', idle: true, run: () => updateSession({ action: 'fork' }) },
       ...(snapshot?.context?.revision ? [{ icon: 'restore', label: stageCopy('Compact conversation locally', '本地压缩会话', '本機壓縮對話'), detail: stageCopy('No model call', '无需调用模型', '無需呼叫模型'), keywords: 'compact history context 压缩 上下文 壓縮', idle: true, run: () => maintainRuntime(snapshot) }] : []),
       { icon: 'download', label: language !== 'en' ? chinese('导出 Markdown 对话记录', '匯出 Markdown 對話記錄') : 'Export Markdown transcript', detail: '/export', keywords: 'export markdown save transcript 导出 匯出', run: exportConversationMarkdown },
@@ -391,14 +668,12 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String.raw`
     const skillCatalog = state.skills || {};
     if (skillCatalog.enabled !== false && skillCatalog.maxActive !== 0) {
       for (const skill of skillCatalog.skills || []) {
-        if (skill.disabled || skill.reviewStatus === 'draft') continue;
+        if (skill.disabled || skill.reviewStatus === 'draft' || (${isReservedPlaceholderSkill.toString()})(skill)) continue;
         actions.push({
-          icon: 'package',
-          label: '$' + skill.name,
+          icon: 'package', label: (${formatPaletteSkillLabel.toString()})(skill),
           detail: skill.shortDescription || skill.description || skill.displayName || 'Skill',
           keywords: 'skill 技能 ' + skill.name + ' ' + (skill.displayName || '') + ' ' + (skill.description || ''),
-          idle: true,
-          run: () => setComposerValue(skill.defaultPrompt || ('$' + skill.name + ' ')),
+          idle: true, run: () => setComposerValue(skill.defaultPrompt || ('$' + skill.name + ' ')),
         });
       }
     }
@@ -450,7 +725,7 @@ export const WEB_UI_CLIENT_PALETTE_SCRIPT = String.raw`
 
   const { openCommandPalette, closeCommandPalette, trapCommandPaletteFocus, syncPaletteAvailability } =
     (${bindPaletteView.toString()})({
-      elements, state, copy, byId, stageCopy, buildPaletteActions, loadSkills, showToast, onShortcutKeydown,
+      elements, state, copy, byId, stageCopy, buildPaletteActions, loadSkills, showToast, onShortcutKeydown, api, revealSearchMessage, updateSession, focusMessageComposer,
       syncApplicationModalState, workspace: () => workspaceName(state.status?.workspace),
       icons: ${JSON.stringify(paletteIcons)},
     });

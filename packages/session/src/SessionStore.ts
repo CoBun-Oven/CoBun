@@ -1,3 +1,5 @@
+import { MediaJobs } from "./runs/MediaJobs.js";
+import { CompactionCopy } from "./history/CompactionCopy.js";
 import { BackgroundTaskJournal } from "./runs/BackgroundTaskJournal.js";
 import { InstructionChanges } from "./runs/InstructionChanges.js";
 import { recoverSession } from "./runs/SessionRecovery.js";
@@ -35,14 +37,18 @@ export class SessionStore {
   private readonly storage: SessionStorage;
   private readonly catalog: SessionCatalog;
   private readonly history: SessionHistory;
+  public readonly media: MediaJobs;
+  public readonly compaction: CompactionCopy;
   private readonly runs: SessionRunState;
   private readonly audit: SessionAudit;
   public readonly ownership: SessionStorage["ownership"];
 
   constructor(cwd: string, sessionRootPath = ".cobun/sessions") {
     this.storage = new SessionStorage(cwd, sessionRootPath);
+    this.media = new MediaJobs(this.storage);
     this.ownership = this.storage.ownership;
     this.history = new SessionHistory(this.storage);
+    this.compaction = new CompactionCopy(this.storage);
     this.catalog = new SessionCatalog(this.storage, id => this.history.getHistory(id));
     this.runs = new SessionRunState(this.storage);
     this.audit = new SessionAudit(this.storage);
@@ -62,12 +68,10 @@ export class SessionStore {
     return this.catalog.publishDraft(draft, claimOwnership);
   }
 
-  public forkSession(sourceId: string, options: {
-    title?: string;
-    upToMessageIndex?: number;
-    claimOwnership?: boolean;
-    surface: "chat" | "task";
-  }): Session | undefined {
+  public forkSession(
+    sourceId: string,
+    options: Parameters<SessionCatalog["forkSession"]>[1],
+  ): Session | undefined {
     return this.catalog.forkSession(sourceId, options);
   }
 
@@ -80,11 +84,9 @@ export class SessionStore {
     const session = activate ? this.updateMetadata(id, { status: "active" }) : stored;
     return { session, report };
   }
-
   public getSession(id: string): Session | undefined {
     return this.catalog.getSession(id);
   }
-
   public listSessions(options: { strict?: boolean } = {}): Session[] {
     return this.catalog.listSessions(options);
   }
@@ -100,7 +102,6 @@ export class SessionStore {
   public updateSession(session: Session): Session {
     return this.catalog.updateSession(session);
   }
-
   /** Compute the next state from the latest committed journal while holding the writer lease. */
   public transitionRun(
     id: string,
@@ -162,6 +163,10 @@ export class SessionStore {
   ): StreamingReplyJournal {
     return this.history.streamingReply(sessionId, identity);
   }
+  /** Read saved conversation text without claiming ownership or replaying an interrupted reply. */
+  public peekTranscript(sessionId: string): TranscriptMessage[] {
+    return this.history.peekTranscript(sessionId);
+  }
 
   public recoverStreamingReply(sessionId: string): void {
     return this.history.recoverStreamingReply(sessionId);
@@ -191,16 +196,17 @@ export class SessionStore {
     return this.audit.getEvents(sessionId);
   }
 
-  public recordToolCall(
-    record:
-      & Omit<ToolCallRecord, "startedAt" | "endedAt">
-      & Partial<Pick<ToolCallRecord, "startedAt" | "endedAt">>,
-  ): ToolCallRecord {
+  public recordToolCall(record: Parameters<SessionAudit["recordToolCall"]>[0]): ToolCallRecord {
     return this.audit.recordToolCall(record);
   }
 
   public getToolCalls(sessionId: string): ToolCallRecord[] {
     return this.audit.getToolCalls(sessionId);
+  }
+
+  /** Read just the file audit without loading a full session trace or transcript. */
+  public getFileChanges(sessionId: string): FileChangeRecord[] {
+    return this.audit.readFileChanges(sessionId);
   }
 
   public recordFileChange(
@@ -212,7 +218,6 @@ export class SessionStore {
   public getMetrics(sessionId: string): SessionMetrics {
     return sessionMetrics(sessionId, this.getEvents(sessionId));
   }
-
   /** Project a support trace without reading history unless explicitly requested. */
   public exportTrace(
     sessionId: string,
@@ -226,7 +231,7 @@ export class SessionStore {
       journal: this.getRunJournal(sessionId),
       events: this.getEvents(sessionId),
       toolCalls: this.getToolCalls(sessionId),
-      fileChanges: this.audit.readFileChanges(sessionId),
+      fileChanges: this.getFileChanges(sessionId),
       history: options.includeHistory ? this.getHistory(sessionId) : undefined,
     });
   }
@@ -234,7 +239,6 @@ export class SessionStore {
   public deleteSession(id: string): void {
     this.deleteSessionIf(id, () => true);
   }
-
   /** Run the final eligibility check while both the session and web turn writers are excluded. */
   public deleteSessionIf(id: string, eligible: () => boolean): boolean {
     SessionIdSchema.parse(id);

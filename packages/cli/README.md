@@ -65,10 +65,29 @@ skip failed startups. Type `/mcp__` in the composer to find available server
 prompts and their arguments. The context percentage uses the model window. The
 Activity view shows the separate automatic compaction threshold.
 
+Open the sidebar search in Chat or Task to find saved messages in the current
+workspace. Enter keywords from a single message and select a snippet to jump
+to it. Search runs locally on visible conversation text. It skips archived
+chats, tool payloads and reasoning. Results appear in batches of 30. Select **Show more matches** to keep looking. In long chats, **Load next messages** fills in
+the gap between a match and the latest replies.
+
 Choose **Compact conversation locally** in the command palette to shorten
-older history without a model request for the summary. Earlier details can be
-lost. Fork the conversation first if you need to keep the original messages.
-Confirmation expires when the conversation changes.
+older Task history without a model request. Each automatic or manual compaction
+replaces the previous local recovery copy. Choose **Open pre-compaction branch**
+to read the last original transcript without replacing your current conversation.
+Clearing history also removes its recovery copy. Confirmation expires when the
+conversation changes.
+
+**Regenerate** reuses the original question and attached images. If the original
+is unavailable, the request stops and the current draft stays intact. Previous
+and next version controls link loaded answers in the current window, including
+after a reload. In Outputs, open a group of images and choose **Compare** to
+inspect two versions together.
+
+In Task, edit project memory under **Activity → Advanced details**. For a
+checkpointed text file, expand a change and choose **Select changes** to review
+and restore just the selected blocks. The selection is checked against the
+current file before saving.
 
 In **Tasks → Agent runs**, choose **Resume agent** to retry one interrupted
 child, or **Resume team** to continue a staged run from its checkpoint.

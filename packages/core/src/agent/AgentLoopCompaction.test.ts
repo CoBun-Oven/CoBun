@@ -1,3 +1,4 @@
+import { buildCompactionSummary } from "./compaction/Summary.js";
 import { createAgentLoopFixture } from "../test-support/AgentLoopFixture.js";
 import {
   afterEach,
@@ -117,6 +118,12 @@ describe("AgentLoop model-aware context compaction", () => {
     expect(loop.getHistoryRevision()).not.toBe(revision);
     expect(provider.chat).not.toHaveBeenCalled();
     expect(loop.getHistory().at(-1)?.id).toBe("message-15");
+    expect(loop.hasCompactionCopy()).toBe(true);
+    const original = loop.getSessionId();
+    expect(loop.forkSession("original", { beforeCompaction: true })?.id).not.toBe(original);
+    expect(loop.getHistory()).toHaveLength(16);
+    expect(loop.getHistory()[0].id).toBe("message-0");
+    expect(loop.hasCompactionCopy()).toBe(false);
   });
 
   it("recognizes common provider context-limit errors", () => {
@@ -429,4 +436,21 @@ describe("AgentLoop model-aware context compaction", () => {
       "src/legacy.ts, src/next.ts",
     );
   });
+});
+
+it("retains early user constraints and decisions when tool chatter fills the tail", () => {
+  const text = (role: "user" | "assistant", value: string): CoBunMessage => ({
+    id: value,
+    createdAt: new Date(0).toISOString(),
+    role,
+    content: [{ type: "text", text: value }],
+  });
+  const summary = buildCompactionSummary([
+    text("user", "keep client compatibility"),
+    text("assistant", "Decided to preserve the schema"),
+    ...Array.from({ length: 32 }, (_, i) => text("assistant", "status " + i)),
+  ]);
+  expect(summary).toContain("keep client compatibility");
+  expect(summary).toContain("preserve the schema");
+  expect(summary).toContain("status 31");
 });

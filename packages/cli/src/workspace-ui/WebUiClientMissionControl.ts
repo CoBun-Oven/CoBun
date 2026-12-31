@@ -1,3 +1,4 @@
+import { taskDelivery } from "./activity/TaskDelivery.js";
 import { formatUsageCost } from "./WebUiClientRuntimeStatus.js";
 import type { WebUiMissionControlSnapshot } from "../workspace-protocol/Snapshots.js";
 
@@ -30,6 +31,8 @@ interface MissionControlState {
 }
 
 interface MissionControlRuntime {
+  delivery: typeof taskDelivery;
+  open: (destination: ReturnType<typeof taskDelivery>["items"][number]["destination"]) => void;
   cost: (value: number) => string;
   displayName: (id: string) => string;
   candidate: (request: { action: "candidate"; runId: string; revision: string }) => Promise<{
@@ -63,6 +66,14 @@ function createMissionControl(runtime: MissionControlRuntime) {
     ? "Integration and review pending"
     : chinese("待集成与审查", "待整合與審查");
 
+  const taskLabels = {
+    running: copy.running,
+    completed: language === "en" ? "completed" : chinese("已完成", "已完成"),
+    failed: language === "en" ? "failed" : chinese("失败", "失敗"),
+    killed: language === "en" ? "stopped" : chinese("已停止", "已停止"),
+    timed_out: language === "en" ? "timed out" : chinese("超时", "逾時"),
+    outcome_unknown: language === "en" ? "outcome unknown" : chinese("结果未知", "結果未知"),
+  };
   function backgroundControls(data: WebUiMissionControlSnapshot, card: HTMLElement): void {
     const sessionId = data.session.activeId;
     if (!data.canInspectBackground || !sessionId) return;
@@ -70,8 +81,26 @@ function createMissionControl(runtime: MissionControlRuntime) {
     for (const task of data.backgroundTasks) {
       const row = document.createElement("details");
       const heading = document.createElement("summary");
-      heading.textContent = task.id + " · " + task.status
-        + (task.exitCode === null ? "" : " · exit " + task.exitCode);
+      const start = new Date(task.startedAt);
+      const time = Number.isFinite(start.getTime())
+        ? start.toLocaleTimeString(language, {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        })
+        : "";
+      heading.textContent = [
+        label("Background task", "后台任务", "背景任務"),
+        taskLabels[task.status],
+        time,
+      ]
+        .filter(Boolean).join(" · ");
+      const identity = document.createElement("div");
+      identity.textContent = task.id
+        + (task.exitCode === null
+          ? ""
+          : " · " + label("Exit code ", "退出码 ", "結束代碼 ") + task.exitCode);
       const actions = document.createElement("div");
       actions.className = "agent-actions";
       const output = document.createElement("p");
@@ -112,7 +141,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
         };
         actions.append(button);
       }
-      row.append(heading, actions, output);
+      row.append(heading, identity, actions, output);
       card.append(row);
     }
   }
@@ -280,7 +309,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
     const team = reviews.find(run => run.id === inspecting) ?? current ?? reviews[0];
     if (!reviews.some(run => run.id === inspecting)) inspecting = "";
     const pausedProject = !team
-      && data.agentRuns.some(run => run.projectOnly && run.completedStages);
+      && data.agentRuns.some(run => run.projectOnly && (run.completedStages || run.savedWriters));
     const agents = runs.flatMap((run) => run.agents);
     const activeAgents = agents.filter(
       (agent) => agent.status === "running",
@@ -295,17 +324,11 @@ function createMissionControl(runtime: MissionControlRuntime) {
       outcome_unknown: 0,
     };
     for (const task of backgroundTasks) taskCounts[task.status]++;
-    const taskLabels = {
-      running: copy.running,
-      completed: language === "en" ? "completed" : chinese("已完成", "已完成"),
-      failed: language === "en" ? "failed" : chinese("失败", "失敗"),
-      killed: language === "en" ? "stopped" : chinese("已停止", "已停止"),
-      timed_out: language === "en" ? "timed out" : chinese("超时", "逾時"),
-      outcome_unknown: language === "en" ? "outcome unknown" : chinese("结果未知", "結果未知"),
-    };
     const taskDetails = (Object.keys(taskCounts) as Array<keyof typeof taskCounts>)
       .filter(status => taskCounts[status] > 0)
-      .map(status => taskCounts[status] + " " + taskLabels[status]).join(" · ");
+      .map(status =>
+        taskCounts[status] + (language === "en" ? " " : chinese(" 项", " 項")) + taskLabels[status]
+      ).join(" · ");
     const activeBackgroundTasks = taskCounts.running;
     const activeSession = session.recent.find((candidate) => candidate.active);
     const active = Boolean(data.turn?.active);
@@ -402,6 +425,46 @@ function createMissionControl(runtime: MissionControlRuntime) {
     } else {
       card.append(heading, goal);
     }
+    const resumeStep = paused && plan.purpose === "execution" && plan.completed < plan.count
+      ? plan.active || plan.items?.find(item => item.status === "pending")?.text
+      : "";
+    const next = data.task.status === "waiting_approval"
+      ? language === "en"
+        ? "Review the pending permission request."
+        : chinese("请先确认待处理的权限请求。", "請先確認待處理的權限請求。")
+      : taskCounts.outcome_unknown
+      ? language === "en"
+        ? "Check the output before retrying. The previous result is unknown."
+        : chinese(
+          "有任务结果未确认，请先核对产物，避免重复执行。",
+          "有任務結果未確認，請先核對產物，避免重複執行。",
+        )
+      : workActive
+      ? ""
+      : preview || outcome === "review_pending"
+      ? language === "en"
+        ? "Review the changes before accepting."
+        : chinese("请核对改动，再决定是否采纳。", "請核對改動，再決定是否採納。")
+      : outcome === "failed"
+      ? language === "en"
+        ? "Check the last failure in Activity before retrying."
+        : chinese(
+          "先在活动中查看最近一次失败，再决定是否重试。",
+          "先在活動中查看最近一次失敗，再決定是否重試。",
+        )
+      : resumeStep
+      ? (language === "en" ? "Next step — " : chinese("下一步 · ", "下一步 · ")) + resumeStep
+      : paused && !missing
+      ? language === "en"
+        ? "Check completed work before resuming."
+        : chinese("核对已完成的部分，再继续任务。", "核對已完成的部分，再繼續任務。")
+      : "";
+    if (next) {
+      const note = document.createElement("p");
+      note.className = "task-overview-guidance";
+      note.textContent = next;
+      card.append(note);
+    }
     const stats = document.createElement("dl");
     stats.className = "task-overview-stats";
     const rows: Array<readonly [string, string, string]> = [
@@ -422,7 +485,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
       ],
       [
         language === "en" ? "Background" : chinese("后台任务", "背景任務"),
-        `${activeBackgroundTasks} / ${backgroundTasks.length}`,
+        String(backgroundTasks.length),
         taskDetails || copy.ready,
       ],
     ];
@@ -442,7 +505,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
     }
     for (const [label, value, detail] of rows) {
       if (preview) break;
-      if (value === "0 / 0") continue;
+      if (value === "0 / 0" || value === "0") continue;
       const item = document.createElement("div");
       const term = document.createElement("dt");
       const description = document.createElement("dd");
@@ -466,8 +529,41 @@ function createMissionControl(runtime: MissionControlRuntime) {
       stats.append(item);
     }
     if (stats.childElementCount) card.append(stats);
+    if (!workActive && !preview && data.task.status === "ready") {
+      const { items } = runtime.delivery(
+        data,
+        taskCounts.outcome_unknown > 0,
+        (en, zh, tw) => language === "en" ? en : chinese(zh, tw),
+      );
+      if (items.length) {
+        const actions = document.createElement("section");
+        actions.className = "task-delivery";
+        const title = document.createElement("small");
+        title.textContent = language === "en"
+          ? "This conversation"
+          : chinese("本次对话", "本次對話");
+        actions.append(title);
+        for (const item of items) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.delivery = item.destination;
+          button.textContent = item.label;
+          button.classList.toggle("needs-attention", item.attention);
+          button.onclick = () => runtime.open(item.destination);
+          actions.append(button);
+        }
+        card.append(actions);
+      }
+    }
+    const focused = elements.taskOverview.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement)?.dataset.delivery
+      : undefined;
     backgroundControls(data, card);
     elements.taskOverview.replaceChildren(card);
+    if (focused)
+      Array.from(card.querySelectorAll("button")).find(b => b.dataset.delivery === focused)?.focus({
+        preventScroll: true,
+      });
     const runTabDot = document.getElementById("runTabDot");
     if (runTabDot) {
       const hasFailure = outcome === "failed" || agents.some((agent) => agent.status === "failed")
@@ -506,7 +602,11 @@ function createMissionControl(runtime: MissionControlRuntime) {
     const meta = document.createElement("div");
     meta.className = "agent-meta";
     const stage = run.completedStages;
-    const stateLabel = run.preview
+    const stateLabel = run.savedWriters
+      ? (language === "en"
+        ? "Verified work saved"
+        : chinese("已保留验证通过的改动", "已保留驗證通過的變更")) + " · " + run.savedWriters
+      : run.preview
       ? (language === "en" ? "Saved stage " : chinese("已保存阶段 ", "已儲存階段 ")) + stage
       : run.reviewPending
       ? reviewPending
@@ -543,13 +643,17 @@ function createMissionControl(runtime: MissionControlRuntime) {
       resume.dataset.taskAction = "resume-run";
       resume.dataset.runId = run.id;
       if (run.recoveryVersion) resume.dataset.revision = run.recoveryVersion;
-      resume.textContent = language === "en"
+      resume.textContent = run.savedWriters
+        ? language === "en"
+          ? "Resume remaining work"
+          : chinese("继续未完成的任务", "繼續未完成的任務")
+        : language === "en"
         ? "Resume team"
         : chinese("继续团队任务", "繼續團隊任務");
       resume.dataset.taskLabel = resume.textContent;
       actions.append(resume);
       card.append(actions);
-    } else if (stage && run.projectOnly) {
+    } else if ((stage || run.savedWriters) && run.projectOnly) {
       const hint = document.createElement("p");
       hint.textContent = (language === "en"
         ? "Use the original task in the CLI"
@@ -565,7 +669,7 @@ function createMissionControl(runtime: MissionControlRuntime) {
   ): void {
     const visible = value.filter(run =>
       run.current !== false || run.status === "running"
-      || run.reviewPending || run.completedStages
+      || run.reviewPending || run.completedStages || run.savedWriters
       || run.agents.some(agent => agent.canResume || agent.recoveryBlocked)
     );
     const agents = visible.flatMap((run) =>
@@ -587,7 +691,10 @@ function createMissionControl(runtime: MissionControlRuntime) {
     elements.agentRunCount.textContent = String(agents.length);
     elements.agentRunList.replaceChildren();
     for (const run of visible) {
-      if (run.current || run.reviewPending || run.completedStages || run.projectOnly)
+      if (
+        run.current || run.reviewPending || run.completedStages || run.savedWriters
+        || run.projectOnly
+      )
         elements.agentRunList.append(renderTeam(run));
     }
     if (agents.length === 0 && !elements.agentRunList.childElementCount) {
@@ -774,4 +881,4 @@ function createMissionControl(runtime: MissionControlRuntime) {
 export const WEB_UI_CLIENT_MISSION_CONTROL_SCRIPT =
   `  const formatUsageCost = ${formatUsageCost.toString()};\n`
   + `  const { renderTaskOverview, renderAgentRuns, backgroundControls } = `
-  + `(${createMissionControl.toString()})({ cost: formatUsageCost, copy, elements, state, language, chinese, displayName: id => modelPicker.displayName(id), diff: text => renderDiff(text), candidate: json => api("workbench",{json}), submit: button => startTaskAction(button), inspect: json => api("backgroundTask",{json}), refresh: () => loadStatus() });\n\n`;
+  + `(${createMissionControl.toString()})({ delivery: (${taskDelivery.toString()}), open: dest => dest === "activity" ? setInspector(true,"activity") : setWorkbench(dest), cost: formatUsageCost, copy, elements, state, language, chinese, displayName: id => modelPicker.displayName(id), diff: text => renderDiff(text), candidate: json => api("workbench",{json}), submit: button => startTaskAction(button), inspect: json => api("backgroundTask",{json}), refresh: () => loadStatus() });\n\n`;

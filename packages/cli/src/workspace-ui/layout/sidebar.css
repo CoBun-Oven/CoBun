@@ -36,11 +36,10 @@
   background: transparent;
 }
 .mode-switch button:hover { color: var(--sidebar-ink); }
-.mode-switch button[aria-pressed="true"] { color: var(--sidebar-ink); font-weight: 500; }
+.mode-switch button[aria-pressed="true"] { color: var(--sidebar-ink); font-weight: 500; cursor: default; }
 @media (prefers-reduced-motion: no-preference) {
-  .mode-switch::before { transition: transform 220ms var(--ui-ease-spring); }
-  .mode-switch button { transition: color 130ms, transform 130ms var(--ui-ease-spring); }
-  .mode-switch button:active:enabled { transform: scale(.965); transition-duration: 55ms; }
+  .mode-switch::before { transition: transform 230ms cubic-bezier(0.32, 1.24, 0.42, 1); }
+  .mode-switch button { transition: color 130ms ease; }
 }
 @media (forced-colors: active) {
   .mode-switch button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -129,7 +128,7 @@
 }
 .pinned-chat-row:hover,
 :root:not([data-input-mode="pointer"]) .pinned-chat-row:focus-within {
-  background: rgba(28, 25, 23, 0.035);
+  background: var(--nav-hover);
 }
 .pinned-chat-preview {
   flex: 1;
@@ -152,7 +151,7 @@
 }
 .pinned-chat-preview:hover {
   color: var(--sidebar-ink);
-  background: rgba(28, 25, 23, 0.035);
+  background: var(--nav-hover);
 }
 .pinned-chat-row .pinned-chat-preview:hover {
   background: transparent;
@@ -186,13 +185,13 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 7px;
+  border-radius: 999px;
   background: transparent;
   color: var(--sidebar-faint);
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
-  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+  transition: opacity 120ms ease, color 120ms ease, scale 140ms var(--ui-ease-spring);
 }
 .registered-project-pin[hidden] {
   display: none;
@@ -213,8 +212,9 @@
   pointer-events: none;
 }
 .registered-project-pin:hover {
-  background: rgba(28, 25, 23, 0.055);
-  color: var(--sidebar-ink);
+  background: transparent;
+  color: var(--ink-strong);
+  scale: 1.08;
 }
 .registered-project:has(.registered-project-pin:not([hidden])):hover .registered-project-open,
 .current-project-row:has(#pinCurrentProject:not([hidden])):hover .project-toggle {
@@ -238,7 +238,8 @@
   background: rgba(255, 248, 238, 0.055);
 }
 :root[data-theme="dark"] .registered-project-pin:hover {
-  background: rgba(255, 248, 238, 0.08);
+  background: transparent;
+  color: var(--ink-strong);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .pinned-chat-row:hover,
@@ -246,7 +247,8 @@
     background: rgba(255, 248, 238, 0.055);
   }
   :root:not([data-theme="light"]) .registered-project-pin:hover {
-    background: rgba(255, 248, 238, 0.08);
+    background: transparent;
+    color: var(--ink-strong);
   }
 }
 .project-heading {
@@ -256,7 +258,7 @@
   padding: 4px 8px;
 }
 .project-toggle {
-  min-height: 28px;
+  min-height: 30px;
   gap: 6px;
   padding: 4px 8px;
   border-radius: 8px;
@@ -311,7 +313,8 @@
   width: 24px;
   height: 24px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: 999px;
+  transition: opacity 120ms ease, color 120ms ease, scale 140ms var(--ui-ease-spring);
 }
 .registered-project .registered-project-remove .ui-icon {
   width: 14px;
@@ -348,11 +351,11 @@
 }
 @media (min-width: 761px) {
   .recent-session {
-    min-height: 34px;
-    padding: 5px 10px;
+    min-height: 30px;
+    padding: 4px 8px 4px 10px;
   }
   [data-pin-key] .recent-session[data-pin-source] {
-    min-height: 28px;
+    min-height: 30px;
     padding: 4px 10px 4px 30px;
   }
 }
@@ -362,7 +365,7 @@
   border-radius: 8px;
   transition: background-color 120ms ease, box-shadow 120ms ease;
 }
-.session-row:is(:hover, .is-menu-open),
+.session-row:not(.is-active):is(:hover, .is-menu-open),
 :root:not([data-input-mode="pointer"]) .session-row:not(.is-active):focus-within { background: var(--nav-hover); }
 .session-row.is-active {
   background: var(--nav-selected);
@@ -377,10 +380,11 @@
 .session-action {
   width: 22px;
   height: 22px;
-  border-radius: 6px;
+  border-radius: 999px;
   color: var(--sidebar-faint);
   background: transparent;
-  transition: color 120ms ease;
+  box-shadow: none;
+  transition: color 120ms ease, scale 140ms var(--ui-ease-spring);
 }
 @media (hover: none), (pointer: coarse) {
   .session-action {
@@ -395,8 +399,9 @@
   }
 }
 .session-action:hover {
-  color: var(--sidebar-ink);
+  color: var(--ink-strong);
   background: transparent;
+  scale: 1.08;
 }
 .sidebar-project-path {
   position: fixed;
@@ -421,7 +426,7 @@
 :root:not([data-input-mode="pointer"]) .registered-project:focus-within,
 .project-toggle:hover,
 .registered-project-open:hover {
-  background: rgba(28, 25, 23, 0.038);
+  background: var(--nav-hover);
 }
 :root[data-input-mode="pointer"] .registered-project:not(:hover):focus-within {
   background: transparent;
@@ -435,22 +440,25 @@
 }
 .current-project-row .registered-project-remove:hover,
 .registered-project-remove:hover {
-  background: rgba(28, 25, 23, 0.055);
-  color: var(--sidebar-ink);
+  background: transparent;
+  color: var(--ink-strong);
+  scale: 1.08;
 }
 :root[data-theme="dark"] .current-project-row .registered-project-remove:hover,
 :root[data-theme="dark"] .registered-project-remove:hover {
-  background: rgba(255, 248, 238, 0.08);
+  background: transparent;
+  color: var(--ink-strong);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .current-project-row .registered-project-remove:hover,
   :root:not([data-theme="light"]) .registered-project-remove:hover {
-    background: rgba(255, 248, 238, 0.08);
+    background: transparent;
+    color: var(--ink-strong);
   }
 }
 .registered-project-open {
   grid-template-columns: 16px minmax(0, 1fr);
-  min-height: 28px;
+  min-height: 30px;
   border-radius: 8px;
   padding: 4px 8px;
   gap: 6px;
@@ -930,12 +938,14 @@ body > #taskWorkspaceMenu.is-new-task {
 }
 .settings-archive-empty {
   margin: 0;
-  padding: 12px 14px;
-  border: 1px dashed var(--border);
-  border-radius: 11px;
+  padding: 24px 16px;
+  text-align: center;
+  border: 1px solid light-dark(rgb(0 0 0 / 6.5%), rgb(255 255 255 / 9%));
+  border-radius: var(--ui-radius-md, 14px);
+  background: var(--surface-raised);
   font-size: 12px;
   color: var(--muted);
-  line-height: 1.45;
+  line-height: 1.55;
 }
 .settings-archive-empty[hidden] {
   display: none;

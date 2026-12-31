@@ -34,6 +34,13 @@ export const QueueRequestSchema = z.object({
   requestId: TurnIdSchema,
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
+export interface QueueUpdate {
+  text?: string;
+  mode?: QueuedAgentInput["mode"];
+  expectedTextRevision?: string;
+  expectedQueueRevision?: string;
+}
+
 export type QueueRequest = z.infer<typeof QueueRequestSchema>;
 const ReceiptSchema = QueueRequestSchema.extend({
   inputId: QueuedAgentInputSchema.shape.id.nullable(),
@@ -44,6 +51,25 @@ export type QueueReceipt = z.infer<typeof ReceiptSchema>;
 /** A text revision allows a mode change to proceed independently of a text edit. */
 export function queueTextRevision(text: string): string {
   return createHash("sha256").update(text).digest("hex");
+}
+
+/** Bind a UI action to the observed order and full text without loading image bodies. */
+export function queueRevision(
+  items: readonly Pick<QueuedAgentInput, "id" | "mode" | "text" | "createdAt">[],
+): string {
+  const digest = createHash("sha256");
+  // Frame each body by its UTF-16 length instead of allocating a full queue-sized JSON string.
+  for (const { id, mode, text, createdAt } of items) {
+    digest.update(JSON.stringify([id, mode, createdAt, text.length]));
+    digest.update(text, "utf16le");
+  }
+  return digest.digest("hex");
+}
+
+export class QueueSnapshotConflict extends Error {
+  constructor() {
+    super("The queue changed. Review the current messages and try again.");
+  }
 }
 
 export class QueueEditConflict extends Error {
@@ -203,15 +229,45 @@ export class SessionInputQueue {
     db.prepare("UPDATE queue_state SET updatedAt=? WHERE id=1").run(new Date().toISOString());
   }
 
+  /** Compare inside the same write transaction as the mutation, including after migration. */
+  private checkRevision(db: DatabaseSync, expected?: string) {
+    if (expected !== undefined && queueRevision(queueHeaders(db, this.sessionId)) !== expected) {
+      throw new QueueSnapshotConflict();
+    }
+  }
+
   /** Select and consume a matching item under the same writer lock. */
-  public take(mode?: QueuedAgentInput["mode"], id?: string): QueuedAgentInput | undefined {
+  public take(
+    mode?: QueuedAgentInput["mode"],
+    id?: string,
+    expectedQueueRevision?: string,
+  ): QueuedAgentInput | undefined {
     return this.transaction(db => {
+      this.checkRevision(db, expectedQueueRevision);
       const [item] = queueRows(db, this.sessionId, "first", id, mode);
       if (!item) return undefined;
       const deleted = db.prepare("DELETE FROM queue_items WHERE inputId=?").run(item.id);
       if (deleted.changes !== 1) throw Error("Queued input was not consumed.");
       this.touch(db);
       return item;
+    });
+  }
+
+  /** Retire only the text actually committed. A mode change alone must not replay it. */
+  public reconcileCommitted(revisions: ReadonlyMap<string, string>): Set<string> {
+    if (!revisions.size) return new Set();
+    return this.transaction(db => {
+      const removed = new Set<string>();
+      const remove = db.prepare("DELETE FROM queue_items WHERE inputId=?");
+      for (const item of queueHeaders(db, this.sessionId)) {
+        const revision = revisions.get(item.id);
+        if (
+          revision !== undefined && revision === queueTextRevision(item.text)
+          && remove.run(item.id).changes
+        ) removed.add(item.id);
+      }
+      if (removed.size) this.touch(db);
+      return removed;
     });
   }
 
@@ -244,8 +300,9 @@ export class SessionInputQueue {
   }
 
   /** Remove the specified IDs, or the entire current queue, while retaining its admission receipts. */
-  public remove(ids?: readonly string[]): number {
+  public remove(ids?: readonly string[], expectedQueueRevision?: string): number {
     return this.transaction(db => {
+      this.checkRevision(db, expectedQueueRevision);
       let count = 0;
       if (ids) {
         const removeOne = db.prepare("DELETE FROM queue_items WHERE inputId=?");
@@ -264,9 +321,10 @@ export class SessionInputQueue {
 
   public update(
     id: string,
-    patch: { text?: string; mode?: QueuedAgentInput["mode"]; expectedTextRevision?: string },
+    patch: QueueUpdate,
   ) {
     return this.transaction(db => {
+      this.checkRevision(db, patch.expectedQueueRevision);
       const [previous] = queueRows(db, this.sessionId, "first", id);
       if (!previous) return undefined;
       if (
@@ -295,8 +353,9 @@ export class SessionInputQueue {
     });
   }
 
-  public move(id: string, direction: "up" | "down") {
+  public move(id: string, direction: "up" | "down", expectedQueueRevision?: string) {
     return this.transaction(db => {
+      this.checkRevision(db, expectedQueueRevision);
       const order = db.prepare("SELECT inputId,position FROM queue_items ORDER BY position").all();
       const fromIndex = order.findIndex(row => row.inputId === id);
       if (fromIndex < 0) return undefined;

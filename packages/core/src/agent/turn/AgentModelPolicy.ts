@@ -1,5 +1,6 @@
 import { roleModel } from "@cobun-oven/config";
 import { restrictedModel, routeModel, type ModelRoutingInput } from "../ModelRouter.js";
+import { isTaskInstructionMessage } from "../MessageBuilder.js";
 import type { AgentReplyDraft } from "../AgentReplyDraft.js";
 import { wasModelRequestRejected } from "../AgentModelRequest.js";
 import { AgentLoopExecutionError, safeAgentLoopErrorMessage } from "../AgentRunOutcome.js";
@@ -87,13 +88,30 @@ function waitForAgentRetry(
   });
 }
 
+// Recovery prompts survive a restart. An interrupted draft is not a successful response.
+function precedingOutputRetries(history: RecoveryContext["state"]["history"]): number {
+  let count = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const message = history[i];
+    if (isTaskInstructionMessage(message) || message.role === "tool") break;
+    if (
+      message.role === "assistant" && message.metadata?.incomplete !== true
+      && message.metadata?.completionStatus !== "interrupted"
+    ) break;
+    if (
+      message.role === "user" && message.metadata?.kind === "output_limit_recovery" && ++count >= 2
+    ) break;
+  }
+  return count;
+}
+
 /** Recovery limits apply to consecutive failures within a run. Routing survives successful steps. */
 export class AgentModelPolicy {
   private selectedModel: string | null = null;
   private fallbackModel: string | null = null;
   private fallbackExpiresAfterAttempt = 0;
   private contextOverflowRetries = 0;
-  private outputLimitRetries = 0;
+
   private providerRetries = 0;
 
   public get activeModel(): string | null {
@@ -137,7 +155,7 @@ export class AgentModelPolicy {
 
   public resetRetries(): void {
     this.contextOverflowRetries = 0;
-    this.outputLimitRetries = 0;
+
     this.providerRetries = 0;
   }
 
@@ -197,12 +215,12 @@ export class AgentModelPolicy {
       return;
     }
     const outputLimitReached = isOutputTokenLimitError(chatError);
-    if (outputLimitReached && this.outputLimitRetries < 2) {
+    const retry = outputLimitReached ? precedingOutputRetries(host.state.history) + 1 : 0;
+    if (outputLimitReached && retry <= 2) {
       draft.interrupt(host.state.history, providerRequestId ? { providerRequestId } : {});
-      this.outputLimitRetries++;
       host.sessionManager.logEvent("model_output_limit_recovery", {
         model: activeModel,
-        retry: this.outputLimitRetries,
+        retry,
         attempt: host.state.attemptCount,
       });
       host.state.history.push({
@@ -214,8 +232,16 @@ export class AgentModelPolicy {
             type: "text",
             text: [
               "CoBun recovery instruction: the previous response exceeded the model's output-token allowance before its actions could be completed.",
-              "Continue the same task without repeating discovery. Emit at most four tool calls in this response, keep each write bounded, and split remaining work across later turns.",
+              "Continue the same task with at most one tool call per turn. Omit narration, send complete arguments and defer other actions. Never write a partial file.",
+              ...(retry > 1
+                ? [
+                  "The retry also exceeded the limit. Use a smaller targeted edit if available. If the next step cannot fit, briefly report the blocker instead of repeating it.",
+                ]
+                : []),
               "Reuse completed tool results. Continue only with authorized steps, respect explicit pause points, and report what remains if blocked.",
+              ...(host.state.attemptCount >= host.state.maxAttempts
+                ? ["This request paused before a retry. Resume from the last confirmed action."]
+                : []),
             ].join(" "),
           },
         ],
@@ -224,7 +250,11 @@ export class AgentModelPolicy {
       host.sessionManager.saveHistory(host.state.history);
       host.interaction.showText(
         picocolors.yellow(
-          `⚠ ${activeModel} exceeded its output limit; retrying with a bounded action batch (${this.outputLimitRetries}/2).`,
+          `⚠ ${activeModel} exceeded its output limit. ${
+            host.state.attemptCount >= host.state.maxAttempts
+              ? "Recovery saved for resume"
+              : "Retrying one step at a time"
+          } (${retry}/2).`,
         ),
       );
       return;

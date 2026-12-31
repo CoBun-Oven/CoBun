@@ -10,6 +10,12 @@ private final class TestWindow: NSWindow {
     override func performMiniaturize(_ sender: Any?) { doubleClicks += 1 }
 }
 
+@MainActor
+private final class TestHoverTarget: NSView {
+    var movedEvents: [NSEvent] = []
+    override func mouseMoved(with event: NSEvent) { movedEvents.append(event) }
+}
+
 @main
 struct DesktopTitlebarDragTests {
     @MainActor static func main() {
@@ -67,6 +73,87 @@ struct DesktopTitlebarDragTests {
         bar.mouseDragged(with: event(.leftMouseDragged, 2, 130))
         bar.mouseUp(with: event(.leftMouseUp, 2, 130))
         precondition(toggles == 1 && window.drags.count == 3)
-        print("Title bar hit tests, zoom, first press, repeated drag and double click passed")
+
+        // Hover forwarding over empty titlebar, traffic lights, no-drag cutouts, and window exits.
+        let hoverTarget = TestHoverTarget(frame: root.bounds)
+        bar.pageZoom = { 1.0 }
+        bar.frame = NSRect(x: 0, y: 586, width: 1000, height: 54)
+        bar.hoverTarget = hoverTarget
+        bar.update(blocked: false, rects: [CGRect(x: 96, y: 11, width: 30, height: 30)])
+
+        func moveEvent(_ type: NSEvent.EventType, x: CGFloat, y: CGFloat) -> NSEvent {
+            if type == .mouseEntered || type == .mouseExited {
+                return NSEvent.enterExitEvent(
+                    with: type,
+                    location: NSPoint(x: x, y: y),
+                    modifierFlags: [],
+                    timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 1,
+                    trackingNumber: 1,
+                    userData: nil
+                )!
+            }
+            return NSEvent.mouseEvent(
+                with: type,
+                location: NSPoint(x: x, y: y),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 1,
+                clickCount: 0,
+                pressure: 0
+            )!
+        }
+
+        // Empty titlebar drag zone forwards mouseMoved directly.
+        let emptyMove = moveEvent(.mouseMoved, x: 160, y: 615)
+        bar.mouseMoved(with: emptyMove)
+        precondition(hoverTarget.movedEvents.count == 1 && hoverTarget.movedEvents[0] === emptyMove)
+
+        // mouseEntered over empty titlebar synthesizes a real .mouseMoved event at the same point.
+        bar.mouseEntered(with: moveEvent(.mouseEntered, x: 170, y: 615))
+        precondition(
+            hoverTarget.movedEvents.count == 2
+                && hoverTarget.movedEvents[1].type == .mouseMoved
+                && hoverTarget.movedEvents[1].locationInWindow == NSPoint(x: 170, y: 615)
+        )
+
+        // Moving over a no-drag button cutout (96..126, cssY 11..41 -> windowY 599..629) does not double-forward.
+        bar.mouseMoved(with: moveEvent(.mouseMoved, x: 110, y: 615))
+        precondition(hoverTarget.movedEvents.count == 2)
+
+        // Moving onto a traffic light button pushes cursor offscreen once to drop stale :hover.
+        let zoomButton = window.standardWindowButton(.zoomButton)!
+        let zoomCenter = root.convert(NSPoint(x: zoomButton.bounds.midX, y: zoomButton.bounds.midY), from: zoomButton)
+        bar.mouseMoved(with: moveEvent(.mouseMoved, x: zoomCenter.x, y: zoomCenter.y))
+        precondition(
+            hoverTarget.movedEvents.count == 3
+                && hoverTarget.movedEvents[2].locationInWindow == NSPoint(x: -1, y: -1)
+        )
+        bar.mouseMoved(with: moveEvent(.mouseMoved, x: zoomCenter.x + 1, y: zoomCenter.y))
+        precondition(hoverTarget.movedEvents.count == 3)
+
+        // Exiting downwards into WKWebView content does not emit an offscreen jump.
+        bar.mouseExited(with: moveEvent(.mouseExited, x: 160, y: 560))
+        precondition(hoverTarget.movedEvents.count == 3)
+
+        // Exiting out the top edge of the window clears hover offscreen.
+        bar.mouseExited(with: moveEvent(.mouseExited, x: 110, y: 645))
+        precondition(
+            hoverTarget.movedEvents.count == 4
+                && hoverTarget.movedEvents[3].locationInWindow == NSPoint(x: -1, y: -1)
+        )
+
+        // Explicit clearHover() (e.g. window resigns key) clears hover offscreen.
+        bar.clearHover()
+        precondition(
+            hoverTarget.movedEvents.count == 5
+                && hoverTarget.movedEvents[4].locationInWindow == NSPoint(x: -1, y: -1)
+        )
+
+        print("Title bar hit tests, zoom, first press, repeated drag, double click and hover forwarding passed")
     }
 }

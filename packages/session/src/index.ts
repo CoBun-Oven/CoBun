@@ -11,8 +11,14 @@ export { tryAcquireLocalWriterLock } from "@cobun-oven/shared";
 export * from "./runs/TurnReceiptStore.js";
 export { isSessionDatabaseBusy } from "./storage/SessionDatabase.js";
 export { tryAcquireTurnWriter } from "./storage/SessionWriterLocks.js";
-export { queueTextRevision, QueueEditConflict } from "./runs/SessionInputQueue.js";
-export type { QueueRequest, QueueReceipt } from "./runs/SessionInputQueue.js";
+export {
+  queueRevision,
+  queueTextRevision,
+  QueueEditConflict,
+  QueueSnapshotConflict,
+} from "./runs/SessionInputQueue.js";
+export type { QueueRequest, QueueReceipt, QueueUpdate } from "./runs/SessionInputQueue.js";
 export { AssistantReplyContent } from "./history/AssistantReplyContent.js";
 export { omitRedactedThinking } from "./history/SessionTranscript.js";
 export type { QueuedInputHeader, QueueSelection } from "./runs/QueueRows.js";
+export * from "./history/ImportedOutputs.js";

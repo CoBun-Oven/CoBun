@@ -5,7 +5,12 @@ import type { createConversationDrafts } from "./WebUiClientDrafts.js";
 import { createTurnIntents, createTurnSender, type TurnIntent } from "./WebUiClientTurnIntents.js";
 
 type Snippets = WebUiDraftSnapshot["snippets"];
-type SubmissionOptions = { snippets?: Snippets; restoreDraft?: string; attachmentIds?: string[] };
+type SubmissionOptions = {
+  replay?: { position: number; reply: string; question: string };
+  snippets?: Snippets;
+  restoreDraft?: string;
+  attachmentIds?: string[];
+};
 
 /** These commands run entirely in the workspace, even when no model account is connected. */
 export function localComposerAction(text: string, mode?: string) {
@@ -182,7 +187,7 @@ function createSubmissions(host: SubmissionHost) {
 
   async function submitTurn(text: string, options?: SubmissionOptions) {
     const value = String(text || "").trim();
-    if (!value || preparing || blocked()) return;
+    if (!value || preparing || blocked() || host.uploadingImages()) return;
     const owner = capture();
     const { scope, sessionId } = owner;
     const previousDraft = prompt.value;
@@ -208,7 +213,8 @@ function createSubmissions(host: SubmissionHost) {
     const attachments = state.attachments;
     const ids = options?.attachmentIds?.slice(0, 4)
       ?? (preserveDraft ? [] : attachments.map(item => item.id));
-    const intent = await prepare(owner, ["chat", value, ids], value);
+    const replay = options?.replay;
+    const intent = await prepare(owner, ["chat", value, ids, ...(replay ? [replay] : [])], value);
     if (!intent) return;
     host.closeContextPicker({ skipRestore: true });
     host.closeSlashCommands();
@@ -232,9 +238,15 @@ function createSubmissions(host: SubmissionHost) {
     }
     host.closeSidebar();
     try {
-      const result = await host.send(intent, { prompt: value, sessionId, attachmentIds: ids });
+      const result = await host.send(intent, {
+        prompt: value,
+        sessionId,
+        attachmentIds: ids,
+        ...(replay ? { replay } : {}),
+      });
       host.consumeAttachments(ids, attachments);
       acknowledge(intent, result);
+      return intent.id;
     } catch (error) {
       const current = state.activeTurnId === intent.id && owner.current();
       if (current) {

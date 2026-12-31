@@ -35,6 +35,7 @@ export class StageContinuation {
   private sealed = false;
   integration?: WorktreeSession;
   completed = 0;
+  partial: readonly string[] = [];
   pinnedHead?: string;
   constructor(
     private readonly root: string,
@@ -121,6 +122,8 @@ export class StageContinuation {
       baseCommit,
       baselineCommit,
       destinationRef,
+      ...(boundary.partialWriters ? ["writers", ...boundary.partialWriters] : []),
+      ...(boundary.pendingPause ? ["pause", boundary.pendingPause] : []),
       ...(boundary.preview ? ["preview"] : []),
       ...(boundary.workspaceDigest ? [boundary.workspaceDigest] : []),
       usage?.totalCostEstimate,
@@ -147,7 +150,7 @@ export class StageContinuation {
       pause !== undefined && (!Number.isInteger(pause) || pause <= this.completed || pause > stages)
     )
       throw Error("The pause point must be a remaining writer stage.");
-    if (this.source || (stages === 1 && !pause && !this.options.mission)) return;
+    if (this.source) return;
     this.checkPolicy();
     this.policy ??= this.policyDigest();
     this.source = await this.fingerprint();
@@ -187,9 +190,26 @@ export class StageContinuation {
       throw Error("Project files changed since the stage handoff. No files written.");
     if (this.digest(handoff, snapshot.usage, id) !== handoff.digest)
       throw Error("Task, workspace, settings or budget changed since the stage handoff.");
+    // A retry must not silently turn a preview or an explicit pause into delivery.
+    if (handoff.pendingPause === "preview") {
+      if (!snapshot.mission) throw Error("A preview requires a named mission.");
+      this.options = { ...this.options, preview: true };
+    } else if (handoff.pendingPause !== undefined) {
+      if (handoff.pendingPause <= this.completed || handoff.pendingPause > stages.length)
+        throw Error("Invalid saved pause point.");
+      this.options = { ...this.options, preview: false, pauseAfterStage: handoff.pendingPause };
+    }
     const integration = this.worktrees.reopenIntegration(handoff);
     const changed = this.worktrees.listChangedFiles(integration);
-    const tasks = stages.slice(0, this.completed).flat();
+    this.partial = handoff.partialWriters ?? [];
+    const pending = stages[this.completed] ?? [];
+    const saved = pending.filter(task => this.partial.includes(task.id));
+    if (
+      this.partial.length
+      && (saved.length !== this.partial.length || saved.length >= pending.length)
+    )
+      throw Error("Invalid saved writer selection.");
+    const tasks = [...stages.slice(0, this.completed).flat(), ...saved];
     const owns = (task: typeof tasks[number], file: string) =>
       task.scopes.some(scope => agentOwnershipScopeContains(scope, file));
     if (
@@ -291,8 +311,9 @@ export class StageContinuation {
     integration: WorktreeSession,
     plan: ParallelWorkPlan,
     completedStages: number,
+    partialWriters?: string[],
   ): string | undefined {
-    const required = completedStages === this.options.pauseAfterStage;
+    const required = !partialWriters && completedStages === this.options.pauseAfterStage;
     const ledger = this.tracker.ledger;
     const { baseCommit, baselineCommit, destinationRef } = integration;
     if (!baseCommit || !destinationRef || !ledger.costKnown || ledger.pendingCostUsd) {
@@ -302,10 +323,14 @@ export class StageContinuation {
     const workspace = this.worktrees.identifyWorkspace(integration.path);
     if (workspace === "main") throw Error("Cannot checkpoint the main workspace.");
     const boundary = {
+      ...(!required && this.options.pauseAfterStage
+        ? { pendingPause: this.options.preview ? "preview" as const : this.options.pauseAfterStage }
+        : {}),
       ...(required && this.options.preview
         ? { preview: true as const, workspaceDigest: this.source }
         : {}),
       completedStages,
+      ...(partialWriters ? { partialWriters, workspaceDigest: this.source } : {}),
       plan: JSON.stringify(plan),
       workspace,
       baseCommit,
@@ -317,7 +342,7 @@ export class StageContinuation {
       digest: this.digest(boundary, ledger.snapshot(), this.tracker.id),
     });
     this.sealed = true;
-    if (required) return id;
+    if (required || partialWriters) return id;
   }
 }
 

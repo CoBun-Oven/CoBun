@@ -10,6 +10,7 @@ export const WEB_UI_CAPABILITIES_STYLES = String.raw`
   --skill-disabled-opacity: 0.52;
 }
 
+.skill-controls.is-disabled .skill-activation-label,
 .skill-controls.is-disabled #skillActivationSegments,
 .skill-controls.is-disabled .skill-limit-row label,
 .skill-controls.is-disabled .skill-limit-row input,

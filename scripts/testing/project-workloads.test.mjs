@@ -40,6 +40,10 @@ test("project replays repair a failed check, migrate both callers and reopen a d
     totalCostUsd: null,
     costPerSuccessUsd: null,
   });
+  assert.equal(saved.summary.delivery.recoveredTasks, 1);
+  assert.equal(saved.summary.delivery.resumedTasks, 1);
+  assert.equal(saved.summary.delivery.tokensPerSuccess, null);
+  assert.equal(saved.summary.delivery.weightedCacheRate, null);
   const [repair, migrate, resumed] = saved.results;
   assert.deepEqual(repair.reliability.verificationHistory, [false, true]);
   assert.equal(migrate.changedFiles.length, 2);
@@ -176,6 +180,10 @@ test("Flash only counts successful reads with a matching result", async () => {
     call("ok"),
     result(false),
     call("pending"),
+    { type: "tool_call", toolCall: { id: "id", name: "read_file", arguments: "{" } },
+    result(false),
+    { type: "tool_call", toolCall: { id: "id", name: "read_file", arguments: '{"path":123}' } },
+    result(false),
   ];
   assert.deepEqual([...completedFixtureReads([{ content }])], ["ok"]);
 });
@@ -193,6 +201,10 @@ test("Flash shipping tool contracts permit only fixture reads and configuration 
   }
   assert.ok(!write.safeParse({ path: "checkout.mjs", content: "{}" }).success);
   assert.ok(write.safeParse({ path: "rates.json", content: "{}" }).success);
+  const rejected = write.safeParse({ path: "rates.json", content: "x" });
+  assert.equal(rejected.success, false);
+  assert.match(rejected.error.issues[0].message, /rates.json.*valid JSON/);
+  assert.ok(!rejected.error.message.includes('"x"'));
   assert.ok(!fixtureSchemas("resume-order-ledger").has("read_file"));
   const inventory = fixtureSchemas("repair-inventory");
   assert.ok(inventory.get("read_file").safeParse({ path: "regression.json" }).success);
@@ -281,4 +293,79 @@ test("restart uses revised project memory and the queued region change together"
   assert.equal(result.reliability.resumedCount, 1);
   assert.deepEqual(result.changedFiles, ["routes.json", "summary.json"]);
   assert.equal(result.checks[0].exitCode, 0);
+});
+
+test("two reopens apply each revision to the same quote and count one resumed task", {
+  timeout: 60000,
+}, async t => {
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-invoice-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }));
+  const report = await evaluateProjects(cwd, {
+    task: "resume-invoice-revisions",
+    json: true,
+    onReport: () => {},
+  });
+  const [result] = report.results;
+  assert.ok(report.passed, JSON.stringify(result));
+  assert.equal(result.reliability.resumedCount, 2);
+  assert.equal(result.reliability.toolRuns, 5);
+  assert.equal(report.summary.delivery.resumedTasks, 1);
+  assert.equal(report.summary.delivery.recoveredTasks, 1);
+  assert.deepEqual(result.changedFiles, ["invoice.json", "quote.json"]);
+  assert.equal(result.checks[0].exitCode, 0);
+});
+
+test("invoice checkpoints reject stale or premature results and writes outside the fixture", async t => {
+  const { invoiceId, quoteMatches, invoiceSequenceMatches } = await import("./project-invoice.mjs");
+  const { fixtureSchemas } = await import("./project-live.mjs");
+  const schema = fixtureSchemas(invoiceId);
+  assert.ok(schema.get("read_file").safeParse({ path: "quote.json" }).success);
+  assert.ok(!schema.get("read_file").safeParse({ path: "invoice.json" }).success);
+  assert.ok(!schema.get("write_file").safeParse({ path: "verify.mjs", content: "{}" }).success);
+  const cwd = mkdtempSync(join(tmpdir(), "cobun-quote-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const path = join(cwd, "quote.json");
+  writeFileSync(path, "incomplete");
+  assert.equal(quoteMatches(cwd, 0), false);
+  writeFileSync(path, '{"qtyA":3,"qtyB":2,"subtotal":4650,"discount":0,"net":4650}');
+  assert.equal(quoteMatches(cwd, 0), true);
+  assert.equal(quoteMatches(cwd, 1), false);
+  writeFileSync(join(cwd, "invoice.json"), "{}");
+  assert.equal(quoteMatches(cwd, 0), false);
+  const write = { toolName: "write_file", status: "success" };
+  const read = { toolName: "read_file", status: "success" };
+  assert.equal(invoiceSequenceMatches({ toolCalls: [write, read, read, write, write] }), false);
+});
+
+test("live read contracts list new outputs only after confirmed creation", async () => {
+  const { fixtureSchemas } = await import("./project-live.mjs");
+  const before = fixtureSchemas("repair-inventory", new Set());
+  assert.match(before.get("write_file").shape.path.description, /Create directly.*regression.json/);
+  assert.ok(before.get("read_file").safeParse({ path: "available.sql" }).success);
+  assert.ok(!before.get("read_file").safeParse({ path: "regression.json" }).success);
+  const after = fixtureSchemas("repair-inventory", new Set(["regression.json", "verify.py"]));
+  assert.doesNotMatch(after.get("write_file").shape.path.description, /Create directly|verify.py/);
+  assert.ok(after.get("read_file").safeParse({ path: "regression.json" }).success);
+  assert.ok(!after.get("read_file").safeParse({ path: "verify.py" }).success);
+  assert.ok(!fixtureSchemas("resume-invoice-revisions", new Set()).has("read_file"));
+  assert.ok(!fixtureSchemas("resume-order-ledger", new Set(["ledger.json"])).has("read_file"));
+});
+
+test("live trial tools expose only the current stage and enforce focused catalog reads", async () => {
+  const { fixtureSchemas } = await import("./project-live.mjs");
+  const ledger = fixtureSchemas("resume-order-ledger", new Set(), "ledger.json").get("write_file");
+  assert.ok(ledger.safeParse({ path: "ledger.json", content: "[]" }).success);
+  assert.ok(!ledger.safeParse({ path: "totals.json", content: "{}" }).success);
+  assert.doesNotMatch(ledger.shape.path.description, /totals.json/);
+  const totals = fixtureSchemas("resume-order-ledger", new Set(["ledger.json"]), "totals.json").get(
+    "write_file",
+  );
+  assert.ok(!totals.safeParse({ path: "ledger.json", content: "[]" }).success);
+  assert.ok(totals.safeParse({ path: "totals.json", content: "{}" }).success);
+  assert.throws(() => fixtureSchemas("resume-order-ledger", new Set(), "verify.mjs"), /stage/);
+  const read = fixtureSchemas("update-catalog-price").get("read_file");
+  assert.match(read.shape.query.description, /catalog.json/);
+  assert.ok(read.safeParse({ path: "change.json" }).success);
+  assert.ok(!read.safeParse({ path: "catalog.json" }).success);
+  assert.ok(read.safeParse({ path: "catalog.json", query: "SKU-0001" }).success);
 });

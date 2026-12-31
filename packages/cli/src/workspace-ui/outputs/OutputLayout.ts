@@ -99,3 +99,30 @@ export function resizeOutput(
   const h = w / ratio;
   return { x: west ? x - w : x, y: north ? y - h : y, w, h };
 }
+
+/** Use the same centered frame for a wipe. For separate images prefer the
+ * orientation that shows more image area without cropping either version. */
+export function compareOutputs(
+  width: number,
+  height: number,
+  first: number,
+  second: number,
+  curtain: boolean,
+) {
+  if (curtain) {
+    const w = Math.min(width, height * Math.max(first, second));
+    const h = Math.min(height, width / Math.min(first, second));
+    const box = { x: (width - w) / 2, y: (height - h) / 2, w, h };
+    return { height, boxes: [box, box] };
+  }
+  const area = (w: number, h: number, ratio: number) => Math.min(w, h * ratio) ** 2 / ratio;
+  const score = (w: number, h: number) => area(w, h, first) + area(w, h, second);
+  const gap = Math.min(10, width / 4, height / 4);
+  const halfWidth = (width - gap) / 2, halfHeight = (height - gap) / 2;
+  const side = score(halfWidth, height) >= score(width, halfHeight);
+  const w = side ? halfWidth : width, h = side ? height : halfHeight;
+  return {
+    height,
+    boxes: [{ x: 0, y: 0, w, h }, { x: side ? w + gap : 0, y: side ? 0 : h + gap, w, h }],
+  };
+}

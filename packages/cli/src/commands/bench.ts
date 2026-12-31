@@ -1,3 +1,4 @@
+import { measuredCacheUsage } from "@cobun-oven/core";
 import { ConfigLoader, type CoBunConfig } from "@cobun-oven/config";
 import picocolors from "picocolors";
 import { createHash, randomUUID } from "crypto";
@@ -12,6 +13,9 @@ import { redactSecrets } from "@cobun-oven/shared";
 import { createProviderFromConfig } from "../runtime/ProviderFactory.js";
 import {
   benchmarkPromptHash,
+  weightedCacheHit,
+  measuredBenchmarkCache,
+  formatCacheRate,
   compareProviderBenchmarkResults,
   formatProviderBenchmarkSummary,
   recordProviderBenchmark,
@@ -59,9 +63,9 @@ async function runSingleBench(
   let reasoningChars = 0;
   let outputTokens = 0;
   let reasoningTokens = 0;
-  let inputTokens = 0;
+  let cacheInputTokens = 0;
   let cacheReadTokens = 0;
-  let cacheMissTokens = 0;
+
   let error: string | undefined;
 
   try {
@@ -95,10 +99,10 @@ async function runSingleBench(
           textChars += event.text.length;
         }
       } else if (event.type === "usage") {
-        inputTokens = event.usage.inputTokens || 0;
+        const cache = measuredCacheUsage(event.usage);
         outputTokens = event.usage.outputTokens || 0;
-        cacheReadTokens = event.usage.cacheReadTokens || 0;
-        cacheMissTokens = event.usage.cacheMissTokens || 0;
+        cacheReadTokens = cache?.hitTokens ?? 0;
+        cacheInputTokens = cache?.inputTokens ?? 0;
         reasoningTokens = event.usage.reasoningTokens || 0;
       }
     }
@@ -111,7 +115,7 @@ async function runSingleBench(
   const decodeMs = Math.max(1, totalMs - (firstDeltaMs || 0));
   const throughputTokensPerSec = outputTokens > 0 ? outputTokens / (decodeMs / 1000) : 0;
   const endToEndTokensPerSec = outputTokens > 0 ? outputTokens / (totalMs / 1000) : 0;
-  const cacheInputTokens = cacheReadTokens + cacheMissTokens || inputTokens;
+
   const cacheHitRate = cacheInputTokens > 0 ? cacheReadTokens / cacheInputTokens : 0;
 
   return {
@@ -231,22 +235,22 @@ export function buildCacheProfileMessages(
       content: [{ type: "text", text: prompt }],
     },
   ];
-  if (continuationRound > 0) {
+  for (let round = 1; round <= Math.min(continuationRound, 19); round++) {
     messages.push(
       {
-        id: "cache-profile-assistant-0",
+        id: `cache-profile-assistant-${round - 1}`,
         role: "assistant",
         createdAt,
         content: [{ type: "text", text: "ok" }],
       },
       {
-        id: `cache-profile-user-${continuationRound}`,
+        id: `cache-profile-user-${round}`,
         role: "user",
         createdAt,
         content: [
           {
             type: "text",
-            text: `Cache continuation ${continuationRound}. Reply with exactly: ok`,
+            text: `Cache continuation ${round}. Reply with exactly: ok`,
           },
         ],
       },
@@ -255,14 +259,16 @@ export function buildCacheProfileMessages(
   return messages;
 }
 
-export function evaluateCacheProfile(results: ProviderBenchmarkResult[]): {
-  successful: ProviderBenchmarkResult[];
-  cold?: ProviderBenchmarkResult;
-  warm: ProviderBenchmarkResult[];
-  bestWarm?: ProviderBenchmarkResult;
-  warmAvgHit: number;
-  speedup: string;
-} {
+function medianLatency(results: ProviderBenchmarkResult[], key: "firstDeltaMs" | "firstTextMs") {
+  const times = results.map(item => item[key]).filter((ms): ms is number =>
+    typeof ms === "number" && Number.isFinite(ms) && ms >= 0
+  ).sort((a, b) => a - b);
+  if (!times.length) return undefined;
+  return (times[Math.floor((times.length - 1) / 2)]! + times[Math.floor(times.length / 2)]!) / 2;
+}
+
+/** Separate measured hits from unmetered samples and avoid best-case speedup claims. */
+export function evaluateCacheProfile(results: ProviderBenchmarkResult[]) {
   const successful = results.filter((item) => !item.error);
   const cold = successful[0];
   const warm = successful.slice(1);
@@ -271,16 +277,39 @@ export function evaluateCacheProfile(results: ProviderBenchmarkResult[]): {
       (a.firstDeltaMs ?? Number.POSITIVE_INFINITY)
       - (b.firstDeltaMs ?? Number.POSITIVE_INFINITY),
   )[0];
-  const warmAvgHit = warm.length > 0
-    ? warm.reduce((sum, item) => sum + item.cacheHitRate, 0) / warm.length
-    : 0;
-  const speedup = typeof cold?.firstDeltaMs === "number"
-      && typeof bestWarm?.firstDeltaMs === "number"
-      && bestWarm.firstDeltaMs > 0
-    ? `${(cold.firstDeltaMs / bestWarm.firstDeltaMs).toFixed(1)}x`
-    : "n/a";
+  const cache = measuredBenchmarkCache(warm);
+  const warmDeltaMs = medianLatency(warm, "firstDeltaMs");
+  const warmTextMs = medianLatency(warm, "firstTextMs");
+  const speedup =
+    typeof cold?.firstDeltaMs === "number" && warmDeltaMs !== undefined && warmDeltaMs > 0
+      ? `${(cold.firstDeltaMs / warmDeltaMs).toFixed(1)}x`
+      : "n/a";
+  return {
+    successful,
+    cold,
+    warm,
+    bestWarm,
+    warmAvgHit: cache.hit,
+    cache,
+    warmDeltaMs,
+    warmTextMs,
+    speedup,
+  };
+}
 
-  return { successful, cold, warm, bestWarm, warmAvgHit, speedup };
+function profileMetrics(group: ProviderBenchmarkResult[]) {
+  const profile = evaluateCacheProfile(group);
+  return {
+    providerId: group[0]?.providerId ?? "unknown",
+    model: group[0]?.model ?? "unknown",
+    failedSamples: group.length - profile.successful.length,
+    warmSamples: profile.cache.samples,
+    warmInputTokens: profile.cache.input,
+    warmReadTokens: profile.cache.read,
+    warmAvgHit: profile.warmAvgHit,
+    warmMedianFirstDeltaMs: profile.warmDeltaMs,
+    warmMedianFirstTextMs: profile.warmTextMs,
+  };
 }
 
 export function formatCacheProfileSummary(
@@ -293,14 +322,12 @@ export function formatCacheProfileSummary(
   }
 
   const cold = profile.cold!;
-  const warm = profile.warm;
-  const bestWarm = profile.bestWarm;
+
   const warmAvgHit = profile.warmAvgHit;
   const coldFirst = cold.firstDeltaMs ?? "n/a";
-  const bestWarmFirst = bestWarm?.firstDeltaMs ?? "n/a";
-  const verdict = warmAvgHit >= 0.75
+  const verdict = warmAvgHit !== undefined && warmAvgHit >= 0.75
     ? picocolors.green("cache warm")
-    : warm.length > 0
+    : warmAvgHit !== undefined
     ? picocolors.yellow("cache weak")
     : picocolors.yellow("cache not measured");
 
@@ -308,13 +335,11 @@ export function formatCacheProfileSummary(
     picocolors.bold("Cache Profile"),
     `Status: ${verdict}`,
     `Baseline first model delta: ${coldFirst}ms · cache=${
-      Math.round(cold.cacheHitRate * 100)
-    }% (${cold.cacheReadTokens}/${cold.cacheInputTokens})`,
-    `Best repeated first model delta: ${bestWarmFirst}ms · repeated avg cache=${
-      Math.round(
-        warmAvgHit * 100,
-      )
-    }% · speedup=${profile.speedup}`,
+      formatCacheRate(weightedCacheHit([cold]))
+    } (${cold.cacheReadTokens}/${cold.cacheInputTokens})`,
+    `Median repeated first model delta: ${profile.warmDeltaMs ?? "n/a"}ms · repeated avg cache=${
+      formatCacheRate(warmAvgHit)
+    } · measured=${profile.cache.samples}/${profile.warm.length} · speedup=${profile.speedup}`,
     `Prompt hash: ${cold.promptHash} · prompt chars=${cold.promptChars}`,
     "Interpretation: the profile uses a unique prefix per command, then exercises append-only follow-up requests over the same persisted boundary. Trust returned cacheReadTokens, since provider caching is best-effort.",
   ].join("\n");
@@ -349,8 +374,8 @@ function printBenchResult(
   );
   console.log(
     `Cache: ${
-      Math.round(result.cacheHitRate * 100)
-    }% (${result.cacheReadTokens}/${result.cacheInputTokens})`,
+      formatCacheRate(weightedCacheHit([result]))
+    } (${result.cacheReadTokens}/${result.cacheInputTokens})`,
   );
   if (result.error) {
     console.log(picocolors.red(`Error: ${result.error}`));
@@ -577,7 +602,12 @@ export async function runBench(
         {
           results,
           ...(options.cacheProfile
-            ? { cacheProfile: { promptHash: results[0]?.promptHash } }
+            ? {
+              cacheProfile: {
+                promptHash: results[0]?.promptHash,
+                models: [...cacheProfileGroups.values()].map(profileMetrics),
+              },
+            }
             : {}),
         },
         null,
@@ -598,18 +628,9 @@ export async function runBench(
 
   if (options.cacheProfile && minCacheHit !== undefined) {
     const failures = [...cacheProfileGroups.values()]
-      .map((group) => {
-        const profile = evaluateCacheProfile(group);
-        const sample = group[0];
-        return {
-          providerId: sample?.providerId || "unknown",
-          model: sample?.model || "unknown",
-          warmAvgHit: profile.warmAvgHit,
-          warmSamples: profile.warm.length,
-        };
-      })
+      .map(profileMetrics)
       .filter(
-        (item) => item.warmSamples === 0 || item.warmAvgHit < minCacheHit,
+        (item) => item.warmAvgHit === undefined || item.warmAvgHit < minCacheHit,
       );
 
     if (failures.length > 0) {
@@ -617,10 +638,8 @@ export async function runBench(
       const lines = failures.map(
         (item) =>
           `${item.providerId} / ${item.model}: warm cache=${
-            Math.round(
-              item.warmAvgHit * 100,
-            )
-          }% samples=${item.warmSamples}`,
+            formatCacheRate(item.warmAvgHit)
+          } samples=${item.warmSamples}`,
       );
       console.error(
         picocolors.red(

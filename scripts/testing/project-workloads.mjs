@@ -1,3 +1,11 @@
+import {
+  invoiceId,
+  invoiceSuite,
+  invoiceStages,
+  invoiceSequenceMatches,
+  quoteMatches,
+  replayInvoice,
+} from "./project-invoice.mjs";
 import { routeId, routeSuite, replayRoutes, routeRevision } from "./project-routes.mjs";
 import {
   catalogId,
@@ -26,7 +34,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AgentLoop, Orchestrator, ScriptedModelProvider } from "@cobun-oven/core";
+import {
+  buildAcceptanceSummary,
+  AgentLoop,
+  Orchestrator,
+  ScriptedModelProvider,
+} from "@cobun-oven/core";
 import { DEFAULT_CONFIG, applyPermissionModePreset } from "@cobun-oven/config";
 import {
   buildSanitizedChildEnvironment,
@@ -87,7 +100,8 @@ function replay(task) {
         ],
       }),
     });
-  if (task.id === routeId) {
+  if (task.id === invoiceId) replayInvoice(tool);
+  else if (task.id === routeId) {
     replayRoutes(tool);
     steps[1].expect.messageExcludes = [routeRevision.before];
   } else if (task.id === catalogId) {
@@ -167,9 +181,22 @@ async function execute(cwd, task, live) {
     : task.id === resumeId && !live
     ? { before: originalRule, after: revisedRule, corrections }
     : undefined;
-  const pauseAfter = task.id === routeId ? 1 : ledger || revision ? 2 : 0;
+  const revisingQuote = task.id === invoiceId;
+  const stages = revisingQuote
+    ? invoiceStages
+    : ledger
+    ? [{ iterations: 2, output: "ledger.json" }, { output: "totals.json" }]
+    : revision
+    ? [{ iterations: task.id === routeId ? 1 : 2 }, {}]
+    : [{}];
+  let currentStage = stages[0];
+  const stageScope = () => currentStage.output ? { stageOutputs: [currentStage.output] } : {};
   const provider = live
-    ? await (await import("./project-live.mjs")).fixtureProvider(task.id, task.model)
+    ? await (await import("./project-live.mjs")).fixtureProvider(
+      task.id,
+      task.model,
+      () => currentStage.output,
+    )
     : ledger
     ? new ScriptedModelProvider(ledgerReplay())
     : replay(task);
@@ -181,7 +208,7 @@ async function execute(cwd, task, live) {
   config.context.autoCompact = false;
   config.context.autoRepair = true;
   config.security.trustProjectExecutables = true;
-  config.agent.maxIterations = pauseAfter || task.limits.maxAttempts;
+  config.agent.maxIterations = stages[0].iterations ?? task.limits.maxAttempts;
   config.budgetLimit = task.limits.maxCostUsd ?? 1;
   config.managedPolicy = { ...config.managedPolicy, maxBudgetUsd: config.budgetLimit };
   if (live && provider.id === "oauth-openrouter") {
@@ -222,12 +249,13 @@ async function execute(cwd, task, live) {
     runtime,
     task.prompt,
     interaction,
-    ledger ? { ...options, stageOutputs: ["ledger.json"] } : options,
+    { ...options, ...stageScope() },
   );
   try {
     if (task.id === catalogId) seedCatalogPreferences(loop);
     let boundPlan;
-    if (pauseAfter) {
+    let remaining = task.limits.maxAttempts;
+    for (let stage = 0; stage < stages.length - 1; stage++) {
       const rule = revision ? loop.addProjectMemory(revision.before) : undefined;
       const pause = await loop.run();
       if (pause.status === "failed") return pause;
@@ -237,17 +265,34 @@ async function execute(cwd, task, live) {
           status: "failed",
           error: { code: "verification_failed", message: "Task did not pause for recovery." },
         };
+      if (revisingQuote) {
+        if (!quoteMatches(cwd, stage))
+          return {
+            ...pause,
+            status: "failed",
+            error: {
+              code: "verification_failed",
+              message: "Incorrect quote at restart " + (stage + 1),
+            },
+          };
+        loop.enqueueUserInput(stages[stage].correction, { mode: "steer", source: "terminal" });
+      }
       if (rule) {
         assert.ok(loop.editProjectMemory(rule.id, revision.after, revision.before));
         for (const text of revision.corrections)
           loop.enqueueUserInput(text, { mode: "steer", source: "terminal" });
       }
       if (ledger) {
-        assert.deepEqual(
-          pause.receipt?.modifiedFiles,
-          ["ledger.json"],
-          "Expected only the ledger before the pause",
-        );
+        const files = pause.receipt?.modifiedFiles;
+        if (files?.length !== 1 || files[0] !== "ledger.json")
+          return {
+            ...pause,
+            status: "failed",
+            error: {
+              code: "verification_failed",
+              message: "Expected only the ledger before the pause.",
+            },
+          };
         loop.enqueueUserInput(ledgerCorrection, { mode: "steer", source: "terminal" });
       }
       boundPlan = loop.getTaskPlan();
@@ -255,10 +300,12 @@ async function execute(cwd, task, live) {
       const resumeInstructionId = loop.sessionManager.getRunJournal()?.instructionId;
       assert.ok(resumeInstructionId);
       await loop.dispose();
-      config.agent.maxIterations = task.limits.maxAttempts - pause.attempts;
+      remaining -= stages[stage].iterations;
+      currentStage = stages[stage + 1];
+      config.agent.maxIterations = currentStage.iterations ?? remaining;
       loop = AgentLoop.initialize(cwd, config, provider, "", interaction, {
         ...options,
-        ...(ledger ? { stageOutputs: ["totals.json"] } : {}),
+        ...stageScope(),
         sessionId,
         resumeInstructionId,
         continueSavedTask: true,
@@ -266,6 +313,18 @@ async function execute(cwd, task, live) {
       assert.equal(loop.getSessionId(), sessionId);
     }
     const outcome = await loop.run();
+    if (
+      revisingQuote && outcome.status === "completed"
+      && !invoiceSequenceMatches(loop.exportSessionTrace())
+    )
+      return {
+        ...outcome,
+        status: "failed",
+        error: {
+          code: "verification_failed",
+          message: "Expected a fresh quote read before each revision.",
+        },
+      };
     if (ledger && outcome.status === "completed") {
       const message = ledgerFailure(boundPlan, loop.exportSessionTrace(), outcome.receipt);
       if (message)
@@ -348,6 +407,8 @@ function offlineSuite(cwd) {
 async function projectSuite(cwd, id, live) {
   const write = (file, text) => materialize(cwd, file, text);
   switch (id) {
+    case invoiceId:
+      return invoiceSuite(write, live);
     case routeId:
       return routeSuite(write, live);
     case catalogId:
@@ -369,7 +430,7 @@ async function projectSuite(cwd, id, live) {
 /** Exercise real file tools, independent project checks and session recovery in a disposable repository. */
 export async function evaluateProjects(
   reportRoot,
-  { flash = false, muse = false, observeWorkspace, ...options } = {},
+  { flash = false, muse = false, observeWorkspace, onReport, ...options } = {},
 ) {
   if (muse && flash) throw Error("Select one live evaluation model.");
   const live = muse || flash;
@@ -381,6 +442,8 @@ export async function evaluateProjects(
   const cwd = mkdtempSync(join(tmpdir(), "cobun-project-eval-"));
   try {
     const suite = await projectSuite(cwd, options.task, live);
+    if (live && [invoiceId, routeId, inventoryId].includes(options.task))
+      suite.metadata.version += "-confirmed-reads";
     materialize(cwd, "suite.json", JSON.stringify(suite));
     materialize(cwd, ".gitignore", ".cobun/\n");
     const env = buildSanitizedChildEnvironment({ mode: "minimal" });
@@ -415,8 +478,28 @@ export async function evaluateProjects(
         return outcome;
       },
       reportRoot,
+      onReport,
     );
   } finally {
     rmSync(cwd, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/** Score each isolated offline fixture once. Retain separate baselines for distinct suites. */
+export async function evaluateAllProjects(reportRoot) {
+  const reports = [];
+  for (
+    const task of [undefined, shippingId, inventoryId, catalogId, ledgerId, routeId, invoiceId]
+  ) {
+    reports.push(await evaluateProjects(reportRoot, { task, json: true, onReport: () => {} }));
+  }
+  const results = reports.flatMap(report => report.results);
+  return {
+    mode: "offline-replay",
+    passed: reports.every(report => report.passed),
+    totalTasks: results.length,
+    passedTasks: results.filter(result => result.passed).length,
+    summary: buildAcceptanceSummary(results),
+    suites: reports.map(({ suite, runId, passed, results }) => ({ suite, runId, passed, results })),
+  };
 }

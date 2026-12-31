@@ -81,7 +81,16 @@ for (const reachedHost of [true, false]) {
       await page.goto(handle.url);
       await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
       const prompt = page.locator("#prompt");
+      await prompt.fill("Run the checks once");
       if (reachedHost) {
+        let release!: () => void;
+        const upload = new Promise<void>(resolve => {
+          release = resolve;
+        });
+        await page.route(/\/api\/attachment\?/, async route => {
+          await upload;
+          await route.continue();
+        }, { times: 1 });
         await page.locator("#attachmentInput").setInputFiles({
           name: "queue-proof.png",
           mimeType: "image/png",
@@ -90,9 +99,18 @@ for (const reachedHost of [true, false]) {
             "base64",
           ),
         });
+        try {
+          await expect(page.locator("#queueButton")).toBeDisabled();
+          await expect(page.locator("#steerButton")).toBeDisabled();
+          await prompt.press("Enter");
+          await prompt.press("Control+Enter");
+          await expect(prompt).toHaveValue("Run the checks once");
+          expect(delayed).toBeUndefined();
+        } finally {
+          release();
+        }
         await expect(page.locator(".attachment-card strong")).toHaveText("queue-proof.png");
       }
-      await prompt.fill("Run the checks once");
       await expect(page.locator("#queueButton")).toBeEnabled();
       const lost = page.waitForEvent(
         "requestfailed",
@@ -138,6 +156,151 @@ for (const reachedHost of [true, false]) {
     }
   });
 }
+
+for (const accepted of [true, false]) {
+  test(
+    "checks an unconfirmed queue receipt before changing delivery mode (accepted = " + accepted
+      + ")",
+    async ({ page }) => {
+      const cwd = mkdtempSync(join(tmpdir(), "cb-mode-retry-"));
+      const sessions = new SessionManager(cwd);
+      const session = sessions.startNewSession("fixture", "local");
+      const store = sessions.getSessionStore().inputQueue(session.id);
+      const modes: string[] = [];
+      const task = Promise.withResolvers<{ ok: boolean }>();
+      try {
+        const handle = await startCoBunWebUi({
+          cwd,
+          port: 0,
+          open: false,
+          workspaceMode: "task",
+          config: DEFAULT_CONFIG,
+          loop: {
+            getSessionId: () => session.id,
+            getHistory: () => [],
+            getQueuedInputHeaders: () => store.headers(),
+            getQueuedInputReceipt: id => store.lookup(id),
+            settleQueuedInputRequest: request => store.settle(request),
+          },
+          submitPrompt: () => task.promise,
+          updateInputQueue: action => {
+            if (action.action !== "enqueue") return { ok: false };
+            modes.push(action.mode);
+            sessions.admitAgentInput({
+              id: "input_mode_" + modes.length,
+              source: "web",
+              mode: action.mode,
+              text: action.prompt,
+              attachments: [],
+              createdAt: new Date().toISOString(),
+            }, action.admission);
+            return { ok: true };
+          },
+        });
+        const url = new URL(handle.url);
+        const headers = {
+          Authorization: "Bearer " + new URLSearchParams(url.hash.slice(1)).get("token"),
+        };
+        const running = await page.request.post(url.origin + "/api/chat", {
+          headers,
+          data: { prompt: "long task", turnId: "turn_retry_mode", sessionId: session.id },
+        });
+        expect(running.status()).toBe(202);
+        await page.goto(handle.url);
+        const prompt = page.locator("#prompt");
+        await prompt.fill("Only once");
+        let delayed: object | undefined;
+        await page.route("**/api/input-queue", async route => {
+          delayed = route.request().postDataJSON();
+          if (accepted) {
+            const result = await route.fetch();
+            expect(result.status()).toBe(200);
+            sessions.takeAgentInput();
+            await result.dispose();
+          }
+          await route.abort("connectionreset");
+        }, { times: 1 });
+        const lost = page.waitForEvent(
+          "requestfailed",
+          req => req.url().endsWith("/api/input-queue"),
+        );
+        await page.locator(accepted ? "#queueButton" : "#steerButton").click();
+        await lost;
+        await expect(prompt).toHaveValue("Only once");
+        await page.locator(accepted ? "#steerButton" : "#queueButton").click();
+        await expect(prompt).toHaveValue("");
+        const late = await page.request.post(url.origin + "/api/input-queue", {
+          headers,
+          data: delayed,
+        });
+        expect(await late.json()).toMatchObject({
+          replayed: true,
+          inputId: accepted ? "input_mode_1" : null,
+        });
+        expect(modes).toEqual(["follow_up"]);
+        expect(store.count()).toBe(accepted ? 0 : 1);
+      } finally {
+        task.resolve({ ok: true });
+        await stopCoBunWebUi();
+        sessions.clearCurrentSession();
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
+}
+
+test("keeps the Task draft when a delayed steering request arrives after completion", async ({ page }) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cb-stale-turn-"));
+  const sessions = new SessionManager(cwd);
+  const session = sessions.startNewSession("fixture", "local");
+  const store = sessions.getSessionStore().inputQueue(session.id);
+  let writes = 0;
+  try {
+    const handle = await startCoBunWebUi({
+      cwd,
+      port: 0,
+      open: false,
+      workspaceMode: "task",
+      config: { ...DEFAULT_CONFIG, language: "zh" },
+      loop: {
+        getSessionId: () => session.id,
+        getHistory: () => [],
+        getQueuedInputHeaders: () => store.headers(),
+        getQueuedInputReceipt: id => store.lookup(id),
+        settleQueuedInputRequest: request => store.settle(request),
+      },
+      updateInputQueue: () => {
+        writes++;
+        return { ok: true };
+      },
+    });
+    // The last visible status still describes a running turn. The host has finished it.
+    await page.route("**/api/status", async route => {
+      const response = await route.fetch();
+      await route.fulfill({
+        json: {
+          ...(await response.json()),
+          turn: { active: true, id: "turn_already_done", sessionId: session.id },
+        },
+      });
+    });
+    await page.goto(handle.url);
+    const prompt = page.locator("#prompt");
+    await prompt.fill("Only for this task");
+    const pending = page.waitForResponse(r => r.url().endsWith("/api/input-queue"));
+    await page.locator("#steerButton").click();
+    const result = await pending;
+    expect(result.request().postDataJSON().expectedTurnId).toBe("turn_already_done");
+    expect(result.status()).toBe(409);
+    await expect(page.getByText("当前轮次已变化，指令未插入。").first()).toBeVisible();
+    await expect(prompt).toHaveValue("Only for this task");
+    expect(writes).toBe(0);
+  } finally {
+    await stopCoBunWebUi();
+    sessions.clearCurrentSession();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
 
 test("edits the full queued text and preserves a newer concurrent edit", async ({ page }) => {
   const cwd = mkdtempSync(join(tmpdir(), "cobun-queue-editor-"));
@@ -216,6 +379,68 @@ test("edits the full queued text and preserves a newer concurrent edit", async (
 });
 
 for (const mode of ["chat", "task"] as const) {
+  test(
+    "protects a newly arrived " + mode + " message from an in-flight clear",
+    async ({ page }) => {
+      const cwd = mkdtempSync(join(tmpdir(), "cb-stale-queue-"));
+      const sessions = new SessionManager(cwd);
+      const session = sessions.startNewSession("fixture", "local");
+      const store = sessions.getSessionStore().inputQueue(session.id);
+      const add = (text: string) => sessions.enqueueAgentInput({
+        id: "input_" + text,
+        text,
+        source: "terminal",
+        mode: "follow_up",
+        attachments: [],
+        createdAt: new Date().toISOString(),
+      });
+      add("first");
+      add("second");
+      try {
+        const handle = await startCoBunWebUi({
+          cwd,
+          port: 0,
+          open: false,
+          workspaceMode: mode,
+          config: { ...DEFAULT_CONFIG, language: "zh" },
+          loop: {
+            getSessionId: () => session.id,
+            getHistory: () => [],
+            getQueuedInputHeaders: () => store.headers(),
+          },
+          updateInputQueue: action => {
+            if (action.action !== "clear") return { ok: false };
+            sessions.clearAgentInputQueue(action.expectedQueueRevision);
+            return { ok: true };
+          },
+        });
+        await page.setViewportSize({ width: mode === "chat" ? 375 : 1170, height: 740 });
+        await page.goto(handle.url);
+        await page.locator("#promptQueue summary").press("Enter");
+        const clear = page.locator("#clearQueueButton");
+        const rows = page.locator(".prompt-queue-row");
+        await expect(rows).toHaveCount(2);
+        await page.route("**/api/input-queue", async route => {
+          add("third");
+          await route.continue();
+        }, { times: 1 });
+        const pending = page.waitForResponse(r => r.url().endsWith("/api/input-queue"));
+        await clear.click();
+        expect((await pending).status()).toBe(409);
+        await expect(page.getByText("待发送消息有变化，请确认后再操作。").first()).toBeVisible();
+        await expect(rows).toHaveCount(3);
+        expect(store.headers().map(item => item.text)).toEqual(["first", "second", "third"]);
+        await clear.click();
+        await expect(page.locator("#promptQueue")).toBeHidden();
+        expect(store.count()).toBe(0);
+      } finally {
+        await stopCoBunWebUi();
+        sessions.clearCurrentSession();
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
+
   test("keeps the " + mode + " queue compact as messages are removed", async ({ page }) => {
     const cwd = mkdtempSync(join(tmpdir(), "cb-queue-"));
     const items = ["Review tests", "Review changes"].map((text, i) => ({

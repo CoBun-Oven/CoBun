@@ -59,15 +59,22 @@ const ManagedWorkspace = z.strictObject({
 /** Durable boundary between completed writer stages and undispatched work. */
 const HandoffSchema = z.strictObject({
   preview: z.literal(true).optional(),
+  pendingPause: z.union([z.literal("preview"), z.number().int().min(1).max(4)]).optional(),
   workspaceDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  completedStages: z.number().int().min(1).max(4),
+  completedStages: z.number().int().min(0).max(4),
+  partialWriters: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)).min(1).max(3).optional(),
   plan: z.string().min(1).max(320_000),
   workspace: ManagedWorkspace,
   baseCommit: GitCommit,
   baselineCommit: GitCommit.optional(),
   destinationRef: z.string().min(1).max(1024).regex(/^(?:HEAD|refs\/heads\/[^\0\r\n]+)$/),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
-});
+}).refine(h =>
+  h.partialWriters
+    ? !h.preview && h.completedStages < 4
+      && new Set(h.partialWriters).size === h.partialWriters.length
+    : h.completedStages > 0
+);
 
 export type AgentStageHandoff = z.infer<typeof HandoffSchema>;
 

@@ -1,3 +1,4 @@
+import { importedOutputs, type ImportedOutputs } from "@cobun-oven/session";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import type { CheckpointManager } from "@cobun-oven/sandbox";
@@ -13,6 +14,7 @@ export interface CheckpointSummary {
 }
 
 export interface SessionReviewSnapshot {
+  importedOutputs?: ImportedOutputs;
   fileChanges: SessionTraceBundle["fileChanges"];
   toolCalls: SessionTraceBundle["toolCalls"];
   checkpoints: CheckpointSummary[];
@@ -42,7 +44,9 @@ export function buildSessionReviewSnapshot(
   checkpointManager: CheckpointManager,
 ): SessionReviewSnapshot {
   const trace = sessionManager.getSessionStore().exportTrace(sessionId);
+  const imported = importedOutputs(trace.events);
   return {
+    ...(imported.length ? { importedOutputs: imported } : {}),
     fileChanges: trace.fileChanges,
     toolCalls: trace.toolCalls,
     checkpoints: listCheckpointSummaries(checkpointManager),

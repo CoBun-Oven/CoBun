@@ -64,7 +64,7 @@ export function renderWebUiPage({
 
   const sidebar = `      <div class="brand-row">
         <button class="sidebar-collapse-button" id="sidebarCollapseButton" type="button" aria-label="${copy.collapseNavigation}" aria-controls="sidebar" aria-expanded="true"><span class="sidebar-panel-icon">${
-          renderUiIcon("panel")
+          renderUiIcon("sidebar")
         }</span></button>
         <button class="new-task-button" aria-keyshortcuts="Control+n Meta+n" id="newTaskButton" data-testid="new-chat" type="button">
           <span class="new-task-icon">${renderUiIcon("compose")}</span>
@@ -194,7 +194,7 @@ export function renderWebUiPage({
 
   const titlebar = `        <div class="topbar-start">
           <button class="icon-button mobile-menu" id="menuButton" type="button" aria-label="${copy.openNavigation}" aria-controls="sidebar" aria-expanded="false">${
-            renderUiIcon("panel")
+            renderUiIcon("sidebar")
           }</button>
           <div class="workspace-heading">
             <span class="chat-brand chat-label">${

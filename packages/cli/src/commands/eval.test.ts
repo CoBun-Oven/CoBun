@@ -97,6 +97,7 @@ describe("eval command suite boundary", () => {
       suites: {
         "01-invoice verifier": "node evals/fixtures/invoice-rounding/verify.mjs",
       },
+      requireChanges: true,
       maxRepairAttempts: 3,
     });
   });

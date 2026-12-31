@@ -584,3 +584,14 @@ it("sends only a supported Chat effort, streams summaries separately and resets 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("selects supported Flash effort by work and keeps Pro and other model defaults", async () => {
+  const { chatThinkingPolicy: policy } = await import("./CatalogEfforts.js");
+  const levels = ["low", "high", "max"] as const;
+  expect(policy("deepseek-flash", "hi", levels)?.effort).toBe("low");
+  expect(policy("deepseek-flash", "architecture redesign", levels)?.effort).toBe("high");
+  expect(policy("deepseek-v4-pro", "hi", levels)?.effort).toBe("high");
+  expect(policy("deepseek-flash", "hi", levels, "max")?.effort).toBe("max");
+  expect(policy("deepseek-flash", "hi", ["high"])).toBeUndefined();
+  expect(policy("future", "hi", levels)).toBeUndefined();
+});

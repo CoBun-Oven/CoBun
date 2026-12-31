@@ -1,6 +1,8 @@
+import { transferOutputs } from "./ConversationOutputTransfer.js";
 import type { Navigate } from "./desktop/WorkspaceChannel.js";
 import type { CoBunLanguage } from "@cobun-oven/config";
 import { REQUEST_CONVERSATION, type ConversationTransfer } from "./ProjectConversation.js";
+import { copySessionMoveArtifacts, inspectSessionMoveArtifacts } from "./ConversationArtifacts.js";
 import {
   chatDirectory,
   defaultTaskDirectory,
@@ -267,11 +269,19 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 }
 
 export interface WebUiProjectLoopBridge {
+  getTaskDelivery?: () => { confirmed: string[] } | undefined;
+  getSessionReview?: () => { checkpoints: { toolCallId: string; files: string[] }[] };
   sessionManager?: {
     getSessionStore():
       & Pick<
         SessionStore,
-        "getSession" | "getAgentInputQueue" | "recoverStreamingReply" | "getHistory"
+        | "getSession"
+        | "getToolCalls"
+        | "getFileChanges"
+        | "getEvents"
+        | "getAgentInputQueue"
+        | "recoverStreamingReply"
+        | "getHistory"
       >
       & {
         ownership: Pick<SessionStore["ownership"], "retainSession">;
@@ -468,6 +478,8 @@ export interface WebUiProjectActionContext {
   navigate?: Navigate;
   language?: CoBunLanguage;
   cwd?: string;
+  workspaceMode?: "chat" | "task";
+  protectedPaths?: string[];
   sessionRootPath?: string;
   defaultProvider?: string;
   defaultModel?: string;
@@ -565,6 +577,7 @@ export function webUiProjectHandler(
       session: { path: string };
       provider?: { default?: string };
       models?: { default?: string };
+      permissions?: { protectedPaths?: string[] };
     };
     loop: WebUiProjectLoopBridge;
     tui: { loadHistory(history: never): void; syncFromLoop(loop: never): void };
@@ -577,6 +590,8 @@ export function webUiProjectHandler(
     handleWebUiProjectAction(action, coordinator, undefined, {
       navigate,
       cwd: runtime.cwd,
+      workspaceMode: "task",
+      protectedPaths: runtime.config.permissions?.protectedPaths,
       language: runtime.config.language,
       sessionRootPath: runtime.config.session.path,
       defaultProvider: runtime.config.provider?.default,
@@ -602,7 +617,7 @@ export async function handleWebUiProjectAction(
       ? { ok: true, path }
       : { ok: true, cancelled: true };
   }
-  if (action.action === "mode" || action.action === "layout") {
+  if (action.action === "mode" || action.action === "layout" || action.action === "inspect-move") {
     return {
       ok: false,
       message: "Mode and layout actions are handled by the active Web UI runtime.",
@@ -710,7 +725,7 @@ export async function handleWebUiProjectAction(
             && realpathSync.native(destination) === destination
           ))
       ) return { ok: false, message: "Choose a different available project." };
-      const { sessionId, draft } = action.move;
+      const { sessionId, draft, copyArtifacts } = action.move;
       const unlock = store.ownership.retainSession(sessionId);
       try {
         const session = store.getSession(sessionId);
@@ -719,14 +734,81 @@ export async function handleWebUiProjectAction(
         if (store.getAgentInputQueue(sessionId)?.items.length)
           return { ok: false, message: "Finish queued messages before moving the conversation." };
         store.recoverStreamingReply(sessionId);
-        const launched = await openDestination(
-          { action: standalone ? "create" : "open", path: destination },
-          {
-            language: context.language,
-            navigate: context.navigate,
-            transfer: { session, history: store.getHistory(sessionId), draft },
-          },
-        );
+        let outputs: ConversationTransfer["outputs"];
+        let copiedArtifacts = 0;
+        let rollback: (() => Promise<void>) | undefined;
+        if (copyArtifacts) {
+          const inspected = await inspectSessionMoveArtifacts({
+            store,
+            sessionId,
+            cwd,
+            workspaceMode: context.workspaceMode ?? "task",
+            confirmed: loop.getSessionId() === sessionId
+              ? loop.getTaskDelivery?.()?.confirmed
+              : undefined,
+            checkpoints: loop.getSessionId() === sessionId
+              ? loop.getSessionReview?.().checkpoints
+              : undefined,
+            protectedPaths: context.protectedPaths,
+          });
+          if (
+            !inspected.root || !inspected.files.length
+            || action.move.artifactRevision !== inspected.revision
+          ) {
+            return {
+              ok: false,
+              errorCode: "artifacts_changed",
+              message: "Files changed. Review the files again.",
+            };
+          }
+          const destinationRoot = resolveProjectDirectory({
+            action: standalone ? "create" : "open",
+            path: destination,
+          });
+          const result = await copySessionMoveArtifacts({
+            sourceRoot: inspected.root,
+            destinationRoot,
+            relativePaths: inspected.files,
+            versions: inspected.versions,
+            linked: inspected.linked,
+            protectedPaths: context.protectedPaths,
+          });
+          if (result.skipped || result.copied.length !== inspected.files.length) {
+            await result.rollback();
+            return {
+              ok: false,
+              errorCode: "artifact_copy_failed",
+              message: "Could not copy all selected files.",
+            };
+          }
+          try {
+            outputs = transferOutputs(result.copied, inspected.outputs);
+          } catch (error) {
+            await result.rollback();
+            throw error;
+          }
+          rollback = result.rollback;
+          copiedArtifacts = result.copied.length;
+        }
+        let launched: WebUiProjectActionResult;
+        try {
+          launched = await openDestination(
+            { action: standalone ? "create" : "open", path: destination },
+            {
+              language: context.language,
+              navigate: context.navigate,
+              transfer: {
+                session,
+                history: store.getHistory(sessionId),
+                draft,
+                ...(outputs ? { outputs } : {}),
+              },
+            },
+          );
+        } catch (error) {
+          await rollback?.();
+          throw error;
+        }
         // Keep an archival recovery copy, and never retire the source until the target is ready.
         const archived = await applySessionLifecycleAction(
           loop,
@@ -738,9 +820,13 @@ export async function handleWebUiProjectAction(
             writeLocalRuntimeState(cwd, { lastSessionId });
             context.syncUi?.(history);
           },
-        );
-        if (!archived.ok) return archived;
-        return launched;
+        ).catch(() => ({ ok: false }));
+        // The destination already owns the imported chat. Retrying would duplicate it.
+        return {
+          ...launched,
+          ...(!archived.ok ? { sourceArchiveFailed: true } : {}),
+          ...(copiedArtifacts > 0 ? { copiedArtifacts } : {}),
+        };
       } finally {
         unlock();
       }

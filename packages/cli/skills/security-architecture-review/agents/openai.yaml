@@ -1,0 +1,6 @@
+interface:
+  display_name: "安全与架构审查 · Security Audit"
+  short_description: "深度排查权限边界、注入越权、并发竞态、资源泄漏与架构退化"
+  default_prompt: "使用 $security-architecture-review 对当前改动或指定模块做深度安全与架构审查。"
+policy:
+  allow_implicit_invocation: true

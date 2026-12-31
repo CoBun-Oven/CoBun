@@ -56,6 +56,7 @@ export const VerificationContractSchema = z.object({
   suites: VerificationSuitesSchema.prefault({}),
   allowedModifiedFiles: VerificationFileListSchema.optional(),
   requiredFiles: VerificationFileListSchema.optional(),
+  requireChanges: z.boolean().optional(),
   maxRepairAttempts: z.number().int().min(0).max(10).prefault(3),
 });
 
@@ -99,6 +100,16 @@ export class VerificationContractManager {
       && Object.values(this.contract.suites).some(command => !!command.trim());
   }
 
+  /** Only explicit file rules can supplement project tests. Invalid contracts still block. */
+  public hasFileRulesOnly(): boolean {
+    return !this.loadError && this.hasContract() && !this.hasVerificationSuite();
+  }
+
+  /** Only a trusted, explicit delivery contract can require an edit on an otherwise read-only turn. */
+  public get requiresChanges(): boolean {
+    return this.contract?.requireChanges === true;
+  }
+
   public hasContract(): boolean {
     const contract = this.contract;
     return this.loadError !== undefined || Boolean(
@@ -125,8 +136,9 @@ export class VerificationContractManager {
     manager.contract = this.contract;
     manager.loadError = this.loadError;
     manager.integrationDelta = [...changed];
-    if (this.trusted && !manager.hasContract() && tests.length) {
+    if (this.trusted && !manager.loadError && !manager.hasVerificationSuite() && tests.length) {
       manager.contract = VerificationContractSchema.parse({
+        ...manager.contract,
         suites: Object.fromEntries(
           tests.map((command, index) => ["integration-" + (index + 1), command]),
         ),

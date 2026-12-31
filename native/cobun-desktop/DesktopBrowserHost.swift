@@ -8,6 +8,8 @@ private final class BrowserTab {
     var active = false
     var requestedURL = ""
     var userInitiatedURL = ""
+    var restoredTitle = ""
+    var needsDeferredLoad = false
     var lastError = ""
     var grantedSite: String?
     var revision = 0
@@ -30,6 +32,8 @@ private final class BrowserTab {
 @MainActor
 final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private static let profileDefaultsKey = "CoBunDesktopBrowserPersistentProfile"
+    private static let savedTabsDefaultsKey = "CoBunDesktopBrowserSavedTabs"
+    private static let selectedTabDefaultsKey = "CoBunDesktopBrowserSelectedTab"
     private static let isolatedProfileUUID = UUID(uuidString: "7B8C5E4A-2D91-4F3B-9C6E-1A4D8F2E3B5C")!
     private static let maxTabs = 8
     private static let maxDiagnosticsPerTab = 50
@@ -39,6 +43,9 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     private let isChinese: Bool
     private let allowedWorkspacePorts: () -> Set<Int>
     private let pageZoom: () -> CGFloat
+    private let userDefaults: UserDefaults
+    private let canUsePersistentDataStore: Bool
+    private let sessionPersistenceEnabled: Bool
     private let onStateChange: ([String: Any]) -> Void
     private let onElementPicked: ([String: Any]) -> Void
     private let controlWorld = WKContentWorld.world(name: "CoBunDesktopBrowserControls")
@@ -48,6 +55,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     private var tabs: [BrowserTab] = []
     private var selectedIndex = 0
     private var persistentProfile: Bool
+    private var isRestoringTabs = false
     private var lastFrameBody: [String: Any]?
     private var pendingEmitWorkItem: DispatchWorkItem?
     private var downloadNames: [ObjectIdentifier: String] = [:]
@@ -66,14 +74,21 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         isChinese: Bool = false,
         allowedWorkspacePorts: @escaping () -> Set<Int>,
         pageZoom: @escaping () -> CGFloat = { 1.0 },
+        userDefaults: UserDefaults = .standard,
+        sessionPersistenceEnabled: Bool? = nil,
         onStateChange: @escaping ([String: Any]) -> Void,
         onElementPicked: @escaping ([String: Any]) -> Void = { _ in }
     ) {
+        let hasBundle = !(Bundle.main.bundleIdentifier ?? "").isEmpty
         self.container = container
         self.windowProvider = windowProvider
         self.isChinese = isChinese
         self.allowedWorkspacePorts = allowedWorkspacePorts
         self.pageZoom = pageZoom
+        self.userDefaults = userDefaults
+        self.canUsePersistentDataStore = hasBundle
+        let persistEnabled = sessionPersistenceEnabled ?? hasBundle
+        self.sessionPersistenceEnabled = persistEnabled
         self.onStateChange = onStateChange
         self.onElementPicked = onElementPicked
         if let url = Bundle.main.url(forResource: "Targets", withExtension: "js") {
@@ -86,17 +101,27 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         } else {
             self.diagnosticsScript = nil
         }
-        self.persistentProfile = UserDefaults.standard.bool(forKey: Self.profileDefaultsKey)
+        if persistEnabled {
+            if let explicit = userDefaults.object(forKey: Self.profileDefaultsKey) as? Bool {
+                self.persistentProfile = explicit
+            } else {
+                self.persistentProfile = true
+            }
+        } else {
+            self.persistentProfile = false
+        }
 
         super.init()
-        let initial = createTab()
-        tabs = [initial]
-        selectedIndex = 0
+        if !restorePersistedTabs() {
+            let initial = createTab()
+            tabs = [initial]
+            selectedIndex = 0
+        }
     }
 
     private func makeWebView(persistent: Bool) -> WKWebView {
         let config = WKWebViewConfiguration()
-        if persistent {
+        if persistent && canUsePersistentDataStore {
             config.websiteDataStore = WKWebsiteDataStore(forIdentifier: Self.isolatedProfileUUID)
         } else {
             config.websiteDataStore = .nonPersistent()
@@ -172,7 +197,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         return tab
     }
 
-    private func teardownTab(_ tab: BrowserTab, clearStore: Bool) {
+    private func teardownTab(_ tab: BrowserTab) {
         for observer in tab.observers {
             observer.invalidate()
         }
@@ -189,7 +214,8 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             forName: "cobunBrowserPicker",
             contentWorld: controlWorld
         )
-        if clearStore {
+        // During a profile switch the outgoing view still owns the previous store.
+        if !webView.configuration.websiteDataStore.isPersistent {
             webView.configuration.websiteDataStore.removeData(
                 ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
                 modifiedSince: .distantPast
@@ -198,10 +224,10 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         webView.removeFromSuperview()
     }
 
-    private func resetSingleTab(_ tab: BrowserTab, clearStore: Bool) {
+    private func resetSingleTab(_ tab: BrowserTab) {
         let previousFrame = tab.webView.frame
         let wasVisible = !tab.webView.isHidden
-        teardownTab(tab, clearStore: clearStore)
+        teardownTab(tab)
         let fresh = makeWebView(persistent: persistentProfile)
         tab.webView = fresh
         attachWebView(fresh, to: tab)
@@ -215,16 +241,149 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         tabs.first { $0.webView === webView }
     }
 
-    func closeSession() {
+    func closeSession(clearSavedTabs: Bool = false) {
         pendingEmitWorkItem?.cancel()
         pendingEmitWorkItem = nil
+        lastFrameBody = nil
         for tab in tabs {
             revokeAgent(on: tab)
-            teardownTab(tab, clearStore: !persistentProfile)
+            teardownTab(tab)
         }
         tabs = [createTab()]
         selectedIndex = 0
+        if clearSavedTabs {
+            clearPersistedTabs()
+        }
+        emitState(persistSession: clearSavedTabs)
+    }
+
+    func workspaceChanged() {
+        guard persistentProfile else {
+            closeSession(clearSavedTabs: true)
+            return
+        }
+        pendingEmitWorkItem?.cancel()
+        pendingEmitWorkItem = nil
+        lastFrameBody = nil
+        var retained: [BrowserTab] = []
+        let previousActive = tabs.indices.contains(selectedIndex) ? tabs[selectedIndex] : nil
+        for tab in tabs {
+            stopInspect(on: tab)
+            revokeAgent(on: tab)
+            tab.webView.isHidden = true
+            if tab.active, let url = URL(string: resolvedURL(for: tab)), !isAllowedURL(url) {
+                teardownTab(tab)
+                continue
+            }
+            retained.append(tab)
+        }
+        if retained.isEmpty {
+            retained = [createTab()]
+            selectedIndex = 0
+        } else if let previousActive, let nextIdx = retained.firstIndex(where: { $0 === previousActive }) {
+            selectedIndex = nextIdx
+        } else {
+            selectedIndex = min(selectedIndex, retained.count - 1)
+        }
+        tabs = retained
+        loadDeferredTabIfNeeded(activeTab)
         emitState()
+    }
+
+    private func isPersistableTabURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() != "about",
+              !(url.fragment?.lowercased().contains("token=") ?? false) else {
+            return false
+        }
+        return isAllowedURL(url)
+    }
+
+    private func clearPersistedTabs() {
+        guard sessionPersistenceEnabled else { return }
+        userDefaults.removeObject(forKey: Self.savedTabsDefaultsKey)
+        userDefaults.removeObject(forKey: Self.selectedTabDefaultsKey)
+    }
+
+    private func persistTabs() {
+        guard sessionPersistenceEnabled, !isRestoringTabs else { return }
+        guard persistentProfile else {
+            clearPersistedTabs()
+            return
+        }
+        var entries: [[String: String]] = []
+        var persistedSelected = 0
+        for (index, tab) in tabs.enumerated() {
+            guard tab.active else { continue }
+            let raw = resolvedURL(for: tab)
+            guard let url = URL(string: raw), isPersistableTabURL(url) else { continue }
+            if index == selectedIndex {
+                persistedSelected = entries.count
+            }
+            entries.append([
+                "url": url.absoluteString,
+                "title": tabTitle(for: tab),
+            ])
+            if entries.count >= Self.maxTabs { break }
+        }
+        if entries.isEmpty {
+            clearPersistedTabs()
+        } else {
+            userDefaults.set(entries, forKey: Self.savedTabsDefaultsKey)
+            userDefaults.set(min(persistedSelected, entries.count - 1), forKey: Self.selectedTabDefaultsKey)
+        }
+    }
+
+    private func restorePersistedTabs() -> Bool {
+        guard sessionPersistenceEnabled, persistentProfile,
+              let rawList = userDefaults.array(forKey: Self.savedTabsDefaultsKey),
+              !rawList.isEmpty else {
+            return false
+        }
+        var validEntries: [(url: URL, title: String)] = []
+        for item in rawList {
+            if let dict = item as? [String: Any],
+               let rawURL = dict["url"] as? String,
+               let url = URL(string: rawURL),
+               isPersistableTabURL(url) {
+                let title = (dict["title"] as? String) ?? ""
+                validEntries.append((url, title))
+            } else if let rawURL = item as? String,
+                      let url = URL(string: rawURL),
+                      isPersistableTabURL(url) {
+                validEntries.append((url, ""))
+            }
+            if validEntries.count >= Self.maxTabs { break }
+        }
+        guard !validEntries.isEmpty else { return false }
+        isRestoringTabs = true
+        defer { isRestoringTabs = false }
+        let savedSelected = userDefaults.integer(forKey: Self.selectedTabDefaultsKey)
+        let targetSelected = min(max(0, savedSelected), validEntries.count - 1)
+        tabs = validEntries.enumerated().map { idx, entry in
+            let tab = createTab()
+            tab.active = true
+            tab.requestedURL = entry.url.absoluteString
+            tab.userInitiatedURL = entry.url.absoluteString
+            tab.restoredTitle = entry.title
+            tab.needsDeferredLoad = idx != targetSelected
+            return tab
+        }
+        selectedIndex = targetSelected
+        activeTab.webView.load(URLRequest(url: validEntries[targetSelected].url))
+        return true
+    }
+
+    private func loadDeferredTabIfNeeded(_ tab: BrowserTab) {
+        guard tab.needsDeferredLoad else { return }
+        tab.needsDeferredLoad = false
+        guard tab.active, let url = URL(string: tab.requestedURL), isAllowedURL(url) else {
+            tab.active = false
+            tab.requestedURL = ""
+            tab.restoredTitle = ""
+            return
+        }
+        tab.userInitiatedURL = url.absoluteString
+        tab.webView.load(URLRequest(url: url))
     }
 
     private func revokeAgent(on tab: BrowserTab) {
@@ -252,6 +411,14 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         } else {
             return tab.requestedURL
         }
+    }
+
+    private func tabTitle(for tab: BrowserTab) -> String {
+        guard tab.active else { return "" }
+        if let live = tab.webView.title, !live.isEmpty {
+            return live
+        }
+        return tab.restoredTitle
     }
 
     private func isAgentGranted(for tab: BrowserTab) -> Bool {
@@ -329,7 +496,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 "id": entry.id,
                 "active": entry.active,
                 "url": resolvedURL(for: entry),
-                "title": entry.active ? (entry.webView.title ?? "") : "",
+                "title": tabTitle(for: entry),
                 "isLoading": entry.active && entry.webView.isLoading,
                 "agentGranted": isAgentGranted(for: entry),
                 "errorCount": errorCount(for: entry),
@@ -338,7 +505,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         return [
             "active": tab.active,
             "url": resolvedURL(for: tab),
-            "title": tab.active ? (tab.webView.title ?? "") : "",
+            "title": tabTitle(for: tab),
             "canGoBack": usableBackItem(for: tab) != nil,
             "canGoForward": usableForwardItem(for: tab) != nil,
             "isLoading": tab.active && tab.webView.isLoading,
@@ -382,6 +549,10 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 revokeAgent(on: tab)
             }
             tab.active = true
+            tab.needsDeferredLoad = false
+            if tab.requestedURL != url.absoluteString {
+                tab.restoredTitle = ""
+            }
             tab.requestedURL = url.absoluteString
             tab.userInitiatedURL = url.absoluteString
             tab.lastError = ""
@@ -423,6 +594,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             if idx != selectedIndex {
                 leaveSelectedTab()
                 selectedIndex = idx
+                loadDeferredTabIfNeeded(activeTab)
                 syncVisibleTabWebViews()
                 emitState()
             }
@@ -435,18 +607,19 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                 return
             }
             if tabs.count <= 1 {
-                closeSession()
+                closeSession(clearSavedTabs: true)
                 replyHandler(state, nil)
                 return
             }
             let removed = tabs.remove(at: idx)
             revokeAgent(on: removed)
-            teardownTab(removed, clearStore: !persistentProfile)
+            teardownTab(removed)
             if selectedIndex >= tabs.count {
                 selectedIndex = tabs.count - 1
             } else if idx < selectedIndex {
                 selectedIndex -= 1
             }
+            loadDeferredTabIfNeeded(activeTab)
             syncVisibleTabWebViews()
             emitState()
             replyHandler(state, nil)
@@ -489,10 +662,12 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             tab.active = false
             tab.requestedURL = ""
             tab.userInitiatedURL = ""
+            tab.restoredTitle = ""
+            tab.needsDeferredLoad = false
             tab.lastError = ""
             tab.lastDownload = ""
             revokeAgent(on: tab)
-            resetSingleTab(tab, clearStore: !persistentProfile)
+            resetSingleTab(tab)
             emitState()
             replyHandler(state, nil)
 
@@ -566,15 +741,22 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             }
             if persistent != persistentProfile {
                 persistentProfile = persistent
-                UserDefaults.standard.set(persistent, forKey: Self.profileDefaultsKey)
-                for tab in tabs {
+                if sessionPersistenceEnabled {
+                    userDefaults.set(persistent, forKey: Self.profileDefaultsKey)
+                }
+                for (idx, tab) in tabs.enumerated() {
                     let currentURL = tab.active ? (tab.webView.url ?? URL(string: tab.requestedURL)) : nil
                     revokeAgent(on: tab)
-                    resetSingleTab(tab, clearStore: !persistent)
+                    resetSingleTab(tab)
                     if tab.active, let reloadURL = currentURL, reloadURL.absoluteString != "about:blank", isAllowedURL(reloadURL) {
                         tab.requestedURL = reloadURL.absoluteString
                         tab.userInitiatedURL = reloadURL.absoluteString
-                        tab.webView.load(URLRequest(url: reloadURL))
+                        if idx == selectedIndex {
+                            tab.needsDeferredLoad = false
+                            tab.webView.load(URLRequest(url: reloadURL))
+                        } else {
+                            tab.needsDeferredLoad = true
+                        }
                     }
                 }
                 syncVisibleTabWebViews()
@@ -595,11 +777,13 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
                     group.leave()
                 }
             }
-            group.enter()
-            WKWebsiteDataStore(forIdentifier: Self.isolatedProfileUUID)
-                .removeData(ofTypes: types, modifiedSince: .distantPast) {
-                    group.leave()
-                }
+            if canUsePersistentDataStore {
+                group.enter()
+                WKWebsiteDataStore(forIdentifier: Self.isolatedProfileUUID)
+                    .removeData(ofTypes: types, modifiedSince: .distantPast) {
+                        group.leave()
+                    }
+            }
             group.notify(queue: .main) { [weak self] in
                 guard let self else {
                     replyHandler(["ok": true], nil)
@@ -1070,6 +1254,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             if idx != selectedIndex {
                 leaveSelectedTab()
                 selectedIndex = idx
+                loadDeferredTabIfNeeded(activeTab)
                 syncVisibleTabWebViews()
                 emitState()
             }
@@ -1087,12 +1272,13 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             }
             let removed = tabs.remove(at: idx)
             revokeAgent(on: removed)
-            teardownTab(removed, clearStore: !persistentProfile)
+            teardownTab(removed)
             if selectedIndex >= tabs.count {
                 selectedIndex = tabs.count - 1
             } else if idx < selectedIndex {
                 selectedIndex -= 1
             }
+            loadDeferredTabIfNeeded(activeTab)
             syncVisibleTabWebViews()
             emitState()
             replyHandler(resultPayload(), nil)
@@ -1275,7 +1461,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         pendingEmitWorkItem = nil
         for tab in tabs {
             revokeAgent(on: tab)
-            teardownTab(tab, clearStore: false)
+            teardownTab(tab)
         }
         tabs.removeAll()
     }
@@ -1285,16 +1471,20 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.tabs.isEmpty else { return }
             self.pendingEmitWorkItem = nil
+            self.persistTabs()
             self.onStateChange(self.state)
         }
         pendingEmitWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
     }
 
-    private func emitState() {
+    private func emitState(persistSession: Bool = true) {
         pendingEmitWorkItem?.cancel()
         pendingEmitWorkItem = nil
         guard !tabs.isEmpty else { return }
+        if persistSession {
+            persistTabs()
+        }
         onStateChange(state)
     }
 
@@ -1472,6 +1662,9 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let tab = tab(for: webView) else { return }
         tab.lastError = ""
+        if let liveTitle = webView.title, !liveTitle.isEmpty {
+            tab.restoredTitle = liveTitle
+        }
         if tab.grantedSite != nil && site(webView.url) != tab.grantedSite {
             revokeAgent(on: tab)
         }
@@ -1606,7 +1799,7 @@ final class DesktopBrowserHost: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        guard navigationAction.navigationType == .linkActivated,
+        guard navigationAction.targetFrame == nil,
               let url = navigationAction.request.url,
               url.absoluteString != "about:blank",
               isAllowedURL(url) else {

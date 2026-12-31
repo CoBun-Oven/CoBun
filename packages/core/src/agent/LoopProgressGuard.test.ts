@@ -13,6 +13,55 @@ const failed = (name: string, args: object) => ({
 });
 
 describe("LoopProgressGuard", () => {
+  it("recognizes a read and rejected edit repeated together in one batch", () => {
+    const guard = new LoopProgressGuard();
+    const read = { id: "a", name: "read_file", arguments: '{"path":"a"}' };
+    const edit = { id: "b", name: "edit_file", arguments: read.arguments };
+    for (let i = 0; i < 5; i++) {
+      guard.reads.begin([read, edit]);
+      guard.record({ ...read, ok: true, content: "same" });
+      guard.record({ ...edit, ok: false, content: "rejected" });
+    }
+    expect(guard.pauseReason).toContain("failed edit");
+  });
+
+  it("stops alternating unchanged reads and failed edits but respects new evidence", () => {
+    const guard = new LoopProgressGuard();
+    function turn(name: string, success: boolean, content: string) {
+      const call = { id: "x", name, arguments: '{"path":"a"}' };
+      guard.reads.begin([call]);
+      return guard.record({ ...call, ok: success, content });
+    }
+    for (let i = 0; i < 12; i++) {
+      turn("read_file", true, "version " + i);
+      turn("edit_file", false, "no match");
+      expect(guard.pauseReason).toBeUndefined();
+    }
+    let nudged = false;
+    for (let i = 0; i < 5; i++) {
+      turn("read_file", true, "stable");
+      const nudge = turn("edit_file", false, "no match");
+      if (nudge?.reason === "repeated_cycle") nudged = true;
+    }
+    expect(nudged).toBe(true);
+    expect(guard.pauseReason).toContain("failed edit");
+    guard.reset();
+    for (let i = 0; i < 14; i++) {
+      turn("read_file", true, "stable");
+      turn("edit_file", i % 3 === 0, "same");
+      expect(guard.pauseReason).toBeUndefined();
+    }
+  });
+
+  it("stops an unchanged failing request after two warnings and clears on steering", () => {
+    const guard = new LoopProgressGuard();
+    for (let i = 0; i < 4; i++) guard.record(failed("edit_file", { path: "src/a.ts" }));
+    expect(guard.pauseReason).toBeUndefined();
+    guard.record(failed("edit_file", { path: "src/a.ts" }));
+    expect(guard.pauseReason).toContain("failed five times");
+    guard.reset();
+    expect(guard.pauseReason).toBeUndefined();
+  });
   it("nudges after three consecutive identical successful calls", () => {
     const guard = new LoopProgressGuard();
     expect(guard.record(ok("read_file", { path: "a.ts" }))).toBeNull();

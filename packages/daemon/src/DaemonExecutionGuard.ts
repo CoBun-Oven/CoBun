@@ -1,3 +1,4 @@
+import { assertPrivateSqliteFiles } from "@cobun-oven/shared";
 import { toNamespacedPath } from "node:path";
 import { closeSync, lstatSync, openSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -15,10 +16,7 @@ function openGuard(file: string): DatabaseSync {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
-    if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error("Invalid execution guard.");
-  }
+  assertPrivateSqliteFiles(file, "Invalid execution guard.");
   const db = new DatabaseSync(toNamespacedPath(file));
   try {
     db.exec("PRAGMA trusted_schema=OFF");

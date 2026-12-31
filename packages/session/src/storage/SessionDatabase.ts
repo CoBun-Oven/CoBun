@@ -1,3 +1,4 @@
+import { assertPrivateSqliteFiles } from "@cobun-oven/shared";
 import { existsSync, closeSync, lstatSync, openSync } from "node:fs";
 import { join, toNamespacedPath } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -28,21 +29,14 @@ export function checkedDatabasePath(
     | "writer.sqlite"
     | "receipts.sqlite"
     | "input-queue.sqlite"
+    | "media-jobs.sqlite"
     | "background-tasks.sqlite"
     | "instruction-changes.sqlite",
 ) {
   const parent = lstatSync(directory, { throwIfNoEntry: false });
   if (parent && !parent.isDirectory()) throw Error("Invalid session database directory.");
   const file = join(directory, name);
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    const path = file + suffix;
-    let stat = lstatSync(path, { throwIfNoEntry: false });
-    // A concurrent SQLite commit can unlink a sidecar during lstat on macOS.
-    // Recheck the current directory entry, rejecting any replacement link.
-    if (suffix && stat?.isFile() && stat.nlink === 0)
-      stat = lstatSync(path, { throwIfNoEntry: false });
-    if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error("Invalid session database file.");
-  }
+  assertPrivateSqliteFiles(file, "Invalid session database file.");
   return file;
 }
 
@@ -52,6 +46,7 @@ export function openSessionDatabase(
   name:
     | "receipts.sqlite"
     | "input-queue.sqlite"
+    | "media-jobs.sqlite"
     | "background-tasks.sqlite"
     | "instruction-changes.sqlite",
   create: boolean,

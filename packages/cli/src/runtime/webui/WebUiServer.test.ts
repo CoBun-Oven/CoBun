@@ -349,12 +349,13 @@ describe("WebUiServer", () => {
     expect(linuxPage).toContain('data-desktop="true"');
     expect(linuxPage).toContain('data-linux-desktop="true"');
     expect(linuxPage).not.toContain("data-windows-desktop");
-    expect(linuxPage).toContain("Window controls are provided by the Linux desktop");
+    expect(linuxPage).toContain("Apache-2.0 · Linux · Local loopback");
     expect(linuxPage).not.toContain('id="windowControls"');
     expect(linuxPage).not.toContain('id="desktopUpdateSettings"');
     expect(englishPage).not.toContain("data-windows-desktop");
     expect(windowsPage).toContain('data-windows-desktop="true"');
     expect(windowsPage).toContain('data-desktop="true"');
+    expect(windowsPage).toContain("Apache-2.0 · Windows · Local loopback");
     expect(windowsPage).toContain('id="windowControls" hidden');
     expect(englishPage).not.toContain('id="windowControls"');
     expect(windowsPage).toContain("workspace-mark");
@@ -1280,6 +1281,22 @@ describe("WebUiServer", () => {
       });
       expect(stale.status).toBe(409);
     }
+    for (const action of [
+      { action: "enqueue", prompt: "only for the old turn" },
+      { action: "update", inputId: "input_web_1" },
+    ]) {
+      const stale = await fetch(`${handleUrl.origin}/api/input-queue`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          ...action,
+          sessionId: "sess-queue",
+          mode: "steer",
+          expectedTurnId: "turn_queue_previous",
+        }),
+      });
+      expect(stale.status).toBe(409);
+    }
     expect(updateInputQueue).not.toHaveBeenCalled();
     const queued = await fetch(`${handleUrl.origin}/api/input-queue`, {
       method: "POST",
@@ -1287,6 +1304,7 @@ describe("WebUiServer", () => {
       body: JSON.stringify({
         action: "enqueue",
         prompt: "Preserve the public API.",
+        expectedTurnId: "turn_queue_123",
         mode: "steer",
       }),
     });

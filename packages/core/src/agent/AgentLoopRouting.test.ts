@@ -320,6 +320,13 @@ describe("AgentLoop Fin Heuristic Routing", () => {
     await loop.run();
     const path = schema.parse(calls[0]).path;
     expect(calls).toEqual([{ path, prompt: text, duration: 4 }, { path, job }]);
+    const jobs = loop.sessionManager.getSessionStore().media.bind(loop.getSessionId());
+    jobs.settle(path, jobs.reserve(path), job);
+    loop.prepareUserTurn("hello");
+    await loop.run();
+    loop.prepareUserTurn("继续查询");
+    await loop.run();
+    expect(calls).toEqual([{ path, prompt: text, duration: 4 }, { path, job }, { path, job }]);
   });
 
   it("should route to default reasoning model and set high thinking budget on complex keywords", async () => {

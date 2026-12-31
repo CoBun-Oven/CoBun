@@ -210,6 +210,49 @@ describe("DeepSeek Responses API", () => {
     },
   );
 
+  for (const replacement of [
+    { name: "write_file" },
+    { call_id: "other" },
+    { arguments: '{"path":"b"}' },
+  ]) {
+    it(
+      "blocks changed settled tool data while retaining usage: " + Object.keys(replacement)[0],
+      async () => {
+        const item = {
+          type: "function_call",
+          id: "item",
+          name: "read_file",
+          call_id: "req",
+          arguments: '{"path":"a"}',
+        };
+        const stream = responsesStream([
+          { type: "response.output_item.added", output_index: 0, item: { ...item, arguments: "" } },
+          {
+            type: "response.function_call_arguments.done",
+            item_id: "item",
+            arguments: item.arguments,
+          },
+          {
+            type: "response.completed",
+            response: {
+              status: "completed",
+              output: [{ ...item, ...replacement }],
+              usage: { input_tokens: 6, output_tokens: 2 },
+            },
+          },
+        ]);
+        const events: ModelEvent[] = [];
+        await expect((async () => {
+          for await (const event of stream) events.push(event);
+        })()).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" });
+        expect(events.some(event => event.type === "usage")).toBe(true);
+        expect(events.some(event => event.type === "tool_call" || event.type === "done")).toBe(
+          false,
+        );
+      },
+    );
+  }
+
   it("rejects a terminal snapshot and usage belonging to a different response", async () => {
     const stream = responsesStream([
       { type: "response.created", response: { id: "first", status: "in_progress" } },

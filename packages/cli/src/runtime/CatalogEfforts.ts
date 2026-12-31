@@ -1,3 +1,5 @@
+import { classifyTaskComplexity } from "@cobun-oven/core";
+import { getDeepSeekV4ModelProfile, resolveModelThinkingPolicy } from "@cobun-oven/model-providers";
 import type { WebUiSettingsPatch } from "./webui/WebUiContracts.js";
 import type { ModelProvider, ReasoningEffort } from "@cobun-oven/model-providers";
 import { REASONING_EFFORTS as levels } from "@cobun-oven/shared";
@@ -81,4 +83,23 @@ export function applyModelEffort(
   }
   set(request.effort === "auto" ? undefined : request.effort);
   return { ok: true };
+}
+
+/** Share Task's DeepSeek effort policy while honoring the selected transport's advertised levels. */
+export function chatThinkingPolicy(
+  model: string,
+  query: string,
+  supported: readonly ReasoningEffort[],
+  requested?: ReasoningEffort,
+) {
+  if (
+    !supported.length
+    || (requested ? !supported.includes(requested) : !getDeepSeekV4ModelProfile(model))
+  ) return;
+  const policy = resolveModelThinkingPolicy(model, {
+    isComplexTask: !requested && classifyTaskComplexity({ query }) === "complex",
+    isRepairTurn: false,
+    requestedEffort: requested,
+  });
+  return policy?.effort && supported.includes(policy.effort) ? policy : undefined;
 }

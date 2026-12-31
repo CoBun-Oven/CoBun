@@ -12,6 +12,7 @@ export * from "./agent/MessageBuilder.js";
 export * from "./agent/PromptCacheSlab.js";
 export * from "./agent/ContextWindowManager.js";
 export * from "./agent/ModelRouter.js";
+export { measuredCacheUsage } from "./agent/PromptCacheTelemetry.js";
 export * from "./agent/StepRunner.js";
 export { ToolRuntime } from "./tool-runtime/ToolRuntime.js";
 export * from "./agent/Planner.js";

@@ -1,7 +1,13 @@
 import type { DeskControls } from "../WorkbenchDesk.js";
+import type { OutputComposerDrop } from "./OutputComposerBridge.js";
 import type { AlbumSource, OutputGroup, outputGroups } from "./OutputGroups.js";
 
 export interface AlbumControls extends Pick<DeskControls, "node" | "t"> {
+  cite: (path: string) => void;
+  composerDrop: OutputComposerDrop;
+  archive: (paths: string[], name: string) => void;
+  sourceAction: (path: string) => (() => void) | undefined;
+  exportAction: (path: string) => { label: string; run: () => void };
   popup: (
     origin: HTMLElement,
     point: Pick<MouseEvent, "clientX" | "clientY"> | undefined,
@@ -12,7 +18,7 @@ export interface AlbumControls extends Pick<DeskControls, "node" | "t"> {
 
 /** A compact index over the board's existing panes. Never copy or reparent a player. */
 export function createOutputAlbum(
-  { node, t, popup }: AlbumControls,
+  { node, t, popup, cite, composerDrop, archive, sourceAction, exportAction }: AlbumControls,
   grid: HTMLElement,
   viewport: HTMLElement,
   filter: HTMLInputElement,
@@ -71,6 +77,9 @@ export function createOutputAlbum(
     b.setAttribute("aria-label", label);
     b.onclick = e => {
       e.stopPropagation();
+      // WebKit does not focus a clicked button. Keep Escape inside the album
+      // even when the picture underneath is inert during a wipe.
+      if (bar.contains(b)) b.focus({ preventScroll: true });
       run();
     };
     return b;
@@ -93,6 +102,8 @@ export function createOutputAlbum(
   function leave() {
     const prior = group();
     inside = "";
+    pair = [];
+    curtain = false;
     update(prior?.cover, savedTop);
   }
   const back = makeButton("‹", t("All outputs", "全部产物", "全部產物"), leave);
@@ -124,15 +135,65 @@ export function createOutputAlbum(
     name.focus({ preventScroll: true });
     name.select();
   }
+  function exportGroup(g: OutputGroup) {
+    const paths = g.paths.slice();
+    if (paths.length < 2 || paths.some(p => !/[.](png|jpe?g|webp|gif|mp4|mov|webm|m4v)$/i.test(p)))
+      return [];
+    return [{
+      label: t("Export group as ZIP", "导出分组为 ZIP", "匯出群組為 ZIP"),
+      run: () => archive(paths, title(g)),
+    }];
+  }
   const more = makeButton("•••", t("Group actions", "分组操作", "群組操作"), () => {
     if (inside)
       popup(more, undefined, [
+        ...exportGroup(group()!),
         { label: name.title, run: () => rename(inside) },
         { label: split, run: () => ungroup(inside) },
       ]);
   });
   more.setAttribute("aria-haspopup", "menu");
-  bar.append(back, name, more, drop);
+  let pair: string[] = [];
+  let curtain = false;
+  const images = () => group()?.paths.filter(p => kind(p) === 1) ?? [];
+  const compareLabel = t("Compare", "对比", "對比");
+  const compare = makeButton(compareLabel, compareLabel, () => {
+    if (stopCompare()) return;
+    pair = images().slice(0, 2);
+    update(pair[0], 0);
+  });
+  function stopCompare() {
+    if (!pair.length) return false;
+    const focusPath = pair[0];
+    pair = [];
+    curtain = false;
+    update(focusPath, "reveal");
+    return true;
+  }
+  const curtainLabel = t("Curtain", "卷帘", "捲簾");
+  const curtainToggle = makeButton(curtainLabel, curtainLabel, () => {
+    curtain = !curtain;
+    update(pair[0], 0);
+  });
+  curtainToggle.className = "album-curtain-toggle";
+  const swapButton = makeButton("⇄", t("Swap images", "互换两图", "互換兩圖"), () => {
+    if (pair.length !== 2) return;
+    pair = [pair[1], pair[0]];
+    update(pair[0], 0);
+  });
+  swapButton.className = "album-swap";
+  const picks = [0, 1].map(i => {
+    const select = node("select", null, "album-version");
+    select.setAttribute("aria-label", t("Image", "图片", "圖片") + " " + (i + 1));
+    select.onchange = () => {
+      const next = select.value;
+      if (next === pair[1 - i]) pair = [pair[1], pair[0]];
+      else pair[i] = next;
+      update(pair[0], 0);
+    };
+    return select;
+  });
+  bar.append(back, name, picks[0], swapButton, picks[1], curtainToggle, compare, more, drop);
   name.onchange = () => {
     const g = group();
     if (!g) return;
@@ -190,6 +251,33 @@ export function createOutputAlbum(
       shortcut: t("Space", "空格", "空白鍵"),
       run: () => peek(path),
     });
+    actions.push({
+      label: t("Cite in chat", "引用到对话", "引用至對話"),
+      run: () => cite(path),
+    });
+    const source = sourceAction(path);
+    if (source)
+      actions.push({ label: t("Go to message", "回到原消息", "回到原訊息"), run: source });
+    const parent = model.source(path);
+    if (parent && !filtered()) {
+      const imagesOnly = kind(path) === 1 && kind(parent) === 1;
+      actions.push({
+        label: imagesOnly
+          ? t("Compare with source", "与来源图对比", "與來源圖對比")
+          : t("Preview source", "预览来源", "預覽來源"),
+        run: () => {
+          if (model.source(path) !== parent) return;
+          if (!inside) open(path);
+          if (imagesOnly) {
+            pair = [path, parent];
+            curtain = false;
+            update(path, 0);
+          } else peek(parent);
+        },
+      });
+    }
+    if (stack) actions.push(...exportGroup(g));
+    else actions.push(exportAction(path));
     if (inside && g.paths.length > 1) {
       if (path !== g.cover) actions.push({ label: cover, run: () => setCover(path) });
       actions.push({ label: out, run: () => detach(path) });
@@ -270,6 +358,8 @@ export function createOutputAlbum(
         )
       );
     }
+    if (pair.length && pair.every(p => group()?.paths.includes(p))) return pair;
+    pair = [];
     return group()?.paths || model.groups().map(g => g.cover);
   }
   function sync(source: AlbumSource) {
@@ -296,6 +386,30 @@ export function createOutputAlbum(
     bar.hidden = !g;
     search.hidden = preview || !!g || total < 5;
     types.hidden = !active || total < 20;
+    const choices = g ? images() : [];
+    const comparing = !!g && pair.length === 2 && !filtered();
+    if (!comparing) curtain = false;
+    compare.hidden = choices.length < 2;
+    compare.setAttribute("aria-pressed", String(comparing));
+    swapButton.hidden = !comparing;
+    curtainToggle.hidden = !comparing;
+    curtainToggle.setAttribute("aria-pressed", String(comparing && curtain));
+    name.hidden = more.hidden = comparing;
+    picks.forEach((select, i) => {
+      select.hidden = !comparing;
+      if (!comparing) return;
+      if (
+        select.options.length !== choices.length
+        || choices.some((p, j) => select.options[j]?.value !== p)
+      ) {
+        const names = choices.map(p => p.split("/").pop() || p);
+        const duplicate = new Set(names.filter((n, i) => names.indexOf(n) !== i));
+        select.replaceChildren(
+          ...choices.map((p, j) => new Option(duplicate.has(names[j]) ? p : names[j], p)),
+        );
+      }
+      select.value = select.title = pair[i];
+    });
     if (g && document.activeElement !== name) name.value = title(g);
   }
   // Pointer capture also works with WebKit's desktop file-drop integration.
@@ -330,6 +444,7 @@ export function createOutputAlbum(
           null;
       cancel = undefined;
       cue.hidden = true;
+      composerDrop.cancel();
       pane.style.removeProperty("transform-origin");
       if (pane.hasPointerCapture(e.pointerId)) pane.releasePointerCapture(e.pointerId);
       cancelAnimationFrame(scrollFrame);
@@ -346,17 +461,35 @@ export function createOutputAlbum(
     };
     pane.onpointermove = p => {
       if (p.pointerId !== e.pointerId || !pane.isConnected) return;
-      if (!canDrag) {
-        if (Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) >= 5) moved = true;
-        return;
-      }
       const x = p.clientX - e.clientX, y = p.clientY - e.clientY;
       if (!moved && Math.hypot(x, y) < 5) return;
+      const external = composerDrop.update(path, p.clientX, p.clientY);
+      if (!canDrag) {
+        moved = true;
+        if (external.outside) {
+          pane.style.removeProperty("translate");
+        } else {
+          pane.style.translate = Math.round(x * 0.36) + "px " + Math.round(y * 0.36) + "px";
+        }
+        return;
+      }
       if (!moved) {
         pane.style.transformOrigin = (e.clientX - source.left) + "px " + (e.clientY - source.top)
           + "px";
         moved = true;
         clearBoardSelection();
+      }
+      if (external.outside) {
+        cancelAnimationFrame(scrollFrame);
+        if (target) {
+          target.classList.remove("drop-target");
+          target = undefined;
+        }
+        cue.hidden = true;
+        pane.classList.remove("album-dragging");
+        pane.style.removeProperty("translate");
+        grid.classList.remove("album-drag");
+        return;
       }
       grid.classList.add("album-drag");
       pane.classList.add("album-dragging");
@@ -413,11 +546,14 @@ export function createOutputAlbum(
     };
     pane.onpointerup = p => {
       if (p.pointerId !== e.pointerId) return;
+      const cited = moved && composerDrop.finish(path, p.clientX, p.clientY);
+      const outside = moved && composerDrop.outsideWorkbench(p.clientX, p.clientY);
       clear();
       if (!moved) {
         if (p.detail < 2) click();
         return;
       }
+      if (cited || outside) return;
       if (target === bar) detach(path);
       else if (target?.dataset.path) join(path, target.dataset.path);
     };
@@ -437,10 +573,15 @@ export function createOutputAlbum(
     types,
     filtered,
     inside: () => !!inside,
+    comparing: () => pair.length === 2 && !filtered(),
+    curtain: () => pair.length === 2 && !filtered() && curtain,
+    stopCompare,
     groupName: () => group() ? title(group()!) : "",
     groupSize: () => group()?.paths.length || 0,
     clear() {
       cancelDrag();
+      pair = [];
+      curtain = false;
       key = signature = inside = "";
       savedTop = 0;
       types.value = "0";

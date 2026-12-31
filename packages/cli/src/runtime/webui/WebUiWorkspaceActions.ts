@@ -8,12 +8,15 @@ import { z } from "zod";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute, relative, resolve } from "node:path";
 import { resolveSkillDirectories } from "@cobun-oven/context-engine";
-import { TurnReceiptStore } from "@cobun-oven/session";
+import { SessionStore, TurnReceiptStore } from "@cobun-oven/session";
 import type { WorkspaceActionRoute } from "../../workspace-protocol/Routes.js";
-import { isChatPromotion } from "../ChatWorkspace.js";
+import { defaultTaskDirectory, isChatPromotion, standaloneTaskStore } from "../ChatWorkspace.js";
+import { inspectSessionMoveArtifacts } from "../ConversationArtifacts.js";
 import { persistUiLayoutPatch } from "../UiLayoutState.js";
 import { createProjectCapability } from "../CapabilityScaffolder.js";
 import { handoffCoBunBrowser, updateBrowserChat } from "../browser/CoBunBrowserTools.js";
+import { WebUiComparison } from "./WebUiComparison.js";
+import { inspectSchedules } from "./WebUiInspections.js";
 import type { WebUiOptions, WebUiProjectAction } from "./WebUiContracts.js";
 import type { WebUiEventStream } from "./WebUiEventStream.js";
 import { readJsonBody, sendJson } from "./WebUiHttp.js";
@@ -24,6 +27,8 @@ import {
   MaintenanceSchema,
   ProjectActionSchema,
   ReviewActionSchema,
+  FileSelectionSchema,
+  EditMemorySchema,
   SessionActionSchema,
   SettingsPatchSchema,
 } from "./WebUiRequestSchemas.js";
@@ -47,10 +52,13 @@ interface WorkspaceActionHost {
 /** Coordinates local workspace changes with turn admission across all tabs of this host. */
 export class WebUiWorkspaceActions {
   private pending?: WorkspaceActionRoute;
+  readonly comparison = new WebUiComparison();
 
   public constructor(private readonly host: WorkspaceActionHost) {}
 
   public get busyReason(): string | undefined {
+    if (this.comparison.active)
+      return "Wait for the comparison to finish or stop it in Task Center.";
     if (this.pending === "changeProject") return "Another project action is already in progress.";
     if (this.pending) return "A workspace change is already in progress.";
   }
@@ -71,11 +79,51 @@ export class WebUiWorkspaceActions {
         return conflict("The active workspace or chat changed. Refresh before trying again.");
       if (archiveBlocksRequest(route, options))
         return conflict("Restore the archived project before changing its chats.");
+      if (route === "comparison") {
+        if (req.headers["x-cobun-workspace-scope"] !== scope || options.channel?.detached)
+          return conflict("The workspace changed.");
+        const result = this.comparison.handle(
+          options,
+          body,
+          scope,
+          this.host.hasActiveTurn() || !!this.pending,
+        );
+        return sendJson(res, 200, { ok: true, ...result });
+      }
       const project = route === "changeProject" ? ProjectActionSchema.parse(body) : undefined;
       if (project?.action === "layout") {
         if (project.sidebarOrder) await saveSidebarOrder(project.sidebarOrder);
         else await persistUiLayoutPatch(project);
         return sendJson(res, 200, { ok: true });
+      }
+      if (project?.action === "inspect-move") {
+        if (
+          options.channel?.detached || options.allowProjects === false
+          || (options.workspaceMode === "chat"
+            && options.loop?.getSessionId?.() !== project.sessionId)
+        ) {
+          return conflict("This conversation cannot be moved.");
+        }
+        const store = options.cwd === defaultTaskDirectory()
+          ? standaloneTaskStore(options.config.session.path)
+          : new SessionStore(options.cwd, options.config.session.path);
+        if (!store) return conflict("This workspace is unavailable.");
+        const { files, revision, limited } = await inspectSessionMoveArtifacts({
+          store,
+          sessionId: project.sessionId,
+          confirmed: options.loop?.getSessionId?.() === project.sessionId
+            ? options.loop.getTaskDelivery?.()?.confirmed
+            : undefined,
+          cwd: options.cwd,
+          workspaceMode: options.workspaceMode === "chat" ? "chat" : "task",
+          protectedPaths: options.config.permissions.protectedPaths,
+        });
+        if (
+          !this.host.isCurrent(options) || options.channel?.detached
+          || this.host.events.scopeId !== scope
+        )
+          return conflict("The workspace changed.");
+        return sendJson(res, 200, { ok: true, files, revision, limited });
       }
       const navigation = project && (project.action === "pick"
         || ((project.action === "open" || project.action === "create") && !project.move));
@@ -136,6 +184,40 @@ export class WebUiWorkspaceActions {
             if (result.ok) await rememberConversationModel(options.config, patch);
             return sendJson(res, result.ok ? 200 : 400, sanitizeActionResult(result));
           }
+          case "reviewSelection": {
+            const action = FileSelectionSchema.parse(body);
+            const loop = options.loop;
+            if (
+              options.workspaceMode !== "task" || !loop?.reviewFileSelection
+              || loop.getSessionId?.() !== action.sessionId
+              || req.headers["x-cobun-workspace-scope"] !== scope
+            )
+              return conflict("The workspace changed.");
+            const selection = await loop.reviewFileSelection(action);
+            if (!selection)
+              return conflict("No matching verified edit. Refresh and check the file.");
+            return sendJson(res, 200, { ok: true, ...selection });
+          }
+          case "editMemory": {
+            const action = EditMemorySchema.parse(body);
+            const loop = options.loop;
+            if (
+              options.workspaceMode !== "task" || !loop?.editProjectMemory
+              || loop.getSessionId?.() !== action.sessionId
+              || req.headers["x-cobun-workspace-scope"] !== scope
+            )
+              return conflict("The workspace changed.");
+            if (!loop.editProjectMemory(action.id, action.text, action.expected))
+              return conflict("Memory changed or duplicate. Refresh before editing.");
+            return sendJson(res, 200, { ok: true });
+          }
+          case "inspections": {
+            if (
+              options.workspaceMode !== "task" || req.headers["x-cobun-workspace-scope"] !== scope
+            )
+              return conflict("The workspace changed.");
+            return sendJson(res, 200, inspectSchedules(options, body));
+          }
           case "maintainRuntime": {
             if (!options.maintainRuntime || options.workspaceMode !== "task")
               return conflict("Runtime actions are unavailable here.");
@@ -175,6 +257,11 @@ export class WebUiWorkspaceActions {
             if (!options.updateSession) return conflict("Session navigation is not available.");
             const action = SessionActionSchema.parse(body);
             if (
+              action.action === "fork" && action.beforeCompaction
+              && (!action.sessionId || action.sessionId !== options.loop?.getSessionId?.()
+                || action.upToMessageIndex !== undefined || !options.loop?.hasCompactionCopy?.())
+            ) return conflict("The original conversation changed.");
+            if (
               "sessionId" in action && action.sessionId
               && options.channel?.sessions.includes(action.sessionId)
             )
@@ -205,7 +292,7 @@ export class WebUiWorkspaceActions {
   }
 
   private async changeProject(
-    action: Exclude<WebUiProjectAction, { action: "layout" }>,
+    action: Exclude<WebUiProjectAction, { action: "layout" | "inspect-move" }>,
     req: IncomingMessage,
     res: ServerResponse,
     options: WebUiOptions,

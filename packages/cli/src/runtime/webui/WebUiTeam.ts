@@ -167,7 +167,14 @@ export function teamReply(
       "所选文件已通过项目检查，可在任务栏审查并应用",
       "所選檔案已通過專案檢查，可在任務欄審查並套用",
     );
-  const title = stage && (preview || run?.handoff?.preview) && outcome.status === "aborted"
+  const title = run?.handoff?.partialWriters?.length
+    ? local(
+      language,
+      "Verified work saved. Resume remaining tasks in Tasks.",
+      "已保留验证通过的改动，可在任务中心继续未完成的部分。",
+      "已保留驗證通過的變更，可在任務中心繼續未完成的部分。",
+    )
+    : stage && (preview || run?.handoff?.preview) && outcome.status === "aborted"
     ? local(
       language,
       "Candidate ready before final review · Open Tasks to review the changes",

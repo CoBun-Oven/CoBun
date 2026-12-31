@@ -1,3 +1,4 @@
+import { reviewFileSelection, type FileSelection } from "./FileSelection.js";
 import { SessionRecovery } from "./SessionRecovery.js";
 import { activePlan, editChecklist, updateSessionTaskPlan } from "./TaskProgress.js";
 import type { ToolBinding, ToolInvocation } from "../tool-runtime/ToolInvocation.js";
@@ -11,7 +12,7 @@ import {
   hasPendingBackgroundWork,
   reconcileBackgroundCompletion,
 } from "./AgentBackgroundCompletion.js";
-import { redactAuditText, type QueueRequest } from "@cobun-oven/session";
+import { queueTextRevision, redactAuditText, type QueueRequest } from "@cobun-oven/session";
 import { RunVerificationState } from "../verification/RunVerificationState.js";
 import { runAgentModelRequest } from "./AgentModelRequest.js";
 import { SessionUsageLedger } from "./SessionUsageLedger.js";
@@ -60,6 +61,7 @@ import {
   type TaskPlan,
   type TaskPlanItem,
   type QueuedAgentInput,
+  type QueueUpdate,
 } from "@cobun-oven/session";
 import {
   type BackgroundTaskRuntime,
@@ -93,8 +95,7 @@ import {
   type CheckpointSummary,
   type SessionReviewSnapshot,
 } from "./AgentSessionReview.js";
-import { PromptCacheSlab } from "./PromptCacheSlab.js";
-import { recordPromptCacheUsage, type PromptCacheRoute } from "./PromptCacheTelemetry.js";
+import { emitCacheTelemetry } from "./PromptCacheTelemetry.js";
 import { StepRunner } from "./StepRunner.js";
 import {
   ProjectMemoryStore,
@@ -149,7 +150,6 @@ import { decideAgentCompletion } from "./turn/AgentCompletion.js";
 import { autoCommitVerifiedChanges } from "./turn/AgentCommit.js";
 import type { AgentTurnContext, VerificationPorts } from "./turn/AgentRunPorts.js";
 
-const DEEPSEEK_VERBOSE_CACHE_ENV = "COBUN_DEEPSEEK_VERBOSE_CACHE";
 export { formatToolInputValidationError } from "./AgentRunOutcome.js";
 export type {
   AgentLoopFailureCode,
@@ -919,13 +919,16 @@ export class AgentLoop {
     const signal = this.runLifecycle.beginStep();
     if (this.interruptMode === "abort") this.runLifecycle.interruptStep();
 
+    this.lastRequest = prompt.requestContext
+      && { sessionId: this.state.sessionId, context: prompt.requestContext };
     return runAgentModelTurn({
       ...context,
       chatModel: this.chatModel.bind(this),
       signal,
       compactHistory: (mode, target, model) =>
         executeHistoryCompaction(this.historyBudgetContext(), mode, target, model),
-      emitCacheTelemetry: this.emitCacheTelemetry.bind(this),
+      emitCacheTelemetry: (slab, usage, route) =>
+        emitCacheTelemetry(text => this.interaction.showText(text), slab, usage, route),
     }, prompt);
   }
 
@@ -1067,7 +1070,7 @@ export class AgentLoop {
       ) {
         // Reconcile steering before deciding whether another request can make progress.
         if (this.applyPendingSteeringInputs()) this.progressGuard.reset();
-        const message = this.progressGuard.reads.pauseReason;
+        const message = this.progressGuard.pauseReason;
         if (message && !hasPendingBackgroundWork(this.backgroundCompletionContext())) {
           this.interaction.showText("⚠ " + message);
           return this.createAbortedOutcome("iteration_limit", message);
@@ -1249,6 +1252,8 @@ export class AgentLoop {
         outcome = { ...outcome, status: "failed", error: { code: "execution_error", message } };
     }
 
+    // A listener can request the final review synchronously, before the polling cache expires.
+    this.sessionReviewCache = undefined;
     publishAgentOutcome(outcome);
     return outcome;
   }
@@ -1551,23 +1556,27 @@ export class AgentLoop {
     return this.inputQueue.list();
   }
 
-  public removeQueuedInput(id: string): boolean {
-    return this.inputQueue.remove(id);
+  public removeQueuedInput(id: string, expectedQueueRevision?: string): boolean {
+    return this.inputQueue.remove(id, expectedQueueRevision);
   }
 
   public updateQueuedInput(
     id: string,
-    patch: { text?: string; mode?: QueuedAgentInput["mode"]; expectedTextRevision?: string },
+    patch: QueueUpdate,
   ): QueuedAgentInput | undefined {
     return this.inputQueue.update(id, patch);
   }
 
-  public moveQueuedInput(id: string, direction: "up" | "down"): boolean {
-    return this.inputQueue.move(id, direction);
+  public moveQueuedInput(
+    id: string,
+    direction: "up" | "down",
+    expectedQueueRevision?: string,
+  ): boolean {
+    return this.inputQueue.move(id, direction, expectedQueueRevision);
   }
 
-  public clearQueuedInputs(): number {
-    return this.inputQueue.clear();
+  public clearQueuedInputs(expectedQueueRevision?: string): number {
+    return this.inputQueue.clear(expectedQueueRevision);
   }
 
   /** Take the next queued item for a new outer turn after the current run. */
@@ -1590,6 +1599,7 @@ export class AgentLoop {
     this.prepareUserTurn(input.text, input.attachments, {
       kind: "queued_follow_up",
       queueId: input.id,
+      queueRevision: queueTextRevision(input.text),
       queuedMode: input.mode,
       source: input.source,
     });
@@ -1640,6 +1650,17 @@ export class AgentLoop {
     const history = MessageBuilder.teamReply(this.state.history, turnId, text);
     this.sessionManager.saveHistory(history);
     this.state.history = history;
+  }
+
+  private lastRequest?: {
+    sessionId: string;
+    context: NonNullable<Awaited<ReturnType<typeof prepareAgentPrompt>>["requestContext"]>;
+  };
+  /** Metadata for the latest prepared model request, scoped to the active session. */
+  public getLastRequestContext() {
+    return this.lastRequest?.sessionId === this.state.sessionId
+      ? this.lastRequest?.context
+      : undefined;
   }
 
   public getRelevantFiles(): Array<{ path: string; reason: string }> {
@@ -1753,10 +1774,15 @@ export class AgentLoop {
     this.promptCache.context = null;
   }
 
+  public hasCompactionCopy(): boolean {
+    return this.sessionManager.getSessionStore().compaction.available(this.getSessionId());
+  }
+
   public clearHistoryPublic() {
     this.stepRunner.assertIdle();
     this.state.history = [];
     this.sessionManager.saveHistory([]);
+    this.sessionManager.getSessionStore().compaction.clear(this.getSessionId());
   }
 
   public resumeSession(sessionId: string): boolean {
@@ -1821,16 +1847,18 @@ export class AgentLoop {
   /** Branch the active conversation into a fresh durable session retaining history and active context files. */
   public forkSession(
     title?: string,
-    options?: { sourceSessionId?: string; upToMessageIndex?: number },
+    options?: { sourceSessionId?: string; beforeCompaction?: boolean; upToMessageIndex?: number },
   ): { id: string; title: string } | undefined {
     this.runLifecycle.assertIdle();
     this.stepRunner.assertIdle();
     this.sessionManager.saveHistory(this.state.history);
     const forked = options?.sourceSessionId
       ? this.sessionManager.forkSessionById(options.sourceSessionId, title, {
+        ...(options.beforeCompaction ? { beforeCompaction: true } : {}),
         upToMessageIndex: options.upToMessageIndex,
       })
       : this.sessionManager.forkCurrentSession(title, {
+        ...(options?.beforeCompaction ? { beforeCompaction: true } : {}),
         upToMessageIndex: options?.upToMessageIndex,
       });
     if (!forked) return undefined;
@@ -1876,6 +1904,7 @@ export class AgentLoop {
       this.toolRuntimeServices,
       this.toolRegistry,
       this.checkpointManager,
+      this.sessionManager.getSessionStore().media.bind(sessionId),
     );
     this.verificationManager = new VerificationContractManager(
       this.cwd,
@@ -1915,6 +1944,11 @@ export class AgentLoop {
       if (pending) void pending.then(release);
       else release();
     }
+  }
+
+  /** Inspect a saved workspace transcript without changing the active session. */
+  public readSessionTranscript(sessionId: string) {
+    return this.sessionManager.getSessionStore().peekTranscript(sessionId);
   }
 
   public getSessions(): Session[] {
@@ -2170,18 +2204,28 @@ export class AgentLoop {
     }, this.interaction);
   }
 
+  /** Review or restore selected blocks of the latest verified edit. */
+  public async reviewFileSelection(request: FileSelection) {
+    this.stepRunner.assertIdle();
+    this.toolRuntimeServices.workspaceFence?.assertReady();
+    const owner = this.checkpointManager;
+    this.sessionReviewCache = undefined;
+    return reviewFileSelection(
+      this.cwd,
+      owner,
+      this.rollbackManager,
+      request,
+      () => owner === this.checkpointManager,
+    );
+  }
+
   public rollbackFileToCheckpoint(filePath: string): boolean {
     const result = this.rollbackFilesToCheckpoints([filePath]);
     return result.success && result.restored.length === 1;
   }
 
   /** Restore the latest available backup for each path as one transaction. */
-  public rollbackFilesToCheckpoints(filePaths: string[]): {
-    success: boolean;
-    restored: string[];
-    unresolved: string[];
-    error?: string;
-  } {
+  public rollbackFilesToCheckpoints(filePaths: string[]): ReturnType<SessionRecovery["files"]> {
     this.stepRunner.assertIdle();
     this.toolRuntimeServices.workspaceFence?.assertReady();
     this.sessionReviewCache = undefined;
@@ -2259,6 +2303,10 @@ export class AgentLoop {
         this.state.history = history;
       },
       saveHistory: (history, dropped) => {
+        this.sessionManager.getSessionStore().compaction.save(
+          this.getSessionId(),
+          this.state.history,
+        );
         if (dropped?.length)
           this.backgroundTasks.acknowledgeDelivered(
             this.state.sessionId,
@@ -2370,52 +2418,6 @@ export class AgentLoop {
         ...(minimal ? { mode: "minimal" as const } : {}),
         extra,
       });
-  }
-
-  private shouldShowDeepSeekCacheStatus(inputTokens = 0, hitRate = 1): boolean {
-    const verbose = process.env[DEEPSEEK_VERBOSE_CACHE_ENV];
-    if (verbose === "1" || verbose?.toLowerCase() === "true") {
-      return true;
-    }
-    if (verbose === "0" || verbose?.toLowerCase() === "false") {
-      return false;
-    }
-    return inputTokens >= 4096 && hitRate < 0.5;
-  }
-
-  private emitCacheTelemetry(
-    slab: PromptCacheSlab,
-    usage: TokenUsage,
-    route: PromptCacheRoute,
-  ): void {
-    const sample = recordPromptCacheUsage(slab, usage, route);
-    if (!sample) return;
-    const { inputTokens, hitTokens, missTokens, writeTokens, hitRate, degraded } = sample;
-    eventBus.emitEvent("cache_update", {
-      slabHash: slab.hash,
-      slabTokenEstimate: slab.tokenEstimate,
-      hitTokens,
-      missTokens,
-      writeTokens,
-      inputTokens,
-      hitRate,
-      degraded,
-    });
-
-    if (degraded) {
-      if (this.shouldShowDeepSeekCacheStatus(inputTokens, hitRate)) {
-        this.interaction.showText(
-          picocolors.yellow(
-            `⚠ Prompt cache hit degraded for slab ${slab.hash.slice(0, 8)}: ${
-              (hitRate * 100).toFixed(0)
-            }% hit (${hitTokens}/${inputTokens} tokens).`,
-          ),
-        );
-      }
-      // V4 persists natural request boundaries automatically. Avoid synthetic
-      // repair calls here: they consume concurrency and compete with the next
-      // visible agent turn, which is normally the best cache warmer itself.
-    }
   }
 }
 

@@ -60,6 +60,29 @@ describe("unconfirmed browser submissions", () => {
 });
 
 describe("chat and task submission receipts", () => {
+  it("shares a pending HTTP request and its stream receipt during reconnect", async () => {
+    const intent = await tab().reopen()("scope", ["one", "hello"]);
+    let calls = 0;
+    const sender = createTurnSender(() => {
+      calls++;
+      return new Promise(() => {});
+    });
+    const body = { sessionId: "one", prompt: "hello", attachmentIds: [] };
+    const first = sender.send(intent, body);
+    const next = sender.send(intent, { ...body });
+    expect(await sender.send(intent, { ...body, sessionId: "two" }).catch(() => "blocked")).toBe(
+      "blocked",
+    );
+    sender.confirmSubmissionFromEvent({
+      kind: "turn_done",
+      turnId: intent.id,
+      sessionId: "one",
+      status: "completed",
+    });
+    expect(await next).toEqual(await first);
+    expect(calls).toBe(1);
+  });
+
   it("accepts only the matching stream and stops waiting on HTTP", async () => {
     const prepare = tab().reopen();
     const intent = await prepare("scope", ["task", "plan"]);

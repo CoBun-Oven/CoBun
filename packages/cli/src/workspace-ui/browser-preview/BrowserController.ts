@@ -53,6 +53,7 @@ export function bindBrowserPreview(
     mediaType: string,
     filename: string,
   ) => Promise<void> = async () => {},
+  resolveLocalHtml: (path: string) => Promise<string | null> = async () => null,
 ): void {
   const get = (id: string) => document.getElementById(id)!;
   const input = get("browserAddress") as HTMLInputElement;
@@ -101,6 +102,9 @@ export function bindBrowserPreview(
     | HTMLButtonElement
     | null;
   const viewportBtn = document.getElementById("browserViewportBtn") as HTMLButtonElement | null;
+  const profileBtn = document.getElementById("browserProfileBtn") as HTMLButtonElement | null;
+  const profileIcon = document.getElementById("browserProfileIcon");
+  const profileLabel = document.getElementById("browserProfileLabel");
   const viewportChip = document.getElementById("browserViewportChip");
   const viewportChipLabel = document.getElementById("browserViewportChipLabel");
   const viewportResetBtn = document.getElementById("browserViewportReset") as
@@ -139,12 +143,18 @@ export function bindBrowserPreview(
     mobile:
       '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><rect x="7" y="3.75" width="10" height="16.5" rx="2.3" /><path d="M10.75 6.4h2.5" stroke-opacity="0.42" /><path d="M10.4 17.5h3.2" stroke-opacity="0.48" /></svg>',
   };
+  const PROFILE_SHIELD_ICON =
+    '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M12 3 4.5 6v5.2c0 4.6 3.4 7.6 7.5 9.8 4.1-2.2 7.5-5.2 7.5-9.8V6L12 3Z"/><path d="m9 11.7 2.1 2.1 4-4.3"/></svg>';
+  const PROFILE_PRIVATE_ICON =
+    '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M3.75 10.75h16.5M6.6 10.75 8.15 6.1a1.35 1.35 0 0 1 1.28-.92h5.14a1.35 1.35 0 0 1 1.28.92l1.55 4.65"/><circle cx="8.25" cy="15.5" r="2.6"/><circle cx="15.75" cy="15.5" r="2.6"/><path d="M10.85 15.35c.7-.45 1.6-.45 2.3 0"/></svg>';
   const entries: string[] = [];
   let index = -1;
   let activeAddress = "";
   let activeTitle = "";
   let nativeIsLoading = false;
   let isInspecting = false;
+  let isPersistentProfile = true;
+  let supportsPersistentProfile = true;
   let pendingPick: { id: string; draft: string; page: string } | undefined;
   let pageIdentity = "";
   let capturePending = false;
@@ -197,6 +207,36 @@ export function bindBrowserPreview(
     document.body.dataset.nativeEmbeddedBrowser = "true";
   }
 
+  function syncProfileControls(persistent: boolean, supported: boolean): void {
+    isPersistentProfile = persistent;
+    supportsPersistentProfile = supported;
+    if (persistentProfileToggle) {
+      persistentProfileToggle.checked = persistent;
+      persistentProfileToggle.disabled = !supported;
+    }
+    if (profileBtn) {
+      profileBtn.hidden = !nativeHost || !supported;
+      profileBtn.disabled = !supported;
+      profileBtn.dataset.persistent = persistent ? "true" : "false";
+      profileBtn.classList?.toggle?.("is-private", !persistent);
+      const fullLabel = persistent
+        ? profileBtn.dataset.labelPersistent || "Keep sign-in (click for private)"
+        : profileBtn.dataset.labelPrivate || "Private browsing (click to keep sign-in)";
+      const shortLabel = persistent
+        ? profileBtn.dataset.shortPersistent || "Saved"
+        : profileBtn.dataset.shortPrivate || "Private";
+      profileBtn.setAttribute("aria-label", fullLabel);
+      profileBtn.setAttribute("title", fullLabel);
+      if (profileLabel) profileLabel.textContent = shortLabel;
+      if (profileIcon && "innerHTML" in profileIcon) {
+        (profileIcon as unknown as { innerHTML: string }).innerHTML = persistent
+          ? PROFILE_SHIELD_ICON
+          : PROFILE_PRIVATE_ICON;
+      }
+    }
+  }
+  syncProfileControls(isPersistentProfile, Boolean(nativeHost));
+
   function clearError(): void {
     error.hidden = true;
     error.textContent = "";
@@ -211,6 +251,17 @@ export function bindBrowserPreview(
     input.setAttribute("aria-describedby", error.id);
   }
 
+  function previewFileLabel(url: URL): string {
+    if (url.hostname !== "localhost") return "";
+    const match = /^\/p\/[a-f0-9]{48}\/(.+)$/.exec(url.pathname);
+    if (!match) return "";
+    try {
+      return decodeURIComponent(match[1]!).split("/").pop() || "";
+    } catch {
+      return "";
+    }
+  }
+
   function updateFooterHost(address: string, title = ""): void {
     if (!footerHost) return;
     if (!address) {
@@ -219,7 +270,9 @@ export function bindBrowserPreview(
       return;
     }
     try {
-      const host = new URL(address).host;
+      const parsed = new URL(address);
+      const previewFile = previewFileLabel(parsed);
+      const host = previewFile || parsed.host;
       const cleanTitle = title.trim();
       const label = cleanTitle && cleanTitle !== host ? `${cleanTitle} · ${host}` : host;
       footerHost.textContent = label;
@@ -395,11 +448,17 @@ export function bindBrowserPreview(
         agentStatus.hidden = !granted || !activity;
       }
     }
-    if (persistentProfileToggle && typeof detail.persistentProfile === "boolean") {
-      persistentProfileToggle.checked = detail.persistentProfile;
-      if (typeof detail.supportsPersistentProfile === "boolean") {
-        persistentProfileToggle.disabled = !detail.supportsPersistentProfile;
-      }
+    if (
+      typeof detail.persistentProfile === "boolean"
+      || typeof detail.supportsPersistentProfile === "boolean"
+    ) {
+      const nextPersistent = typeof detail.persistentProfile === "boolean"
+        ? detail.persistentProfile
+        : isPersistentProfile;
+      const nextSupported = typeof detail.supportsPersistentProfile === "boolean"
+        ? detail.supportsPersistentProfile
+        : supportsPersistentProfile;
+      syncProfileControls(nextPersistent, nextSupported);
     }
     if (errorBadge) {
       const count = typeof detail.errorCount === "number" && detail.errorCount > 0
@@ -459,11 +518,13 @@ export function bindBrowserPreview(
             selectBtn.className = "browser-tab-select";
             selectBtn.setAttribute("role", "tab");
             selectBtn.setAttribute("aria-selected", isSelected ? "true" : "false");
+            selectBtn.tabIndex = isSelected ? 0 : -1;
             selectBtn.dataset.tabSelect = tabId;
             let hostLabel = "";
             if (tab.url) {
               try {
-                hostLabel = new URL(tab.url).host;
+                const parsed = new URL(tab.url);
+                hostLabel = previewFileLabel(parsed) || parsed.host;
               } catch {
                 hostLabel = tab.url;
               }
@@ -687,6 +748,24 @@ export function bindBrowserPreview(
         persistentProfileToggle.checked = !persistentProfileToggle.checked;
       });
     });
+    const toggleBrowserProfile = () => {
+      if (!supportsPersistentProfile || !profileBtn || profileBtn.disabled || profileBtn.hidden) {
+        return;
+      }
+      const targetPersistent = !isPersistentProfile;
+      profileBtn.disabled = true;
+      void nativeHost.postMessage({
+        action: "setProfile",
+        persistent: targetPersistent,
+      }).then(next => {
+        profileBtn.disabled = !supportsPersistentProfile;
+        if (next && typeof next === "object") applyNativeState(next);
+      }).catch(() => {
+        profileBtn.disabled = !supportsPersistentProfile;
+      });
+    };
+    profileBtn?.addEventListener("click", toggleBrowserProfile);
+    window.addEventListener("cobun:browser-toggle-profile", toggleBrowserProfile);
     clearDataBtn?.addEventListener("click", () => {
       const original = clearDataBtn.textContent || "";
       clearDataBtn.disabled = true;
@@ -731,6 +810,34 @@ export function bindBrowserPreview(
         }).catch(() => {});
       }
     });
+    tabList?.addEventListener("keydown", event => {
+      const keyEvent = event as KeyboardEvent;
+      if (
+        keyEvent.isComposing || keyEvent.keyCode === 229
+        || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(keyEvent.key)
+      ) return;
+      const tabs = Array.from(
+        tabList.querySelectorAll<HTMLButtonElement>(".browser-tab-select"),
+      );
+      if (tabs.length < 2) return;
+      const current = tabs.findIndex(
+        tab => tab === document.activeElement || tab.getAttribute("aria-selected") === "true",
+      );
+      const nextIndex = keyEvent.key === "Home"
+        ? 0
+        : keyEvent.key === "End"
+        ? tabs.length - 1
+        : (Math.max(0, current) + (keyEvent.key === "ArrowRight" ? 1 : -1) + tabs.length)
+          % tabs.length;
+      const nextTab = tabs[nextIndex];
+      const nextId = nextTab?.dataset?.tabSelect;
+      if (!nextTab || !nextId) return;
+      keyEvent.preventDefault();
+      nextTab.focus();
+      void nativeHost.postMessage({ action: "selectTab", tabId: nextId }).then(next => {
+        if (next && typeof next === "object") applyNativeState(next);
+      }).catch(() => {});
+    });
     const runFind = (backwards = false) => {
       if (!findInput) return;
       const query = findInput.value;
@@ -766,6 +873,15 @@ export function bindBrowserPreview(
       findInput.select?.();
     });
     findInput?.addEventListener("input", () => runFind(false));
+    findBar?.addEventListener("keydown", event => {
+      const keyEvent = event as KeyboardEvent;
+      if (keyEvent.isComposing || keyEvent.keyCode === 229) return;
+      if (keyEvent.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeFindBar();
+      }
+    });
     findInput?.addEventListener("keydown", event => {
       const keyEvent = event as KeyboardEvent;
       if (keyEvent.isComposing || keyEvent.keyCode === 229) return;
@@ -1038,6 +1154,35 @@ export function bindBrowserPreview(
       }
     });
     diagnosticsCloseBtn?.addEventListener("click", closeDiagnosticsDrawer);
+    document.addEventListener("keydown", event => {
+      const keyEvent = event as KeyboardEvent;
+      if (
+        keyEvent.key !== "Escape" || keyEvent.isComposing || keyEvent.keyCode === 229
+        || keyEvent.defaultPrevented || panel.hidden
+      ) return;
+      if (isInspecting) {
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
+        pendingPick = undefined;
+        void nativeHost.postMessage({ action: "stopInspect" }).then(next => {
+          if (next && typeof next === "object") applyNativeState(next);
+        }).catch(() => {});
+        inspectBtn?.focus?.({ preventScroll: true });
+        return;
+      }
+      if (findBar && !findBar.hidden) {
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
+        closeFindBar();
+        return;
+      }
+      if (diagnosticsDrawer && !diagnosticsDrawer.hidden) {
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
+        closeDiagnosticsDrawer();
+        errorBadge?.focus?.({ preventScroll: true });
+      }
+    });
     diagnosticsClearBtn?.addEventListener("click", () => {
       void nativeHost.postMessage({ action: "clearDiagnostics" }).then(result => {
         const nextState = result && typeof result === "object"
@@ -1129,15 +1274,7 @@ export function bindBrowserPreview(
     view.append(frame);
   }
 
-  get("browserAddressForm").addEventListener("submit", event => {
-    event.preventDefault();
-    const result = resolveSearchOrAddress(input.value);
-    if ("error" in result) {
-      showError(error.dataset[result.error]!);
-      input.focus();
-      return;
-    }
-    const address = result.url.href;
+  function navigateResolvedAddress(address: string): void {
     if (nativeHost) {
       clearError();
       activeAddress = address;
@@ -1175,6 +1312,88 @@ export function bindBrowserPreview(
       index = entries.length - 1;
     }
     render();
+  }
+
+  function extractLocalHtmlPath(rawInput: string): string | null {
+    const trimmed = normalizeImeAddress(rawInput);
+    if (
+      !trimmed || trimmed.length > 1024 || /[\r\n\t\\]/.test(trimmed)
+      || /^(?:[a-z][a-z\d+.-]*:|\/\/|\/)/i.test(trimmed)
+    ) return null;
+    const cleaned = trimmed.replace(/^(?:\.\/)+/, "");
+    if (!cleaned || !/\.html?$/i.test(cleaned)) return null;
+    const segments = cleaned.split("/");
+    if (segments.some(seg => !seg || seg === "." || seg === "..")) return null;
+    if (segments[0]!.includes(":")) return null;
+    if (segments.length > 1 && /\./.test(segments[0]!)) return null;
+    return cleaned;
+  }
+
+  function submitLocalHtml(
+    localPath: string,
+    originInput: HTMLInputElement,
+    clearOnSuccess?: HTMLInputElement,
+  ): void {
+    const inProject = document.body?.dataset?.mode === "task"
+      && !document.body?.classList?.contains?.("task-no-project");
+    if (!inProject) {
+      showError(error.dataset.localHtmlProject || error.dataset.invalid!);
+      originInput.focus();
+      return;
+    }
+    clearError();
+    const token = ++navToken;
+    void resolveLocalHtml(localPath).then(url => {
+      if (token !== navToken) return;
+      if (!url) {
+        showError(error.dataset.localHtmlMissing || error.dataset.invalid!);
+        originInput.focus();
+        return;
+      }
+      const resolved = resolve(url, location.origin);
+      if ("error" in resolved) {
+        showError(error.dataset[resolved.error]!);
+        originInput.focus();
+        return;
+      }
+      if (clearOnSuccess) clearOnSuccess.value = "";
+      navigateResolvedAddress(resolved.url.href);
+    }).catch(() => {
+      if (token === navToken) {
+        showError(error.dataset.localHtmlMissing || error.dataset.invalid!);
+        originInput.focus();
+      }
+    });
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("cobun:browser-open", event => {
+      const detail = (event as CustomEvent<{ url?: unknown }>).detail;
+      const targetUrl = typeof detail?.url === "string" ? detail.url : "";
+      if (!targetUrl) return;
+      const resolved = resolve(targetUrl, location.origin);
+      if ("error" in resolved) {
+        showError(error.dataset[resolved.error]!);
+        return;
+      }
+      navigateResolvedAddress(resolved.url.href);
+    });
+  }
+
+  get("browserAddressForm").addEventListener("submit", event => {
+    event.preventDefault();
+    const localHtml = extractLocalHtmlPath(input.value);
+    if (localHtml) {
+      submitLocalHtml(localHtml, input);
+      return;
+    }
+    const result = resolveSearchOrAddress(input.value);
+    if ("error" in result) {
+      showError(error.dataset[result.error]!);
+      input.focus();
+      return;
+    }
+    navigateResolvedAddress(result.url.href);
   });
   input.addEventListener("input", clearError);
   input.addEventListener("focus", () => {
@@ -1384,6 +1603,11 @@ export function bindBrowserPreview(
   heroForm?.addEventListener("submit", event => {
     event.preventDefault();
     if (!heroInput) return;
+    const localHtml = extractLocalHtmlPath(heroInput.value);
+    if (localHtml) {
+      submitLocalHtml(localHtml, heroInput, heroInput);
+      return;
+    }
     const result = resolveSearchOrAddress(heroInput.value);
     if ("error" in result) {
       showError(error.dataset[result.error]!);
@@ -1719,4 +1943,4 @@ export function bindBrowserPreview(
 }
 
 export const WEB_UI_CLIENT_BROWSER_SCRIPT =
-  `(${bindBrowserPreview.toString()})(${resolveBrowserAddress.toString()}, () => state.ready && !state.sessionChanging && !state.projectLaunchPending && !!drafts.active && !elements.prompt.disabled, () => setWorkbench(null, false), address => api("openBrowser", { json: { address } }), () => api("browserPorts"), payload => api("browserBridgeReply", { json: payload }), async (base64, mediaType, filename) => { if (!state.status?.provider?.vision) return; const raw = atob(base64); const bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i); await addAttachmentFiles([new File([bytes], filename, { type: mediaType })]); });\n`;
+  `(${bindBrowserPreview.toString()})(${resolveBrowserAddress.toString()}, () => state.ready && !state.sessionChanging && !state.projectLaunchPending && !!drafts.active && !elements.prompt.disabled, () => setWorkbench(null, false), address => api("openBrowser", { json: { address } }), () => api("browserPorts"), payload => api("browserBridgeReply", { json: payload }), async (base64, mediaType, filename) => { if (!state.status?.provider?.vision) return; const raw = atob(base64); const bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i); await addAttachmentFiles([new File([bytes], filename, { type: mediaType })]); }, async path => { try { const res = await api("workbench", { json: { action: "livePreview", path } }); return res && typeof res.url === "string" ? res.url : null; } catch { return null; } });\n`;

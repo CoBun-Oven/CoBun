@@ -9,6 +9,7 @@ import type { SessionStore } from "@cobun-oven/session";
 import {
   configuredMediaTools,
   mediaIntent,
+  progressPath,
   mediaRequest,
   mediaPath,
   pendingMediaReceipt as pending,
@@ -56,6 +57,10 @@ function pendingJobs(store: SessionStore, sessionId: string) {
     const parsed = receipt.safeParse(event.payload);
     if (!parsed.success) continue;
     const { path, job } = parsed.data;
+    if (job) jobs.set(path, job);
+    else jobs.delete(path);
+  }
+  for (const { path, job } of store.media.list(sessionId)) {
     if (job) jobs.set(path, job);
     else jobs.delete(path);
   }
@@ -124,7 +129,12 @@ export function chatMediaTools(
         ) throw Error("Media generation declined. Do not retry.");
         signal.throwIfAborted();
         const cwd = await chatMediaRoot(context.cwd, context.sessionId, true);
-        const execution = { ...context, cwd, abortSignal: signal };
+        const execution = {
+          ...context,
+          cwd,
+          abortSignal: signal,
+          mediaJobs: store.media.bind(context.sessionId),
+        };
         let result = await runtime.run(tool, input, execution);
         // One bounded poll for async providers. A follow-up accepts no prompt or paid options.
         const first = pending.safeParse(result.data);
@@ -132,7 +142,11 @@ export function chatMediaTools(
           if (first.data.path !== path) throw Error("Unexpected media destination.");
           const job = first.data.job;
           const followUp = tool.inputSchema.parse({ path, job });
-          store.appendEvent(context.sessionId, "chat_media_job", { path, job });
+          // Built-in generators commit before returning. Retain legacy adapters as a fallback.
+          if (
+            !store.media.list(context.sessionId).some(row => row.path === path && row.job === job)
+          )
+            store.appendEvent(context.sessionId, "chat_media_job", { path, job });
           jobs.set(path, job);
           signal.throwIfAborted();
           result = await runtime.run(tool, followUp, execution);
@@ -177,13 +191,18 @@ export function directChatMedia(
   config: CoBunConfig,
   store: SessionStore,
   sessionId: string,
+  turnId?: string,
 ): ChatTurn["directTool"] {
   const { language } = config;
-  let proposal: { name: string; input: { path: string } } | undefined = mediaRequest(text, config);
+  let proposal: { name: string; input: { path: string } } | undefined = mediaRequest(
+    text,
+    config,
+    turnId,
+  );
   if (!proposal && mediaIntent(text)?.kind === "progress") {
     const jobs = pendingJobs(store, sessionId);
-    if (jobs.size !== 1) return;
-    const [path] = jobs.keys();
+    const path = progressPath(text, [...jobs.keys()]);
+    if (!path) return;
     proposal = {
       name: path.endsWith(".mp4") ? "generate_video" : "generate_image",
       input: { path },

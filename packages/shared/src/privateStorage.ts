@@ -24,6 +24,19 @@ export const PRIVATE_DIRECTORY_MODE = 0o700;
 export const PRIVATE_FILE_MODE = 0o600;
 export const DEFAULT_PRIVATE_FILE_MAX_BYTES = 4 * 1024 * 1024;
 
+/** Check a database and its optional SQLite sidecars in a verified private directory. */
+export function assertPrivateSqliteFiles(file: string, errorMessage: string): void {
+  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
+    const path = file + suffix;
+    let stat = lstatSync(path, { throwIfNoEntry: false });
+    // macOS can observe a sidecar during unlink at commit. Inspect its current
+    // name once more. Never excuse a linked replacement or a detached database.
+    if (suffix && stat?.isFile() && stat.nlink === 0)
+      stat = lstatSync(path, { throwIfNoEntry: false });
+    if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error(errorMessage);
+  }
+}
+
 /** Directories already restricted this process; icacls is not cheap. */
 const restrictedDirectories = new Set<string>();
 

@@ -1140,7 +1140,7 @@ test("keeps floating selects inside modal boundaries and preserves the next keyb
   await page.keyboard.press("Control+,");
   await expect(page.locator("#modelPicker")).toBeHidden();
   await expect(page.locator("#inspectorClose")).toBeFocused();
-  await page.locator("#settingsModelsTab").click();
+  await page.locator("#settingsSearchTab").click();
   await page.locator("#searchProviderTrigger").focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.locator("#searchProviderMenu")).toBeVisible();
@@ -3042,7 +3042,7 @@ test.describe("desktop window", () => {
     const action = page.locator("#desktopUpdateAction");
     await expect(toggle).toBeVisible();
     const descriptions = page.locator("#settingsGeneral .settings-row-desc");
-    await expect(descriptions).toHaveCount(5);
+    await expect(descriptions).toHaveCount(6);
     for (const text of await descriptions.allInnerTexts()) {
       expect(text.trim()).not.toMatch(/[。.]$/);
     }

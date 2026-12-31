@@ -1,3 +1,4 @@
+import { invoiceId, invoiceFiles } from "./project-invoice.mjs";
 import { routeId, routeFiles, routeReads } from "./project-routes.mjs";
 import { catalogId, catalogReads } from "./project-catalog.mjs";
 import { inventoryId, inventoryFiles, inventoryReads } from "./project-inventory.mjs";
@@ -21,6 +22,7 @@ const holdoutId = "reconcile-orders-holdout";
 const orderPolicy = { outputs: [output], reads: [], limit: maxRequests, tokens: 192 };
 
 const policies = new Map([
+  [invoiceId, { outputs: invoiceFiles, reads: [], limit: 8, tokens: 320 }],
   [routeId, { outputs: routeFiles, reads: routeReads, limit: 9, tokens: 512 }],
   [catalogId, { outputs: ["catalog.json"], reads: catalogReads, limit: 6, tokens: 256 }],
   [ledgerId, { outputs: ledgerFiles, reads: [], limit: 6, tokens: 320 }],
@@ -31,14 +33,24 @@ const policies = new Map([
 ]);
 
 /** Publish and enforce the same fixture-specific paths, even for cached tool definitions. */
-export function fixtureSchemas(taskId) {
-  const { outputs, reads } = policies.get(taskId);
+export function fixtureSchemas(taskId, written, stageOutput) {
+  const { outputs: allowed, reads } = policies.get(taskId);
+  if (stageOutput !== undefined && !allowed.includes(stageOutput))
+    throw Error("Invalid live stage output.");
+  const outputs = stageOutput === undefined ? allowed : [stageOutput];
   if (taskId === catalogId)
     return new Map([
       [
         "read_file",
-        ReadFileInputSchema.pick({ path: true, query: true }).extend({ path: z.enum(reads) })
-          .strict(),
+        ReadFileInputSchema.pick({ path: true, query: true }).extend({
+          path: z.enum(reads),
+          query: ReadFileInputSchema.shape.query.describe(
+            "Required for catalog.json. Use the SKU from change.json as the literal search term.",
+          ),
+        }).strict().refine(({ path, query }) => path !== "catalog.json" || Boolean(query), {
+          message: "The catalog trial requires a focused read.",
+          path: ["query"],
+        }),
       ],
       [
         "edit_file",
@@ -49,19 +61,41 @@ export function fixtureSchemas(taskId) {
         }).strict(),
       ],
     ]);
+  // Describe only fixture state. Never infer a new file from a failed or pending write.
+  const newFiles = outputs.filter(path => !reads.includes(path) && !written?.has(path));
+  const writePath = newFiles.length
+    ? "Create directly when requested in this stage, without reading first: " + newFiles.join(", ")
+    : "Use the current contents for overwrites. Do not repeat successful writes.";
   const schemas = new Map([[
     "write_file",
     WriteFileInputSchema.extend({
-      path: z.enum(outputs),
-      content: z.string().max(1024),
-    }).strict(),
+      path: z.enum(outputs).describe(writePath),
+      content: z.string().max(1024).describe(
+        "Complete file contents. Use valid JSON for .json files. Do not write placeholders.",
+      ),
+    }).strict().superRefine(({ path, content }, ctx) => {
+      if (!path.endsWith(".json") || content.length > 1024) return;
+      try {
+        JSON.parse(content);
+      } catch {
+        ctx.addIssue({
+          code: "custom",
+          path: ["content"],
+          message: path + " requires valid JSON. The write was rejected.",
+        });
+      }
+    }),
   ]]);
-  if (reads.length)
+  // Static callers need the full permitted set. A live turn can only reread
+  // new outputs after the transcript confirms their creation.
+  const rereadable = taskId === invoiceId ? [invoiceFiles[0]] : reads.length ? outputs : [];
+  const paths = [
+    ...new Set([...reads, ...rereadable.filter(path => !written || written.has(path))]),
+  ];
+  if (paths.length)
     schemas.set(
       "read_file",
-      ReadFileInputSchema.pick({ path: true }).extend({
-        path: z.enum([...new Set([...reads, ...outputs])]),
-      }).strict(),
+      ReadFileInputSchema.pick({ path: true }).extend({ path: z.enum(paths) }).strict(),
     );
   if (taskId === ledgerId) schemas.set("update_plan", UpdatePlanInputSchema);
   return schemas;
@@ -69,6 +103,11 @@ export function fixtureSchemas(taskId) {
 
 /** Require actual successful tool results in the model transcript before enabling writes. */
 export function completedFixtureReads(messages) {
+  return completedPaths(messages, "read_file");
+}
+
+const recordedPath = z.object({ path: z.string().min(1).max(4096) });
+function completedPaths(messages, toolName) {
   const calls = new Map();
   const completed = new Set();
   for (const message of messages) {
@@ -76,12 +115,18 @@ export function completedFixtureReads(messages) {
       if (block.type === "tool_call") {
         const { id, name, arguments: args } = block.toolCall;
         calls.delete(id);
-        if (name === "read_file") calls.set(id, JSON.parse(args).path);
+        if (name !== toolName) continue;
+        try {
+          const input = recordedPath.safeParse(JSON.parse(args));
+          if (input.success) calls.set(id, input.data.path);
+        } catch {
+          // Incomplete history is never evidence for expanding permissions.
+        }
       } else if (block.type === "tool_result") {
         const { toolCallId, name, isError, recovery } = block.toolResult;
         const path = calls.get(toolCallId);
         calls.delete(toolCallId);
-        if (path && name === "read_file" && !isError && !recovery) completed.add(path);
+        if (path && name === toolName && !isError && !recovery) completed.add(path);
       }
     }
   }
@@ -136,9 +181,8 @@ export async function museProvider() {
 }
 
 /** Limit live trials to fixture reads, plan updates and bounded report and JSON writes. */
-export async function fixtureProvider(taskId, model) {
+export async function fixtureProvider(taskId, model, currentOutput = () => undefined) {
   const { limit, tokens, reads: inputs } = policies.get(taskId);
-  const schemas = fixtureSchemas(taskId);
   if (model !== museModel && model !== "deepseek-flash")
     throw Error("Unsupported live evaluation model.");
   const provider = model === museModel ? await museProvider() : flashProvider();
@@ -150,6 +194,11 @@ export async function fixtureProvider(taskId, model) {
     async *chat(input) {
       if (input.model !== model || ++requests > limit)
         throw Error("Live evaluation request limit.");
+      const schemas = fixtureSchemas(
+        taskId,
+        completedPaths(input.messages, "write_file"),
+        currentOutput(),
+      );
       const completed = completedFixtureReads(input.messages);
       const canWrite = inputs.every(path => completed.has(path));
       const tools = input.tools?.filter(({ name }) =>
@@ -170,13 +219,7 @@ export async function fixtureProvider(taskId, model) {
           const { name, arguments: args } = event.toolCall;
           if (!tools?.some(tool => tool.name === name))
             throw Error("Unexpected live evaluation tool.");
-          const data = schemas.get(name).parse(JSON.parse(args));
-          if (
-            taskId === catalogId && name === "read_file" && data.path === "catalog.json"
-            && !data.query
-          )
-            throw Error("The catalog trial requires a focused read.");
-          if (name === "write_file" && data.path.endsWith(".json")) JSON.parse(data.content);
+          schemas.get(name).parse(JSON.parse(args));
         }
         yield event;
       }

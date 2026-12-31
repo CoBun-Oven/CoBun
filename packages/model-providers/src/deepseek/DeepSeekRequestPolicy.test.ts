@@ -118,6 +118,21 @@ describe("DeepSeek native request policy", () => {
     [message("user", result("first").content)],
     [message("tool", [{ type: "text", text: "not a reply" }])],
     [call("")],
+    [call("   "), result("   ")],
+    [
+      message("assistant", [{
+        type: "tool_call",
+        toolCall: { id: "first", name: " ", arguments: "{}" },
+      }]),
+      result("first"),
+    ],
+    [
+      call("first"),
+      message("tool", [...result("first").content, {
+        type: "text",
+        text: "would be silently dropped",
+      }]),
+    ],
   ])("rejects orphan, duplicate and unresolved tool history", (...messages) => {
     expect(() => validateDeepSeekToolHistory(messages)).toThrow(
       "Invalid DeepSeek tool history",

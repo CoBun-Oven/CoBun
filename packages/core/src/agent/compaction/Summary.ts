@@ -1,3 +1,4 @@
+import { taskAnchors, stripTaskAnchors } from "./TaskAnchors.js";
 import type { CoBunMessage } from "@cobun-oven/model-providers";
 import {
   toolOutcome,
@@ -72,8 +73,9 @@ export function buildCompactionSummary(
   ];
   const { previousSummary: extractedPrior, newlyDropped } = extractPreviousSummary(messages);
   const prior = previousSummary?.trim() || extractedPrior;
+  lines.splice(1, 0, ...taskAnchors(newlyDropped, prior));
   if (prior) {
-    const cleanPrior = stripArtifactSection(prior)
+    const cleanPrior = stripArtifactSection(stripTaskAnchors(prior))
       .replace(/^\[Conversation Summary\]\s*/i, "")
       .replace(/Rely on recent turns for exact current instructions\.?\s*$/i, "")
       .trim();
@@ -82,8 +84,28 @@ export function buildCompactionSummary(
     }
   }
 
-  const snippets: string[] = [];
-  for (const message of newlyDropped.slice(-24)) {
+  // Reserve a few slots before the recent tail for the original request and
+  // user corrections. Never promote synthetic tool feedback to a user request.
+  const requests = newlyDropped.filter(message =>
+    message.role === "user"
+    && (!message.metadata?.kind || message.metadata.kind === "mid_turn_interjection")
+    && message.content.some(block => block.type === "text" && block.text.trim())
+  );
+  const decisions = newlyDropped.filter(message =>
+    message.role === "assistant"
+    && message.content.some(block =>
+      block.type === "text"
+      && /决定|方案|已修改|验证|決定|驗證|\b(?:decided|chosen|implemented|verified|tests? passed)\b/i
+        .test(block.text)
+    )
+  );
+  const evidence = new Set([
+    ...requests.slice(0, 1),
+    ...requests.slice(-2),
+    ...decisions.slice(-1),
+  ]);
+  const pinned: string[] = [], snippets: string[] = [];
+  for (const message of new Set([...evidence, ...newlyDropped.slice(-24)])) {
     const text = compactionSummaryContent(message)
       .map((block) => {
         if (block.type === "text") return block.text;
@@ -98,12 +120,14 @@ export function buildCompactionSummary(
       .join(" ")
       .replace(/\s+/g, " ")
       .trim();
-    if (text) snippets.push(`- ${message.role}: ${text.slice(0, 240)}`);
+    if (text)
+      (evidence.has(message) ? pinned : snippets).push(`- ${message.role}: ${text.slice(0, 240)}`);
   }
 
   lines.push(
-    ...(snippets.length > 0
-      ? snippets.slice(-12)
+    ...pinned,
+    ...(snippets.length > 0 || pinned.length > 0
+      ? snippets.slice(pinned.length - 12)
       : prior
       ? []
       : ["- No compactable text content was found."]),

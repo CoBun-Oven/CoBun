@@ -232,7 +232,7 @@ export const WEB_UI_SHELL_STYLES = String.raw`
   position: relative;
   font-weight: 620;
   border: 1px solid var(--sidebar-border);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 
 .nav-button.is-active::after {
@@ -707,7 +707,7 @@ body:not(.task-no-project) .project-section:has(.project-toggle[aria-expanded="f
   background: var(--canvas);
   border: 1px solid color-mix(in srgb, white 8%, var(--border-strong));
   border-radius: 18px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 
 .topbar {

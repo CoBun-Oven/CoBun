@@ -318,7 +318,27 @@ final class DeskRail: NSObject {
 
     private final class ModuleButton: NSButton {
         // Only the glyph moves. Keep the badge, hit target and detached disc fixed.
+        private final class BadgeView: NSView {
+            override var isFlipped: Bool { true }
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+            var marker: String? {
+                didSet {
+                    isHidden = marker != "•"
+                    needsDisplay = true
+                }
+            }
+
+            override func draw(_ dirtyRect: NSRect) {
+                guard marker == "•" else { return }
+                let icon = NSRect(x: bounds.midX - 18, y: bounds.midY - 18, width: 36, height: 36)
+                let rect = NSRect(x: icon.maxX - 11, y: icon.minY + 6, width: 5, height: 5)
+                NSColor.systemOrange.setFill()
+                NSBezierPath(ovalIn: rect).fill()
+            }
+        }
+
         private let glyph = Glyph(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
+        private let badge = BadgeView(frame: .zero)
 
         func installGlyph() {
             glyph.wantsLayer = true
@@ -326,11 +346,17 @@ final class DeskRail: NSObject {
             glyph.setAccessibilityElement(false)
             glyph.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
             addSubview(glyph)
+            badge.wantsLayer = true
+            badge.isHidden = true
+            badge.setAccessibilityElement(false)
+            badge.autoresizingMask = [.width, .height]
+            addSubview(badge)
         }
 
         override func layout() {
             super.layout()
             glyph.setFrameOrigin(NSPoint(x: bounds.midX - 12, y: bounds.midY - 12))
+            badge.frame = bounds
         }
 
         func feedback(press: Bool) {
@@ -419,7 +445,7 @@ final class DeskRail: NSObject {
         var backingOpacity: CGFloat = 1 { didSet { if separate { needsDisplay = true } } }
         var separate = false { didSet { if oldValue != separate { needsDisplay = true } } }
 
-        var marker: String? { didSet { needsDisplay = true } }
+        var marker: String? { didSet { badge.marker = marker; needsDisplay = true } }
 
         private var hovering = false {
             didSet { if hovering != oldValue { updateSymbol(animated: true) } }
@@ -481,23 +507,7 @@ final class DeskRail: NSObject {
         override func draw(_ dirtyRect: NSRect) {
             // A detached module paints its own disc, so the two can never reorder independently.
             if separate { DeskRail.drawCapsule(in: self, opacity: backingOpacity) }
-            // The image view draws the symbol independently of the button cell.
-            guard let marker else { return }
-            let icon = NSRect(x: bounds.midX - 18, y: bounds.midY - 18, width: 36, height: 36)
-            let dot = marker == "•"
-            let width = dot ? 5 : CGFloat(marker.count * 6 + 5)
-            let height: CGFloat = dot ? 5 : 10
-            let inset: CGFloat = dot ? 5 : -1
-            let rect = NSRect(x: icon.maxX - width - inset, y: isFlipped ? icon.minY + inset : icon.maxY - height - inset,
-                              width: width, height: height)
-            (dot ? NSColor.systemOrange : NSColor(srgbRed: 0.04, green: 0.48, blue: 1.0, alpha: 1)).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
-            guard !dot else { return }
-            let text = NSAttributedString(string: marker, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .semibold),
-                .foregroundColor: NSColor.white
-            ])
-            text.draw(at: NSPoint(x: rect.midX - text.size().width / 2, y: rect.midY - text.size().height / 2))
+            // The image view and badge view draw independently above the button cell.
         }
     }
 

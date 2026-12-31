@@ -37,7 +37,7 @@ describe("WriteFileTool", () => {
         { path: "nested/file.txt", content: "created", intent: "create" },
         context,
       ),
-    ).toMatchObject({ ok: true });
+    ).toMatchObject({ ok: true, display: "Created nested/file.txt" });
     expect(
       await tool.execute(
         { path: "nested/file.txt", content: "duplicate", intent: "create" },
@@ -89,7 +89,7 @@ describe("WriteFileTool", () => {
       { cwd, sessionId: "test" },
     );
 
-    expect(result).toMatchObject({ ok: true });
+    expect(result).toMatchObject({ ok: true, display: "Updated guarded.txt" });
     expect(readFileSync(target, "utf8")).toBe("replacement");
     expect(statSync(target).mode & 0o777).toBe(mode);
   });

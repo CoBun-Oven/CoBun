@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import { registerComparison } from "./commands/compare.js";
+import { CandidateRef } from "./runtime/comparison/ModelComparison.js";
+import { registerSchedules } from "./commands/schedule.js";
+import { z } from "zod";
 import { checkHost } from "./runtime/SupportedPlatform.js";
 import { fileURLToPath } from "node:url";
 import { initializeHttpTransport } from "@cobun-oven/core";
@@ -1269,6 +1273,8 @@ program
     applyOutcomeExitCode(outcome);
   });
 
+registerComparison(program);
+registerSchedules(program);
 const daemonCommand = program
   .command("daemon")
   .description("start and control the authenticated durable task daemon");
@@ -1470,9 +1476,19 @@ for (const action of ["cancel", "resume", "remove"] as const) {
 
 program
   .command("exec")
+  .addOption(
+    new Option("--comparison-checkout <ref>").hideHelp().argParser(raw =>
+      CandidateRef.parse(JSON.parse(raw))
+    ),
+  )
   .description("run a task in non-interactive mode and stream events or JSON")
   .option("--yes", "enable unrestricted Full Access")
   .argument("[prompt]", "task to execute (omit or use - to read a UTF-8 pipe)")
+  .option(
+    "--max-budget-usd <usd>",
+    "require a priced model and cap this task",
+    value => z.coerce.number().positive().max(1000).parse(value),
+  )
   .option("--max-turns <count>", "cap loop iterations for this invocation", parseExecMaxTurns)
   .option("--provider <provider>", "specify model provider")
   .option("--model <model>", "specify model name")
@@ -1533,6 +1549,9 @@ program
       {
         nonInteractive: true,
         maxTurns: options.maxTurns,
+        maxBudgetUsd: options.maxBudgetUsd,
+        comparisonCheckout: localOptions.comparisonCheckout,
+        requirePricedModel: options.maxBudgetUsd !== undefined,
         jsonl: outputFormat === "jsonl",
         outputFormat,
         outputLastMessagePath: localOptions.outputLastMessage ?? options.outputLastMessage,

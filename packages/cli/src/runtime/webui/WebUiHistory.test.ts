@@ -1,6 +1,6 @@
 import { expect, it } from "../../../../../scripts/testing/support.mjs";
 import { registerSecretForRedaction, unregisterSecretForRedaction } from "@cobun-oven/shared";
-import { collectWebUiMessagePage, countWebUiMessages } from "./WebUiHistory.js";
+import { locateOutputReply, collectWebUiMessagePage, countWebUiMessages } from "./WebUiHistory.js";
 
 it("indexes 10,000 messages once, reads only a requested page, and does no history reads on a warm count", () => {
   const history = Array.from({ length: 10_000 }, (_, index) => ({
@@ -173,4 +173,42 @@ it("keeps verification instructions internal without hiding user text or changin
     [control, 0],
     ["Created\n\nChecked", 3],
   ]);
+});
+
+it("keeps interrupted tool dispositions attached to their own call", () => {
+  const results = ["not_started", "execution_unknown", "returned_success", "returned_error"];
+  const history = [
+    {
+      role: "assistant",
+      content: results.map(id => ({ type: "tool_call", toolCall: { id, name: "write_file" } })),
+    },
+    {
+      role: "tool",
+      content: results.map(id => ({
+        type: "tool_result",
+        toolResult: { toolCallId: id, name: "write_file", recovery: id },
+      })),
+    },
+  ];
+  const { messages } = collectWebUiMessagePage({ getHistory: () => history }, { limit: 20 });
+  expect(messages[0].blocks.map(b => b.type === "tool" && b.recovery)).toEqual(results);
+});
+
+it("finds receipt owners across merged rows and rejects ambiguous or hidden origins", () => {
+  const call = {
+    type: "tool_call",
+    toolCall: { id: "job", name: "generate_image", arguments: "{}" },
+  };
+  const history = [
+    { id: "hidden", role: "system", content: "internal" },
+    { id: "q", role: "user", content: "question" },
+    { id: "a", role: "assistant", content: "answer" },
+    { id: "b", role: "assistant", content: [call] },
+  ];
+  const loop = { getHistory: () => history, getSessionId: () => "task" };
+  expect(locateOutputReply(loop, "tool", "job")).toMatchObject({ position: 1, messageId: "a" });
+  expect(locateOutputReply(loop, "message", "a")?.position).toBe(1);
+  expect(locateOutputReply(loop, "message", "hidden")).toBe(null);
+  history.push(history[1], history[3]);
+  expect(locateOutputReply(loop, "tool", "job")).toBe(null);
 });

@@ -77,7 +77,7 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       void addAttachmentFiles(files);
       return;
     }
-    foldPastedText(event);
+    if (!event.defaultPrevented) foldPastedText(event);
   });
   elements.composer.addEventListener('dragover', (event) => {
     if (!Array.from(event.dataTransfer && event.dataTransfer.items || []).some((item) => item.kind === 'file' && (!item.type || item.type.startsWith('image/')))) return;
@@ -153,7 +153,14 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
 
   elements.jumpBottom.addEventListener('click', () => {
     state.stickToBottom = true;
-    scrollToBottom(true);
+    const distance = elements.messageScroll.scrollHeight - elements.messageScroll.scrollTop - elements.messageScroll.clientHeight;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && distance > 0 && distance < 2400 && typeof elements.messageScroll.scrollTo === 'function') {
+      elements.messageScroll.scrollTo({ top: elements.messageScroll.scrollHeight, behavior: 'smooth' });
+      updateMessageNavigation();
+    } else {
+      scrollToBottom(true);
+    }
   });
 
   elements.menuButton.addEventListener('click', () => {
@@ -200,7 +207,14 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     if (!state.ready) void initialize();
   });
   byId('retryConnection').addEventListener('click', () => void initialize());
-  elements.tasksTab.addEventListener('click', () => selectInspectorTab('tasks'));
+  elements.tasksTab.addEventListener('click', () => {
+    const wasTasks = elements.tasksTab.classList.contains('is-active');
+    selectInspectorTab('tasks');
+    if (wasTasks) {
+      const openSubview = elements.tasksPanel.querySelector('details.task-bento-module[open]');
+      if (openSubview) openSubview.open = false;
+    }
+  });
   (${bindActivityLayout.toString()})(elements.runContent, elements.activityPanel, ${activityScrollDelta.toString()});
   elements.activityTab.addEventListener('click', () => selectInspectorTab('activity'));
   elements.tasksTab.addEventListener('keydown', handleInspectorTabKeydown);
@@ -402,12 +416,31 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
     }
   }
   elements.newTaskButton.addEventListener('click', requestNewTask);
+  let inspectingMove = false;
   async function launchProject(path, trigger, create = false, silent = false, intent = {}) {
-    if (!canNavigateWorkspace()) return;
+    if (inspectingMove || !canNavigateWorkspace()) return;
     if (trigger?.dataset?.newChat) intent = {newSession:true};
     const transferText = intent.moveDraft ? readComposer().value : '';
     if (intent.moveDraft) intent = { newSession: true };
     if (!path) return;
+    if (intent.move && intent.move.copyArtifacts === undefined) {
+      const workspace = state.status?.workspaceScope;
+      const active = state.status?.session?.activeId;
+      inspectingMove = true;
+      try {
+        const decision = await confirmMoveChatArtifacts(intent.move.sessionId, path, trigger);
+        if (!decision.proceed || state.busy || !canNavigateWorkspace() ||
+          workspace !== state.status?.workspaceScope || active !== state.status?.session?.activeId) return;
+        const draft = active === intent.move.sessionId ? readComposer().value : intent.move.draft;
+        intent = { ...intent, move: { ...intent.move, draft,
+          copyArtifacts: decision.copyArtifacts, artifactRevision: decision.artifactRevision } };
+      } catch {
+        showToast(stageCopy('Could not check files. Chat was not moved.', '无法检查产物，对话未移动。请重试。', '無法檢查產物，對話未移動。請重試。'), 'error');
+        return;
+      } finally {
+        inspectingMove = false;
+      }
+    }
     const keepImages = !!state.status?.composerDraft;
     if (!keepImages && hasAttachmentDrafts() && !window.confirm(copy.leaveProjectImages)) return;
     drafts.save(elements.prompt.value);
@@ -433,10 +466,16 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       });
       if (result.inPlace) {
         if (transferText) state.pendingTaskDraft = { path, text: transferText };
+        const moveNote = intent.move
+          ? formatMoveResultToast(result.copiedArtifacts, intent.move.copyArtifacts)
+          : '';
         resetLaunch();
         if (!keepImages && hasAttachmentDrafts() && drafts.active) discardAttachmentDraft(drafts.active);
         connectEvents(true);
         void loadSlashCommands();
+        if (intent.move && result.sourceArchiveFailed) {
+          showToast(stageCopy('Chat opened at the destination. The original could not be archived.', '对话已在目标位置打开，原对话未能归档。', '對話已在目標位置開啟，原對話未能封存。'), 'warning');
+        } else if (moveNote) showToast(moveNote, 'success');
         return;
       }
       const url = (${sanitizeLocalWebUiUrl.toString()})(result.url);
@@ -1196,6 +1235,26 @@ export const WEB_UI_CLIENT_BINDINGS_SCRIPT = String
       if (elements.inspector.classList.contains('is-open')) setInspector(false);
       else if (elements.appShell.classList.contains('sidebar-open')) closeSidebar();
       else if (!byId('workbench').hidden) {
+        const openSubview = !elements.tasksPanel.hidden
+          ? elements.tasksPanel.querySelector('details.task-bento-module[open]')
+          : null;
+        if (openSubview) {
+          event.preventDefault();
+          const cancelConfirm = openSubview.querySelector('[data-cancel-confirm]');
+          if (cancelConfirm) {
+            cancelConfirm.click();
+            return;
+          }
+          const nested = openSubview.querySelector('details[open]');
+          if (nested) {
+            nested.open = false;
+            nested.querySelector(':scope > summary')?.focus({ preventScroll: true });
+            return;
+          }
+          openSubview.open = false;
+          openSubview.querySelector(':scope > summary')?.focus({ preventScroll: true });
+          return;
+        }
         event.preventDefault();
         if (event.repeat) return;
         if (byId('conversation').inert && !byId('browserPreviewFocus').disabled) showConversation();

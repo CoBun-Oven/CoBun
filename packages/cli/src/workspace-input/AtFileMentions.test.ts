@@ -1,5 +1,6 @@
 import { describe, expect, it } from "../../../../scripts/testing/support.mjs";
 import {
+  formatFileMention,
   extractReferencedWorkspaceFiles,
   extractTrailingAtMention,
   rankAtFileCandidates,
@@ -38,4 +39,27 @@ describe("AtFileMentions", () => {
       ),
     ).toEqual(["src/main.ts", "packages/cli/src/index.ts"]);
   });
+});
+
+it("round-trips full filenames, never attaching prefixes or nested mentions", () => {
+  const paths = ["docs/方案 A @notes.md", 'note"one".md', "hello@2x.png", "src/app.ts"];
+  expect(formatFileMention(paths[3])).toBe("@src/app.ts");
+  expect(formatFileMention(paths[0])).toBe('@"docs/方案 A @notes.md"');
+  const files = [...paths, "docs/方案", "notes.md"];
+  expect(extractReferencedWorkspaceFiles(paths.map(formatFileMention).join(", "), files)).toEqual(
+    paths,
+  );
+  for (const prompt of [
+    '@"docs/方案 A @notes.md"bad',
+    '@"docs/方案 A @notes.md',
+    '@"../private"',
+    '@"bogus @notes.md"',
+  ]) {
+    expect(extractReferencedWorkspaceFiles(prompt, files)).toEqual([]);
+  }
+  expect(extractTrailingAtMention('查看 @"docs/方案 A')).toEqual({
+    start: 3,
+    query: "docs/方案 A",
+  });
+  expect(extractTrailingAtMention('查看 @"docs/方案 A"')).toBeNull();
 });

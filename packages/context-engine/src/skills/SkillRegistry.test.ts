@@ -437,7 +437,15 @@ describe("SkillRegistry", () => {
     const catalog = await discoverSkills(cwd, bundledConfig);
 
     expect(catalog.diagnostics).toEqual([]);
-    expect(catalog.skills.map((skill) => skill.name)).toContain("cumcm-draft");
+    expect(catalog.skills.map((skill) => skill.name)).toEqual(
+      expect.arrayContaining([
+        "cumcm-draft",
+        "ui-craft-polish",
+        "deep-web-research",
+        "security-architecture-review",
+        "release-ship-audit",
+      ]),
+    );
     expect(catalog.skills[0]?.path.replace(/\\/g, "/")).toContain(
       "/packages/cli/skills/",
     );

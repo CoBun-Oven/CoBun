@@ -374,6 +374,7 @@ export function projectInterruptedReplies(messages: CoBunMessage[]): CoBunMessag
     || message.metadata?.repairFailure !== undefined
     || message.metadata?.repairWorkspace !== undefined
     || message.metadata?.planReviewRequested !== undefined
+    || message.metadata?.planReviewProgress !== undefined
     || message.metadata?.planReviewMissing !== undefined;
   if (messages.some(hasPrivateEvidence)) {
     messages = messages.map(message => {
@@ -382,6 +383,7 @@ export function projectInterruptedReplies(messages: CoBunMessage[]): CoBunMessag
       delete metadata.toolRecovery;
       delete metadata.compactedRepairAttempts;
       delete metadata.planReviewRequested;
+      delete metadata.planReviewProgress;
       delete metadata.planReviewMissing;
       delete metadata.repairTrail;
       delete metadata.repairFailure;
@@ -412,6 +414,23 @@ export function projectInterruptedReplies(messages: CoBunMessage[]): CoBunMessag
 }
 
 export class MessageBuilder {
+  // Attach provenance only to the exact block included in the prepared request.
+  // Never serialize it into history or reconstruct file names by parsing prompt text.
+  private static readonly sources = new WeakMap<
+    object,
+    Array<{
+      path: string;
+      readOnly: boolean;
+      excerpt: boolean;
+      mentioned: boolean;
+    }>
+  >();
+  static requestSources(messages: readonly CoBunMessage[], instructionId: string) {
+    const index = findTaskContextIndex(messages, instructionId);
+    const block = messages[index]?.content[0];
+    return block && this.sources.get(block);
+  }
+
   /** Preserve only received text and reasoning when a provider turn stops. */
   public static interruptedReply(
     model: string,
@@ -520,6 +539,16 @@ export class MessageBuilder {
       type: "text",
       text: this.buildVolatileContext(contextPack, { ...options, task: state.task }),
     };
+    if (!keptDetails)
+      this.sources.set(
+        details,
+        contextPack.relevantFiles.map(file => ({
+          path: file.path,
+          readOnly: Boolean(file.readOnly),
+          excerpt: Boolean(file.excerpt),
+          mentioned: file.reason === "Mentioned with @file",
+        })),
+      );
     // An empty snapshot also supersedes state from an earlier instruction or summary.
     const includeTaskState = taskState.configured || hasSentContext
       || messages.some(message =>

@@ -534,7 +534,7 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
     event.preventDefault();
     resizeTo(
       event.key === "Home"
-        ? 54
+        ? layout.min
         : event.key === "End"
         ? layout.max
         : layout.percent + (event.key === "ArrowLeft" ? 2 : -2),
@@ -721,4 +721,4 @@ export function createWorkbenchController(runtime: WorkbenchRuntime) {
 export const WEB_UI_CLIENT_WORKBENCH_SCRIPT =
   `const bindWorkspaceDivider = (${bindWorkspaceDivider.toString()});
 let previewWidthPersistTimer;
-const { setWorkbench, toggleTaskDetails, showConversation, restoreDesk } = (${createWorkbenchController.toString()})({ bindWorkspaceDivider, geometry: (${createPreviewGeometry.toString()})(), readWidth: () => { const saved = Number(document.body?.dataset?.savedPreviewWidth); return Number.isFinite(saved) ? saved : Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')); }, saveWidth: (width) => { writeLocalStorage('cobun.webui.previewWidth', String(width)); const rounded = Number(width.toFixed(1)); if (Number.isFinite(rounded) && rounded >= 20 && rounded <= 80 && state.ready) { clearTimeout(previewWidthPersistTimer); previewWidthPersistTimer = setTimeout(() => { void api('changeProject', { json: { action: 'layout', previewWidth: rounded } }).catch(() => {}); }, 150); } }, syncSidebarInteractivity, closeSidebar });\n`;
+const { setWorkbench, toggleTaskDetails, showConversation, restoreDesk } = (${createWorkbenchController.toString()})({ bindWorkspaceDivider, geometry: (${createPreviewGeometry.toString()})(), readWidth: () => { const saved = Number(document.body?.dataset?.savedPreviewWidth); return Number.isFinite(saved) ? saved : Number(readLocalStorage('cobun.webui.previewWidth', 'NaN')); }, saveWidth: (width) => { writeLocalStorage('cobun.webui.previewWidth', String(width)); const rounded = Number(width.toFixed(1)); if (Number.isFinite(rounded) && rounded >= 10 && rounded <= 90 && state.ready) { clearTimeout(previewWidthPersistTimer); previewWidthPersistTimer = setTimeout(() => { void api('changeProject', { json: { action: 'layout', previewWidth: rounded } }).catch(() => {}); }, 150); } }, syncSidebarInteractivity, closeSidebar });\n`;

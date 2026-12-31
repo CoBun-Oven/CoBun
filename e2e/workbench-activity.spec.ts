@@ -26,6 +26,14 @@ test(
           getSessionId: () => "tool-history",
           isSessionCostKnown: () => false,
           getTotalInputTokens: () => 1234,
+          getTotalCacheReadTokens: () => 617,
+          getLastRequestContext: () => ({
+            compacted: true,
+            files: [
+              { path: "src/inside.ts", mentioned: true, readOnly: true, excerpt: true },
+              { path: "../private.txt", mentioned: false, readOnly: false, excerpt: false },
+            ],
+          }),
           getHistory: () => [],
           getSessions: () => [],
           getSessionReview: () => ({
@@ -60,7 +68,7 @@ test(
       await activityTab.click();
       await page.mouse.move(0, 0);
       await expect(activityTab).toHaveAttribute("aria-selected", "true");
-      await expect(activityTab).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
       const rows = page.locator("#toolHistory [role=listitem]");
       await expect(rows).toHaveCount(4);
       const days = page.locator("#toolHistory [role=list]");
@@ -78,6 +86,17 @@ test(
       for (const mode of ["split", "expanded"]) {
         if (mode === "expanded") await page.locator("#browserPreviewFocus").click();
         await expect(rows.first()).toBeVisible();
+        // The moving selection is painted by the tab group, not the transparent button.
+        await expect.poll(() => activityTab.evaluate(tab => {
+          const marker = getComputedStyle(tab.parentElement!, "::before");
+          const position = new DOMMatrixReadOnly(marker.transform);
+          const button = tab as HTMLElement;
+          return marker.content !== "none" && marker.backgroundColor !== "rgba(0, 0, 0, 0)"
+            && Math.abs(position.m41 - button.offsetLeft) < 1
+            && Math.abs(position.m42 - button.offsetTop) < 1
+            && Math.abs(parseFloat(marker.width) - button.offsetWidth) < 1
+            && Math.abs(parseFloat(marker.height) - button.offsetHeight) < 1;
+        })).toBe(true);
         const rect = await rows.first().boundingBox();
         if (mode === "split") expect(rect!.width).toBeLessThan(500);
         else expect(rect!.width).toBeGreaterThan(500);
@@ -131,7 +150,20 @@ test(
       await expect(summary).toBeFocused();
       await page.locator(".desk-advanced > summary").click();
       await expect(page.locator("#runtimeUsage")).toContainText("1,234");
-      await expect(page.locator("#runtimeUsage")).not.toContainText("费用");
+      await expect(page.locator("#runtimeUsage")).toContainText("统计不完整");
+      await expect(page.locator("#runtimeUsage")).toContainText("50%");
+      await page.locator("#requestDetails summary").focus();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#requestFiles")).toContainText("src/inside.ts");
+      await expect(page.locator("#requestFiles")).not.toContainText("private.txt");
+      await expect(page.locator("#requestFiles")).toContainText("已压缩");
+      await page.locator("#requestDetails").screenshot({ path: info.outputPath("context.png") });
+      await page.locator("#browserPreviewFocus").click();
+      const details = page.locator("#requestDetails");
+      await expect.poll(() => details.evaluate(el => el.clientWidth)).toBeLessThan(500);
+      await expect(page.locator("#requestFiles")).toBeVisible();
+      expect(await details.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await details.screenshot({ path: info.outputPath("context-split.png") });
       await expect(page.locator("#runtimeProgress")).toBeHidden();
       await expect(page.locator("#memorySection")).toBeHidden();
       expect(errors).toEqual([]);

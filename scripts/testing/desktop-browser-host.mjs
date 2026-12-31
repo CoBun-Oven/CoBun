@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,15 +13,30 @@ const server = createServer((_request, response) => {
   );
 });
 try {
-  const binary = join(scratch, "BrowserHostTests");
+  // A bundle ID is required for an actual persistent WebKit store. Never use the app's ID.
+  const contents = join(scratch, "BrowserHostTests.app", "Contents");
+  const binary = join(contents, "MacOS", "BrowserHostTests");
+  mkdirSync(join(contents, "MacOS"), { recursive: true });
+  mkdirSync(join(contents, "Resources"));
+  writeFileSync(
+    join(contents, "Info.plist"),
+    `<plist version="1.0"><dict>
+    <key>CFBundleIdentifier</key><string>com.cobun.tests.browserhost</string>
+    <key>CFBundleExecutable</key><string>BrowserHostTests</string>
+    <key>LSBackgroundOnly</key><true/>
+  </dict></plist>`,
+  );
   for (const name of ["Targets.js", "Diagnostics.js"]) {
-    copyFileSync(join("native/cobun-browser", name), join(scratch, name));
+    copyFileSync(join("native/cobun-browser", name), join(contents, "Resources", name));
   }
   execFileSync("xcrun", [
     "swiftc",
     "native/browser-common/BrowserNavigationTracker.swift",
     "native/browser-common/BrowserPageMetadata.swift",
     "native/browser-common/BrowserSnapshot.swift",
+    "native/cobun-browser/CoBunBrowser.swift",
+    "native/cobun-browser/BrowserChrome.swift",
+    "native/cobun-browser/BrowserCommands.swift",
     "native/cobun-desktop/DesktopBrowserHost.swift",
     "native/cobun-desktop/tests/BrowserHost.swift",
     "-o",
@@ -33,7 +48,7 @@ try {
   });
   const { stdout } = await promisify(execFile)(binary, [
     `http://127.0.0.1:${server.address().port}/`,
-  ], { timeout: 60_000 });
+  ], { timeout: 60_000, env: { ...process.env, CFFIXED_USER_HOME: scratch } });
   process.stdout.write(stdout);
 } finally {
   server.close();

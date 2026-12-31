@@ -6,18 +6,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
 import { dataPath } from "./dataPaths.js";
 import { resolveSafePath } from "./paths.js";
-import { ensurePrivateDirectory } from "./privateStorage.js";
+import { assertPrivateSqliteFiles, ensurePrivateDirectory } from "./privateStorage.js";
 import { tryAcquireLocalWriterLock } from "./localWriterLock.js";
 
 const commandName = /^cmd_[a-f0-9]{32}\.sqlite$/;
 const stopping = "A command from a previous CoBun process is still stopping in this workspace.";
 
 function validateDatabase(file: string) {
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
-    if (stat && (!stat.isFile() || stat.nlink !== 1))
-      throw Error("Invalid workspace command guard.");
-  }
+  assertPrivateSqliteFiles(file, "Invalid workspace command guard.");
 }
 
 // Only used if both the command owner and its independent guardian disappeared.

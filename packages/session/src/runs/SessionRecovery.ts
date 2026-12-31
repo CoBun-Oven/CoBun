@@ -1,7 +1,7 @@
 import { recoverToolHistory } from "../history/ToolHistoryRecovery.js";
 import type { SessionHistory } from "../history/SessionHistory.js";
 import type { SessionRunState } from "./SessionRunState.js";
-import type { SessionInputQueue } from "./SessionInputQueue.js";
+import { queueTextRevision, type SessionInputQueue } from "./SessionInputQueue.js";
 import {
   SessionRecoveryReportSchema,
   type SessionRecoveryReport,
@@ -13,7 +13,7 @@ import {
 type RecoveryStore =
   & Pick<SessionHistory, "recoverStreamingReply" | "getHistory" | "saveHistory">
   & Pick<SessionRunState, "getRunJournal" | "saveRunJournal" | "getTaskPlan" | "saveTaskPlan">;
-type RecoveryQueue = Pick<SessionInputQueue, "headers" | "remove">;
+type RecoveryQueue = Pick<SessionInputQueue, "headers" | "reconcileCommitted">;
 
 /** Repair one already-owned session. The caller publishes the active session only after success. */
 export function recoverSession(store: RecoveryStore, id: string, queue: RecoveryQueue) {
@@ -70,19 +70,20 @@ function reconcileAcceptedInputs(
   history: StoredHistoryMessage[],
   items: Pick<QueuedAgentInput, "id">[],
 ): void {
-  const acceptedIds = new Set(
-    history.flatMap((message) => {
-      const kind = message.metadata?.kind;
-      const id = message.metadata?.queueId;
-      return message.role === "user"
-          && (kind === "mid_turn_interjection" || kind === "queued_follow_up")
-          && typeof id === "string"
-        ? [id]
-        : [];
-    }),
-  );
-  const ids = items.filter(input => acceptedIds.has(input.id)).map(input => input.id);
-  if (ids.length) queue.remove(ids);
+  const pending = new Set(items.map(item => item.id));
+  const accepted = new Map<string, string>();
+  for (const message of history) {
+    const { kind, queueId, queueRevision } = message.metadata ?? {};
+    if (
+      message.role !== "user" || (kind !== "mid_turn_interjection" && kind !== "queued_follow_up")
+      || typeof queueId !== "string" || !pending.has(queueId)
+    ) continue;
+    // Older sessions only persisted the original text block and queue ID.
+    const text = message.content.find(block => block.type === "text");
+    if (typeof queueRevision === "string") accepted.set(queueId, queueRevision);
+    else if (text?.type === "text") accepted.set(queueId, queueTextRevision(text.text));
+  }
+  queue.reconcileCommitted(accepted);
 }
 
 function resetInterruptedPlanItems(

@@ -1,18 +1,18 @@
+import { pageMount } from "../ConversationOutputTransfer.js";
 import { generatedMedia, chatMediaRoot } from "../GeneratedMedia.js";
 import type { WorkbenchStreams } from "./WorkbenchStreams.js";
+import type { WorkbenchPreviewServer } from "./WorkbenchPreviewServer.js";
 import { officePreview } from "./WorkbenchOffice.js";
 import { workbenchMediaType } from "./WorkbenchMedia.js";
 import { VerificationWorkspace } from "@cobun-oven/core";
 import { AgentRunStore, agentRunRevision } from "@cobun-oven/session";
 import { WorktreeManager } from "@cobun-oven/sandbox";
-import { constants } from "node:fs";
-import { lstat, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { promisify } from "node:util";
-import ignoreModule from "ignore";
 import { z } from "zod";
 import {
   compileProtectedPaths,
@@ -22,10 +22,14 @@ import {
   retryLocalStateWrite,
   withLocalStateWrite,
 } from "@cobun-oven/shared";
-import { workbenchPathSchema as pathSchema } from "./WebUiRequestSchemas.js";
+import {
+  workbenchPathSchema as pathSchema,
+  allowedFiles,
+  readLocal,
+  openLocal,
+} from "../WorkspaceFileAccess.js";
 import type { WebUiOptions } from "./WebUiContracts.js";
 
-const ignore = ignoreModule.default;
 const run = promisify(execFile);
 const layout = z.object({
   tab: z.enum(["run", "files", "context", "changes", "terminal", "artifacts", "browser"]),
@@ -42,7 +46,10 @@ export const WorkbenchRequest = z.discriminatedUnion("action", [
     revision: z.string().regex(/^[a-f0-9]{64}$/),
   }),
   z.object({ action: z.literal("list"), refresh: z.boolean().optional() }).strict(),
-  z.object({ action: z.enum(["preview", "reveal", "export"]), path: pathSchema }).strict(),
+  z.object({
+    action: z.enum(["preview", "reveal", "export", "livePreview"]),
+    path: pathSchema,
+  }).strict(),
 ]);
 const prefs = z.array(z.tuple([z.string().regex(/^[a-f0-9]{64}$/), layout])).max(256);
 const prefPath = (home: string) => join(home, ".cobun", "workbench.json");
@@ -77,73 +84,8 @@ async function storeLayout(options: WebUiOptions, value: z.infer<typeof layout>,
   }));
 }
 
-/** Validate the opened descriptor against the canonical location, including all parents. */
 const textLimit = 512 * 1024;
 
-async function openLocal(root: string, path: string, limit = Number.MAX_SAFE_INTEGER) {
-  const full = join(root, path);
-  if (await realpath(full) !== full) throw Error("Unsafe path");
-  const before = await lstat(full);
-  if (!before.isFile() || before.size > limit || before.nlink !== 1) throw Error("Invalid file");
-  const file = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = await file.stat();
-    if (
-      !stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev || stat.nlink !== 1
-      || stat.size > limit || await realpath(full) !== full
-    ) throw Error("Changed path");
-    return { file, stat };
-  } catch (error) {
-    await file.close();
-    throw error;
-  }
-}
-async function readLocal(root: string, path: string, limit: number) {
-  const { file, stat } = await openLocal(root, path, limit);
-  try {
-    const data = Buffer.alloc(stat.size);
-    let offset = 0;
-    while (offset < data.length) {
-      const { bytesRead } = await file.read(data, offset, data.length - offset, offset);
-      if (!bytesRead) throw Error("Short read");
-      offset += bytesRead;
-    }
-    return data;
-  } finally {
-    await file.close();
-  }
-}
-async function allowedFiles(root: string, paths: string[]) {
-  const rules = new Map<string, ReturnType<typeof ignore>>();
-  const result: string[] = [];
-  for (const path of paths) {
-    if (!pathSchema.safeParse(path).success) continue;
-    let base = "";
-    let blocked = false;
-    const parts = path.split("/");
-    for (const part of parts) {
-      let matcher = rules.get(base);
-      if (!matcher) {
-        matcher = ignore();
-        try {
-          const rule = base + ".gitignore";
-          await lstat(join(root, rule));
-          matcher.add((await readLocal(root, rule, 128 * 1024)).toString());
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") matcher.add("*");
-        }
-        rules.set(base, matcher);
-      }
-      if (matcher.ignores(path.slice(base.length))) {
-        blocked = true;
-        break;
-      }
-      base += part + "/";
-    }
-    if (!blocked) result.push(path);
-  }
-  return result;
-}
 async function rasterPreview(data: Buffer, extension: string) {
   const dir = await mkdtemp(join(tmpdir(), "cobun-preview-"));
   try {
@@ -198,6 +140,7 @@ export async function workbenchRequest(
   current: () => boolean,
   home = homedir(),
   streams?: WorkbenchStreams,
+  previewServer?: WorkbenchPreviewServer,
 ) {
   const input = WorkbenchRequest.parse(request);
   if (!current()) throw Error("Workspace changed");
@@ -240,6 +183,23 @@ export async function workbenchRequest(
     const local = changed ? await localChanges(root, changes) : undefined;
     if (!current() || options.loop?.getSessionId?.() !== owner) throw Error("Workspace changed");
     return { changes, checkedFiles: run.checkedFiles, local };
+  }
+  if (input.action === "livePreview") {
+    if (chat || !previewServer || !/\.html?$/i.test(input.path)) throw Error("Unavailable");
+    const blocked = compileProtectedPaths(options.config.permissions.protectedPaths);
+    if (blocked(input.path) || !(await allowedFiles(root, [input.path])).length)
+      throw Error("Unavailable");
+    await (await openLocal(root, input.path)).file.close();
+    if (!current()) throw Error("Workspace changed");
+    const mount = pageMount(options.loop?.getSessionReview?.().importedOutputs ?? [], input.path);
+    const url = await previewServer.grantHtml({
+      mount,
+      root,
+      path: input.path,
+      protectedPaths: options.config.permissions.protectedPaths,
+      current: active,
+    });
+    return { url };
   }
   const files = chat
     ? options.loop?.getSessionReview?.().toolCalls?.flatMap(tool => {

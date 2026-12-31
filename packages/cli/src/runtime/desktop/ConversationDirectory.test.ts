@@ -346,3 +346,38 @@ it("never retries an old activation over a newer selection or publishes a failed
   cursor.record({ lastSessionId: "next" });
   assert.equal(cursor.current(second), false);
 });
+
+it("propagates background approval state to the foreground workspace view", async () => {
+  const { directory, opened, go } = harness();
+  await directory.start("zh");
+  await go(task, "bg-sess");
+  opened[1].channel.report({ sessionId: "bg-sess", running: true });
+  await go(home);
+  const foreground = opened[2];
+  assert.deepEqual(foreground.channel.entries, [{ path: task, sessionId: "bg-sess" }]);
+
+  opened[1].channel.report({ sessionId: "bg-sess", running: true, approval: true });
+  assert.deepEqual(foreground.channel.entries, [
+    { path: task, sessionId: "bg-sess", approval: true },
+  ]);
+
+  opened[1].channel.report({ sessionId: "bg-sess", running: true, approval: false });
+  assert.deepEqual(foreground.channel.entries, [{ path: task, sessionId: "bg-sess" }]);
+  await directory.close();
+});
+
+it("only publishes a settled outcome for the observed background turn", async () => {
+  for (const outcome of ["completed", "failed", "aborted", "interrupted", undefined] as const) {
+    const { directory, opened, go } = harness();
+    await directory.start("en");
+    const origin = opened[0].channel;
+    const turn = { sessionId: "a", turnId: "request-a" };
+    origin.report({ ...turn, running: true });
+    await go(task);
+    const foreground = opened[1].channel;
+    assert.equal(foreground.entries[0].turnId, turn.turnId);
+    origin.report({ ...turn, running: false, outcome });
+    assert.deepEqual(foreground.finished, outcome ? [{ ...turn, path: home, outcome }] : []);
+    assert.deepEqual(HostMessage.parse({ type: "view", view: opened[1].view }).type, "view");
+  }
+});

@@ -52,3 +52,5 @@ export {
 export * from "./backgroundTaskRecord.js";
 export * from "./workspaceCommandFence.js";
 export * from "./protectedPaths.js";
+
+export * from "./MediaIdentity.js";

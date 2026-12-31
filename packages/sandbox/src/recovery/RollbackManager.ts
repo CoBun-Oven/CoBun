@@ -3,6 +3,7 @@ import {
   fchmodSync,
   linkSync,
   fsyncSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -27,6 +28,13 @@ export interface RollbackResult {
 interface CurrentFileState {
   content: Buffer | null;
   mode?: number;
+}
+
+function sameState(a: CurrentFileState, b: CurrentFileState): boolean {
+  return a.mode === b.mode
+    && (a.content === null
+      ? b.content === null
+      : b.content !== null && a.content.equals(b.content));
 }
 
 export class RollbackManager {
@@ -83,12 +91,18 @@ export class RollbackManager {
       };
     }
 
-    const applied = new Map<string, FileBackup>();
+    expectedStates.clear();
+    // Legacy receipts may omit mode or hash. Bind each write to what we saw
+    // during preflight, or to our own last write for repeated targets.
+    const applied = new Map<string, { path: string; state: CurrentFileState }>();
     try {
       for (const checkpoint of checkpoints) {
         for (const backup of checkpoint.backups) {
           const safePath = resolveSafePath(this.cwd, backup.path);
           const current = this.readState(backup.path);
+          const expected = applied.get(safePath)?.state ?? currentStates.get(safePath);
+          if (!expected || !sameState(current, expected))
+            throw new Error(`File changed during rewind: ${backup.path}`);
           if (skipped.has(backup)) {
             if (!matchesOriginal(backup, current))
               throw new Error(`File changed during rewind: ${backup.path}`);
@@ -96,8 +110,13 @@ export class RollbackManager {
           }
           if (!matchesReceipt(backup, current))
             throw new Error(`File changed during rewind: ${backup.path}`);
-          this.restoreContent(backup.path, backup.originalContent, backup.originalMode, current);
-          applied.set(safePath, backup);
+          const state = this.restoreContent(
+            backup.path,
+            backup.originalContent,
+            backup.originalMode,
+            current,
+          );
+          applied.set(safePath, { path: backup.path, state });
           restored.push(backup.path);
         }
       }
@@ -108,9 +127,10 @@ export class RollbackManager {
         if (!original) continue;
         try {
           const current = this.readState(backup.path);
-          if (!matchesOriginal(backup, current))
+          if (!sameState(backup.state, current))
             throw new Error("File changed after rewind wrote it.");
           this.restoreContent(backup.path, original.content, original.mode, current);
+          applied.delete(safePath);
         } catch (compensationError: unknown) {
           compensationErrors.push(
             `${backup.path}: ${toErrorMessage(compensationError)}`,
@@ -123,7 +143,7 @@ export class RollbackManager {
       return {
         success: false,
         error: `Could not complete rewind: ${toErrorMessage(error)}.${compensationDetail}`,
-        restored,
+        restored: [...applied.values()].map(item => item.path),
       };
     }
 
@@ -145,31 +165,32 @@ export class RollbackManager {
     content: string | Buffer | null,
     mode: number | undefined,
     expected: CurrentFileState,
-  ): void {
+  ): CurrentFileState {
     const safePath = resolveSafePath(this.cwd, path);
     const checkCurrent = () => {
-      const current = this.readState(path);
-      if (
-        current.mode !== expected.mode || !(current.content === null
-          ? expected.content === null
-          : expected.content !== null && current.content.equals(expected.content))
-      ) {
+      if (!sameState(this.readState(path), expected)) {
         throw new Error(`File changed during rewind: ${path}`);
       }
     };
     if (content === null) {
       checkCurrent();
-      if (expected.content !== null) unlinkSync(safePath);
-      return;
+      if (expected.content !== null) {
+        unlinkSync(safePath);
+        this.fsyncParentDirectory(dirname(safePath));
+      }
+      return { content: null };
     }
 
     mkdirSync(dirname(safePath), { recursive: true });
     const temporaryPath = safePath + ".cobun-rollback-" + randomUUID() + ".tmp";
     let descriptor: number | undefined;
     try {
-      descriptor = openSync(temporaryPath, "wx", mode ?? expected.mode ?? 0o666);
-      writeFileSync(descriptor, content);
-      if (mode !== undefined) fchmodSync(descriptor, mode);
+      const restoreMode = mode ?? expected.mode;
+      descriptor = openSync(temporaryPath, "wx", restoreMode ?? 0o666);
+      const bytes = typeof content === "string" ? Buffer.from(content) : content;
+      writeFileSync(descriptor, bytes);
+      if (restoreMode !== undefined) fchmodSync(descriptor, restoreMode);
+      const written = { content: bytes, mode: fstatSync(descriptor).mode & 0o777 };
       fsyncSync(descriptor);
       closeSync(descriptor);
       descriptor = undefined;
@@ -177,6 +198,7 @@ export class RollbackManager {
       if (expected.content === null) linkSync(temporaryPath, safePath);
       else renameSync(temporaryPath, safePath);
       this.fsyncParentDirectory(dirname(safePath));
+      return written;
     } finally {
       if (descriptor !== undefined) closeSync(descriptor);
       rmSync(temporaryPath, { force: true });

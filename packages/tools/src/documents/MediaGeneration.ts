@@ -262,6 +262,23 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
       ok: false,
       error: "Use a safe prompt or an existing job and a new unprotected media path.",
     };
+  let intent: string | undefined;
+  let submitting = false;
+  const settle = (next?: string) => {
+    const expected = intent ?? job;
+    if (expected) ctx.mediaJobs?.settle(path, expected, next);
+    intent = undefined;
+  };
+  // Bookkeeping cannot reverse publication or a definitive rejection. Keep
+  // failed cleanup visible without leaking database errors or prompting a retry.
+  const clearReservation = () => {
+    try {
+      settle();
+      return {};
+    } catch {
+      return { reservationCleanupFailed: true };
+    }
+  };
   const timeout = AbortSignal.timeout(115000);
   const signal = ctx.abortSignal ? AbortSignal.any([timeout, ctx.abortSignal]) : timeout;
   try {
@@ -291,11 +308,15 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
         );
     };
     const save = (res: Response) => publish(root, call, res, signal);
-    const saved = (bytes: number) => ({
-      ok: true,
-      data: { status: "saved", path, bytes },
-      display: "Saved " + path,
-    });
+    const saved = (bytes: number) => {
+      const metadata = clearReservation();
+      return ({
+        ok: true,
+        ...(metadata.reservationCleanupFailed ? { metadata } : {}),
+        data: { status: "saved", path, bytes },
+        display: "Saved " + path,
+      });
+    };
     const download = async (url: string) => {
       signal.throwIfAborted();
       return saved(await send(httpsUrl.parse(url), { signal }, save));
@@ -323,13 +344,26 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
       const form = call.body instanceof FormData ? call.body : undefined;
       if (!form) postHeaders["Content-Type"] = "application/json";
       if (provider === "wan" && kind === "video") postHeaders["X-DashScope-Async"] = "enable";
+      if (ctx.mediaJobs) {
+        try {
+          intent = ctx.mediaJobs.reserve(path);
+        } catch {
+          return {
+            ok: false,
+            error:
+              "Could not reserve this destination. Check prior requests before retrying. No new request sent.",
+          };
+        }
+      }
+      submitting = true;
       const json = await send(
         base + call.endpoint,
         { method: "POST", headers: postHeaders, body: form ?? JSON.stringify(call.body), signal },
         call.output ? readMedia : read,
       );
-      signal.throwIfAborted();
+      submitting = false;
       if (call.output) {
+        signal.throwIfAborted();
         const output = call.output(json);
         if ("url" in output) return await download(output.url);
         return await saveInline(output.data);
@@ -337,8 +371,12 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
       const created = provider === "vertex"
         ? vertexTask(json, operationPrefix)
         : task(provider, json);
-      if (created.state === "failed")
+      if (created.state === "failed") {
+        settle();
         return { ok: false, error: "Provider declined generation. Do not resubmit." };
+      }
+      settle(receipt(created.id));
+      signal.throwIfAborted();
       return {
         ok: true,
         data: { job: receipt(created.id), path, status: "pending" },
@@ -371,24 +409,28 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
         if (result.name !== operationName) throw Error("Unexpected job");
         if (!result.done && !result.error) continue;
         const video = result.response?.videos?.[0];
-        if (result.error || !video)
+        if (result.error || !video) {
+          settle();
           return {
             ok: false,
             metadata: { terminal: true },
             error: "No video returned. Do not resubmit.",
           };
+        }
         return await saveInline(video.bytesBase64Encoded);
       }
       const result = task(provider, await send(url, { headers, signal }, read), id);
       signal.throwIfAborted();
       if (result.id !== id) throw Error("Unexpected job");
       if (result.state === "pending") continue;
-      if (result.state === "failed")
+      if (result.state === "failed") {
+        settle();
         return {
           ok: false,
           metadata: { terminal: true },
           error: "Media task ended (" + result.reason + "). Do not resubmit.",
         };
+      }
       if (provider === "openai-compatible" || provider === "openrouter") {
         // Construct the authenticated URL locally, ignoring links in the poll response.
         const content = provider === "openrouter" ? "/content?index=0" : "/content";
@@ -403,11 +445,15 @@ export async function generateMedia(call: Generation, ctx: ToolContext): Promise
       display: "Still generating. Continue polling the same job.",
     };
   } catch (error) {
-    if (error instanceof MediaHttpError && error.status === 402)
+    // A 402 from polling or the CDN cannot prove that the paid submission failed.
+    if (submitting && error instanceof MediaHttpError && error.status === 402) {
+      const metadata = clearReservation();
       return {
         ok: false,
+        ...(metadata.reservationCleanupFailed ? { metadata } : {}),
         error: "HTTP 402. Insufficient media credits. Do not resubmit automatically.",
       };
+    }
     const http = error instanceof MediaHttpError ? "HTTP " + error.status + ". " : "";
     return {
       ok: false,

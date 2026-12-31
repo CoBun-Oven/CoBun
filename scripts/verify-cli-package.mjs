@@ -197,6 +197,10 @@ for (const requiredPath of [
   "THIRD_PARTY_NOTICES.md",
   "commands/math-draft.md",
   "commands/cumcm-draft.md",
+  "commands/ui-polish.md",
+  "commands/deep-research.md",
+  "commands/security-audit.md",
+  "commands/release-audit.md",
   "dist/index.js",
   "dist/desktop.js",
   "dist/task-worker.js",
@@ -238,6 +242,14 @@ for (const requiredPath of [
   "skills/cumcm-draft/SKILL.md",
   "skills/cumcm-draft/scripts/finalize_project.py",
   "skills/mcm-draft/SKILL.md",
+  "skills/ui-craft-polish/SKILL.md",
+  "skills/ui-craft-polish/references/visual-red-lines.md",
+  "skills/deep-web-research/SKILL.md",
+  "skills/deep-web-research/references/evidence-rubric.md",
+  "skills/security-architecture-review/SKILL.md",
+  "skills/security-architecture-review/references/audit-matrix.md",
+  "skills/release-ship-audit/SKILL.md",
+  "skills/release-ship-audit/references/release-gates.md",
 ]) {
   if (!paths.has(requiredPath)) fail(`missing ${requiredPath}`);
 }

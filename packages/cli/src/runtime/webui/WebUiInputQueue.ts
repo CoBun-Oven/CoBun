@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { queueTextRevision, QueueEditConflict, type QueueRequest } from "@cobun-oven/session";
-import type { WebUiImageAttachment, WebUiOptions } from "./WebUiContracts.js";
+import {
+  QueueSnapshotConflict,
+  queueTextRevision,
+  QueueEditConflict,
+  type QueueRequest,
+} from "@cobun-oven/session";
+import type { ActiveWebTurn, WebUiImageAttachment, WebUiOptions } from "./WebUiContracts.js";
 import { readJsonBody, sendJson } from "./WebUiHttp.js";
 import { InputQueueActionSchema, WEB_PROMPT_BODY_LIMIT_BYTES } from "./WebUiRequestSchemas.js";
 import {
@@ -17,6 +22,7 @@ export async function handleWebUiInputQueue(
   res: ServerResponse,
   options: WebUiOptions,
   uploads: Map<string, WebUiImageAttachment>,
+  activeTurn: () => ActiveWebTurn | undefined,
 ): Promise<void> {
   const conflict = (message: string) => sendJson(res, 409, { ok: false, message });
   if (!options.updateInputQueue) return conflict("The shared input queue is not available.");
@@ -28,6 +34,15 @@ export async function handleWebUiInputQueue(
     if (sessionId !== undefined && sessionId !== loop?.getSessionId?.()) {
       return conflict("The active chat changed. Its queue was not modified.");
     }
+    // Read the live turn after the request body, never the turn present at connection time.
+    const staleTurn = () => {
+      if (!("expectedTurnId" in request) || !request.expectedTurnId) return false;
+      const turn = activeTurn();
+      return !turn || turn.id !== request.expectedTurnId
+        || (sessionId !== undefined && turn.sessionId !== sessionId);
+    };
+    const turnConflict = () =>
+      conflict("The active turn changed. Your instruction was not inserted.");
     const getText = (id: string) =>
       loop?.getQueuedInputText
         ? loop.getQueuedInputText(id)
@@ -53,6 +68,7 @@ export async function handleWebUiInputQueue(
         throw new QueueEditConflict();
     }
     if (request.action !== "enqueue" && request.action !== "settle") {
+      if (staleTurn()) return turnConflict();
       const result = sanitizeActionResult(await options.updateInputQueue(request));
       return sendJson(res, result.ok ? 200 : 409, result);
     }
@@ -78,6 +94,8 @@ export async function handleWebUiInputQueue(
       if (request.action === "settle")
         return reply(loop.settleQueuedInputRequest(admission).inputId, true);
     }
+    // A committed receipt is authoritative even when a retry arrives after completion.
+    if (staleTurn()) return turnConflict();
     const attachments: WebUiImageAttachment[] = [];
     for (const id of attachmentIds) {
       const image = uploads.get(id);
@@ -108,7 +126,8 @@ export async function handleWebUiInputQueue(
     if (committed) return reply(committed.inputId, false);
     sendJson(res, 200, result);
   } catch (error: unknown) {
-    if (error instanceof QueueEditConflict) return conflict(error.message);
+    if (error instanceof QueueEditConflict || error instanceof QueueSnapshotConflict)
+      return conflict(error.message);
     sendJson(res, webRequestErrorStatus(error), { ok: false, message: safeWebErrorMessage(error) });
   }
 }

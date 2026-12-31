@@ -331,5 +331,5 @@ function bindDesktopUpdate(
 export const WEB_UI_CLIENT_DESKTOP_UPDATE_SCRIPT =
   `(${bindDesktopUpdate.toString()})(stageCopy, () => {
     setInspector(true, "settings");
-    navigateSettingsSection("settingsGeneral");
+    navigateSettingsSection("settingsAbout");
   }, api, ${sanitizeLocalWebUiUrl.toString()});\n`;

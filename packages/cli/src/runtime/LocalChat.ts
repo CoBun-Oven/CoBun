@@ -2,7 +2,7 @@ import { chatMediaTools, directChatMedia } from "./GeneratedMedia.js";
 import { WebUiApprovalBroker } from "./webui/WebUiApprovalBroker.js";
 import { ConversationSelection } from "./desktop/ConversationSelection.js";
 import { availableConversationModel, newConversationModel } from "./ConversationModels.js";
-import { applyModelEffort, taskEfforts } from "./CatalogEfforts.js";
+import { applyModelEffort, chatThinkingPolicy, taskEfforts } from "./CatalogEfforts.js";
 import { refreshCatalog } from "./RefreshCatalog.js";
 import { hostShutdown, withRuntimeScope } from "./RuntimeScope.js";
 import { getExplicitModelOverride, restoreModelSelection } from "./RuntimeSelection.js";
@@ -13,7 +13,6 @@ import { type CoBunConfig, ConfigLoader, validateManagedRuntimeChange } from "@c
 import { eventBus, isVolatileContextMessage, resolveContextWindowStatus } from "@cobun-oven/core";
 import {
   type ReasoningEffort,
-  resolveModelThinkingPolicy,
   type CoBunContentBlock,
   type CoBunMessage,
   ProviderError,
@@ -231,6 +230,8 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
       ...(moving
         ? {
           cwd,
+          workspaceMode: "chat" as const,
+          protectedPaths: config.permissions.protectedPaths,
           loop: chatBridge,
           defaultProvider: config.provider.default,
           defaultModel: config.models.default,
@@ -283,6 +284,7 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
         tokenCache = { key, tokens: status.estimatedHistoryTokens };
         return status;
       },
+      readSessionTranscript: id => store.peekTranscript(id),
       readTranscript: indices => draft ? [] : store.getTranscript(session.id, indices),
       getSessionModels: sessionModels,
       getTaskEffort: () => effort,
@@ -413,21 +415,14 @@ export function createLocalChatOptions(options: LocalChatWebUiOptionsInput): Web
             context.config,
             store,
             sessionId,
+            turnId,
           );
           if (supportsTools || directTool) tools.push(...media);
           const limits = resolveContextWindowStatus({ model, config, provider, history: [] });
           await eventBus.runWithRunContext({ sessionId, runId: turnId }, () => runChatTurn({
             model,
             provider: requests.provider,
-            ...(effort && taskEfforts(provider, model).includes(effort)
-              ? {
-                thinking: resolveModelThinkingPolicy(model, {
-                  isComplexTask: false,
-                  isRepairTurn: false,
-                  requestedEffort: effort,
-                }),
-              }
-              : {}),
+            thinking: chatThinkingPolicy(model, text, taskEfforts(provider, model), effort),
             onOutputStart() {
               eventBus.emitEvent("model_output_started", {});
             },

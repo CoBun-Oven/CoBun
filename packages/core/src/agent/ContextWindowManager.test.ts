@@ -831,3 +831,33 @@ it("keeps unknown execution distinct in mechanical and semantic summaries and re
   expect(summary).toContain("Interrupted.");
   expect(summary).not.toContain("invented.ts");
 });
+
+it("carries mid-turn corrections and buried constraints even if a semantic summary omits them", async () => {
+  const turns = [
+    message("user", "背景".repeat(600) + "。必须保留旧版接口。", 1),
+    { ...message("user", "改成中文版", 2), metadata: { kind: "mid_turn_interjection" } },
+    {
+      ...message("user", "禁止打开 synthetic-only", 3),
+      metadata: { kind: "verification_feedback" },
+    },
+  ];
+  const first = buildCompactionSummary(turns);
+  const next = buildCompactionSummary([message("user", "继续", 4)], first);
+  const semantic = await buildSemanticCompactionSummary(
+    turns,
+    {
+      async *chat() {
+        yield { type: "text_delta", text: "Summary." };
+        yield { type: "done" };
+      },
+    },
+    "local",
+    { previousSummary: next },
+  );
+  for (const body of [first, next, semantic]) {
+    expect(body).toContain("• 必须保留旧版接口");
+    expect(body).toContain("• 改成中文版");
+    expect(body).not.toContain("• 禁止打开 synthetic-only");
+    expect(body?.match(/Historical user constraints/g)).toHaveLength(1);
+  }
+});

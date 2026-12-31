@@ -1,6 +1,6 @@
 # CoBun for Mac
 
-CoBun 3.5.8 ships as one Apple silicon disk image for macOS 26 or newer. Downloads are listed on [GitHub](https://github.com/CoBun-Oven/CoBun/releases) and [CNB](https://cnb.cool/CoBun-Oven/CoBun/-/releases). Check the SHA-256 checksum before opening the image. This build has no Apple notarization and macOS may block it.
+CoBun 3.6.0 ships as one Apple silicon disk image for macOS 26 or newer. Downloads are listed on [GitHub](https://github.com/CoBun-Oven/CoBun/releases) and [CNB](https://cnb.cool/CoBun-Oven/CoBun/-/releases). Check the SHA-256 checksum before opening the image. This build has no Apple notarization and macOS may block it.
 
 ## Install or migrate
 
@@ -30,3 +30,9 @@ node scripts/build-cobun-installer.mjs path/to/cobun.tgz
 ```
 
 The Mac workflow mounts the image privately, checks the installed CLI and workspace, and exercises clean installation, replacement and recovery. Stable candidates also test an in-app restart with a disposable signing key in a separate test copy. That key never enters the candidate.
+
+### Developer ID distribution
+
+For an authorized release, use a Mac with the Developer ID Application certificate and a stored notarytool keychain profile. Set `COBUN_MAC_IDENTITY` to the full identity and `COBUN_NOTARY_PROFILE` to the profile name. Run `node scripts/build-cobun-installer.mjs <verified-cli.tgz> <empty-output-directory> --notarize` only when ready to submit to Apple. The build signs nested executables, validates the app ticket before packaging, and verifies the signed disk image and its ticket. Stop on any error and discard the failed output. Compute checksums and update metadata only after successful stapling.
+
+Without that explicit flag the build is a local rehearsal. It does not submit to Apple. For upgrade testing, keep a copy of the previous app and use a disposable profile. Check history, settings, cancelled installation and failed launch recovery before distribution.

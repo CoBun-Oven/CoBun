@@ -165,7 +165,7 @@ export class HybridSearch {
         this.bm25Store.search(query, candidateLimit, work, "coverage"),
       ]);
       work.throwIfAborted();
-      return this.fuse(vectors, lexical, limit);
+      return this.fuse(vectors, lexical, limit, query);
     } catch (error) {
       signal?.throwIfAborted();
       if (generation.aborted) return [];
@@ -190,12 +190,29 @@ export class HybridSearch {
     vectors: readonly { id: string }[],
     lexical: readonly { id: string }[],
     limit: number,
+    query: string,
   ) {
     const scores = new Map<string, number>();
     for (const list of [vectors, lexical]) {
       list.forEach(({ id }, index) => {
         scores.set(id, (scores.get(id) ?? 0) + 1 / (60 + index + 1));
       });
+    }
+    // One additional RRF vote for an explicit source. Never introduce a document
+    // outside the candidates of this generation, or match a directory by substring.
+    const paths = new Set<string>();
+    const names = new Set<string>();
+    for (const token of query.slice(0, 16384).match(/[\p{L}\p{N}._/\\-]+/gu) ?? []) {
+      const file = token.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\.$/, "");
+      if (/\.[a-z0-9]{1,16}$/i.test(file)) (file.includes("/") ? paths : names).add(file);
+    }
+    if (paths.size || names.size) {
+      for (const [id, score] of scores) {
+        const path = this.vectorStore.getDocument(id)?.metadata.filePath.replaceAll("\\", "/");
+        if (!path) continue;
+        if (paths.has(path)) scores.set(id, score + 1 / 61);
+        else if (names.has(path.slice(path.lastIndexOf("/") + 1))) scores.set(id, score + 0.5 / 61);
+      }
     }
     const results: SearchResult[] = [];
     for (const [id, hybridScore] of [...scores].sort((a, b) => b[1] - a[1])) {

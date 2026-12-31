@@ -27,9 +27,11 @@ def workspace_origin(url):
     return None
 
 
-def destination(url, origin, clicked):
+def destination(url, origin, clicked, subframe=False):
     if not url or not origin or any(ord(c) < 32 for c in url):
         return "deny"
+    if subframe and not clicked and url == "about:srcdoc":
+        return "subframe"
     if url.startswith(origin + "/"):
         return "workspace"
     try:
@@ -290,8 +292,17 @@ def launch(smoke):
                 return False
             action = decision.get_navigation_action()
             url = action.get_request().get_uri()
-            target = destination(url, self.origin, action.is_user_gesture())
-            if target == "workspace" and kind == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
+            current_uri = view.get_uri() or ""
+            is_srcdoc_subframe = (
+                kind == WebKit.PolicyDecisionType.NAVIGATION_ACTION
+                and url == "about:srcdoc"
+                and bool(self.origin)
+                and current_uri.startswith(self.origin + "/")
+            )
+            target = destination(
+                url, self.origin, action.is_user_gesture(), subframe=is_srcdoc_subframe
+            )
+            if target in ("workspace", "subframe") and kind == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
                 return False
             decision.ignore()
             if target == "external":

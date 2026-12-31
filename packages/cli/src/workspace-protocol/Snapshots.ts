@@ -33,6 +33,7 @@ export interface WebUiAgentRunSnapshot {
   assignments?: Array<{ id: string; text: string }>;
   projectOnly?: boolean;
   completedStages?: number;
+  savedWriters?: number;
   canResumeStage?: boolean;
   preview?: boolean;
   recoveryVersion?: string;
@@ -93,6 +94,7 @@ export interface WebUiMissionControlSnapshot {
     count: number;
     completed: number;
     active?: string;
+    items?: { text: string; status: string }[];
     purpose?: "execution" | "proposal";
     constraints?: string[];
     acceptance?: string[];
@@ -103,10 +105,18 @@ export interface WebUiMissionControlSnapshot {
 
 /** Durable file identities are independent of the recent activity and diff windows. */
 export interface WebUiOutputSnapshot {
-  media: { id: string; path: string; createdAt: string; messageId?: string }[];
+  media: {
+    id: string;
+    path: string;
+    originalPath?: string;
+    createdAt: string;
+    messageId?: string;
+    sourceImage?: string | null;
+  }[];
   files: {
     id: string;
     path: string;
+    originalPath?: string;
     createdAt: string;
     toolCallId?: string;
     deliverable: boolean;
@@ -202,4 +212,26 @@ export interface WebUiListeningPortSnapshot {
   url: string;
   label: string;
   tag: string;
+}
+
+/** Project-scoped inspection rows contain no raw instruction or workspace path. */
+export interface InspectionSnapshot {
+  ok: boolean;
+  provider: string;
+  model: string;
+  priced: boolean;
+  jobs: Array<{
+    id: string;
+    label: string;
+    provider: string;
+    model: string;
+    remaining: number;
+    next: number;
+    paused: boolean;
+    busy: boolean;
+    state: string;
+    budget: number;
+    minutes?: number;
+    history?: Array<{ taskId: string; state: string; endedAt: number }>;
+  }>;
 }

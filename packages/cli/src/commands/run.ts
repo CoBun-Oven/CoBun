@@ -1,3 +1,4 @@
+import { constrainManagedTask } from "../runtime/BoundedTask.js";
 import { defaultTaskDirectory } from "../runtime/ChatWorkspace.js";
 import { recoverProjectRestore } from "../runtime/backup/ProjectRestoreTransaction.js";
 import {
@@ -12,6 +13,7 @@ import {
   type CoBunConfig,
 } from "@cobun-oven/config";
 import {
+  resolveSessionModelPrice,
   AgentLoop,
   UserInteraction,
   Orchestrator,
@@ -57,6 +59,8 @@ export interface RunAgentOptions {
   /** Cap this invocation after policy, profile and stored defaults have resolved. */
   maxTurns?: number;
   maxBudgetUsd?: number;
+  comparisonCheckout?: { id: string; branch: string; head: string };
+  requirePricedModel?: boolean;
   nonInteractive?: boolean;
   /** Continue periodic loop checkpoints; Full Access enables this implicitly. */
   autoContinueRunaway?: boolean;
@@ -173,6 +177,14 @@ export async function runAgent(
     if (recoverProjectRestore(cwd))
       console.error("✔ Rolled back an interrupted project restore before opening the workspace.");
     let effectiveCwd = cwd;
+    if (options?.comparisonCheckout) {
+      if (
+        !options.requirePricedModel || !options.nonInteractive || options.worktree
+        || options.resumeSessionId || options.continueLastSession || !task
+      )
+        throw Error("Invalid comparison invocation.");
+      effectiveCwd = new WorktreeManager(cwd).reopenWorkspace(options.comparisonCheckout);
+    }
     if (options?.worktree) {
       worktreeManager = new WorktreeManager(cwd);
       if (!worktreeManager.isGitRepo()) {
@@ -305,6 +317,7 @@ export async function runAgent(
     }
 
     if (options?.maxBudgetUsd !== undefined) {
+      if (options.comparisonCheckout || options.daemonLaunch) constrainManagedTask(config);
       config.budgetLimit = Math.min(config.budgetLimit, options.maxBudgetUsd);
     }
     if (options?.maxTurns !== undefined) {
@@ -373,6 +386,12 @@ export async function runAgent(
         model: explicitModelOverride ?? config.models.default,
       });
       if (violation) throw new Error(violation);
+      if (
+        options?.requirePricedModel
+        && (!explicitModelOverride
+          || !resolveSessionModelPrice(config.pricing, explicitModelOverride))
+      )
+        throw Error("Budgeted execution requires --model with known pricing.");
       providerInstance = createProviderFromConfig(config);
     } catch (error: unknown) {
       const message = redactSecrets(
@@ -536,7 +555,7 @@ export async function runAgent(
             profileHooks: selectedProfile?.hooks,
             mcpServers: selectedProfile?.mcpServers,
             extraRules: options?.extraRules,
-            ...(worktreeSession
+            ...(worktreeSession || options?.comparisonCheckout
               ? {
                 sessionStorage: {
                   workspaceRoot: cwd,

@@ -569,6 +569,110 @@ test(
   },
 );
 
+test(
+  "renders rich static HTML with inline styles and SVG, and runs interactive HTML live in Browser",
+  async ({ page }) => {
+    const cwd = mkdtempSync(join(tmpdir(), "cb-html-live-"));
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const blockedRequests: string[] = [];
+    await page.route("https://blocked.invalid/**", route => {
+      blockedRequests.push(route.request().url());
+      return route.abort();
+    });
+    writeFileSync(
+      join(cwd, "style.css"),
+      "body { font-family: system-ui; } #counter { color: rgb(25, 118, 210); }",
+    );
+    writeFileSync(
+      join(cwd, "app.js"),
+      'document.getElementById("inc").addEventListener("click", () => {'
+        + 'const el = document.getElementById("counter");'
+        + "el.textContent = String(Number(el.textContent) + 1);"
+        + "});",
+    );
+    writeFileSync(
+      join(cwd, "demo.html"),
+      '<!doctype html><html><head><link rel="stylesheet" href="./style.css">'
+        + '<style>@import "https://blocked.invalid/evil.css"; h1 { font-size: 20px; }</style>'
+        + '</head><body style="background: rgb(245, 240, 232); background-image: url(https://blocked.invalid/bg.png)">'
+        + '<h1 style="color: rgb(180, 83, 9)">HTML 演示</h1>'
+        + '<svg width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="#2f6b5f"/><script>window.x=1</script></svg>'
+        + '<button id="inc" type="button">Add</button><span id="counter">1</span>'
+        + '<script src="./app.js"></script></body></html>',
+    );
+    try {
+      const { url } = await startCoBunWebUi({
+        cwd,
+        workspaceMode: "task",
+        open: false,
+        port: 0,
+        config: { ...DEFAULT_CONFIG, language: "zh" },
+        loop: {
+          getSessionId: () => "html-live",
+          getHistory: () => [],
+          getSessions: () => [],
+          getSessionReview: () => ({
+            fileChanges: [{
+              path: "demo.html",
+              id: "html-1",
+              diff: "+html",
+              createdAt: new Date().toISOString(),
+            }],
+            checkpoints: [],
+            verification: [],
+          }),
+        },
+      });
+      await page.setViewportSize({ width: 1320, height: 810 });
+      await page.goto(url);
+      await page.locator("#tasksButton").click();
+      await page.locator("#artifactsTab").click();
+
+      // 1. Static Outputs preview preserves inline styles, body background, and inline SVG with zero scripts/network.
+      const staticFrame = page.locator("#artifactsPanel iframe").contentFrame();
+      await expect(staticFrame.locator("h1")).toHaveText("HTML 演示");
+      await expect(staticFrame.locator("h1")).toHaveCSS("color", "rgb(180, 83, 9)");
+      await expect(staticFrame.locator("body")).toHaveCSS("background-color", "rgb(245, 240, 232)");
+      await expect(staticFrame.locator("svg circle")).toHaveCount(1);
+      await expect(staticFrame.locator("script")).toHaveCount(0);
+      expect(blockedRequests).toEqual([]);
+
+      // 2. Outputs iframe fills the visual container height (not collapsed to 150px intrinsic height).
+      const iframeBox = await page.locator("#artifactsPanel iframe").boundingBox();
+      expect(iframeBox?.height ?? 0).toBeGreaterThan(280);
+
+      // 3. Clicking Live preview in Outputs header opens the isolated localhost server in Built-in Browser with JS + relative CSS/JS working.
+      await expect(page.locator("#artifactsPanel .desk-live-preview svg")).toBeVisible();
+      await expect(page.locator("#artifactsPanel .desk-open-document svg")).toBeVisible();
+      await page.locator("#artifactsPanel .desk-live-preview").click();
+      await expect(page.locator("#browserPreviewPanel")).toBeVisible();
+      await expect(page.locator("#browserAddress")).toHaveValue(
+        /^http:\/\/localhost:\d+\/p\/[a-f0-9]{48}\/demo\.html$/,
+      );
+      await expect(page.locator("#browserFooterHost")).toHaveText("demo.html");
+      const liveFrame = page.locator("#browserViewport iframe").contentFrame();
+      await expect(liveFrame.locator("#counter")).toHaveText("1");
+      await expect(liveFrame.locator("#counter")).toHaveCSS("color", "rgb(25, 118, 210)");
+      await liveFrame.locator("#inc").click();
+      await expect(liveFrame.locator("#counter")).toHaveText("2");
+
+      // 4. Closing back to home and typing relative path "demo.html" directly in the Browser address bar works too.
+      await page.locator("#browserHome").click();
+      await page.locator("#browserAddress").fill("demo.html");
+      await page.locator("#browserAddress").press("Enter");
+      await expect(liveFrame.locator("#counter")).toHaveText("1");
+      await liveFrame.locator("#inc").click();
+      await expect(liveFrame.locator("#counter")).toHaveText("2");
+
+      expect(errors).toEqual([]);
+    } finally {
+      await stopCoBunWebUi();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+);
+
 test("renders local data, sheets, media and source in the same browser", async ({ page }, info) => {
   const cwd = mkdtempSync(join(tmpdir(), "cb-documents-"));
   const errors: string[] = [];
@@ -1152,7 +1256,10 @@ test(
       await placement(true, "artifacts", 46);
       await expect(panel.locator(".is-album .output-pane:visible")).toHaveCount(1);
       await expect(outputTitle.locator(".desk-hint")).toHaveCount(0);
-      await expect(outputTitle.getByRole("button")).toHaveCount(2);
+      await expect(outputTitle.getByRole("button")).toHaveCount(3);
+      for (const name of ["引用到对话", "在浏览器中打开", "导出"]) {
+        await expect(outputTitle.getByRole("button", { name, exact: true })).toBeVisible();
+      }
       await expect(outputTitle.locator("h3")).toHaveText("healing-cat-2.svg");
       await checkOutputHeader();
       await panel.screenshot({ path: info.outputPath("outputs-toolbar.png") });
@@ -1445,3 +1552,138 @@ test(
     }
   },
 );
+
+test("global two-finger swipe navigates back across workbench subviews and previews", async ({ page }) => {
+  const root = mkdtempSync(join(tmpdir(), "cb-global-swipe-"));
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  try {
+    writeFileSync(join(root, "note.md"), "# Notes\n\nhello swipe\n");
+    const { url } = await startCoBunWebUi({
+      cwd: root,
+      workspaceMode: "task",
+      config: { ...DEFAULT_CONFIG, language: "zh" },
+      open: false,
+      port: 0,
+      loop: { getHistory: () => [], getSessionId: () => "global-swipe" },
+    });
+    await page.setViewportSize({ width: 1120, height: 740 });
+    await page.goto(url);
+    await expect(page.locator("#connectionState")).toHaveClass(/is-connected/);
+
+    const swipe = async (physical: "left" | "right", systemBack: boolean, x = 860, y = 320) => {
+      await page.evaluate(
+        detail => window.dispatchEvent(new CustomEvent("cobun:trackpad-swipe", { detail })),
+        { physical, systemBack, x, y },
+      );
+    };
+    const swipeProgress = async (detail: {
+      phase: "move" | "commit" | "cancel";
+      physical: "left" | "right";
+      systemBack: boolean;
+      distance?: number;
+      progress?: number;
+      armed?: boolean;
+      x?: number;
+      y?: number;
+    }) => {
+      await page.evaluate(
+        d => window.dispatchEvent(new CustomEvent("cobun:trackpad-swipe-progress", { detail: d })),
+        { x: 860, y: 320, progress: 0, armed: false, ...detail },
+      );
+    };
+
+    // 1. Compare Proposals subview peels cleanly during pull (without floating orbs), rebounds on cancel, and returns on commit.
+    await page.locator("#tasksButton").click();
+    await page.locator("#runTab").click();
+    await page.locator("#tasksTab").click();
+    const compare = page.locator("#comparePanel");
+    const runContent = page.locator("#runContent");
+    await compare.locator(":scope > summary").click();
+    await expect(compare).toHaveAttribute("open", "");
+    // Swiping over the sidebar does not trigger workbench back.
+    await swipeProgress({
+      phase: "move",
+      physical: "left",
+      systemBack: true,
+      progress: 0.8,
+      armed: false,
+      x: 100,
+      y: 260,
+    });
+    await expect(runContent).not.toHaveClass(/is-swipe-dragging/);
+    await swipeProgress({ phase: "cancel", physical: "left", systemBack: true, x: 100, y: 260 });
+    await swipe("left", true, 100, 260);
+    await expect(compare).toHaveAttribute("open", "");
+    // Live pull over workbench peels the full subview sheet edge-to-edge with zero floating orb; cancelling rebounds.
+    await swipeProgress({
+      phase: "move",
+      physical: "left",
+      systemBack: true,
+      distance: 18,
+      progress: 0.6,
+      armed: false,
+    });
+    await expect(page.locator(".swipe-back-orb")).toHaveCount(0);
+    await expect(runContent).toHaveClass(/is-swipe-dragging/);
+    await expect(page.locator("#workbench")).toHaveClass(/is-swipe-peeling/);
+    await swipeProgress({
+      phase: "move",
+      physical: "left",
+      systemBack: true,
+      distance: 42,
+      progress: 1.2,
+      armed: true,
+    });
+    await expect(runContent).toHaveClass(/is-swipe-armed/);
+    await swipeProgress({ phase: "cancel", physical: "left", systemBack: true });
+    await expect(runContent).not.toHaveClass(/is-swipe-dragging/);
+    await expect(compare).toHaveAttribute("open", "");
+    // Armed pull + commit returns cleanly to Task Center with directional slide.
+    await swipeProgress({
+      phase: "move",
+      physical: "left",
+      systemBack: true,
+      progress: 1,
+      armed: true,
+    });
+    await swipeProgress({ phase: "commit", physical: "left", systemBack: true });
+    await swipe("left", true, 860, 320);
+    await expect(compare).not.toHaveAttribute("open", "");
+
+    // 2. Scheduled Inspections subview returns to Task Center on swipe-back.
+    const inspection = page.locator("#inspectionPanel");
+    await inspection.locator(":scope > summary").click();
+    await expect(inspection).toHaveAttribute("open", "");
+    await swipe("left", true, 860, 320);
+    await expect(inspection).not.toHaveAttribute("open", "");
+
+    // 3. Files preview returns to the file list on swipe-back.
+    await page.locator("#filesTab").click();
+    await page.locator('#filesPanel button[data-path="note.md"]').click();
+    await expect(page.locator('#filesPanel button[data-desk-back="true"]')).toBeVisible();
+    await swipe("left", true, 860, 320);
+    await expect(page.locator('#filesPanel button[data-desk-back="true"]')).toHaveCount(0);
+    await expect(page.locator('#filesPanel button[data-path="note.md"]')).toBeVisible();
+
+    // 4. Settings shows global swipe-back wording and respects physical direction preference.
+    await page.locator("#inspectorButton").click();
+    await expect(page.locator("#inspector")).toHaveAttribute("aria-hidden", "false");
+    await expect(page.locator("#outputSwipeOptions")).toBeVisible();
+    await page.locator('#outputSwipeOptions button[data-output-swipe="right"]').click();
+    await expect(page.locator("html")).toHaveAttribute("data-output-back-swipe", "right");
+    await page.locator("#inspectorClose").click();
+
+    await page.locator('#filesPanel button[data-path="note.md"]').click();
+    await expect(page.locator('#filesPanel button[data-desk-back="true"]')).toBeVisible();
+    await swipe("left", true, 860, 320);
+    await expect(page.locator('#filesPanel button[data-desk-back="true"]')).toBeVisible();
+    await swipe("right", false, 860, 320);
+    await expect(page.locator('#filesPanel button[data-desk-back="true"]')).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  } finally {
+    await stopCoBunWebUi();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

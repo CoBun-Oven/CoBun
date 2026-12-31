@@ -20,7 +20,7 @@ On Ubuntu 24.04 LTS or newer, run `dpkg --print-architecture` and download the m
 In the download folder, set `version` to the number in the filename.
 
 ```sh
-version=3.5.8
+version=3.6.0
 pkg="CoBun-$version-Linux-$(dpkg --print-architecture).deb"
 sha256sum -c "$pkg.sha256" && sudo apt install "./$pkg"
 ```
@@ -55,7 +55,7 @@ cobun login
 For a specific GitHub release, download its CLI archive from [Releases](https://github.com/CoBun-Oven/CoBun/releases) and pass the local file to npm.
 
 ```bash
-npm install --global ./cobun-oven-cobun-3.5.8.tgz
+npm install --global ./cobun-oven-cobun-3.6.0.tgz
 ```
 
 Open a codebase and start the interactive full-screen terminal:
@@ -168,6 +168,11 @@ plan, metrics, and checkpoints.
 - Open **Task details → Run** to review plans and delegated work. You can steer
   or stop an individual agent. CoBun labels each approval with the requesting role.
   To resume an interrupted agent, switch back to its original provider first.
+  A paused execution plan shows its next unfinished step. After work stops, use
+  **This conversation** to see saved outputs, changed files and check records.
+  Counts cover the conversation, including earlier attempts. If media generation
+  is unconfirmed, expand the tool and choose **Check outputs**. Verify the result
+  with the provider before retrying a request that may have been billed.
 - **Build a plan** saves steps you can resume. **Parallel improve** delegates
   planning, implementation and review. Choose a read-only preset for findings
   without edits.
@@ -298,8 +303,11 @@ For a single output, try “Draw a sailboat at dusk” or “生成一段 4 秒 
 CoBun can propose the matching tool directly from a standalone text request,
 even with a text-only chat model. Review the prompt and approve before submission.
 The selected provider determines supported durations and resolutions. For more
-complex follow-ups, use a model with tool calling. When one Chat job is pending,
-say “check progress” or “继续查询” to retrieve it without a new submission.
+complex follow-ups, use a model with tool calling. If a provider returns a job ID, reopen the same Chat or Task with the original
+provider and model and say “check progress” or “继续查询”. For multiple pending
+jobs, specify the file, for example “继续查询 video-12345678.mp4”. If the connection
+dropped before the provider returned a job ID, verify the request with the provider
+before paying for another generation. A pending filename is reserved in that session.
 
 In the composer’s model picker, use the image or video button beside the cards
 to choose a generation model for this conversation. The picker stays open so
@@ -657,6 +665,14 @@ changes against the start of the task and keeps that baseline across a resume.
 A single `*` or `?` matches within one path component. A whole `**` component matches across directories, so `src/**` covers the full source tree. New edits to previously dirty files are checked too. `requiredFiles` checks for
 files at the specified paths. A malformed contract fails verification.
 
+For isolated work that explicitly requires an edit, a trusted contract can set
+`requireChanges` to `true`. If the agent tries to finish without recording a
+workspace change, it can receive one correction within the existing repair and
+turn limits. A second empty handoff fails. Leave this off for shared projects
+that also handle questions and read-only reviews. Single-agent acceptance tasks
+with verification commands and required changes enable it automatically. The
+final file comparison still checks the actual paths and contents.
+
 ## Task plans and delivery checks
 
 For a task with specific output files, ask CoBun to list the exact files in
@@ -951,6 +967,77 @@ CLI and returns a bounded transcript. It never uploads audio. OCR, recording,
 screenshot, transcription, and accessibility operations are explicit
 execute/privacy boundaries and report missing dependencies or OS permissions
 instead of fabricating success.
+
+### Compare proposals
+
+In Task Center, open **Compare proposals** from a Git project root with a commit.
+Choose two or three priced models on the current provider, review the estimated cost and
+start the comparison. A refresh during the run reconnects to the existing comparison.
+Stop the run to cancel pending proposals. Completed answers stay available.
+**Add to draft** appends your chosen answer without sending it. Review the draft before
+sending. The edit option is available only when workspace writes need no interactive approval.
+You can export a complete patch from a successful run. Project files are never auto-merged.
+
+While a comparison is open, expand **Retry this model** on a failed or stopped result to
+review the extra budget before confirming. The other answers stay in place. If the project
+snapshot changed, start a new comparison. Under automatic write permissions, eligible text
+changes from a live comparison can be reviewed and applied together. Undo is available in
+that comparison while the files still match. These actions do not stage or commit changes.
+Reopening the project restores the last saved results for the same Task as a read-only
+report. No model request is replayed. Keep the local report directory private.
+
+From the CLI, estimate a two-model comparison using configured prices.
+
+```sh
+cobun compare "Review the parser" --provider deepseek --models deepseek-flash,deepseek-v4-pro --budget 1
+```
+
+The estimate assumes 8,000 input and 2,000 output tokens per model. Append `--run` to send
+the prompt to two or three distinct models on one provider. Each receives an equal share of
+the USD budget subject to the project limit. Each checkout starts from the same snapshot,
+including eligible uncommitted changes. The default tool list is read-only. Adding `--edits`
+allows file edits under existing approval rules. Nothing is merged automatically.
+
+Open the printed local report under `.cobun/comparisons/` to review answers, costs and diffs.
+A complete text patch can be downloaded for a successful candidate. Review it and run
+`git apply --check <patch>` against the intended project before applying it. Check the reported
+branch if a preview was incomplete. Keep local reports out of source control.
+
+### Output albums
+
+In Chat or Task, right-click an album item or press Shift+F10. **Go to message** returns
+to the original reply, loading older history as needed when a matching reply can be found.
+For saved image edits, **Compare with source** lets you inspect the edit alongside
+its original when both versions are available in the group.
+On an image or video group, **Export group as ZIP**
+downloads up to 100 files totaling 64 MiB in one archive. Larger files can be exported
+individually. Duplicate filenames are numbered and project folder names are omitted.
+
+### Scheduled inspections
+
+In Task Center, expand **Scheduled inspections** to schedule a read-only check, pause future
+runs, refresh recent outcomes or remove a schedule. Use an explicitly priced model.
+Start the local daemon with access to the project. The CLI uses the same schedule registry.
+
+```sh
+cobun daemon start --root . --background
+cobun schedule add "Review recent changes" --at 2030-01-02T09:00:00+08:00 --every 1440 --runs 7 --budget 1 --provider deepseek --model deepseek-flash
+cobun schedule list
+```
+
+Replace the example timestamp with a future time. Omit both `--every` and `--runs` for one run.
+Intervals are elapsed minutes. The total budget is split equally across runs. Estimates and
+limits use configured prices and cannot guarantee the provider invoice. Instructions are
+stored locally under `~/.cobun/daemon/`. Avoid putting credentials in them.
+
+The local daemon checks schedules about every ten seconds. After downtime it runs only
+the latest missed occurrence. It pauses a schedule on failure or uncertain submission.
+Use `cobun daemon inspect <task-id>` to investigate, then `cobun schedule pause <id>`,
+`cobun schedule resume <id>` or `cobun schedule remove <id>` to manage future runs.
+Pausing leaves any current run in progress. Review an uncertain submission before
+creating a replacement schedule.
+
+### Daemon controls
 
 The daemon can be used as an authenticated local or remote task control plane:
 

@@ -1,6 +1,6 @@
 {
   "name": "@cobun-oven/shared",
-  "version": "3.5.8",
+  "version": "3.6.0",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -9,7 +9,7 @@
     "build": "node ../../scripts/build-package.mjs"
   },
   "dependencies": {
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.25",
     "path-scurry": "3.0.0",
     "zod": "^4.6.6"
   },

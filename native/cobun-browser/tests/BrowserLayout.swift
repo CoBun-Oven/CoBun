@@ -142,6 +142,18 @@ struct BrowserLayoutTests {
     resize(wideWidth)
     precondition(browser.split.splitView.isVertical)
     precondition(!browser.chatPane.isCollapsed && !browser.pagePane.isCollapsed)
-    print("Passed native browser layout, address, keyboard, recovery, and takeover checks.")
+
+    let suiteName = "com.cobun.tests.browserlayout.\(UUID().uuidString)"
+    let suite = UserDefaults(suiteName: suiteName)!
+    defer { suite.removePersistentDomain(forName: suiteName) }
+    let persistentBrowser = Browser(script: "", userDefaults: suite, sessionPersistenceEnabled: true)
+    persistentBrowser.start(workspace, language: "zh")
+    precondition(persistentBrowser.persistentProfile == true, "Expected default persistent profile")
+    _ = persistentBrowser.openPage(URL(string: "https://example.org/docs")!)
+    precondition(suite.string(forKey: "CoBunBrowserSavedURL") == "https://example.org/docs")
+    persistentBrowser.toggleProfile()
+    precondition(persistentBrowser.persistentProfile == false)
+    precondition(suite.string(forKey: "CoBunBrowserSavedURL") == nil)
+    print("Passed native browser layout, address, keyboard, recovery, profile toggle, and takeover checks.")
   }
 }

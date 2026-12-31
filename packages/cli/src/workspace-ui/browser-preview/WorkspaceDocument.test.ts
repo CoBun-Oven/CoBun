@@ -189,4 +189,162 @@ describe("WorkspaceDocument sheet preview", () => {
       globalThis.Option = prevOption;
     }
   });
+
+  it("reads htmlPreview preference and toggles frameless transparent mode for visual HTML", () => {
+    const prevDocument = globalThis.document;
+    const prevDOMParser = globalThis.DOMParser;
+    type FakeNode = {
+      nodeType: number;
+      namespaceURI?: string;
+      localName: string;
+      textContent: string | null;
+      isConnected: boolean;
+      attributes: { name: string; value: string }[];
+      childNodes: FakeNode[];
+      dataset: Record<string, string>;
+      srcdoc: string;
+      title: string;
+      referrerPolicy: string;
+      outerHTML: string;
+      getAttribute(name: string): string | null;
+      setAttribute(name: string, value: string): void;
+      removeAttribute(name: string): void;
+      remove(): void;
+      append(...nodes: FakeNode[]): void;
+      prepend(...nodes: FakeNode[]): void;
+      querySelector(sel: string): FakeNode | null;
+      querySelectorAll(sel: string): FakeNode[];
+    };
+    const makeEl = (tag: string, ns = "http://www.w3.org/1999/xhtml"): FakeNode => {
+      const el: FakeNode = {
+        nodeType: 1,
+        namespaceURI: ns,
+        localName: tag,
+        textContent: "",
+        isConnected: true,
+        attributes: [],
+        childNodes: [],
+        dataset: {},
+        srcdoc: "",
+        title: "",
+        referrerPolicy: "",
+        get outerHTML() {
+          const inner = this.childNodes.length
+            ? this.childNodes.map(c => c.nodeType === 3 ? (c.textContent || "") : c.outerHTML).join(
+              "",
+            )
+            : (this.textContent || "");
+          return `<${this.localName}>${inner}</${this.localName}>`;
+        },
+        getAttribute(name) {
+          return this.attributes.find(a => a.name === name)?.value ?? null;
+        },
+        setAttribute(name, value) {
+          const hit = this.attributes.find(a => a.name === name);
+          if (hit) hit.value = value;
+          else this.attributes.push({ name, value });
+        },
+        removeAttribute(name) {
+          this.attributes = this.attributes.filter(a => a.name !== name);
+        },
+        remove() {
+          this.isConnected = false;
+        },
+        append(...nodes) {
+          this.childNodes.push(...nodes);
+        },
+        prepend(...nodes) {
+          this.childNodes.unshift(...nodes);
+        },
+        querySelector(sel) {
+          return this.querySelectorAll(sel)[0] ?? null;
+        },
+        querySelectorAll(sel) {
+          const out: FakeNode[] = [];
+          const want = sel.split(",").map(s => s.trim());
+          const walk = (n: FakeNode) => {
+            for (const c of n.childNodes) {
+              if (c.nodeType !== 1) continue;
+              if (sel === "*" || want.includes(c.localName)) out.push(c);
+              walk(c);
+            }
+          };
+          walk(this);
+          return out;
+        },
+      };
+      return el;
+    };
+    const rootDataset: Record<string, string> = { theme: "light", htmlPreview: "transparent" };
+    globalThis.document = {
+      documentElement: { dataset: rootDataset },
+      querySelector: () => null,
+      createElement: (tag: string) => makeEl(tag),
+    } as unknown as Document;
+    globalThis.DOMParser = class {
+      parseFromString(html: string) {
+        const htmlEl = makeEl("html");
+        const head = makeEl("head");
+        const body = makeEl("body");
+        if (html.includes("<style>")) {
+          const styleEl = makeEl("style");
+          styleEl.textContent = html.slice(
+            html.indexOf("<style>") + 7,
+            html.indexOf("</style>"),
+          );
+          head.append(styleEl);
+        }
+        if (html.includes("<svg")) body.append(makeEl("svg", "http://www.w3.org/2000/svg"));
+        if (html.includes("<h1>")) {
+          const h1 = makeEl("h1");
+          h1.childNodes.push({
+            ...makeEl("#text"),
+            nodeType: 3,
+            textContent: "Prose title",
+          });
+          body.append(h1);
+        }
+        htmlEl.append(head, body);
+        return {
+          documentElement: htmlEl,
+          head,
+          body,
+          createElement: (tag: string) => makeEl(tag),
+          querySelectorAll: (sel: string) => htmlEl.querySelectorAll(sel),
+        };
+      }
+    } as unknown as typeof DOMParser;
+    try {
+      const visualHtml =
+        "<style>body{background:#0e131a}svg{box-shadow:0 20px 60px rgba(0,0,0,.55)}</style><svg></svg>";
+      const frameless = workspaceDocument(
+        "pelican.html",
+        visualHtml,
+        () => {},
+      ) as unknown as FakeNode;
+      expect(frameless.dataset.frameless).toBe("true");
+      expect(frameless.srcdoc).toContain("background:transparent!important");
+      expect(frameless.srcdoc).toContain("box-shadow:0 4px 18px");
+
+      // Switching global setting to "original" removes frameless override and restores page backdrop.
+      rootDataset.htmlPreview = "original";
+      const original = workspaceDocument(
+        "pelican.html",
+        visualHtml,
+        () => {},
+      ) as unknown as FakeNode;
+      expect(original.dataset.frameless).toBeUndefined();
+      expect(original.srcdoc).not.toContain("background:transparent!important");
+
+      // Regular HTML with visible prose never becomes frameless even in transparent mode.
+      rootDataset.htmlPreview = "transparent";
+      const proseHtml = "<style>body{background:#f5f0e8}</style><h1>Title</h1><svg></svg>";
+      const prose = workspaceDocument("demo.html", proseHtml, () => {}) as unknown as FakeNode;
+      expect(prose.dataset.frameless).toBeUndefined();
+      expect(prose.srcdoc).not.toContain("background:transparent!important");
+    } finally {
+      globalThis.document = prevDocument;
+      globalThis.DOMParser = prevDOMParser;
+    }
+  });
 });

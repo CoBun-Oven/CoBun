@@ -21,7 +21,12 @@ type PreviewControls = Pick<DeskControls, "t" | "node" | "button" | "line" | "hi
 };
 
 /** Render a masked workspace snapshot without granting it a URL, scripts or network access. */
-export function workspaceDocument(path: string, text: string, failed: () => void): HTMLElement {
+export function workspaceDocument(
+  path: string,
+  text: string,
+  failed: () => void,
+  backdropMode?: "transparent" | "original",
+): HTMLElement {
   if (/\.svg$/i.test(path)) {
     const image = document.createElement("img");
     image.alt = path;
@@ -34,36 +39,191 @@ export function workspaceDocument(path: string, text: string, failed: () => void
   frame.title = path;
   frame.setAttribute("sandbox", "");
   frame.referrerPolicy = "no-referrer";
-  // Parse only in an inert template. Never adopt workspace nodes into the app.
-  const template = document.implementation.createHTMLDocument().createElement("template");
-  template.innerHTML = text;
+
+  const XHTML_NS = "http://www.w3.org/1999/xhtml";
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const blockedHtmlTags =
+    /^(?:script|link|meta|base|embed|iframe|object|template|noscript|noembed|noframes|xmp|plaintext|portal|frame|frameset|fencedframe)$/i;
+  const safeHtmlAttr =
+    /^(?:id|class|title|alt|lang|dir|width|height|colspan|rowspan|open|role|aria-label|aria-hidden|aria-labelledby|aria-describedby|type|value|placeholder|checked|disabled|readonly|selected|min|max|step|rows|cols|start|reversed|datetime|scope|headers|summary|abbr|tabindex)$/;
+  const safeSvgTag =
+    /^(?:svg|g|path|circle|ellipse|rect|line|polyline|polygon|text|tspan|defs|lineargradient|radialgradient|stop|clippath|mask|pattern|symbol|use|title|desc|marker|filter|fegaussianblur|feoffset|feblend|fecolormatrix|fedropshadow|femerge|femergenode|feflood|fecomposite)$/;
+  const safeSvgAttr =
+    /^(?:id|class|viewbox|width|height|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|d|points|fill|fill-opacity|fill-rule|stroke|stroke-width|stroke-opacity|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|stroke-miterlimit|opacity|transform|offset|stop-color|stop-opacity|gradientunits|gradienttransform|spreadmethod|clip-path|clip-rule|mask|filter|preserveaspectratio|text-anchor|dominant-baseline|font-size|font-weight|font-family|letter-spacing|dx|dy|xmlns|role|aria-label|aria-hidden|stddeviation|in|in2|result|mode|operator|flood-color|flood-opacity|values|type|marker-start|marker-mid|marker-end|refx|refy|markerwidth|markerheight|orient|patternunits|fx|fy|fr)$/;
+  const unsafeCss =
+    /(?:@import|expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|-moz-binding|<\/style|<!--|-->)/i;
+  const externalCssUrl = /url\s*\(\s*(?!['"]?#)/i;
+  const externalSheetUrl =
+    /url\s*\(\s*(?!['"]?(?:#|data:image\/(?:png|jpeg|webp|gif);base64,))[^)]*\)/gi;
+
+  const cleanInlineStyle = (raw: string): string => {
+    const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+    const kept: string[] = [];
+    for (const part of stripped.split(";")) {
+      const decl = part.trim();
+      if (!decl || /[{}]/.test(decl) || unsafeCss.test(decl)) continue;
+      const colon = decl.indexOf(":");
+      if (colon <= 0) continue;
+      const prop = decl.slice(0, colon).trim();
+      const val = decl.slice(colon + 1).trim();
+      if (!/^(?:--[a-z0-9_-]+|[a-z-]+)$/i.test(prop) || !val || externalCssUrl.test(val)) continue;
+      kept.push(prop + ":" + val);
+    }
+    return kept.join(";");
+  };
+  const cleanStyleSheet = (css: string): string =>
+    css
+      .replace(/<\/style/gi, "")
+      .replace(/@import\b[^;{}]*(?:;|$)/gi, "")
+      .replace(/(?:expression\s*\(|behavior\s*:|-moz-binding\s*:)/gi, "none")
+      .replace(externalSheetUrl, "url()");
+
   const nonce = document.querySelector<HTMLLinkElement>("link[nonce]")?.nonce;
-  const safe =
-    /^(?:id|class|title|alt|lang|dir|width|height|colspan|rowspan|open|role|aria-label)$/;
-  for (const element of template.content.querySelectorAll("*")) {
-    if (
-      element.namespaceURI !== "http://www.w3.org/1999/xhtml"
-      || /^(?:script|link|meta|base|embed|iframe|object|template|noscript|noembed|noframes|xmp|plaintext|portal|frame|frameset|fencedframe)$/i
-        .test(element.localName)
-    ) {
+  const hoistedRules: string[] = [];
+  const hoistedClasses = new Map<string, string>();
+  const authorStyles: string[] = [];
+  const hoistStyle = (element: Element, rawStyle: string) => {
+    const cleaned = cleanInlineStyle(rawStyle);
+    if (!cleaned) return;
+    let cls = hoistedClasses.get(cleaned);
+    if (!cls) {
+      cls = "cb-s" + hoistedClasses.size;
+      hoistedClasses.set(cleaned, cls);
+      hoistedRules.push("." + cls + "." + cls + "{" + cleaned + "}");
+    }
+    const existing = element.getAttribute("class");
+    element.setAttribute("class", existing ? existing + " " + cls : cls);
+  };
+
+  // Parse only in an inert document. Never adopt workspace nodes into the app.
+  const parsed = typeof DOMParser !== "undefined"
+    ? new DOMParser().parseFromString(text, "text/html")
+    : (() => {
+      const doc = document.implementation.createHTMLDocument();
+      const tpl = doc.createElement("template");
+      tpl.innerHTML = text;
+      doc.body.append(tpl.content);
+      return doc;
+    })();
+  for (const element of Array.from(parsed.querySelectorAll("*"))) {
+    if (!element.isConnected) continue;
+    if (element.namespaceURI === SVG_NS) {
+      const tag = element.localName.toLowerCase();
+      if (!safeSvgTag.test(tag)) {
+        element.remove();
+        continue;
+      }
+      for (const attr of Array.from(element.attributes)) {
+        const lower = attr.name.toLowerCase();
+        if (lower === "style") {
+          hoistStyle(element, attr.value);
+          element.removeAttribute(attr.name);
+          continue;
+        }
+        if (
+          tag === "use" && (lower === "href" || lower === "xlink:href")
+          && /^#[A-Za-z_][\w:-]*$/.test(attr.value.trim())
+        ) continue;
+        if (safeSvgAttr.test(lower) && !externalCssUrl.test(attr.value)) continue;
+        element.removeAttribute(attr.name);
+      }
+      continue;
+    }
+    if (element.namespaceURI !== XHTML_NS || blockedHtmlTags.test(element.localName)) {
       element.remove();
       continue;
     }
     for (const attr of Array.from(element.attributes)) {
-      if (safe.test(attr.name)) continue;
+      const lower = attr.name.toLowerCase();
+      if (lower === "style") {
+        hoistStyle(element, attr.value);
+        element.removeAttribute(attr.name);
+        continue;
+      }
+      if (safeHtmlAttr.test(lower)) continue;
       if (
-        element.localName === "img" && attr.name === "src"
+        element.localName === "img" && lower === "src"
         && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(attr.value)
       ) continue;
       element.removeAttribute(attr.name);
     }
-    if (nonce && element.localName === "style") element.setAttribute("nonce", nonce);
+    if (element.localName === "style") {
+      const cleaned = cleanStyleSheet(element.textContent || "");
+      element.textContent = cleaned;
+      authorStyles.push(cleaned);
+      if (nonce) element.setAttribute("nonce", nonce);
+    }
   }
+  const rootTheme = document.documentElement?.dataset?.theme;
+  const isDark = rootTheme === "dark"
+    || (rootTheme !== "light"
+      && typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const previewMode = backdropMode
+    ?? (document.documentElement?.dataset?.htmlPreview === "original" ? "original" : "transparent");
+  const hasVisualNode = Boolean(parsed.body?.querySelector("svg, img"));
+  let hasOutsideText = false;
+  if (hasVisualNode && parsed.body) {
+    const checkText = (node: Node) => {
+      if (hasOutsideText) return;
+      if (node.nodeType === 3) {
+        if ((node.textContent || "").trim()) hasOutsideText = true;
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const el = node as Element;
+      if (el.namespaceURI === SVG_NS || el.localName === "style") return;
+      for (const child of Array.from(el.childNodes)) checkText(child);
+    };
+    checkText(parsed.body);
+  }
+  const visualShowcase = hasVisualNode && !hasOutsideText;
+
   const policy =
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
-  frame.srcdoc =
-    '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'
-    + policy + '">' + template.innerHTML;
+  const head = parsed.head || (() => {
+    const h = parsed.createElement("head");
+    parsed.documentElement.prepend(h);
+    return h;
+  })();
+  const charsetMeta = parsed.createElement("meta");
+  charsetMeta.setAttribute("charset", "utf-8");
+  const cspMeta = parsed.createElement("meta");
+  cspMeta.setAttribute("http-equiv", "Content-Security-Policy");
+  cspMeta.setAttribute("content", policy);
+  const baseStyle = parsed.createElement("style");
+  if (nonce) baseStyle.setAttribute("nonce", nonce);
+  const defaultBg = previewMode === "original" ? (isDark ? "#1c1a17" : "#ffffff") : "transparent";
+  baseStyle.textContent = isDark
+    ? `:root{color-scheme:dark}html,body{background:${defaultBg};color:#e5dfd6}`
+    : `:root{color-scheme:light}html,body{background:${defaultBg};color:#1c1917}`;
+  head.prepend(charsetMeta, cspMeta, baseStyle);
+  if (hoistedRules.length) {
+    const styleEl = parsed.createElement("style");
+    if (nonce) styleEl.setAttribute("nonce", nonce);
+    styleEl.textContent = hoistedRules.join("");
+    head.append(styleEl);
+  }
+  if (visualShowcase && previewMode !== "original") {
+    const allCss = authorStyles.join("\n") + "\n" + hoistedRules.join("\n");
+    const hasAuthorShadow = /(?:^|[;{\s])box-shadow\s*:/i.test(allCss);
+    const shadowRule = hasAuthorShadow
+      ? (isDark
+        ? "body>svg,body>*>svg{box-shadow:0 8px 26px rgba(0,0,0,.38),0 0 0 .5px rgba(255,255,255,.09)!important}"
+        : "body>svg,body>*>svg{box-shadow:0 4px 18px rgba(28,25,23,.09),0 0 0 .5px rgba(28,25,23,.06)!important}")
+      : "";
+    const framelessStyle = parsed.createElement("style");
+    if (nonce) framelessStyle.setAttribute("nonce", nonce);
+    framelessStyle.textContent = (isDark
+      ? ":root{color-scheme:dark!important}html,body{background:transparent!important;background-image:none!important;color:#ebe6de;box-sizing:border-box}"
+      : ":root{color-scheme:light!important}html,body{background:transparent!important;background-image:none!important;color:#1c1917;box-sizing:border-box}")
+      + "body{padding:10px}body>svg,body>*>svg,body>img,body>*>img{max-width:100%!important;max-height:100%!important}"
+      + shadowRule;
+    head.append(framelessStyle);
+    frame.dataset.frameless = "true";
+  }
+  frame.srcdoc = "<!doctype html>" + parsed.documentElement.outerHTML;
   return frame;
 }
 
@@ -445,7 +605,11 @@ export function createWorkspacePreview(
     const source = button(sourceLabel, () => draw(false));
     const modes = line(view, source);
     modes.classList.add("desk-view-mode");
-    function draw(render: boolean) {
+    const htmlVisual = visual && /\.html?$/i.test(path);
+    let currentRender: boolean | undefined;
+    function draw(render: boolean, force = false) {
+      if (currentRender === render && !force) return;
+      currentRender = render;
       view.setAttribute("aria-pressed", String(render));
       source.setAttribute("aria-pressed", String(!render));
       stage.replaceChildren();
@@ -508,6 +672,40 @@ export function createWorkspacePreview(
       holder.append(modes, stage);
     }
     draw(true);
+    if (htmlVisual && typeof MutationObserver !== "undefined" && document.documentElement) {
+      const readState = () => {
+        const dark = document.documentElement.dataset?.theme === "dark"
+          || (document.documentElement.dataset?.theme !== "light"
+            && typeof window !== "undefined"
+            && typeof window.matchMedia === "function"
+            && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        const backdrop = document.documentElement.dataset?.htmlPreview === "original"
+          ? "original"
+          : "transparent";
+        return `${dark ? "d" : "l"}:${backdrop}`;
+      };
+      let lastState = readState();
+      const onAppearanceChange = () => {
+        if (!stage.isConnected) {
+          appearanceObs.disconnect();
+          media?.removeEventListener?.("change", onAppearanceChange);
+          return;
+        }
+        const nextState = readState();
+        if (nextState === lastState) return;
+        lastState = nextState;
+        if (currentRender) draw(true, true);
+      };
+      const appearanceObs = new MutationObserver(onAppearanceChange);
+      appearanceObs.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme", "data-html-preview"],
+      });
+      const media = typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+      media?.addEventListener?.("change", onAppearanceChange);
+    }
   }
   return drawDocument;
 }

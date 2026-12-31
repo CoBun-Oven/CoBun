@@ -45,7 +45,12 @@ export * from "./session/updatePlan.js";
 export * from "./documents/DocumentInspector.js";
 export { mediaModelOptions, mediaModelKind } from "./documents/MediaModels.js";
 export { environmentMediaKinds } from "./documents/MediaGeneration.js";
-export { mediaGuidance, mediaIntent, mediaRequest } from "./documents/MediaRequest.js";
+export {
+  mediaGuidance,
+  mediaIntent,
+  mediaRequest,
+  progressPath,
+} from "./documents/MediaRequest.js";
 export * from "./documents/AudioTranscription.js";
 export * from "./screen/ScreenshotCapture.js";
 export * from "./screen/AudioCapture.js";
@@ -58,3 +63,4 @@ export {
   savedMediaReceipt,
   readMediaReceipt,
 } from "./documents/MediaReceipts.js";
+export * from "./documents/HtmlResources.js";

@@ -41,3 +41,53 @@ describe("DeepSeek durable reasoning replay", () => {
     });
   });
 });
+
+it("preserves empty text separators, tool order and exact wire fields on long-history replay", () => {
+  const base = input.messages[0]!;
+  const request: ModelChatInput = {
+    ...input,
+    system: "policy",
+    messages: [
+      {
+        ...base,
+        role: "user",
+        content: [{ type: "text", text: "" }, { type: "text", text: "ask" }],
+      },
+      {
+        ...base,
+        role: "assistant",
+        content: [
+          { type: "thinking", text: "one" },
+          { type: "thinking", text: "two" },
+          { type: "text", text: "a" },
+          { type: "text", text: "" },
+          { type: "text", text: "b" },
+        ],
+      },
+      {
+        ...base,
+        role: "tool",
+        content: ["t1", "t2"].map(id => ({
+          type: "tool_result" as const,
+          toolResult: {
+            toolCallId: id,
+            name: "test",
+            content: id === "t1" ? "" : "result",
+            isError: false,
+          },
+        })),
+      },
+    ],
+  };
+  expect(buildDeepSeekChatMessages(request, true, false, true)).toEqual([
+    { role: "system", content: "policy" },
+    { role: "user", content: "\nask" },
+    { role: "assistant", content: "a\n\nb", reasoning_content: "onetwo" },
+    { role: "tool", tool_call_id: "t1", content: "(no output)" },
+    { role: "tool", tool_call_id: "t2", content: "result" },
+  ]);
+  expect(buildDeepSeekChatMessages(request, false)[2]).toEqual({
+    role: "assistant",
+    content: "<think>\none\ntwo\n</think>\na\n\nb",
+  });
+});

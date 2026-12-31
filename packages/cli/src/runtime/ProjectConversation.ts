@@ -1,11 +1,18 @@
 import { CoBunLanguageSchema } from "@cobun-oven/config";
-import { SessionSchema, SessionStore, StoredHistorySchema } from "@cobun-oven/session";
+import {
+  ImportedOutputsSchema,
+  IMPORTED_OUTPUTS_EVENT,
+  SessionSchema,
+  SessionStore,
+  StoredHistorySchema,
+} from "@cobun-oven/session";
 import { z } from "zod";
 
 export const REQUEST_CONVERSATION = "cobun-request-conversation";
 export const TransferSchema = z.object({
   session: SessionSchema,
   history: StoredHistorySchema,
+  outputs: ImportedOutputsSchema.optional(),
   draft: z.string().max(100000),
 }).strict();
 export type ConversationTransfer = z.infer<typeof TransferSchema>;
@@ -30,12 +37,13 @@ export function takeProjectLaunch() {
 
 /** Copy only the conversation. File actions, approvals and execution state belong to the old root. */
 export function importConversation(store: SessionStore, input: unknown) {
-  const { session, history, draft } = TransferSchema.parse(input);
+  const { session, history, draft, outputs } = TransferSchema.parse(input);
   if (session.archivedAt) throw new Error("Archived conversations cannot be moved.");
   const destination = store.createSession(session.provider, session.model, true);
   let committed = false;
   try {
     store.saveHistory(destination.id, history);
+    if (outputs?.length) store.appendEvent(destination.id, IMPORTED_OUTPUTS_EVENT, outputs);
     // Parent session IDs are only meaningful inside the source project.
     store.updateSession({
       ...session,

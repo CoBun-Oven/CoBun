@@ -102,6 +102,46 @@ describe("AgentLoop run outcome", () => {
     });
   });
 
+  for (const required of [true, false]) {
+    it("bounds premature completion with requireChanges=" + required, async () => {
+      const config = structuredClone(createConfig());
+      applyPermissionModePreset(config, "auto");
+      config.security.trustProjectExecutables = true;
+      config.context.autoRepair = true;
+      mkdirSync(join(cwd, ".cobun"), { recursive: true });
+      writeFileSync(
+        join(cwd, ".cobun", "verification.json"),
+        JSON.stringify({
+          requireChanges: required,
+          suites: { check: "node verify.cjs" },
+        }),
+      );
+      writeFileSync(join(cwd, "verify.cjs"), 'require("fs").writeFileSync("ran", "yes")');
+      let turns = 0;
+      const loop = agentLoops.initialize(
+        cwd,
+        config,
+        {
+          id: "fixture",
+          type: "openai-compatible",
+          capabilities,
+          async *chat() {
+            turns++;
+            yield { type: "text_delta", text: "Done" };
+            yield { type: "done" };
+          },
+        },
+        "Inspect the task and make the authorized changes",
+        interaction,
+        { nonInteractive: true },
+      );
+      const outcome = await loop.run();
+      expect(turns).toBe(required ? 2 : 1);
+      expect(outcome.status).toBe(required ? "failed" : "completed");
+      expect(existsSync(join(cwd, "ran"))).toBe(false);
+    });
+  }
+
   it("rejects a queued tool whose implementation changed while waiting for the writer", async () => {
     const config = createConfig();
     applyPermissionModePreset(config, "auto");
@@ -282,13 +322,13 @@ describe("AgentLoop run outcome", () => {
     expect(output.join("\n")).toContain("Provider initialization failed");
   });
 
-  it("recovers from an output-token limit with a bounded continuation", async () => {
+  it("reduces repeated output-limit retries to one complete action and then a smaller edit", async () => {
     const requests: Parameters<ModelProvider["chat"]>[0][] = [];
     let callCount = 0;
     const chat = vi.fn<ModelProvider["chat"]>(async function*(request) {
       requests.push(request);
       callCount += 1;
-      if (callCount === 1) {
+      if (callCount <= 2) {
         yield {
           type: "error",
           error: new Error(
@@ -317,7 +357,7 @@ describe("AgentLoop run outcome", () => {
 
     const outcome = await loop.run();
 
-    expect(outcome).toMatchObject({ status: "completed", attempts: 2 });
+    expect(outcome).toMatchObject({ status: "completed", attempts: 3 });
     expect(requests[0]?.retryBudget).toBe(0);
     expect(requests[1]?.messages).toEqual(
       expect.arrayContaining([
@@ -327,13 +367,74 @@ describe("AgentLoop run outcome", () => {
           content: [
             expect.objectContaining({
               type: "text",
-              text: expect.stringContaining("at most four tool calls"),
+              text: expect.stringContaining("at most one tool call"),
             }),
           ],
         }),
       ]),
     );
+    expect(JSON.stringify(requests[1]?.messages)).not.toContain("smaller targeted edit");
+    expect(JSON.stringify(requests[2]?.messages)).toContain("smaller targeted edit");
+    expect(requests[2]?.retryBudget).toBe(0);
     expect(output.join("\n")).toContain("exceeded its output limit");
+  });
+
+  it("keeps the output recovery budget through a pause without replaying partial writes", async () => {
+    const cfg = createConfig();
+    cfg.agent.maxIterations = 1;
+    const requests: Parameters<ModelProvider["chat"]>[0][] = [];
+    const provider: ModelProvider = {
+      id: "test-provider",
+      type: "openai-compatible",
+      capabilities,
+      async *chat(request) {
+        requests.push(request);
+        yield { type: "text_delta", text: "unfinished" };
+        yield {
+          type: "tool_call",
+          toolCall: {
+            id: "discard",
+            name: "write_file",
+            arguments: '{"path":"partial.txt","content":"never"}',
+          },
+        };
+        yield {
+          type: "error",
+          error: new Error("Model output was truncated at the configured token limit."),
+        };
+      },
+    };
+    const first = agentLoops.initialize(
+      cwd,
+      cfg,
+      provider,
+      "Create the two requested files",
+      interaction,
+      { disableStatusBar: true },
+    );
+    expect(await first.run()).toMatchObject({ status: "aborted", reason: "iteration_limit" });
+    const sessionId = first.getSessionId();
+    const resumeInstructionId = first.sessionManager.getRunJournal()?.instructionId;
+    await first.dispose();
+    cfg.agent.maxIterations = 5;
+    const resumed = agentLoops.initialize(cwd, cfg, provider, "", interaction, {
+      disableStatusBar: true,
+      sessionId,
+      resumeInstructionId,
+      continueSavedTask: true,
+    });
+    expect(await resumed.run()).toMatchObject({
+      status: "failed",
+      error: { code: "provider_error" },
+    });
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(requests[2]?.messages)).toContain("smaller targeted edit");
+    expect(existsSync(join(cwd, "partial.txt"))).toBe(false);
+    expect(
+      resumed.exportSessionTrace().events.filter(e => e.type === "model_output_limit_recovery").map(
+        e => z.object({ retry: z.number() }).parse(e.payload).retry,
+      ),
+    ).toEqual([1, 2]);
   });
 
   it("prioritizes pinned files without granting write access or attaching unknown paths", () => {
@@ -398,6 +499,11 @@ describe("AgentLoop run outcome", () => {
     const loopRef: { current: AgentLoop | null } = { current: null };
     const chat = vi.fn<ModelProvider["chat"]>(async function*() {
       yield {
+        type: "response_metadata",
+        requestedModel: "deepseek-flash",
+        providerRequestId: "req-partial",
+      };
+      yield {
         type: "thinking_delta",
         text: "partial thought",
         signature: "partial-signature",
@@ -405,6 +511,7 @@ describe("AgentLoop run outcome", () => {
       yield { type: "text_delta", text: "partial answer" };
       if (!loopRef.current) throw new Error("Agent loop was not initialized.");
       loopRef.current.abort("immediate");
+      yield { type: "text_delta", text: "discard after cancellation" };
       yield { type: "done" as const };
     });
     const provider: ModelProvider = {
@@ -422,8 +529,14 @@ describe("AgentLoop run outcome", () => {
       { disableStatusBar: true },
     );
     loopRef.current = loop;
-
-    const outcome = await loop.run();
+    const completed = vi.fn();
+    const unsubscribe = eventBus.subscribeSession(
+      "model_response",
+      () => loop.getSessionId(),
+      completed,
+    );
+    const outcome = await loop.run().finally(unsubscribe);
+    expect(completed).not.toHaveBeenCalled();
     const assistantMessages = loop
       .getHistory()
       .filter((message) => message.role === "assistant");
@@ -433,6 +546,7 @@ describe("AgentLoop run outcome", () => {
     expect(assistantMessages[0]).toMatchObject({
       metadata: {
         model: "deepseek-flash",
+        providerRequestId: "req-partial",
         aborted: true,
         incomplete: true,
       },

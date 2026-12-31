@@ -40,6 +40,32 @@ function textAt(message: CoBunMessage, blockIndex = 0): string {
 }
 
 describe("MessageBuilder prompt caching", () => {
+  it("attributes files only to the exact request block and never copies excerpts into diagnostics", () => {
+    const state = createInitialState("s", "hello");
+    const user = MessageBuilder.userTurn("hello", []);
+    state.history = [user];
+    const { messages } = MessageBuilder.build("System", state, {
+      projectIndex: createProjectIndex(),
+      projectInstructions: "",
+      relevantFiles: [{
+        path: "app.ts",
+        reason: "Mentioned with @file",
+        excerpt: "private contents",
+      }],
+      recentChanges: "",
+      currentDiff: "",
+      previousErrors: "",
+      tokenBudget: { max: 2000, usedEstimate: 20 },
+    });
+    expect(MessageBuilder.requestSources(messages, user.id)).toEqual([{
+      path: "app.ts",
+      readOnly: false,
+      mentioned: true,
+      excerpt: true,
+    }]);
+    expect(MessageBuilder.requestSources(structuredClone(messages), user.id)).toBeUndefined();
+    expect(MessageBuilder.requestSources([user], user.id)).toBeUndefined();
+  });
   it("builds a persisted user turn without embedding browser routing in visible text", () => {
     const message = MessageBuilder.userTurn("Inspect this page", [], {
       browserAttached: true,

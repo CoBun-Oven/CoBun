@@ -69,6 +69,61 @@ describe("read evidence", () => {
       "Run budget",
     );
   });
+  it("distinguishes new outputs from successful writes without assuming a failed batch succeeded", () => {
+    const prompt = (messages: CoBunMessage[]) =>
+      JSON.stringify(projectAgentHistory(messages, undefined, 2));
+    const read = exchange("a", "initial");
+    const write = exchange("b", "Created b", "write_file");
+    expect(prompt(read)).toContain("Skip reads for new outputs");
+    expect(prompt(write)).toContain("Do not repeat successful writes");
+    const result = write[1].content[0];
+    if (result.type !== "tool_result") throw Error("missing result");
+    result.toolResult.isError = true;
+    expect(prompt(write)).not.toContain("Do not repeat successful writes");
+    expect(prompt(write)).toContain("On conflict");
+    expect(JSON.stringify(read)).not.toContain("Skip reads");
+  });
+  it("distinguishes new files in a batch and never treats partial reads as a complete stage", () => {
+    const [calls, results] = exchange("a", "first");
+    const [other, more] = exchange("b", "second");
+    calls.content.push(...other.content);
+    results.content.push(...more.content);
+    const batch = [calls, results];
+    const reminder = () => JSON.stringify(projectAgentHistory(batch, undefined, 3));
+    expect(reminder()).toContain("intent=create");
+    expect(reminder()).toContain("expectedHash");
+    const first = results.content[0];
+    if (first.type !== "tool_result") throw Error("missing read result");
+    first.toolResult.content = "[truncated by read_file]";
+    expect(reminder()).not.toContain("intent=create");
+    expect(JSON.stringify(projectAgentHistory(batch, undefined, 0, true))).not.toContain(
+      "complete authorized stage action",
+    );
+  });
+  it("does not sacrifice the last authorized stage action to a status report", () => {
+    for (const name of ["read_file", "update_plan"]) {
+      const history = exchange("first", "ok", name);
+      const request = projectAgentHistory(history, undefined, 0, true);
+      expect(JSON.stringify(request)).toContain("complete authorized stage action");
+      expect(JSON.stringify(request)).not.toContain("Report actual progress");
+      expect(JSON.stringify(projectAgentHistory(history, undefined, 1, true))).not.toContain(
+        "reserve one reply",
+      );
+      expect(JSON.stringify(history)).not.toContain("Run budget");
+    }
+    const failed = exchange("fail", "wrong target", "write_file");
+    const tail = failed[1].content[0];
+    if (tail.type !== "tool_result") throw Error("missing result");
+    tail.toolResult.isError = true;
+    expect(JSON.stringify(projectAgentHistory(failed, undefined, 0, true))).not.toContain(
+      "complete authorized stage action",
+    );
+    expect(
+      JSON.stringify(
+        projectAgentHistory(exchange("ok", "Created", "write_file"), undefined, 0, true),
+      ),
+    ).toContain("Report actual progress");
+  });
   it("preserves conflicts and never turns an uncertain execution into advice to retry", () => {
     const history = exchange("edit", "File changed on disk", "edit_file");
     const tail = history[1].content[0];
@@ -222,4 +277,41 @@ it("changing a preference keeps earlier tasks intact and never makes it a new in
   expect(projected[4]).toEqual(steer);
   expect(JSON.stringify(history)).not.toContain("current rule");
   expect(JSON.stringify(projectAgentHistory(exchange("call"), "unused"))).not.toContain("unused");
+});
+
+it("reuses equivalent search results despite argument order without masking scope changes", () => {
+  for (
+    const [name, args] of [
+      ["grep", { pattern: "foo", path: "src" }],
+      ["list_files", { depth: 2, path: "src" }],
+      ["glob", { pattern: "*.ts", path: "src" }],
+    ] as const
+  ) {
+    const history = [
+      ...exchange("1", text, name, JSON.stringify(args)),
+      ...exchange(
+        "2",
+        text,
+        name,
+        JSON.stringify(Object.fromEntries(Object.entries(args).reverse())),
+      ),
+      ...exchange("3", text, name, JSON.stringify({ ...args, path: "lib" })),
+    ];
+    const view = projectAgentHistory(history);
+    expect(view.slice(0, 2)).toEqual(history.slice(0, 2));
+    expect(JSON.stringify(view[3])).toContain("Fresh read returned");
+    expect(view[5]).toEqual(history[5]);
+    expect(JSON.stringify(history[3])).toContain(text);
+  }
+});
+
+it("recognizes trimmed symbol queries only with the same complete output", () => {
+  for (const [name, field] of [["search_symbols", "query"], ["find_symbol_references", "symbol"]]) {
+    const history = [" Name ", "Name", "Other"].flatMap((value, i) =>
+      exchange(String(i), text, name, JSON.stringify({ [field]: value }))
+    );
+    const view = projectAgentHistory(history);
+    expect(JSON.stringify(view[3])).toContain("Fresh read returned");
+    expect(view[5]).toEqual(history[5]);
+  }
 });

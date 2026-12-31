@@ -54,43 +54,35 @@ export function validateDeepSeekToolHistory(
 ): void {
   const pending = new Set<string>();
   for (const message of messages) {
-    const calls = message.content.filter((block) => block.type === "tool_call");
-    const results = message.content.filter(
-      (block) => block.type === "tool_result",
-    );
-    if (results.length > 0 && message.role !== "tool") {
-      throw invalidHistory("Tool results must use a tool-role message.");
-    }
     if (message.role === "tool") {
-      if (results.length === 0 || calls.length > 0) {
-        throw invalidHistory(
-          "A tool-role message must contain tool results only.",
-        );
-      }
-      for (const block of results) {
-        if (!pending.delete(block.toolResult.toolCallId)) {
-          throw invalidHistory(
-            "A tool result has no pending call, or was supplied twice.",
-          );
-        }
+      if (!message.content.length)
+        throw invalidHistory("A tool-role message must contain tool results only.");
+      for (const block of message.content) {
+        if (block.type !== "tool_result")
+          throw invalidHistory("A tool-role message must contain tool results only.");
+        if (!pending.delete(block.toolResult.toolCallId))
+          throw invalidHistory("A tool result has no pending call, or was supplied twice.");
       }
       continue;
     }
-    if (pending.size > 0) {
+    if (pending.size > 0)
       throw invalidHistory(
         "Every tool call needs its result before the next conversation message.",
       );
-    }
-    if (calls.length > 0 && message.role !== "assistant") {
-      throw invalidHistory("Tool calls must use an assistant-role message.");
-    }
-    for (const block of calls) {
-      if (!block.toolCall.id || pending.has(block.toolCall.id)) {
+    // Replay can cover thousands of turns. Inspect blocks once, without two
+    // temporary arrays per message or mutating the retained reasoning.
+    for (const block of message.content) {
+      if (block.type === "tool_result")
+        throw invalidHistory("Tool results must use a tool-role message.");
+      if (block.type !== "tool_call") continue;
+      if (message.role !== "assistant")
+        throw invalidHistory("Tool calls must use an assistant-role message.");
+      const { id, name } = block.toolCall;
+      if (!id?.trim() || !name?.trim() || pending.has(id))
         throw invalidHistory(
-          "Tool calls need non-empty, unique IDs within a turn.",
+          "Tool calls need non-empty names and unique, non-empty IDs within a turn.",
         );
-      }
-      pending.add(block.toolCall.id);
+      pending.add(id);
     }
   }
   if (pending.size > 0) {

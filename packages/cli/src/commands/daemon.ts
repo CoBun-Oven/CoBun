@@ -1,3 +1,4 @@
+import { startSchedulePolling } from "./schedule.js";
 import { createCliDaemonRunner } from "../runtime/daemon/DaemonTaskRunner.js";
 import {
   daemonStartupFailure,
@@ -385,7 +386,12 @@ async function serveLocalDaemon(
       await server.start();
       if (!metadata) throw new Error("Daemon stopped before it was ready.");
       await onReady(metadata);
-      await server.waitForStop();
+      const stopPolling = startSchedulePolling(local.directory, metadata);
+      try {
+        await server.waitForStop();
+      } finally {
+        await stopPolling?.();
+      }
     } finally {
       try {
         await server.stop();

@@ -101,6 +101,8 @@ export const ResponsesStreamEventSchema = z
     content_index: CollectionIndexSchema.optional(),
     summary_index: CollectionIndexSchema.optional(),
     item_id: z.string().optional(),
+    name: z.string().optional(),
+    call_id: z.string().optional(),
     delta: z.string().optional(),
     text: z.string().optional(),
     refusal: z.string().optional(),

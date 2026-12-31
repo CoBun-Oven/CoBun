@@ -48,6 +48,10 @@
   height: 26px;
   min-height: 26px;
   border-radius: 999px;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--ui-ease-spring);
+}
+.browser-tool:enabled:active {
+  transform: scale(0.94);
 }
 .browser-tool .ui-icon {
   width: 14.5px;
@@ -57,14 +61,35 @@
 .browser-address {
   height: 30px;
   padding: 2px 4px 2px 2px;
-  background: var(--desk-card);
-  border: 1px solid light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  border-radius: 999px;
+  background: light-dark(rgb(28 25 23 / 3.8%), rgb(255 248 238 / 6%));
+  border: 1px solid light-dark(rgb(28 25 23 / 7.5%), rgb(255 248 238 / 9.5%));
   box-shadow: none;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 .browser-address:focus-within {
-  border-color: light-dark(rgb(0 0 0 / 24%), rgb(255 255 255 / 26%));
-  box-shadow: none;
+  background: var(--desk-card);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 11%, transparent);
+}
+.browser-launch {
+  margin: 10px 12px 0;
+  padding: 8px 11px;
+  gap: 6px 10px;
+  border: 1px solid var(--desk-card-border, var(--border));
+  border-radius: 12px;
+  background: var(--desk-card, var(--surface-raised));
+}
+.browser-launch[hidden] {
+  display: none;
+}
+.browser-launch .secondary-button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 540;
 }
 .browser-address input {
   height: 24px;
@@ -309,11 +334,7 @@
   background: light-dark(#f4f4f2, #2b2723);
   border-color: light-dark(rgb(0 0 0 / 18%), rgb(255 255 255 / 20%));
   color: var(--ink-strong);
-  transform: scale(1.02);
   box-shadow: none;
-}
-.browser-shortcut:active {
-  transform: scale(0.97);
 }
 .browser-shortcut:hover .browser-shortcut-tag {
   color: var(--ink);
@@ -771,6 +792,7 @@
   height: 100%;
   padding: 0;
   border: 0;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: 500 11.5px/1 var(--font-sans);
@@ -779,6 +801,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+}
+:root:not([data-input-mode="pointer"]) .browser-tab-select:focus-visible {
+  outline: none;
+  box-shadow: inset var(--ui-focus-ring, 0 0 0 1.5px var(--accent-glow));
+}
+:root[data-input-mode="pointer"] .browser-tab-select:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+@media (pointer: coarse) {
+  .browser-tool,
+  .browser-tab-add,
+  .browser-find-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }
 .browser-tab-close {
   flex: 0 0 auto;
@@ -930,9 +968,57 @@
 }
 .browser-inspect-btn[hidden],
 .browser-viewport-btn[hidden],
+.browser-profile-btn[hidden],
 .browser-inspect-banner[hidden],
 .browser-viewport-chip[hidden] {
   display: none;
+}
+.browser-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px 0 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: 500 11px/1 var(--font-sans);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.browser-profile-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--ink-strong);
+}
+.browser-profile-btn.is-private {
+  background: light-dark(rgba(70, 93, 117, 0.11), rgba(148, 179, 210, 0.15));
+  border-color: light-dark(rgba(70, 93, 117, 0.18), rgba(148, 179, 210, 0.22));
+  color: light-dark(#3b526b, #bfd6ee);
+}
+.browser-profile-btn.is-private:hover:not(:disabled) {
+  background: light-dark(rgba(70, 93, 117, 0.17), rgba(148, 179, 210, 0.22));
+  color: light-dark(#2c4055, #d5e6f7);
+}
+.browser-profile-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.browser-profile-label {
+  white-space: nowrap;
+}
+@container browser-pane (max-width: 460px) {
+  .browser-profile-btn {
+    width: 26px;
+    padding: 0;
+  }
+  .browser-profile-label {
+    display: none;
+  }
 }
 .browser-inspect-banner {
   display: flex;

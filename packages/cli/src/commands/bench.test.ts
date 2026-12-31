@@ -47,8 +47,10 @@ describe("bench CLI options", () => {
 
     expect(cold).toHaveLength(1);
     expect(warm.slice(0, cold.length)).toEqual(cold);
-    expect(warm).toHaveLength(3);
-    expect(warm[2].content).toEqual([
+    expect(warm).toHaveLength(5);
+    expect(warm.slice(0, 3)).toEqual(buildCacheProfileMessages(prompt, 1));
+    expect(new Set(warm.map(item => item.id)).size).toBe(5);
+    expect(warm[4].content).toEqual([
       {
         type: "text",
         text: "Cache continuation 2. Reply with exactly: ok",

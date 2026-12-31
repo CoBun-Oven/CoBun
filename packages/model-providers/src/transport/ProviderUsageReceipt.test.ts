@@ -69,3 +69,23 @@ it("flags contradictory cache and reasoning details instead of treating them as 
     }),
   ]) expect(receipt?.incomplete).toBe(true);
 });
+
+it("reconciles DeepSeek cache misses with input pricing and rejects mismatched receipts", () => {
+  const base = { prompt_tokens: 100, completion_tokens: 4, prompt_cache_miss_tokens: 25 };
+  expect(chatUsageReceipt(base)).toMatchObject({ cacheReadTokens: 75, cacheMissTokens: 25 });
+  expect(chatUsageReceipt({ ...base, prompt_cache_write_tokens: 10 })?.cacheReadTokens).toBe(65);
+  expect(chatUsageReceipt({ ...base, prompt_cache_write_tokens: 75 })?.incomplete).toBeUndefined();
+  const overflow = chatUsageReceipt({ ...base, prompt_cache_write_tokens: 76 });
+  expect(overflow?.incomplete).toBe(true);
+  expect(overflow?.cacheReadTokens).toBeUndefined();
+  expect(chatUsageReceipt({ ...base, prompt_cache_hit_tokens: 70 })?.incomplete).toBe(true);
+  expect(
+    chatUsageReceipt({
+      ...base,
+      prompt_cache_hit_tokens: 75,
+      prompt_tokens_details: { cached_tokens: 0 },
+    })?.incomplete,
+  ).toBe(true);
+  expect(chatUsageReceipt({ prompt_cache_hit_tokens: 75, prompt_cache_miss_tokens: 25 }))
+    .toMatchObject({ inputTokens: 100, incomplete: true });
+});

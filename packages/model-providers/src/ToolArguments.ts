@@ -49,3 +49,16 @@ export function validateCompleteToolCallBatch(
     validateJsonObjectToolArguments(call.arguments);
   }
 }
+
+const validatedHistory = new WeakMap<CoBunToolCall, string>();
+
+/** Reuse validation only for the exact serialized history argument. Never cache execution inputs. */
+export function validatedHistoryArguments(call: CoBunToolCall): string {
+  const text = call.arguments;
+  if (typeof text !== "string") throw new Error("Expected serialized tool arguments.");
+  if (validatedHistory.get(call) !== text) {
+    validateJsonObjectToolArguments(text);
+    validatedHistory.set(call, text);
+  }
+  return text;
+}

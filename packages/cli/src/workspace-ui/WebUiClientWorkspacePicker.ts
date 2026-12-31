@@ -473,8 +473,12 @@ export function bindWorkspaceModes(deps: {
   const findConversation = byId("findConversation");
   const projectSearchLabel = findConversation.getAttribute("aria-label") || "";
   const taskSearchLabel = elements.searchToggle.getAttribute("aria-label") || "";
-  const modelsTabLabel = byId("settingsModelsTab").querySelector("span")!;
-  const taskModelsTitle = modelsTabLabel.textContent || "";
+  const modeTitledTabs = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".settings-index button[data-settings-target]"),
+  ).flatMap(tab => {
+    const label = tab.querySelector<HTMLElement>("span[data-chat-title]");
+    return label ? [{ tab, label, taskTitle: label.textContent || "" }] : [];
+  });
   function syncModeControls() {
     const chat = document.body.dataset.mode === "chat";
     const webLabel = chat ? stageCopy("Search the web", "联网搜索", "網路搜尋") : taskSearchLabel;
@@ -487,12 +491,12 @@ export function bindWorkspaceModes(deps: {
     findConversation.setAttribute("aria-label", searchLabel);
     if (chat) findConversation.setAttribute("aria-keyshortcuts", "Control+k Meta+k");
     else findConversation.removeAttribute("aria-keyshortcuts");
-    const modelsTitle = chat
-      ? modelsTabLabel.dataset.chatTitle || taskModelsTitle
-      : taskModelsTitle;
-    modelsTabLabel.textContent = modelsTitle;
-    if (byId("settingsModelsTab").getAttribute("aria-selected") === "true")
-      byId("settingsTitle").textContent = modelsTitle;
+    for (const { tab, label, taskTitle } of modeTitledTabs) {
+      const nextTitle = chat ? label.dataset.chatTitle || taskTitle : taskTitle;
+      label.textContent = nextTitle;
+      if (tab.getAttribute("aria-selected") === "true")
+        byId("settingsTitle").textContent = nextTitle;
+    }
     for (const id of ["settingsSecurityTab", "settingsCapabilitiesTab"]) {
       const tab = byId(id);
       tab.hidden = chat;

@@ -55,13 +55,19 @@ function setup() {
   return { ctx, tool, resolve, generate, requests, calls };
 }
 it("keeps fresh generations text-only and sends verified pixels for the chosen version", async () => {
-  const { resolve, generate, requests, tool } = setup();
+  const { resolve, generate, requests, tool, calls } = setup();
   await generate("first cat.png");
   expect(requests[0].url).toBe(HEARTH_BASE_URL + "/images/generations");
   expect(JSON.parse(requests[0].body).model).toBe(service.model);
   const first = resolve("把围巾换成红色，其他不变");
   expect(tool(first).approvalLabel).toContain("first cat.png");
   await generate("red.png", first);
+  const original = JSON.parse(calls[0].outputJson).metadata;
+  expect(original.sourceImage).toBeUndefined();
+  expect(JSON.parse(calls[1].outputJson).metadata.sourceImage).toEqual({
+    path: "first cat.png",
+    digest: original.imageSha256,
+  });
   expect(resolve("还是第一张好看，给它加一杯咖啡")).toEqual(first);
   expect(resolve("编辑 first cat.png")).toEqual(first);
   expect(resolve("编辑 first cat.png 保存为 new.png")).toEqual(first);

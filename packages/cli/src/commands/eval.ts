@@ -158,6 +158,7 @@ export async function evaluateAcceptanceSuite(
   options: EvalOptions,
   execute: TaskExecutor,
   reportRoot = cwd,
+  onReport = printEvaluationReport,
 ): Promise<EvaluationReport> {
   const value = EvalOptionsSchema.parse(options);
   const selected = value.task
@@ -352,7 +353,7 @@ export async function evaluateAcceptanceSuite(
   }
   AcceptanceReportSchema.parse(report);
   const reportPath = writeEvaluationReport(reportRoot, runId, report);
-  printEvaluationReport(report, reportPath, value.json);
+  onReport(report, reportPath, value.json);
   return report;
 }
 
@@ -377,6 +378,18 @@ function printEvaluationReport(report: EvaluationReport, reportPath: string, jso
         "First repair " + efficiency.firstRepairTasks + "/" + efficiency.repairTasks,
         "Tools/success " + (efficiency.toolRunsPerSuccess?.toFixed(2) ?? "n/a"),
         "USD/success " + (efficiency.costPerSuccessUsd?.toFixed(8) ?? "n/a"),
+      ].join(" • ")));
+    const delivery = report.summary.delivery;
+    if (delivery)
+      console.log(picocolors.gray([
+        "Resumed successes "
+        + (delivery.resumedTasks ? delivery.recoveredTasks + "/" + delivery.resumedTasks : "n/a"),
+        "Tokens/success " + (delivery.tokensPerSuccess?.toFixed(0) ?? "n/a"),
+        "Cache "
+        + (delivery.weightedCacheRate === null
+          ? "n/a"
+          : (delivery.weightedCacheRate * 100).toFixed(1) + "%"),
+        "Task time " + delivery.totalDurationMs + "ms",
       ].join(" • ")));
     for (const result of results.filter(r => !r.passed)) {
       console.log(
@@ -570,6 +583,7 @@ export function writeAcceptanceVerificationContract(
   );
   const contract = VerificationContractSchema.parse({
     suites,
+    ...(task.mode === "single" && task.requiredChangedFiles.length ? { requireChanges: true } : {}),
     maxRepairAttempts: 3,
   });
   const filePath = resolveSafePath(cwd, join(DATA_DIRECTORY_NAME, "verification.json"));

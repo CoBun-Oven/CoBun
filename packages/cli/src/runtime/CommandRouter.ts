@@ -516,7 +516,15 @@ export class CommandRouter {
                     : "CoBun could not rewind to that checkpoint.",
                 };
               }
-              const ok = loop.rollbackFileToCheckpoint(action.path);
+              const result = loop.rollbackFilesToCheckpoints([action.path]);
+              const ok = result.success && result.restored.length === 1;
+              if (!ok && result.error)
+                return {
+                  ok: false,
+                  message: loop.getConfig().language === "en"
+                    ? "Restore blocked. Check newer edits and pending writes."
+                    : "恢复受阻，请检查文件是否有新改动或正被写入。",
+                };
               this.tui.syncFromLoop(loop);
               return {
                 ok,
@@ -1865,16 +1873,20 @@ export class CommandRouter {
     message?: string;
   } {
     if (action.action === "remove") {
-      return this.loop.removeQueuedInput(action.inputId)
+      return this.loop.removeQueuedInput(action.inputId, action.expectedQueueRevision)
         ? { ok: true }
         : { ok: false, message: "Queued message was not found." };
     }
     if (action.action === "clear") {
-      const removed = this.loop.clearQueuedInputs();
+      const removed = this.loop.clearQueuedInputs(action.expectedQueueRevision);
       return { ok: true, message: `${removed} queued message(s) cleared.` };
     }
     if (action.action === "move") {
-      return this.loop.moveQueuedInput(action.inputId, action.direction)
+      return this.loop.moveQueuedInput(
+          action.inputId,
+          action.direction,
+          action.expectedQueueRevision,
+        )
         ? { ok: true }
         : {
           ok: false,
@@ -1889,6 +1901,9 @@ export class CommandRouter {
     if (action.action === "update") {
       return this.loop.updateQueuedInput(action.inputId, {
           ...(action.prompt !== undefined ? { text: action.prompt } : {}),
+          ...(action.expectedQueueRevision
+            ? { expectedQueueRevision: action.expectedQueueRevision }
+            : {}),
           ...(action.expectedTextRevision
             ? { expectedTextRevision: action.expectedTextRevision }
             : {}),
@@ -2354,9 +2369,11 @@ export class CommandRouter {
         });
         this.printOutput(`✔ Switched to session: ${action.sessionId}`);
       } else if (action.action === "fork") {
-        const forked = action.sessionId !== undefined || action.upToMessageIndex !== undefined
+        const forked = action.beforeCompaction || action.sessionId !== undefined
+            || action.upToMessageIndex !== undefined
           ? this.loop.forkSession(action.title, {
             sourceSessionId: action.sessionId,
+            ...(action.beforeCompaction ? { beforeCompaction: true } : {}),
             upToMessageIndex: action.upToMessageIndex,
           })
           : this.loop.forkSession(action.title);

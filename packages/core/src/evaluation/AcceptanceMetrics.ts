@@ -24,6 +24,14 @@ const EfficiencySchema = z.object({
   costPerSuccessUsd: perSuccess,
 });
 export const AcceptanceSummarySchema = z.object({
+  delivery: z.object({
+    resumedTasks: count.nullable(),
+    recoveredTasks: count.nullable(),
+    recoveryRate: ratio,
+    tokensPerSuccess: perSuccess,
+    totalDurationMs: count,
+    weightedCacheRate: ratio,
+  }).optional(),
   efficiency: EfficiencySchema.optional(),
   completionRate: z.number().finite().min(0).max(1),
   verificationPassRate: z.number().finite().min(0).max(1),
@@ -78,7 +86,24 @@ export function buildAcceptanceSummary(
       ? results.reduce((n, r) => n + (r.reliability?.[field] ?? 0), 0)
       : null;
   const totalToolRuns = sumCounter("toolRuns");
+  const reliable = total > 0 && results.every(result => result.reliability);
+  const resumed = results.filter(result => result.reliability?.resumedCount);
+  const recovered = resumed.filter(result => result.passed).length;
+  const metered = results.every(result => result.usage && result.usage.inputTokens > 0);
+  const input = sumUsage("inputTokens");
+  const reads = sumUsage("cacheReadTokens");
   return {
+    delivery: {
+      resumedTasks: reliable ? resumed.length : null,
+      recoveredTasks: reliable ? recovered : null,
+      recoveryRate: reliable && resumed.length ? recovered / resumed.length : null,
+      totalDurationMs: results.reduce((sum, result) => sum + result.durationMs, 0),
+      tokensPerSuccess: metered && passed ? (input + sumUsage("outputTokens")) / passed : null,
+      weightedCacheRate:
+        metered && input && results.every(r => r.usage!.cacheReadTokens <= r.usage!.inputTokens)
+          ? reads / input
+          : null,
+    },
     efficiency: {
       verifiedTasks: observed.length,
       firstPassTasks,

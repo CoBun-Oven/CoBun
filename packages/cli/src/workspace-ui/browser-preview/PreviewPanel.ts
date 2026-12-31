@@ -50,7 +50,11 @@ export function renderBrowserPreview(
       </div>
       <form class="browser-address" id="browserAddressForm" aria-label="${address}">
         <input id="browserAddress" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8192" aria-label="${address}" placeholder="${
-          t("Enter a website address", "输入网页地址", "輸入網頁位址")
+          t(
+            "Enter a website address or project .html",
+            "输入网页地址或项目 .html 路径",
+            "輸入網頁位址或專案 .html 路徑",
+          )
         }">
         <button
           type="button"
@@ -103,6 +107,47 @@ export function renderBrowserPreview(
           aria-label="${t("Switch viewport size", "切换设备视口尺寸", "切換裝置視埠尺寸")}"
           hidden
         >${renderUiIcon("viewport")}</button>
+        <button
+          type="button"
+          class="browser-tool browser-profile-btn"
+          id="browserProfileBtn"
+          data-persistent="true"
+          data-label-persistent="${
+            t(
+              "Keep sign-in (click for private)",
+              "持久登录态（点击切为无痕）",
+              "持久登入態（點擊切為無痕）",
+            )
+          }"
+          data-label-private="${
+            t(
+              "Private browsing (click to keep sign-in)",
+              "无痕浏览（点击保留登录态）",
+              "無痕瀏覽（點擊保留登入態）",
+            )
+          }"
+          data-short-persistent="${t("Saved", "持久", "持久")}"
+          data-short-private="${t("Private", "无痕", "無痕")}"
+          aria-label="${
+            t(
+              "Keep sign-in (click for private)",
+              "持久登录态（点击切为无痕）",
+              "持久登入態（點擊切為無痕）",
+            )
+          }"
+          title="${
+            t(
+              "Keep sign-in (click for private)",
+              "持久登录态（点击切为无痕）",
+              "持久登入態（點擊切為無痕）",
+            )
+          }"
+          hidden
+        ><span class="browser-profile-icon" id="browserProfileIcon">${
+          renderUiIcon("shield")
+        }</span><span class="browser-profile-label" id="browserProfileLabel">${
+          t("Saved", "持久", "持久")
+        }</span></button>
         <button
           type="button"
           class="browser-tool browser-window-button"
@@ -186,6 +231,18 @@ export function renderBrowserPreview(
         "Wait for the current chat to connect, then try again.",
         "请等当前对话连接后重试。",
         "請等目前對話連線後重試。",
+      )
+    }" data-local-html-missing="${
+      t(
+        "HTML file not found in this project or is protected.",
+        "当前项目中未找到该 HTML 文件，或该路径受保护。",
+        "目前專案中找不到該 HTML 檔案，或該路徑受保護。",
+      )
+    }" data-local-html-project="${
+      t(
+        "Open a project folder in Task mode to preview local HTML files.",
+        "请先在 Task 模式下打开项目文件夹，再预览本地 HTML 文件。",
+        "請先在 Task 模式下開啟專案資料夾，再預覽本機 HTML 檔案。",
       )
     }"></p>
     <div class="browser-start" id="browserStart">
@@ -281,9 +338,9 @@ export function renderBrowserPreview(
             aria-label="${address}"
             placeholder="${
               t(
-                "Enter localhost, website URL, or search...",
-                "输入 localhost、网址或搜索关键词...",
-                "輸入 localhost、網址或搜尋關鍵字...",
+                "Enter localhost, URL, project .html, or search...",
+                "输入 localhost、网址、项目 .html 或搜索...",
+                "輸入 localhost、網址、專案 .html 或搜尋...",
               )
             }"
           />

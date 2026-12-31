@@ -46,7 +46,10 @@ test("inspects a scoped background excerpt and confirms stop on narrow WebKit", 
     await page.getByTestId("tasks").click();
     const details = page.locator("#taskOverview details");
     await expect(details).toHaveCount(1);
+    await expect(details.locator("summary")).toContainText("Background task");
+    await expect(details.locator("summary")).not.toContainText(taskId);
     await details.locator("summary").click();
+    await expect(details.getByText(taskId, { exact: true })).toBeVisible();
     await details.getByRole("button", { name: "Recent output" }).click();
     await expect(details.getByRole("status")).toContainText("job progress");
     await expect(details).not.toContainText("PRIVATEVALUE");
@@ -59,7 +62,7 @@ test("inspects a scoped background excerpt and confirms stop on narrow WebKit", 
     expect(calls).toEqual([false]);
     page.once("dialog", d => d.accept());
     await stop.click();
-    await expect(details.locator("summary")).toContainText("killed");
+    await expect(details.locator("summary")).toContainText("stopped");
     expect(calls).toEqual([false, true]);
     expect(errors).toEqual([]);
   } finally {

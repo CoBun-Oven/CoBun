@@ -164,6 +164,47 @@ export function bindAppearance<Anchor>(
   document.querySelectorAll<HTMLElement>("[data-theme-value]").forEach(button => {
     button.addEventListener("click", () => host.applyTheme(button.dataset.themeValue!));
   });
+  const htmlPreviewButtons = document.querySelectorAll<HTMLElement>("[data-html-preview]");
+  const htmlPreviewKey = "cobun.webui.htmlPreviewBackdrop";
+  function applyHtmlPreview(raw: string | null) {
+    const mode = raw === "original" ? "original" : "transparent";
+    document.documentElement.dataset.htmlPreview = mode;
+    htmlPreviewButtons.forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.htmlPreview === mode));
+    });
+  }
+  applyHtmlPreview(readLocalStorage(htmlPreviewKey, "transparent"));
+  htmlPreviewButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      const mode = button.dataset.htmlPreview === "original" ? "original" : "transparent";
+      writeLocalStorage(htmlPreviewKey, mode);
+      applyHtmlPreview(mode);
+    });
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === htmlPreviewKey) applyHtmlPreview(event.newValue);
+  });
+  const outputSwipeButtons = document.querySelectorAll<HTMLElement>("[data-output-swipe]");
+  const outputSwipeKey = "cobun.webui.outputBackSwipe";
+  function applyOutputSwipe(raw: string | null) {
+    const mode = raw === "left" || raw === "right" ? raw : "system";
+    document.documentElement.dataset.outputBackSwipe = mode;
+    outputSwipeButtons.forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.outputSwipe === mode));
+    });
+  }
+  applyOutputSwipe(readLocalStorage(outputSwipeKey, "system"));
+  outputSwipeButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      const val = button.dataset.outputSwipe;
+      const mode = val === "left" || val === "right" ? val : "system";
+      writeLocalStorage(outputSwipeKey, mode);
+      applyOutputSwipe(mode);
+    });
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === outputSwipeKey) applyOutputSwipe(event.newValue);
+  });
   const options = document.querySelectorAll<HTMLElement>("[data-startup-view]");
   const startup = "cobun.webui.startupView";
   function select(view: string) {

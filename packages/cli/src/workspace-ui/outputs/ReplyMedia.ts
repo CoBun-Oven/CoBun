@@ -23,6 +23,9 @@ interface ReplyMediaControls extends Pick<DeskControls, "node" | "button" | "lin
   loadMedia: ReturnType<typeof createMediaPreview>;
   openDocument(path: string, previous: HTMLElement): void;
   browserLabel: string;
+  citeOutput(path: string): void;
+  citeLabel: string;
+  citeTip: string;
   exportFile(path: string): void;
   exportLabel(path: string): string;
 }
@@ -36,6 +39,9 @@ export function bindReplyMedia(controls: ReplyMediaControls) {
     loadMedia,
     openDocument,
     browserLabel,
+    citeOutput,
+    citeLabel,
+    citeTip,
     exportFile,
     exportLabel,
   } = controls;
@@ -59,9 +65,13 @@ export function bindReplyMedia(controls: ReplyMediaControls) {
     const isVideo = /\.mp4$/i.test(path);
     const open = button(path, () => openDocument(path, open), isVideo ? "video" : "image");
     open.title = browserLabel + " · " + path;
+    const cite = button(citeLabel, () => citeOutput(path), "steer", "reply-media-cite");
+    cite.title = citeTip + " · " + path;
     const save = button(exportLabel(path), () => exportFile(path), "external");
     save.title = exportLabel(path);
-    const caption = line(open, save);
+    const actions = node("div", null, "reply-media-actions");
+    actions.append(cite, save);
+    const caption = line(open, actions);
     figure.append(view, caption);
     content.insertBefore(figure, content.querySelector(".message-actions"));
     let pending: AbortController | undefined;

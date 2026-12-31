@@ -1,3 +1,4 @@
+import { replayImages } from "./ReplyReplay.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { chatFailureCode, describeChatFailure } from "../ChatFailure.js";
@@ -65,6 +66,13 @@ export class WebUiTurns {
       : undefined;
   }
 
+  /** A turn saving its final result is still visible but can no longer accept instructions. */
+  public steeringTarget(options: WebUiOptions): ActiveWebTurn | undefined {
+    const turn = this.activeFor(options) ?? this.events.terminalTurn;
+    if (turn?.cancelRequested || (turn === this.activeTurn && this.activeTurn?.settling)) return;
+    return turn;
+  }
+
   constructor(
     private readonly events: WebUiEventStream,
     private readonly attachments: Map<string, WebUiImageAttachment>,
@@ -72,7 +80,13 @@ export class WebUiTurns {
       options: WebUiOptions,
       req: IncomingMessage,
     ) => string | undefined,
-    private readonly activityChanged?: () => void,
+    private readonly activityChanged?: (
+      result?: {
+        turnId: string;
+        sessionId: string;
+        outcome: "completed" | "failed" | "interrupted" | "aborted";
+      },
+    ) => void,
     private readonly draftAccepted?: () => void,
   ) {}
 
@@ -131,9 +145,15 @@ export class WebUiTurns {
         options,
         sessionId,
         body.turnId,
-        ["chat", body.prompt, body.attachmentIds ?? []],
+        ["chat", body.prompt, body.attachmentIds ?? [], ...(body.replay ? [body.replay] : [])],
         (attachments, turnId) => submit(body.prompt, attachments, turnId),
         body.attachmentIds,
+        body.replay
+          ? () =>
+            body.sessionId && !body.attachmentIds?.length
+              ? replayImages(options.loop, body.replay!, body.prompt)
+              : undefined
+          : undefined,
       );
     } catch (error) {
       sendJson(res, webRequestErrorStatus(error), {
@@ -197,15 +217,31 @@ export class WebUiTurns {
       turnId: string,
     ) => Promise<WebUiTurnResult>,
     attachmentIds: string[] = [],
+    replay?: () => WebUiImageAttachment[] | undefined,
   ): void {
     const id = requestedId ?? randomUUID();
     const store = new TurnReceiptStore(options.cwd, options.config.session.path, sessionId);
     const fingerprint = createHash("sha256").update(JSON.stringify(requestIdentity)).digest("hex");
     const attachments: WebUiImageAttachment[] = [];
+    let unavailable = false;
+    const blocked = () =>
+      unavailable
+        ? options.config.language === "en"
+          ? "Original message or image unavailable. Reopen the conversation."
+          : "原消息或图片已不可用，请重新打开对话。"
+        : this.blockReason(options, req) ?? "CoBun is already processing a request.";
     const admit = () => {
       if (
         this.activeTurn || this.blockReason(options, req)
       ) return false;
+      if (replay) {
+        const files = replay();
+        if (!files) {
+          unavailable = true;
+          return false;
+        }
+        attachments.push(...files);
+      }
       for (const attachmentId of attachmentIds) {
         const attachment = this.attachments.get(attachmentId);
         if (!attachment) throw Error("Attachment is no longer available: " + attachmentId);
@@ -220,7 +256,7 @@ export class WebUiTurns {
       if (!admit())
         return sendJson(res, 409, {
           ok: false,
-          message: this.blockReason(options, req) ?? "CoBun is already processing a request.",
+          message: blocked(),
         });
       const text = requestIdentity[0] === "chat" && !attachments.length
           && typeof requestIdentity[1] === "string"
@@ -242,7 +278,7 @@ export class WebUiTurns {
       return sendJson(res, 409, {
         ok: false,
         turnId: this.activeTurn?.id,
-        message: this.blockReason(options, req) ?? "CoBun is already processing a request.",
+        message: blocked(),
       });
     }
     if (admission.kind === "replay") {
@@ -324,7 +360,7 @@ export class WebUiTurns {
         ok: status === "completed",
         ...(message ? { message } : {}),
       }, turn.owner.cwd);
-      this.activityChanged?.();
+      this.activityChanged?.({ turnId: turn.id, sessionId: turn.sessionId, outcome: status });
     }
   }
 

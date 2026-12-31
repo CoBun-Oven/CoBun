@@ -3,6 +3,7 @@ import { configuredModelIds, roleModel, type CoBunConfig } from "@cobun-oven/con
 import {
   type CoBunMessage,
   type ModelChatInput,
+  resolveDeepSeekModelProfile,
   modelImageTokenEstimator,
   type ModelProvider,
   projectModelInputTokens,
@@ -80,6 +81,9 @@ export async function executeHistoryCompaction(
   }
   const status = resolveLoopContextWindowStatus(context, model);
   const imageTokens = modelImageTokenEstimator(context.provider, status.model);
+  // A mixed gateway exposes its generic provider type even on the DeepSeek lane.
+  const preserveToolEvidence = mode === "automatic"
+    && Boolean(resolveDeepSeekModelProfile(status.model));
   const {
     history,
     droppedHistory,
@@ -93,6 +97,7 @@ export async function executeHistoryCompaction(
       mode,
       compactAtTokens: status.compactAtTokens,
       targetHistoryTokens,
+      preserveToolEvidence,
       imageTokens,
       resolveTool: context.resolveTool,
       workspaceRoot: context.workspaceRoot,
@@ -126,6 +131,7 @@ export async function executeHistoryCompaction(
             (summaryWindow.maxInputTokens ?? summaryWindow.maxContextTokens - maxOutputTokens)
             - 512,
           maxOutputTokens,
+          preserveToolEvidence,
           previousSummary,
         },
       );

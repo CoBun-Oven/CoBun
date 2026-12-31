@@ -1,3 +1,4 @@
+import { CompactionCopy } from "../history/CompactionCopy.js";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -104,6 +105,7 @@ export class SessionCatalog {
   /** Copy a committed history and its provenance, including an optional inclusive cutoff. */
   public forkSession(sourceId: string, options: {
     title?: string;
+    beforeCompaction?: boolean;
     upToMessageIndex?: number;
     claimOwnership?: boolean;
     surface: "chat" | "task";
@@ -113,7 +115,9 @@ export class SessionCatalog {
     for (let attempt = 0; attempt < 3; attempt++) {
       const source = this.getSession(sourceId);
       if (!source) return undefined;
-      const history = this.getHistory(sourceId);
+      const history = options.beforeCompaction
+        ? new CompactionCopy(this.storage).load(sourceId)
+        : this.getHistory(sourceId);
       const current = this.getSession(sourceId);
       if (!current) return undefined;
       if (JSON.stringify(current) !== JSON.stringify(source)) continue;
