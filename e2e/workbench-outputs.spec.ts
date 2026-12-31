@@ -411,6 +411,8 @@ for (const mode of ["chat", "task"] as const) {
   test(
     "compact output album in " + mode + " keeps manual groups across reload",
     async ({ page }, info) => {
+      // This 21-image flow includes reloads, regrouping and drag gestures on a shared Mac.
+      test.setTimeout(60000);
       const root = mkdtempSync(join(tmpdir(), "cb-album-"));
       const session = "album-" + mode;
       const errors: string[] = [];
