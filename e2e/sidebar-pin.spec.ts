@@ -467,7 +467,8 @@ for (const current of [false, true]) {
         await pin.click();
         await expect(page.locator("#pinnedSectionBody " + selector)).toBeVisible();
         await row.hover();
-        const pinned = await projectLayout(row);
+        // Pinning moves the row while the pin button is still scaling back from hover.
+        await expect.poll(() => projectLayout(row)).toEqual(reference);
         expect(normal.buttons.map(button => button[1])).toEqual([0, 0, 0]);
         const [plusX, pinX, archiveX] = normal.buttons.map(button => button[0]);
         expect(pinX - plusX).toBe(25);
@@ -478,7 +479,6 @@ for (const current of [false, true]) {
           clip: { x: 0, y: 0, width: 265, height: 330 },
         });
         expect(normal).toEqual(reference);
-        expect(pinned).toEqual(reference);
         await pin.click();
         await expect(page.locator("#projectList " + selector)).toBeVisible();
         await dragToPin(page, selector + " :is(.project-toggle,.project-disclosure)");
